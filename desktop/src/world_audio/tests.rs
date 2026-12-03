@@ -43,6 +43,37 @@ fn personal_voice_controls_keep_the_same_users_world_sounds_audible() {
 }
 
 #[test]
+fn voice_subscription_uses_grid_audience_through_muting_and_solid_walls() {
+    let mut state = world();
+    state
+        .apply(&json!({"type":"voice_subscriptions","peerIds":["peer"]}))
+        .unwrap();
+    state.structures.insert("wall".into(), json!({"id":"wall","floorZ":0,"startX":1,"startY":0,"orientation":"vertical","length":1,"soundTransmission":0.0,"occlusionLowpassHz":800,"doors":[]}));
+    let mut scene = AudioScene::default();
+    scene.update(&state, AudioSettings::default());
+    assert_eq!(
+        scene.mix_user("peer", 20.0, 1.0, AudioLayer::Voice).gain,
+        0.0
+    );
+    assert!(scene.voice_subscription_eligible("peer"));
+    scene.set_voice_gains(BTreeMap::from([("peer".into(), 0.0)]));
+    assert!(scene.voice_subscription_eligible("peer"));
+    scene.update(
+        &state,
+        AudioSettings {
+            voice_enabled: false,
+            ..AudioSettings::default()
+        },
+    );
+    assert!(scene.voice_subscription_eligible("peer"));
+    state
+        .apply(&json!({"type":"voice_subscriptions","peerIds":[]}))
+        .unwrap();
+    scene.update(&state, AudioSettings::default());
+    assert!(!scene.voice_subscription_eligible("peer"));
+}
+
+#[test]
 fn diagonal_vertical_and_horizontal_distance_have_the_same_falloff() {
     let mut scene = AudioScene::default();
     scene.update(&world(), AudioSettings::default());
@@ -174,62 +205,40 @@ fn layers_master_and_disconnect_apply_to_every_mix() {
 }
 
 #[test]
-fn only_real_confirmed_steps_play_and_platform_selects_the_recording() {
+fn steps_require_a_server_cue_and_use_its_recordings() {
     let mut runtime = WorldAudioRuntime::default();
-    let mut state = world();
+    let state = world();
     let packet = json!({"type":"update_position","id":"self","x":1,"y":0,"z":0,"facingDeg":0,"acousticZoneId":"floor:0","movement":"walk"});
-    let cues = runtime.handle_packet(&state, &packet);
+    assert!(runtime.handle_packet(&state, &packet).is_empty());
+    let cue = json!({"type":"movement_cue","id":"self","x":1,"y":0,"z":0,"acousticZoneId":"floor:0","kind":"step","sounds":["/sounds/new-surface.ogg"]});
+    let cues = runtime.handle_packet(&state, &cue);
     assert_eq!(cues.len(), 1);
-    assert_eq!(cues[0].sound, "/sounds/steps/bridge/step-1.ogg");
+    assert_eq!(cues[0].sound, "/sounds/new-surface.ogg");
     assert!(cues[0].source.is_none());
     assert_eq!(cues[0].layer, AudioLayer::Feedback);
-    state.apply(&packet).unwrap();
-    assert!(runtime.handle_packet(&state, &packet).is_empty());
-    for changed in [
-        json!({"facingDeg":45}),
-        json!({"x":7}),
-        json!({"x":2,"z":40}),
-        json!({"x":2,"travelatorId":"belt"}),
-        json!({"x":2,"movement":null}),
-    ] {
-        let mut next = packet.clone();
-        for (key, value) in changed.as_object().unwrap() {
-            next[key] = value.clone();
-        }
-        assert!(runtime.handle_packet(&state, &next).is_empty(), "{next}");
-    }
 }
 
 #[test]
-fn known_remote_steps_are_positional_and_unknown_users_do_not_spawn_steps() {
+fn remote_server_steps_are_positional_and_first_sightings_do_not_infer_steps() {
     let mut runtime = WorldAudioRuntime::default();
     let state = world();
-    let mut packet = json!({"type":"update_position","id":"peer","x":3,"y":0,"z":0,"facingDeg":0,"acousticZoneId":"floor:0","movement":"walk"});
+    let packet = json!({"type":"movement_cue","id":"peer","x":3,"y":0,"z":0,"acousticZoneId":"floor:0","kind":"step","sounds":["/sounds/steps/bridge/step-1.ogg"]});
     let cues = runtime.handle_packet(&state, &packet);
     assert_eq!(cues.len(), 1);
     assert_eq!(cues[0].source.as_ref().unwrap().x, 3.0);
-    packet["id"] = json!("new");
-    assert!(runtime.handle_packet(&state, &packet).is_empty());
+    let first_sighting =
+        json!({"type":"update_position","id":"new","x":3,"y":0,"z":0,"acousticZoneId":"floor:0"});
+    assert!(runtime.handle_packet(&state, &first_sighting).is_empty());
 }
 
 #[test]
-fn travelator_entry_replaces_a_step_and_unavailable_surface_falls_back() {
+fn entrance_cues_use_the_world_layer_and_server_sample() {
     let mut runtime = WorldAudioRuntime::default();
-    let mut state = world();
-    state
-        .travelators
-        .insert("belt".into(), json!({"startX":1,"startY":0,"floorZ":0}));
-    let packet = json!({"type":"update_position","id":"self","x":1,"y":0,"z":0,"acousticZoneId":"floor:0","movement":"walk"});
-    assert_eq!(
-        runtime.handle_packet(&state, &packet)[0].sound,
-        "/sounds/travelator_entrance.ogg"
-    );
-    state.travelators.clear();
-    state.platforms.get_mut("bridge").unwrap()["footstepSet"] = json!("missing");
-    assert_eq!(
-        runtime.handle_packet(&state, &packet)[0].sound,
-        "/sounds/steps/default/step-1.ogg"
-    );
+    let state = world();
+    let packet = json!({"type":"movement_cue","id":"self","x":1,"y":0,"z":0,"acousticZoneId":"floor:0","kind":"entrance","sounds":["/sounds/travelator_entrance.ogg"]});
+    let cue = runtime.handle_packet(&state, &packet).pop().unwrap();
+    assert_eq!(cue.sound, "/sounds/travelator_entrance.ogg");
+    assert_eq!(cue.layer, AudioLayer::World);
 }
 
 #[test]
@@ -322,7 +331,9 @@ fn teleporting_to_an_entrance_plays_its_edge_without_an_extra_step() {
         .insert("belt".into(), json!({"startX":7,"startY":8,"floorZ":40}));
     let packet = json!({"type":"update_position","id":"self","x":7,"y":8,"z":40,"acousticZoneId":"floor:40"});
     let mut runtime = WorldAudioRuntime::default();
-    let cues = runtime.handle_packet(&state, &packet);
+    assert!(runtime.handle_packet(&state, &packet).is_empty());
+    let cue = json!({"type":"movement_cue","id":"self","x":7,"y":8,"z":40,"acousticZoneId":"floor:40","kind":"entrance","sounds":["/sounds/travelator_entrance.ogg"]});
+    let cues = runtime.handle_packet(&state, &cue);
     assert_eq!(cues.len(), 1);
     assert_eq!(cues[0].sound, "/sounds/travelator_entrance.ogg");
 }
@@ -406,7 +417,9 @@ fn boarding_starts_once_forced_steps_are_silent_and_manual_steps_remain() {
     packet["x"] = json!(2);
     packet["travelatorId"] = Value::Null;
     packet["movement"] = json!("walk");
-    let cues = runtime.handle_packet(&state, &packet);
+    assert!(runtime.handle_packet(&state, &packet).is_empty());
+    let step = json!({"type":"movement_cue","id":"self","x":2,"y":0,"z":0,"acousticZoneId":"floor:0","kind":"step","sounds":["/sounds/steps/bridge/step-1.ogg"]});
+    let cues = runtime.handle_packet(&state, &step);
     assert_eq!(cues.len(), 1);
     assert!(cues[0].sound.contains("steps/bridge/"));
     state.apply(&packet).unwrap();

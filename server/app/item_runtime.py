@@ -26,7 +26,8 @@ from .item_catalog import (
 from .item_service import ItemService
 from .item_sessions import ItemSessions
 from .item_editor import editor_fields, resolve_edit
-from .item_targets import nearby_items
+from .item_targets import ItemTargetProjection, PURPOSE_ACTIONS
+from .structure_service import StructureService
 from .item_geometry import (
     END_COORDINATES,
     ITEM_DIMENSIONS,
@@ -104,6 +105,7 @@ class ItemRuntimeHost(Protocol):
     max_carried_items: int
     max_items_per_user: int
     platform_service: PlatformService
+    structure_service: StructureService
 
     def _client_has_permission(self, client: ClientConnection, key: str) -> bool: ...
 
@@ -343,17 +345,21 @@ class ItemRuntime:
                 )
             return True
         if isinstance(packet, ItemActionsPacket):
-            candidates = (
-                nearby_items(self.items.values(), client)
-                if packet.nearby
-                else list(self.items.values())
-            )
+            projection = ItemTargetProjection(self, client)
+            projected = projection.selection(packet.purpose) if packet.purpose else None
+            candidates = projection.nearby if packet.nearby else projection.items
             items = [
                 item
                 for item in candidates
                 if packet.itemId is None or item.id == packet.itemId
             ]
-            actions = {item.id: self.available_actions(client, item) for item in items}
+            if projected is not None:
+                items = [
+                    self.items[target["itemId"]]
+                    for target in projected["targets"]
+                    if target["kind"] == "item"
+                ]
+            actions = {item.id: projection.actions(item) for item in items}
             default_use = client.elevator_id
             if not any(
                 action.id == "use" for action in actions.get(default_use or "", [])
@@ -366,6 +372,15 @@ class ItemRuntime:
                     itemOrder=[item.id for item in items],
                     defaultUseItemId=default_use,
                     items=actions,
+                    management={
+                        item_id: [
+                            action
+                            for action in rows
+                            if action.id in PURPOSE_ACTIONS["manage"]
+                        ]
+                        for item_id, rows in actions.items()
+                    },
+                    selection=projected,
                 ),
             )
             return True
@@ -427,8 +442,16 @@ class ItemRuntime:
             return True
         return False
 
+    def selection(self, client: ClientConnection, purpose: str) -> dict:
+        """Project the targets used by both command availability and client pickers."""
+        return ItemTargetProjection(self, client).selection(purpose)
+
     def available_actions(
-        self, client: ClientConnection, item: WorldItem
+        self,
+        client: ClientConnection,
+        item: WorldItem,
+        *,
+        projection: ItemTargetProjection | None = None,
     ) -> list[ItemActionDescriptor]:
         """Project currently applicable item actions from the grid's live state."""
 
@@ -466,7 +489,11 @@ class ItemRuntime:
         ):
             if item.carrierId == client.id:
                 add("drop")
-            elif self._can_receive_carried_item(client, item):
+            elif self._can_receive_carried_item(
+                client,
+                item,
+                carried_items=projection.carried_items if projection else None,
+            ):
                 add("pickup")
         for definition in ITEM_MANAGEMENT_ACTION_DEFINITIONS:
             action = definition["id"]
@@ -487,7 +514,11 @@ class ItemRuntime:
             elif action == "duplicate":
                 allowed = allowed and (
                     not client.user_id
-                    or self._owned_item_count(client.user_id)
+                    or (
+                        projection.owned_item_count
+                        if projection
+                        else self._owned_item_count(client.user_id)
+                    )
                     < self.host.max_items_per_user
                 )
             if allowed:
@@ -1979,11 +2010,16 @@ class ItemRuntime:
         return self._item_permission(client, item, "pickup_drop")
 
     def _can_receive_carried_item(
-        self, client: ClientConnection, item: WorldItem
+        self,
+        client: ClientConnection,
+        item: WorldItem,
+        *,
+        carried_items: list[WorldItem] | None = None,
     ) -> bool:
         """Return whether a client has a carrying slot for one transferred item."""
 
-        carried_items = self.item_service.find_carried_items(client.id)
+        if carried_items is None:
+            carried_items = self.item_service.find_carried_items(client.id)
         carried_count = sum(
             carried_item.id != item.id for carried_item in carried_items
         )

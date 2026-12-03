@@ -31,6 +31,7 @@ from websockets.protocol import State
 
 from . import builder_authoring, builder_list, rectangle_editor, command_palette
 from .auth_service import AuthError, AuthService, AuthSession, VerifiedLogin
+from .audio_projections import AudioProjections
 from .chat_submission import parse_chat_submission
 from .teleport_targets import TeleportTargetRuntime, TeleportTargetCallbacks
 from .media_authorization import MediaAuthorization, TOKEN_TTL_SECONDS
@@ -52,6 +53,7 @@ from .travelator_service import TravelatorError, TravelatorService
 from .travelator_runtime import TravelatorRuntime
 from .movement import resolve_walk_step
 from .locate import locate
+from .main_bindings import main_help, main_key_bindings
 from .models import (
     TravelatorAuthoringPacket,
     TravelatorAuthoringResultPacket,
@@ -97,6 +99,7 @@ from .item_catalog import (
 from .item_runtime import ItemRuntime
 from .item_service import ItemService
 from .world_state import CheckpointError, PAGE_SIZE, WorldStateStore
+from . import checkpoint_presentation
 from .world_restore import public_world, reconcile_world_restore
 from .world_gate import WorldMutationGate
 from . import travelator_authoring
@@ -152,8 +155,6 @@ from .models import (
     PrivateMessageDeliveryPacket,
     CheckpointActionPacket,
     CheckpointResultPacket,
-    CheckpointPreview,
-    CheckpointSummary,
     ClientPacket,
     FacingDeg,
     ItemAddPacket,
@@ -535,6 +536,9 @@ class SignalingServer:
             ),
             self.item_runtime.item_sessions.project,
         )
+
+        self.audio_projections = AudioProjections(self)
+        self.audio_projections.register(self.delivery)
 
     def _project_door_actions(
         self, client: ClientConnection, event: object
@@ -937,6 +941,7 @@ class SignalingServer:
                 role=client.role,
                 permissions=permissions,
                 builderMenu=builder_menu(set(permissions)),
+                checkpointUi=checkpoint_presentation.controls(set(permissions)),
                 userActions=user_actions(
                     self._client_has_permission(client, "chat.send")
                 ),
@@ -1543,6 +1548,7 @@ class SignalingServer:
 
         self.media_authorization.change(client.id, None, client.media_token_expires_at)
         self._door_action_snapshots.pop(client.id, None)
+        self.audio_projections.forget(client.id)
         if self.authenticated_clients.get(client.websocket) is client:
             self.authenticated_clients.pop(client.websocket, None)
         websocket = client.websocket
@@ -2144,11 +2150,18 @@ class SignalingServer:
             },
             "itemTypeOrder": list(ITEM_TYPE_SEQUENCE),
             "itemTypes": item_types,
-            "commandMetadata": {"mainModeActions": command_palette.COMMANDS},
+            "commandMetadata": {
+                "mainModeActions": command_palette.COMMANDS,
+                "bindings": main_key_bindings(command_palette.COMMANDS),
+                "help": main_help(command_palette.COMMANDS),
+            },
             "userActions": user_actions(
                 client is not None and self._client_has_permission(client, "chat.send")
             ),
             "itemManagement": {"actions": list(ITEM_MANAGEMENT_ACTION_DEFINITIONS)},
+            "checkpointUi": checkpoint_presentation.controls(
+                (client.permissions or set()) if client else set()
+            ),
             "adminMenu": {"actions": self._build_admin_menu_actions_for_client(client)},
         }
 
@@ -3591,16 +3604,11 @@ class SignalingServer:
     def _can_manage_checkpoint(self, client: ClientConnection, action: str) -> bool:
         """Check both operation authority and required preview visibility."""
 
-        permission = {
-            "capture": "world.checkpoint.capture",
-            "list": "world.checkpoint.view",
-            "preview": "world.checkpoint.view",
-            "restore": "world.checkpoint.restore",
-        }[action]
-        return self._client_has_permission(client, permission) and (
-            action != "restore"
-            or self._client_has_permission(client, "world.checkpoint.view")
-        )
+        if client.revoked or not client.authenticated or not client.user_id:
+            return False
+        if client.permissions is None:
+            client.permissions = self.auth_service.get_user_permissions(client.user_id)
+        return checkpoint_presentation.permits(client.permissions, action)
 
     async def _handle_checkpoint_packet(
         self, client: ClientConnection, packet: CheckpointActionPacket
@@ -3613,6 +3621,7 @@ class SignalingServer:
             action=packet.action,
             ok=False,
             message="Not authorized to manage world checkpoints.",
+            ui=checkpoint_presentation.controls(client.permissions or set()),
         )
         if not self._can_manage_checkpoint(client, packet.action):
             await self.delivery.send(client, result)
@@ -3621,22 +3630,26 @@ class SignalingServer:
         try:
             if packet.action == "capture":
                 captured = self.world_store.capture(packet.label.strip(), creator)
-                result.checkpoints = [CheckpointSummary.model_validate(captured)]
+                result.checkpoints = [checkpoint_presentation.summary(captured)]
                 result.message = "Checkpoint saved."
             elif packet.action == "list":
                 page = self.world_store.list_checkpoints(packet.page)
                 result.checkpoints = [
-                    CheckpointSummary.model_validate(entry)
+                    checkpoint_presentation.summary(entry)
                     for entry in page["checkpoints"]
                 ]
                 result.page = packet.page
                 result.hasNext = (packet.page + 1) * PAGE_SIZE < page["total"]
+                result.navigationRows = checkpoint_presentation.navigation(
+                    packet.page, result.hasNext, not result.checkpoints
+                )
                 result.message = "World checkpoints."
             elif packet.action == "preview":
                 if packet.checkpointId is None:
                     raise CheckpointError("Choose a checkpoint to preview.")
-                result.preview = CheckpointPreview.model_validate(
-                    self.world_store.preview(packet.checkpointId)
+                result.preview = checkpoint_presentation.preview(
+                    self.world_store.preview(packet.checkpointId),
+                    client.permissions or set(),
                 )
                 result.message = "Checkpoint preview ready."
             else:
@@ -3644,8 +3657,9 @@ class SignalingServer:
                     raise CheckpointError(
                         "Preview this checkpoint before restoring it."
                     )
-                current_preview = CheckpointPreview.model_validate(
-                    self.world_store.preview(packet.checkpointId)
+                current_preview = checkpoint_presentation.preview(
+                    self.world_store.preview(packet.checkpointId),
+                    client.permissions or set(),
                 )
                 if current_preview.worldRevision != packet.worldRevision:
                     result.preview = current_preview
@@ -3662,7 +3676,7 @@ class SignalingServer:
                     self._pending_state_save_handle = None
                 self._pending_state_save_started_at = None
                 await reconcile_world_restore(self)
-                summary = CheckpointSummary.model_validate(restored["checkpoint"])
+                summary = checkpoint_presentation.summary(restored["checkpoint"])
                 result.checkpoints = [summary]
                 result.message = f"Restored checkpoint {summary.label or summary.id}."
                 if not restored["durable"]:
@@ -3849,6 +3863,9 @@ class SignalingServer:
                         action=packet.action,
                         ok=False,
                         message=rejection,
+                        ui=checkpoint_presentation.controls(
+                            client.permissions or set()
+                        ),
                     ),
                 )
                 return

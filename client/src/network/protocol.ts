@@ -24,6 +24,14 @@ const actionMetadataSchema = z.object({
   tooltip: z.string().optional(),
 });
 
+const checkpointUiSchema = z.object({
+  title: z.string(), listTitle: z.string(), previewTitle: z.string(), confirmTitle: z.string(),
+  homeRows: z.array(actionMetadataSchema),
+  allowedActions: z.array(z.string()),
+  labelField: z.object({ title: z.string(), label: z.string(), prompt: z.string(), maxLength: z.number().int().positive() }),
+});
+export type CheckpointUi = z.infer<typeof checkpointUiSchema>;
+
 export const commandMenuResultSchema = z.object({
   type: z.literal('command_menu_result'), requestId: z.string(),
   actions: z.array(actionMetadataSchema.extend({ shortcut: z.string(), section: z.string() })),
@@ -274,6 +282,7 @@ export const welcomeMessageSchema = z.object({
     .object({
       itemTypeOrder: z.array(z.string().min(1)),
       userActions: z.array(actionMetadataSchema).optional(),
+      checkpointUi: checkpointUiSchema.optional(),
       builderCatalog: z.record(z.string(), builderFieldsSchema).optional(),
       itemTypes: z.array(
         z.preprocess(omitUnknownItemControls, z.object({
@@ -318,6 +327,8 @@ export const welcomeMessageSchema = z.object({
       commandMetadata: z
         .object({
           mainModeActions: z.array(actionMetadataSchema).optional(),
+          bindings: z.record(z.string(), z.string()).optional(),
+            help: z.object({ navigationHint: z.string().optional(), sections: z.array(z.object({ title: z.string(), items: z.array(z.object({ keys: z.string(), description: z.string() })) })) }).optional(),
         })
         .optional(),
       itemManagement: z
@@ -515,6 +526,17 @@ export const itemActionsResultSchema = z.object({
   itemOrder: z.array(z.string()).optional(),
   defaultUseItemId: z.string().nullish(),
   items: z.record(z.string(), z.array(z.object({ id: z.string(), label: z.string(), tooltip: z.string() }))),
+  management: z.record(z.string(), z.array(z.object({ id: z.string(), label: z.string(), tooltip: z.string() }))),
+  selection: z.object({
+    purpose: z.enum(['edit', 'manage', 'pickup', 'use', 'secondaryUse', 'inspect']),
+    title: z.string(),
+    emptyMessage: z.string(),
+    defaultTargetId: z.string().nullable(),
+    targets: z.array(z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('item'), id: z.string(), itemId: z.string(), label: z.string(), tooltip: z.string() }),
+      z.object({ kind: z.literal('door'), id: z.string(), door: doorActionTargetSchema, label: z.string(), tooltip: z.string() }),
+    ])),
+  }).nullish(),
 });
 
 export const itemActionResultSchema = z.object({
@@ -634,6 +656,7 @@ export const authPermissionsSchema = z.object({
   permissions: z.array(z.string()),
   builderMenu: builderFieldsSchema.nullish(),
   userActions: z.array(actionMetadataSchema).optional(),
+  checkpointUi: checkpointUiSchema.optional(),
   adminMenuActions: z.array(actionMetadataSchema).optional(),
 });
 
@@ -780,17 +803,21 @@ export const worldSoundSchema = z.object({
 const checkpointSummarySchema = z.object({
   id: z.string(), label: z.string(), createdAt: z.number().int(), createdBy: z.string(),
   counts: z.record(z.string(), z.number().int().nonnegative()),
+  displayName: z.string(), countsText: z.string(), tooltip: z.string(),
 });
 const checkpointPreviewSchema = z.object({
   checkpoint: checkpointSummarySchema, worldRevision: z.string(),
   changes: z.record(z.string(), z.object({ added: z.number().int(), removed: z.number().int(), modified: z.number().int() })),
   warnings: z.array(z.string()),
+  summary: z.string(), rows: z.array(actionMetadataSchema),
+  confirmationPrompt: z.string(), confirmationRows: z.array(actionMetadataSchema),
 });
 const checkpointResultSchema = z.object({
   type: z.literal('checkpoint_result'), ok: z.boolean(), action: z.enum(['capture', 'list', 'preview', 'restore']), message: z.string(),
   requestId: z.string().nullish(),
   checkpoints: z.array(checkpointSummarySchema).nullish(), page: z.number().int().nonnegative().nullish(), hasNext: z.boolean().nullish(),
   preview: checkpointPreviewSchema.nullish(),
+  ui: checkpointUiSchema.nullish(), navigationRows: z.array(actionMetadataSchema).optional(),
 });
 const worldRestoredSchema = z.object({
   type: z.literal('world_restored'), items: z.array(itemSchema), structures: z.array(wallStructureSchema),
@@ -834,7 +861,17 @@ export type BuilderAuthoring = {
   expectedRevision?: string; field?: string; value?: string | number | boolean; operation?: RelativePropertyOperation; pin?: string;
 };
 
+export const voiceSubscriptionsSchema = z.object({
+  type: z.literal('voice_subscriptions'), peerIds: z.array(z.string()),
+});
+export const movementCueSchema = z.object({
+  type: z.literal('movement_cue'), id: z.string(), kind: z.enum(['step', 'entrance']),
+  sounds: z.array(z.string()).min(1), x: z.number(), y: z.number(), z: z.number(), acousticZoneId: z.string(),
+});
+
 export const incomingMessageSchema = z.discriminatedUnion('type', [
+  voiceSubscriptionsSchema,
+  movementCueSchema,
   doorActionsSchema,
   commandMenuResultSchema,
   worldReadoutResultSchema,
@@ -945,7 +982,7 @@ export type OutgoingMessage =
   | { type: 'ping'; clientSentAt: number }
   | { type: 'item_add'; itemType: string }
   | { type: 'item_pickup'; itemId: string }
-  | { type: 'item_actions'; requestId: string; itemId?: string; nearby?: boolean }
+  | { type: 'item_actions'; requestId: string; itemId?: string; nearby?: boolean; purpose?: 'edit' | 'manage' | 'pickup' | 'use' | 'secondaryUse' | 'inspect' }
   | { type: 'item_drop'; itemId: string; x: number; y: number; z: number }
   | { type: 'item_delete'; itemId: string }
   | { type: 'item_duplicate'; itemId: string }

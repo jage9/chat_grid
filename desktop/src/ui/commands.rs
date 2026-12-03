@@ -2,43 +2,21 @@
 use super::{App, ItemPurpose, Screen, browser, dialogs, epoch_millis};
 use serde_json::json;
 use wxdragon::WxWidget;
-use wxdragon::prelude::{WXK_ESCAPE, WXK_F10, WXK_MENU, WXK_RETURN, WXK_WINDOWS_MENU};
+use wxdragon::prelude::*;
 
-pub(super) fn resolve(code: i32, letter: char, shift: bool) -> Option<&'static str> {
-    Some(match (code, letter, shift) {
-        (_, 'v', true) => "calibrateMicrophone",
-        (_, 'v', false) => "openMicGainEdit",
-        (_, 'm', false) => "toggleMute",
-        (_, 'c', false) => "speakCoordinates",
-        (_, 'p', false) => "pingServer",
-        (_, 'l', true) => "listUsers",
-        (_, 'i', true) => "listItems",
-        (_, 'a', true) => "addItem",
-        (_, 'w', true) => "openWorldBuilder",
-        (_, 'o', false) => "editItem",
-        (_, 'o', true) => "inspectItem",
-        (_, 'z', true) => "openAdminMenu",
-        (_, 'z', false) => "openItemManagement",
-        (_, 'd', true) => "pickupDropItem",
-        (_, 'h', false) => "speakHeldItems",
-        (WXK_RETURN, _, false) => "useItem",
-        (WXK_RETURN, _, true) => "secondaryUseItem",
-        (_, 'f', false) => "speakFacing",
-        (_, 'u', false) => "speakUsers",
-        (_, 'n', false) => "editNickname",
-        (_, '?', _) => "openHelp",
-        (WXK_ESCAPE, _, false) => "escape",
-        (_, 'q', false) => "turnLeft",
-        (_, 'e', false) => "turnRight",
-        (_, '/', _) => "openChat",
-        (_, '\'', _) => "openPrivateChat",
-        (_, 'e', true) => "openEffectSelect",
-        (_, '+' | '=', true) => "effectValueUp",
-        (_, '_' | '-', true) => "effectValueDown",
-        (_, 'i', false) => "locateNearestItem",
-        (_, 'l', false) => "locateNearestUser",
-        _ => return None,
-    })
+pub(super) fn resolve(
+    bindings: &serde_json::Value,
+    code: i32,
+    letter: char,
+    shift: bool,
+) -> Option<&str> {
+    let key = chatgrid::shortcut::physical_key(code, letter as i32)?;
+    let chord = if shift {
+        format!("Shift+{key}")
+    } else {
+        key.into()
+    };
+    bindings.get(chord)?.as_str()
 }
 
 impl App {
@@ -108,15 +86,7 @@ impl App {
             }
             "toggleVoiceLayer" | "toggleItemLayer" | "toggleMediaLayer" | "toggleWorldLayer"
             | "masterVolumeUp" | "masterVolumeDown" => {
-                let letter = match command {
-                    "toggleVoiceLayer" => '1',
-                    "toggleItemLayer" => '2',
-                    "toggleMediaLayer" => '3',
-                    "toggleWorldLayer" => '4',
-                    "masterVolumeUp" => '=',
-                    _ => '-',
-                };
-                self.audio_key(letter);
+                self.adjust_audio(command);
             }
             "chatPrev" => self.review_chat(super::history::Review::Previous),
             "chatNext" => self.review_chat(super::history::Review::Next),
@@ -438,11 +408,41 @@ mod tests {
     }
     #[test]
     fn keyboard_shortcuts_keep_their_documented_modifiers() {
-        assert_eq!(resolve(WXK_ESCAPE, '\0', true), None);
-        assert_eq!(resolve(WXK_ESCAPE, '\0', false), Some("escape"));
-        assert_eq!(resolve(0, 'a', false), None);
-        assert_eq!(resolve(0, 'a', true), Some("addItem"));
-        assert_eq!(resolve(WXK_RETURN, '\0', true), Some("secondaryUseItem"));
+        let bindings: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../client/src/input/keyBindings.fixture.json"
+        ))
+        .unwrap();
+        assert_eq!(resolve(&bindings, WXK_ESCAPE, '\0', true), None);
+        assert_eq!(resolve(&bindings, WXK_ESCAPE, '\0', false), Some("escape"));
+        assert_eq!(resolve(&bindings, 65, 'a', false), Some("walkWest"));
+        assert_eq!(resolve(&bindings, 65, 'a', true), Some("addItem"));
+        assert_eq!(
+            resolve(&bindings, WXK_RETURN, '\0', true),
+            Some("secondaryUseItem")
+        );
+        assert_eq!(resolve(&bindings, 52, '$', true), Some("toggleHrtf"));
+        assert_eq!(
+            resolve(&bindings, WXK_NUMPAD_ADD, '+', true),
+            Some("masterVolumeUp")
+        );
+        let changed = json!({"Shift+KeyA":"speakCoordinates", "KeyJ":"walkEast"});
+        assert_eq!(resolve(&changed, 65, 'a', true), Some("speakCoordinates"));
+        assert_eq!(resolve(&changed, 74, 'j', false), Some("walkEast"));
+        assert_eq!(resolve(&changed, 67, 'c', false), None);
+        let changed = json!({"Shift+Semicolon":"openChat","F2":"speakCoordinates","Home":"locateNearestItem","NumpadEnter":"useItem"});
+        assert_eq!(resolve(&changed, 59, ':', true), Some("openChat"));
+        assert_eq!(
+            resolve(&changed, WXK_F2, '\0', false),
+            Some("speakCoordinates")
+        );
+        assert_eq!(
+            resolve(&changed, WXK_HOME, '\0', false),
+            Some("locateNearestItem")
+        );
+        assert_eq!(
+            resolve(&changed, WXK_NUMPAD_ENTER, '\r', false),
+            Some("useItem")
+        );
     }
 }
 

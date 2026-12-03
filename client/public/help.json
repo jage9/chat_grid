@@ -13,7 +13,13 @@
         },
         {
           "keys": "Arrow keys or W/A/S/D",
-          "description": "Move on the grid"
+          "description": "Move on the grid",
+          "commands": [
+            "walkNorth",
+            "walkSouth",
+            "walkWest",
+            "walkEast"
+          ]
         },
         {
           "keys": "Shift+K / Applications / Shift+F10",
@@ -21,23 +27,43 @@
         },
         {
           "keys": "C",
-          "description": "Speak your coordinates"
+          "description": "Speak your coordinates",
+          "commands": [
+            "speakCoordinates"
+          ]
         },
         {
           "keys": "F",
-          "description": "Announce facing direction"
+          "description": "Announce facing direction",
+          "commands": [
+            "speakFacing"
+          ]
         },
         {
           "keys": "Q / E",
-          "description": "Turn facing left/right 45 degrees"
+          "description": "Turn facing left/right 45 degrees",
+          "commands": [
+            "turnLeft",
+            "turnRight"
+          ]
         },
         {
           "keys": "N",
-          "description": "Change nickname"
+          "description": "Change nickname",
+          "commands": [
+            "editNickname"
+          ]
         },
         {
           "keys": "Escape",
-          "description": "Disconnect/cancel"
+          "description": "Disconnect from the grid",
+          "commands": [
+            "escape"
+          ]
+        },
+        {
+          "keys": "Escape",
+          "description": "Cancel menus and editors"
         }
       ]
     },
@@ -46,19 +72,31 @@
       "items": [
         {
           "keys": "L",
-          "description": "Locate nearest user"
+          "description": "Locate nearest user",
+          "commands": [
+            "locateNearestUser"
+          ]
         },
         {
           "keys": "Shift+L",
-          "description": "List users; Enter teleports to that user, left/right arrow adjusts volume"
+          "description": "List users; Enter teleports to that user, left/right arrow adjusts volume",
+          "commands": [
+            "listUsers"
+          ]
         },
         {
           "keys": "U",
-          "description": "Speak connected users"
+          "description": "Speak connected users",
+          "commands": [
+            "speakUsers"
+          ]
         },
         {
           "keys": "Slash",
-          "description": "Start chat"
+          "description": "Start chat",
+          "commands": [
+            "openChat"
+          ]
         },
         {
           "keys": "Slash commands",
@@ -66,11 +104,19 @@
         },
         {
           "keys": "Comma / Period",
-          "description": "Previous/next message"
+          "description": "Previous/next message",
+          "commands": [
+            "chatPrev",
+            "chatNext"
+          ]
         },
         {
           "keys": "Less Than / Greater Than",
-          "description": "First/last message"
+          "description": "First/last message",
+          "commands": [
+            "chatFirst",
+            "chatLast"
+          ]
         }
       ]
     },
@@ -79,47 +125,80 @@
       "items": [
         {
           "keys": "H",
-          "description": "What are you holding?"
+          "description": "What are you holding?",
+          "commands": [
+            "speakHeldItems"
+          ]
         },
         {
           "keys": "I",
-          "description": "Locate nearest item"
+          "description": "Locate nearest item",
+          "commands": [
+            "locateNearestItem"
+          ]
         },
         {
           "keys": "Shift+I",
-          "description": "List items; Enter teleports to that item"
+          "description": "List items; Enter teleports to that item",
+          "commands": [
+            "listItems"
+          ]
         },
         {
           "keys": "Shift+A",
-          "description": "Add item"
+          "description": "Add item",
+          "commands": [
+            "addItem"
+          ]
         },
         {
           "keys": "O",
-          "description": "Edit item properties"
+          "description": "Edit item properties",
+          "commands": [
+            "editItem"
+          ]
         },
         {
           "keys": "Shift+O",
-          "description": "Read all item properties"
+          "description": "Read all item properties",
+          "commands": [
+            "inspectItem"
+          ]
         },
         {
           "keys": "Shift+D",
-          "description": "Pick up or drop item"
+          "description": "Pick up or drop item",
+          "commands": [
+            "pickupDropItem"
+          ]
         },
         {
           "keys": "Z",
-          "description": "Manage items"
+          "description": "Manage items",
+          "commands": [
+            "openItemManagement"
+          ]
         },
         {
           "keys": "Enter",
-          "description": "Use item"
+          "description": "Use item",
+          "commands": [
+            "useItem"
+          ]
         },
         {
           "keys": "Shift+Enter",
-          "description": "Secondary item action"
+          "description": "Secondary item action",
+          "commands": [
+            "secondaryUseItem"
+          ]
         },
         {
           "keys": "Shift+W",
-          "description": "World Builder"
+          "description": "World Builder",
+          "commands": [
+            "openWorldBuilder"
+          ]
         }
       ]
     },
@@ -128,59 +207,103 @@
       "items": [
         {
           "keys": "P",
-          "description": "Ping server"
+          "description": "Ping server",
+          "commands": [
+            "pingServer"
+          ]
         },
         {
           "keys": "M",
-          "description": "Mute/unmute yourself"
+          "description": "Mute/unmute yourself",
+          "commands": [
+            "toggleMute"
+          ]
         },
         {
           "keys": "Shift+M",
-          "description": "Toggle stereo/mono output"
+          "description": "Toggle stereo/mono output",
+          "commands": [
+            "toggleOutputMode"
+          ]
         },
         {
           "keys": "! (Shift+1)",
-          "description": "Toggle loopback monitor"
+          "description": "Toggle loopback monitor",
+          "commands": [
+            "toggleLoopback"
+          ]
         },
         {
           "keys": "1",
-          "description": "Toggle voice layer"
+          "description": "Toggle voice layer",
+          "commands": [
+            "toggleVoiceLayer"
+          ]
         },
         {
           "keys": "2",
-          "description": "Toggle item sounds layer"
+          "description": "Toggle item sounds layer",
+          "commands": [
+            "toggleItemLayer"
+          ]
         },
         {
           "keys": "3",
-          "description": "Toggle media layer"
+          "description": "Toggle media layer",
+          "commands": [
+            "toggleMediaLayer"
+          ]
         },
         {
           "keys": "4",
-          "description": "Toggle world layer"
+          "description": "Toggle world layer",
+          "commands": [
+            "toggleWorldLayer"
+          ]
         },
         {
           "keys": "Shift+4",
-          "description": "Toggle HRTF mode"
+          "description": "Toggle HRTF mode",
+          "commands": [
+            "toggleHrtf"
+          ]
         },
         {
           "keys": "Shift+E",
-          "description": "Select voice effect"
+          "description": "Select voice effect",
+          "commands": [
+            "openEffectSelect"
+          ]
         },
         {
           "keys": "Underscore or Plus",
-          "description": "Lower/raise active effect value"
+          "description": "Lower/raise active effect value",
+          "commands": [
+            "effectValueDown",
+            "effectValueUp"
+          ]
         },
         {
           "keys": "Dash or Equals",
-          "description": "Lower/raise master volume"
+          "description": "Lower/raise master volume",
+          "commands": [
+            "masterVolumeDown",
+            "masterVolumeUp"
+          ]
         },
         {
           "keys": "V",
-          "description": "Set mic volume"
+          "description": "Set mic volume",
+          "commands": [
+            "openMicGainEdit"
+          ]
         },
         {
           "keys": "Shift+V",
-          "description": "Microphone calibration"
+          "description": "Microphone calibration",
+          "commands": [
+            "calibrateMicrophone"
+          ]
         }
       ]
     }

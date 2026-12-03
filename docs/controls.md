@@ -1,6 +1,6 @@
 # Controls Reference
 
-This document is the authoritative keymap for the client.
+This reference describes the default controls for ChatGrid. Each grid supplies its normal gameplay bindings when you connect.
 
 ## Page focus
 
@@ -62,10 +62,10 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - `I`: Locate nearest item
 - `Shift+I`: List unheld items on your current elevation, nearest occupied footprint first, and teleport to the selected item with `Enter`
 - `Shift+A`: Add item. Browse item types alphabetically or type the first letter of a name.
-- `O`: Edit item properties
+- `O`: Edit an eligible item's properties from anywhere on the grid.
 - `Shift+O`: Inspect all item properties
 - `Shift+D`: Pick up or drop item
-- `Z`: Manage items on your square or in your hands.
+- `Z`: Manage eligible items from anywhere on the grid. Each item menu offers only its currently allowed actions. Pickup and deletion retain their proximity requirements.
 - `Duplicate here` in item management creates a separate copy on your square, owned by you, and returns you to the grid with a status message. Anyone with item creation permission can duplicate another user's ground item, including from the item list or map. The usual creation quota and rate limit apply.
 - `Hand to user`: Select an eligible nearby user to receive a held item without changing ownership.
 - `Transfer ownership`: Change an item’s owner without moving it or changing who holds it.
@@ -174,6 +174,8 @@ Applies to effect select, user/item list modes, item selection, item property li
 - First-letter navigation: jump to next matching entry
 
 ## Command Palette
+
+Web and Windows load the normal grid keyboard bindings when they connect. Held walking keys combine on each axis, and opposing directions cancel.
 
 Opening the normal grid command list requests current rows from the server. The grid supplies their ordering, labels, shortcuts and Space help using current permissions and world targets. Clients report their supported commands and local help/history availability. Escape can dismiss a pending menu, and a late response cannot reopen it. Actions continue to recheck their world rules when selected.
 The Windows command list stays open while its current server result is pending, including when other grid packets refresh the view before that result arrives.

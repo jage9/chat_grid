@@ -112,6 +112,22 @@ def main():
                     CHATGRID_TEST_VOICE_RECEIVER=token(secret, "listener"),
                     CHATGRID_TEST_VOICE_API_SECRET=secret,
                     PYTHONPATH=str(desktop.parent / "server"),
+                    CHATGRID_TEST_VOICE_SCENARIOS=str(Path(tmp, "scenarios.json")),
+                )
+                subprocess.run(
+                    [
+                        "uv",
+                        "run",
+                        "--project",
+                        "../server",
+                        "--frozen",
+                        "python",
+                        "scripts/voice_scenarios.py",
+                        env["CHATGRID_TEST_VOICE_SCENARIOS"],
+                    ],
+                    cwd=desktop,
+                    env=env,
+                    check=True,
                 )
                 subprocess.run(
                     [

@@ -22,6 +22,7 @@ import uuid
 
 from .ambiance_service import AmbianceService
 from .item_service import ItemService
+from .models import CHECKPOINT_LABEL_MAX_LENGTH
 from .region_service import RegionService
 from .travelator_service import TravelatorService
 from .platform_service import PlatformService
@@ -433,8 +434,10 @@ class WorldStateStore:
         """Publish a complete immutable checkpoint at the current mutation boundary."""
 
         label = label.strip()
-        if len(label) > 100:
-            raise CheckpointError("Checkpoint labels must be 100 characters or less.")
+        if len(label) > CHECKPOINT_LABEL_MAX_LENGTH:
+            raise CheckpointError(
+                f"Checkpoint labels must be {CHECKPOINT_LABEL_MAX_LENGTH} characters or less."
+            )
         data = self._validate(self._snapshot())
         identifier = uuid.uuid4().hex
         manifest = {

@@ -286,6 +286,28 @@ function Invoke-Element($Element) {
     }
 }
 
+function Assert-MenuRows($List, [string[]]$Expected) {
+    $condition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+    $deadline = [DateTime]::UtcNow.AddSeconds(8)
+    do {
+        $names = @($List.FindAll([Windows.Automation.TreeScope]::Descendants, $condition) | ForEach-Object { $_.Current.Name })
+        if (($names -join "`n") -ceq ($Expected -join "`n")) { return }
+        if ([DateTime]::UtcNow -ge $deadline) { throw "Expected ordered menu rows '$($Expected -join ' | ')', got '$($names -join ' | ')'." }
+        Start-Sleep -Milliseconds 50
+    } while ($true)
+}
+
+function Return-ToGrid {
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ($grid.Current.IsOffscreen -or -not $grid.Current.IsKeyboardFocusable -or -not $grid.Current.IsEnabled) {
+        if ([DateTime]::UtcNow -ge $deadline) { throw 'The item screen did not return to the grid.' }
+        $menu = Find-NamedElement $window 'Menu' -ControlType ([Windows.Automation.ControlType]::List)
+        [void][ChatGridTestDesktop]::PostMessage([IntPtr]$menu.Current.NativeWindowHandle,0x0100,[IntPtr]27,[IntPtr]::Zero)
+        Start-Sleep -Milliseconds 100
+    }
+    $grid.SetFocus()
+}
+
 try {
     # Discover the frame through Win32 first. A WM_NULL roundtrip waits for the
     # startup callback to finish before UIA can cache fallback HWND proxies.
@@ -635,6 +657,29 @@ try {
         }
         Write-Output 'PASS: I locates a widget here and L locates a second logged-in user with direction, distance, position, and held item.'
         [void][ChatGridTestDesktop]::PostMessage($gridHandle, 0x0100, [IntPtr]79, [IntPtr]::Zero)
+        $itemChoices = Find-NamedElement $window 'Menu' -ControlType ([Windows.Automation.ControlType]::List)
+        Find-NamedElement $window 'Edit item' -ControlType ([Windows.Automation.ControlType]::Text) | Out-Null
+        Find-NamedElement $itemChoices 'Beacon, 0, 0, 40' | Out-Null
+        Find-NamedElement $itemChoices 'Test lift, 1, 0, 0' | Out-Null
+        Invoke-Element (Find-NamedElement $itemChoices 'Remote widget, 10, 10, 40')
+        $remoteEditor = Find-NamedElement $window 'Menu' -ControlType ([Windows.Automation.ControlType]::List)
+        Find-NamedElement $remoteEditor 'Title: Remote widget' | Out-Null
+        Return-ToGrid
+        [void][ChatGridTestDesktop]::PostMessage($gridHandle,0x0100,[IntPtr]90,[IntPtr]::Zero)
+        $itemChoices = Find-NamedElement $window 'Menu' -ControlType ([Windows.Automation.ControlType]::List)
+        Invoke-Element (Find-NamedElement $itemChoices 'Remote widget, 10, 10, 40')
+        $remoteActions = Find-NamedElement $window 'Menu' -ControlType ([Windows.Automation.ControlType]::List)
+        Find-NamedElement $remoteActions 'Duplicate here' | Out-Null
+        Find-NamedElement $remoteActions 'Transfer ownership' | Out-Null
+        foreach ($excludedAction in @('Edit item', 'Inspect', 'Pick up item')) {
+            $actionCondition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $excludedAction)
+            if ($null -ne $remoteActions.FindFirst([Windows.Automation.TreeScope]::Descendants, $actionCondition)) { throw "Z management included the context action $excludedAction." }
+        }
+        Return-ToGrid
+        Write-Output 'PASS: O edits a distant owned widget, Z offers its applicable actions, and remote pickup stays unavailable.'
+        [void][ChatGridTestDesktop]::PostMessage($gridHandle,0x0100,[IntPtr]79,[IntPtr]::Zero)
+        $itemChoices = Find-NamedElement $window 'Menu' -ControlType ([Windows.Automation.ControlType]::List)
+        Invoke-Element (Find-NamedElement $itemChoices 'Beacon, 0, 0, 40')
         $editor = Find-NamedElement $window 'Menu' -ControlType ([Windows.Automation.ControlType]::List)
         $titleRow = Find-NamedElement $editor 'Title: Beacon'
         Invoke-Element $titleRow
@@ -809,6 +854,9 @@ try {
             [void][ChatGridTestDesktop]::PostMessage($mainHandle,0x0111,[IntPtr]$builderId,[IntPtr]::Zero)
             $list=Find-NamedElement $window 'Menu' -ControlType ([Windows.Automation.ControlType]::List)
             Invoke-Element (Find-NamedElement $list 'World checkpoints')
+            Invoke-Element (Find-NamedElement $list 'Browse checkpoints')
+            Assert-MenuRows $list @('No saved checkpoints.')
+            [void][ChatGridTestDesktop]::PostMessage([IntPtr]$list.Current.NativeWindowHandle,0x0100,[IntPtr]27,[IntPtr]::Zero)
             Invoke-Element (Find-NamedElement $list 'Save checkpoint')
             $checkpointDialog=Find-NamedElement $root 'Save checkpoint' -ControlType ([Windows.Automation.ControlType]::Window)
             (Editable-Value (Find-NamedElement $checkpointDialog 'Checkpoint label' -ControlType ([Windows.Automation.ControlType]::Edit))).SetValue('Before island')
@@ -896,10 +944,11 @@ try {
             Invoke-Element $entry
             Wait-HistoryContains 'platforms: 0 added, 1 removed'
             Invoke-Element (Find-NamedElement $list 'Restore this checkpoint')
-            Invoke-Element (Find-NamedElement $list 'No')
+            Assert-MenuRows $list @('No', 'Yes')
+            [void][ChatGridTestDesktop]::PostMessage([IntPtr]$list.Current.NativeWindowHandle,0x0100,[IntPtr]13,[IntPtr]::Zero)
             Find-NamedElement $list 'Restore this checkpoint' | Out-Null
             [void][ChatGridTestDesktop]::PostMessage([IntPtr]$list.Current.NativeWindowHandle,0x0100,[IntPtr]13,[IntPtr]::Zero)
-            Invoke-Element (Find-NamedElement $list 'Yes, restore for everyone')
+            Invoke-Element (Find-NamedElement $list 'Yes')
             Wait-HistoryContains 'Restored checkpoint Before island.'
             Write-Output 'PASS: saved a checkpoint, previewed removal of the new platform, cancelled once, and completed a revision-bound restore.'
         }
@@ -1021,7 +1070,8 @@ try {
             }
             [void][ChatGridTestDesktop]::PostMessage($gridHandle, 0x0100, [IntPtr]13, [IntPtr]::Zero)
             $choices = Find-NamedElement $window 'Menu' -ControlType ([Windows.Automation.ControlType]::List)
-            Invoke-Element (Find-NamedElement $choices 'Door, north')
+            Assert-MenuRows $choices @('Door, north', 'Renamed Beacon, 0, 0, 40')
+            [void][ChatGridTestDesktop]::PostMessage([IntPtr]$choices.Current.NativeWindowHandle,0x0100,[IntPtr]13,[IntPtr]::Zero)
             Wait-HistoryLine 'Enter four-digit PIN.'
             $history = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $documentCondition)
             $beforeDigits = $history.GetCurrentPattern([Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(-1)

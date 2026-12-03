@@ -39,6 +39,9 @@ New-Item -Path (Join-Path $restartDir 'resumed') -ItemType File | Out-Null
 Restart-Wait { (Restart-History).Contains('Restart fixture chat') } 'incoming chat on the resumed session'
 Restart-Key $gridHandle 79
 $restartList=Find-NamedElement $window 'Menu' -ControlType ([Windows.Automation.ControlType]::List)
+Find-NamedElement $restartList 'Remote widget, 10, 10, 40' | Out-Null
+Invoke-Element (Find-NamedElement $restartList 'Renamed Beacon, 0, 0, 40')
+$restartList=Find-NamedElement $window 'Menu' -ControlType ([Windows.Automation.ControlType]::List)
 $ownedTitle=Find-NamedElement $restartList 'Title: Renamed Beacon'
 Invoke-Element $ownedTitle
 $ownerEdit=Find-NamedElement $root 'Title' -ControlType ([Windows.Automation.ControlType]::Window)

@@ -5,9 +5,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .builder_catalog import builder_menu
-from .door_actions import available_actions as door_actions
 from .item_geometry import nearest_item_cell
-from .item_targets import nearby_items
+from .item_targets import ItemTargetProjection
 from .models import CommandMenuRequestPacket, CommandMenuResultPacket
 
 if TYPE_CHECKING:
@@ -25,32 +24,14 @@ def project(
     request: CommandMenuRequestPacket,
 ) -> CommandMenuResultPacket:
     """Trust only local help/history facts, and filter to the client's supported actions."""
-    items = tuple(server.items.values())
-    near = nearby_items(items, actor)
-    near_actions = {
-        action.id
-        for item in near
-        for action in server.item_runtime.available_actions(actor, item)
-    }
-    doors = door_actions(server.structure_service, actor)
-    world_actions: set[str] = set()
-    for item in items:
-        world_actions.update(
-            action.id for action in server.item_runtime.available_actions(actor, item)
-        )
-        if "edit" in world_actions and world_actions.intersection(
-            {"delete", "duplicate", "transfer", "hand"}
-        ):
-            break
+    targets = ItemTargetProjection(server.item_runtime, actor)
     peers = [
         peer
         for peer in server.clients.values()
         if peer is not actor and peer.world_ready and not peer.revoked
     ]
     can_create = server._client_has_permission(actor, "item.create") and (
-        not actor.user_id
-        or server.item_runtime._owned_item_count(actor.user_id)
-        < server.max_items_per_user
+        not actor.user_id or targets.owned_item_count < server.max_items_per_user
     )
     facts = {
         "mainHelpAvailable": request.localFacts.get("mainHelpAvailable", False),
@@ -62,21 +43,19 @@ def project(
         "visibleItemCount": any(
             item.carrierId is None
             and nearest_item_cell(item, actor.x, actor.y, actor.z) is not None
-            for item in items
+            for item in targets.items
         ),
         "userCount": bool(peers),
         "nearestUserCount": any(peer.z == actor.z for peer in peers),
-        "hasCarriedItem": "drop" in near_actions,
-        "squareItemCount": "pickup" in near_actions,
-        "usableItemCount": "use" in near_actions,
-        "secondaryItemCount": "secondary_use" in near_actions,
-        "nearbyDoorCount": bool(doors),
-        "nearbyKeypad": any("secondaryLabel" in door for door in doors),
-        "manageableItemCount": bool(
-            world_actions.intersection({"delete", "duplicate", "transfer", "hand"})
-        ),
-        "hasEditableItemTarget": "edit" in world_actions,
-        "hasInspectableItemTarget": bool(near),
+        "hasCarriedItem": targets.has_nearby_action("drop"),
+        "squareItemCount": targets.has_nearby_action("pickup"),
+        "usableItemCount": targets.has_target("use"),
+        "secondaryItemCount": targets.has_target("secondaryUse"),
+        "nearbyDoorCount": bool(targets.doors),
+        "nearbyKeypad": any("secondaryLabel" in door for door in targets.doors),
+        "manageableItemCount": targets.has_target("manage"),
+        "hasEditableItemTarget": targets.has_target("edit"),
+        "hasInspectableItemTarget": targets.has_target("inspect"),
         "inElevator": bool(
             actor.elevator_id
             and actor.elevator_id in server.items

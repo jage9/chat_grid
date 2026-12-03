@@ -10,6 +10,7 @@ from .door_policy import PIN_LENGTH
 from .names import CHAT_COMPOSE_MAX_LENGTH, CHAT_MESSAGE_MAX_LENGTH
 
 COORDINATE_LIMIT = 1_000_000
+CHECKPOINT_LABEL_MAX_LENGTH = 100
 WorldCoordinate: TypeAlias = Annotated[
     StrictInt, Field(ge=-COORDINATE_LIMIT, le=COORDINATE_LIMIT)
 ]
@@ -284,12 +285,15 @@ class ItemAddPacket(BasePacket):
 
 
 class ItemActionsPacket(BasePacket):
-    """Request the current player's applicable actions, optionally on nearby items."""
+    """Request current actions or the grid's targets for a semantic command."""
 
     type: Literal["item_actions"]
     requestId: str = Field(min_length=1, max_length=128)
     itemId: str | None = None
     nearby: bool = False
+    purpose: (
+        Literal["edit", "manage", "pickup", "use", "secondaryUse", "inspect"] | None
+    ) = None
 
 
 class ItemActionDescriptor(BaseModel):
@@ -306,8 +310,10 @@ class ItemActionsResultPacket(BasePacket):
     type: Literal["item_actions_result"] = "item_actions_result"
     requestId: str
     items: dict[str, list[ItemActionDescriptor]]
+    management: dict[str, list[ItemActionDescriptor]] = Field(default_factory=dict)
     itemOrder: list[str] = Field(default_factory=list)
     defaultUseItemId: str | None = None
+    selection: dict | None = None
 
 
 class ItemPickupPacket(BasePacket):
@@ -802,7 +808,7 @@ class CheckpointActionPacket(BasePacket):
     type: Literal["checkpoint_action"]
     action: Literal["capture", "list", "preview", "restore"]
     requestId: str | None = Field(default=None, min_length=1, max_length=100)
-    label: str = Field(default="", max_length=100)
+    label: str = Field(default="", max_length=CHECKPOINT_LABEL_MAX_LENGTH)
     checkpointId: str | None = Field(default=None, min_length=1, max_length=100)
     page: int = Field(default=0, ge=0, le=100000)
     worldRevision: str | None = Field(default=None, min_length=1, max_length=128)
@@ -1007,12 +1013,33 @@ class AuthPermissionsPacket(BasePacket):
     permissions: list[str]
     builderMenu: list[dict[str, str]] | None = None
     userActions: list[dict[str, str]] | None = None
+    checkpointUi: dict | None = None
     adminMenuActions: list[dict[str, str]] | None = None
 
 
 class UserLeftPacket(BasePacket):
     type: Literal["user_left"]
     id: str
+
+
+class VoiceSubscriptionsPacket(BasePacket):
+    """The current server-selected voice audience for one recipient."""
+
+    type: Literal["voice_subscriptions"] = "voice_subscriptions"
+    peerIds: list[str]
+
+
+class MovementCuePacket(BasePacket):
+    """One resolved surface sound after an accepted movement or entrance landing."""
+
+    type: Literal["movement_cue"] = "movement_cue"
+    id: str
+    kind: Literal["step", "entrance"]
+    sounds: list[str]
+    x: int
+    y: int
+    z: int
+    acousticZoneId: str
 
 
 class BroadcastPositionPacket(BasePacket):
@@ -1715,6 +1742,9 @@ class CheckpointSummary(BaseModel):
     createdAt: int
     createdBy: str
     counts: dict[str, int]
+    displayName: str = ""
+    countsText: str = ""
+    tooltip: str = ""
 
 
 class CheckpointChangeCounts(BaseModel):
@@ -1732,6 +1762,10 @@ class CheckpointPreview(BaseModel):
     worldRevision: str
     changes: dict[str, CheckpointChangeCounts]
     warnings: list[str]
+    summary: str = ""
+    rows: list[dict[str, str]] = Field(default_factory=list)
+    confirmationPrompt: str = ""
+    confirmationRows: list[dict[str, str]] = Field(default_factory=list)
 
 
 class CheckpointResultPacket(BasePacket):
@@ -1746,6 +1780,8 @@ class CheckpointResultPacket(BasePacket):
     page: int | None = None
     hasNext: bool | None = None
     preview: CheckpointPreview | None = None
+    ui: dict | None = None
+    navigationRows: list[dict[str, str]] = Field(default_factory=list)
 
 
 class WorldRestoredPacket(BasePacket):

@@ -47,10 +47,7 @@ async fn real_room_positions_and_filters_remote_pcm() {
     let mut state = SessionState::default();
     state.apply(&json!({"type":"welcome","player":{"id":"listener","x":0,"y":0,"z":0,"facingDeg":0,"acousticZoneId":"floor:0"},
         "users":[{"id":"speaker","x":8,"y":0,"z":0,"acousticZoneId":"floor:0"}]})).unwrap();
-    scene
-        .write()
-        .unwrap()
-        .update(&state, AudioSettings::default());
+    apply_scenario("right", &mut state, &scene);
     let voice = Voice::connect(
         &url,
         &receiver_token,
@@ -101,28 +98,48 @@ async fn real_room_positions_and_filters_remote_pcm() {
         settled_energy(&mut pcm).await > clear * 0.4,
         "clearing the microphone effect should restore the received tone"
     );
+    voice.messages().for_each(drop);
     scene
         .write()
         .unwrap()
         .set_voice_gains([("speaker".to_owned(), 0.0)].into());
     expect_silence(&mut pcm, "Personally muted voice").await;
+    assert!(
+        !voice
+            .messages()
+            .any(|message| message == "Test voice unsubscribed."),
+        "Personal muting must keep the subscribed voice track ready"
+    );
     scene.write().unwrap().set_voice_gains(Default::default());
     assert!(
         hear_side(&mut pcm, true).await,
         "Unmuting should restore the speaker"
     );
-    state.users.get_mut("speaker").unwrap()["z"] = json!(50);
+    voice.messages().for_each(drop);
+    state.structures.insert("wall".into(), json!({"id":"wall","floorZ":0,"startX":4,"startY":0,"orientation":"vertical","length":1,"soundTransmission":0.0,"occlusionLowpassHz":800,"doors":[]}));
     scene
         .write()
         .unwrap()
         .update(&state, AudioSettings::default());
+    expect_silence(&mut pcm, "Voice behind a solid wall").await;
+    assert!(
+        !voice
+            .messages()
+            .any(|message| message == "Test voice unsubscribed."),
+        "Solid walls must attenuate voice without removing its subscription"
+    );
+    state.structures.clear();
+    scene
+        .write()
+        .unwrap()
+        .update(&state, AudioSettings::default());
+    assert!(
+        hear_side(&mut pcm, true).await,
+        "Removing the wall should reveal the subscribed voice"
+    );
+    apply_scenario("above", &mut state, &scene);
     expect_silence(&mut pcm, "Out-of-range voice").await;
-    state.users.get_mut("speaker").unwrap()["z"] = json!(0);
-    state.users.get_mut("speaker").unwrap()["x"] = json!(-8);
-    scene
-        .write()
-        .unwrap()
-        .update(&state, AudioSettings::default());
+    apply_scenario("left", &mut state, &scene);
     assert!(
         hear_side(&mut pcm, false).await,
         "Returning voice should resubscribe on the left"
@@ -188,25 +205,9 @@ async fn check_cabin_voice(
     scene: &Arc<RwLock<AudioScene>>,
     pcm: &mut impl Iterator<Item = f32>,
 ) {
-    let position = |id: &str, x: i32, z: i32, zone: &str| json!({"type":"update_position","id":id,"x":x,"y":0,"z":z,"facingDeg":0,"acousticZoneId":zone});
-    let cabin = |status: &str| {
-        json!({"type":"item_upsert","item":{
-            "id":"car","type":"elevator","x":0,"y":0,"z":0,"params":{"state":status}
-        }})
-    };
-    let mut apply = |packets: &[serde_json::Value]| {
-        for packet in packets {
-            state.apply(packet).unwrap();
-        }
-        scene
-            .write()
-            .unwrap()
-            .update(state, AudioSettings::default());
-    };
-
-    apply(&[cabin("moving"), position("listener", 0, 0, "elevator:car")]);
+    apply_scenario("closed", state, scene);
     expect_silence(pcm, "Outside speaker heard through a closed cabin").await;
-    apply(&[position("speaker", 0, 0, "elevator:car")]);
+    apply_scenario("cabin", state, scene);
     let centered = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -222,23 +223,35 @@ async fn check_cabin_voice(
         "Two occupants must hear centered voice in a moving car"
     );
 
-    apply(&[
-        position("speaker", 0, 40, "elevator:car"),
-        position("listener", 0, 40, "elevator:car"),
-        cabin("opening"),
-        position("speaker", -8, 40, "floor:40"),
-    ]);
+    apply_scenario("opening", state, scene);
     assert!(
         hear_side(pcm, false).await,
         "Opening the cabin should reveal the speaker outside"
     );
-    apply(&[position("listener", 0, 0, "floor:0")]);
+    apply_scenario("different_floor", state, scene);
     expect_silence(pcm, "Voice forty squares above the landing").await;
-    apply(&[position("speaker", -8, 0, "floor:0")]);
+    apply_scenario("landed", state, scene);
     assert!(
         hear_side(pcm, false).await,
         "Voice should return after both users land"
     );
+}
+
+fn apply_scenario(name: &str, state: &mut SessionState, scene: &Arc<RwLock<AudioScene>>) {
+    let path =
+        std::env::var("CHATGRID_TEST_VOICE_SCENARIOS").expect("grid-generated voice scenarios");
+    let scenarios: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    for packet in scenarios[name]
+        .as_array()
+        .expect("known grid voice scenario")
+    {
+        state.apply(packet).unwrap();
+    }
+    scene
+        .write()
+        .unwrap()
+        .update(state, AudioSettings::default());
 }
 
 async fn wait_until_joined(voice: &Voice) {

@@ -10,17 +10,17 @@ function setup() {
   const start = vi.fn();
   const loop = vi.fn(async () => stopLoop);
   const runtime = new TravelatorPresentation({ paths: () => paths.values(), position: () => position,
-    playEntrance: entrance, playStart: start, startLoop: loop });
+    playStart: start, startLoop: loop });
   return { runtime, position, paths, entrance, start, loop, stopLoop };
 }
 
 describe('travelator presentation', () => {
-  it('plays the entrance but never infers boarding or moves a player', () => {
+  it('waits for server cues and never infers boarding or moves a player', () => {
     const test = setup();
     test.position.x = 1;
     test.runtime.observe(true);
     test.runtime.observe(true);
-    expect(test.entrance).toHaveBeenCalledOnce();
+    expect(test.entrance).not.toHaveBeenCalled();
     test.position.x = 2;
     test.runtime.observe(true);
     expect(test.position.x).toBe(2);

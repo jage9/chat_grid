@@ -53,6 +53,9 @@ pub(super) enum Screen {
     ItemActions {
         item_id: String,
     },
+    ItemManagement {
+        item_id: String,
+    },
     Properties {
         item_id: String,
         inspect: bool,
@@ -126,12 +129,6 @@ pub(super) struct Row {
 pub(super) enum SelectionTarget {
     Item(String),
     Door(chatgrid::door_input::DoorTarget),
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct NearbyDoor {
-    pub target: chatgrid::door_input::DoorTarget,
-    pub label: String,
 }
 
 pub(super) fn row(id: &str, label: impl Into<String>, tooltip: &str) -> Row {
@@ -469,25 +466,11 @@ pub(super) fn rows(screen: &Screen, state: &SessionState) -> Vec<Row> {
             .collect(),
         Screen::UserActions { .. } => vec![],
         Screen::Items => item_list_rows(state),
-        Screen::SelectItem { .. } | Screen::MapItems { .. } => {
-            let candidates: Vec<&Value> = if matches!(screen, Screen::SelectItem { .. }) {
-                state.item_action_order.iter().filter_map(|id| state.items.get(id)).collect()
-            } else {
-                state.items.values().collect()
-            };
-            let mut rows: Vec<Row> = candidates.into_iter()
+        Screen::SelectItem { .. } => selection_rows(state),
+        Screen::MapItems { x, y, z } => {
+            let mut rows: Vec<Row> = state.items.values()
                 .filter(|item| {
-                    if let Screen::MapItems { x, y, z } = screen {
-                        item_at(item, *x, *y, *z)
-                    } else if let Screen::SelectItem { purpose } = screen {
-                        if *purpose == ItemPurpose::Inspect {
-                            true
-                        } else {
-                            super::item_actions::permits(state, item, *purpose)
-                        }
-                    } else {
-                        true
-                    }
+                    item_at(item, *x, *y, *z)
                 })
                 .map(|item| {
                     row(
@@ -503,33 +486,7 @@ pub(super) fn rows(screen: &Screen, state: &SessionState) -> Vec<Row> {
                     )
                 })
                 .collect();
-            if let Screen::SelectItem { purpose } = screen {
-                for row in &mut rows {
-                    let item_id = row.id.clone();
-                    row.id = serde_json::to_string(&["item", &item_id]).unwrap();
-                    row.target = Some(SelectionTarget::Item(item_id));
-                }
-                if matches!(purpose, ItemPurpose::Use | ItemPurpose::SecondaryUse) {
-                    for door in projected_doors(state, *purpose == ItemPurpose::SecondaryUse) {
-                        let id = serde_json::to_string(&[
-                            "door",
-                            &door.target.structure_id,
-                            &door.target.door_id,
-                        ])
-                        .unwrap();
-                        rows.push(Row {
-                            id,
-                            label: door.label,
-                            tooltip: "Enter operates this door. Shift+Enter locks or unlocks it."
-                                .into(),
-                            target: Some(SelectionTarget::Door(door.target)),
-                        });
-                    }
-                }
-            }
-            if matches!(screen, Screen::MapItems { .. }) {
-                sort(&mut rows);
-            }
+            sort(&mut rows);
             rows
         }
         Screen::AddItems => {
@@ -550,6 +507,10 @@ pub(super) fn rows(screen: &Screen, state: &SessionState) -> Vec<Row> {
             sort(&mut rows);
             rows
         }
+        Screen::ItemManagement { item_id } => state.item_management_actions.get(item_id)
+            .into_iter().flatten()
+            .map(|action| row(text(action, "id"), text(action, "label"), text(action, "tooltip")))
+            .collect(),
         Screen::ItemActions { item_id } => {
             if !state.items.contains_key(item_id) {
                 return vec![];
@@ -704,23 +665,26 @@ pub(super) fn elevator_floors(state: &SessionState, id: &str) -> Option<(String,
     Some((title, rows))
 }
 
-pub(super) fn projected_doors(state: &SessionState, secondary: bool) -> Vec<NearbyDoor> {
-    state
-        .door_actions
-        .iter()
+fn selection_rows(state: &SessionState) -> Vec<Row> {
+    state.item_selection["targets"]
+        .as_array()
+        .into_iter()
+        .flatten()
         .filter_map(|target| {
-            let label = if secondary {
-                target["secondaryLabel"].as_str()?
-            } else {
-                target["label"].as_str()?
+            let selection = match text(target, "kind") {
+                "item" => SelectionTarget::Item(target["itemId"].as_str()?.into()),
+                "door" => SelectionTarget::Door(chatgrid::door_input::DoorTarget {
+                    structure_id: target["door"]["structureId"].as_str()?.into(),
+                    door_id: target["door"]["doorId"].as_str()?.into(),
+                    revision: target["door"]["revision"].as_u64()?,
+                }),
+                _ => return None,
             };
-            Some(NearbyDoor {
-                target: chatgrid::door_input::DoorTarget {
-                    structure_id: target["structureId"].as_str()?.into(),
-                    door_id: target["doorId"].as_str()?.into(),
-                    revision: target["revision"].as_u64()?,
-                },
-                label: label.into(),
+            Some(Row {
+                id: target["id"].as_str()?.into(),
+                label: target["label"].as_str()?.into(),
+                tooltip: target["tooltip"].as_str()?.into(),
+                target: Some(selection),
             })
         })
         .collect()
@@ -729,6 +693,50 @@ pub(super) fn projected_doors(state: &SessionState, secondary: bool) -> Vec<Near
 #[cfg(test)]
 mod tests {
     use chatgrid::session::Player;
+
+    #[test]
+    fn z_renders_only_the_ordered_grid_management_subset_and_context_stays_full() {
+        let mut state = super::SessionState::default();
+        let management: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../../client/src/items/managementActions.fixture.json"
+        ))
+        .unwrap();
+        state
+            .items
+            .insert("remote".into(), serde_json::json!({"id":"remote"}));
+        state
+            .item_management_actions
+            .insert("remote".into(), management.clone());
+        state.item_actions.insert(
+            "remote".into(),
+            vec![serde_json::json!({"id":"edit","label":"Edit item","tooltip":"Edit help"})],
+        );
+        let rows = super::rows(
+            &super::Screen::ItemManagement {
+                item_id: "remote".into(),
+            },
+            &state,
+        );
+        assert_eq!(
+            rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+            vec!["duplicate", "transfer"]
+        );
+        assert_eq!(rows[0].label, management[0]["label"].as_str().unwrap());
+        assert_eq!(rows[1].tooltip, management[1]["tooltip"].as_str().unwrap());
+        let context = super::rows(
+            &super::Screen::ItemActions {
+                item_id: "remote".into(),
+            },
+            &state,
+        );
+        assert_eq!(
+            context
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["edit", "inspect"]
+        );
+    }
 
     #[test]
     fn builder_rows_compare_only_grid_generated_ascii_keys() {
@@ -755,24 +763,33 @@ mod tests {
     }
 
     #[test]
-    fn only_server_projected_keypad_doors_offer_secondary_use() {
+    fn mixed_targets_preserve_grid_order_labels_and_help() {
         use serde_json::json;
         let mut state = super::SessionState {
-            door_actions: vec![
-                json!({"structureId":"wall","doorId":"plain","revision":1,"label":"Plain door"}),
-                json!({"structureId":"wall","doorId":"locked","revision":2,"label":"Studio","secondaryLabel":"Unlock Studio"}),
-            ],
+            item_selection: json!({"targets":[
+                {"id":"door/wall/locked","kind":"door","door":{"structureId":"wall","doorId":"locked","revision":2},"label":"Grid door label","tooltip":"Grid door help"},
+                {"id":"item/a","kind":"item","itemId":"a","label":"Grid item label","tooltip":"Grid item help"}
+            ]}),
             ..Default::default()
         };
-        assert_eq!(super::projected_doors(&state, false).len(), 2);
-        let secondary = super::projected_doors(&state, true);
-        assert_eq!(secondary.len(), 1);
-        assert_eq!(secondary[0].target.door_id, "locked");
-        assert_eq!(secondary[0].label, "Unlock Studio");
-        state
-            .apply(&json!({"type":"door_actions","targets":[]}))
-            .unwrap();
-        assert!(super::projected_doors(&state, false).is_empty());
+        let rows = super::selection_rows(&state);
+        assert_eq!(
+            rows.iter()
+                .map(|row| row.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Grid door label", "Grid item label"]
+        );
+        assert_eq!(rows[0].tooltip, "Grid door help");
+        assert!(
+            matches!(&rows[0].target, Some(super::SelectionTarget::Door(target)) if target.door_id == "locked" && target.revision == 2)
+        );
+        state.item_selection["targets"]
+            .as_array_mut()
+            .unwrap()
+            .reverse();
+        let rows = super::selection_rows(&state);
+        assert_eq!(rows[0].label, "Grid item label");
+        assert!(matches!(&rows[0].target, Some(super::SelectionTarget::Item(id)) if id == "a"));
     }
     #[test]
     fn map_hit_testing_respects_volume_stops_and_carried_items() {
@@ -1134,7 +1151,10 @@ mod tests {
                 json!({"id":id,"title":id,"x":100,"y":100,"z":40}),
             );
         }
-        state.item_action_order = vec!["z".into(), "a".into()];
+        state.item_selection = json!({"targets":[
+            {"id":"item/z","kind":"item","itemId":"z","label":"Z from grid","tooltip":"Inspect Z"},
+            {"id":"item/a","kind":"item","itemId":"a","label":"A from grid","tooltip":"Inspect A"}
+        ]});
         let selected = rows(
             &Screen::SelectItem {
                 purpose: ItemPurpose::Inspect,
@@ -1146,7 +1166,7 @@ mod tests {
                 .iter()
                 .map(|row| row.id.as_str())
                 .collect::<Vec<_>>(),
-            vec!["[\"item\",\"z\"]", "[\"item\",\"a\"]"]
+            vec!["item/z", "item/a"]
         );
     }
 }

@@ -1,7 +1,7 @@
 import './styles.css';
 import { closeItemSessionUi } from './input/itemSessionLifecycle';
-import { MOVEMENT_KEYS, resolveMovementIntent, WALKING_LETTERS } from './input/movement';
-import { TravelatorPresentation, isTravelatorEntrance, travelatorAt } from './input/travelatorMovement';
+import { isWalkCommand, resolveMovementIntent, touchMovementKey } from './input/movement';
+import { TravelatorPresentation } from './input/travelatorMovement';
 import { PeerTravelatorAudio } from './audio/peerTravelatorAudio';
 import { AudioEngine, type SpatialAudioPosition } from './audio/audioEngine';
 import { resolveWorldItemSourcePosition } from './audio/worldItemPosition';
@@ -58,9 +58,6 @@ import { createOnMessageHandler } from './network/messageHandlers';
 import { SignalingClient } from './network/signalingClient';
 import { nextHeartbeatState } from './network/reconnectPolicy';
 import { CanvasRenderer } from './render/canvasRenderer';
-import { platformAt } from './state/platformGeometry';
-import type { FootstepSet } from './state/platformGeometry';
-import { footstepSample } from './audio/footsteps';
 import {
   GRID_SIZE,
   MOVE_COOLDOWN_MS,
@@ -94,7 +91,8 @@ import { ItemBehaviorRegistry } from './items/types/behaviorRegistry';
 import { SettingsStore } from './settings/settingsStore';
 import { VoiceMutePreferences } from './settings/voiceMutePreferences';
 import { getItemActions } from './input/itemActions';
-import { createItemActionRequests } from './items/itemActionRequests';
+import { createItemActionRequests, type ItemSelectionPurpose } from './items/itemActionRequests';
+import { createItemSelection } from './items/itemSelection';
 import { createWorldReadouts } from './input/worldReadouts';
 import { getUserActions } from './input/userActions';
 import { ChatSubmissionController } from './input/chatSubmission';
@@ -273,6 +271,7 @@ type HelpSection = {
 };
 
 type HelpData = {
+  navigationHint?: string;
   sections: HelpSection[];
 };
 
@@ -321,7 +320,6 @@ const TRAVELATOR_SOUNDS = {
   slide: withBase('/sounds/travelator_slide.ogg'),
 };
 const PRIVATE_SOUND_URL = withBase('sounds/private.ogg');
-let footstepSets: FootstepSet[] = [];
 const TELEPORT_START_SOUND_URL = withBase('sounds/teleport_start.ogg');
 const TELEPORT_START_GAIN = 0.1;
 const TELEPORT_SOUND_URL = withBase('sounds/teleport.ogg');
@@ -355,7 +353,6 @@ let audioLayers: AudioLayerState = {
 const travelatorPresentation = new TravelatorPresentation({
   paths: () => state.travelators.values(),
   position: () => state.player,
-  playEntrance: () => { void audio.playSample(TRAVELATOR_SOUNDS.entrance, WORLD_FOOTSTEP_GAIN); },
   playStart: () => { void audio.playSample(TRAVELATOR_SOUNDS.start, WORLD_FOOTSTEP_GAIN); },
   startLoop: () => audio.startLoopingSample(TRAVELATOR_SOUNDS.slide, WORLD_FOOTSTEP_GAIN),
 });
@@ -440,6 +437,8 @@ let replaceTextOnNextType = false;
 let pendingEscapeDisconnect = false;
 let micGainLoopbackRestoreState: boolean | null = null;
 let mainHelpViewerLines: string[] = [];
+let offlineHelpData: HelpData | null = null;
+let activeGridHelp: HelpData | null = null;
 let helpViewerLines: string[] = [];
 let helpViewerIndex = 0;
 let helpViewerReturnMode: GameMode = 'normal';
@@ -525,6 +524,8 @@ const peerManager = new PeerManager(audio, updateStatus, {
 
 peerManager.setVoiceMuteResolver((peer) => voiceMutes.isMuted(state.peers.get(peer.id) ?? peer));
 
+let mainKeyBindings: Record<string, string> = {};
+
 const teleportTransition = new TeleportTransitionController({
   setWorldTransitionGain: (gain, durationMs) => audio.setWorldTransitionGain(gain, durationMs),
   onStart: (destination) => {
@@ -538,7 +539,7 @@ const teleportTransition = new TeleportTransitionController({
     } : null;
     stopTeleportLoopAudio();
     const token = ++activeTeleportLoopToken;
-    for (const key of MOVEMENT_KEYS) state.keysPressed[key] = false;
+    state.keysPressed = {};
     void audio.startLoopingSample(TELEPORT_START_SOUND_URL, TELEPORT_START_GAIN).then((stop) => {
       if (teleportTransition.isActive() && token === activeTeleportLoopToken) activeTeleportLoopStop = stop;
       else stop?.();
@@ -566,11 +567,6 @@ const teleportTransition = new TeleportTransitionController({
 /** Synchronizes voice subscriptions with the server-authoritative acoustic zones. */
 function refreshAcousticModel(): void {
   acousticZoneRuntime.sync(state.items.values());
-  peerManager.setSubscriptionResolver((peer) => acousticZoneRuntime.couldConnect(
-    state.player.acousticZoneId,
-    peer.acousticZoneId,
-    state.items,
-  ));
 }
 const mediaSession = new MediaSession({
   isVoiceSendAllowed: () => authController.getVoiceSendAllowed(),
@@ -622,7 +618,7 @@ function applyGridName(gridName: string | null | undefined): void {
   document.title = nextGridName;
   dom.gridTitle.textContent = nextGridName;
   dom.focusGridButton.textContent = nextGridName;
-  dom.canvas.setAttribute('aria-label', `${nextGridName}, press question mark for help.`);
+  dom.canvas.setAttribute('aria-label', `${nextGridName}, ${activeGridHelp?.navigationHint ?? 'press question mark for help.'}`);
 }
 
 /** Fetches a required DOM element and casts it to the requested element type. */
@@ -764,6 +760,7 @@ const itemInteractionController = createItemInteractionController({
   sfxUiBlip: () => audio.sfxUiBlip(),
   sfxUiCancel: () => audio.sfxUiCancel(),
   getActions: itemActionRequests.get,
+  getManagementActions: itemActionRequests.management,
   requestActions: (itemId, apply) => itemActionRequests.request(itemId, false, apply),
   itemLabel,
   getEditableItemPropertyKeys,
@@ -816,26 +813,28 @@ function renderHelp(help: HelpData): void {
   setHelpExpanded(false);
 }
 
+dom.helpToggle.addEventListener('click', () => {
+  const expanded = dom.helpToggle.getAttribute('aria-expanded') === 'true';
+  setHelpExpanded(!expanded);
+});
+
 /** Loads runtime help content from `help.json` and applies it when available. */
 async function loadHelp(): Promise<void> {
   try {
     const response = await fetch(withBase('help.json'), { cache: 'no-store' });
     if (!response.ok) {
-      dom.helpSection.classList.add('hidden');
+      if (!activeGridHelp) dom.helpSection.classList.add('hidden');
       return;
     }
     const help = (await response.json()) as HelpData;
     if (!Array.isArray(help.sections) || help.sections.length === 0) {
-      dom.helpSection.classList.add('hidden');
+      if (!activeGridHelp) dom.helpSection.classList.add('hidden');
       return;
     }
-    renderHelp(help);
-    dom.helpToggle.addEventListener('click', () => {
-      const expanded = dom.helpToggle.getAttribute('aria-expanded') === 'true';
-      setHelpExpanded(!expanded);
-    });
+    offlineHelpData = help;
+    renderHelp(activeGridHelp ?? help);
   } catch {
-    dom.helpSection.classList.add('hidden');
+    if (!activeGridHelp) dom.helpSection.classList.add('hidden');
   }
 }
 
@@ -1245,19 +1244,6 @@ function openHelpViewer(lines: string[], returnMode: GameMode = 'normal'): void 
   audio.sfxUiBlip();
 }
 
-/** Returns held items and items occupying the current square for action selection. */
-function getCurrentInteractionItems(): WorldItem[] {
-  return itemActionRequests.order().map(id => state.items.get(id)).filter((item): item is WorldItem => Boolean(item));
-}
-
-/** Opens the shared item-selection flow for the provided context and items. */
-function beginItemSelection(
-  context: 'pickupDrop' | 'delete' | 'edit' | 'use' | 'secondaryUse' | 'inspect' | 'manage',
-  items: WorldItem[],
-): void {
-  itemInteractionController.beginItemSelection(context, items);
-}
-
 /** Opens item-management options for one selected item. */
 function beginItemManagement(item: WorldItem): void {
   itemInteractionController.beginItemManagement(item);
@@ -1390,12 +1376,6 @@ function applyTextInputEdit(code: string, key: string, maxLength: number, ctrlKe
   }
 }
 
-/** Picks one random footstep sample URL. */
-function randomFootstepUrl(x: number, y: number, z: number): string {
-  const travelator = travelatorAt(state.travelators.values(), { x, y, z });
-  if (travelator && isTravelatorEntrance(travelator, { x, y, z })) return TRAVELATOR_SOUNDS.entrance;
-  return resolveIncomingSoundUrl(footstepSample(footstepSets, platformAt(state.platforms, x, y, z)?.footstepSet));
-}
 
 /** Stops active teleport loop audio, if one is running. */
 function stopTeleportLoopAudio(): void {
@@ -1435,7 +1415,6 @@ function gameLoop(): void {
     z: state.player.z,
     acousticZoneId: state.player.acousticZoneId,
   };
-  peerManager.setListenerPosition(listenerPosition.x, listenerPosition.y, listenerPosition.z);
   acousticZoneRuntime.sync(state.items.values());
   peerTravelatorAudio.update(state.peers.values(), state.travelators.values(), listenerPosition, audioLayers.world);
   for (const peer of peerManager.getPeers()) {
@@ -1459,7 +1438,7 @@ function handleMovement(): void {
   if (state.mode !== 'normal' || activeTeleport || teleportTransition.isActive() || state.elevatorItemId) return;
   const now = Date.now();
   if (now - state.player.lastMoveTime < movementTickMs) return;
-  const intent = resolveMovementIntent(state.keysPressed, audio.getSpatialMode() === 'hrtf');
+  const intent = resolveMovementIntent(state.keysPressed, audio.getSpatialMode() === 'hrtf', mainKeyBindings);
   if (intent.dx === 0 && intent.dy === 0) return;
   state.player.lastMoveTime = now;
   signaling.send(intent);
@@ -1723,6 +1702,13 @@ function cancelReconnect(): void {
 
 /** Tears down active session state, media, peers, and UI back to pre-connect mode. */
 function disconnect(terminalReason?: string): void {
+  mainKeyBindings = {};
+  activeGridHelp = null;
+  if (offlineHelpData) renderHelp(offlineHelpData);
+  else {
+    mainHelpViewerLines = [];
+    dom.helpSection.classList.add('hidden');
+  }
   chatSubmission.reset();
   itemActionRequests.reset();
   worldReadouts.reset();
@@ -1763,12 +1749,7 @@ async function connectLiveKit(url: string, token: string): Promise<void> {
 
 const onAppMessage = createOnMessageHandler({
   handleLocate,
-  handleMovementLanding: (movement) => {
-    const { x, y, z } = state.player;
-    const belt = travelatorAt(state.travelators.values(), state.player);
-    if (movement === 'walk' && !(belt && isTravelatorEntrance(belt, state.player))) {
-      void audio.playSample(randomFootstepUrl(x, y, z), WORLD_FOOTSTEP_GAIN, movementTickMs);
-    }
+  handleMovementLanding: () => {
     travelatorPresentation.observe(audioLayers.world);
     void refreshAudioSubscriptions(true);
   },
@@ -1794,9 +1775,6 @@ const onAppMessage = createOnMessageHandler({
     ambianceRuntime.setTypes(types.map((type) => ({ ...type, url: resolveIncomingSoundUrl(type.url) })));
     worldBuilderController.setAmbianceTypes(types);
   },
-  setFootstepSets: (sets) => {
-    footstepSets = sets;
-  },
   refreshStructureGeometry: () => {
     wallEdgeIndex = buildWallEdgeIndex(state.structures.values());
   },
@@ -1821,7 +1799,6 @@ const onAppMessage = createOnMessageHandler({
   },
   applyAudioLayerState,
   gameLoop,
-  randomFootstepUrl,
   playWorldSound: (url, source) => worldAudio.playSample(url, source),
   playWorldSoundSequence: (urls, source) => {
     void worldAudio.playSequence(urls, source);
@@ -1848,8 +1825,9 @@ const onAppMessage = createOnMessageHandler({
   CHAT_SOUND_URL,
   PRIVATE_SOUND_URL,
   SYSTEM_SOUND_URLS,
-  playSample: (url, gain = 1) => {
-    void audio.playSample(url, gain);
+  getMovementTickMs: () => movementTickMs,
+  playSample: (url, gain = 1, fadeInMs = 0) => {
+    void audio.playSample(url, gain, fadeInMs);
   },
   updateStatus,
   audioUiBlip: () => audio.sfxUiBlip(),
@@ -1927,6 +1905,11 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
   let playSelfLoginSound = false;
   if (message.type === 'welcome') {
     itemPropertyEditor.reset();
+    mainKeyBindings = message.uiDefinitions?.commandMetadata?.bindings ?? {};
+    activeGridHelp = message.uiDefinitions?.commandMetadata?.help ?? null;
+    const help = activeGridHelp ?? offlineHelpData;
+    if (help) renderHelp(help);
+    state.keysPressed = {};
     chatSubmission.setPolicy(message.worldConfig?.chatDeliveryPolicy ?? null);
     applyGridName(message.serverInfo?.gridName);
     const uiAdminActions =
@@ -2023,16 +2006,6 @@ function toggleMute(): void {
   state.isMuted = !state.isMuted;
   mediaSession.applyMuteToTrack(state.isMuted);
   updateStatus(state.isMuted ? 'Muted.' : 'Unmuted.');
-}
-
-function getUsableInteractionItems(secondary = false): WorldItem[] {
-  const defaultUseId = itemActionRequests.defaultUse();
-  if (defaultUseId) {
-    const item = state.items.get(defaultUseId);
-    return item ? [item] : [];
-  }
-  return getCurrentInteractionItems().filter(item => itemActionRequests.get(item.id).some(action =>
-    action.id === (secondary ? 'secondary_use' : 'use')));
 }
 
 function openNicknameEditor(): void {
@@ -2136,65 +2109,12 @@ function openWorldBuilderCommand(): void {
   worldBuilderController.open();
 }
 
-function chooseDoorOrItem(secondary: boolean): boolean {
-  const doors = state.doorActions.filter(door => !secondary || door.secondaryLabel);
-  if (!doors.length) return false;
-  const items = getUsableInteractionItems(secondary);
-  if (doors.length === 1 && items.length === 0) {
-    doorControls.use(doors[0], secondary);
-    return true;
-  }
-  const options = [
-    ...doors.map(door => ({ id: 'door/' + door.doorId, label: secondary ? door.secondaryLabel! : door.label })),
-    ...items.map(item => ({id:'item/' + item.id, label:itemLabel(item)})),
-  ];
-  optionSelector.open({title:secondary ? 'Secondary action' : 'Use', options,
-    onCancel:() => { state.mode = 'normal'; },
-    onSelect(id) {
-      state.mode = 'normal';
-      const target = doors.find(d => 'door/' + d.doorId === id);
-      if (target) { doorControls.use(target, secondary); return; }
-      const item = items.find(candidate => 'item/' + candidate.id === id);
-      if (item) {
-        if (secondary) secondaryUseItem(item);
-        else useItem(item);
-      }
-    }});
-  return true;
-}
-
 function useItemCommand(): void {
-  itemActionRequests.request(undefined, true, () => {
-    if (chooseDoorOrItem(false)) return;
-    const usable = getUsableInteractionItems();
-    if (usable.length === 0) {
-      updateStatus('No usable items here.');
-      audio.sfxUiCancel();
-      return;
-    }
-    if (usable.length === 1) {
-      useItem(usable[0]);
-      return;
-    }
-    beginItemSelection('use', usable);
-  });
+  selectActionItems('use', useItem);
 }
 
 function secondaryUseItemCommand(): void {
-  itemActionRequests.request(undefined, true, () => {
-    if (chooseDoorOrItem(true)) return;
-    const usable = getUsableInteractionItems(true);
-    if (usable.length === 0) {
-      updateStatus('No usable items here.');
-      audio.sfxUiCancel();
-      return;
-    }
-    if (usable.length === 1) {
-      secondaryUseItem(usable[0]);
-      return;
-    }
-    beginItemSelection('secondaryUse', usable);
-  });
+  selectActionItems('secondaryUse', secondaryUseItem);
 }
 
 function speakUsersCommand(): void {
@@ -2246,43 +2166,32 @@ function pickupDropItem(item: WorldItem): void {
 }
 
 /** Ask the grid for candidates before showing a keyboard item selector. */
-function selectActionItems(context: 'pickupDrop' | 'manage' | 'edit', ids: string[], empty: string, perform: (item: WorldItem) => void): void {
-  itemActionRequests.request(undefined, true, (projection) => {
-    const items = itemActionRequests.order()
-      .filter(id => projection[id]?.some(action => ids.includes(action.id)))
-      .map(id => state.items.get(id)).filter((item): item is WorldItem => Boolean(item));
-    if (!items.length) { updateStatus(empty); audio.sfxUiCancel(); return; }
-    if (items.length === 1) perform(items[0]);
-    else beginItemSelection(context, items);
-  });
+function selectActionItems(purpose: ItemSelectionPurpose, perform: (item: WorldItem) => void): void {
+  createItemSelection({
+    requests: itemActionRequests,
+    item: id => state.items.get(id),
+    choose: request => optionSelector.open(request),
+    useDoor: (door, secondary) => doorControls.use(door, secondary),
+    normal: () => { state.mode = 'normal'; },
+    status: updateStatus,
+    cancelCue: () => audio.sfxUiCancel(),
+  }).select(purpose, perform);
 }
 
 function pickupDropItemCommand(): void {
-  selectActionItems('pickupDrop', ['pickup', 'drop'], 'No items to pick up or drop.', pickupDropItem);
+  selectActionItems('pickup', pickupDropItem);
 }
 
 function openItemManagementCommand(): void {
-  selectActionItems('manage', ['delete', 'transfer', 'hand', 'duplicate'], 'No items.', beginItemManagement);
+  selectActionItems('manage', beginItemManagement);
 }
 
 function editItemCommand(): void {
-  selectActionItems('edit', ['edit'], 'No editable item here.', beginItemProperties);
+  selectActionItems('edit', beginItemProperties);
 }
 
 function inspectItemCommand(): void {
-  itemActionRequests.request(undefined, true, () => {
-    const items = getCurrentInteractionItems();
-    if (items.length === 0) {
-      updateStatus('No item to inspect.');
-      audio.sfxUiCancel();
-      return;
-    }
-    if (items.length === 1) {
-      beginItemProperties(items[0], true);
-      return;
-    }
-    beginItemSelection('inspect', items);
-  });
+  selectActionItems('inspect', item => beginItemProperties(item, true));
 }
 
 function pingServerCommand(): void {
@@ -2529,12 +2438,12 @@ function executeCommandPaletteSelection(): void {
 
 /** Handles command-mode keybindings while in main gameplay mode. */
 function handleNormalModeInput(code: string, shiftKey: boolean): void {
-  if (code !== 'Escape' && pendingEscapeDisconnect) {
-    pendingEscapeDisconnect = false;
+  const command = resolveMainModeCommand(mainKeyBindings, code, shiftKey);
+  if (command !== 'escape') pendingEscapeDisconnect = false;
+  if (command === 'chooseElevatorFloor') elevatorControls.open();
+  else if (command && Object.hasOwn(mainModeCommandHandlers, command)) {
+    mainModeCommandHandlers[command as MainModeCommand]();
   }
-  const command = resolveMainModeCommand(code, shiftKey);
-  if (!command) return;
-  mainModeCommandHandlers[command]();
 }
 
 /** Handles linear help viewer navigation and exit keys. */
@@ -3112,11 +3021,11 @@ function getMobileTextEntry(): MobileTextEntry | null {
 
 function pressMobileDirection(code: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'): void {
   if (!state.running || state.mode !== 'normal' || activeTeleport || teleportTransition.isActive()) return;
-  state.keysPressed[code] = true;
+  state.keysPressed[touchMovementKey(code)] = true;
 }
 
 function releaseMobileDirection(code: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'): void {
-  state.keysPressed[code] = false;
+  state.keysPressed[touchMovementKey(code)] = false;
 }
 
 function getMobileCommands(): MobileCommand[] {
@@ -3139,8 +3048,9 @@ setupKeyboardInputHandlers({
   state,
   isTextEditingMode,
   closeSettings,
+  normalCommand: (code, shift) => resolveMainModeCommand(mainKeyBindings, code, shift),
   hasBlockedArrowTeleport: (code, shiftKey) => Boolean((activeTeleport || teleportTransition.isActive())
-    && (code.startsWith('Arrow') || (state.mode === 'normal' && !shiftKey && WALKING_LETTERS.has(code)))),
+    && (code.startsWith('Arrow') || (state.mode === 'normal' && isWalkCommand(resolveMainModeCommand(mainKeyBindings, code, shiftKey))))),
   handleModeInput,
   canOpenCommandPaletteInMode,
   openCommandPalette,

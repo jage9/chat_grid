@@ -142,6 +142,7 @@ struct Cabin {
 /// Reusable acoustic state for positional recordings and remote voice tracks.
 #[derive(Default)]
 pub struct AudioScene {
+    voice_audience: Vec<String>,
     hearing_radius: Option<f64>,
     voice_gains: BTreeMap<String, f32>,
     heading: f32,
@@ -176,6 +177,7 @@ impl AudioScene {
             self.reset_world();
         }
         self.hearing_radius = Some(grid_hearing_radius(state));
+        self.voice_audience = state.voice_audience.clone();
         self.listener_id = listener_id;
         self.heading = state.player.as_ref().map_or(0.0, |p| p.facing_deg as f32);
         self.listener = state.player.as_ref().map(AudioPosition::from);
@@ -363,6 +365,10 @@ impl AudioScene {
         }
     }
 
+    pub fn voice_subscription_eligible(&self, id: &str) -> bool {
+        self.voice_audience.iter().any(|peer| peer == id)
+    }
+
     pub fn mix_user(&self, id: &str, range: f64, gain: f32, layer: AudioLayer) -> SpatialMix {
         let gain = if layer == AudioLayer::Voice {
             gain * self.voice_gains.get(id).copied().unwrap_or(1.0)
@@ -460,6 +466,7 @@ impl AudioScene {
     }
 
     pub fn reset_world(&mut self) {
+        self.voice_audience.clear();
         self.item_generations.clear();
         self.world_generation = self.world_generation.wrapping_add(1);
         self.reset_presentation();
@@ -536,7 +543,7 @@ impl WorldAudioRuntime {
     pub fn handle_packet(&mut self, state: &SessionState, packet: &Value) -> Vec<WorldSoundCue> {
         match packet["type"].as_str().unwrap_or_default() {
             "update_position" => {
-                let mut cues: Vec<_> = self.step(state, packet).into_iter().collect();
+                let mut cues = Vec::new();
                 let id = packet["id"].as_str().unwrap_or_default();
                 let previous = if state.player.as_ref().is_some_and(|player| player.id == id) {
                     state
@@ -558,6 +565,7 @@ impl WorldAudioRuntime {
                 }
                 cues
             }
+            "movement_cue" => self.step(state, packet).into_iter().collect(),
             "welcome" => std::iter::once(&packet["player"])
                 .chain(packet["users"].as_array().into_iter().flatten())
                 .filter(|user| user["ridingTravelatorId"].is_string())
@@ -626,29 +634,19 @@ impl WorldAudioRuntime {
     fn step(&mut self, state: &SessionState, packet: &Value) -> Option<WorldSoundCue> {
         let id = packet["id"].as_str()?;
         let local = state.player.as_ref().is_some_and(|player| player.id == id);
-        let previous = if local {
-            state.player.as_ref().map(AudioPosition::from)
-        } else {
-            state.users.get(id).and_then(AudioPosition::from_packet)
-        }?;
         let position = AudioPosition::from_packet(packet)?;
-        let distance = (position.x - previous.x).hypot(position.y - previous.y);
-        let entered = (distance > 0.0 || position.z != previous.z)
-            && on_travelator_entrance(state, &position);
-        if !entered
-            && (distance == 0.0
-                || distance > 1.5
-                || position.z != previous.z
-                || packet["movement"] != "walk"
-                || packet["travelatorId"].is_string())
-        {
+        let entered = packet["kind"] == "entrance";
+        let urls = packet["sounds"].as_array()?;
+        if urls.is_empty() {
             return None;
         }
-        let sound = if entered {
-            "/sounds/travelator_entrance.ogg".into()
-        } else {
-            self.footstep(state, &position)
-        };
+        self.random_state ^= self.random_state << 13;
+        self.random_state ^= self.random_state >> 7;
+        self.random_state ^= self.random_state << 17;
+        let sound = urls
+            .get(self.random_state as usize % urls.len())?
+            .as_str()?
+            .to_owned();
         Some(WorldSoundCue {
             item_id: None,
             preserve_stereo_at_source: false,
@@ -662,38 +660,6 @@ impl WorldAudioRuntime {
                 AudioLayer::World
             },
         })
-    }
-
-    fn footstep(&mut self, state: &SessionState, position: &AudioPosition) -> String {
-        let set = state
-            .platforms
-            .values()
-            .find(|platform| platform_contains(platform, position))
-            .and_then(|platform| platform["footstepSet"].as_str())
-            .unwrap_or("default");
-        let sets = state
-            .welcome
-            .as_ref()
-            .and_then(|welcome| welcome["worldConfig"]["footstepSets"].as_array());
-        let urls = sets
-            .and_then(|sets| {
-                sets.iter()
-                    .find(|entry| {
-                        entry["id"] == set
-                            && entry["urls"]
-                                .as_array()
-                                .is_some_and(|urls| !urls.is_empty())
-                    })
-                    .or_else(|| sets.iter().find(|entry| entry["id"] == "default"))
-            })
-            .and_then(|entry| entry["urls"].as_array());
-        self.random_state ^= self.random_state << 13;
-        self.random_state ^= self.random_state >> 7;
-        self.random_state ^= self.random_state << 17;
-        urls.and_then(|urls| urls.get(self.random_state as usize % urls.len().max(1)))
-            .and_then(Value::as_str)
-            .unwrap_or("/sounds/steps/default/step-1.ogg")
-            .into()
     }
 }
 
@@ -733,18 +699,6 @@ pub(crate) fn platform_distance(platform: &Value, position: &AudioPosition) -> f
     (position.x - position.x.clamp(x0, x1))
         .hypot(position.y - position.y.clamp(y0, y1))
         .hypot(position.z - z)
-}
-
-fn platform_contains(platform: &Value, position: &AudioPosition) -> bool {
-    platform_distance(platform, position) == 0.0
-}
-
-fn on_travelator_entrance(state: &SessionState, position: &AudioPosition) -> bool {
-    state.travelators.values().any(|belt| {
-        coordinate(belt, "startX") == position.x
-            && coordinate(belt, "startY") == position.y
-            && coordinate(belt, "floorZ") == position.z
-    })
 }
 
 #[cfg(test)]

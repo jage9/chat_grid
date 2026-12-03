@@ -52,6 +52,7 @@ type ItemControllerDeps = {
   sfxUiBlip: () => void;
   sfxUiCancel: () => void;
   getActions: (itemId: string) => ItemAction[];
+  getManagementActions: (itemId: string) => ItemAction[];
   requestActions: (itemId: string, apply: () => void) => void;
   itemLabel: (item: WorldItem) => string;
   getEditableItemPropertyKeys: (item: WorldItem) => string[];
@@ -91,10 +92,8 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   let itemPropertiesShowAll = false;
 
   function getManagementOptions(item: WorldItem): ItemManagementOption[] {
-    return deps.getActions(item.id)
-      .filter((action): action is ItemAction & { id: ItemManagementAction } =>
-        ['delete', 'transfer', 'hand', 'duplicate'].includes(action.id))
-      .map(({ id, label, tooltip }) => ({ action: id, label, tooltip }));
+    return deps.getManagementActions(item.id)
+      .map(({ id, label, tooltip }) => ({ action: id as ItemManagementAction, label, tooltip }));
   }
 
   function transferTargetLabel(target: ItemTransferTarget): string {

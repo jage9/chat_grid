@@ -46,10 +46,13 @@ pub struct AuthPolicy {
 
 #[derive(Default, Debug)]
 pub struct SessionState {
+    pub voice_audience: Vec<String>,
     pub readouts: BTreeMap<String, Vec<Value>>,
     pub item_action_order: Vec<String>,
     pub item_default_use: Option<String>,
+    pub item_selection: Value,
     pub item_actions: BTreeMap<String, Vec<Value>>,
+    pub item_management_actions: BTreeMap<String, Vec<Value>>,
     pub auth_policy: Option<AuthPolicy>,
     pub player: Option<Player>,
     pub users: BTreeMap<String, Value>,
@@ -81,6 +84,8 @@ impl SessionState {
                 self.readouts.clear();
                 self.item_action_order.clear();
                 self.item_default_use = None;
+                self.item_management_actions.clear();
+                self.item_selection = Value::Null;
                 let welcome = packet["type"] == "welcome";
                 if welcome {
                     let player: Player = serde_json::from_value(packet["player"].clone())
@@ -135,7 +140,21 @@ impl SessionState {
             "door_actions" => {
                 self.door_actions = packet["targets"].as_array().cloned().unwrap_or_default();
             }
+            "voice_subscriptions" => {
+                self.voice_audience = packet["peerIds"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect();
+            }
             "auth_permissions" => {
+                if packet["checkpointUi"].is_object()
+                    && let Some(welcome) = self.welcome.as_mut()
+                {
+                    welcome["uiDefinitions"]["checkpointUi"] = packet["checkpointUi"].clone();
+                }
                 if packet["userActions"].is_array()
                     && let Some(welcome) = self.welcome.as_mut()
                 {

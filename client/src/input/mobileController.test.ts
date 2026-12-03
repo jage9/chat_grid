@@ -315,6 +315,7 @@ describe('mobile controls', () => {
       handleModeInput,
       isTextEditingMode: (mode) => mode === 'chat',
       closeSettings: vi.fn(),
+      normalCommand: () => null,
       hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: () => false,
       openCommandPalette: vi.fn(),

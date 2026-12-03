@@ -191,6 +191,7 @@ export type TextPolicy = {
 export type GameState = {
   textPolicy?: TextPolicy;
   userActions?: import('../input/optionSelector').OptionSelectorEntry[];
+  checkpointUi?: import('../network/protocol').CheckpointUi;
   serverCapabilities: string[];
   builderCatalog: import('./builderCatalog').BuilderCatalog;
   running: boolean;

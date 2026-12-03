@@ -9,6 +9,7 @@ describe('item action requests', () => {
     requests.handle({
       type: 'item_actions_result', requestId: send.mock.lastCall![0].requestId,
       items: { floor: [], held: [], car: [{ id: 'use', label: 'Use', tooltip: 'Use' }] },
+      management: {},
       itemOrder: ['held', 'car'], defaultUseItemId: 'car',
     });
     expect(requests.order()).toEqual(['held', 'car']);
@@ -25,6 +26,7 @@ describe('item action requests', () => {
     const response = (requestId: string) => ({
       type: 'item_actions_result' as const, requestId,
       items: { one: [{ id: 'edit', label: 'Edit', tooltip: 'Grid help' }] },
+      management: {},
     });
     requests.request('one', false, apply);
     requests.request('one', false, apply);
@@ -42,7 +44,7 @@ describe('item action requests', () => {
     expect(requests.get('one')[0].tooltip).toBe('Grid help');
     expect(apply).toHaveBeenCalledOnce();
     requests.request('one', false, apply);
-    requests.handle({ type: 'item_actions_result', requestId: 'item-actions-5', items: {} });
+    requests.handle({ type: 'item_actions_result', requestId: 'item-actions-5', items: {}, management: {} });
     expect(requests.get('one')).toEqual([]);
   });
 });

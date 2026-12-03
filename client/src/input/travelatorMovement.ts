@@ -19,14 +19,12 @@ export function isTravelatorEntrance(path: TravelatorPath, position: Position): 
 type Dependencies = {
   paths: () => Iterable<TravelatorPath>;
   position: () => Position & { ridingTravelatorId?: string | null };
-  playEntrance: () => void;
   playStart: () => void;
   startLoop: () => Promise<(() => void) | null>;
 };
 
 /** Present canonical boarding and looping audio; the server owns belt movement. */
 export class TravelatorPresentation {
-  private previousPosition: Position | null = null;
   private activeId: string | null = null;
   private stopLoop: (() => void) | null = null;
   private loopGeneration = 0;
@@ -42,15 +40,11 @@ export class TravelatorPresentation {
   observe(soundEnabled: boolean): TravelatorPath | undefined {
     const position = this.deps.position();
     const path = travelatorAt(this.deps.paths(), position);
-    const changed = !this.previousPosition || position.x !== this.previousPosition.x
-      || position.y !== this.previousPosition.y || position.z !== this.previousPosition.z;
-    if (path && changed && isTravelatorEntrance(path, position) && soundEnabled) this.deps.playEntrance();
     const activeId = path && path.id === position.ridingTravelatorId ? path.id : null;
     if (activeId !== this.activeId) {
       this.activeId = activeId;
       if (activeId && soundEnabled) this.deps.playStart();
     }
-    this.previousPosition = { ...position };
     this.setLoopEnabled(soundEnabled && activeId !== null);
     return activeId ? path : undefined;
   }
@@ -58,7 +52,6 @@ export class TravelatorPresentation {
   /** Stop playback immediately when the session or world is replaced. */
   cleanup(): void {
     this.activeId = null;
-    this.previousPosition = null;
     this.setLoopEnabled(false);
   }
 

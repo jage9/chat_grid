@@ -1,0 +1,12 @@
+[
+  {
+    "id": "duplicate",
+    "label": "Copy from grid",
+    "tooltip": "Grid copy help."
+  },
+  {
+    "id": "transfer",
+    "label": "Transfer from grid",
+    "tooltip": "Grid transfer help."
+  }
+]

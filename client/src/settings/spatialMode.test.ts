@@ -1,3 +1,4 @@
+import bindings from '../input/keyBindings.fixture.json';
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { SettingsStore } from './settingsStore';
@@ -14,7 +15,7 @@ describe('HRTF preference and shortcut', () => {
     expect(new SettingsStore().loadSpatialMode()).toBe('standard');
   });
   it('keeps plain 4 for world audio and assigns Shift+4 to HRTF', () => {
-    expect(resolveMainModeCommand('Digit4', false)).toBe('toggleWorldLayer');
-    expect(resolveMainModeCommand('Digit4', true)).toBe('toggleHrtf');
+    expect(resolveMainModeCommand(bindings, 'Digit4', false)).toBe('toggleWorldLayer');
+    expect(resolveMainModeCommand(bindings, 'Digit4', true)).toBe('toggleHrtf');
   });
 });

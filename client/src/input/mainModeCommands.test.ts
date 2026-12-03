@@ -1,3 +1,4 @@
+import bindings from './keyBindings.fixture.json';
 import { describe, expect, it, vi } from 'vitest';
 import { createMainCommandMenu, projectMainModeCommands, SUPPORTED_MAIN_COMMANDS } from './mainModeCommands';
 import { resolveMainModeCommand } from './mainCommandRouter';
@@ -43,7 +44,7 @@ describe('server normal command projection', () => {
       ...Array.from({length:10},(_,i)=>`Digit${i}`),
       'Enter','Escape','Slash','Quote','Comma','Period','Equal','Minus','NumpadAdd','NumpadSubtract',
     ];
-    const routed = new Set(codes.flatMap(code=>[false,true].map(shift=>resolveMainModeCommand(code,shift)).filter(command=>command!==null)));
+    const routed = new Set(codes.flatMap(code=>[false,true].map(shift=>resolveMainModeCommand(bindings, code,shift)).filter(command=>command!==null && !command.startsWith('walk'))));
     expect(new Set(SUPPORTED_MAIN_COMMANDS)).toEqual(new Set([...routed,'chooseElevatorFloor']));
     expect(new Set(SUPPORTED_MAIN_COMMANDS).size).toBe(SUPPORTED_MAIN_COMMANDS.length);
   });

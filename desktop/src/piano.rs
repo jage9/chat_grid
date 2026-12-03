@@ -32,7 +32,6 @@ use std::sync::OnceLock;
 struct Keyboard {
     keys: BTreeMap<String, u8>,
     commands: Vec<Command>,
-    native_key_codes: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -54,14 +53,7 @@ fn keyboard() -> &'static Keyboard {
     })
 }
 
-/// Resolve the same named keys used by the browser without depending on wxWidgets.
-pub fn native_code(key_code: i32, unicode: i32) -> Option<&'static str> {
-    let bindings = &keyboard().native_key_codes;
-    bindings
-        .get(&key_code.to_string())
-        .or_else(|| bindings.get(&unicode.to_string()))
-        .map(String::as_str)
-}
+pub use crate::shortcut::physical_key as native_code;
 
 /// A piano input action from the shared browser/native key definition.
 #[derive(Debug, PartialEq, Eq)]
@@ -246,6 +238,39 @@ mod tests {
             Some(Binding::Command("instrumentPreset10"))
         );
         assert_eq!(native_code(59, 59), Some("Semicolon"));
+    }
+
+    #[test]
+    fn shared_physical_translation_preserves_every_previously_supported_piano_key() {
+        for letter in "ACDEFGHJKLOPSTUWXYZ".chars() {
+            let expected = format!("Key{letter}");
+            assert_eq!(native_code(letter as i32, 0), Some(expected.as_str()));
+            assert_eq!(native_code(0, letter as i32), Some(expected.as_str()));
+        }
+        for digit in '0'..='9' {
+            let expected = format!("Digit{digit}");
+            assert_eq!(native_code(digit as i32, 0), Some(expected.as_str()));
+        }
+        for (code, expected) in [
+            (93, "BracketRight"),
+            (13, "Enter"),
+            (61, "Equal"),
+            (27, "Escape"),
+            (45, "Minus"),
+            (39, "Quote"),
+            (59, "Semicolon"),
+            (47, "Slash"),
+            (63, "Slash"),
+        ] {
+            assert_eq!(native_code(code, 0), Some(expected));
+            assert_eq!(native_code(0, code), Some(expected));
+        }
+        let mut state = KeyboardState::default();
+        state.press(native_code(65, 65).unwrap(), 60, false);
+        assert_eq!(
+            state.release(native_code(65, 97).unwrap(), false)[0].midi,
+            60
+        );
     }
 
     #[test]

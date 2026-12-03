@@ -1,3 +1,5 @@
+import bindings from './keyBindings.fixture.json';
+import { resolveMainModeCommand } from './mainCommandRouter';
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setupKeyboardInputHandlers } from './keyboardController';
@@ -37,7 +39,7 @@ describe('page focus shortcuts', () => {
     setupKeyboardInputHandlers({
       dom, state, handleModeInput, onModeKeyUp,
       isTextEditingMode: () => true,
-      closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
+      closeSettings: vi.fn(), normalCommand: (code, shift) => resolveMainModeCommand(bindings, code, shift), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(),
       onPointerContextMenu: vi.fn(), getModeKeyUpTarget: () => 'pianoUse', onReleaseAllKeys: vi.fn(),
       pasteIntoActiveTextInput: () => false, updateStatus: vi.fn(), setReplaceTextOnNextType: vi.fn(),
@@ -115,7 +117,7 @@ describe('keyboard context menu requests', () => {
       dom,
       state, openCommandPalette, onPointerContextMenu,
       handleModeInput: vi.fn(), isTextEditingMode: () => false,
-      closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
+      closeSettings: vi.fn(), normalCommand: (code, shift) => resolveMainModeCommand(bindings, code, shift), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: (mode) => mode === 'normal' || mode === 'commandPalette',
       getModeKeyUpTarget: () => null, onModeKeyUp: vi.fn(), onReleaseAllKeys: vi.fn(),
       pasteIntoActiveTextInput: () => false, updateStatus: vi.fn(), setReplaceTextOnNextType: vi.fn(),
@@ -158,7 +160,7 @@ describe('audio shortcut key repeat', () => {
       dom,
       state, handleModeInput,
       isTextEditingMode: (mode) => mode === 'chat',
-      closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
+      closeSettings: vi.fn(), normalCommand: (code, shift) => resolveMainModeCommand(bindings, code, shift), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(),
       onPointerContextMenu: vi.fn(),
       getModeKeyUpTarget: () => null, onModeKeyUp: vi.fn(), onReleaseAllKeys: vi.fn(),
@@ -168,16 +170,16 @@ describe('audio shortcut key repeat', () => {
       document.dispatchEvent(new KeyboardEvent(type, { code, key: code === 'Digit4' ? '$' : code, shiftKey, repeat }));
     };
     try {
-      for (const code of ['Digit1', 'Digit2', 'Digit3', 'Digit4']) {
+      for (const [code, shift] of [['Digit1', false], ['Digit2', false], ['Digit3', false], ['Digit4', false], ['Digit1', true], ['Digit4', true]] as const) {
         handleModeInput.mockClear();
-        key('keydown', code, true);
-        key('keydown', code, true, true);
-        key('keydown', code, true);
+        key('keydown', code, shift);
+        key('keydown', code, shift, true);
+        key('keydown', code, shift);
         expect(handleModeInput).toHaveBeenCalledTimes(1);
-        key('keyup', code, true);
-        key('keydown', code, true);
+        key('keyup', code, shift);
+        key('keydown', code, shift);
         expect(handleModeInput).toHaveBeenCalledTimes(2);
-        key('keyup', code, true);
+        key('keyup', code, shift);
       }
       handleModeInput.mockClear();
       key('keydown', 'ArrowUp');
@@ -224,7 +226,7 @@ describe('held keys after focus loss', () => {
       dom,
       state, handleModeInput: vi.fn(),
       isTextEditingMode: () => false,
-      closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
+      closeSettings: vi.fn(), normalCommand: (code, shift) => resolveMainModeCommand(bindings, code, shift), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(),
       onPointerContextMenu: vi.fn(),
       getModeKeyUpTarget: () => null, onModeKeyUp: vi.fn(), onReleaseAllKeys,

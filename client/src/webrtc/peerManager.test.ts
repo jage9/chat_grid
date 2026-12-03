@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConnectionState, RoomEvent, Track, type LocalAudioTrack } from 'livekit-client';
 import type { AudioEngine } from '../audio/audioEngine';
-import { PeerManager, type PeerRuntime } from './peerManager';
+import { PeerManager } from './peerManager';
 import { SPATIAL_RAMP_SECONDS } from '../audio/spatial';
 
 const livekit = vi.hoisted(() => {
@@ -50,6 +50,7 @@ function setup() {
     isSessionRunning: () => running,
     requestToken,
   });
+  manager.setVoiceAudience(['speaker', 'new-peer', 'new-session']);
   return { manager, status, requestToken, attachRemoteStream, cleanupPeerAudio, stopGrid: () => { running = false; } };
 }
 
@@ -63,25 +64,17 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-import { setGridHearingRadius } from '../state/gameState';
-
 describe('LiveKit voice recovery', () => {
-  it.each(['speaker', 'listener', 'cabin connectivity'])('keeps the stream through its spatial fade when %s leaves hearing range', async (change) => {
+  it('keeps the stream through its spatial fade after the grid removes the speaker', async () => {
     const { manager, cleanupPeerAudio } = setup();
-    let connected = true;
-    manager.setSubscriptionResolver(() => connected);
     const peer = manager.ensurePeer('speaker', { userId: 'account', x: 0, y: 0, z: 0 });
     await manager.connectToRoom('wss://voice.test', 'token');
     const setSubscribed = vi.fn();
     latestRoom().remoteParticipants.set(peer.id, { audioTrackPublications: new Map([['voice', { setSubscribed }]]) });
     peer.remoteStream = {} as MediaStream;
     cleanupPeerAudio.mockClear();
-    if (change === 'speaker') manager.setPeerPosition(peer.id, 0, 0, 40, 'floor:40');
-    else if (change === 'listener') manager.setListenerPosition(0, 0, 40);
-    else {
-      connected = false;
-      manager.setSubscriptionResolver(() => connected);
-    }
+    manager.setPeerPosition(peer.id, 0, 0, 40, 'floor:40');
+    manager.setVoiceAudience([]);
     expect(cleanupPeerAudio).not.toHaveBeenCalled();
     expect(setSubscribed).not.toHaveBeenCalledWith(false);
     await vi.advanceTimersByTimeAsync(SPATIAL_RAMP_SECONDS * 1000 - 1);
@@ -101,9 +94,10 @@ describe('LiveKit voice recovery', () => {
     latestRoom().remoteParticipants.set(peer.id, { audioTrackPublications: new Map([['voice', { setSubscribed }]]) });
     peer.remoteStream = {} as MediaStream;
     cleanupPeerAudio.mockClear();
-    manager.setListenerPosition(0, 0, 40);
+    manager.setVoiceAudience([]);
     await vi.advanceTimersByTimeAsync(100);
     manager.setPeerPosition(peer.id, 0, 0, 40, 'elevator:car');
+    manager.setVoiceAudience(['speaker', 'new-peer']);
     await vi.advanceTimersByTimeAsync(1000);
     expect(setSubscribed).toHaveBeenLastCalledWith(true);
     expect(cleanupPeerAudio).not.toHaveBeenCalled();
@@ -130,10 +124,8 @@ describe('LiveKit voice recovery', () => {
     manager.cleanupAll();
   });
 
-  it('range-gates subscriptions in 3D while retaining the world connectivity resolver', async () => {
+  it('follows the grid audience even when coordinates would suggest different eligibility', async () => {
     const { manager } = setup();
-    const connectedZones = vi.fn((peer: PeerRuntime) => peer.acousticZoneId === 'cabin-a');
-    manager.setSubscriptionResolver(connectedZones);
     const peer = manager.ensurePeer('speaker', { x: 20, y: 0, z: 0, acousticZoneId: 'cabin-a' });
     const setSubscribed = vi.fn();
     const publication = { setSubscribed };
@@ -143,29 +135,14 @@ describe('LiveKit voice recovery', () => {
 
     manager.setPeerPosition(peer.id, 20, 0, 0, 'cabin-a');
     expect(setSubscribed).toHaveBeenLastCalledWith(true);
-    manager.setPeerPosition(peer.id, 20, 0, 1, 'cabin-a');
-    expect(setSubscribed).toHaveBeenLastCalledWith(false);
-    try {
-      setGridHearingRadius(30);
-      manager.setPeerPosition(peer.id, 20, 0, 2, 'cabin-a');
-      expect(setSubscribed).toHaveBeenLastCalledWith(true);
-    } finally {
-      setGridHearingRadius(undefined);
-    }
-    manager.setPeerPosition(peer.id, 0, 0, 20, 'cabin-a');
+    manager.setPeerPosition(peer.id, 200, 0, 40, 'elevator:moving');
     expect(setSubscribed).toHaveBeenLastCalledWith(true);
-    manager.setListenerPosition(0, 0, -1);
+    manager.setVoiceAudience([]);
     expect(setSubscribed).toHaveBeenLastCalledWith(false);
-    manager.setListenerPosition(0, 0, 0);
-    expect(setSubscribed).toHaveBeenLastCalledWith(true);
-    manager.setPeerPosition(peer.id, 20, 0, 0, 'cabin-a');
-    manager.setListenerPosition(-1, 0, 0);
-    expect(setSubscribed).toHaveBeenLastCalledWith(false);
-    manager.setListenerPosition(1, 0, 0);
-    expect(setSubscribed).toHaveBeenLastCalledWith(true);
     manager.setPeerPosition(peer.id, 0, 0, 0, 'cabin-b');
     expect(setSubscribed).toHaveBeenLastCalledWith(false);
-    expect(connectedZones).toHaveBeenCalled();
+    manager.setVoiceAudience(['speaker']);
+    expect(setSubscribed).toHaveBeenLastCalledWith(true);
     manager.cleanupAll();
   });
 

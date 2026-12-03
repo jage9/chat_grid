@@ -32,8 +32,8 @@ function setupRemoteMovement() {
   const peerManager = {
     ensurePeer: vi.fn(),
     setPeerPosition: vi.fn(),
-    setListenerPosition: vi.fn(),
     setPeerNickname: vi.fn(),
+    setVoiceAudience: vi.fn(),
   };
   const provided = {
     handleLocalPosition,
@@ -42,7 +42,9 @@ function setupRemoteMovement() {
     state,
     peerManager,
     refreshAcousticModel: vi.fn(),
-    randomFootstepUrl: (x: number, y: number, z: number) => (x === 5 && y === 4 && z === 0 ? '/sounds/steps/bridge/plank.ogg' : '/sounds/steps/default/step-1.ogg'),
+    resolveIncomingSoundUrl: (url: string) => url,
+    getAudioLayers: () => ({ world: true, item: true }),
+    getMovementTickMs: () => 200,
     playWorldSound,
     playSample,
     PRIVATE_SOUND_URL: '/sounds/private.ogg',
@@ -86,6 +88,18 @@ it('updates pushed door choices quietly before any menu is opened', async () => 
   await test.handler({ type: 'door_actions', targets: [] });
   expect(test.state.doorActions).toEqual([]);
   expect(test.updateStatus).not.toHaveBeenCalled();
+});
+
+it('uses pushed grid audiences and movement samples independently of local geometry', async () => {
+  const test = setupRemoteMovement();
+  await test.handler(incomingMessageSchema.parse({ type: 'voice_subscriptions', peerIds: ['peer-1'] }));
+  expect(test.peerManager.setVoiceAudience).toHaveBeenCalledExactlyOnceWith(['peer-1']);
+  await test.handler(incomingMessageSchema.parse({ type: 'movement_cue', id: 'self', kind: 'step', sounds: ['/sounds/new-surface.ogg'], x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' }));
+  expect(test.playSample).toHaveBeenCalledExactlyOnceWith('/sounds/new-surface.ogg', 0.7, 200);
+  expect(test.playWorldSound).not.toHaveBeenCalled();
+  test.playSample.mockClear();
+  await test.handler(incomingMessageSchema.parse({ type: 'movement_cue', id: 'self', kind: 'entrance', sounds: ['/sounds/travelator_entrance.ogg'], x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' }));
+  expect(test.playSample).toHaveBeenCalledExactlyOnceWith('/sounds/travelator_entrance.ogg', 0.7, 0);
 });
 
 it('dispatches a replaced session without treating it as ordinary chat or a reconnect status', async () => {
@@ -181,6 +195,7 @@ describe('travelator position audio', () => {
     await handler(incomingMessageSchema.parse({ ...position, x: 5, travelatorId: 'belt' }));
     await handler(incomingMessageSchema.parse({ ...position, x: 6, travelatorId: 'belt' }));
     await handler(incomingMessageSchema.parse({ ...position, x: 5, movement: 'walk' }));
+    await handler(incomingMessageSchema.parse({ type: 'movement_cue', id: 'peer-1', x: 5, y: 4, z: 0, acousticZoneId: 'floor:0', kind: 'step', sounds: ['/sounds/steps/bridge/plank.ogg'] }));
     await handler(incomingMessageSchema.parse({ ...position, x: 6, travelatorId: 'belt' }));
     expect(playWorldSound).toHaveBeenCalledTimes(1);
     expect(playWorldSound).toHaveBeenCalledWith('/sounds/steps/bridge/plank.ogg', expect.objectContaining({ x: 5, y: 4 }));
@@ -400,13 +415,13 @@ describe('local facing announcements', () => {
     expect(handleLocalPosition).toHaveBeenCalledWith({ ...position, id: 'self' });
   });
 
-  it('updates listener position for every confirmed local xyz movement', async () => {
-    const { handler, peerManager } = setupRemoteMovement();
+  it('retains the confirmed local xyz position for audio rendering', async () => {
+    const { handler, state } = setupRemoteMovement();
     await handler({
       type: 'update_position', id: 'self', x: 9, y: 13, z: 25,
       facingDeg: 0, acousticZoneId: 'cabin:1',
     });
-    expect(peerManager.setListenerPosition).toHaveBeenCalledWith(9, 13, 25);
+    expect(state.player).toEqual(expect.objectContaining({ x: 9, y: 13, z: 25, acousticZoneId: 'cabin:1' }));
   });
 
   it('announces a confirmed local facing change as the compass direction', async () => {
@@ -477,13 +492,14 @@ describe('remote movement audio', () => {
       movement: 'walk',
     });
 
-    expect(playWorldSound).toHaveBeenCalledWith('/sounds/steps/bridge/plank.ogg', {
+    await handler(incomingMessageSchema.parse({ type: 'movement_cue', id: 'peer-1', x: 5, y: 4, z: 0, acousticZoneId: 'floor:0', kind: 'step', sounds: ['/sounds/steps/bridge/plank.ogg'] }));
+    expect(playWorldSound).toHaveBeenCalledWith('/sounds/steps/bridge/plank.ogg', expect.objectContaining({
       x: 5,
       y: 4,
       z: 0,
       acousticZoneId: 'floor:0',
       gain: 0.7,
-    });
+    }));
     expect(state.peers.get('peer-1')?.facingDeg).toBe(90);
   });
 

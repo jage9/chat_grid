@@ -2,7 +2,7 @@
 use super::{App, Duration, Instant, ItemPurpose, Screen, browser, dialogs};
 use quiet_list::Select;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use wxdragon::prelude::*;
 
 pub(super) struct PropertyRequest {
@@ -128,12 +128,13 @@ impl App {
     }
 
     pub(super) fn open_screen(&mut self, screen: Screen) {
-        if let Screen::ItemActions { item_id } = &screen {
-            self.request_item_actions(
-                Some(&item_id.clone()),
-                false,
-                super::item_actions::Intent::Menu(item_id.clone()),
-            );
+        if let Screen::ItemActions { item_id } | Screen::ItemManagement { item_id } = &screen {
+            let intent = if matches!(screen, Screen::ItemManagement { .. }) {
+                super::item_actions::Intent::Management(item_id.clone())
+            } else {
+                super::item_actions::Intent::Menu(item_id.clone())
+            };
+            self.request_item_actions(Some(&item_id.clone()), false, intent);
             return;
         }
         let selection = if screen == Screen::VoiceEffects {
@@ -184,7 +185,7 @@ impl App {
             Screen::WallPlacement => "Add wall",
             Screen::WorldOptions { .. } => "Choose value",
             Screen::Builder => "World Builder",
-            Screen::Checkpoints(ref page) => page.title(),
+            Screen::Checkpoints(ref page) => page.title(&self.state),
             Screen::BuilderPlatforms => "Platforms",
             Screen::BuilderRegions => "Regions",
             Screen::BuilderTravelators => "Travelators",
@@ -204,9 +205,11 @@ impl App {
             Screen::Properties { .. } => "Item properties",
             Screen::PropertyOptions { .. } => "Choose value",
             Screen::ItemActions { .. } => "Item actions",
+            Screen::ItemManagement { .. } => "Items",
             Screen::UserActions { .. } => "User actions",
             Screen::Targets { .. } => "Choose user",
             Screen::Interaction { ref view, .. } => browser::text(view, "title"),
+            Screen::SelectItem { .. } => browser::text(&self.state.item_selection, "title"),
             _ => "Choose item",
         });
         self.menu.update_labelled(
@@ -259,19 +262,22 @@ impl App {
     }
 
     pub(super) fn select_here(&mut self, purpose: ItemPurpose) {
-        self.request_item_actions(None, true, super::item_actions::Intent::Select(purpose));
+        self.request_item_actions(None, false, super::item_actions::Intent::Select(purpose));
     }
 
     pub(super) fn select_here_loaded(&mut self, purpose: ItemPurpose) {
-        if matches!(purpose, ItemPurpose::Use | ItemPurpose::SecondaryUse)
-            && let Some(id) = self.state.item_default_use.clone()
-        {
-            self.perform_item(&id, purpose);
-            return;
-        }
         let screen = Screen::SelectItem { purpose };
         let rows = self.navigation_rows(&screen);
-        if rows.len() == 1 {
+        if rows.is_empty() {
+            let message = browser::text(&self.state.item_selection, "emptyMessage").to_owned();
+            self.say(&message, true);
+            self.ui_cue(crate::sound::UiCue::Cancel);
+        } else if let Some(row) = rows
+            .iter()
+            .find(|row| self.state.item_selection["defaultTargetId"] == row.id)
+        {
+            self.perform_selection_row(row, purpose);
+        } else if rows.len() == 1 {
             self.perform_selection_row(&rows[0], purpose);
         } else {
             self.open_screen(screen);
@@ -478,7 +484,7 @@ impl App {
         let Some(id) = self.menu.selected() else {
             return;
         };
-        if let Screen::ItemActions { item_id } = &self.screen
+        if let Screen::ItemActions { item_id } | Screen::ItemManagement { item_id } = &self.screen
             && id != "inspect"
         {
             self.request_item_actions(
@@ -588,36 +594,38 @@ impl App {
                     self.edit_property(&item_id, &id);
                 }
             }
-            Screen::ItemActions { item_id } => match id.as_str() {
-                "use" => self.perform_item(&item_id, ItemPurpose::Use),
-                "secondary_use" => self.perform_item(&item_id, ItemPurpose::SecondaryUse),
-                "edit" => self.open_screen(Screen::Properties {
-                    item_id,
-                    inspect: false,
-                }),
-                "inspect" => self.open_screen(Screen::Properties {
-                    item_id,
-                    inspect: true,
-                }),
-                "pickup" | "drop" => self.perform_item(&item_id, ItemPurpose::Pickup),
-                "duplicate" => {
-                    if self.send(json!({"type":"item_duplicate","itemId":item_id})) {
-                        self.close_screen();
+            Screen::ItemActions { item_id } | Screen::ItemManagement { item_id } => {
+                match id.as_str() {
+                    "use" => self.perform_item(&item_id, ItemPurpose::Use),
+                    "secondary_use" => self.perform_item(&item_id, ItemPurpose::SecondaryUse),
+                    "edit" => self.open_screen(Screen::Properties {
+                        item_id,
+                        inspect: false,
+                    }),
+                    "inspect" => self.open_screen(Screen::Properties {
+                        item_id,
+                        inspect: true,
+                    }),
+                    "pickup" | "drop" => self.perform_item(&item_id, ItemPurpose::Pickup),
+                    "duplicate" => {
+                        if self.send(json!({"type":"item_duplicate","itemId":item_id})) {
+                            self.close_screen();
+                        }
                     }
+                    "delete" => {
+                        self.request_dialog(dialogs::Request::Confirm {
+                            title: "Delete item?".into(),
+                            message: "Delete the selected item?".into(),
+                            packet: json!({"type":"item_delete","itemId":item_id}),
+                            close: false,
+                        });
+                    }
+                    "transfer" | "hand" => {
+                        self.send(json!({"type":if id=="transfer"{"item_transfer_targets"}else{"item_hand_targets"},"itemId":item_id}));
+                    }
+                    _ => {}
                 }
-                "delete" => {
-                    self.request_dialog(dialogs::Request::Confirm {
-                        title: "Delete item?".into(),
-                        message: "Delete the selected item?".into(),
-                        packet: json!({"type":"item_delete","itemId":item_id}),
-                        close: false,
-                    });
-                }
-                "transfer" | "hand" => {
-                    self.send(json!({"type":if id=="transfer"{"item_transfer_targets"}else{"item_hand_targets"},"itemId":item_id}));
-                }
-                _ => {}
-            },
+            }
             Screen::Targets {
                 item_id, action, ..
             } => {
@@ -742,7 +750,7 @@ impl App {
         match purpose {
             ItemPurpose::Edit=>self.open_screen(Screen::Properties{item_id:item_id.into(),inspect:false}),
             ItemPurpose::Inspect=>self.open_screen(Screen::Properties{item_id:item_id.into(),inspect:true}),
-            ItemPurpose::Manage=>self.open_screen(Screen::ItemActions{item_id:item_id.into()}),
+            ItemPurpose::Manage=>self.open_screen(Screen::ItemManagement{item_id:item_id.into()}),
             ItemPurpose::Pickup=>{
                 let packet=if browser::held(&self.state,item){
                     let Some(player)=&self.state.player else{return};
@@ -1023,7 +1031,8 @@ impl App {
         }
         if matches!(kind, "item_transfer_targets" | "item_hand_targets") {
             let item_id = browser::text(packet, "itemId");
-            if matches!(&self.screen,Screen::ItemActions{item_id:selected} if selected==item_id) {
+            if matches!(&self.screen,Screen::ItemActions{item_id:selected} | Screen::ItemManagement{item_id:selected} if selected==item_id)
+            {
                 self.open_screen(Screen::Targets {
                     item_id: item_id.into(),
                     action: if kind == "item_transfer_targets" {
@@ -1044,22 +1053,19 @@ impl App {
     }
 }
 
-pub(super) fn is_walking_key(code: i32) -> bool {
-    matches!(
-        code,
-        WXK_UP | WXK_DOWN | WXK_LEFT | WXK_RIGHT | 87 | 65 | 83 | 68
-    )
+pub(super) fn walking_direction(command: &str) -> Option<(i32, i32)> {
+    match command {
+        "walkNorth" => Some((0, 1)),
+        "walkSouth" => Some((0, -1)),
+        "walkEast" => Some((1, 0)),
+        "walkWest" => Some((-1, 0)),
+        _ => None,
+    }
 }
 
-fn walking_delta(keys: &BTreeSet<i32>) -> (i32, i32) {
-    let north = keys.contains(&WXK_UP) || keys.contains(&87);
-    let south = keys.contains(&WXK_DOWN) || keys.contains(&83);
-    let east = keys.contains(&WXK_RIGHT) || keys.contains(&68);
-    let west = keys.contains(&WXK_LEFT) || keys.contains(&65);
-    (
-        i32::from(east) - i32::from(west),
-        i32::from(north) - i32::from(south),
-    )
+fn walking_delta(keys: &BTreeMap<i32, (i32, i32)>) -> (i32, i32) {
+    let held = |direction| i32::from(keys.values().any(|value| *value == direction));
+    (held((1, 0)) - held((-1, 0)), held((0, 1)) - held((0, -1)))
 }
 
 #[cfg(test)]
@@ -1067,9 +1073,12 @@ mod tests {
     use super::*;
     #[test]
     fn walking_keys_combine_across_aliases_and_opposing_keys_cancel() {
-        assert_eq!(walking_delta(&BTreeSet::from([87, WXK_RIGHT])), (1, 1));
-        assert_eq!(walking_delta(&BTreeSet::from([WXK_UP, 87])), (0, 1));
-        assert_eq!(walking_delta(&BTreeSet::from([87, 83, 65, 68])), (0, 0));
-        assert_eq!(walking_delta(&BTreeSet::from([83, WXK_LEFT])), (-1, -1));
+        let mut keys = BTreeMap::from([(87, (0, 1)), (38, (0, 1)), (68, (1, 0))]);
+        assert_eq!(walking_delta(&keys), (1, 1));
+        keys.remove(&87);
+        assert_eq!(walking_delta(&keys), (1, 1));
+        keys.insert(83, (0, -1));
+        keys.insert(65, (-1, 0));
+        assert_eq!(walking_delta(&keys), (0, 0));
     }
 }

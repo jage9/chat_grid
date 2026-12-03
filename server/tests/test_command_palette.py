@@ -102,6 +102,35 @@ def test_remote_actions_and_nearby_secondary_use_share_existing_server_rules(wor
     assert "addItem" not in ids(world, actor)
 
 
+def test_menu_short_circuits_targets_and_reuses_request_local_ownership_counts(
+    world, monkeypatch
+):
+    from unittest.mock import Mock
+
+    actor = world.join("owner")
+    runtime = world.server.item_runtime
+    for unused in range(60):
+        item = world.server.item_service.default_item(actor, "widget")
+        item.x = item.y = 1
+        world.server.item_service.add_item(item)
+    count = Mock(wraps=runtime._owned_item_count)
+    actions = Mock(wraps=runtime.available_actions)
+    monkeypatch.setattr(runtime, "_owned_item_count", count)
+    monkeypatch.setattr(runtime, "available_actions", actions)
+    assert {"editItem", "openItemManagement"} <= ids(world, actor)
+    assert count.call_count == 1
+    assert actions.call_count == 1
+
+    # A new projection must observe a changed quota instead of retaining cached facts.
+    actor.permissions = {"item.create"}
+    world.server.max_items_per_user = 60
+    count.reset_mock()
+    assert "openItemManagement" not in ids(world, actor)
+    assert count.call_count == 1
+    world.server.max_items_per_user = 61
+    assert "openItemManagement" in ids(world, actor)
+
+
 def test_door_keypad_and_user_elevations_use_canonical_targets(make_world):
     world = make_world(structure_presets={"brick": {"title": "Wall"}})
     actor = world.join("owner", x=4, y=4, permissions={"item.use"})

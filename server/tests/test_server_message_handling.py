@@ -29,6 +29,7 @@ from app.models import (
     LiveKitTokenPacket,
     PongPacket,
     WorldSoundPacket,
+    VoiceSubscriptionsPacket,
 )
 from app.server import (
     AUTH_LOGIN_FAILURE_MESSAGE,
@@ -906,13 +907,19 @@ async def test_auth_login_defers_activation_until_welcome_ready(
     assert client.world_ready is True
     assert server.clients.get(client.websocket) is client
     assert transport.packets_to(client) == []
-    assert [getattr(packet, "type", "") for packet in transport.packets_to(observer)][
-        -3:
+    assert [
+        getattr(packet, "type", "")
+        for packet in transport.packets_to(observer)
+        if not isinstance(packet, VoiceSubscriptionsPacket)
     ] == [
         "update_position",
         "update_nickname",
         "chat_message",
     ]
+    assert all(
+        client.id not in packet.peerIds
+        for packet in transport.packets_of_type(observer, VoiceSubscriptionsPacket)
+    )
     presence = transport.last_packet_of_type(observer, BroadcastPositionPacket)
     assert presence.userId == client.user_id
     assert (presence.id, presence.x, presence.y, presence.z) == (
@@ -2140,13 +2147,18 @@ async def test_update_position_enforces_cumulative_budget_per_tick(
         client, json.dumps({"type": "update_position", "x": 7, "y": 5, "z": 0})
     )
     # Third 1-step move in the same tick: must be rejected.
+    packets_before_denial = transport.packets_to(observer)
     await server._handle_message(
         client, json.dumps({"type": "update_position", "x": 8, "y": 5, "z": 0})
     )
 
     assert client.x == 7
     assert client.y == 5
-    assert len(transport.packets_to(observer)) == 2
+    assert transport.packets_to(observer) == packets_before_denial
+    assert [
+        (packet.x, packet.y, packet.z)
+        for packet in transport.packets_of_type(observer, BroadcastPositionPacket)
+    ] == [(6, 5, 0), (7, 5, 0)]
 
 
 @pytest.mark.asyncio

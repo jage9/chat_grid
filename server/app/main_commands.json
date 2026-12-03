@@ -87,6 +87,7 @@
     "id": "masterVolumeUp",
     "label": "Raise master volume",
     "shortcut": "=",
+    "aliases": ["NumpadAdd", "Shift+NumpadAdd"],
     "tooltip": "Increase overall output volume.",
     "section": "Audio",
     "whenAny": []
@@ -95,6 +96,7 @@
     "id": "masterVolumeDown",
     "label": "Lower master volume",
     "shortcut": "-",
+    "aliases": ["NumpadSubtract", "Shift+NumpadSubtract"],
     "tooltip": "Decrease overall output volume.",
     "section": "Audio",
     "whenAny": []

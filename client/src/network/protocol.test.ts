@@ -2,6 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { incomingMessageSchema, itemSchema } from './protocol';
 
 describe('item target protocol messages', () => {
+  it('keeps active grid help in sync with the projected keymap', () => {
+    const help = { sections: [{ title: 'Grid help', items: [
+      { keys: 'Shift+J', description: 'Speak your coordinates' },
+      { keys: 'T / E', description: 'Turn facing left/right 45 degrees' },
+      { keys: 'Alt+S', description: 'Move focus to Settings' },
+    ] }] };
+    const result = incomingMessageSchema.parse({
+      type: 'welcome', id: 'me', users: [],
+      player: { id: 'me', nickname: 'A', x: 0, y: 0, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' },
+      uiDefinitions: { itemTypeOrder: ['widget'], itemTypes: [], commandMetadata: {
+        bindings: { 'Shift+KeyJ': 'speakCoordinates', KeyT: 'turnLeft', KeyE: 'turnRight' }, help,
+      } },
+    });
+    if (result.type !== 'welcome') throw new Error('Expected welcome');
+    expect(result.uiDefinitions?.commandMetadata?.help).toEqual(help);
+    expect(result.uiDefinitions?.commandMetadata?.bindings?.['Shift+KeyJ']).toBe('speakCoordinates');
+  });
   it('keeps a usable world item when a future editor projects a structured value', () => {
     const item = {
       id: 'widget', type: 'widget', title: 'Widget', x: 0, y: 0, z: 0,
@@ -15,8 +32,9 @@ describe('item target protocol messages', () => {
 
   it('parses checkpoint previews with the revision required for a safe restore', () => {
     const packet = { type: 'checkpoint_result', action: 'preview', ok: true, message: '', preview: {
-      checkpoint: { id: 'saved', label: 'Before remodel', createdAt: 1, createdBy: 'Builder', counts: { items: 3 } },
+      checkpoint: { id: 'saved', label: 'Before remodel', createdAt: 1, createdBy: 'Builder', counts: { items: 3 }, displayName: 'Before remodel', countsText: '3 items', tooltip: 'Grid checkpoint help' },
       worldRevision: 'revision', changes: { items: { added: 1, removed: 2, modified: 0 } }, warnings: [],
+      summary: 'Grid comparison', rows: [{ id: 'summary', label: 'Grid preview' }], confirmationPrompt: 'Restore the grid?', confirmationRows: [{ id: 'no', label: 'Keep grid' }],
     } };
     expect(incomingMessageSchema.parse(packet)).toMatchObject(packet);
     expect(incomingMessageSchema.safeParse({ ...packet, preview: { ...packet.preview, worldRevision: undefined } }).success).toBe(false);

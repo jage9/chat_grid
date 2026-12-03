@@ -28,7 +28,7 @@ mod travelator_builder;
 
 use browser::{ItemPurpose, Screen};
 use quiet_list::QuietList;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 mod reconnect;
 
@@ -71,7 +71,7 @@ struct App {
     property_drafts: BTreeMap<(String, String), item_fields::Draft>,
     interaction: interactions::State,
     request_sequence: u64,
-    walking_keys: BTreeSet<i32>,
+    walking_keys: BTreeMap<i32, (i32, i32)>,
     last_move_at: Option<Instant>,
     grid: TextCtrl,
     map: Panel,
@@ -414,6 +414,17 @@ impl App {
     }
 
     fn show_help(&mut self, kind: crate::resources::HelpDocument) {
+        if kind == crate::resources::HelpDocument::Commands
+            && self.session.is_some()
+            && let Some(body) = crate::resources::grid_commands(self.state.welcome.as_ref())
+        {
+            self.help_request = None;
+            self.request_dialog(dialogs::Request::Document {
+                title: kind.title().into(),
+                body,
+            });
+            return;
+        }
         if let Some(session) = &self.session {
             if self
                 .help_request
@@ -656,6 +667,11 @@ impl App {
                 && let Some(body) = request.poll()
             {
                 let title = request.kind.title().into();
+                let body = if request.kind == crate::resources::HelpDocument::Commands {
+                    crate::resources::grid_commands(self.state.welcome.as_ref()).unwrap_or(body)
+                } else {
+                    body
+                };
                 self.help_request = None;
                 self.request_dialog(dialogs::Request::Document { title, body });
             }
@@ -954,18 +970,21 @@ impl App {
         }
     }
 
-    fn audio_key(&mut self, letter: char) -> bool {
-        if matches!(letter, '1' | '2' | '3' | '4') {
-            let (name, enabled) = match letter {
-                '1' => {
+    fn adjust_audio(&mut self, command: &str) {
+        if matches!(
+            command,
+            "toggleVoiceLayer" | "toggleItemLayer" | "toggleMediaLayer" | "toggleWorldLayer"
+        ) {
+            let (name, enabled) = match command {
+                "toggleVoiceLayer" => {
                     self.preferences.voice_enabled = !self.preferences.voice_enabled;
                     ("voice", self.preferences.voice_enabled)
                 }
-                '2' => {
+                "toggleItemLayer" => {
                     self.preferences.item_enabled = !self.preferences.item_enabled;
                     ("items", self.preferences.item_enabled)
                 }
-                '3' => {
+                "toggleMediaLayer" => {
                     self.preferences.media_enabled = !self.preferences.media_enabled;
                     ("media", self.preferences.media_enabled)
                 }
@@ -979,9 +998,13 @@ impl App {
                 &format!("{name} layer {}.", if enabled { "on" } else { "off" }),
                 true,
             );
-        } else if matches!(letter, '-' | '=') {
+        } else if matches!(command, "masterVolumeDown" | "masterVolumeUp") {
             self.preferences.master_gain = (self.preferences.master_gain
-                + if letter == '-' { -0.05 } else { 0.05 })
+                + if command == "masterVolumeDown" {
+                    -0.05
+                } else {
+                    0.05
+                })
             .clamp(0.0, 1.0);
             self.update_audio_scene();
             self.say(
@@ -992,12 +1015,11 @@ impl App {
                 true,
             );
         } else {
-            return false;
+            return;
         }
         if let Err(error) = self.preferences.save() {
             self.say(&format!("Could not save audio settings. {error}"), true);
         }
-        true
     }
 
     fn grid_key(&mut self, event: &WindowEventData) {
@@ -1034,65 +1056,35 @@ impl App {
             self.open_grid_commands();
             return;
         }
-        if let Some(target) = history::Review::from_key(letter, key.shift_down()) {
-            self.review_chat(target);
-            return;
-        }
-        if code != WXK_ESCAPE {
+        let command = self
+            .state
+            .welcome
+            .as_ref()
+            .and_then(|w| {
+                commands::resolve(
+                    &w["uiDefinitions"]["commandMetadata"]["bindings"],
+                    code,
+                    letter,
+                    key.shift_down(),
+                )
+            })
+            .map(str::to_owned);
+        if command.as_deref() != Some("escape") {
             self.disconnect_armed = false;
         }
-        if key.shift_down() && (code == i32::from(b'1') || letter == '!') {
-            if !self.pressed_audio_keys.insert(code) {
-                return;
-            }
-            self.execute_grid_command("toggleLoopback");
-            return;
-        }
-        if key.shift_down() && (code == i32::from(b'4') || matches!(letter, '$' | 'm')) {
-            if !self.pressed_audio_keys.insert(code) {
-                return;
-            }
-            self.execute_grid_command(if letter == 'm' {
-                "toggleOutputMode"
-            } else {
-                "toggleHrtf"
-            });
-            return;
-        }
-        let keypad_volume = match code {
-            WXK_NUMPAD_ADD | WXK_ADD => Some('='),
-            WXK_NUMPAD_SUBTRACT | WXK_SUBTRACT => Some('-'),
-            _ => None,
-        };
-        let audio_letter = keypad_volume.unwrap_or(letter);
-        if keypad_volume.is_some()
-            || (!key.shift_down() && matches!(letter, '1' | '2' | '3' | '4' | '-' | '='))
-        {
-            if matches!(letter, '1' | '2' | '3' | '4') && !self.pressed_audio_keys.insert(code) {
-                return;
-            }
-            let command = match audio_letter {
-                '1' => "toggleVoiceLayer",
-                '2' => "toggleItemLayer",
-                '3' => "toggleMediaLayer",
-                '4' => "toggleWorldLayer",
-                '=' => "masterVolumeUp",
-                _ => "masterVolumeDown",
-            };
-            self.execute_grid_command(command);
-            return;
-        }
-        if !key.shift_down() && navigation::is_walking_key(code) {
-            self.walking_keys.insert(code);
-            self.advance_movement();
-
-            return;
-        }
-        if let Some(command) = commands::resolve(code, letter, key.shift_down()) {
-            self.execute_grid_command(command);
-        } else {
+        let Some(command) = command else {
             event.skip(true);
+            return;
+        };
+        if let Some(direction) = navigation::walking_direction(&command) {
+            self.walking_keys.insert(code, direction);
+            self.advance_movement();
+            return;
         }
+        if command.starts_with("toggle") && !self.pressed_audio_keys.insert(code) {
+            return;
+        }
+        self.execute_grid_command(&command);
     }
 }
 
@@ -1229,7 +1221,7 @@ pub fn run() {
             property_drafts: BTreeMap::new(),
             interaction: interactions::State::default(),
             request_sequence: 0,
-            walking_keys: BTreeSet::new(),
+            walking_keys: BTreeMap::new(),
             last_move_at: None,
             grid,
             map,

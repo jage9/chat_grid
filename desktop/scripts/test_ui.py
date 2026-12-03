@@ -101,6 +101,10 @@ def main() -> None:
         if args.doors:
             widget.params["useSound"] = "/sounds/chat.ogg"
         items.add_item(widget)
+        remote_widget = items.default_item(owner, "widget")
+        remote_widget.title = "Remote widget"
+        remote_widget.x, remote_widget.y = 10, 10
+        items.add_item(remote_widget)
         if args.writing:
             sign = items.default_item(owner, "sign")
             sign.title = "Studio sign"

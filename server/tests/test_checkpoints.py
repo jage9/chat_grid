@@ -10,6 +10,7 @@ import pytest
 
 import app.server as server_module
 from app.models import CheckpointResultPacket, WorldRestoredPacket
+from app import checkpoint_presentation
 
 from .conftest import World
 
@@ -137,9 +138,45 @@ async def test_permissions_and_stale_restore_are_enforced(make_world, tmp_path: 
     assert not failed.ok
     assert failed.preview is not None
     assert failed.preview.worldRevision != preview.preview.worldRevision
+    assert failed.preview.summary
+    assert [row["id"] for row in failed.preview.rows] == ["summary", "restore"]
     assert "new-song" in world.server.item_service.piano_songs
     assert world.server._pending_state_save_handle is pending_save
     assert not world.transport.packets_of_type(admin, WorldRestoredPacket)
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_controls_follow_server_constraints_and_current_authority(
+    make_world, tmp_path: Path, monkeypatch
+):
+    world = make_world(state_file=tmp_path / "items.json")
+    owner = world.join("Owner")
+    viewer = world.join("Viewer", permissions={"world.checkpoint.view"})
+    monkeypatch.setattr(checkpoint_presentation, "CHECKPOINT_LABEL_MAX_LENGTH", 17)
+    monkeypatch.setattr(checkpoint_presentation, "PAGE_SIZE", 7)
+    ui = world.server._build_ui_definitions(viewer)["checkpointUi"]
+    assert [row["id"] for row in ui["homeRows"]] == ["browse"]
+    assert ui["allowedActions"] == ["list", "preview"]
+    assert ui["labelField"]["maxLength"] == 17
+    empty = await request(world, viewer, "list")
+    assert [row["id"] for row in empty.navigationRows] == ["empty"]
+    saved = await request(world, owner, "capture", label="Before changes")
+    assert saved.checkpoints
+    assert "walls" in saved.checkpoints[0].countsText
+    assert "recorded songs" in saved.checkpoints[0].countsText
+    identifier = saved.checkpoints[0].id
+    preview = await request(world, viewer, "preview", checkpointId=identifier)
+    assert preview.preview
+    assert [row["id"] for row in preview.preview.rows] == ["summary"]
+    assert preview.preview.confirmationRows == []
+    assert (
+        checkpoint_presentation.navigation(1, True, False)[0]["tooltip"]
+        == "Show the previous 7 checkpoints."
+    )
+    owner.permissions = {"world.checkpoint.view"}
+    denied = await request(world, owner, "capture", label="Revoked")
+    assert not denied.ok
+    assert denied.ui and denied.ui["allowedActions"] == ["list", "preview"]
 
 
 @pytest.mark.asyncio

@@ -8,6 +8,12 @@ pub enum HelpDocument {
     Changelog,
 }
 
+/// Render the connected grid's resolved command document without a second keymap.
+pub fn grid_commands(welcome: Option<&serde_json::Value>) -> Option<String> {
+    let document = welcome?.pointer("/uiDefinitions/commandMetadata/help")?;
+    HelpDocument::Commands.render(&document.to_string())
+}
+
 impl HelpDocument {
     pub fn title(self) -> &'static str {
         match self {
@@ -169,6 +175,27 @@ mod tests {
         assert!(Commands.bundled().contains("Alt+1"));
         assert!(!Piano.bundled().is_empty());
         assert!(Changelog.bundled().contains("November 30, 2026"));
+    }
+
+    #[test]
+    fn active_grid_commands_show_resolved_bindings_and_preserve_help() {
+        let welcome = serde_json::json!({"uiDefinitions":{"commandMetadata":{"help":{
+            "sections":[{"title":"Grid commands","items":[
+                {"keys":"Shift+J","description":"Speak your coordinates"},
+                {"keys":"T / E","description":"Turn facing left/right 45 degrees"},
+                {"keys":"Alt+S","description":"Move focus to Settings"}
+            ]}]
+        }}}});
+        let body = super::grid_commands(Some(&welcome)).unwrap();
+        assert!(body.contains("Shift+J: Speak your coordinates"));
+        assert!(body.contains("T / E: Turn facing left/right 45 degrees"));
+        assert!(body.contains("Alt+S: Move focus to Settings"));
+        assert!(super::grid_commands(None).is_none());
+        assert!(
+            super::HelpDocument::Commands
+                .bundled()
+                .contains("C: Speak your coordinates")
+        );
     }
 
     #[test]

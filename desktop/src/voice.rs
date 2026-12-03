@@ -4,7 +4,7 @@ mod playback;
 #[cfg(test)]
 mod tests;
 
-use chatgrid::world_audio::{AudioLayer, SharedAudioScene};
+use chatgrid::world_audio::SharedAudioScene;
 use livekit::prelude::*;
 use microphone::Microphone;
 use rodio::mixer::Mixer;
@@ -138,10 +138,14 @@ async fn run(
             Some(_) = tracks.join_next(), if !tracks.is_empty() => {},
             event = events.recv() => match event {
                 Some(RoomEvent::TrackSubscribed { track: RemoteTrack::Audio(track), participant, publication, .. }) => {
+                    #[cfg(test)]
+                    let _ = events_tx.send("Test voice subscribed.".into());
                     let task = tracks.spawn(playback::receive(track, participant.identity().to_string(), mixer.clone(), scene.clone()));
                     if let Some(old) = handles.insert(publication.sid(), task) { old.abort(); }
                 }
                 Some(RoomEvent::TrackUnsubscribed { publication, .. }) => {
+                    #[cfg(test)]
+                    let _ = events_tx.send("Test voice unsubscribed.".into());
                     if let Some(handle) = handles.remove(&publication.sid()) { handle.abort(); }
                 }
                 Some(RoomEvent::ParticipantDisconnected(peer)) => { leaving.remove(&peer.identity().to_string()); }
@@ -207,11 +211,10 @@ fn refresh_subscriptions(
 ) {
     for peer in room.remote_participants().into_values() {
         let id = peer.identity().to_string();
-        let audible = scene.read().ok().is_some_and(|s| {
-            s.mix_user(&id, s.hearing_radius(), 1.0, AudioLayer::Voice)
-                .gain
-                > 0.0
-        });
+        let audible = scene
+            .read()
+            .ok()
+            .is_some_and(|s| s.voice_subscription_eligible(&id));
         if audible {
             leaving.remove(&id);
         }

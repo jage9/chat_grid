@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 pub(super) enum Intent {
     Menu(String),
+    Management(String),
     Select(ItemPurpose),
     Perform(String, ItemPurpose),
     Activate(String, String),
@@ -23,7 +24,12 @@ pub(super) fn permits(
     item: &Value,
     purpose: ItemPurpose,
 ) -> bool {
-    let actions = state.item_actions.get(browser::text(item, "id"));
+    let actions = if purpose == ItemPurpose::Manage {
+        &state.item_management_actions
+    } else {
+        &state.item_actions
+    }
+    .get(browser::text(item, "id"));
     actions.is_some_and(|actions| {
         actions
             .iter()
@@ -37,8 +43,7 @@ fn matches_purpose(action: &str, purpose: ItemPurpose) -> bool {
         ItemPurpose::Pickup => matches!(action, "pickup" | "drop"),
         ItemPurpose::Use => action == "use",
         ItemPurpose::SecondaryUse => action == "secondary_use",
-        ItemPurpose::Manage => matches!(action, "delete" | "duplicate" | "transfer" | "hand"),
-        ItemPurpose::Inspect => true,
+        ItemPurpose::Manage | ItemPurpose::Inspect => true,
     }
 }
 
@@ -50,7 +55,18 @@ impl App {
         intent: Intent,
     ) {
         let id = self.next_request_id("item-actions");
-        if self.send(json!({"type":"item_actions","requestId":id,"itemId":item_id,"nearby":nearby}))
+        let purpose = match &intent {
+            Intent::Select(purpose) => Some(match purpose {
+                ItemPurpose::Edit => "edit",
+                ItemPurpose::Manage => "manage",
+                ItemPurpose::Pickup => "pickup",
+                ItemPurpose::Use => "use",
+                ItemPurpose::SecondaryUse => "secondaryUse",
+                ItemPurpose::Inspect => "inspect",
+            }),
+            _ => None,
+        };
+        if self.send(json!({"type":"item_actions","requestId":id,"itemId":item_id,"nearby":nearby,"purpose":purpose}))
         {
             self.item_action_request = Some(Request {
                 id,
@@ -84,7 +100,18 @@ impl App {
             .map(str::to_owned)
             .collect();
         self.state.item_actions.clear();
+        self.state.item_management_actions.clear();
+        if let Some(items) = packet["management"].as_object() {
+            for (id, actions) in items {
+                if let Some(actions) = actions.as_array() {
+                    self.state
+                        .item_management_actions
+                        .insert(id.clone(), actions.clone());
+                }
+            }
+        }
         self.state.item_default_use = packet["defaultUseItemId"].as_str().map(str::to_owned);
+        self.state.item_selection = packet["selection"].clone();
         for (id, actions) in items {
             if let Some(actions) = actions.as_array() {
                 self.state.item_actions.insert(id.clone(), actions.clone());
@@ -105,6 +132,19 @@ impl App {
             Intent::Menu(item_id) => {
                 self.open_screen_at(Screen::ItemActions { item_id }, Select::Start)
             }
+            Intent::Management(item_id) => {
+                if self
+                    .state
+                    .item_management_actions
+                    .get(&item_id)
+                    .is_some_and(|rows| !rows.is_empty())
+                {
+                    self.open_screen_at(Screen::ItemManagement { item_id }, Select::Start)
+                } else {
+                    self.say("No item management actions available.", true);
+                    self.ui_cue(crate::sound::UiCue::Cancel);
+                }
+            }
             Intent::Select(purpose) => self.select_here_loaded(purpose),
             Intent::Perform(item_id, purpose) => {
                 if self
@@ -119,9 +159,12 @@ impl App {
                 }
             }
             Intent::Activate(item_id, action) => {
-                if self
-                    .state
-                    .item_actions
+                let actions = if matches!(self.screen, Screen::ItemManagement { .. }) {
+                    &self.state.item_management_actions
+                } else {
+                    &self.state.item_actions
+                };
+                if actions
                     .get(&item_id)
                     .is_some_and(|actions| actions.iter().any(|entry| entry["id"] == action))
                 {

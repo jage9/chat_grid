@@ -1,5 +1,5 @@
+import { isWalkCommand } from './movement';
 import type { GameMode } from '../state/gameState';
-import { WALKING_LETTERS } from './movement';
 import { isContextMenuShortcut, opensActionMenu, type ModeInput } from './commandTypes';
 import { setupGridContextMenu } from './contextMenuController';
 
@@ -19,6 +19,7 @@ type KeyboardControllerDeps = {
   };
   isTextEditingMode: (mode: GameMode) => boolean;
   closeSettings: () => void;
+  normalCommand: (code: string, shift: boolean) => string | null;
   hasBlockedArrowTeleport: (code: string, shiftKey: boolean) => boolean;
   handleModeInput: (input: ModeInput) => void;
   canOpenCommandPaletteInMode: (mode: GameMode) => boolean;
@@ -50,7 +51,8 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
   }
 
   function codeFromKey(key: string, location: number): string | null {
-    if (key === 'ContextMenu' || key === 'Apps' || key === 'F10') return key === 'Apps' ? 'ContextMenu' : key;
+    if (key === 'ContextMenu' || key === 'Apps') return 'ContextMenu';
+    if (/^F(?:[1-9]|1[0-9]|2[0-4])$/.test(key) || key === 'Insert') return key;
     if (key === 'Escape' || key === 'Esc') return 'Escape';
     if (key === 'Enter' || key === 'Return') return 'Enter';
     if (key === 'Backspace') return 'Backspace';
@@ -86,6 +88,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
       if (key === ',' || key === '<') return 'Comma';
       if (key === '.' || key === '>') return 'Period';
       if (key === ';' || key === ':') return 'Semicolon';
+      if (key === '`' || key === '~') return 'Backquote';
       if (key === "'" || key === '"') return 'Quote';
       if (key === '[' || key === '{') return 'BracketLeft';
       if (key === ']' || key === '}') return 'BracketRight';
@@ -175,7 +178,8 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
       }
     }
 
-    const isAudioToggle = deps.state.mode === 'normal' && /^Digit[1-4]$/.test(code);
+    const command = deps.state.mode === 'normal' ? deps.normalCommand(code, event.shiftKey) : null;
+    const isAudioToggle = command?.startsWith('toggle') === true;
     if (isAudioToggle && event.repeat) return;
     if ((isTypingKey(code) || isAudioToggle) && keysDown.has(code)) return;
     keysDown.add(code);
@@ -186,14 +190,13 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
     if (opensCommandPalette) {
       if (isContextMenuShortcut(code, event.shiftKey)) armContextMenuGuard();
       deps.openCommandPalette();
-      deps.state.keysPressed[code] = true;
       return;
     }
 
-    const walkingAlias = WALKING_LETTERS.has(code);
-    const canWalk = deps.state.mode === 'normal' && !event.shiftKey && !hasShortcutModifier;
+    const chord = (event.shiftKey ? 'Shift+' : '') + code;
+    const canWalk = deps.state.mode === 'normal' && !hasShortcutModifier && isWalkCommand(command);
     deps.handleModeInput(input);
-    deps.state.keysPressed[code] = !walkingAlias || (canWalk && deps.state.mode === 'normal');
+    deps.state.keysPressed[chord] = canWalk && deps.state.mode === 'normal';
   });
 
   document.addEventListener('keyup', (event) => {
@@ -209,6 +212,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
     }
     if (code) {
       deps.state.keysPressed[code] = false;
+      deps.state.keysPressed['Shift+' + code] = false;
     }
     if (event.code && event.code !== code) {
       deps.state.keysPressed[event.code] = false;

@@ -10,7 +10,6 @@ import {
 } from 'livekit-client';
 import { AudioEngine, type SpatialPeerRuntime } from '../audio/audioEngine';
 import type { RemoteUser } from '../network/protocol';
-import { hearingRadius } from '../state/gameState';
 import { SPATIAL_RAMP_SECONDS } from '../audio/spatial';
 
 export type PeerRuntime = SpatialPeerRuntime & {
@@ -38,9 +37,8 @@ export class PeerManager {
   private recoveryAttempts = 0;
   private recoveryFailureReported = false;
   private recovering = false;
-  private listenerPosition = { x: 0, y: 0, z: 0 };
   private voiceMuteResolver: (peer: PeerRuntime) => boolean = () => false;
-  private subscriptionResolver: (peer: PeerRuntime) => boolean = () => true;
+  private voiceAudience = new Set<string>();
 
   constructor(
     private readonly audio: AudioEngine,
@@ -192,6 +190,7 @@ export class PeerManager {
   }
 
   cleanupAll(): void {
+    this.voiceAudience.clear();
     this.clearRecoveryTimer();
     this.recovering = false;
     this.recoveryAttempts = 0;
@@ -268,16 +267,9 @@ export class PeerManager {
     this.syncParticipantSubscription(id);
   }
 
-  /** Update the listener position used for range-gated voice subscriptions. */
-  setListenerPosition(x: number, y: number, z: number): void {
-    if (this.listenerPosition.x === x && this.listenerPosition.y === y && this.listenerPosition.z === z) return;
-    this.listenerPosition = { x, y, z };
-    this.syncSubscriptions();
-  }
-
-  /** Apply the current world acoustic connectivity rule to LiveKit tracks. */
-  setSubscriptionResolver(resolver: (peer: PeerRuntime) => boolean): void {
-    this.subscriptionResolver = resolver;
+  /** Apply the grid's current voice audience without inferring world eligibility. */
+  setVoiceAudience(peerIds: readonly string[]): void {
+    this.voiceAudience = new Set(peerIds);
     this.syncSubscriptions();
   }
 
@@ -417,9 +409,7 @@ export class PeerManager {
   }
 
   private shouldSubscribe(peer: PeerRuntime): boolean {
-    const { x, y, z } = this.listenerPosition;
-    return Math.hypot(peer.x - x, peer.y - y, peer.z - z) <= hearingRadius
-      && this.subscriptionResolver(peer);
+    return this.voiceAudience.has(peer.id);
   }
 
   private cancelUnsubscription(participantId: string): void {

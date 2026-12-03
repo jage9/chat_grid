@@ -3,6 +3,8 @@ import { getItemActions } from '../input/itemActions';
 import type { GameMode, SelectionContext, WorldItem } from '../state/gameState';
 import { createItemInteractionController } from './itemInteractionController';
 import type { ItemAction } from './itemActionRequests';
+import { createItemActionRequests } from './itemActionRequests';
+import managementFixture from './managementActions.fixture.json';
 
 const PLAYER_ID = 'player-1';
 const ITEM_TITLE = 'Test item (test)';
@@ -72,6 +74,7 @@ function createFixture() {
     sfxUiBlip: vi.fn(),
     sfxUiCancel: vi.fn(),
     getActions: (itemId: string) => projections.get(itemId) ?? [],
+    getManagementActions: vi.fn((itemId: string) => (projections.get(itemId) ?? []).filter(action => action.id !== 'edit')),
     requestActions: vi.fn((_itemId: string, apply: () => void) => apply()),
     itemLabel: vi.fn(() => ITEM_TITLE),
     getEditableItemPropertyKeys: vi.fn(() => ['title']),
@@ -93,6 +96,25 @@ function createFixture() {
 }
 
 describe('item interaction controller', () => {
+  it('opens Z with the grid management subset while preserving full context actions', () => {
+    const { controller, deps, ground } = createFixture();
+    const send = vi.fn();
+    const requests = createItemActionRequests({ send, context: () => deps.state.mode });
+    deps.getManagementActions.mockImplementation(requests.management);
+    deps.requestActions.mockImplementation((id, apply) => requests.request(id, false, apply));
+    controller.beginItemManagement(ground);
+    requests.handle({ type: 'item_actions_result', requestId: send.mock.lastCall![0].requestId,
+      items: { [ground.id]: [{ id: 'edit', label: 'Edit item', tooltip: 'Edit help' }, ...managementFixture] },
+      management: { [ground.id]: managementFixture } });
+    expect(controller.getManagementOptions(ground)).toEqual(managementFixture.map(({ id, label, tooltip }) => ({ action: id, label, tooltip })));
+    expect(deps.announceMenuEntry).toHaveBeenLastCalledWith('Items', 'Copy from grid');
+    controller.handleItemManageOptionsModeInput('Space', ' ');
+    expect(deps.updateStatus).toHaveBeenLastCalledWith('Grid copy help.');
+    controller.handleItemManageOptionsModeInput('ArrowDown', 'ArrowDown');
+    expect(deps.updateStatus).toHaveBeenLastCalledWith('Transfer from grid');
+    expect(requests.get(ground.id)[0].id).toBe('edit');
+  });
+
   it('opens an edit session for editing but not inspection', () => {
     const { controller, deps, ground } = createFixture();
     controller.beginItemProperties(ground);

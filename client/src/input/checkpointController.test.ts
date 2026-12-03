@@ -1,23 +1,32 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState } from '../state/gameState';
 import { createCheckpointController } from './checkpointController';
-import { createConfirmationController } from './confirmationController';
-import type { CheckpointPreview, CheckpointSummary, IncomingMessage } from '../network/protocol';
+import { createOptionSelector } from './optionSelector';
+import type { CheckpointPreview, CheckpointSummary, CheckpointUi, IncomingMessage } from '../network/protocol';
 
-const checkpoint: CheckpointSummary = { id: 'saved', label: 'Before remodel', createdAt: 1_790_000_000_000, createdBy: 'Builder', counts: { items: 3, structures: 2, regions: 1 } };
-const preview: CheckpointPreview = { checkpoint, worldRevision: 'current-revision', changes: { items: { added: 1, removed: 2, modified: 1 } }, warnings: ['External media may have changed.'] };
+const checkpoint: CheckpointSummary = { id: 'saved', label: 'Before remodel', createdAt: 1_790_000_000_000, createdBy: 'Builder', counts: { items: 3, structures: 2, regions: 1 }, displayName: 'Before remodel', countsText: '3 items, 2 walls, 1 regions', tooltip: 'Saved by Builder. Press Enter to preview changes.' };
+const preview: CheckpointPreview = { checkpoint, worldRevision: 'current-revision', changes: { items: { added: 1, removed: 2, modified: 1 } }, warnings: ['External media may have changed.'], summary: 'items: 1 added, 2 removed, 1 modified. External media may have changed.', rows: [{id:'summary',label:'Preview changes',tooltip:'Grid comparison'}, {id:'restore',label:'Restore this checkpoint',tooltip:'A recovery checkpoint is saved before restore.'}], confirmationPrompt: 'Restore this checkpoint for everyone?', confirmationRows: [{id:'no',label:'No'}, {id:'yes',label:'Yes'}] };
+function controls(permissions: string[]): CheckpointUi {
+  return { title: 'World checkpoints', listTitle: 'Checkpoints', previewTitle: 'Checkpoint preview', confirmTitle: 'Confirm world restore',
+    allowedActions: permissions.flatMap(permission => permission === 'view' ? ['list','preview'] : [permission]),
+    homeRows: [...(permissions.includes('capture') ? [{id:'save',label:'Save checkpoint'}] : []), ...(permissions.includes('view') ? [{id:'browse',label:'Browse checkpoints'}] : [])],
+    labelField: { title:'Save checkpoint',label:'Checkpoint label',prompt:'Checkpoint label. Enter saves.',maxLength:17 },
+  };
+}
 function setup(permissions = ['capture', 'view', 'restore']) {
   const state = createInitialState();
+  state.checkpointUi = controls(permissions);
   const send = vi.fn();
   const updateStatus = vi.fn();
   const announceMenuEntry = vi.fn();
-  const confirmation = createConfirmationController({ state, announceMenuEntry, updateStatus, blip: vi.fn(), cancel: vi.fn() });
+  const confirmation = createOptionSelector({ state, announceMenuEntry, updateStatus, blip: vi.fn(), cancel: vi.fn() });
+  const applyTextInputEdit = vi.fn();
   const back = vi.fn();
-  const controller = createCheckpointController({ state, send, updateStatus, announceMenuEntry, hasPermission: (key) => permissions.some((permission) => key === `world.checkpoint.${permission}`), blip: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(), openOptionSelector: vi.fn(), openConfirmation: confirmation.open }, back);
+  const controller = createCheckpointController({ state, send, updateStatus, announceMenuEntry, hasPermission: () => false, blip: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), applyTextInputEdit, setReplaceTextOnNextType: vi.fn(), openOptionSelector: confirmation.open, openConfirmation: vi.fn() }, back);
   controller.open();
   const key = (code: string, value = code) => controller.handleInput(code, value);
   const result = (message: Extract<IncomingMessage, { type: 'checkpoint_result' }>) => controller.result({ ...message, requestId: send.mock.calls.at(-1)?.[0].requestId });
-  return { controller, state, send, updateStatus, announceMenuEntry, confirmation, key, back, result };
+  return { controller, state, send, updateStatus, announceMenuEntry, confirmation, key, back, result, applyTextInputEdit };
 }
 function browse(test: ReturnType<typeof setup>) {
   test.key('ArrowDown');
@@ -39,7 +48,7 @@ describe('manual checkpoint controls', () => {
     test.key('Enter');
     test.controller.result({ type: 'checkpoint_result', requestId: staleId, ok: true, action: 'list', message: '', checkpoints: [checkpoint] });
     expect(test.announceMenuEntry).not.toHaveBeenLastCalledWith('Checkpoints', expect.anything());
-    test.result({ type: 'checkpoint_result', ok: true, action: 'list', message: '', checkpoints: [], page: 0 });
+    test.result({ type: 'checkpoint_result', ok: true, action: 'list', message: '', checkpoints: [], page: 0, navigationRows: [{id:'empty',label:'No saved checkpoints.',tooltip:'Escape returns to World checkpoints.'}] });
     expect(test.announceMenuEntry).toHaveBeenLastCalledWith('Checkpoints', 'No saved checkpoints.');
     test.key('Space', ' ');
     expect(test.updateStatus).toHaveBeenLastCalledWith('Escape returns to World checkpoints.');
@@ -73,6 +82,8 @@ describe('manual checkpoint controls', () => {
     const test = setup();
     test.key('Enter');
     expect(test.state.mode).toBe('checkpointLabel');
+    test.key('KeyX', 'x');
+    expect(test.applyTextInputEdit).toHaveBeenLastCalledWith('KeyX', 'x', 17, false, true);
     test.state.nicknameInput = 'Before remodel';
     test.key('Enter');
     expect(test.send).toHaveBeenCalledWith({ type: 'checkpoint_action', requestId: expect.any(String), action: 'capture', label: 'Before remodel' });
@@ -103,7 +114,7 @@ describe('manual checkpoint controls', () => {
     const test = setup(['view']);
     expect(test.announceMenuEntry).toHaveBeenLastCalledWith('World checkpoints', 'Browse checkpoints');
     test.key('Enter');
-    test.result({ type: 'checkpoint_result', ok: true, action: 'list', message: '', checkpoints: [checkpoint], page: 0, hasNext: true });
+    test.result({ type: 'checkpoint_result', ok: true, action: 'list', message: '', checkpoints: [checkpoint], page: 0, hasNext: true, navigationRows: [{id:'next',label:'Next collection',tooltip:'Grid page size can change.'}] });
     test.key('ArrowDown');
     test.key('Enter');
     expect(test.send).toHaveBeenLastCalledWith({ type: 'checkpoint_action', requestId: expect.any(String), action: 'list', page: 1 });
