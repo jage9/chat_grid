@@ -92,7 +92,7 @@ Door PINs are 1–12 digits. Leading zeroes count, so 007 and 7 are different PI
 
 ### World Builder
 
-Open **World Builder** with Shift+W or through Commands. **World checkpoints** shows the grid's current choices. It refreshes when your permissions change, including while you are looking at a preview.
+Open **World Builder** with Shift+W or through Commands. When available, **World checkpoints** is the last menu item. It refreshes when your permissions change, including while you are looking at a preview.
 
 - **Save checkpoint** takes an optional label. Press Enter or touch Save checkpoint. The server confirms after writing the checkpoint.
 - **Browse checkpoints** lists the newest first, 25 per page. Enter or Select previews a checkpoint with the changes it would make to the current world. Space reads help. Back returns to the selected row.
