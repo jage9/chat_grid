@@ -8,6 +8,8 @@ def test_builder_menu_selects_categories_in_canonical_order():
     assert [r["id"] for r in builder_menu({"world.platform.edit"})] == ["platform"]
     for permission in ("world.checkpoint.capture", "world.checkpoint.view"):
         assert [r["id"] for r in builder_menu({permission})] == ["checkpoints"]
+        for edit in ("world.platform.edit", "world.structure.edit"):
+            assert builder_menu({permission, edit})[-1]["id"] == "checkpoints"
     assert [r["id"] for r in builder_menu({"world.structure.edit"})] == [
         "wall",
         "ambiance",
