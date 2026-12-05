@@ -1,6 +1,6 @@
 import './styles.css';
 import { closeItemSessionUi } from './input/itemSessionLifecycle';
-import { MOVEMENT_KEYS, resolveMovementIntent, WALKING_LETTERS } from './input/movement';
+import { CLIMBING_KEYS, MOVEMENT_KEYS, movementInterval, resolveMovementIntent, WALKING_LETTERS } from './input/movement';
 import { TravelatorPresentation } from './input/travelatorMovement';
 import motionAudio from '../../server/app/motion_audio.json';
 import { PeerTravelatorAudio } from './audio/peerTravelatorAudio';
@@ -56,7 +56,7 @@ import { createElevatorControls } from './items/types/elevator/controls';
 import { createConfirmationController } from './input/confirmationController';
 import { formatSteppedNumber, snapNumberToStep } from './input/numeric';
 import { adjustPropertyValue, applyNumericPropertyKey, announcePropertyValue } from './input/propertyControls';
-import { type IncomingMessage, type OutgoingMessage, type TextCommand } from './network/protocol';
+import { type IncomingMessage, type MovementPolicy, type OutgoingMessage, type TextCommand } from './network/protocol';
 import { acceptWelcome } from './session/welcomeHandshake';
 import { createOnMessageHandler } from './network/messageHandlers';
 import { SignalingClient } from './network/signalingClient';
@@ -327,6 +327,7 @@ const settings = new SettingsStore();
 const voiceMutes = new VoiceMutePreferences(settings);
 let worldGridSize = GRID_SIZE;
 let movementTickMs = MOVE_COOLDOWN_MS;
+let movementPolicy: MovementPolicy | null = null;
 let wallEdgeIndex = buildWallEdgeIndex(state.structures.values());
 let statusTimeout: number | null = null;
 let lastFocusedElement: Element | null = null;
@@ -1374,7 +1375,8 @@ function textInputMaxLengthForMode(mode: typeof state.mode): number | null {
   if (mode === 'adminRoleNameEdit') return adminController.roleNameField()?.maxLength ?? null;
   if (mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry()?.maxLength ?? null;
   if (mode === 'checkpointLabel') return state.checkpointUi?.labelField.maxLength ?? 0;
-  if (mode === 'worldBuilderTravelatorEdit') return worldBuilderController.getEditingTravelatorMaxLength();
+  const draftEditor = worldBuilderController.draftTextEditor(mode);
+  if (draftEditor) return draftEditor.getEditingMaxLength();
   if (mode === 'worldBuilderPlatformEdit') return worldBuilderController.getEditingPlatformMaxLength();
   if (mode === 'worldBuilderPropertyEdit') return 200;
   if (mode === 'worldBuilderAmbianceEdit' || mode === 'worldBuilderRegionEdit') return 100;
@@ -1410,7 +1412,7 @@ function isTextEditingMode(mode: typeof state.mode): boolean {
     mode === 'checkpointLabel' ||
     mode === 'worldBuilderPropertyEdit' ||
     mode === 'worldBuilderAmbianceEdit' ||
-    mode === 'worldBuilderTravelatorEdit' ||
+    worldBuilderController.draftTextEditor(mode) !== undefined ||
     mode === 'worldBuilderPlatformEdit' ||
     mode === 'worldBuilderRegionEdit'
   );
@@ -1524,16 +1526,16 @@ function gameLoop(): void {
   requestAnimationFrame(gameLoop);
 }
 
-/** Send held keys as walking intents; the grid resolves heading and placement. */
+/** Send held keys as walking or climbing intents; the grid resolves heading, inclines and placement. */
 function handleMovement(): void {
   if (state.mode !== 'normal' || activeTeleport || teleportTransition.isActive() || state.elevatorItemId) return;
   const now = Date.now();
-  if (now - state.player.lastMoveTime < movementTickMs) return;
   const intent = resolveMovementIntent(state.keysPressed, audio.getSpatialMode() === 'hrtf');
-  if (intent.dx === 0 && intent.dy === 0) return;
+  if (!intent) return;
+  if (now - state.player.lastMoveTime < movementInterval(intent, movementPolicy, movementTickMs)) return;
+  if (intent.type === 'climb' && state.commandAccess?.[intent.direction === 'up' ? 'climbUp' : 'climbDown'] !== true) return;
   state.player.lastMoveTime = now;
   signaling.send(intent);
-
 }
 
 /** Checks microphone permission state when Permissions API support is available. */
@@ -1804,7 +1806,7 @@ function disconnect(terminalReason?: string): void {
   privateNicknameCompose = false;
   itemPropertyEditor.reset();
   elevatorControls.reset();
-  worldBuilderController.resetTravelatorEditor();
+  worldBuilderController.resetDraftEditors();
   worldBuilderController.resetPlatformEditor();
   cancelReconnect();
   connectionAbort?.abort();
@@ -1869,6 +1871,7 @@ const onAppMessage = createOnMessageHandler({
   setMovementTickMs: (value) => {
     movementTickMs = Math.max(1, value);
   },
+  setMovementPolicy: value => { movementPolicy = value; },
   setConnecting: (value) => {
     mediaSession.setConnecting(value);
     updateConnectAvailability();
@@ -1949,7 +1952,7 @@ const onAppMessage = createOnMessageHandler({
     peerTravelatorAudio.cleanup();
     itemPropertyEditor.reset();
     elevatorControls.reset();
-    worldBuilderController.resetTravelatorEditor();
+    worldBuilderController.resetDraftEditors();
     worldBuilderController.resetPlatformEditor();
     worldBuilderController.resetCheckpoints(true);
     doorControls.close();
@@ -1972,8 +1975,10 @@ const onAppMessage = createOnMessageHandler({
     if (!doorControls.handleAuthoringResult(message)) worldBuilderController.handleAuthoringResult(message);
   },
   handleStructureActionResult: (message) => worldBuilderController.handleActionResult(message),
-  handleTravelatorAuthoringResult: (message) => worldBuilderController.handleTravelatorAuthoringResult(message),
-  handleTravelatorActionResult: (message) => worldBuilderController.handleTravelatorActionResult(message),
+  handleTravelatorAuthoringResult: (message) => worldBuilderController.travelators.handleAuthoringResult(message),
+  handleTravelatorActionResult: (message) => worldBuilderController.travelators.handleActionResult(message),
+  handleInclineAuthoringResult: (message) => worldBuilderController.inclines.handleAuthoringResult(message),
+  handleInclineActionResult: (message) => worldBuilderController.inclines.handleActionResult(message),
   handleRegionActionResult: (message) => worldBuilderController.handleRegionActionResult(message),
   handlePlatformActionResult: (message) => worldBuilderController.handlePlatformActionResult(message),
   handleAmbianceActionResult: (message) => worldBuilderController.handleAmbianceActionResult(message),
@@ -2033,7 +2038,7 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
   itemBehaviorRegistry.onUseResultMessage(message);
   itemBehaviorRegistry.onWorldUpdate();
   elevatorControls.reconcile();
-  worldBuilderController.reconcileTravelators();
+  worldBuilderController.reconcileDraftEditors();
   worldBuilderController.reconcilePlatforms();
   if (message.type === 'structure_upsert' || message.type === 'structure_remove') {
     worldBuilderController.reconcileWalls();
@@ -2389,6 +2394,8 @@ function escapeCommand(): void {
 }
 
 const mainModeCommandHandlers: Record<MainModeCommand, () => void> = {
+  climbUp: () => signaling.send({ type: 'climb', direction: 'up' }),
+  climbDown: () => signaling.send({ type: 'climb', direction: 'down' }),
   editNickname: () => requestTextCommand('editNickname'),
   toggleMute,
   toggleOutputMode: toggleOutputModeCommand,
@@ -3050,9 +3057,12 @@ function handleModeInput(input: ModeInput): void {
       worldBuilderWallActions: ({ code: currentCode, key: currentKey }) => worldBuilderController.handleWallActions(currentCode, currentKey),
       worldBuilderPropertyList: ({ code: currentCode, key: currentKey }) => worldBuilderController.handlePropertyList(currentCode, currentKey),
       worldBuilderRegionList: ({ code, key }) => worldBuilderController.handleRegionList(code, key),
-      worldBuilderTravelatorList: ({ code, key }) => worldBuilderController.handleTravelatorList(code, key),
-      worldBuilderTravelatorActions: ({ code, key }) => worldBuilderController.handleTravelatorActions(code, key),
-      worldBuilderTravelatorEdit: ({ code, key, ctrlKey }) => worldBuilderController.handleTravelatorEdit(code, key, ctrlKey),
+      worldBuilderTravelatorList: ({ code, key }) => worldBuilderController.travelators.handleList(code, key),
+      worldBuilderTravelatorActions: ({ code, key }) => worldBuilderController.travelators.handleActions(code, key),
+      worldBuilderTravelatorEdit: ({ code, key, ctrlKey }) => worldBuilderController.travelators.handleEdit(code, key, ctrlKey),
+      worldBuilderInclineList: ({ code, key }) => worldBuilderController.inclines.handleList(code, key),
+      worldBuilderInclineActions: ({ code, key }) => worldBuilderController.inclines.handleActions(code, key),
+      worldBuilderInclineEdit: ({ code, key, ctrlKey }) => worldBuilderController.inclines.handleEdit(code, key, ctrlKey),
       worldBuilderPlatformList: ({ code, key }) => worldBuilderController.handlePlatformList(code, key),
       worldBuilderPlatformActions: ({ code, key }) => worldBuilderController.handlePlatformActions(code, key),
       worldBuilderPlatformEdit: ({ code, key, ctrlKey }) => worldBuilderController.handlePlatformEdit(code, key, ctrlKey),
@@ -3140,7 +3150,8 @@ function getMobileTextEntry(): MobileTextEntry | null {
   if (state.mode === 'worldBuilderRegionEdit') {
     return { label: 'Region name', value: state.nicknameInput, maxLength, inputMode: 'text', submitLabel: 'Save' };
   }
-  if (state.mode === 'worldBuilderTravelatorEdit') return worldBuilderController.getTravelatorTextEntry();
+  const draftEditor = worldBuilderController.draftTextEditor(state.mode);
+  if (draftEditor) return draftEditor.getTextEntry();
   if (state.mode === 'worldBuilderPlatformEdit') {
     return worldBuilderController.getPlatformTextEntry();
   }
@@ -3209,7 +3220,7 @@ setupKeyboardInputHandlers({
   isTextEditingMode,
   closeSettings,
   hasBlockedArrowTeleport: (code, shiftKey) => Boolean((activeTeleport || teleportTransition.isActive())
-    && (code.startsWith('Arrow') || (state.mode === 'normal' && !shiftKey && WALKING_LETTERS.has(code)))),
+    && (code.startsWith('Arrow') || (state.mode === 'normal' && (CLIMBING_KEYS.has(code) || (!shiftKey && WALKING_LETTERS.has(code)))))),
   handleModeInput,
   canOpenCommandPaletteInMode,
   openCommandPalette,

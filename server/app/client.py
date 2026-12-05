@@ -51,14 +51,23 @@ class ClientConnection:
     facing_deg: FacingDeg = 0
     last_position_update_ms: int = 0
     last_seen_at_ms: int = 0
-    movement_window_index: int = -1
-    movement_window_steps_used: int = 0
+    next_movement_at_ms: int = 0
+    last_movement_at_ms: int | None = None
+    last_movement_interval_ms: int = 0
+    projected_movement_policy: tuple[int, int, int] | None = None
     riding_travelator_id: str | None = None
+    # Read only through InclineService.position, which rechecks coordinates.
+    incline_id: str | None = None
+    # One-shot: the incline whose endpoint the last accepted step landed on.
+    # The arrival projection consumes it to name the landing platform instead
+    # of that incline's entrance.
+    landed_from_incline_id: str | None = None
     motion_generation: int = 0
     blocked_travelator_contact: tuple[str, int, int] | None = None
     blocked_walk_contact: tuple[str, int, int] | None = None
     blocked_walk_at_ms: int = 0
-    discovery_position: tuple[int, int, int, str] | None = None
+    # Square, acoustic zone and incline (if on one) of the last arrival.
+    discovery_position: tuple[int, int, int, str, str | None] | None = None
     discovery_features: frozenset[str] = frozenset()
     # Track quota crossings without scanning the grid on every item audio/pose update.
     projected_owned_items: set[str] = field(default_factory=set)

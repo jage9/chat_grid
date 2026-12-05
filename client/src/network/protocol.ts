@@ -120,6 +120,25 @@ export const namedRegionSchema = z.object({
 export const travelatorSchema = namedRegionSchema.extend({
   secondsPerSquare: z.number().finite().positive().optional(),
 });
+export const travelatorDraftSchema = travelatorSchema.omit({ id: true, sortKey: true });
+export type TravelatorDraft = z.infer<typeof travelatorDraftSchema>;
+
+/** A straight walkable flight from a lower platform cell toward its uphill direction. */
+export const inclineSchema = z.object({
+  id: z.string(),
+  name: z.string().min(1),
+  lowerX: z.number().int(),
+  lowerY: z.number().int(),
+  lowerZ: z.number().int(),
+  direction: z.enum(['north', 'east', 'south', 'west']),
+  length: z.number().int().positive(),
+  riseTenths: z.number().int().positive(),
+  travelTimeMs: z.number().int().min(100).max(1000).default(200),
+  sortKey: z.string().optional(),
+  listEntry: actionMetadataSchema.nullish(),
+});
+export const inclineDraftSchema = inclineSchema.omit({ id: true, sortKey: true, listEntry: true });
+export type InclineDraft = z.infer<typeof inclineDraftSchema>;
 
 export const ambianceTypeSchema = z.object({ id: z.string(), title: z.string(), url: z.string() });
 
@@ -128,6 +147,7 @@ export const platformSchema = z.object({
   startX: z.number().int(), startY: z.number().int(), endX: z.number().int(), endY: z.number().int(), z: z.number().int(),
   footstepSet: z.string().min(1).optional(),
   teleportable: z.boolean().default(true),
+  travelTimeMs: z.number().int().min(100).max(1000).default(200),
   editor: builderProjectionSchema.optional(),
   sortKey: z.string().optional(),
   listEntry: actionMetadataSchema.nullish(),
@@ -210,6 +230,14 @@ const chatDeliveryPolicySchema = z.object({
 });
 export type ChatDeliveryPolicy = z.infer<typeof chatDeliveryPolicySchema>;
 
+export const movementPolicySchema = z.object({
+  walkMs: z.number().int().min(100).max(1000),
+  climbUpMs: z.number().int().min(100).max(1000),
+  climbDownMs: z.number().int().min(100).max(1000),
+});
+export type MovementPolicy = z.infer<typeof movementPolicySchema>;
+export const movementPolicyMessageSchema = movementPolicySchema.extend({ type: z.literal('movement_policy') });
+
 export const welcomeMessageSchema = z.object({
   type: z.literal('welcome'),
   preflight: z.boolean().optional(),
@@ -244,6 +272,7 @@ export const welcomeMessageSchema = z.object({
   ambiances: z.array(ambianceRegionSchema).optional(),
   regions: z.array(namedRegionSchema).optional(),
   travelators: z.array(travelatorSchema).optional(),
+  inclines: z.array(inclineSchema).optional(),
   platforms: z.array(platformSchema).optional(),
   worldConfig: z
     .object({
@@ -259,6 +288,7 @@ export const welcomeMessageSchema = z.object({
       }).optional(),
       chatDeliveryPolicy: chatDeliveryPolicySchema.optional(),
       movementTickMs: z.number().int().positive().optional(),
+      movementPolicy: movementPolicySchema.optional(),
       movementMaxStepsPerTick: z.number().int().positive().optional(),
       floors: z.array(
         z.object({
@@ -466,6 +496,7 @@ export const worldReadoutResultSchema = z.object({
   kind: z.enum(['location', 'users', 'items', 'people', 'held']), entries: z.array(worldReadoutEntrySchema),
   text: z.string(), hasStructures: z.boolean(),
 });
+export const climbRefusedSchema = z.object({ type: z.literal('climb_refused'), message: z.string() });
 export const locationArrivalSchema = z.object({
   type: z.literal('location_arrival'), x: z.number().int(), y: z.number().int(), z: z.number().int(),
   acousticZoneId: z.string(), labels: z.array(z.string()),
@@ -775,19 +806,33 @@ export const ambianceActionResultSchema = z.object({
   ambianceId: z.string().optional(),
 });
 
+/** Decode one entity kind's server-projected draft authoring reply. */
+function draftAuthoringResultSchema<Type extends string, IdKey extends string, Draft extends z.ZodType>(type: Type, idKey: IdKey, draft: Draft) {
+  return z.object({
+    type: z.literal(type), action: z.enum(['new', 'inspect', 'set', 'create']),
+    requestId: z.string(), ok: z.boolean(), message: z.string(),
+    draft: draft.optional(),
+    fields: builderFieldsSchema.optional(),
+    revision: z.string().optional(),
+  }).extend({ [idKey]: z.string().optional() } as Record<IdKey, z.ZodOptional<z.ZodString>>);
+}
+
+/** Decode one entity kind's create, update or delete outcome. */
+function draftActionResultSchema<Type extends string, IdKey extends string>(type: Type, idKey: IdKey) {
+  return z.object({
+    type: z.literal(type), ok: z.boolean(), action: z.enum(['add', 'update', 'delete']),
+    message: z.string(), requestId: z.string().optional(),
+  }).extend({ [idKey]: z.string().optional() } as Record<IdKey, z.ZodOptional<z.ZodString>>);
+}
+
 export const travelatorUpsertSchema = z.object({ type: z.literal('travelator_upsert'), travelator: travelatorSchema });
 export const travelatorRemoveSchema = z.object({ type: z.literal('travelator_remove'), travelatorId: z.string() });
-export const travelatorAuthoringResultSchema = z.object({
-  type: z.literal('travelator_authoring_result'), action: z.enum(['new', 'inspect', 'set', 'create']),
-  requestId: z.string(), ok: z.boolean(), message: z.string(), travelatorId: z.string().optional(),
-  draft: travelatorSchema.omit({ id: true, sortKey: true }).optional(),
-  fields: builderFieldsSchema.optional(),
-  revision: z.string().optional(),
-});
-export const travelatorActionResultSchema = z.object({
-  type: z.literal('travelator_action_result'), ok: z.boolean(), action: z.enum(['add', 'update', 'delete']),
-  message: z.string(), travelatorId: z.string().optional(), requestId: z.string().optional(),
-});
+export const travelatorAuthoringResultSchema = draftAuthoringResultSchema('travelator_authoring_result', 'travelatorId', travelatorDraftSchema);
+export const travelatorActionResultSchema = draftActionResultSchema('travelator_action_result', 'travelatorId');
+export const inclineUpsertSchema = z.object({ type: z.literal('incline_upsert'), incline: inclineSchema });
+export const inclineRemoveSchema = z.object({ type: z.literal('incline_remove'), inclineId: z.string() });
+export const inclineAuthoringResultSchema = draftAuthoringResultSchema('incline_authoring_result', 'inclineId', inclineDraftSchema);
+export const inclineActionResultSchema = draftActionResultSchema('incline_action_result', 'inclineId');
 
 export const regionUpsertSchema = z.object({
   type: z.literal('region_upsert'),
@@ -847,6 +892,7 @@ const worldRestoredSchema = z.object({
   type: z.literal('world_restored'), items: z.array(itemSchema), structures: z.array(wallStructureSchema),
   ambiances: z.array(ambianceRegionSchema), regions: z.array(namedRegionSchema),
   travelators: z.array(travelatorSchema).optional(),
+  inclines: z.array(inclineSchema).optional(),
   platforms: z.array(platformSchema).optional(),
 });
 export type CheckpointSummary = z.infer<typeof checkpointSummarySchema>;
@@ -892,6 +938,7 @@ export const incomingMessageSchema = z.discriminatedUnion('type', [
   commandAccessUpdateSchema,
   worldReadoutResultSchema,
   locationArrivalSchema,
+  climbRefusedSchema,
   builderAuthoringResultSchema,
   itemInteractionResultSchema,
   itemSessionClosedSchema,
@@ -901,6 +948,7 @@ export const incomingMessageSchema = z.discriminatedUnion('type', [
   sessionReplacedSchema,
   chatSubmitResultSchema,
   welcomeMessageSchema,
+  movementPolicyMessageSchema,
   livekitTokenSchema,
   livekitUnavailableSchema,
   updatePositionSchema,
@@ -943,6 +991,10 @@ export const incomingMessageSchema = z.discriminatedUnion('type', [
   travelatorRemoveSchema,
   travelatorActionResultSchema,
   travelatorAuthoringResultSchema,
+  inclineUpsertSchema,
+  inclineRemoveSchema,
+  inclineActionResultSchema,
+  inclineAuthoringResultSchema,
   regionUpsertSchema,
   regionRemoveSchema,
   regionActionResultSchema,
@@ -963,6 +1015,14 @@ export type DoorAction = {
   unlockMode?: 'none' | 'keypad'; keypadSides?: 'negative' | 'positive' | 'both';
   pinRequiredFor?: 'lock' | 'unlock' | 'both'; unlockTimeoutSeconds?: number;
 };
+/** Fields shared by every draft-entity authoring request; the kind adds its packet type and target id. */
+export type DraftAuthoringRequest<Draft> = {
+  action: 'new' | 'inspect' | 'set' | 'create'; requestId: string; draft?: Draft; field?: string;
+  value?: string | number | boolean; operation?: RelativePropertyOperation; expectedRevision?: string;
+};
+type DraftAuthoring<Kind extends string, IdKey extends string, Draft> = { type: `${Kind}_authoring` } & DraftAuthoringRequest<Draft> & Partial<Record<IdKey, string>>;
+type DraftDelete<Kind extends string, IdKey extends string> = { type: `${Kind}_delete`; expectedRevision: string; requestId?: string } & Record<IdKey, string>;
+
 export type OutgoingMessage =
   | { type: 'grid_settings'; action: 'inspect' | 'set'; requestId: string; field?: string; value?: string; expectedRevision?: number }
   | { type: 'command_menu'; requestId: string; supportedIds: string[]; localFacts: Record<string, boolean> }
@@ -991,6 +1051,7 @@ export type OutgoingMessage =
   | { type: 'admin_user_delete'; requestId?: string; userId: string }
   | { type: 'world_readout'; requestId: string; kind: 'location' | 'users' | 'items' | 'people' | 'held' }
   | { type: 'move'; dx: -1 | 0 | 1; dy: -1 | 0 | 1; relativeToFacing?: boolean }
+  | { type: 'climb'; direction: 'up' | 'down' }
   | { type: 'turn'; direction: 'left' | 'right' }
   | { type: 'teleport_to'; targetKind: 'user' | 'item'; targetId: string; requestId?: string }
   | { type: 'update_nickname'; nickname: string }
@@ -1009,12 +1070,14 @@ export type OutgoingMessage =
   | { type: 'item_hand'; itemId: string; targetUserId: string }
   | { type: 'item_use'; itemId: string }
   | { type: 'item_secondary_use'; itemId: string }
-  | { type: 'travelator_authoring'; action: 'new' | 'inspect' | 'set' | 'create'; requestId: string; travelatorId?: string; draft?: Omit<z.infer<typeof travelatorSchema>, 'id'>; field?: string; value?: string | number | boolean; operation?: RelativePropertyOperation; expectedRevision?: string }
+  | DraftAuthoring<'travelator', 'travelatorId', TravelatorDraft>
+  | DraftDelete<'travelator', 'travelatorId'>
+  | DraftAuthoring<'incline', 'inclineId', InclineDraft>
+  | DraftDelete<'incline', 'inclineId'>
   | { type: 'travelator_add'; name: string; startX: number; startY: number; endX: number; endY: number; floorZ: number; secondsPerSquare?: number; requestId?: string }
-  | { type: 'travelator_delete'; travelatorId: string; expectedRevision: string; requestId?: string }
   | { type: 'region_add'; requestId?: string }
   | { type: 'platform_new'; requestId: string }
-  | { type: 'platform_add'; requestId?: string; name: string; startX: number; startY: number; endX: number; endY: number; z: number; footstepSet?: string; teleportable?: boolean }
+  | { type: 'platform_add'; requestId?: string; name: string; startX: number; startY: number; endX: number; endY: number; z: number; footstepSet?: string; teleportable?: boolean; travelTimeMs?: number }
   | { type: 'platform_update'; platformId: string; field: string; value?: string | number | boolean; operation?: RelativePropertyOperation; expectedRevision: string; requestId?: string }
   | { type: 'platform_delete'; platformId: string; expectedRevision: string; requestId?: string }
   | { type: 'region_update'; regionId: string; field: string; value?: string | number | boolean; operation?: RelativePropertyOperation; expectedRevision: string; requestId?: string }

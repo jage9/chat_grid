@@ -33,7 +33,7 @@ World Builder follows the same rule at the submenu level. The grid sends availab
 | --- | --- | --- |
 | Walk, turn, teleport or ride | The movement handler validates relative input, resolves terrain and publishes the confirmed pose. The audio event names the recording. | A key direction, a target ID, or a local listening preference. |
 | Select an item on the map | An item action query resolves the square against live footprints, elevation, order and the player's grants. Item snapshots carry ordered inspection and editor rows. | A grid cell or target ID, then the offered action or field edit. |
-| Build a wall, door, region, ambiance, platform or travelator | The builder catalog and entity inspections name the available rows, sections, labels, values and delete prompt. The mutation checks current grants and geometry. | A selected row, a typed value or adjustment, and the revision for a saved edit. |
+| Build a wall, door, region, ambiance, platform, travelator or incline | The builder catalog and entity inspections name the available rows, sections, labels, values and delete prompt. The mutation checks current grants and geometry. | A selected row, a typed value or adjustment, and the revision for a saved edit. |
 | Save, browse or restore a checkpoint | The checkpoint projection supplies each page's actions, field limits and confirmation choices. Restore compares the preview revision with the live world. | The chosen operation and the selected checkpoint or draft label. |
 | Assign a role, toggle a permission or delete an account | The account service filters the live roster, replacement roles and protected accounts. A permission toggle checks the value shown to the administrator. | The stable target ID, request ID and the field value observed before an edit. |
 | Capture voice | Session packets carry the effective capture grant. The server also enforces publishing rights when issuing media credentials. | Device choice and local mute. |
@@ -62,6 +62,16 @@ A travelator occupies a straight, one-square-wide path at one elevation. The ord
 
 Each travelator sets its own time per square, from 0.05 to 1.00 seconds in increments of 0.01. New belts and older saves default to 0.10 seconds per square. Riders use the current setting each step. Manual steps keep their usual cadence. The next belt step uses the same platform, door and wall passage rules as a walking step. A blocked rider stays on the belt and can use a door, enter a PIN, step sideways or teleport. A clear exit carries the rider one square past the endpoint.
 
+## Inclines
+
+An incline joins a lower endpoint on one platform to an upper endpoint on another, in one cardinal direction. Players keep integer `x, y, z` positions. The server remembers which incline a player entered and derives their progress from the squares walked from the lower endpoint. Elevation is `lowerZ` plus progress times the rise in tenths, rounded down, recalculated on every step so reversing never drifts. The server only trusts that memory while the player's coordinates still match the incline's interior and derived height. Teleports, elevator boarding, restores and disconnects also clear it.
+
+Page Up and Page Down send `climb` instead of `move`. The incline service turns it into the step uphill or downhill on the player's incline, or onto the one incline whose entrance at their landing goes that way, so climbing is direction-free. Then it runs the same walking path. Arrows walk normally from a landing and cannot advance along an incline. If several flights go the requested way, use Q or E to face the announced compass direction and press the page key again. With no matching incline the grid explains why.
+
+Incline steps share the walking path: the movement budget, wall rules, position publication, footsteps and carried items. One rule decides which walls apply: only the edge between an incline square and an endpoint is walled, on that endpoint's floor. A one-square incline's single edge is walled on both endpoint floors, so a traveler on either endpoint also reaches that edge on the other floor. Listeners hear a wall's sound on the wall's floor, and the mover hears it at their own position. Movement, `C`, door discovery and door use all ask the incline service for those edges, so a rider next to a landing can find and open a door there and nowhere else. Interior steps play the default footsteps. Like an elevator cabin, an incline interior reaches only carried items, and drop and item placement are refused. Incline riders never board travelators. The arrival projection names the incline on entry, the landing platform on arrival, and each incline entrance (“<name>, up <direction>” or “<name>, down <direction>”) when a traveler arrives on an endpoint square, leaving out the incline they just left, and `C` and the users list name the incline with the regions of its lower floor. The spoken elevation includes tenths. Voice range includes the difference between the published whole elevations of speaker and listener.
+
+A player's saved position on an incline is its nearest endpoint, with ties going to the lower end. A disconnecting rider is moved there before carried items drop. A checkpoint restore first moves each rider to the nearest endpoint of the incline they were on, then applies the usual platform check. Platform edits reject geometry that removes an endpoint's platform and do not count interior riders as standing on a platform.
+
 ## Connect Flow
 
 1. User clicks connect.
@@ -84,7 +94,7 @@ Each travelator sets its own time per square, from 0.05 to 1.00 seconds in incre
 10. Client:
    - applies `welcome.platforms` for walkability and map rendering
    - applies `welcome.worldConfig.floors` for floor names and elevations
-   - applies `welcome.worldConfig.movementTickMs` as movement pacing guidance
+   - paces held input from `welcome.worldConfig.movementPolicy` and subsequent `movement_policy` updates. The grid independently enforces the cadence
    - applies `welcome.worldConfig.movementMaxStepsPerTick` for movement-rate parity
    - applies `welcome.worldConfig.structurePresets` and the canonical wall snapshot for World Builder and rendering
    - uses `welcome.player` as authoritative starting position and `facingDeg` (restored from account state on reconnect; new accounts start facing north)
@@ -191,7 +201,7 @@ Core incoming message effects:
 - Item action menus combine held items with ground items on the current square. `Shift+D` selects a pickup or drop action by item; use, secondary use, edit, inspect, and management likewise select one target when there are several.
 - The item list and map actions can edit, duplicate, or transfer ownership of a selected ground item from any square. The server checks each action's permission and the current carrier. Duplication creates the copy at the caller's position and validates placement there. Pickup and deletion of ground items require the player to be on the item's square.
 
-- Selecting “Hand to user” requests eligible recipients from the server: online, on the same floor within five grid squares (Chebyshev distance), with pickup permission and a free carrying slot. Selecting a name sends the hand request; the server rechecks eligibility before moving the item into that user’s hands, leaving ownership unchanged.
+- Selecting “Hand to user” requests eligible recipients from the server: online, on the same floor within five grid squares (Chebyshev distance), with pickup permission and a free carrying slot. On an incline, the same floor means the same incline at the same elevation; someone on the floor beneath a ramp is not eligible. Selecting a name sends the hand request; the server rechecks eligibility before moving the item into that user’s hands, leaving ownership unchanged.
 - “Transfer ownership” works for ground items and items in your hands. The recipient list includes offline accounts and selecting a recipient opens a confirmation. The item keeps its carrier and position. Recipients can be anywhere and can already be holding their maximum number of items.
 
 ## Authorization Runtime
@@ -244,7 +254,7 @@ The server releases the user's item runtime state, saves their position and last
 
 Named places are server-owned inclusive rectangles stored in `regions.json` beside the other world datasets. They share the ordinary debounced save lifecycle and atomic state-file writer. World Builder mutations require `world.structure.edit`, validate floor and bounds, then broadcast canonical upserts/removals. Regions can overlap and are independent of ambiance sound rectangles. Welcome replaces the client's named-place snapshot. Location readouts put coordinates first, followed by all containing regions on that floor ordered by inclusive tile area, name, then stable ID, and finally the platform name when present.
 
-The server keeps world state in JSON files in the configured state directory: `items.json` (the configured state file), plus `platforms.json`, `structures.json`, `regions.json`, `ambiances.json`, `travelators.json`, and `piano_songs.json` beside it. Each save rewrites a whole file through a synced temporary file and a rename, so a crash mid-save leaves either the previous file or the complete new one. Saved files are readable and writable only by the server's account.
+The server keeps world state in JSON files in the configured state directory: `items.json` (the configured state file), plus `platforms.json`, `structures.json`, `regions.json`, `ambiances.json`, `travelators.json`, `inclines.json`, and `piano_songs.json` beside it. Each save rewrites a whole file through a synced temporary file and a rename, so a crash mid-save leaves either the previous file or the complete new one. Saved files are readable and writable only by the server's account.
 
 If saved platform geometry is corrupt, startup stops so the remaining files can be recovered against their authored map. If one of the other files can't be loaded at startup, including when one entry in it is invalid, the server renames it to `<name>.unreadable-<UTC time>` (for example `items.json.unreadable-20261119T012014123456Z`), logs an error naming the new path, and starts without that state. Later saves create a fresh file, so the unreadable copy stays available for recovery. If the state file is a symlink, the copy lands beside the link's target under the target's name, and the link is kept. To restore it, stop the server, repair the copy, and rename it back. If the file can't be set aside, for example because the state directory can't be accessed or the configured path isn't a regular file, the server logs an error and doesn't save that state until it restarts, so the original is never replaced. Only a missing file counts as a first run.
 
@@ -281,7 +291,8 @@ presentation bindings map physical keys to base notes and command IDs. The grid 
 server owns recording, saved playback and bundled demo scheduling. Runtime cleanup
 emits final note-offs even if the item was removed; canonical source removal also
 terminates local voices.
-Travelator authoring uses server-projected fields for the browser. Draft edits are validated stateless previews; persisted edits include the
+Travelator and incline authoring share one server request flow and use
+server-projected fields for the browser. Draft edits are validated stateless previews; persisted edits include the
 last opaque revision so concurrent turns cannot reinterpret an endpoint on a new
 axis. Only canonical upserts update the world's travelator collection. Editor
 responses update the active projection and value announcements, using the shared

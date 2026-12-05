@@ -77,6 +77,9 @@ export type NamedRegion = {
 /** Ordered endpoints of a one-square-wide moving sidewalk. */
 export type Travelator = NamedRegion & { secondsPerSquare?: number };
 
+/** A straight walkable flight between two platform elevations. */
+export type Incline = import('zod').infer<typeof import('../network/protocol').inclineSchema>;
+
 export type AmbianceType = { id: string; title: string; url: string };
 
 export type WallDoor = import('zod').infer<typeof import('../network/protocol').doorSchema>;
@@ -157,6 +160,9 @@ export type GameMode =
   | 'worldBuilderTravelatorList'
   | 'worldBuilderTravelatorActions'
   | 'worldBuilderTravelatorEdit'
+  | 'worldBuilderInclineList'
+  | 'worldBuilderInclineActions'
+  | 'worldBuilderInclineEdit'
   | 'worldBuilderPlatformList'
   | 'worldBuilderPlatformActions'
   | 'worldBuilderPlatformEdit'
@@ -234,6 +240,7 @@ export type GameState = {
   ambiances: Map<string, AmbianceRegion>;
   regions: Map<string, NamedRegion>;
   travelators: Map<string, Travelator>;
+  inclines: Map<string, Incline>;
   elevatorItemId: string | null;
 };
 
@@ -279,6 +286,7 @@ export function createInitialState(): GameState {
     ambiances: new Map(),
     regions: new Map(),
     travelators: new Map(),
+    inclines: new Map(),
     elevatorItemId: null,
   };
 }

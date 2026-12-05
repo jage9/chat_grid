@@ -86,12 +86,18 @@ export function applyNumericPropertyKey(
   return adjustment;
 }
 
+/** Whether the grid projected a calculated value that no key or editor may change. */
+export function isReadonlyProperty(metadata: PropertyControlMetadata | undefined): boolean {
+  return metadata?.valueType === 'readonly';
+}
+
 /** Describe a property using shared type, range, option, and editability metadata. */
 export function describePropertyHelp(
   label: string,
   metadata: PropertyControlMetadata | undefined,
   editable: boolean,
 ): string {
+  if (isReadonlyProperty(metadata)) return `${metadata?.tooltip ?? `${label}.`} Read only.`;
   const parts = [metadata?.tooltip ?? `${label}.`];
   if (metadata?.valueType) parts.push(`Type: ${metadata.valueType}.`);
   if (metadata?.range) {
@@ -166,6 +172,12 @@ export function propertyOperation(
   return KEY_OPERATIONS[code] ?? null;
 }
 
+/** Encode a typed number without changing the value submitted to the grid. */
+export function parsePropertyNumber(label: string, raw: string): { ok: true; value: number } | { ok: false; message: string } {
+  const value = Number(raw);
+  return raw.trim() && Number.isFinite(value) ? { ok: true, value } : { ok: false, message: `${label} must be a number.` };
+}
+
 /** Parse, range-check, and step-normalize numeric property input. */
 export function validateNumericPropertyInput(
   label: string,
@@ -173,8 +185,9 @@ export function validateNumericPropertyInput(
   metadata: PropertyControlMetadata | undefined,
   requireInteger: boolean,
 ): { ok: true; value: number } | { ok: false; message: string } {
-  const parsed = Number(rawValue);
-  if (!Number.isFinite(parsed)) return { ok: false, message: `${label} must be a number.` };
+  const result = parsePropertyNumber(label, rawValue);
+  if (!result.ok) return result;
+  const parsed = result.value;
   if (requireInteger && !Number.isInteger(parsed)) {
     return { ok: false, message: `${label} must be an integer.` };
   }

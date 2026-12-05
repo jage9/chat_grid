@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app import travelator_authoring as authoring
+from app import builder_authoring, travelator_authoring as authoring
 from app.models import TravelatorAuthoringResultPacket, TravelatorUpsertPacket
 from app.travelator_service import TravelatorError
 
@@ -77,6 +77,10 @@ async def test_preview_create_revision_and_rate_budgets(world):
     actor.x, actor.y, actor.z = 1, 2, 0
     result = await request(world, actor, "new")
     assert result.ok and result.requestId == "request"
+    result = await request(
+        world, actor, "set", draft=result.draft, field="secondsPerSquare", value=0.123
+    )
+    assert result.ok and result.draft["secondsPerSquare"] == 0.12
     assert not world.server.travelator_service.travelators
     # An unsupported intermediate draft remains editable; only committing needs support.
     result = await request(
@@ -334,4 +338,4 @@ async def test_reply_refreshes_an_edit_that_changed_during_public_broadcast(
     assert result.ok
     assert result.draft["name"] == "Concurrent edit"
     canonical = world.server.travelator_service.travelators[created.travelatorId]
-    assert result.revision == authoring.revision(canonical)
+    assert result.revision == builder_authoring.revision(canonical)

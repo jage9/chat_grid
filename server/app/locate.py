@@ -12,7 +12,7 @@ def locatable_users(
     actor: ClientConnection,
     people: Iterable[ClientConnection],
 ) -> Iterator[ClientConnection]:
-    """Offer the same nearby people to the command menu and the locate handler."""
+    """Yield the other connected players currently present in the world."""
     for peer in people:
         if (
             peer.id != actor.id
@@ -36,12 +36,10 @@ def locate(
             (peer.id, peer.x, peer.y, peer.z) for peer in locatable_users(actor, people)
         )
     else:
-        candidates = _item_positions(actor, items)
+        candidates = locatable_items(actor, items)
     nearest = min(
         candidates,
-        key=lambda p: (
-            (actor.x - p[1]) ** 2 + (actor.y - p[2]) ** 2 + (actor.z - p[3]) ** 2
-        ),
+        key=lambda p: distance_squared(actor, p),
         default=None,
     )
     target = None
@@ -51,9 +49,16 @@ def locate(
     return LocateResultPacket(kind=kind, target=target)
 
 
-def _item_positions(
+def distance_squared(actor: ClientConnection, target: tuple[str, int, int, int]) -> int:
+    """Rank a discovery target by its three-dimensional distance from the actor."""
+    _, x, y, z = target
+    return (actor.x - x) ** 2 + (actor.y - y) ** 2 + (actor.z - z) ** 2
+
+
+def locatable_items(
     actor: ClientConnection, items: Iterable[WorldItem]
 ) -> Iterator[tuple[str, int, int, int]]:
+    """Yield each unheld item's nearest occupied point for discovery."""
     for item in items:
         pos = list_item_point(item, actor.x, actor.y, actor.z)
         if pos is not None:

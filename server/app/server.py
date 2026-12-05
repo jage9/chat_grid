@@ -51,17 +51,22 @@ from .acoustic_zones import (
 from .region_service import RegionError, RegionService
 from .travelator_service import TravelatorError, TravelatorService
 from .travelator_runtime import TravelatorRuntime
+from .incline_service import InclineError, InclineService
+from . import entity_authoring, incline_authoring
 from .movement import FACING_LABELS, resolve_walk_step
 from .locate import locate
 from .models import (
     TravelatorAuthoringPacket,
-    TravelatorAuthoringResultPacket,
     TravelatorAddPacket,
     TravelatorUpdatePacket,
     TravelatorDeletePacket,
     TravelatorUpsertPacket,
-    TravelatorRemovePacket,
     TravelatorActionResultPacket,
+    Incline,
+    InclineAuthoringPacket,
+    InclineDeletePacket,
+    InclineRemovePacket,
+    InclineUpsertPacket,
 )
 from .platform_service import PlatformError, PlatformService
 from .elevator_geometry import validate_shaft_support
@@ -100,7 +105,7 @@ from .item_catalog import (
 from .item_runtime import ItemRuntime
 from .item_service import ItemService
 from .world_state import CheckpointError, PAGE_SIZE, WorldStateStore
-from .world_restore import public_world, reconcile_world_restore
+from .world_restore import incline_landings, public_world, reconcile_world_restore
 from .world_gate import WorldMutationGate
 from . import travelator_authoring
 from .models import (
@@ -171,6 +176,7 @@ from .models import (
     NicknameResultPacket,
     LocatePacket,
     BroadcastPositionPacket,
+    MovementPolicyPacket,
     ItemUpsertPacket,
     ItemRemovePacket,
     WorldReadoutPacket,
@@ -190,6 +196,8 @@ from .models import (
     TurnPacket,
     UpdateNicknamePacket,
     MovePacket,
+    ClimbPacket,
+    ClimbRefusedPacket,
     Travelator,
     UserLeftPacket,
     WelcomeReadyPacket,
@@ -385,6 +393,10 @@ class SignalingServer:
         self.item_service = ItemService(
             state_file=state_file, geometry=self.platform_service
         )
+        self.incline_service = InclineService(
+            state_file=state_file.with_name("inclines.json") if state_file else None,
+            geometry=self.platform_service,
+        )
         structure_state_file = (
             state_file.with_name("structures.json") if state_file else None
         )
@@ -393,6 +405,7 @@ class SignalingServer:
             grid_size=self.grid_size,
             presets=structure_presets or {},
             geometry=self.platform_service,
+            reachable_edges=self.incline_service.endpoint_edges,
         )
         self.region_service = RegionService(
             state_file=state_file.with_name("regions.json") if state_file else None,
@@ -421,6 +434,7 @@ class SignalingServer:
             self.region_service,
             self.platform_service,
             self.travelator_service,
+            self.incline_service,
         )
         self.item_runtime = ItemRuntime(self)
         self.teleport_targets = TeleportTargetRuntime(
@@ -430,6 +444,7 @@ class SignalingServer:
                 teleport=self.item_runtime.teleport,
                 get_user=self._find_by_id,
                 get_item=lambda item_id: self.items.get(item_id),
+                incline_landing=self.incline_service.nearest_endpoint,
             )
         )
         self.travelator_runtime = TravelatorRuntime(
@@ -441,11 +456,18 @@ class SignalingServer:
                 and client.world_ready
                 and not client.revoked
                 and client.elevator_id is None
+                and self.incline_service.position(client) is None
                 and not self.item_runtime.is_teleporting(client)
             ),
             advance=self._advance_travelator,
             publish=self._publish_travelator_position,
             gate=self._world_gate,
+        )
+        self.travelator_authoring_kind = travelator_authoring.authored_kind(
+            self.travelator_service
+        )
+        self.incline_authoring_kind = incline_authoring.authored_kind(
+            self.incline_service, guard=self._guard_ridden_incline
         )
         self.movement_tick_ms = MOVEMENT_TICK_MS
         self.movement_max_steps_per_tick = MOVEMENT_MAX_STEPS_PER_TICK
@@ -532,6 +554,8 @@ class SignalingServer:
                 StructureRemovePacket,
                 PlatformUpsertPacket,
                 PlatformRemovePacket,
+                InclineUpsertPacket,
+                InclineRemovePacket,
                 WorldRestoredPacket,
             ),
             self._project_door_actions,
@@ -558,6 +582,57 @@ class SignalingServer:
             ),
             self.item_runtime.item_sessions.project,
         )
+        self.delivery.register_projection(
+            (
+                BroadcastPositionPacket,
+                BroadcastTeleportCompletePacket,
+                PlatformUpsertPacket,
+                PlatformRemovePacket,
+                InclineUpsertPacket,
+                InclineRemovePacket,
+                WorldRestoredPacket,
+            ),
+            self._project_movement_policy,
+        )
+
+    def _movement_policy(self, client: ClientConnection) -> MovementPolicyPacket:
+        """Resolve walking and each climbing direction against current surfaces."""
+        platform = self.platform_service.platform_at(client.x, client.y, client.z)
+        walk_ms = (
+            platform.travelTimeMs if platform is not None else self.movement_tick_ms
+        )
+        durations = []
+        directions: tuple[Literal["up", "down"], ...] = ("up", "down")
+        for direction in directions:
+            try:
+                dx, dy = self.incline_service.climb_step(client, direction)
+                step = self.incline_service.plan_step(client, dx, dy)
+                durations.append(step.incline.travelTimeMs if step else walk_ms)
+            except InclineError:
+                durations.append(walk_ms)
+        return MovementPolicyPacket(
+            walkMs=walk_ms, climbUpMs=durations[0], climbDownMs=durations[1]
+        )
+
+    def _project_movement_policy(
+        self, client: ClientConnection, event: object
+    ) -> MovementPolicyPacket | None:
+        """Refresh held-key timing after the player's surface or its settings change."""
+        if not client.authenticated:
+            return None
+        if (
+            isinstance(
+                event, (BroadcastPositionPacket, BroadcastTeleportCompletePacket)
+            )
+            and event.id != client.id
+        ):
+            return None
+        policy = self._movement_policy(client)
+        snapshot = (policy.walkMs, policy.climbUpMs, policy.climbDownMs)
+        if snapshot == client.projected_movement_policy:
+            return None
+        client.projected_movement_policy = snapshot
+        return policy
 
     def _reset_projected_ownership(self, client: ClientConnection) -> None:
         client.projected_owned_items = {
@@ -620,22 +695,35 @@ class SignalingServer:
         )
 
     async def _play_door_sound(
-        self, wall: WallStructure, door: WallDoor, opened: bool
+        self,
+        wall: WallStructure,
+        door: WallDoor,
+        opened: bool,
+        actor: ClientConnection,
     ) -> None:
-        """Emit a doorway sample that each listener hears from their adjacent side."""
+        """Emit a doorway sample that each listener hears from their adjacent side.
 
-        await self.delivery.broadcast(
-            WorldSoundPacket(
-                type="world_sound",
-                sound="/sounds/door_open.ogg" if opened else "/sounds/door_close.ogg",
-                x=wall.startX
-                + (door.offset if wall.orientation == "horizontal" else 0),
-                y=wall.startY + (door.offset if wall.orientation == "vertical" else 0),
-                z=wall.floorZ,
-                acousticZoneId=floor_acoustic_zone_id(wall.floorZ),
-                doorOrientation=wall.orientation,
-            )
+        Others hear it on the wall's floor. The actor may operate a door at an
+        incline's endpoint edge from a full rise away, so they hear the same
+        doorway at their own elevation and acoustic zone.
+        """
+
+        sound = WorldSoundPacket(
+            type="world_sound",
+            sound="/sounds/door_open.ogg" if opened else "/sounds/door_close.ogg",
+            x=wall.startX + (door.offset if wall.orientation == "horizontal" else 0),
+            y=wall.startY + (door.offset if wall.orientation == "vertical" else 0),
+            z=wall.floorZ,
+            acousticZoneId=floor_acoustic_zone_id(wall.floorZ),
+            doorOrientation=wall.orientation,
         )
+        await self.delivery.send(
+            actor,
+            sound.model_copy(
+                update={"z": actor.z, "acousticZoneId": client_acoustic_zone_id(actor)}
+            ),
+        )
+        await self.delivery.broadcast(sound, exclude=actor)
 
     @property
     def livekit_enabled(self) -> bool:
@@ -692,7 +780,8 @@ class SignalingServer:
         position = (
             self.item_runtime.elevator.recovery_position(client)
             if client.elevator_id
-            else (client.x, client.y, client.z)
+            else self.incline_service.nearest_endpoint(client)
+            or (client.x, client.y, client.z)
         )
         self.auth_service.set_last_position(
             client.user_id, *position, client.facing_deg
@@ -1259,26 +1348,31 @@ class SignalingServer:
         platform = self.platform_service.platform_at(x, y, z)
         return platform.name if platform else f"open air at z {z}"
 
-    def _movement_window_index(self, now_ms: int) -> int:
-        """Return current movement rate-limit window index for a server timestamp."""
-
-        return max(0, now_ms // self.movement_tick_ms)
-
     def _consume_movement_budget(
-        self, client: ClientConnection, now_ms: int, requested_delta: int
+        self,
+        client: ClientConnection,
+        now_ms: int,
+        requested_delta: int,
+        interval_ms: int,
     ) -> bool:
-        """Consume per-window movement budget; return whether the move is allowed."""
-
-        window_index = self._movement_window_index(now_ms)
-        if client.movement_window_index != window_index:
-            client.movement_window_index = window_index
-            client.movement_window_steps_used = 0
-        remaining = max(
-            0, self.movement_max_steps_per_tick - client.movement_window_steps_used
+        """Limit accepted steps to the surface cadence with a bounded burst budget."""
+        deadline = client.next_movement_at_ms
+        if client.last_movement_at_ms is not None:
+            deadline = max(deadline, client.last_movement_at_ms + interval_ms)
+        # Keep a small allowance for transport jitter while retaining the
+        # accumulated deadline, so early packets cannot increase sustained speed.
+        jitter_ms = min(20, interval_ms // 10)
+        tolerance = (
+            interval_ms * (self.movement_max_steps_per_tick - requested_delta)
+            + jitter_ms
         )
-        if requested_delta > remaining:
+        if now_ms + tolerance < deadline:
             return False
-        client.movement_window_steps_used += requested_delta
+        client.next_movement_at_ms = (
+            max(now_ms, deadline) + interval_ms * requested_delta
+        )
+        client.last_movement_at_ms = now_ms
+        client.last_movement_interval_ms = interval_ms
         return True
 
     def _consume_rate_limit(
@@ -1297,17 +1391,64 @@ class SignalingServer:
         return True
 
     def _new_walk_contact(
-        self, client: ClientConnection, contact: tuple[str, int, int]
+        self,
+        client: ClientConnection,
+        contact: tuple[str, int, int],
+        *,
+        interval_ms: int | None = None,
     ) -> bool:
         """Play contact once while a direction is held, or again after a pause."""
         now = self.item_service.now_ms()
+        if interval_ms is None:
+            interval_ms = (
+                client.projected_movement_policy[0]
+                if client.projected_movement_policy is not None
+                else self._movement_policy(client).walkMs
+            )
+        contact_interval_ms = max(interval_ms, client.last_movement_interval_ms)
         changed = (
             client.blocked_walk_contact != contact
-            or now - client.blocked_walk_at_ms > self.movement_tick_ms * 2
+            or now - client.blocked_walk_at_ms > contact_interval_ms * 2
         )
         client.blocked_walk_contact = contact
         client.blocked_walk_at_ms = now
         return changed
+
+    async def _apply_climb(
+        self, client: ClientConnection, direction: Literal["up", "down"]
+    ) -> None:
+        """Step along the incline a Page key asks for, or say why there is none.
+
+        A refusal is spoken once per square and reason while the key is held.
+        A held key that just landed at the end of a flight stays quiet; a fresh
+        press explains.
+        """
+        if self.item_runtime.is_teleporting(client) or client.elevator_id is not None:
+            await self.delivery.send(client, client_position_packet(client))
+            return
+        policy = client.projected_movement_policy
+        if policy is None:
+            current = self._movement_policy(client)
+            interval_ms = (
+                current.climbUpMs if direction == "up" else current.climbDownMs
+            )
+        else:
+            interval_ms = policy[1 if direction == "up" else 2]
+        try:
+            dx, dy = self.incline_service.climb_step(client, direction)
+        except InclineError as exc:
+            if self._new_walk_contact(
+                client, (str(exc), client.x, client.y), interval_ms=interval_ms
+            ):
+                await self.delivery.send(client, ClimbRefusedPacket(message=str(exc)))
+            return
+        await self._apply_position(client, dx, dy, climbing=True)
+        try:
+            self.incline_service.climb_step(client, direction)
+        except InclineError as exc:
+            self._new_walk_contact(
+                client, (str(exc), client.x, client.y), interval_ms=interval_ms
+            )
 
     async def _apply_position(
         self,
@@ -1316,8 +1457,9 @@ class SignalingServer:
         dy: int,
         *,
         travelator_id: str | None = None,
+        climbing: bool = False,
     ) -> None:
-        """Validate and publish walking and automatic belt steps through one path."""
+        """Validate and publish walking, incline and automatic belt steps through one path."""
         if dx == 0 and dy == 0:
             return
         next_x, next_y = client.x + dx, client.y + dy
@@ -1331,41 +1473,48 @@ class SignalingServer:
                 client_position_packet(client),
             )
             return
-        if not self.platform_service.valid_step(
-            client.x, client.y, client.z, next_x, next_y
-        ):
+        incline_step = (
+            self.incline_service.plan_step(client, dx, dy)
+            if climbing and not travelator_step
+            else None
+        )
+        if incline_step is None:
+            next_z = client.z
+            wall_floors = [client.z]
+            supported = self.incline_service.position(
+                client
+            ) is None and self.platform_service.valid_step(
+                client.x, client.y, client.z, next_x, next_y
+            )
+        else:
+            incline, origin_progress, target = (
+                incline_step.incline,
+                incline_step.origin,
+                incline_step.target,
+            )
+            supported = target is not None
+            next_z = incline.z_at(target) if target is not None else client.z
+            wall_floors = (
+                incline.edge_floors(origin_progress, target)
+                if target is not None
+                else []
+            )
+        if not supported:
+            contact = ("platform-edge", dx, dy)
             if travelator_step:
-                contact = ("platform-edge", dx, dy)
                 if client.blocked_travelator_contact != contact:
                     client.blocked_travelator_contact = contact
-                    await self.delivery.broadcast(
-                        WorldSoundPacket(
-                            type="world_sound",
-                            sound="/sounds/wall.ogg",
-                            x=client.x,
-                            y=client.y,
-                            z=client.z,
-                            acousticZoneId=client_acoustic_zone_id(client),
-                        )
-                    )
+                    await self._broadcast_edge_contact(client)
                 return
-            if self._new_walk_contact(client, ("platform-edge", dx, dy)):
-                await self.delivery.broadcast(
-                    WorldSoundPacket(
-                        type="world_sound",
-                        sound="/sounds/wall.ogg",
-                        x=client.x,
-                        y=client.y,
-                        z=client.z,
-                        acousticZoneId=client_acoustic_zone_id(client),
-                    )
-                )
+            if self._new_walk_contact(client, contact):
+                await self._broadcast_edge_contact(client)
             PACKET_LOGGER.warning(
-                "out-of-bounds position ignored id=%s x=%d y=%d grid_size=%d",
+                "unsupported step ignored id=%s x=%d y=%d z=%d on_incline=%s",
                 client.id,
                 next_x,
                 next_y,
-                self.grid_size,
+                client.z,
+                incline_step.incline.id if incline_step is not None else None,
             )
             await self.delivery.send(
                 client,
@@ -1374,43 +1523,59 @@ class SignalingServer:
             return
         now_ms = self.item_service.now_ms()
         requested_delta = max(abs(dx), abs(dy))
+        platform = self.platform_service.platform_at(client.x, client.y, client.z)
+        interval_ms = (
+            incline_step.incline.travelTimeMs
+            if incline_step is not None
+            else platform.travelTimeMs
+            if platform is not None
+            else self.movement_tick_ms
+        )
         movement_allowed = travelator_step or self._consume_movement_budget(
-            client, now_ms, requested_delta
+            client, now_ms, requested_delta, interval_ms
         )
         if not movement_allowed:
-            remaining = max(
-                0,
-                self.movement_max_steps_per_tick - client.movement_window_steps_used,
-            )
             PACKET_LOGGER.warning(
-                "position rate limit ignored id=%s from=%d,%d to=%d,%d requested_delta=%d remaining_budget=%d window=%d",
+                "position rate limit ignored id=%s from=%d,%d to=%d,%d interval_ms=%d",
                 client.id,
                 client.x,
                 client.y,
                 next_x,
                 next_y,
-                requested_delta,
-                remaining,
-                client.movement_window_index,
+                interval_ms,
             )
             await self.delivery.send(
                 client,
                 client_position_packet(client),
             )
             return
-        crossed_walls = self.structure_service.walls_crossed_for_move(
-            x=client.x,
-            y=client.y,
-            z=client.z,
-            next_x=next_x,
-            next_y=next_y,
-        )
-        blocking_wall = self.structure_service.blocking_wall_for_move(
-            x=client.x,
-            y=client.y,
-            z=client.z,
-            next_x=next_x,
-            next_y=next_y,
+        crossed_walls = [
+            wall
+            for floor in wall_floors
+            for wall in self.structure_service.walls_crossed_for_move(
+                x=client.x,
+                y=client.y,
+                z=floor,
+                next_x=next_x,
+                next_y=next_y,
+            )
+        ]
+        blocking_wall = next(
+            (
+                wall
+                for floor in wall_floors
+                if (
+                    wall := self.structure_service.blocking_wall_for_move(
+                        x=client.x,
+                        y=client.y,
+                        z=floor,
+                        next_x=next_x,
+                        next_y=next_y,
+                    )
+                )
+                is not None
+            ),
+            None,
         )
         if blocking_wall is not None:
             contact = (blocking_wall.id, dx, dy)
@@ -1418,13 +1583,7 @@ class SignalingServer:
                 return
             client.blocked_travelator_contact = contact if travelator_step else None
             if self._new_walk_contact(client, contact):
-                await self._broadcast_wall_sound(
-                    blocking_wall,
-                    x=client.x,
-                    y=client.y,
-                    z=client.z,
-                    exclude=None,
-                )
+                await self._play_wall_contact(blocking_wall, client)
             await self.delivery.send(client, client_position_packet(client))
             return
         client.blocked_travelator_contact = None
@@ -1433,6 +1592,17 @@ class SignalingServer:
         moved = (client.x, client.y) != (next_x, next_y)
         client.x = next_x
         client.y = next_y
+        client.z = next_z
+        landed = incline_step is not None and incline_step.target in (
+            0,
+            incline_step.incline.length,
+        )
+        client.incline_id = (
+            incline_step.incline.id if incline_step is not None and not landed else None
+        )
+        client.landed_from_incline_id = (
+            incline_step.incline.id if incline_step is not None and landed else None
+        )
         client.last_position_update_ms = now_ms
         self._persist_client_position(client)
         boarded = self.travelator_runtime.observe(client, now_ms)
@@ -1454,15 +1624,22 @@ class SignalingServer:
         for sound in movement_audio:
             await self.delivery.broadcast(sound)
         for crossed_wall in crossed_walls:
-            await self._broadcast_wall_sound(
-                crossed_wall,
+            await self._play_wall_contact(crossed_wall, client)
+        await self.item_runtime.sync_carried_items(client)
+        return
+
+    async def _broadcast_edge_contact(self, client: ClientConnection) -> None:
+        """Play the shared contact sound for a step past a platform or incline edge."""
+        await self.delivery.broadcast(
+            WorldSoundPacket(
+                type="world_sound",
+                sound="/sounds/wall.ogg",
                 x=client.x,
                 y=client.y,
                 z=client.z,
-                exclude=None,
+                acousticZoneId=client_acoustic_zone_id(client),
             )
-        await self.item_runtime.sync_carried_items(client)
-        return
+        )
 
     async def _publish_travelator_position(self, client: ClientConnection) -> None:
         """Publish boarding changes even when a blocked rider has not moved."""
@@ -1600,6 +1777,20 @@ class SignalingServer:
         client.permissions = set()
         if websocket in self.clients:
             disconnected = self.clients.pop(websocket)
+            # Like an elevator rider, leave from the nearest endpoint so dropped
+            # items and the saved position rest on a platform. Resolve it before
+            # the first await: once off the roster, the incline may be deleted.
+            landing = self.incline_service.nearest_endpoint(disconnected)
+            if landing is not None:
+                disconnected.x, disconnected.y, disconnected.z = landing
+            disconnected.incline_id = None
+            dropped: list[WorldItem] = []
+            try:
+                dropped = self.item_runtime.release_carried_items(disconnected)
+            except Exception:
+                LOGGER.exception(
+                    "disconnect carried-item drop failed id=%s", disconnected.id
+                )
             self.travelator_runtime.release_client(disconnected)
             # Each step is guarded so one failure cannot skip the rest or
             # stop other users from hearing that this user left.
@@ -1626,10 +1817,10 @@ class SignalingServer:
                 self._last_position_persist_ms_by_user.pop(disconnected.user_id, None)
                 self._last_seen_persist_ms_by_user.pop(disconnected.user_id, None)
             try:
-                await self.item_runtime.finish_client_disconnect(disconnected)
+                await self.item_runtime.finish_client_disconnect(dropped)
             except Exception:
                 LOGGER.exception(
-                    "disconnect carried-item drop failed id=%s", disconnected.id
+                    "disconnect carried-item publish failed id=%s", disconnected.id
                 )
             LOGGER.info(
                 "client disconnected id=%s nickname=%s total=%d",
@@ -1685,9 +1876,11 @@ class SignalingServer:
             "command_menu",
             "command_text_request",
             "move",
+            "climb",
             "teleport_to",
             "travelator_motion",
             "travelator_authoring",
+            "incline_authoring",
             "builder_action_ids",
             "piano_demo",
             "door_interact",
@@ -1718,6 +1911,9 @@ class SignalingServer:
                 "textPolicy": TEXT_POLICY,
                 "chatDeliveryPolicy": CHAT_DELIVERY_POLICY,
                 "movementTickMs": self.movement_tick_ms,
+                "movementPolicy": self._movement_policy(client).model_dump(
+                    exclude={"type"}
+                ),
                 "hearingRadius": self.hearing_radius,
                 "elevatorAcoustics": {
                     "soundTransmission": 0.25,
@@ -1817,8 +2013,9 @@ class SignalingServer:
         now_ms = self.item_service.now_ms()
         self._refresh_client_permissions(client)
         client.last_position_update_ms = now_ms
-        client.movement_window_index = self._movement_window_index(now_ms)
-        client.movement_window_steps_used = 0
+        client.next_movement_at_ms = 0
+        client.last_movement_at_ms = None
+        client.last_movement_interval_ms = 0
         client.world_ready = False
         await self.delivery.send(
             client,
@@ -2593,6 +2790,7 @@ class SignalingServer:
             if (
                 not relocate_players
                 and client.elevator_id is None
+                and self.incline_service.position(client) is None
                 and not geometry.contains(client.x, client.y, client.z)
             ):
                 raise PlatformError(
@@ -2643,6 +2841,9 @@ class SignalingServer:
                 belt.floorZ,
             ):
                 raise PlatformError(f"{belt.name} needs platform support.")
+        for incline in self.incline_service.inclines.values():
+            if not InclineService.supported(incline, geometry):
+                raise PlatformError(f"{incline.name} needs platform support.")
         for region in self.region_service.regions.values():
             if region.floorZ not in geometry.elevations:
                 raise PlatformError(
@@ -2773,6 +2974,7 @@ class SignalingServer:
                 for occupant in self.clients.values()
                 if removed_support
                 and previous is not None
+                and self.incline_service.position(occupant) is None
                 and previous.contains(occupant.x, occupant.y, occupant.z)
                 and self.platform_service.contains(occupant.x, occupant.y, occupant.z)
             ]
@@ -2781,6 +2983,7 @@ class SignalingServer:
                 for occupant in self.clients.values():
                     if (
                         occupant.elevator_id is None
+                        and self.incline_service.position(occupant) is None
                         and previous.contains(occupant.x, occupant.y, occupant.z)
                         and (
                             removed
@@ -2852,123 +3055,36 @@ class SignalingServer:
             )
         return True
 
-    async def _handle_travelator_authoring(
-        self, client: ClientConnection, packet: TravelatorAuthoringPacket
-    ) -> None:
-        """Project stateless previews or persist one revision-bound semantic edit."""
-        belt = None
-        existing = packet.travelatorId is not None
-        ok = False
-        message = ""
-        try:
-            if not self._client_has_permission(client, "world.structure.edit"):
-                raise TravelatorError("Not authorized to edit world travelators.")
-            if packet.travelatorId is not None:
-                belt = self.travelator_service.travelators.get(packet.travelatorId)
-                if belt is None:
-                    raise TravelatorError("Travelator not found.")
-            if packet.action == "new":
-                if existing or packet.draft is not None:
-                    raise TravelatorError(
-                        "A new travelator starts at your current position."
-                    )
-                belt = travelator_authoring.new_draft(client.x, client.y, client.z)
-            elif packet.action == "inspect":
-                if belt is None:
-                    raise TravelatorError("Choose a travelator to inspect.")
-            elif packet.action == "set":
-                if (
-                    belt is not None
-                    and packet.expectedRevision != travelator_authoring.revision(belt)
-                ):
-                    raise TravelatorError(
-                        "This travelator changed. Review its current values and try again."
-                    )
-                base = belt or travelator_authoring.candidate(packet.draft or {})
-                if belt is None:
-                    belt = base
-                edited = travelator_authoring.set_field(
-                    base, packet.field, packet.value, packet.operation
-                )
-                if packet.travelatorId is not None:
-                    if not self._consume_rate_limit(client, "item_updates"):
-                        raise TravelatorError(
-                            "You are changing travelators too quickly. Please wait a moment."
-                        )
-                    belt = self.travelator_service.update(
-                        packet.travelatorId, travelator_authoring.draft_values(edited)
-                    )
-                else:
-                    belt = edited
-            else:
-                if existing:
-                    raise TravelatorError(
-                        "Creating a travelator requires a draft, not an existing ID."
-                    )
-                edited = travelator_authoring.candidate(packet.draft or {})
-                if not self._consume_rate_limit(client, "item_changes"):
-                    raise TravelatorError(
-                        "You are changing travelators too quickly. Please wait a moment."
-                    )
-                belt = self.travelator_service.add(
-                    travelator_authoring.draft_values(edited)
-                )
-                existing = True
-            if existing and packet.action in ("set", "create"):
-                self._request_state_save()
-                await self.delivery.broadcast(
-                    TravelatorUpsertPacket(
-                        type="travelator_upsert",
-                        travelator=builder_list.with_sort_key(belt),
-                    )
-                )
-            ok = True
-        except (ValueError, TypeError) as exc:
-            message = str(exc)
-        belt_id = belt.id if existing and belt is not None else packet.travelatorId
-        if existing and belt is not None:
-            # Broadcasting yields to other builders. Never return a projection
-            # older than an upsert this caller could already have received.
-            belt = self.travelator_service.travelators.get(belt.id)
-            if belt is None:
-                ok = False
-                message = "Travelator no longer exists."
-        await self.delivery.send(
-            client,
-            TravelatorAuthoringResultPacket(
-                type="travelator_authoring_result",
-                action=packet.action,
-                requestId=packet.requestId,
-                ok=ok,
-                message=message,
-                travelatorId=belt_id,
-                draft=travelator_authoring.draft_values(belt)
-                if belt is not None
-                else None,
-                fields=travelator_authoring.project(belt, existing=existing)
-                if belt is not None
-                else None,
-                revision=travelator_authoring.revision(belt)
-                if existing and belt is not None
-                else None,
-            ),
-        )
+    def _guard_ridden_incline(self, current: Incline, edited: Incline | None) -> None:
+        """Allow presentation and timing edits while preserving occupied geometry."""
+        if edited is not None and {
+            **entity_authoring.draft_values(edited),
+            "name": current.name,
+            "travelTimeMs": current.travelTimeMs,
+        } == entity_authoring.draft_values(current):
+            return
+        riders = self.incline_service.riders(current.id, self.clients.values())
+        if riders:
+            raise InclineError(f"{riders[0].nickname} is on {current.name}.")
 
     async def _handle_travelator_packet(
         self, client: ClientConnection, packet: ClientPacket
     ) -> bool:
         """Apply authorized belt edits through the shared world save schedule."""
-        if not isinstance(
-            packet,
-            (TravelatorAddPacket, TravelatorUpdatePacket, TravelatorDeletePacket),
-        ):
+        if isinstance(packet, TravelatorDeletePacket):
+            await entity_authoring.delete(
+                self,
+                client,
+                self.travelator_authoring_kind,
+                entity_id=packet.travelatorId,
+                expected_revision=packet.expectedRevision,
+                request_id=packet.requestId,
+            )
+            return True
+        if not isinstance(packet, (TravelatorAddPacket, TravelatorUpdatePacket)):
             return False
-        action: Literal["add", "update", "delete"] = (
-            "add"
-            if isinstance(packet, TravelatorAddPacket)
-            else "update"
-            if isinstance(packet, TravelatorUpdatePacket)
-            else "delete"
+        action: Literal["add", "update"] = (
+            "add" if isinstance(packet, TravelatorAddPacket) else "update"
         )
         belt_id = getattr(packet, "travelatorId", None)
         try:
@@ -2983,35 +3099,21 @@ class SignalingServer:
                 raise TravelatorError(
                     "You are changing travelators too quickly. Please wait a moment."
                 )
-            change: TravelatorRemovePacket | TravelatorUpsertPacket
-            if isinstance(packet, TravelatorDeletePacket):
-                current = self.travelator_service.travelators.get(packet.travelatorId)
-                if current is None:
-                    raise TravelatorError("Travelator not found.")
-                if packet.expectedRevision != travelator_authoring.revision(current):
-                    raise TravelatorError(
-                        "This object changed. Review its current values and try again."
-                    )
-                belt = self.travelator_service.remove(packet.travelatorId)
-                change = TravelatorRemovePacket(
-                    type="travelator_remove", travelatorId=belt.id
-                )
-                message = f"Deleted {belt.name}."
-            elif isinstance(packet, TravelatorUpdatePacket):
+            if isinstance(packet, TravelatorUpdatePacket):
                 raise TravelatorError("Use the current travelator property editor.")
-            else:
-                values = packet.model_dump(
-                    exclude_none=True, exclude={"type", "requestId", "travelatorId"}
-                )
-                belt = self.travelator_service.add(values)
-                change = TravelatorUpsertPacket(
+            values = packet.model_dump(
+                exclude_none=True, exclude={"type", "requestId", "travelatorId"}
+            )
+            belt = self.travelator_service.add(values)
+            message = f"Added {belt.name}."
+            belt_id = belt.id
+            self._request_state_save()
+            await self.delivery.broadcast(
+                TravelatorUpsertPacket(
                     type="travelator_upsert",
                     travelator=builder_list.with_sort_key(belt),
                 )
-                message = f"Added {belt.name}." if action == "add" else belt.name
-            belt_id = belt.id
-            self._request_state_save()
-            await self.delivery.broadcast(change)
+            )
         except TravelatorError as exc:
             await self.delivery.send(
                 client,
@@ -3874,6 +3976,7 @@ class SignalingServer:
                     raise CheckpointError(
                         "The world changed since preview. Review the updated preview and confirm again."
                     )
+                landings = incline_landings(self)
                 restored = self.world_store.restore(
                     packet.checkpointId,
                     packet.worldRevision,
@@ -3883,7 +3986,7 @@ class SignalingServer:
                     self._pending_state_save_handle.cancel()
                     self._pending_state_save_handle = None
                 self._pending_state_save_started_at = None
-                await reconcile_world_restore(self)
+                await reconcile_world_restore(self, landings)
                 summary = project_summary(
                     CheckpointSummary.model_validate(restored["checkpoint"])
                 )
@@ -4085,7 +4188,10 @@ class SignalingServer:
 
         if isinstance(packet, LocatePacket):
             result = locate(
-                client, packet.kind, self.clients.values(), self.items.values()
+                client,
+                packet.kind,
+                self.clients.values(),
+                self.items.values(),
             )
             if result.target is not None:
                 target = result.target
@@ -4295,7 +4401,30 @@ class SignalingServer:
             return
 
         if isinstance(packet, TravelatorAuthoringPacket):
-            await self._handle_travelator_authoring(client, packet)
+            await entity_authoring.handle(
+                self,
+                client,
+                self.travelator_authoring_kind,
+                packet,
+                packet.travelatorId,
+            )
+            return
+
+        if isinstance(packet, InclineAuthoringPacket):
+            await entity_authoring.handle(
+                self, client, self.incline_authoring_kind, packet, packet.inclineId
+            )
+            return
+
+        if isinstance(packet, InclineDeletePacket):
+            await entity_authoring.delete(
+                self,
+                client,
+                self.incline_authoring_kind,
+                entity_id=packet.inclineId,
+                expected_revision=packet.expectedRevision,
+                request_id=packet.requestId,
+            )
             return
 
         if await self._handle_travelator_packet(client, packet):
@@ -4312,6 +4441,10 @@ class SignalingServer:
                 packet.dx, packet.dy, client.facing_deg, packet.relativeToFacing
             )
             await self._apply_position(client, dx, dy)
+            return
+
+        if isinstance(packet, ClimbPacket):
+            await self._apply_climb(client, packet.direction)
             return
 
         if isinstance(packet, TeleportToPacket):
@@ -4465,30 +4598,40 @@ class SignalingServer:
         if await self.item_runtime.handle_packet(client, packet):
             return
 
-    async def _broadcast_wall_sound(
-        self,
-        wall: WallStructure,
-        *,
-        x: int,
-        y: int,
-        z: int,
-        exclude: ClientConnection | None,
+    async def _play_wall_contact(
+        self, wall: WallStructure, mover: ClientConnection
     ) -> None:
-        """Broadcast validated wall contact, excluding clients that predict it locally."""
+        """Play a wall's contact sound for the mover and on the wall's floor for others.
+
+        On an incline the wall's floor can be far below or above the mover, so
+        the mover hears it at their own position while listeners hear it at
+        the wall.
+        """
 
         sound = str(wall.contactSound).strip()
         if not sound:
             return
+        await self.delivery.send(
+            mover,
+            WorldSoundPacket(
+                type="world_sound",
+                sound=sound,
+                x=mover.x,
+                y=mover.y,
+                z=mover.z,
+                acousticZoneId=client_acoustic_zone_id(mover),
+            ),
+        )
         await self.delivery.broadcast(
             WorldSoundPacket(
                 type="world_sound",
                 sound=sound,
-                x=x,
-                y=y,
-                z=z,
-                acousticZoneId=floor_acoustic_zone_id(z),
+                x=mover.x,
+                y=mover.y,
+                z=wall.floorZ,
+                acousticZoneId=floor_acoustic_zone_id(wall.floorZ),
             ),
-            exclude=exclude,
+            exclude=mover,
         )
 
     def _chat_rejection(self, client: ClientConnection) -> str | None:

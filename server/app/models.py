@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StrictInt
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    StrictInt,
+    StringConstraints,
+)
 from .door_policy import PIN_MAX_LENGTH
 
 from .names import (
@@ -20,9 +27,19 @@ WorldCoordinate: TypeAlias = Annotated[
     StrictInt, Field(ge=-COORDINATE_LIMIT, le=COORDINATE_LIMIT)
 ]
 DEFAULT_TRAVELATOR_SECONDS_PER_SQUARE = 0.10
+DEFAULT_TRAVEL_TIME_MS = 200
+TravelTimeMs: TypeAlias = Annotated[StrictInt, Field(ge=100, le=1000)]
 TravelatorSecondsPerSquare: TypeAlias = Annotated[
     FiniteFloat, Field(strict=True, ge=0.05, le=1, multiple_of=0.01)
 ]
+
+CardinalDirection: TypeAlias = Literal["north", "east", "south", "west"]
+CARDINAL_VECTORS: dict[str, tuple[int, int]] = {
+    "north": (0, 1),
+    "east": (1, 0),
+    "south": (0, -1),
+    "west": (-1, 0),
+}
 
 RelativePropertyOperation: TypeAlias = Literal["previous", "next", "pageUp", "pageDown"]
 FacingDeg: TypeAlias = Literal[0, 45, 90, 135, 180, 225, 270, 315]
@@ -40,6 +57,13 @@ class MovePacket(BasePacket):
     dx: StrictInt = Field(ge=-1, le=1)
     dy: StrictInt = Field(ge=-1, le=1)
     relativeToFacing: bool = Field(default=False, strict=True)
+
+
+class ClimbPacket(BasePacket):
+    """Request one step up or down the incline at, or leading from, the player's square."""
+
+    type: Literal["climb"]
+    direction: Literal["up", "down"]
 
 
 class TurnPacket(BasePacket):
@@ -249,6 +273,13 @@ class WorldReadoutResultPacket(BasePacket):
     entries: list[WorldReadoutEntry] = Field(default_factory=list)
     text: str = ""
     hasStructures: bool = False
+
+
+class ClimbRefusedPacket(BasePacket):
+    """Tell the climbing player why no incline step goes the way they asked."""
+
+    type: Literal["climb_refused"] = "climb_refused"
+    message: str
 
 
 class LocationArrivalPacket(BasePacket):
@@ -743,6 +774,29 @@ class TravelatorDeletePacket(BasePacket):
     expectedRevision: str | None = Field(default=None, min_length=1, max_length=128)
 
 
+class InclineAuthoringPacket(BasePacket):
+    """Project or apply one semantic incline authoring field."""
+
+    type: Literal["incline_authoring"]
+    action: Literal["new", "inspect", "set", "create"]
+    requestId: str = Field(min_length=1, max_length=128)
+    inclineId: str | None = None
+    draft: dict[str, object] | None = None
+    field: str | None = None
+    value: str | int | float | bool | None = None
+    operation: RelativePropertyOperation | None = None
+    expectedRevision: str | None = None
+
+
+class InclineDeletePacket(BasePacket):
+    """Delete an incline while leaving the platforms it joins intact."""
+
+    type: Literal["incline_delete"]
+    requestId: str | None = Field(default=None, max_length=128)
+    inclineId: str
+    expectedRevision: str | None = Field(default=None, min_length=1, max_length=128)
+
+
 class PlatformNewPacket(BasePacket):
     """Request a server-positioned draft and its editable field definitions."""
 
@@ -768,6 +822,7 @@ class PlatformAddPacket(BasePacket):
         pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$",
     )
     teleportable: bool = True
+    travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
 
 
 class PlatformUpdatePacket(BasePacket):
@@ -789,6 +844,7 @@ class PlatformUpdatePacket(BasePacket):
         pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$",
     )
     teleportable: bool | None = None
+    travelTimeMs: TravelTimeMs | None = None
     field: str | None = Field(default=None, min_length=1, max_length=80)
     value: str | int | float | bool | None = None
     operation: RelativePropertyOperation | None = None
@@ -942,6 +998,7 @@ ClientPacket = (
     | GridSettingsPacket
     | BuilderAuthoringPacket
     | MovePacket
+    | ClimbPacket
     | TurnPacket
     | TeleportToPacket
     | UpdateNicknamePacket
@@ -1004,6 +1061,8 @@ ClientPacket = (
     | TravelatorAddPacket
     | TravelatorUpdatePacket
     | TravelatorDeletePacket
+    | InclineAuthoringPacket
+    | InclineDeletePacket
     | CheckpointActionPacket
     | PlatformNewPacket
     | PlatformAddPacket
@@ -1038,6 +1097,7 @@ class WelcomePacket(BasePacket):
     ambiances: list[dict] | None = None
     regions: list[dict] | None = None
     travelators: list[dict] | None = None
+    inclines: list[dict] | None = None
     platforms: list[dict] | None = None
     worldConfig: dict | None = None
     uiDefinitions: dict | None = None
@@ -1099,6 +1159,15 @@ class AuthPermissionsPacket(BasePacket):
 class UserLeftPacket(BasePacket):
     type: Literal["user_left"]
     id: str
+
+
+class MovementPolicyPacket(BasePacket):
+    """Publish the grid's current walking and climbing cadence for one player."""
+
+    type: Literal["movement_policy"] = "movement_policy"
+    walkMs: int
+    climbUpMs: int
+    climbDownMs: int
 
 
 class BroadcastPositionPacket(BasePacket):
@@ -1318,6 +1387,7 @@ class Platform(BaseModel):
         pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$",
     )
     teleportable: bool = True
+    travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
     editor: BuilderProjection | None = None
     sortKey: str | None = None
     listEntry: dict[str, str] | None = None
@@ -1440,6 +1510,94 @@ class Travelator(BaseModel):
             (self.endX > self.startX) - (self.endX < self.startX),
             (self.endY > self.startY) - (self.endY < self.startY),
         )
+
+
+class Incline(BaseModel):
+    """Straight walkable slope joining two platforms in one cardinal direction.
+
+    Progress `d` counts whole squares from the lower endpoint (`0`) to the
+    upper endpoint (`length`). Heights are always derived from `d` in integer
+    tenths, so walking back and forth never accumulates rounding.
+    """
+
+    id: str = Field(min_length=1, max_length=128)
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+    ]
+    lowerX: WorldCoordinate
+    lowerY: WorldCoordinate
+    lowerZ: WorldCoordinate
+    direction: CardinalDirection
+    length: StrictInt = Field(ge=1, le=1000)
+    riseTenths: StrictInt = Field(ge=1, le=1000)
+    travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
+    sortKey: str | None = None
+    listEntry: dict[str, str] | None = None
+
+    @property
+    def vector(self) -> tuple[int, int]:
+        """Return the uphill unit step."""
+        return CARDINAL_VECTORS[self.direction]
+
+    @property
+    def upperX(self) -> int:
+        """Return the upper endpoint's x coordinate."""
+        return self.lowerX + self.vector[0] * self.length
+
+    @property
+    def upperY(self) -> int:
+        """Return the upper endpoint's y coordinate."""
+        return self.lowerY + self.vector[1] * self.length
+
+    def tenths_at(self, progress: int) -> int:
+        """Return the exact elevation in tenths after `progress` squares."""
+        return 10 * self.lowerZ + progress * self.riseTenths
+
+    def z_at(self, progress: int) -> int:
+        """Return the integer world elevation (floored) after `progress` squares."""
+        return self.tenths_at(progress) // 10
+
+    @property
+    def upperZ(self) -> int | None:
+        """Return the upper endpoint elevation, or None when it is fractional."""
+        tenths = self.tenths_at(self.length)
+        return tenths // 10 if tenths % 10 == 0 else None
+
+    def progress_at(self, x: int, y: int) -> int | None:
+        """Return squares from the lower endpoint when (x, y) lies on this incline."""
+        dx, dy = self.vector
+        offset_x, offset_y = x - self.lowerX, y - self.lowerY
+        progress = offset_x * dx + offset_y * dy
+        if (offset_x, offset_y) != (dx * progress, dy * progress):
+            return None
+        return progress if 0 <= progress <= self.length else None
+
+    def edge_floors(self, origin: int, target: int) -> list[int]:
+        """Return the floors whose walls apply to a step between two progress values.
+
+        Walls stand on platforms, so only an edge touching an endpoint is
+        walled, on that endpoint's floor. A one-square incline's single edge
+        touches both endpoints.
+        """
+        return [
+            self.z_at(progress)
+            for progress in (origin, target)
+            if progress in (0, self.length)
+        ]
+
+    def nearest_endpoint(self, progress: int) -> tuple[int, int, int]:
+        """Return the closer supported endpoint, preferring the lower one on ties."""
+        if 2 * progress <= self.length or self.upperZ is None:
+            return (self.lowerX, self.lowerY, self.lowerZ)
+        return (self.upperX, self.upperY, self.upperZ)
+
+    def entries(self) -> tuple[tuple[int, int, int, int, int], ...]:
+        """Return (x, y, z, dx, dy) for the uphill and downhill entry steps."""
+        dx, dy = self.vector
+        lower = (self.lowerX, self.lowerY, self.lowerZ, dx, dy)
+        if self.upperZ is None:
+            return (lower,)
+        return (lower, (self.upperX, self.upperY, self.upperZ, -dx, -dy))
 
 
 class AmbianceType(BaseModel):
@@ -1827,6 +1985,45 @@ class TravelatorAuthoringResultPacket(BasePacket):
     revision: str | None = None
 
 
+class InclineUpsertPacket(BasePacket):
+    """Broadcast canonical incline geometry after an edit."""
+
+    type: Literal["incline_upsert"]
+    incline: Incline
+
+
+class InclineRemovePacket(BasePacket):
+    """Broadcast removal of an incline."""
+
+    type: Literal["incline_remove"]
+    inclineId: str
+
+
+class InclineAuthoringResultPacket(BasePacket):
+    """Return the canonical incline draft and ordered server-projected editor rows."""
+
+    type: Literal["incline_authoring_result"]
+    action: Literal["new", "inspect", "set", "create"]
+    requestId: str
+    ok: bool
+    message: str = ""
+    inclineId: str | None = None
+    draft: dict[str, object] | None = None
+    fields: list[dict] | None = None
+    revision: str | None = None
+
+
+class InclineActionResultPacket(BasePacket):
+    """Report a permission-gated incline deletion to its caller."""
+
+    type: Literal["incline_action_result"]
+    ok: bool
+    action: Literal["delete"]
+    message: str
+    requestId: str | None = None
+    inclineId: str | None = None
+
+
 class TravelatorActionResultPacket(BasePacket):
     """Report a permission-gated travelator mutation to its caller."""
 
@@ -1894,3 +2091,4 @@ class WorldRestoredPacket(BasePacket):
     ambiances: list[dict]
     platforms: list[dict] = Field(default_factory=list)
     travelators: list[dict] = Field(default_factory=list)
+    inclines: list[dict] = Field(default_factory=list)

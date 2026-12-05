@@ -6,9 +6,8 @@ from typing import TYPE_CHECKING
 
 from .builder_catalog import builder_menu
 from .door_actions import available_actions as door_actions
-from .item_geometry import list_item_point
 from .item_targets import nearby_items
-from .locate import locatable_users
+from .locate import locatable_items, locatable_users
 from .models import (
     LIVEKIT_UNAVAILABLE_MESSAGE,
     CommandAccess,
@@ -111,7 +110,7 @@ def project(
 ) -> CommandMenuResultPacket:
     """Trust only local help/history facts, and filter to the client's supported actions."""
     items = tuple(server.items.values())
-    near = nearby_items(items, actor)
+    near = nearby_items(items, actor, on_incline=server.item_runtime.on_incline(actor))
     near_actions = {
         action.id
         for item in near
@@ -124,10 +123,7 @@ def project(
         "mainHelpAvailable": request.localFacts.get("mainHelpAvailable", False),
         "chatMessageCount": request.localFacts.get("chatMessageCount", False),
         "userCount": has_other_users,
-        "listedItemCount": any(
-            list_item_point(item, actor.x, actor.y, actor.z) is not None
-            for item in items
-        ),
+        "listedItemCount": any(locatable_items(actor, items)),
         "hasCarriedItem": "drop" in near_actions,
         "squareItemCount": "pickup" in near_actions,
         "usableItemCount": "use" in near_actions,
