@@ -19,6 +19,7 @@ from .models import (
     ItemUpsertPacket,
     Incline,
     LocationArrivalPacket,
+    TeleportTransitionPacket,
     WelcomePacket,
     WorldItem,
     WorldReadoutEntry,
@@ -244,6 +245,14 @@ def project_arrival(
     server: SignalingServer, actor: ClientConnection, event: object
 ) -> LocationArrivalPacket | None:
     """Project only the moved recipient, remembering feature identities server-side."""
+    if isinstance(event, TeleportTransitionPacket):
+        if event.phase not in ("complete", "cancel"):
+            return None
+    elif isinstance(
+        event, (BroadcastPositionPacket, ItemUpsertPacket, ItemRemovePacket)
+    ):
+        if server.item_runtime.is_teleporting(actor):
+            return None
     if isinstance(event, (ItemUpsertPacket, ItemRemovePacket)):
         key = event.item.id if isinstance(event, ItemUpsertPacket) else event.itemId
         feature = f"item/{key}"
@@ -265,9 +274,13 @@ def project_arrival(
     # an incline is part of where the actor is.
     here = server.incline_service.place(actor)
     on = here.incline_id
-    if isinstance(event, (WelcomePacket, WorldRestoredPacket)):
+    if isinstance(
+        event, (WelcomePacket, WorldRestoredPacket, TeleportTransitionPacket)
+    ):
         position = (actor.x, actor.y, actor.z, client_acoustic_zone_id(actor), on)
-        baseline = True
+        baseline = (
+            not isinstance(event, TeleportTransitionPacket) or event.phase == "cancel"
+        )
     elif isinstance(event, BroadcastPositionPacket) and event.id == actor.id:
         position = (event.x, event.y, event.z, event.acousticZoneId, on)
         baseline = actor.discovery_position is None

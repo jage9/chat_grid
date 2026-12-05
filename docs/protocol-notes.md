@@ -538,7 +538,9 @@ A successful delivery of the actor's own canonical position can produce one
 private `location_arrival` follow-up with feature labels and item/door/user cue
 flags. Unchanged positions and repeated squares inside the same item footprint
 retain feature identities. Other recipients' movement does not recompute this
-actor's discovery. Welcome and world restore seed fresh baselines silently.
+actor's discovery. During teleportation the server waits until it delivers the
+complete phase before sending destination labels and discovery cues. Cancellation,
+welcome and world restore seed fresh baselines silently.
 Arrival people are filtered by acoustic zone and incline so a cabin and
 landing, or a ramp and the floor below it, remain separate; stepping between a
 ramp square and the floor square with the same coordinates is a new arrival. Incline names, landings and incline entrances come before item, door
