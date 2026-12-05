@@ -13,6 +13,7 @@ from app.models import (
     BroadcastTeleportCompletePacket,
     ItemActionResultPacket,
     ItemUpsertPacket,
+    LocationArrivalPacket,
     TeleportTransitionPacket,
 )
 
@@ -80,6 +81,10 @@ async def test_item_use_starts_authoritative_transition_and_moves_held_items(
     teleporter = server.item_service.default_item(client, "teleporter")
     teleporter.params["destination"] = "10, 11, 40"
     server.item_service.add_item(teleporter)
+    cabinet = server.item_service.default_item(client, "widget")
+    cabinet.title = "Landing cabinet"
+    cabinet.x, cabinet.y, cabinet.z = 10, 11, 40
+    server.item_service.add_item(cabinet)
     held = server.item_service.default_item(client, "widget")
     held.carrierId = client.id
     server.item_service.add_item(held)
@@ -103,6 +108,7 @@ async def test_item_use_starts_authoritative_transition_and_moves_held_items(
     await _drain_transition_half(sleep, 1)
     await sleep.wait_for_call(2)
     assert sleep.calls == [1.0, 1.0]
+    assert not transport.packets_of_type(client, LocationArrivalPacket)
     assert (client.x, client.y, client.z, client.facing_deg) == (10, 11, 40, 225)
     assert (
         transport.last_packet_of_type(client, TeleportTransitionPacket).phase
@@ -116,6 +122,11 @@ async def test_item_use_starts_authoritative_transition_and_moves_held_items(
     sleep.release_next()
     await _wait_for_transition_end(server, client)
     assert not server.item_runtime.is_teleporting(client)
+    discoveries = transport.packets_of_type(client, LocationArrivalPacket)
+    assert [p.labels for p in discoveries] == [["Landing cabinet (widget)"]]
+    assert transport.packets_to(client).index(discoveries[0]) > transport.packets_to(
+        client
+    ).index(transport.last_packet_of_type(client, TeleportTransitionPacket))
     assert (
         transport.last_packet_of_type(client, TeleportTransitionPacket).phase
         == "complete"

@@ -567,6 +567,7 @@ class SignalingServer:
                 WorldRestoredPacket,
                 ItemUpsertPacket,
                 ItemRemovePacket,
+                TeleportTransitionPacket,
             ),
             lambda actor, event: project_arrival(self, actor, event),
         )
