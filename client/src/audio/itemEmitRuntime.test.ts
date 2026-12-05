@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { configureSpatialAudio } from './spatial';
+import { travelPosition } from './teleportTransition';
 import type { WorldItem } from '../state/gameState';
 import { isItemEmitPlaybackEligible, ItemEmitRuntime, resolveItemEmitSound } from './itemEmitRuntime';
 
@@ -105,6 +106,25 @@ function item(type: string, params: Record<string, unknown> = {}, emitSound?: st
 }
 
 describe('generic item emit playback eligibility', () => {
+  it('plays an emitter passed midway through vertical list travel', async () => {
+    const media = installMedia();
+    try {
+      const runtime = new ItemEmitRuntime(makeAudio(new FakeAudioContext()), path => path,
+        () => ({ range: 5, directional: false, facingDeg: 0 }));
+      const beacon = { ...item('widget', { emitSound: '/sounds/beacon.ogg' }), z: 40 };
+      const trip = { origin: { x: 1, y: 1, z: 0 }, destination: { x: 1, y: 1, z: 80 }, startedAtMs: 0, durationMs: 3000 };
+      await runtime.sync([beacon], travelPosition(trip, 0));
+      expect(media.media).toHaveLength(0);
+      await runtime.sync([beacon], travelPosition(trip, 1500));
+      expect(media.media).toHaveLength(1);
+      expect(media.media[0]).toHaveProperty('paused', false);
+      await runtime.sync([beacon], travelPosition(trip, 3000));
+      expect(media.media[0].pause).toHaveBeenCalledOnce();
+    } finally {
+      media.restore();
+    }
+  });
+
   it('does not overlay radio items, including malformed persisted emit params', () => {
     const radio = item('radio_station', { emitSound: 'sounds/legacy.ogg' }, 'sounds/legacy.ogg');
     expect(isItemEmitPlaybackEligible(radio)).toBe(false);
