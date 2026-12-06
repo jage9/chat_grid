@@ -30,6 +30,10 @@ Builder list rows carry the server's `listEntry` summary and help. An inspection
 
 Admin list and mutation requests carry a `requestId`, echoed on success and denial. Role assignment requests the catalog for the selected account's `userId`. Role changes target `roleId` and deletion also names `replacementRoleId`. Roster mutations use that stable ID so a reopened username cannot inherit an old confirmation. Each manageable role carries its permitted replacements and any edit restriction. Permission toggles send `expectedEnabled` and receive the current value if another editor changed it. A user row includes its display label. Eligible account deletion rows include their named confirmation and ordered choices.
 
+`admin_roles_list.roleActions.add` projects the role-name field label, `minLength`
+and `maxLength`. The browser uses these constraints through the shared field session;
+the grid rechecks the same name constraints and current grants when creating a role.
+
 ## Replaced login sessions
 
 `session_replaced` carries the grid's sign-out message. The browser client retires the old connection and clears its world, media and private history. A displaced browser tab leaves the shared HttpOnly cookie available to the winning tab. Pressing Connect can claim the account again using the device's separate reconnect credential.

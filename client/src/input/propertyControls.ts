@@ -25,7 +25,7 @@ export type PropertyAdjustment = {
 export function validateTextPropertyInput(label: string, value: string, metadata: PropertyControlMetadata) {
   const minimum = metadata.minLength ?? 0;
   const maximum = metadata.maxLength ?? Infinity;
-  if (value.trim().length < minimum || value.length > maximum) {
+  if (Array.from(value.trim()).length < minimum || Array.from(value).length > maximum) {
     return { ok: false as const, message: `${label} must contain ${minimum} to ${maximum} characters.` };
   }
   return { ok: true as const, value };

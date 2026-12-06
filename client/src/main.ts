@@ -1390,7 +1390,7 @@ function textInputMaxLengthForMode(mode: typeof state.mode): number | null {
   if (mode === 'micGainEdit') return 8;
   if (mode === 'effectSelect') return effectEditor.getTextEntry()?.maxLength ?? null;
   if (mode === 'soundLibrary') return soundLibrary.getTextEntry()?.maxLength ?? null;
-  if (mode === 'adminRoleNameEdit') return adminController.roleNameField()?.maxLength ?? null;
+  if (mode === 'adminRoleNameEdit') return adminController.getRoleNameTextEntry()?.maxLength ?? null;
   if (mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry()?.maxLength ?? null;
   if (mode === 'checkpointLabel') return worldBuilderController.getEditingCheckpointMaxLength();
   const draftEditor = worldBuilderController.draftTextEditor(mode);
@@ -3200,8 +3200,7 @@ function getMobileTextEntry(): MobileTextEntry | null {
   if (state.mode === 'worldBuilderPropertyEdit') {
     return worldBuilderController.getWallTextEntry();
   }
-  const roleName = adminController.roleNameField();
-  return roleName ? { label: roleName.fieldLabel, value: state.nicknameInput, maxLength, inputMode: 'text', submitLabel: 'Save' } : null;
+  return adminController.getRoleNameTextEntry();
 }
 
 function pressMobileDirection(code: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'): void {

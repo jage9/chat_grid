@@ -69,3 +69,12 @@ after current-value review; a withdrawn field retires its editor. Picker replace
 and revocation close only the owned coordinate interaction and retire old callbacks.
 If a response omits the authoritative revision, the draft remains visible and
 writes stay disabled until settings are reopened with a valid revision.
+
+Administration uses stable cursors for root actions, roles, permissions, replacement
+roles, users, role assignment and account confirmations. Role and user IDs retain
+selection through reordered projections. Role-name entry consumes the shared field
+session with server-projected minimum and maximum lengths; denied creation retains
+the draft, while revocation and teardown retire it. Permission feedback announces
+the accepted value once, and denied feedback uses the cancellation cue with the
+current authoritative value. Text constraints count Unicode code points consistently
+with server validation and shared text entry.
