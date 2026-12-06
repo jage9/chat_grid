@@ -566,6 +566,7 @@ export const chatMessageSchema = z.object({
   senderId: z.string().optional(),
   senderNickname: z.string().optional(),
   system: z.boolean().optional(),
+  sound: z.literal('notify').optional(),
   action: z.boolean().optional(),
 });
 

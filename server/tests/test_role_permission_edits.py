@@ -9,6 +9,7 @@ from app.models import (
     AdminActionResultPacket,
     AdminRolesListResultPacket,
     AuthPermissionsPacket,
+    BroadcastChatMessagePacket,
     AdminUsersListResultPacket,
     PlatformActionResultPacket,
 )
@@ -19,6 +20,56 @@ def world(make_world, tmp_path):
     isolated = make_world(auth_db_path=tmp_path / "auth.db")
     yield isolated
     isolated.server.auth_service.close()
+
+
+async def test_only_strict_role_promotions_notify_the_grid(world):
+    auth = world.server.auth_service
+    root = auth.register("rootuser", "password99", role="admin").user
+    actor = world.join("Admin", user_id=root.id)
+    member = auth.register("member", "password99", role="guest").user
+    auth.set_last_nickname(member.id, "River")
+    listener = world.join("River", user_id=member.id)
+    observer = world.join("Observer")
+    for name, permission in (
+        ("singer", "voice.send"),
+        ("speaker", "voice.send"),
+        ("writer", "chat.send"),
+    ):
+        auth.create_role(name)
+        auth.set_role_permission(name, permission, True)
+
+    async def check(packet, message=None):
+        world.transport.clear()
+        await world.server._handle_message(actor, json.dumps(packet))
+        for client in (actor, listener, observer):
+            lines = world.transport.packets_of_type(client, BroadcastChatMessagePacket)
+            assert [(p.message, p.system, p.sound) for p in lines] == (
+                [(message, True, "notify")] if message else []
+            )
+
+    for name, message in (
+        ("editor", "River was promoted to editor."),
+        ("editor", None),
+        ("singer", None),
+        ("speaker", None),
+        ("writer", None),
+    ):
+        await check(
+            dict(
+                type="admin_user_set_role",
+                userId=member.id,
+                roleId=auth.get_role_by_name(name)["id"],
+            ),
+            message,
+        )
+    await check(
+        dict(
+            type="admin_role_delete",
+            roleId=auth.get_role_by_name("writer")["id"],
+            replacementRoleId=auth.get_role_by_name("user")["id"],
+        ),
+        "River was promoted to user.",
+    )
 
 
 async def test_builder_categories_and_stale_edit_follow_role_changes(world):

@@ -533,7 +533,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
             deps.audioUiBlip();
             break;
           }
-          const sound = deps.classifySystemMessageSound(message.message);
+          const sound = message.sound ?? deps.classifySystemMessageSound(message.message);
           if (sound) {
             deps.playSample(deps.SYSTEM_SOUND_URLS[sound], 1);
           }

@@ -1167,6 +1167,27 @@ class SignalingServer:
                 continue
             await self._send_auth_permissions(active)
 
+    async def _announce_role_promotions(
+        self,
+        user_ids: list[str],
+        previous: AdminRoleSummary,
+        assigned: AdminRoleSummary,
+    ) -> None:
+        """Tell the grid when a reassignment strictly increases a member's grants."""
+        if not set(previous.permissions) < set(assigned.permissions):
+            return
+        for user_id in user_ids:
+            user = self.auth_service.get_user_by_id(user_id)
+            if user is not None and user.role == assigned.name:
+                await self.delivery.broadcast(
+                    BroadcastChatMessagePacket(
+                        type="chat_message",
+                        system=True,
+                        sound="notify",
+                        message=f"{user.last_nickname or user.username} was promoted to {assigned.name}.",
+                    )
+                )
+
     def _flush_state_save(self) -> None:
         """Immediately flush pending item/structure state and clear debounce state."""
 
@@ -3791,6 +3812,7 @@ class SignalingServer:
                 if user_id is not None
             ]
             await self._sync_permissions_for_user_ids(affected_ids)
+            await self._announce_role_promotions(affected_ids, role, replacement_role)
             LOGGER.info(
                 "role deleted actor=%s role=%s replacement=%s affected=%d",
                 client.user_id,
@@ -3831,6 +3853,9 @@ class SignalingServer:
                 return True
             if target_id:
                 await self._sync_permissions_for_user_ids([target_id])
+                await self._announce_role_promotions(
+                    [target_id], role_choices[target.role], role
+                )
             LOGGER.info(
                 "user role changed actor=%s target=%s role=%s",
                 client.user_id,

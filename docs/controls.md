@@ -210,6 +210,7 @@ Opening the normal grid command list requests current rows from the server. The 
   - list registered users with role, account status, and online/last-seen presence (`user.list`; built-in user, editor, and admin roles)
   - role management
   - change user role
+    - A promotion plays the server notification sound and adds one line to everyone's history. This applies when the new role keeps all previous permissions and adds at least one, including reassignment when a role is deleted.
   - ban user
   - unban user
   - delete account

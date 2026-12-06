@@ -1301,6 +1301,7 @@ class BroadcastChatMessagePacket(BasePacket):
     senderId: str | None = None
     senderNickname: str | None = None
     system: bool = False
+    sound: Literal["notify"] | None = None
     action: bool = False
 
 
