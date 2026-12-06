@@ -338,6 +338,25 @@ class StructureService:
                 crossed.append(wall)
         return crossed
 
+    def doors_crossed_for_moves(
+        self, moves: list[tuple[int, int, int, int, int]]
+    ) -> frozenset[tuple[str, str]]:
+        """Identify doors on the unit wall edges accepted by a movement."""
+        crossed: set[tuple[str, str]] = set()
+        for x, y, next_x, next_y, z in moves:
+            for wall in self.walls_crossed_for_move(
+                x=x, y=y, z=z, next_x=next_x, next_y=next_y
+            ):
+                offset = (
+                    x - wall.startX
+                    if wall.orientation == "horizontal"
+                    else y - wall.startY
+                )
+                crossed.update(
+                    (wall.id, door.id) for door in wall.doors if door.offset == offset
+                )
+        return frozenset(crossed)
+
     def dump_state(self) -> list[dict]:
         """Encode walls and private PIN verifiers for durable world storage."""
 

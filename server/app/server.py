@@ -1775,6 +1775,9 @@ class SignalingServer:
         client.landed_from_incline_id = (
             incline_step.incline.id if incline_step is not None and landed else None
         )
+        client.arrival_crossed_doors = self.structure_service.doors_crossed_for_moves(
+            wall_moves
+        )
         client.last_position_update_ms = now_ms
         self._persist_client_position(client)
         boarded = self.travelator_runtime.observe(client, now_ms)

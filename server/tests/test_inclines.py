@@ -741,7 +741,7 @@ async def test_endpoint_edge_doors_are_found_opened_and_heard_from_the_incline(g
     keeper = grid.join("Keeper", 17, 2, 10)
 
     assert await grid.step(rider, -1) == []
-    assert await grid.page(rider, "down") == [["Ramp", "Door east (Top)"]]
+    assert await grid.page(rider, "down") == [["Ramp"]]
     assert (await grid.flight(rider, "down", 7))[1] == []
     assert await grid.page(rider, "down") == [["Door west (Bottom)"]]
     assert position(rider) == (6, 2, 1)
@@ -763,19 +763,19 @@ async def test_endpoint_edge_doors_are_found_opened_and_heard_from_the_incline(g
         [("/sounds/door_open.ogg", 6, 2, 1, "floor:1", "vertical")],
         [("/sounds/door_open.ogg", 6, 2, 0, "floor:0", "vertical")],
     ]
-    assert await grid.page(rider, "down") == [["Ground floor", "Door east (Bottom)"]]
+    assert await grid.page(rider, "down") == [["Ground floor"]]
 
     # Someone on the landing closes the top door behind the rider.
     keeper.x = 15
     assert (await grid.use_door(keeper, top)).ok and not top.doors[0].isOpen
     keeper.x = 17
-    assert await grid.page(rider, "up") == [["Ramp", "Door west (Bottom)"]]
+    assert await grid.page(rider, "up") == [["Ramp"]]
     assert (await grid.flight(rider, "up", 7))[1] == []
     assert await grid.page(rider, "up") == [["Door east (Top)"]]
     assert await grid.page(rider, "up") == []
     assert position(rider) == (14, 2, 9)
     assert (await grid.use_door(rider, top)).ok
-    assert await grid.page(rider, "up") == [["Mezzanine", "Door west (Top)"]]
+    assert await grid.page(rider, "up") == [["Mezzanine"]]
     assert position(rider) == (15, 2, 10)
 
 

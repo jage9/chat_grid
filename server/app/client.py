@@ -73,6 +73,8 @@ class ClientConnection:
     discovery_position: tuple[int, int, int, str, str | None] | None = None
     discovery_climb_progress: int | None = None
     discovery_features: frozenset[str] = frozenset()
+    # Consumed by arrival discovery after the accepted movement publishes its position.
+    arrival_crossed_doors: frozenset[tuple[str, str]] = frozenset()
     # Track quota crossings without scanning the grid on every item audio/pose update.
     projected_owned_items: set[str] = field(default_factory=set)
     item_session: ItemSession | None = None
