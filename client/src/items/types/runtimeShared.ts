@@ -39,6 +39,14 @@ export type ItemBehaviorDeps = {
 };
 
 /** Optional per-item behavior hooks used by the client runtime. */
+export type ItemBehaviorPlugin = {
+  id: string;
+  order: number;
+  modes?: readonly GameMode[];
+  create: (deps: ItemBehaviorDeps) => ItemBehavior;
+};
+
+/** Optional per-item behavior hooks used by the client runtime. */
 export type ItemBehavior = {
   onInit?: () => void | Promise<void>;
   onCleanup?: () => void;

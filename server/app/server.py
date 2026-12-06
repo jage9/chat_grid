@@ -77,7 +77,6 @@ from .models import (
     InclineUpsertPacket,
 )
 from .platform_service import PlatformError, PlatformService
-from .elevator_geometry import validate_shaft_support
 from .models import (
     PlatformAddPacket,
     PlatformNewPacket,
@@ -3007,8 +3006,11 @@ class SignalingServer:
                     f"{client.nickname} is standing on the affected platform."
                 )
         for item in self.items.values():
-            if item.type == "elevator":
-                validate_shaft_support(item, geometry)
+            validate = getattr(
+                self.item_runtime.runtimes.get(item.type), "validate_placement", None
+            )
+            if validate is not None:
+                validate(item, geometry)
                 continue
             end_x = getattr(item, "endX", None)
             end_y = getattr(item, "endY", None)

@@ -1,17 +1,36 @@
 import { type IncomingMessage } from '../../network/protocol';
 import { type GameMode, type WorldItem } from '../../state/gameState';
 import { type CommandDescriptor, type ModeInput } from '../../input/commandTypes';
-import { createPianoBehavior } from './piano/behavior';
 import { createInteractionBehavior } from './interactionBehavior';
 import type { MobileTextEntry } from '../../input/mobileController';
-import { type ItemBehavior, type ItemBehaviorDeps } from './runtimeShared';
+import { type ItemBehavior, type ItemBehaviorDeps, type ItemBehaviorPlugin } from './runtimeShared';
+
+const packages = import.meta.glob<{ itemBehaviorPlugin: ItemBehaviorPlugin }>('./*/plugin.ts', { eager: true });
+
+/** Validate package ownership before constructing any runtime resources. */
+export function orderedBehaviorPlugins(plugins: readonly ItemBehaviorPlugin[]): ItemBehaviorPlugin[] {
+  const ids = new Set<string>();
+  const modes = new Set<GameMode>();
+  for (const plugin of plugins) {
+    if (!plugin.id.trim() || ids.has(plugin.id) || !Number.isFinite(plugin.order)) {
+      throw new Error(`Invalid or duplicate item behavior: ${plugin.id}`);
+    }
+    ids.add(plugin.id);
+    for (const mode of plugin.modes ?? []) {
+      if (modes.has(mode)) throw new Error(`Duplicate item mode owner: ${mode}`);
+      modes.add(mode);
+    }
+  }
+  return [...plugins].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+}
 
 /** Runtime registry that composes all per-item client behavior modules. */
 export class ItemBehaviorRegistry {
   private readonly behaviors: ItemBehavior[];
 
-  constructor(deps: ItemBehaviorDeps) {
-    this.behaviors = [createPianoBehavior(deps), createInteractionBehavior(deps)];
+  constructor(deps: ItemBehaviorDeps, plugins: readonly ItemBehaviorPlugin[] = Object.values(packages).map((entry) => entry.itemBehaviorPlugin)) {
+    this.behaviors = orderedBehaviorPlugins(plugins).map((plugin) => plugin.create(deps));
+    this.behaviors.push(createInteractionBehavior(deps));
   }
 
   /** Runs per-item initialization hooks after app bootstrap. */

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ..plugin_helpers import build_item_module
-from . import actions, definition, validator
+from . import actions, definition, validator, geometry
 
 ITEM_TYPE_PLUGIN = {
     "type": "widget",
@@ -11,6 +11,7 @@ ITEM_TYPE_PLUGIN = {
     "module": build_item_module(
         definition,
         validate_update=validator.validate_update,
+        project_display=geometry.project_display,
         use_item=actions.use_item,
         validate_shared_emit=False,
         always_visible_emit_keys=("emitRange",),

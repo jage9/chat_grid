@@ -10,6 +10,7 @@ ITEM_TYPE_HANDLERS: dict[ItemType, ItemTypeHandler] = {
     item_type: ItemTypeHandler(
         validate_update=module.validate_update,
         use=module.use_item,
+        project_display=getattr(module, "project_display", None),
         interact=getattr(module, "interact", None),
         secondary_use=getattr(module, "secondary_use_item", None),
     )
