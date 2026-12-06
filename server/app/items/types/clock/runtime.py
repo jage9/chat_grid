@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
-from ....runtime_tasks import cancel_and_join
+from ....runtime_tasks import RuntimeTasks
 from ....delivery import Delivery
 from ....client import ClientConnection
 from ....item_catalog import CLOCK_DEFAULT_TIME_ZONE, CLOCK_TIME_ZONE_OPTIONS
@@ -43,6 +43,7 @@ class ClockRuntime:
     def __init__(self, host: ClockRuntimeHost) -> None:
         """Create an idle clock runtime bound to authoritative item state."""
 
+        self._work = RuntimeTasks()
         self.host = host
         self.delivery = host.delivery
         self._task: asyncio.Task[None] | None = None
@@ -66,16 +67,22 @@ class ClockRuntime:
         """Start scheduled clock announcement polling."""
 
         if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._run_clock_top_of_hour_loop())
+            self._task = self._work.periodic(
+                "clock",
+                CLOCK_ANNOUNCE_POLL_INTERVAL_S,
+                self._tick,
+                first="immediate",
+                cadence="fixed_delay",
+                on_error=None,
+            )
 
     def shutdown(self) -> Awaitable[None]:
         """Cancel and await scheduled clock announcement polling."""
 
-        task = self._task
         self._task = None
         self._alarm_markers.clear()
         self._top_of_hour_markers.clear()
-        return cancel_and_join([task] if task is not None else [])
+        return self._work.close()
 
     @classmethod
     def _build_clock_time_sounds(cls, params: dict) -> list[str]:
@@ -162,58 +169,46 @@ class ClockRuntime:
             )
         )
 
-    async def _run_clock_top_of_hour_loop(self) -> None:
-        """Background polling loop that triggers top-of-hour speech for clock items."""
+    async def _tick(self) -> None:
+        """Check wall-clock announcement rules once; cadence belongs to shared scheduling."""
+        valid_clock_ids = {
+            item.id for item in self.items.values() if item.type == "clock"
+        }
+        for stale_id in list(self._top_of_hour_markers.keys()):
+            if stale_id not in valid_clock_ids:
+                self._top_of_hour_markers.pop(stale_id, None)
+        for stale_id in list(self._alarm_markers.keys()):
+            if stale_id not in valid_clock_ids:
+                self._alarm_markers.pop(stale_id, None)
+        for item in self.items.values():
+            if item.type != "clock":
+                continue
+            tz_name = self._normalize_clock_timezone(item.params.get("timeZone"))
+            now = datetime.now(ZoneInfo(tz_name))
+            top_of_hour_enabled = item.params.get("topOfHourAnnounce", True) is True
+            if top_of_hour_enabled and now.minute == 0 and now.second <= 1:
+                marker = now.strftime("%Y-%m-%d-%H")
+                if self._top_of_hour_markers.get(item.id) != marker:
+                    self._top_of_hour_markers[item.id] = marker
+                    await self.broadcast_announcement(
+                        item, top_of_hour=True, alarm=False
+                    )
 
-        try:
-            while True:
-                valid_clock_ids = {
-                    item.id for item in self.items.values() if item.type == "clock"
-                }
-                for stale_id in list(self._top_of_hour_markers.keys()):
-                    if stale_id not in valid_clock_ids:
-                        self._top_of_hour_markers.pop(stale_id, None)
-                for stale_id in list(self._alarm_markers.keys()):
-                    if stale_id not in valid_clock_ids:
-                        self._alarm_markers.pop(stale_id, None)
-                for item in self.items.values():
-                    if item.type != "clock":
-                        continue
-                    tz_name = self._normalize_clock_timezone(
-                        item.params.get("timeZone")
-                    )
-                    now = datetime.now(ZoneInfo(tz_name))
-                    top_of_hour_enabled = (
-                        item.params.get("topOfHourAnnounce", True) is True
-                    )
-                    if top_of_hour_enabled and now.minute == 0 and now.second <= 1:
-                        marker = now.strftime("%Y-%m-%d-%H")
-                        if self._top_of_hour_markers.get(item.id) != marker:
-                            self._top_of_hour_markers[item.id] = marker
-                            await self.broadcast_announcement(
-                                item, top_of_hour=True, alarm=False
-                            )
-
-                    alarm_enabled = item.params.get("alarmEnabled", False) is True
-                    alarm_time = parse_alarm_time_flexible(
-                        item.params.get("alarmTime", "")
-                    )
-                    if alarm_enabled and alarm_time is not None:
-                        alarm_hour, alarm_minute = alarm_time
-                        if (
-                            now.hour == alarm_hour
-                            and now.minute == alarm_minute
-                            and now.second <= 1
-                        ):
-                            marker = now.strftime("%Y-%m-%d-%H-%M")
-                            if self._alarm_markers.get(item.id) != marker:
-                                self._alarm_markers[item.id] = marker
-                                await self.broadcast_announcement(
-                                    item, top_of_hour=False, alarm=True
-                                )
-                await asyncio.sleep(CLOCK_ANNOUNCE_POLL_INTERVAL_S)
-        except asyncio.CancelledError:
-            return
+            alarm_enabled = item.params.get("alarmEnabled", False) is True
+            alarm_time = parse_alarm_time_flexible(item.params.get("alarmTime", ""))
+            if alarm_enabled and alarm_time is not None:
+                alarm_hour, alarm_minute = alarm_time
+                if (
+                    now.hour == alarm_hour
+                    and now.minute == alarm_minute
+                    and now.second <= 1
+                ):
+                    marker = now.strftime("%Y-%m-%d-%H-%M")
+                    if self._alarm_markers.get(item.id) != marker:
+                        self._alarm_markers[item.id] = marker
+                        await self.broadcast_announcement(
+                            item, top_of_hour=False, alarm=True
+                        )
 
     @staticmethod
     def _normalize_clock_timezone(value: object) -> str:

@@ -16,7 +16,7 @@ import uuid
 from typing import Literal, Protocol, TypedDict
 
 from .demo import demo_song
-from ....runtime_tasks import cancel_and_join
+from ....runtime_tasks import RuntimeTasks
 from ....client import ClientConnection, RateLimitName
 from ....delivery import Delivery
 from ....item_service import ItemService
@@ -124,6 +124,7 @@ class PianoRuntime:
     def __init__(self, host: PianoRuntimeHost) -> None:
         """Create an empty piano runtime bound to server delivery operations."""
 
+        self._work = RuntimeTasks()
         self.host = host
         self.delivery = host.delivery
         self.active_keys_by_client: dict[str, dict[tuple[str, str, str], int]] = {}
@@ -330,7 +331,7 @@ class PianoRuntime:
                 0,
                 min(
                     PIANO_RECORDING_MAX_MS,
-                    self._recording_elapsed_ms(recording_state),
+                    self._recording_elapsed_ms(recording_state, self._work.clock.now()),
                 ),
             )
             events = recording_state.get("events")
@@ -471,7 +472,7 @@ class PianoRuntime:
             ) == (client.id, packet.sessionId):
                 if existing.get("paused") is True:
                     existing["paused"] = False
-                    existing["lastResumeMonotonic"] = time.monotonic()
+                    existing["lastResumeMonotonic"] = self._work.clock.now()
                     await self.send_status(
                         client,
                         item_id=recording_item.id,
@@ -482,7 +483,9 @@ class PianoRuntime:
                         client, True, "use", "Recording resumed.", recording_item.id
                     )
                 else:
-                    existing["elapsedMs"] = self._recording_elapsed_ms(existing)
+                    existing["elapsedMs"] = self._recording_elapsed_ms(
+                        existing, self._work.clock.now()
+                    )
                     existing["paused"] = True
                     existing.pop("lastResumeMonotonic", None)
                     await self.send_status(
@@ -510,12 +513,13 @@ class PianoRuntime:
                 "ownerSessionId": packet.sessionId,
                 "elapsedMs": 0,
                 "paused": False,
-                "lastResumeMonotonic": time.monotonic(),
+                "lastResumeMonotonic": self._work.clock.now(),
                 "events": [],
             }
             self.recording_state_by_item[recording_item.id] = new_recording_state
-            auto_stop_task = asyncio.create_task(
-                self._auto_stop_piano_recording(recording_item.id)
+            auto_stop_task = self._work.spawn(
+                (recording_item.id, "recording"),
+                self._auto_stop_piano_recording(recording_item.id),
             )
             new_recording_state["autoStopTask"] = auto_stop_task
             await self.send_status(
@@ -605,13 +609,14 @@ class PianoRuntime:
                     client.id,
                     packet.sessionId,
                 )
-            playback_task = asyncio.create_task(
+            playback_task = self._work.spawn(
+                (recording_item.id, "playback"),
                 self._start_piano_playback(
                     recording_item,
                     payload=payload,
                     owner_id=client.id,
                     owner_session_id=packet.sessionId,
-                )
+                ),
             )
             self.playback_tasks_by_item[recording_item.id] = playback_task
             await self.send_status(
@@ -804,7 +809,11 @@ class PianoRuntime:
         if not item or item.type != "piano":
             return
         elapsed_ms = max(
-            0, min(PIANO_RECORDING_MAX_MS, self._recording_elapsed_ms(session))
+            0,
+            min(
+                PIANO_RECORDING_MAX_MS,
+                self._recording_elapsed_ms(session, self._work.clock.now()),
+            ),
         )
         events = list(session.get("events", []))
         song_id = f"item:{item.id}:recording"
@@ -942,10 +951,13 @@ class PianoRuntime:
                 session = self.recording_state_by_item.get(item_id)
                 if session is None:
                     return
-                if self._recording_elapsed_ms(session) >= PIANO_RECORDING_MAX_MS:
+                if (
+                    self._recording_elapsed_ms(session, self._work.clock.now())
+                    >= PIANO_RECORDING_MAX_MS
+                ):
                     await self._finalize_piano_recording(item_id, notify_owner=True)
                     return
-                await asyncio.sleep(0.25)
+                await self._work.sleep(0.25)
         except asyncio.CancelledError:
             return
 
@@ -1128,7 +1140,7 @@ class PianoRuntime:
                 current_at_ms = int(event["t"])
                 delay_ms = max(0, current_at_ms - previous_at_ms)
                 if delay_ms > 0:
-                    await asyncio.sleep(delay_ms / 1000)
+                    await self._work.sleep(delay_ms / 1000)
                 current_item = self.items.get(item.id)
                 if not current_item or current_item.type != "piano":
                     break
@@ -1388,17 +1400,11 @@ class PianoRuntime:
     def shutdown(self) -> Awaitable[None]:
         """Cancel and await all active piano background tasks."""
 
-        tasks = list(self.playback_tasks_by_item.values())
-        tasks.extend(
-            task
-            for session in self.recording_state_by_item.values()
-            if isinstance((task := session.get("autoStopTask")), asyncio.Task)
-        )
         self.playback_tasks_by_item.clear()
         self.demo_owner_by_item.clear()
         self.recording_state_by_item.clear()
         self.active_keys_by_client.clear()
-        return cancel_and_join(tasks)
+        return self._work.close()
 
 
 def create_runtime(host: RuntimeServices) -> PianoRuntime:

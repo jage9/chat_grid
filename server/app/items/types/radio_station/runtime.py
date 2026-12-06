@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 from mutagen import File as audio_file, MutagenError  # type: ignore[import-untyped]
 
-from ....runtime_tasks import cancel_and_join
+from ....runtime_tasks import RuntimeTasks
 from ....item_service import ItemService
 from ....models import ItemSoundPlayback, WorldItem
 from ....item_playback import emit_reference
@@ -82,6 +82,7 @@ class RadioRuntime:
     def __init__(self, host: RadioRuntimeHost) -> None:
         """Create an idle radio runtime bound to authoritative item state."""
 
+        self._work = RuntimeTasks()
         self.host = host
         self._task: asyncio.Task[None] | None = None
         self._playback_task: asyncio.Task[None] | None = None
@@ -163,18 +164,35 @@ class RadioRuntime:
         """Start background metadata polling."""
 
         if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._run_radio_metadata_loop())
+            self._task = self._work.periodic(
+                "metadata",
+                RADIO_METADATA_POLL_INTERVAL_S,
+                self.refresh_once,
+                first="immediate",
+                cadence="fixed_delay",
+                on_error=lambda error: LOGGER.error(
+                    "radio metadata polling cycle failed", exc_info=error
+                ),
+            )
         if self._playback_task is None or self._playback_task.done():
-            self._playback_task = asyncio.create_task(self._run_playback_clock())
+            self._playback_task = self._work.periodic(
+                "playback",
+                0.25,
+                self.host.playback_tick,
+                first="immediate",
+                cadence="fixed_delay",
+                on_error=lambda error: LOGGER.error(
+                    "playlist playback clock failed", exc_info=error
+                ),
+            )
 
     def shutdown(self) -> Awaitable[None]:
         """Cancel and await background metadata polling."""
 
-        tasks = [task for task in (self._task, self._playback_task) if task is not None]
         self._task = None
         self._playback_task = None
         self._confirmed_recordings.clear()
-        return cancel_and_join(tasks)
+        return self._work.close()
 
     def source_url(self, item: WorldItem) -> str:
         """Return the current stream URL, if the item needs station metadata."""
@@ -408,29 +426,6 @@ class RadioRuntime:
         if duration is not None:
             return True, duration
         return await self._can_play(url, "recording"), None
-
-    async def _run_playback_clock(self) -> None:
-        """Tick finite selections without waiting for the slower stream probes."""
-
-        while True:
-            try:
-                await self.host.playback_tick()
-            except Exception:
-                LOGGER.exception("playlist playback clock failed")
-            await asyncio.sleep(0.25)
-
-    async def _run_radio_metadata_loop(self) -> None:
-        """Background polling loop that refreshes radio now-playing metadata."""
-
-        try:
-            while True:
-                try:
-                    await self.refresh_once()
-                except Exception:
-                    LOGGER.exception("radio metadata polling cycle failed")
-                await asyncio.sleep(RADIO_METADATA_POLL_INTERVAL_S)
-        except asyncio.CancelledError:
-            return
 
 
 def create_runtime(host: RuntimeServices) -> RadioRuntime:

@@ -98,6 +98,7 @@ from .config import (
     load_config,
     resolve_storage_paths,
 )
+from .runtime_tasks import RuntimeTasks
 from .delivery import Delivery, Transport, WebsocketTransport
 from .item_catalog import (
     ITEM_TYPE_EDITABLE_PROPERTIES,
@@ -354,7 +355,8 @@ class SignalingServer:
         self._ssl_context = self._build_ssl_context(ssl_cert, ssl_key)
         self.clients: dict[ServerConnection, ClientConnection] = {}
         self.authenticated_clients: dict[ServerConnection, ClientConnection] = {}
-        self._climb_sleep = asyncio.sleep
+        self._world_tasks = RuntimeTasks()
+        self._climb_sleep = self._world_tasks.sleep
         self._session_retirement_tasks: set[asyncio.Task[None]] = set()
         self.delivery = Delivery(transport or WebsocketTransport(), self.clients)
         resolved_auth_db_path = auth_db_path or Path.cwd() / "runtime" / "chatgrid.db"
@@ -1775,13 +1777,14 @@ class SignalingServer:
         client.blocked_walk_contact = None
         origin = (client.x, client.y, client.z)
         if incline_step is not None and not arriving:
-            client.climb_task = asyncio.create_task(
+            client.climb_task = self._world_tasks.spawn(
+                ("climb", client.id),
                 self._finish_climb(
                     client,
                     incline_step,
                     (*origin, client.incline_id, client.incline_progress),
                     client.motion_generation,
-                )
+                ),
             )
             return
         moved = incline_step is not None or origin != (next_x, next_y, next_z)
@@ -1910,6 +1913,7 @@ class SignalingServer:
             ):
                 await asyncio.Future()
         finally:
+            await self._world_tasks.close()
             await self.media_authorization.stop()
             for retirement in list(self._session_retirement_tasks):
                 retirement.cancel()

@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import Field, StrictInt
 from ....models import BasePacket, WorldItem, ItemInteractionResultPacket
 from ....client import ClientConnection
-from ....runtime_tasks import cancel_and_join
+from ....runtime_tasks import RuntimeTasks, cancel_and_join
 from ...runtime_services import RuntimeServices
 from ...runtime_packets import RuntimePacket
 
@@ -25,8 +25,9 @@ class CounterRuntime:
     """Own independent readouts while ordinary counter use stays in its action module."""
 
     def __init__(self, services: RuntimeServices) -> None:
+        self._work = RuntimeTasks()
         self.services = services
-        self.sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+        self.sleep: Callable[[float], Awaitable[None]] = self._work.sleep
         self.tasks: dict[asyncio.Task[None], tuple[str, str]] = {}
 
     def custom_packets(self, services: RuntimeServices) -> tuple[RuntimePacket, ...]:
@@ -82,7 +83,7 @@ class CounterRuntime:
                     ),
                 )
 
-        task = asyncio.create_task(readout())
+        task = self._work.spawn((item.id, actor.id), readout())
         self.tasks[task] = (item.id, actor.id)
 
         def completed(done: asyncio.Task[None]) -> None:
@@ -104,9 +105,8 @@ class CounterRuntime:
 
     def shutdown(self) -> Awaitable[None]:
         """Cancel before yielding on restore or shutdown."""
-        tasks = tuple(self.tasks)
         self.tasks.clear()
-        return cancel_and_join(tasks)
+        return self._work.close()
 
 
 def create_runtime(services: RuntimeServices) -> CounterRuntime:

@@ -286,6 +286,20 @@ Connection changes and world restores invalidate pending world edits and confirm
 
 Travelator transport uses a server task rather than the render loop. The task and packet-driven walking share platform validation, wall/door collision, canonical position delivery, saved position updates and carried-item synchronization. Automatic transport is separate from held-arrow timing, but both mutate the same confirmed player position. The world mutation gate prevents a belt tick from racing an exclusive checkpoint restore; shutdown and restore drain the task before replacing transient boarding state.
 
+World runtime work uses `RuntimeTasks`, with item/session ownership and a shared
+monotonic clock interface for cooperative waits. Closing or canceling an owner
+cancels its registered tasks before yielding, then joins their cleanup. Domain
+state such as elevator phases and piano sessions remains in the owning runtime.
+An owned callback can initiate teardown: its siblings are canceled and joined,
+while that callback finishes cooperatively. A periodic caller stops after its
+current callback; a one-shot caller returns after completing teardown. The task
+owner remains reusable, allowing restored runtimes to start fresh work.
+Clock/radio polling starts immediately; door/travelator polling waits one interval
+before its first tick. These existing loops use fixed delay after each completed
+tick, so slow work never overlaps or catches up in a burst. The scheduler also
+offers explicit fixed-rate deadlines that skip missed intervals. Wall-clock clock
+announcements and external radio metadata deadlines retain their own domain time.
+
 Revision-bound World Builder projections adapt the existing wall, door and ambiance catalogs to live entities. The grid applies geometry changes through the current inspection and checks the displayed revision before an absolute edit or deletion. Permission checks precede inspection, mutations consume their normal world-edit budget, and post-broadcast replies refresh from current canonical state. Door PIN writes continue through DoorRuntime, with hashing and final permission/parent checks before publication.
 
 Piano item use enters a dedicated keyboard mode in the browser client. Shared
