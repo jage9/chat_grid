@@ -1,0 +1,361 @@
+[
+  {
+    "name": "solid boundary",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 1,
+        "startY": 0,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      }
+    ],
+    "listener": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "source": {
+      "x": 2,
+      "y": 1,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.0,
+      "lowpassHz": 800.0
+    }
+  },
+  {
+    "name": "curtain",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 1,
+        "startY": 0,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.5,
+        "occlusionLowpassHz": 2200,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      }
+    ],
+    "listener": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "source": {
+      "x": 2,
+      "y": 1,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.5,
+      "lowpassHz": 2200.0
+    }
+  },
+  {
+    "name": "closed curtain door",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 1,
+        "startY": 0,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 2200,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": [
+          {
+            "id": "door",
+            "offset": 1,
+            "title": "Door",
+            "isOpen": false,
+            "isLocked": false,
+            "unlockMode": "none",
+            "keypadSides": "both",
+            "pinRequiredFor": "unlock",
+            "unlockTimeoutSeconds": 10,
+            "hasPin": false,
+            "revision": 0
+          }
+        ]
+      }
+    ],
+    "listener": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "source": {
+      "x": 2,
+      "y": 1,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 2200.0
+    }
+  },
+  {
+    "name": "open solid door",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 1,
+        "startY": 0,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": [
+          {
+            "id": "door",
+            "offset": 1,
+            "title": "Door",
+            "isOpen": true,
+            "isLocked": false,
+            "unlockMode": "none",
+            "keypadSides": "both",
+            "pinRequiredFor": "unlock",
+            "unlockTimeoutSeconds": 10,
+            "hasPin": false,
+            "revision": 0
+          }
+        ]
+      }
+    ],
+    "listener": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "source": {
+      "x": 2,
+      "y": 1,
+      "z": 0
+    },
+    "expected": {
+      "gain": 1.0,
+      "lowpassHz": 20000.0
+    }
+  },
+  {
+    "name": "cross elevation",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 1,
+        "startY": 0,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      }
+    ],
+    "listener": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "source": {
+      "x": 2,
+      "y": 1,
+      "z": 1
+    },
+    "expected": {
+      "gain": 1.0,
+      "lowpassHz": 20000.0
+    }
+  },
+  {
+    "name": "endpoint graze",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.5,
+      "lowpassHz": 4000.0
+    }
+  },
+  {
+    "name": "closed corner",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      },
+      {
+        "id": "other",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.0,
+      "lowpassHz": 800.0
+    }
+  },
+  {
+    "name": "continuous wall corner",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 2,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.5,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.5,
+      "lowpassHz": 800.0
+    }
+  },
+  {
+    "name": "negative half rounding",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 0,
+        "startY": -1,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      }
+    ],
+    "listener": {
+      "x": -0.5,
+      "y": 0,
+      "z": 0
+    },
+    "source": {
+      "x": 1,
+      "y": 0,
+      "z": 0
+    },
+    "expected": {
+      "gain": 1.0,
+      "lowpassHz": 20000.0
+    }
+  }
+]

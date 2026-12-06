@@ -274,6 +274,26 @@ export const movementPolicySchema = z.object({
 export type MovementPolicy = z.infer<typeof movementPolicySchema>;
 export const movementPolicyMessageSchema = movementPolicySchema.extend({ type: z.literal('movement_policy') });
 
+export const voiceAcousticsSchema = z.object({
+  type: z.literal('voice_acoustics'),
+  allowedListenerIds: z.array(z.string()),
+  sources: z.array(z.object({
+    id: z.string(),
+    gain: z.number().min(0).max(1),
+    lowpassHz: z.number().min(20).max(20_000),
+    barriers: z.array(z.object({
+      soundTransmission: z.number().min(0).max(1),
+      occlusionLowpassHz: z.number().min(20).max(20_000),
+      strength: z.number().min(0).max(1),
+      phase: z.object({
+        id: z.number().int(), state: z.enum(['opening', 'arriving', 'closing']),
+        elapsedMs: z.number().nonnegative(), durationMs: z.number().positive(),
+      }).nullish(),
+    })),
+  })),
+});
+export type VoiceAcousticSource = z.infer<typeof voiceAcousticsSchema>['sources'][number];
+
 export const welcomeMessageSchema = z.object({
   type: z.literal('welcome'),
   preflight: z.boolean().optional(),
@@ -979,6 +999,7 @@ export type BuilderAuthoring = {
 };
 
 export const incomingMessageSchema = z.discriminatedUnion('type', [
+  voiceAcousticsSchema,
   soundLibraryResultSchema,
   soundLibraryUpdateSchema,
   doorActionsSchema,

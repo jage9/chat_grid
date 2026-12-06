@@ -9,9 +9,9 @@ import {
   Track,
 } from 'livekit-client';
 import { AudioEngine, type SpatialPeerRuntime } from '../audio/audioEngine';
-import type { RemoteUser } from '../network/protocol';
-import { hearingRadius } from '../state/gameState';
+import type { RemoteUser, VoiceAcousticSource } from '../network/protocol';
 import { SPATIAL_RAMP_SECONDS } from '../audio/spatial';
+import { voiceAcousticMix } from '../audio/voiceAcoustics';
 
 export type PeerRuntime = SpatialPeerRuntime & {
   id: string;
@@ -38,9 +38,11 @@ export class PeerManager {
   private recoveryAttempts = 0;
   private recoveryFailureReported = false;
   private recovering = false;
-  private listenerPosition = { x: 0, y: 0, z: 0 };
   private voiceMuteResolver: (peer: PeerRuntime) => boolean = () => false;
-  private subscriptionResolver: (peer: PeerRuntime) => boolean = () => true;
+  private voiceAcoustics = new Map<string, VoiceAcousticSource>();
+  private allowedListenerIds: string[] = [];
+  private voiceAcousticsReceivedAt = 0;
+  private appliedPublisherPermissionIds: string[] | null = null;
 
   constructor(
     private readonly audio: AudioEngine,
@@ -69,12 +71,13 @@ export class PeerManager {
       audioOutput: { deviceId: this.outputDeviceId || undefined },
       stopLocalTrackOnUnpublish: false,
     });
+    this.appliedPublisherPermissionIds = [];
+    room.localParticipant.setTrackSubscriptionPermissions(false, []);
     room.on(
       RoomEvent.TrackSubscribed,
       (track: RemoteTrack, publication: RemoteTrackPublication, participant: RemoteParticipant) => {
         if (track.kind !== Track.Kind.Audio || !track.mediaStreamTrack) return;
-        const peer = this.peers.get(participant.identity);
-        if (peer && !this.shouldSubscribe(peer)) {
+        if (!this.voiceAcoustics.has(participant.identity)) {
           publication.setSubscribed(false);
           return;
         }
@@ -120,7 +123,7 @@ export class PeerManager {
 
     this.room = room;
     try {
-      await room.connect(url, token);
+      await room.connect(url, token, { autoSubscribe: false });
       if (this.room !== room) {
         void room.disconnect(false);
         return false;
@@ -162,6 +165,7 @@ export class PeerManager {
       peer.acousticZoneId = userData.acousticZoneId ?? peer.acousticZoneId;
     }
     if (userData.userId !== undefined) peer.userId = userData.userId;
+    this.applyVoiceAcoustics(peer);
     peer.voiceMuted = this.voiceMuteResolver(peer);
     this.peers.set(targetId, peer);
     const pending = this.pendingRemoteStreams.get(targetId);
@@ -189,6 +193,9 @@ export class PeerManager {
       this.peers.delete(id);
     }
     this.pendingRemoteStreams.delete(id);
+    this.voiceAcoustics.delete(id);
+    this.allowedListenerIds = this.allowedListenerIds.filter(listenerId => listenerId !== id);
+    this.syncPublisherPermissions();
   }
 
   cleanupAll(): void {
@@ -199,6 +206,8 @@ export class PeerManager {
     this.releaseRoom();
     for (const id of Array.from(this.peers.keys())) this.removePeer(id);
     this.pendingRemoteStreams.clear();
+    this.voiceAcoustics.clear();
+    this.allowedListenerIds = [];
     this.outboundTrack = null;
   }
 
@@ -268,29 +277,26 @@ export class PeerManager {
     this.syncParticipantSubscription(id);
   }
 
-  /** Update the listener position used for range-gated voice subscriptions. */
-  setListenerPosition(x: number, y: number, z: number): void {
-    if (this.listenerPosition.x === x && this.listenerPosition.y === y && this.listenerPosition.z === z) return;
-    this.listenerPosition = { x, y, z };
+  /** Consume the grid's complete listener-specific voice authorization and mix. */
+  setVoiceAcoustics(sources: readonly VoiceAcousticSource[], allowedListenerIds: readonly string[]): void {
+    this.voiceAcoustics = new Map(sources.map(source => [source.id, source]));
+    this.voiceAcousticsReceivedAt = performance.now();
+    this.allowedListenerIds = [...allowedListenerIds];
+    for (const peer of this.peers.values()) this.applyVoiceAcoustics(peer);
+    this.syncPublisherPermissions();
     this.syncSubscriptions();
   }
 
-  /** Apply the current world acoustic connectivity rule to LiveKit tracks. */
-  setSubscriptionResolver(resolver: (peer: PeerRuntime) => boolean): void {
-    this.subscriptionResolver = resolver;
-    this.syncSubscriptions();
+  private applyVoiceAcoustics(peer: PeerRuntime): void {
+    const source = this.voiceAcoustics.get(peer.id);
+    const mix = source ? voiceAcousticMix(source, performance.now() - this.voiceAcousticsReceivedAt) : null;
+    peer.acousticGain = mix?.gain ?? 0;
+    peer.occlusionLowpassHz = mix?.lowpassHz ?? 20_000;
   }
 
-  setPeerAcousticGain(id: string, gain: number): void {
-    const peer = this.peers.get(id);
-    if (peer) peer.acousticGain = gain;
-  }
-
-  setPeerAcousticMix(id: string, gain: number, lowpassHz: number): void {
-    const peer = this.peers.get(id);
-    if (!peer) return;
-    peer.acousticGain = gain;
-    peer.occlusionLowpassHz = lowpassHz;
+  /** Advance server-projected door phases at the audio presentation rate. */
+  updateVoiceAcoustics(): void {
+    for (const peer of this.peers.values()) this.applyVoiceAcoustics(peer);
   }
 
   setPeerNickname(id: string, nickname: string): void {
@@ -345,6 +351,7 @@ export class PeerManager {
 
   private async publishOutboundTrack(): Promise<void> {
     if (this.room?.state !== ConnectionState.Connected || !this.outboundTrack) return;
+    this.syncPublisherPermissions();
     if (this.localTrack) {
       await this.localTrack.replaceTrack(this.outboundTrack, true);
       return;
@@ -417,9 +424,18 @@ export class PeerManager {
   }
 
   private shouldSubscribe(peer: PeerRuntime): boolean {
-    const { x, y, z } = this.listenerPosition;
-    return Math.hypot(peer.x - x, peer.y - y, peer.z - z) <= hearingRadius
-      && this.subscriptionResolver(peer);
+    return this.voiceAcoustics.has(peer.id);
+  }
+
+  private syncPublisherPermissions(): void {
+    const ids = [...new Set(this.allowedListenerIds)].sort();
+    if (!this.room || (this.appliedPublisherPermissionIds !== null
+      && ids.length === this.appliedPublisherPermissionIds.length
+      && ids.every((id, index) => id === this.appliedPublisherPermissionIds?.[index]))) return;
+    this.room.localParticipant.setTrackSubscriptionPermissions(false, ids.map(id => ({
+      participantIdentity: id, allTracksAllowed: true,
+    })));
+    this.appliedPublisherPermissionIds = ids;
   }
 
   private cancelUnsubscription(participantId: string): void {
