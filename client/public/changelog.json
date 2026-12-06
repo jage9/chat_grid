@@ -1,6 +1,16 @@
 {
   "sections": [
     {
+      "date": "December 5, 2026",
+      "items": [
+        "Press 5 to toggle the Navigation layer. It announces nearby doors, named regions, and stairs as you reach them. The tone comes from the direction of the door or stairs.",
+        {
+          "text": "Added inclines to connect platforms. Press Page Up to climb and Page Down to descend.",
+          "thanks": "akj"
+        }
+      ]
+    },
+    {
       "date": "November 30, 2026",
       "items": [
         "Press Alt+1 to focus the grid or Alt+S to focus Settings from elsewhere on the page.",
@@ -20,7 +30,11 @@
     {
       "date": "November 24, 2026",
       "items": [
-        "Voices and item sounds now fade with vertical distance. Moving one square above or below a sound has the same effect on its volume as moving one square sideways."
+        "Voices and item sounds now fade with vertical distance. Moving one square above or below a sound has the same effect on its volume as moving one square sideways.",
+        {
+          "text": "Additional bug fixes.",
+          "thanks": "cartertemm"
+        }
       ]
     },
     {
