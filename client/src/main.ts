@@ -1,3 +1,4 @@
+import { createCoordinateEditor } from './input/coordinateEditor';
 import './styles.css';
 import { closeItemSessionUi } from './input/itemSessionLifecycle';
 import { CLIMBING_KEYS, MOVEMENT_KEYS, WALKING_LETTERS } from './input/movement';
@@ -730,7 +731,14 @@ const adminController = createAdminController({
     replaceTextOnNextType = value;
   },
 });
+const coordinateEditor = createCoordinateEditor({
+  state, status: updateStatus, blip: () => audio.sfxUiBlip(), cancel: () => audio.sfxUiCancel(),
+  focus: () => dom.canvas.focus({ preventScroll: true }), applyTextInputEdit,
+  setReplaceTextOnNextType: value => { replaceTextOnNextType = value; },
+});
 const gridSettingsController = createGridSettingsController({
+  openCoordinates: request => coordinateEditor.open(request),
+  closeCoordinates: request => coordinateEditor.close(request),
   state, send: message => signaling.send(message), status: updateStatus,
   blip: () => audio.sfxUiBlip(),
   cue: success => { if (success) audio.sfxUiBlip(); else audio.sfxUiCancel(); },
@@ -1366,6 +1374,7 @@ function secondaryUseItem(item: WorldItem): void {
 
 /** Returns the active text-input max length for the current UI mode, if applicable. */
 function textInputMaxLengthForMode(mode: typeof state.mode): number | null {
+  if (mode === 'coordinateAxisEdit') return coordinateEditor.getTextEntry()?.maxLength ?? null;
   const itemTextEntry = itemBehaviorRegistry.getTextEntry();
   if (itemTextEntry && mode === state.mode) return itemTextEntry.maxLength;
   if (mode === 'doorSettingsEdit' && !doorControls.isSecretSettingsEdit()) return doorControls.getSettingsTextEntry()?.maxLength ?? null;
@@ -1413,6 +1422,7 @@ function isTextEditingMode(mode: typeof state.mode): boolean {
     mode === 'nickname' ||
     mode === 'chat' ||
     (mode === state.mode && itemBehaviorRegistry.getTextEntry() !== null) ||
+    mode === 'coordinateAxisEdit' ||
     mode === 'itemPropertyEdit' ||
     mode === 'micGainEdit' ||
     (mode === 'effectSelect' && effectEditor.getTextEntry() !== null) ||
@@ -1812,6 +1822,7 @@ function disconnect(terminalReason?: string): void {
   worldReadouts.reset();
   privateChatTarget = null;
   privateNicknameCompose = false;
+  coordinateEditor.reset();
   itemPropertyEditor.reset();
   elevatorControls.reset();
   worldBuilderController.resetDraftEditors();
@@ -1969,6 +1980,7 @@ const onAppMessage = createOnMessageHandler({
     activeCommandPrompt = null;
     travelatorPresentation.cleanup();
     peerTravelatorAudio.cleanup();
+    coordinateEditor.reset();
     itemPropertyEditor.reset();
     elevatorControls.reset();
     worldBuilderController.resetDraftEditors();
@@ -2028,6 +2040,7 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
     adminController.resetPendingLists();
     gridSettingsController.reset();
     effectEditor.reset();
+    coordinateEditor.reset();
     itemPropertyEditor.reset();
     chatSubmission.setPolicy(message.worldConfig?.chatDeliveryPolicy ?? null);
     applyGridName(message.serverInfo?.gridName);
@@ -2050,6 +2063,7 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
   }
   if (message.type === 'world_restored') adminController.resetPendingLists();
   await onAppMessage(message);
+  itemPropertyEditor.reconcile();
   if (message.type === 'welcome') {
     onWelcome?.();
     await microphoneCapture.onWelcome();
@@ -2954,6 +2968,9 @@ function handleAdminRoleNameEditModeInput(code: string, key: string, ctrlKey: bo
 }
 
 const itemPropertyEditor = createItemPropertyEditor({
+  openCoordinates: request => coordinateEditor.open(request),
+  closeCoordinates: request => coordinateEditor.close(request),
+  isCoordinatesActive: request => coordinateEditor.isActive(request),
   openEffects: (id, back) => effectEditor.open('item', id, back),
   state,
   signalingSend: (message) => signaling.send(message as OutgoingMessage),
@@ -3047,6 +3064,8 @@ function handleModeInput(input: ModeInput): void {
       itemManageTransferUser: ({ code: currentCode, key: currentKey }) =>
         handleItemManageTransferUserModeInput(currentCode, currentKey),
       confirmYesNo: ({ code: currentCode, key: currentKey }) => confirmationController.handleInput(currentCode, currentKey),
+      coordinateEditor: ({ code, key, ctrlKey }) => coordinateEditor.handleInput(code, key, ctrlKey),
+      coordinateAxisEdit: ({ code, key, ctrlKey }) => coordinateEditor.handleInput(code, key, ctrlKey),
       optionSelect: ({ code: currentCode, key: currentKey }) => optionSelector.handleInput(currentCode, currentKey),
       adminMenu: ({ code: currentCode, key: currentKey }) => handleAdminMenuModeInput(currentCode, currentKey),
       adminGridSettings: ({ code, key, ctrlKey }) => gridSettingsController.handleInput(code, key, ctrlKey),
@@ -3132,6 +3151,7 @@ function closeSettings(): void {
 }
 
 function getMobileTextEntry(): MobileTextEntry | null {
+  if (state.mode === 'coordinateAxisEdit') return coordinateEditor.getTextEntry();
   const itemTextEntry = itemBehaviorRegistry.getTextEntry();
   if (itemTextEntry) return itemTextEntry;
   if (state.mode === 'doorKeypad') return doorControls.getKeypadTextEntry();

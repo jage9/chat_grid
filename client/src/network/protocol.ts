@@ -239,7 +239,7 @@ const structurePresetSchema = z.object({
   contactSound: z.string(),
 });
 
-const itemControlType = z.enum(['boolean', 'text', 'number', 'list', 'sound', 'effects']);
+const itemControlType = z.enum(['boolean', 'text', 'number', 'list', 'sound', 'effects', 'coordinates']);
 
 // Future controls may have a different options/range shape. Remove just those
 // fields before validating the rest of the welcome packet as usual.

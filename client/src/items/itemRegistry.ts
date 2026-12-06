@@ -2,7 +2,7 @@ import { type ItemType, type WorldItem } from '../state/gameState';
 
 export type ItemInteractionMetadata = { maxEntries?: number; maxMessageLength?: number; secondaryUse?: boolean };
 
-export type ItemPropertyValueType = 'boolean' | 'text' | 'number' | 'list' | 'sound' | 'effects';
+export type ItemPropertyValueType = 'boolean' | 'text' | 'number' | 'list' | 'sound' | 'effects' | 'coordinates';
 
 export type ItemPropertyMetadata = {
   valueType?: ItemPropertyValueType;
@@ -87,7 +87,7 @@ function normalizePropertyMetadataRecord(raw: Record<string, unknown> | undefine
     if (!value || typeof value !== 'object') continue;
     const valueObj = value as Record<string, unknown>;
     const metadata: ItemPropertyMetadata = {};
-    if (valueObj.valueType === 'boolean' || valueObj.valueType === 'text' || valueObj.valueType === 'number' || valueObj.valueType === 'list' || valueObj.valueType === 'sound' || valueObj.valueType === 'effects') {
+    if (valueObj.valueType === 'boolean' || valueObj.valueType === 'text' || valueObj.valueType === 'number' || valueObj.valueType === 'list' || valueObj.valueType === 'sound' || valueObj.valueType === 'effects' || valueObj.valueType === 'coordinates') {
       metadata.valueType = valueObj.valueType;
     }
     if (typeof valueObj.label === 'string' && valueObj.label.trim().length > 0) {

@@ -114,6 +114,8 @@ export type StructurePreset = Omit<WallStructure, 'id' | 'floorZ' | 'startX' | '
 export type SelectionContext = 'pickupDrop' | 'delete' | 'edit' | 'use' | 'secondaryUse' | 'inspect' | 'manage' | null;
 
 export type GameMode =
+  | 'coordinateEditor'
+  | 'coordinateAxisEdit'
   | 'normal'
   | 'commandPalette'
   | 'helpView'

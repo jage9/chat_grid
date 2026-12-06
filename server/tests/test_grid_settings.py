@@ -85,6 +85,9 @@ async def test_settings_recheck_grants_and_reject_stale_edits(world):
     client = world.join("editor", user_id=session.user.id)
     opened = await send(world, client, action="inspect")
     assert opened.ok
+    coordinate = next(field for field in opened.fields if field["id"] == "startSquare")
+    assert coordinate["valueType"] == "coordinates"
+    assert coordinate["range"] == {"min": -1_000_000, "max": 1_000_000, "step": 1}
     assert [field["id"] for field in opened.fields] == [
         "gridName",
         "welcomeMessage",

@@ -1,3 +1,4 @@
+import type { CoordinateEditorRequest } from './coordinateEditor';
 import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
 import type { GameMode } from '../state/gameState';
 import type { MobileTextEntry } from './mobileController';
@@ -11,6 +12,8 @@ type State = { mode: GameMode; nicknameInput: string; cursorPos: number };
 
 /** Present the grid's live settings projection through the shared property controls. */
 export function createGridSettingsController(deps: {
+  openCoordinates?: (request: CoordinateEditorRequest) => void;
+  closeCoordinates?: (request: CoordinateEditorRequest) => void;
   state: State;
   send: (packet: OutgoingMessage) => void;
   status: (message: string) => void;
@@ -22,6 +25,9 @@ export function createGridSettingsController(deps: {
   setReplaceTextOnNextType: (replace: boolean) => void;
 }) {
   let available = false;
+  let activeCoordinates: CoordinateEditorRequest | null = null;
+  let coordinateDraft = '';
+  let coordinateCompletion: ((ok: boolean, message: string) => void) | null = null;
   let projection: Result | null = null;
   let index = 0;
   let editing: Field | null = null;
@@ -38,6 +44,8 @@ export function createGridSettingsController(deps: {
   }
 
   function reset() {
+    if (activeCoordinates) deps.closeCoordinates?.(activeCoordinates);
+    activeCoordinates = null; coordinateCompletion = null;
     loading.cancel();
     projection = null;
     pending = null;
@@ -46,7 +54,7 @@ export function createGridSettingsController(deps: {
 
   function setAvailable(value: boolean) {
     available = value;
-    const active = pending !== null || editing !== null || deps.state.mode === 'adminGridSettings' || deps.state.mode === 'adminGridSettingsEdit';
+    const active = activeCoordinates !== null || pending !== null || editing !== null || deps.state.mode === 'adminGridSettings' || deps.state.mode === 'adminGridSettingsEdit';
     if (!value) {
       reset();
     }
@@ -78,6 +86,15 @@ export function createGridSettingsController(deps: {
     const fieldId = pending.field;
     pending = null;
     projection = message;
+    if (coordinateCompletion && message.fields.length && message.revision !== undefined) {
+      const complete = coordinateCompletion; coordinateCompletion = null;
+      const feedback = !message.ok && stale
+        ? `${message.message} Current coordinates: ${message.values[fieldId ?? ''] ?? ''}. Your draft: ${coordinateDraft}.`
+        : message.message;
+      complete(message.ok, message.ok ? message.values[fieldId ?? ''] ?? message.message : feedback);
+      deps.cue(message.ok);
+      return;
+    }
     if (!message.fields.length || message.revision === undefined) {
       reset();
       deps.back();
@@ -144,6 +161,25 @@ export function createGridSettingsController(deps: {
     if (control.type !== 'select') return;
     const field = rows[index];
     if (field.editable === false) return;
+    if (field.valueType === 'coordinates' && deps.openCoordinates) {
+      const request: CoordinateEditorRequest = {
+        title: field.label, value: value(field), metadata: field,
+        onSubmit: (value, complete) => {
+          if (!available || !projection || activeCoordinates !== request) return;
+          const id = `grid-settings-${++sequence}`;
+          pending = { id, action: 'set', mode: deps.state.mode, field: field.id, revision: projection.revision };
+          coordinateDraft = value; coordinateCompletion = complete;
+          deps.send({ type: 'grid_settings', action: 'set', requestId: id, field: field.id, value, expectedRevision: projection.revision });
+        },
+        onClose: saved => {
+          activeCoordinates = null; coordinateCompletion = null;
+          if (pending) pending = null;
+          deps.state.mode = 'adminGridSettings';
+          if (!saved) deps.status(formatPropertyRow(field.label, value(field)));
+        },
+      };
+      activeCoordinates = request; deps.openCoordinates(request); return;
+    }
     editing = field;
     deps.state.nicknameInput = value(field);
     deps.state.cursorPos = deps.state.nicknameInput.length;

@@ -291,7 +291,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
 
   function reconcileAccess(): void {
     const itemId = deps.state.selectedItemId;
-    if (!itemId || !['itemProperties', 'itemPropertyEdit', 'optionSelect'].includes(deps.state.mode)) return;
+    if (!itemId || !['itemProperties', 'itemPropertyEdit', 'optionSelect', 'coordinateEditor', 'coordinateAxisEdit'].includes(deps.state.mode)) return;
     const action = itemPropertiesShowAll ? 'inspect' : 'edit';
     deps.requestActions(itemId, () => {
       if (deps.state.selectedItemId !== itemId || deps.getActions(itemId).some(row => row.id === action)) return;

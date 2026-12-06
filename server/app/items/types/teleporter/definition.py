@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ....models import COORDINATE_LIMIT
+
 LABEL = "teleporter"
 TOOLTIP = "Send yourself to a configured grid destination."
 EDITABLE_PROPERTIES: tuple[str, ...] = ("title", "destination")
@@ -24,9 +26,10 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "maxLength": 80,
     },
     "destination": {
-        "valueType": "text",
+        "valueType": "coordinates",
         "label": "Destination",
-        "tooltip": "Destination coordinates as x, y, z.",
+        "tooltip": "Edit the complete X, Y, Z destination or its individual axes, then save together.",
+        "range": {"min": -COORDINATE_LIMIT, "max": COORDINATE_LIMIT, "step": 1},
         "maxLength": MAX_DESTINATION_LENGTH,
     },
 }

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .models import COORDINATE_LIMIT
+
 import json
 from pathlib import Path
 
@@ -107,7 +109,25 @@ class GridSettings:
 
     def fields(self) -> list[dict]:
         """Supply ordered text fields with the same limits enforced on submit."""
-        return [{**field, "valueType": "text", "editable": True} for field in FIELDS]
+        return [
+            {
+                **field,
+                "valueType": "coordinates" if field["id"] == "startSquare" else "text",
+                "editable": True,
+                **(
+                    {
+                        "range": {
+                            "min": -COORDINATE_LIMIT,
+                            "max": COORDINATE_LIMIT,
+                            "step": 1,
+                        }
+                    }
+                    if field["id"] == "startSquare"
+                    else {}
+                ),
+            }
+            for field in FIELDS
+        ]
 
     def set(self, field: str, value: object, expected_revision: int | None) -> str:
         """Validate and durably accept one edit against its displayed revision."""
