@@ -32,11 +32,7 @@
       "items": [
         "Voices and item sounds now fade with vertical distance. Moving one square above or below a sound has the same effect on its volume as moving one square sideways.",
         {
-          "text": "Banning or deleting an account now disconnects all its sessions, including anyone still signing in.",
-          "thanks": "cartertemm"
-        },
-        {
-          "text": "Switching tabs or leaving the grid window now stops movement and releases held piano notes. Opening piano help also releases held notes.",
+          "text": "Additional bug fixes.",
           "thanks": "cartertemm"
         }
       ]
