@@ -82,7 +82,7 @@ For saved platforms and items, you can press adjustment keys again or move to an
 
 ### Wall doors
 
-Landing on a square beside a door plays an A6 tone and announces its compass direction, for example “Door north” or “Door west (Studio).” If the landing also announces an item, you hear the item's E6 followed by the door's A6. Multiple doors share one tone and each direction is announced. When `C` reports an adjacent door or wall, its coordinate blip sounds at A5.
+With Navigation on, landing beside a door plays an A6 tone from the door and announces its compass direction, for example “Door north” or “Door west (Studio).” If the landing also announces an item, you hear the item's E6 followed by the door's A6. When several doors are discovered together, each distinct direction gets a tone. When `C` reports an adjacent door or wall, its coordinate blip sounds at A5.
 
 Door PINs are 1–12 digits. Leading zeroes count, so 007 and 7 are different PINs. The keypad beeps once per digit. After submission, the result sound follows the digit beeps.
 
@@ -133,6 +133,7 @@ The number-key audio toggles act once per press; holding a key does not toggle r
 - `2`: Toggle item layer (emit sounds)
 - `3`: Toggle media layer (radio)
 - `4`: Toggle world layer (other-user world sounds and ambiances)
+- `5`: Toggle the Navigation layer. It defaults on and remembers your choice in this browser. On arrival it announces doors, named regions, stair entrances and stair landings. They share a short tone. Doors and stairs sound in their direction, and regions and landings sound centered. You can still use `C` for a location readout with Navigation off.
 - `Shift+4`: Toggle HRTF spatial audio (saved per browser; standard mode is the default)
 - `Shift+E`: Effect select menu in standard or HRTF mode
 - `-` / `=`: Lower/raise master volume
@@ -268,7 +269,7 @@ Focus loss releases held notes while retaining the active piano mode.
 - In World Builder, choose **Inclines**, then **Add incline**. Start at either landing. **Start X**, **Start Y** and **Start elevation** default to your square. Choose the compass **Direction from start** toward the other landing and set **Length (squares)**.
 - **Height change per square** is positive going up and negative going down. From elevation 10, a length of 20 and a change of -0.5 ends at elevation 0. Enter a nonzero change from -100 to 100 in tenths. Left/Right adjusts by 0.1, the page keys by 1, and Enter lets you type. Space reads help.
 - **End point** shows the calculated coordinates. Choose **Create incline** when the end elevation is a whole number. You can add the landing platforms later. Saved inclines keep their chosen start and direction when reopened. You can edit **Name** and **Travel time per square (ms)** while someone is on the incline. Geometry changes and deletion require it to be unoccupied.
-- During play, press `PageUp` to climb and `PageDown` to descend. At a landing they step onto the incline that goes up or down from that square, as announced by its entrance; on the incline they step uphill or downhill whichever way you face. Arrows and WASD walk across the landing in any supported direction. On the incline itself, use the page keys to move. Entering announces the incline name and arriving announces the landing platform. Stepping onto either end of an incline announces it as an entrance, for example “West stairs, up east” at the bottom or “West stairs, down west” at the top. Arriving at an end from the incline itself announces only the landing, followed by any other incline that starts there. A door where the incline meets a landing is announced and can be opened from the incline square next to it; other doors, and items on the floor below, cannot be reached from an incline. Drop and place items after stepping off.
+- During play, press `PageUp` to climb and `PageDown` to descend. At a landing they step onto the incline that goes up or down from that square, as announced by its entrance; on the incline they step uphill or downhill whichever way you face. Arrows and WASD walk across the landing in any supported direction. On the incline itself, use the page keys to move. You can reach the final stair even when its landing is missing. Reverse with the opposite page key to return. Entering announces the incline name and arriving announces the landing platform. Stepping onto either end of an incline announces it as an entrance, for example “West stairs, up east” at the bottom or “West stairs, down west” at the top. Arriving at an end from the incline itself announces only the landing, followed by any other incline that starts there. A door where the incline meets a landing is announced and can be opened from the incline square next to it; other doors, and items on the floor below, cannot be reached from an incline. Drop and place items after stepping off.
 
 ### Ambiance editor (World Builder)
 

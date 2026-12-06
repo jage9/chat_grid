@@ -175,7 +175,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
       }
     }
 
-    const isAudioToggle = deps.state.mode === 'normal' && /^Digit[1-4]$/.test(code);
+    const isAudioToggle = deps.state.mode === 'normal' && /^Digit[1-5]$/.test(code);
     if (isAudioToggle && event.repeat) return;
     if ((isTypingKey(code) || isAudioToggle) && keysDown.has(code)) return;
     const freshPress = !event.repeat && !keysDown.has(code);

@@ -206,7 +206,7 @@ describe('travelator position audio', () => {
     await handler(incomingMessageSchema.parse(readouts.arrival));
     await handler(incomingMessageSchema.parse(position));
     expect(handleMovementLanding).toHaveBeenCalledExactlyOnceWith('walk');
-    expect(handleLocationArrival).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ hasItem: true, hasDoor: true }));
+    expect(handleLocationArrival).toHaveBeenCalledExactlyOnceWith(readouts.arrival);
   });
 
   it('presents the canonical arrival only at its matching position and cabin', async () => {

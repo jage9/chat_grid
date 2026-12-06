@@ -68,7 +68,7 @@ export function disconnectSpatialPanner(panner: PannerNode | null | undefined): 
 }
 
 /** Sources are listener-relative, in compass coordinates: +y north, +z up. */
-export function updateSpatialPanner(panner: PannerNode, mix: SpatialMixResult | null): void {
+export function updateSpatialPanner(panner: PannerNode, mix: SpatialMixResult | null, immediate = false): void {
   const scene = sceneFor(panner.context);
   scene.panners.set(panner, mix);
   const originalStereo = mix?.distance === 0 && preserveStereoAtSource.has(panner);
@@ -93,6 +93,14 @@ export function updateSpatialPanner(panner: PannerNode, mix: SpatialMixResult | 
     z = -Math.cos(panAngle);
   }
   const now = panner.context.currentTime;
+  if (immediate) {
+    // Short discovery tones need their direction from the first audible sample.
+    for (const [parameter, value] of [[panner.positionX, x], [panner.positionY, y], [panner.positionZ, z]] as const) {
+      parameter.cancelScheduledValues(now);
+      parameter.setValueAtTime(value, now);
+    }
+    return;
+  }
   panner.positionX.setTargetAtTime(x, now, SPATIAL_TIME_CONSTANT_SECONDS);
   panner.positionY.setTargetAtTime(y, now, SPATIAL_TIME_CONSTANT_SECONDS);
   panner.positionZ.setTargetAtTime(z, now, SPATIAL_TIME_CONSTANT_SECONDS);

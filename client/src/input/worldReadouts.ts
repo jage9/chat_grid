@@ -4,6 +4,21 @@ type Result = Extract<IncomingMessage, { type: 'world_readout_result' }>;
 export type ReadoutEntry = Result['entries'][number];
 export type ReadoutKind = Result['kind'];
 
+/** Apply the listener's Navigation preference to an ordered server arrival. */
+export function presentArrival(message: Extract<IncomingMessage, { type: 'location_arrival' }>, navigationEnabled: boolean) {
+  const entries = message.entries.filter(entry => navigationEnabled || !entry.navigation);
+  const directions = [];
+  const heard = new Set<string>();
+  for (const { navigation } of entries) {
+    if (!navigation) continue;
+    const key = `${navigation.dx},${navigation.dy},${navigation.dz}`;
+    if (heard.has(key)) continue;
+    heard.add(key);
+    directions.push(navigation);
+  }
+  return { text: entries.map(entry => entry.label).join(', '), directions };
+}
+
 /** Correlate opening-time snapshots with the current grid and navigation context. */
 export function createWorldReadouts(deps: {
   send: (packet: OutgoingMessage) => void;

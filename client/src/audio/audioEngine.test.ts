@@ -13,8 +13,9 @@ class FakeAudioContext {
     upX: { value: 0 }, upY: { value: 1 }, upZ: { value: 0 },
   };
   createPanner() {
-    const param = () => ({ value: 0, setTargetAtTime: vi.fn(function (this: { value: number }, value: number) { this.value = value; }) });
-    return { context: this, positionX: param(), positionY: param(), positionZ: param() };
+    const set = function (this: { value: number }, value: number) { this.value = value; };
+    const param = () => ({ value: 0, setTargetAtTime: vi.fn(set), setValueAtTime: vi.fn(set), cancelScheduledValues: vi.fn() });
+    return { context: this, positionX: param(), positionY: param(), positionZ: param(), connect: vi.fn() };
   }
   setSinkId = vi.fn(async (_id: string) => undefined);
   createGain() {
@@ -26,21 +27,22 @@ class FakeAudioContext {
       exponentialRampToValueAtTime: vi.fn(),
       linearRampToValueAtTime: vi.fn(function (this: { value: number }, value: number) { this.value = value; }),
     });
-    return { gain: param(), connect: vi.fn() };
+    return { gain: param(), connect: vi.fn(node => node) };
   }
 }
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('tile discovery cues', () => {
-  it.each([
-    { hasItem: true, hasDoor: true, notes: [[1320, 0], [1760, 0.12]] },
-    { hasItem: true, hasDoor: false, notes: [[1320, 0]] },
-    { hasItem: false, hasDoor: true, notes: [[1760, 0]] },
-    { hasItem: false, hasDoor: false, notes: [] },
-  ])('plays the available tones in order for item=$hasItem and door=$hasDoor', async ({ hasItem, hasDoor, notes }) => {
+  it('plays one common navigation tone west, east and center after the item cue', async () => {
     const scheduleFrequency = vi.fn();
+    const positions: { value: number }[] = [];
     class CueContext extends FakeAudioContext {
+      createPanner() {
+        const panner = super.createPanner();
+        positions.push(panner.positionX);
+        return panner;
+      }
       createOscillator() {
         return { frequency: { setValueAtTime: scheduleFrequency }, connect: vi.fn(), start: vi.fn(), stop: vi.fn() };
       }
@@ -48,8 +50,11 @@ describe('tile discovery cues', () => {
     vi.stubGlobal('window', { AudioContext: CueContext });
     const audio = new AudioEngine();
     await audio.ensureContext();
-    audio.sfxTileDiscoveryPing({ hasItem, hasDoor });
-    expect(scheduleFrequency.mock.calls).toEqual(notes);
+    audio.sfxTileDiscoveryPing(false, []);
+    expect(scheduleFrequency).not.toHaveBeenCalled();
+    audio.sfxTileDiscoveryPing(true, [-1, 1, 0].map(dx => ({ dx, dy: 0, dz: 0 })));
+    expect(scheduleFrequency.mock.calls).toEqual([[1320, 0], [1760, 0.12], [1760, 0.24], [1760, 0.36]]);
+    expect(positions.map(position => position.value)).toEqual([-1, 1, 0]);
   });
 });
 

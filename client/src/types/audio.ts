@@ -3,4 +3,5 @@ export type AudioLayerState = {
   item: boolean;
   media: boolean;
   world: boolean;
+  navigation: boolean;
 };

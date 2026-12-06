@@ -106,6 +106,14 @@
     "whenAny": []
   },
   {
+    "id": "toggleNavigationLayer",
+    "label": "Toggle navigation layer",
+    "shortcut": "5",
+    "tooltip": "Enable or disable automatic announcements and directional cues for doors, named regions, and inclines.",
+    "section": "Audio",
+    "whenAny": []
+  },
+  {
     "id": "masterVolumeUp",
     "label": "Raise master volume",
     "shortcut": "=",

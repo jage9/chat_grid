@@ -11,6 +11,11 @@
   ],
   "arrival": {
     "type":"location_arrival","x":1,"y":1,"z":0,"acousticZoneId":"floor:0",
-    "labels":["Cabinet (widget)","Door north (Studio)"],"hasItem":true,"hasDoor":true,"hasUser":false
+    "entries":[
+      {"label":"Closet","navigation":{"dx":0,"dy":0,"dz":0}},
+      {"label":"Cabinet (widget)"},
+      {"label":"Door north (Studio)","navigation":{"dx":0,"dy":1,"dz":0}}
+    ],
+    "hasItem":true,"hasUser":false
   }
 }

@@ -167,6 +167,10 @@
           "description": "Toggle HRTF mode"
         },
         {
+          "keys": "5",
+          "description": "Toggle navigation announcements and directional cues"
+        },
+        {
           "keys": "Shift+E",
           "description": "Select voice effect"
         },

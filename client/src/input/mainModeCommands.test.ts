@@ -1,14 +1,27 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createMainCommandMenu, projectMainModeCommands, SUPPORTED_MAIN_COMMANDS } from './mainModeCommands';
+import { createMainCommandMenu, projectMainModeCommands, runGridCommand, SUPPORTED_MAIN_COMMANDS } from './mainModeCommands';
 import { resolveMainModeCommand } from './mainCommandRouter';
 import commands from './commandMenu.fixture.json';
 import type { OutgoingMessage } from '../network/protocol';
 
 describe('server normal command projection', () => {
   it('keeps server order, labels and help and skips unsupported future actions', () => {
-    const rows = [{...commands[2],label:'Grid turn',tooltip:'Grid help'},commands[0],{...commands[1],id:'future'}];
+    const [, effect, left, right] = commands;
+    const rows = [{...right,label:'Grid turn',tooltip:'Grid help'},effect,{...left,id:'future'}];
     expect(projectMainModeCommands(rows)).toEqual(rows.slice(0,2));
     expect(projectMainModeCommands([])).toEqual([]);
+  });
+
+  it('routes the Navigation shortcut through the live grid grant', () => {
+    const command = resolveMainModeCommand('Digit5', false);
+    expect(command).toBe(commands[0].id);
+    expect(resolveMainModeCommand('Digit5', true)).toBeNull();
+    const run = vi.fn();
+    const denied = vi.fn();
+    runGridCommand({ toggleNavigationLayer: true }, command!, run, denied);
+    runGridCommand({}, command!, run, denied);
+    expect(run).toHaveBeenCalledOnce();
+    expect(denied).toHaveBeenCalledOnce();
   });
 
   it('matches replies to the current menu and honors an explicitly empty result', () => {

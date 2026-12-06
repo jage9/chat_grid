@@ -17,10 +17,14 @@ from .item_targets import nearby_items
 from .items.types.teleporter.validator import format_destination, parse_destination
 from .models import (
     BroadcastPositionPacket,
+    CARDINAL_VECTORS,
     ItemRemovePacket,
     ItemUpsertPacket,
     Incline,
+    LocationArrivalEntry,
     LocationArrivalPacket,
+    NamedRegion,
+    NavigationDirection,
     TeleportTransitionPacket,
     WelcomePacket,
     WorldItem,
@@ -34,6 +38,23 @@ if TYPE_CHECKING:
     from .server import SignalingServer
 
 
+def _regions_at(server: SignalingServer, x: int, y: int, z: int) -> list[NamedRegion]:
+    return sorted(
+        (
+            region
+            for region in server.region_service.regions.values()
+            if region.floorZ == z
+            and region.startX <= x <= region.endX
+            and region.startY <= y <= region.endY
+        ),
+        key=lambda r: (
+            (r.endX - r.startX + 1) * (r.endY - r.startY + 1),
+            r.name.casefold(),
+            r.id,
+        ),
+    )
+
+
 def location(
     server: SignalingServer, x: int, y: int, z: int, incline: Incline | None = None
 ) -> str:
@@ -43,20 +64,7 @@ def location(
     and the incline name takes the place of the platform name.
     """
     floor = z if incline is None else incline.lowerZ
-    regions = [
-        region
-        for region in server.region_service.regions.values()
-        if region.floorZ == floor
-        and region.startX <= x <= region.endX
-        and region.startY <= y <= region.endY
-    ]
-    regions.sort(
-        key=lambda r: (
-            (r.endX - r.startX + 1) * (r.endY - r.startY + 1),
-            r.name.casefold(),
-            r.id,
-        )
-    )
+    regions = _regions_at(server, x, y, floor)
     elevation = str(z)
     if incline is not None and (progress := incline.progress_at(x, y)) is not None:
         elevation = f"{incline.tenths_at(progress) / 10:.1f}".removesuffix(".0")
@@ -330,10 +338,19 @@ def project_arrival(
     landed_from, actor.landed_from_incline_id = actor.landed_from_incline_id, None
     if actor.discovery_position == position and not baseline:
         return None
-    features = _incline_features(server, actor, landed_from)
+    incline = incline_of(server, actor)
+    features = _incline_features(server, actor, incline, landed_from)
+    if actor.elevator_id is None:
+        floor = actor.z if incline is None else incline.lowerZ
+        features.update(
+            {
+                f"region/{region.id}": _navigation_entry(region.name)
+                for region in _regions_at(server, actor.x, actor.y, floor)
+            }
+        )
     features.update(
         {
-            f"item/{item.id}": ("item", item_label(item))
+            f"item/{item.id}": LocationArrivalEntry(label=item_label(item))
             for item in nearby_items(
                 server.items.values(),
                 actor,
@@ -343,21 +360,22 @@ def project_arrival(
         }
     )
     for target in available_actions(server.structure_service, actor):
+        dx, dy = CARDINAL_VECTORS[target["direction"]]
         features[
             f"door/{target['doorId']}/{target['direction']}/{target['discoveryLabel']}"
-        ] = ("door", target["discoveryLabel"])
+        ] = _navigation_entry(target["discoveryLabel"], dx, dy)
     for peer in locatable_users(actor, server.clients.values()):
         if (
             server.incline_service.place(peer) == here
             and client_acoustic_zone_id(peer) == position[3]
         ):
-            features[f"user/{peer.id}"] = ("user", peer.nickname)
+            features[f"user/{peer.id}"] = LocationArrivalEntry(label=peer.nickname)
     previous = actor.discovery_features
     actor.discovery_position = position
     actor.discovery_features = frozenset(features)
     if baseline:
         return None
-    fresh = [value for key, value in features.items() if key not in previous]
+    fresh = {key: value for key, value in features.items() if key not in previous}
     if not fresh:
         return None
     return LocationArrivalPacket(
@@ -365,35 +383,54 @@ def project_arrival(
         y=position[1],
         z=position[2],
         acousticZoneId=position[3],
-        labels=[label for _, label in fresh],
-        hasItem=any(kind == "item" for kind, _ in fresh),
-        hasDoor=any(kind == "door" for kind, _ in fresh),
-        hasUser=any(kind == "user" for kind, _ in fresh),
+        entries=list(fresh.values()),
+        hasItem=any(key.startswith("item/") for key in fresh),
+        hasUser=any(key.startswith("user/") for key in fresh),
+    )
+
+
+def _navigation_entry(
+    label: str, dx: int = 0, dy: int = 0, dz: int = 0
+) -> LocationArrivalEntry:
+    return LocationArrivalEntry(
+        label=label, navigation=NavigationDirection(dx=dx, dy=dy, dz=dz)
     )
 
 
 def _incline_features(
-    server: SignalingServer, actor: ClientConnection, landed_from: str | None
-) -> dict[str, tuple[str, str]]:
+    server: SignalingServer,
+    actor: ClientConnection,
+    incline: Incline | None,
+    landed_from: str | None,
+) -> dict[str, LocationArrivalEntry]:
     """Name the incline while on it; on an endpoint, the landing and its entrances.
 
     The landing platform is named only on the step that arrives from an
     incline, and that incline's own entrance here is left out.
     """
-    incline = incline_of(server, actor)
     if incline is not None:
-        return {f"incline/{incline.id}": ("incline", incline.name)}
-    features: dict[str, tuple[str, str]] = {}
+        dx, dy = incline.vector
+        grade = 0
+        if actor.discovery_position is not None:
+            last_x, last_y, *_ = actor.discovery_position
+            progress_delta = dx * (actor.x - last_x) + dy * (actor.y - last_y)
+            grade = (progress_delta > 0) - (progress_delta < 0)
+        return {
+            f"incline/{incline.id}": _navigation_entry(
+                incline.name, dx * grade, dy * grade, grade
+            )
+        }
+    features: dict[str, LocationArrivalEntry] = {}
     platform = server.platform_service.platform_at(actor.x, actor.y, actor.z)
     if landed_from is not None and platform is not None:
-        features[f"landing/{platform.id}"] = ("landing", platform.name)
+        features[f"landing/{platform.id}"] = _navigation_entry(platform.name)
     if actor.elevator_id is None:
         for entrance in server.incline_service.entrances_at(actor.x, actor.y, actor.z):
             if entrance.incline.id != landed_from:
                 # Keyed by what is said, so a wide staircase built from
                 # parallel one-square inclines reads once along its foot.
-                features[f"entrance/{entrance.label}"] = (
-                    "entrance",
-                    entrance.label,
+                dx, dy = entrance.step
+                features[f"entrance/{entrance.label}"] = _navigation_entry(
+                    entrance.label, dx, dy, 1 if entrance.end == "lower" else -1
                 )
     return features

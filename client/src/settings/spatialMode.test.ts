@@ -18,3 +18,16 @@ describe('HRTF preference and shortcut', () => {
     expect(resolveMainModeCommand('Digit4', true)).toBe('toggleHrtf');
   });
 });
+
+describe('Navigation layer preference', () => {
+  it('defaults to on for older settings and remembers either choice', () => {
+    localStorage.setItem('chatGridAudioLayers', JSON.stringify({ world: false }));
+    const settings = new SettingsStore();
+    const layers = settings.loadAudioLayers();
+    expect(layers).toMatchObject({ navigation: true, world: false });
+    settings.saveAudioLayers({ ...layers, navigation: false });
+    expect(new SettingsStore().loadAudioLayers()).toMatchObject({ navigation: false, world: false });
+    settings.saveAudioLayers({ ...layers, navigation: true });
+    expect(new SettingsStore().loadAudioLayers().navigation).toBe(true);
+  });
+});

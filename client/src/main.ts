@@ -95,7 +95,7 @@ import { SettingsStore } from './settings/settingsStore';
 import { VoiceMutePreferences } from './settings/voiceMutePreferences';
 import { getItemActions } from './input/itemActions';
 import { createItemActionRequests } from './items/itemActionRequests';
-import { createWorldReadouts } from './input/worldReadouts';
+import { createWorldReadouts, presentArrival } from './input/worldReadouts';
 import { getUserActions } from './input/userActions';
 import { ChatSubmissionController } from './input/chatSubmission';
 import { loadGridBranding } from './session/gridBranding';
@@ -347,6 +347,7 @@ let audioLayers: AudioLayerState = {
   item: true,
   media: true,
   world: true,
+  navigation: true,
 };
 const travelatorPresentation = new TravelatorPresentation({
   position: () => state.player,
@@ -1108,7 +1109,7 @@ async function refreshAudioSubscriptions(force = false): Promise<void> {
 function toggleAudioLayer(layer: keyof AudioLayerState): void {
   audioLayers = { ...audioLayers, [layer]: !audioLayers[layer] };
   persistAudioLayerState();
-  void applyAudioLayerState();
+  if (layer !== 'navigation') void applyAudioLayerState();
   updateStatus(`${layer} layer ${audioLayers[layer] ? 'on' : 'off'}.`);
   audio.sfxUiBlip();
 }
@@ -1799,9 +1800,10 @@ const onAppMessage = createOnMessageHandler({
     else worldReadouts.handle(message);
   },
   handleLocationArrival: message => {
-    audio.sfxTileDiscoveryPing({ hasItem: message.hasItem, hasDoor: message.hasDoor });
+    const { text, directions } = presentArrival(message, audioLayers.navigation);
+    audio.sfxTileDiscoveryPing(message.hasItem, directions);
     if (message.hasUser) audio.sfxTileUserPing();
-    if (message.labels.length) updateStatus(message.labels.join(', '));
+    if (text) updateStatus(text);
   },
   handleLocalPosition: (position) => {
     if (!activeTeleport || (position.x === activeTeleport.origin.x && position.y === activeTeleport.origin.y && position.z === activeTeleport.origin.z)) return;
@@ -2362,6 +2364,7 @@ const mainModeCommandHandlers: Record<MainModeCommand, () => void> = {
   toggleItemLayer: () => toggleAudioLayer('item'),
   toggleMediaLayer: () => toggleAudioLayer('media'),
   toggleWorldLayer: () => toggleAudioLayer('world'),
+  toggleNavigationLayer: () => toggleAudioLayer('navigation'),
   masterVolumeUp: () => adjustMasterVolumeCommand(5),
   masterVolumeDown: () => adjustMasterVolumeCommand(-5),
   openEffectSelect: openEffectSelectCommand,

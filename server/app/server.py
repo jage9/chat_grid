@@ -1594,9 +1594,10 @@ class SignalingServer:
         client.x = next_x
         client.y = next_y
         client.z = next_z
-        landed = incline_step is not None and incline_step.target in (
-            0,
-            incline_step.incline.length,
+        landed = (
+            incline_step is not None
+            and incline_step.target in (0, incline_step.incline.length)
+            and self.platform_service.contains(next_x, next_y, next_z)
         )
         client.incline_id = (
             incline_step.incline.id if incline_step is not None and not landed else None
@@ -2960,6 +2961,16 @@ class SignalingServer:
                 and previous.contains(occupant.x, occupant.y, occupant.z)
                 and self.platform_service.contains(occupant.x, occupant.y, occupant.z)
             ]
+            if not removed:
+                for occupant in self.clients.values():
+                    if not platform.contains(occupant.x, occupant.y, occupant.z):
+                        continue
+                    riding = self.incline_service.position(occupant)
+                    if riding and riding[1] in (0, riding[0].length):
+                        occupant.landed_from_incline_id = riding[0].id
+                        occupant.incline_id = None
+                        self._persist_client_position(occupant, force=True)
+                        retained_players.append(occupant)
             if previous is not None and relocate_players:
                 destination = self.platform_service.spawn()
                 for occupant in self.clients.values():

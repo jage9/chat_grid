@@ -72,7 +72,7 @@ export class SettingsStore {
   loadAudioLayers(): AudioLayerState {
     const raw = localStorage.getItem(AUDIO_LAYER_STATE_STORAGE_KEY);
     if (!raw) {
-      return { voice: true, item: true, media: true, world: true };
+      return { voice: true, item: true, media: true, world: true, navigation: true };
     }
     try {
       const parsed = JSON.parse(raw) as Partial<AudioLayerState>;
@@ -81,9 +81,10 @@ export class SettingsStore {
         item: parsed.item !== false,
         media: parsed.media !== false,
         world: parsed.world !== false,
+        navigation: parsed.navigation !== false,
       };
     } catch {
-      return { voice: true, item: true, media: true, world: true };
+      return { voice: true, item: true, media: true, world: true, navigation: true };
     }
   }
 

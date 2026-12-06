@@ -15,6 +15,7 @@ export type MainModeCommand =
   | 'toggleItemLayer'
   | 'toggleMediaLayer'
   | 'toggleWorldLayer'
+  | 'toggleNavigationLayer'
   | 'masterVolumeUp'
   | 'masterVolumeDown'
   | 'openEffectSelect'
@@ -59,6 +60,7 @@ export function resolveMainModeCommand(code: string, shiftKey: boolean): MainMod
   if (code === 'Digit2') return shiftKey ? null : 'toggleItemLayer';
   if (code === 'Digit3') return shiftKey ? null : 'toggleMediaLayer';
   if (code === 'Digit4') return shiftKey ? 'toggleHrtf' : 'toggleWorldLayer';
+  if (code === 'Digit5') return shiftKey ? null : 'toggleNavigationLayer';
   if (code === 'KeyQ') return shiftKey ? null : 'turnLeft';
   if (code === 'KeyE') return shiftKey ? 'openEffectSelect' : 'turnRight';
   if (code === 'Equal') return shiftKey ? 'effectValueUp' : 'masterVolumeUp';
