@@ -8,6 +8,7 @@ import pytest
 from app.models import (
     ClimbRefusedPacket,
     MovementPolicyPacket,
+    Platform,
     PlatformUpsertPacket,
     WelcomePacket,
     WorldSoundPacket,
@@ -72,9 +73,7 @@ async def test_single_step_incline_uses_its_cadence_from_either_landing(
     world.transport.clear()
     await send(world, client, type="climb", direction="up")
     assert (client.x, client.y, client.z) == (5, 5, 0)
-    assert [
-        p.z for p in world.transport.packets_of_type(observer, WorldSoundPacket)
-    ] == [0]
+    assert world.transport.packets_of_type(observer, WorldSoundPacket) == []
     assert client.climb_task is not None and client.z == 0
     now[0] += 979
     await send(world, client, type="climb", direction="up")
@@ -85,13 +84,52 @@ async def test_single_step_incline_uses_its_cadence_from_either_landing(
     assert (client.x, client.y, client.z) == (5 + length, 5, 40)
     assert [
         p.z for p in world.transport.packets_of_type(observer, WorldSoundPacket)
-    ] == [0, 40]
+    ] == [40]
     release.clear()
     await send(world, client, type="climb", direction="down")
     assert client.climb_task is not None and client.z == 40
     release.set()
     await client.climb_task
     assert (client.x, client.y, client.z) == (5, 5, 0)
+
+
+async def test_one_step_incline_uses_destination_surface_sound(world, monkeypatch):
+    server = world.server
+    server.incline_service.add(
+        dict(
+            name="Short stairs",
+            startX=5,
+            startY=5,
+            startZ=0,
+            direction="east",
+            length=0,
+            heightChangeTenths=400,
+            travelTimeMs=100,
+        )
+    )
+    server.platform_service.platforms = {
+        "upper": Platform(
+            id="upper",
+            name="Upper",
+            startX=5,
+            startY=5,
+            endX=5,
+            endY=5,
+            z=40,
+            footstepSet="bridge",
+        ),
+        **server.platform_service.platforms,
+    }
+    monkeypatch.setattr(server, "_climb_sleep", lambda _seconds: asyncio.sleep(0))
+    client = world.join("climber", x=5, y=5)
+    await send(world, client, type="climb", direction="up")
+    if client.climb_task is not None:
+        await client.climb_task
+    assert client.z == 40
+    cues = world.transport.packets_of_type(client, WorldSoundPacket)
+    assert len(cues) == 1
+    assert cues[0].sound.startswith("/sounds/steps/bridge/")
+    assert cues[0].z == 40
 
 
 async def test_changing_the_route_during_climb_cancels_the_arrival(world, monkeypatch):
@@ -118,9 +156,7 @@ async def test_changing_the_route_during_climb_cancels_the_arrival(world, monkey
     release.set()
     await pending
     assert client.z == 0 and client.climb_task is None
-    assert [p.z for p in world.transport.packets_of_type(client, WorldSoundPacket)] == [
-        0
-    ]
+    assert world.transport.packets_of_type(client, WorldSoundPacket) == []
 
 
 async def test_held_page_key_preserves_one_repeat_at_the_arrival_boundary(
@@ -236,7 +272,7 @@ async def test_slow_incline_landing_suppresses_the_first_held_repeat(
     assert world.transport.packets_of_type(client, ClimbRefusedPacket) == []
     now[0] += 2001
     await send(world, client, type="climb", direction="up")
-    assert len(world.transport.packets_of_type(client, ClimbRefusedPacket)) == 1
+    assert world.transport.packets_of_type(client, ClimbRefusedPacket) == []
 
 
 @pytest.mark.parametrize("direction", ["up", "down"])

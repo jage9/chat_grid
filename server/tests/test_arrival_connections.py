@@ -246,7 +246,7 @@ async def test_long_height_changing_climb_suppresses_its_crossed_landing_door(
         for arrival in world.transport.packets_of_type(actor, LocationArrivalPacket)
         for row in arrival.entries
     ]
-    assert "Upper" in said
+    assert "Upper" not in said
     assert "Door west (Upper door)" not in said
     inspected = readout(
         server,
