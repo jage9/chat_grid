@@ -3,7 +3,8 @@
 import json
 
 from app import world_state
-from app.sound_library import SoundResource, normalize_radio_sources
+from app.item_playback import ItemPlayback
+from app.sound_library import SoundLibrary, SoundResource, normalize_radio_sources
 
 
 def seed_radio(world, url, *, title="Old radio"):
@@ -28,6 +29,7 @@ def test_startup_migrates_old_station_urls_once_and_preserves_audio_settings(
         item["params"]["streamUrl"] = item["params"].pop("emitSound")
         item["params"].pop("emitVolume")
         item["params"]["mediaVolume"] = 73
+    data[0]["params"]["emitSound"] = "none"  # The shared field existed on older radios.
     path.write_text(json.dumps(data))
 
     loaded = make_world(state_file=path).server
@@ -56,7 +58,7 @@ def test_startup_migrates_old_station_urls_once_and_preserves_audio_settings(
     )
 
 
-def test_migration_reuses_links_and_keeps_ineligible_original_urls():
+def test_migration_reuses_links_and_keeps_invalid_original_urls():
     existing = SoundResource(
         id="jazz",
         name="Existing station",
@@ -90,10 +92,35 @@ def test_migration_reuses_links_and_keeps_ineligible_original_urls():
         records, [existing.model_dump(exclude_none=True)]
     )
     assert items[0]["params"]["emitSound"] == "sound:jazz"
-    assert items[1:3] == records[1:3]
-    recording = next(sound for sound in catalog if sound["id"] != "jazz")
+    assert items[1]["params"]["emitSound"].startswith("sound:radio-")
+    assert items[2:3] == records[2:3]
+    migrated_http = next(sound for sound in catalog if sound["url"].startswith("http:"))
+    assert migrated_http["url"] == "http://audio.example/live"
+    recording = next(sound for sound in catalog if sound["url"].endswith("clip.mp3"))
     assert recording["kind"] == "recording"
     assert normalize_radio_sources(items, catalog) == (items, catalog)
+
+
+def test_http_radio_link_survives_catalog_restore_and_remains_playable(world):
+    radio = seed_radio(world, "http://bestmidi.com:8000")
+    library = world.server.sound_library
+    library.migrate_radios(world.server.item_service)
+    reference = world.server.items[radio.id].params["emitSound"]
+    assert reference.startswith("sound:radio-")
+
+    restored = SoundLibrary(state_file=None, blob_dir=None)
+    restored.restore_state(library.dump_state())
+    sound = restored.find(reference.removeprefix("sound:"))
+    assert sound is not None
+    assert sound.url == "http://bestmidi.com:8000"
+    assert restored.resolve(reference) == "http://bestmidi.com:8000"
+    projected = ItemPlayback(restored).source(world.server.items[radio.id], 1)
+    assert projected is not None
+    assert projected.url == "http://bestmidi.com:8000"
+    assert any(
+        row["id"] == sound.id and row["url"] == "http://bestmidi.com:8000"
+        for row in restored.catalog("continuous", (False, False))
+    )
 
 
 def test_old_checkpoint_materializes_the_same_library_links_during_restore(

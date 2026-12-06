@@ -54,7 +54,7 @@ Emitted sound appears first in the audio settings, followed by its volume, range
 Volume, range, speed/pitch, tempo, initial delay, loop delay, effect, and directional controls appear only when an emitted sound is set. Facing additionally requires directional audio; the Effects submenu lists the controls for each stage. Existing type-specific ranges remain in place, including the piano's `5..20` range shared with its notes, which remains visible even without an emitted sound. Emitted audio uses the Items layer and follows the item's location, including while carried. Hearing range includes height at the same scale as horizontal distance. Directional emitters aim along a horizontal compass bearing.
 
 Radios use the same sound library and effects as other emitters. Their own playback controls include on/off, channel selection, and now playing.
-In a sound field, choose **Link** to reuse a saved station or **Sound** to use an uploaded or built-in resource. Existing public HTTPS radio stations appear under **Link** when the grid loads the world.
+In a sound field, choose **Link** to reuse a saved station or **Sound** to use an uploaded or built-in resource. Existing public HTTP or HTTPS radio stations appear under **Link** when the grid loads the world.
 
 ## `teleporter`
 

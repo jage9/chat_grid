@@ -91,7 +91,7 @@ def normalize_radio_sources(
     """Materialize existing public radio URLs without contacting their hosts."""
     resources = {entry["id"]: SoundResource.model_validate(entry) for entry in sounds}
     by_url = {
-        public_sound_url(resource.url): resource.id
+        public_sound_url(resource.url, allow_legacy_http=True): resource.id
         for resource in resources.values()
         if resource.source == "link" and resource.url
     }
@@ -105,7 +105,7 @@ def normalize_radio_sources(
             and not reference.startswith("sound:")
         ):
             try:
-                url = public_sound_url(reference)
+                url = public_sound_url(reference, allow_legacy_http=True)
             except SoundSourceError:
                 normalized.append(item)
                 continue
@@ -309,8 +309,10 @@ class SoundLibrary:
                 raise SoundSourceError("Sound resource IDs must be unique.")
             if resource.source == "link":
                 if not resource.url:
-                    raise SoundSourceError("A linked sound needs an HTTPS URL.")
-                public_sound_url(resource.url)
+                    raise SoundSourceError("A linked sound needs a public URL.")
+                # Existing library state may contain migrated legacy HTTP radios.
+                # New link creation remains HTTPS-only in _linked_resource.
+                public_sound_url(resource.url, allow_legacy_http=True)
             if (
                 resource.source == "upload"
                 and resource.kind == "recording"

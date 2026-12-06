@@ -50,8 +50,8 @@ class PlaylistEntry(BaseModel):
     duration: float | None = Field(default=None, gt=0, le=86400)
 
 
-def public_sound_url(value: str) -> str:
-    """Normalize a public HTTPS URL and convert ordinary Dropbox share links."""
+def public_sound_url(value: str, *, allow_legacy_http: bool = False) -> str:
+    """Normalize public HTTPS links, preserving HTTP only for existing radio sources."""
     value = value.strip()
     try:
         parts = urlsplit(value)
@@ -61,7 +61,7 @@ def public_sound_url(value: str) -> str:
         raise SoundSourceError("Enter a valid public HTTPS link.") from exc
     if (
         not host
-        or parts.scheme != "https"
+        or not (parts.scheme == "https" or allow_legacy_http and parts.scheme == "http")
         or parts.username is not None
         or parts.password is not None
         or len(value) > MAX_URL_LENGTH
@@ -75,6 +75,8 @@ def public_sound_url(value: str) -> str:
         literal = None
     if literal is not None and not literal.is_global:
         raise SoundSourceError("Sound links must point to a public HTTPS server.")
+    if parts.scheme == "http":
+        return value
     if host in {"www.dropbox.com", "dropbox.com"} and parts.path.startswith(
         ("/s/", "/scl/fi/")
     ):

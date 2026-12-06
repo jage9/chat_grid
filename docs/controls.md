@@ -299,13 +299,13 @@ Focus loss releases held notes while retaining the active piano mode.
 
 ### Sound library
 
-Open **Sounds** in World Builder to manage the grid's library. An item's **Use sound** or **Emitted sound**, an ambiance's sound, or a wall's **Contact sound** opens the same picker. Search by name, use Up or Down to browse, press Space for help, and press Enter to choose. Press Escape to go back. Built-in sounds appear under **Built-in**.
+Open **Sounds** in World Builder to manage the grid's library. An item's **Use sound** or **Emitted sound**, an ambiance's sound, or a wall's **Contact sound** opens the same picker. A field with a library assignment opens on that entry in Sounds or Links. Use Up or Down to browse from there, or Escape to choose a different source. Search by name, press Space for help, and press Enter to choose.
 
 Press Shift+Enter to start or stop a private preview. Right-click a sound, press Applications or Shift+F10, or choose **Source actions** to open its menu. The menu offers preview and the source actions available to you. For example, **Test source** checks the link and whether your browser can play it. With permission, **Add link** and **Upload file** are available inside the picker. A successful upload or link addition highlights the new sound.
 
 ### Item actions
 
-For a radio playing a playlist, choose **Next station or track**, **Previous station or track**, **Repeat**, or **Shuffle** from Item actions. These choices affect the shared radio. **Retry audio** appears after a playback failure on your device and retries locally.
+For a radio playing a playlist, choose **Next station or track**, **Previous station or track**, **Repeat**, or **Shuffle** from Item actions. These choices affect the shared radio. Background playback failures are logged silently in the browser console. **Retry audio** appears in Item actions when you can retry on this device.
 
 Right-click an item on the map to open its actions. In the item list (Shift+I), press Applications or Shift+F10, or use Commands on touch. The menu shows the actions you have permission to use on the selected item. **Edit item**, **Transfer ownership**, and **Duplicate here** work from any square when the item is on the ground or you are holding it. Select a recipient and confirm to transfer ownership. **Duplicate here** creates an independent copy you own on your current square. Choose **Pick up item** while standing on a carryable item and **Drop item** while holding it. To **Delete item**, stand on the item or hold it, then confirm.
 
