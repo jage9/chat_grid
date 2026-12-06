@@ -33,6 +33,8 @@ export type WorldItem = {
   capabilities: string[];
   useSound?: string;
   emitSound?: string;
+  soundPlayback?: import('zod').infer<typeof import('../network/protocol').itemSoundPlaybackSchema> | null;
+  soundPlaybackReceivedAt?: number;
   params: Record<string, unknown>;
   carrierId?: string | null;
   display?: Record<string, string>;
@@ -47,6 +49,7 @@ export type WorldItem = {
 
 /** Server-owned inclusive rectangle carrying a looping world sound. */
 export type AmbianceRegion = {
+  effects?: import('../audio/effects').EffectStage[];
   id: string;
   name: string;
   soundId: string;
@@ -229,7 +232,6 @@ export type GameState = {
   itemPropertyKeys: string[];
   itemPropertyIndex: number;
   editingPropertyKey: string | null;
-  effectSelectIndex: number;
   addItemTypeIndex: number;
   isMuted: boolean;
   player: Player;
@@ -264,8 +266,7 @@ export function createInitialState(): GameState {
     itemPropertyKeys: [],
     itemPropertyIndex: 0,
     editingPropertyKey: null,
-    effectSelectIndex: 0,
-    addItemTypeIndex: 0,
+      addItemTypeIndex: 0,
     isMuted: false,
     player: {
       id: null,

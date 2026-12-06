@@ -33,6 +33,27 @@ class FakeAudioContext {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('preloads short samples after audio setup and reuses the decoded buffer for a step', async () => {
+  const step = '/sounds/steps/default/step-1.ogg';
+  const fetchSample = vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) }));
+  const start = vi.fn();
+  class SampleContext extends FakeAudioContext {
+    decodeAudioData = vi.fn(async () => ({ duration: 0.4 }));
+    createBufferSource() { return { buffer: null, connect: vi.fn(node => node), start }; }
+  }
+  vi.stubGlobal('window', { AudioContext: SampleContext });
+  vi.stubGlobal('fetch', fetchSample);
+  const audio = new AudioEngine();
+  await audio.preloadSamples([step]);
+  expect(audio.context).toBe(null);
+  expect(fetchSample).not.toHaveBeenCalled();
+  await audio.ensureContext();
+  await audio.preloadSamples([step, step]);
+  await audio.playSample(step);
+  expect(fetchSample).toHaveBeenCalledExactlyOnceWith(step);
+  expect(start).toHaveBeenCalledOnce();
+});
+
 describe('tile discovery cues', () => {
   it('plays one common navigation tone west, east and center after the item cue', async () => {
     const scheduleFrequency = vi.fn();

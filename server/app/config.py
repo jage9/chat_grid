@@ -9,6 +9,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field, StringConstraints
 
 from .models import WorldCoordinate
+from .sound_library import DEFAULT_UPLOAD_BYTES
 
 
 StructurePresetId = Annotated[str, Field(min_length=1, max_length=40)]
@@ -140,6 +141,12 @@ class RateLimitsConfigSection(BaseModel):
     item_update_window_ms: int = Field(default=1_000, gt=0)
 
 
+class SoundsConfigSection(BaseModel):
+    """Sound upload storage limits."""
+
+    max_upload_bytes: int = Field(default=DEFAULT_UPLOAD_BYTES, gt=0)
+
+
 class AppConfig(BaseModel):
     """Top-level application configuration document."""
 
@@ -152,6 +159,7 @@ class AppConfig(BaseModel):
     auth: AuthConfigSection = AuthConfigSection()
     livekit: LiveKitConfigSection = LiveKitConfigSection()
     items: ItemsConfigSection = ItemsConfigSection()
+    sounds: SoundsConfigSection = SoundsConfigSection()
     rate_limits: RateLimitsConfigSection = RateLimitsConfigSection()
 
 

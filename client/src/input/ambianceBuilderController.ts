@@ -25,6 +25,7 @@ type AmbianceUpdateProperty = AmbianceProperty | 'soundId';
 type AmbianceEdgeAction = 'startX' | 'startY' | 'endX' | 'endY';
 type AmbianceSlideAction = 'slideX' | 'slideY';
 type AmbianceAction =
+  | 'effects'
   | 'type'
   | AmbianceProperty
   | AmbianceEdgeAction
@@ -247,14 +248,40 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
     const entries = actionEntries(ambiance);
     const currentAction = entries[index]?.id;
 
-    if (currentAction && fields.adjust(currentAction, code)) return;
+    const soundLibraryAvailable = deps.state.serverCapabilities.includes('sound_library');
+    if (currentAction && (currentAction !== 'type' || !soundLibraryAvailable) && fields.adjust(currentAction, code)) return;
     handleList(code, key, entries, (action) => {
       const current = selectedAmbiance();
       if (!current) {
         handleStaleSelection();
         return;
       }
+      if (action === 'effects') {
+        deps.openEffects?.(current.id, () => { deps.state.mode = 'worldBuilderAmbianceActions'; fields.refresh(); announceCurrentAction(); });
+        return;
+      }
       if (action === 'type') {
+        const onSelect = (soundId: string): void => {
+          if (editorSession !== ambianceRequests.session || !hasPermission()) return;
+          if (!sendUpdate(current.id, 'soundId', soundId, expectedRevision)) return;
+          deps.state.mode = 'worldBuilderAmbianceActions';
+        };
+        const onCancel = (): void => {
+          if (editorSession !== ambianceRequests.session) return;
+          if (!selectedAmbiance()) {
+            handleStaleSelection();
+            return;
+          }
+          deps.state.mode = 'worldBuilderAmbianceActions';
+          announceCurrentAction();
+        };
+        if (deps.openSoundPicker?.({
+          title: 'Select ambiance sound',
+          purpose: 'ambiance',
+          current: current.soundId,
+          onSelect,
+          onCancel,
+        })) return;
         if (getPropertyOptions(typeMetadata()).length === 0) {
           deps.updateStatus('No ambiance types are configured.');
           deps.cancel();
@@ -265,21 +292,8 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
           options: getPropertyOptions(typeMetadata()),
           selectedId: current.soundId,
           propertyHelp: () => describePropertyHelp(definition('type').label, typeMetadata(), true),
-          onSelect: (soundId) => {
-            if (editorSession !== ambianceRequests.session) return;
-            if (!hasPermission()) return;
-            if (!sendUpdate(current.id, 'soundId', soundId, expectedRevision)) return;
-            deps.state.mode = 'worldBuilderAmbianceActions';
-          },
-          onCancel: () => {
-            if (editorSession !== ambianceRequests.session) return;
-            if (!selectedAmbiance()) {
-              handleStaleSelection();
-              return;
-            }
-            deps.state.mode = 'worldBuilderAmbianceActions';
-            announceCurrentAction();
-          },
+          onSelect,
+          onCancel,
         });
         return;
       }

@@ -126,7 +126,9 @@ Each frame:
 - A ray grazing the actual endpoint of a wall run applies half-strength occlusion; exact corners inside a continuing run or formed by two walls remain fully occluded. Corner checks inspect edges on both sides of the vertex so attenuation and muffling are consistent when source and listener are exchanged.
 - Draw canvas scene.
 
-Radio metadata polling is limited to stations near a listener, deduplicated by stream URL, and uses bounded concurrent fetches so slow stations do not hold up the others. Failed fetches preserve the last known title. Requesting now-playing triggers one immediate fetch when no metadata has been collected yet.
+Radio metadata polling is limited to stations near a listener, deduplicated by stream URL, and uses bounded concurrent fetches. A failed standalone station fetch preserves the last known title. The grid can advance a playlist after confirming a source failure. Requesting now-playing triggers one immediate fetch when no metadata has been collected yet.
+
+The grid projects each playlist's current entry, elapsed time, repeat mode, and shuffle state on its item snapshot. The item action list offers the current playback controls. The apply handler checks the operator's present permission, proximity, and action revision. The grid clock uses a declared or server-measured recording duration. When neither is available, the current selection remains available for manual Next or Previous. Clients seek to the projected finite playhead when entering range and after buffering. A browser playback failure can be retried locally.
 
 ## Spatial Audio And Facing
 

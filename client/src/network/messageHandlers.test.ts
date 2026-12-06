@@ -9,7 +9,7 @@ import { createOnMessageHandler } from './messageHandlers';
 import { createInteractionBehavior } from '../items/types/interactionBehavior';
 import type { ItemBehaviorDeps } from '../items/types/runtimeShared';
 
-function setupRemoteMovement() {
+function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessageHandler>[0]> = {}) {
   const state = createInitialState();
   state.player.id = 'self';
   state.player.acousticZoneId = 'elevator:car-1';
@@ -56,6 +56,7 @@ function setupRemoteMovement() {
     audioUiCancel,
     getItemPropertyValue: (item: WorldItem, key: string) => key === 'title' ? item.title : String(item.params[key]),
     shouldAnnounceItemPropertyEcho,
+    ...overrides,
   };
   const deps = new Proxy(provided, {
     get(target, property, receiver) {
@@ -80,6 +81,45 @@ function setupRemoteMovement() {
     peerManager,
   };
 }
+
+it('preloads the grid chosen footstep recordings only once the world snapshot arrives', async () => {
+  const preloadFootsteps = vi.fn();
+  const setSoundLibrary = vi.fn();
+  const element = { classList: { add: vi.fn(), remove: vi.fn() }, focus: vi.fn() };
+  const { handler } = setupRemoteMovement({
+    preloadFootsteps,
+    setSoundLibrary,
+    getWorldGridSize: () => 41,
+    dom: {
+      connectButton: element, disconnectButton: element, focusGridButton: element,
+      canvas: element, instructions: element,
+    } as unknown as Parameters<typeof createOnMessageHandler>[0]['dom'],
+  });
+  const welcome = {
+    type: 'welcome',
+    id: 'self',
+    player: { id: 'self', nickname: 'Walker', x: 2, y: 0, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' },
+    users: [],
+    worldConfig: {
+      gridSize: 41,
+      floors: [{ id: 'ground', name: 'Ground floor', z: 0 }],
+      soundLibrary: [{ id: 'rain', name: 'Rain', source: 'builtin', kind: 'recording', url: '/sounds/rain.ogg' }],
+      footstepSets: [
+        { id: 'default', title: 'Default', urls: ['/sounds/steps/default/step-1.ogg'] },
+        { id: 'bridge', title: 'Bridge', urls: ['/sounds/steps/bridge/step-1.ogg'] },
+      ],
+    },
+  };
+  await handler(incomingMessageSchema.parse({ ...welcome, preflight: true }));
+  expect(preloadFootsteps).not.toHaveBeenCalled();
+  expect(setSoundLibrary).not.toHaveBeenCalled();
+  await handler(incomingMessageSchema.parse(welcome));
+  expect(preloadFootsteps).toHaveBeenCalledExactlyOnceWith([
+    '/sounds/steps/default/step-1.ogg',
+    '/sounds/steps/bridge/step-1.ogg',
+  ]);
+  expect(setSoundLibrary).toHaveBeenCalledExactlyOnceWith(welcome.worldConfig.soundLibrary);
+});
 
 it.each([readouts.crossElevationItems[0], { id: 'radio', x: 0, y: 0, z: 0, description: readouts.westAndBelow }])(
   'speaks the located item across elevations using the grid result even without a cached item', async ({ id, x, y, z, description }) => {

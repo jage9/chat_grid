@@ -45,7 +45,9 @@ def editor_fields(item: WorldItem) -> list[dict]:
     for key in ITEM_TYPE_EDITABLE_PROPERTIES.get(item.type, ()):
         if _visible(values, metadata.get(key, {}).get("visibleWhen", {})):
             value = values.get(key, "")
-            if isinstance(value, list):
+            if key == "emitEffects":
+                value = len(value)
+            elif isinstance(value, list):
                 value = ",".join(str(entry) for entry in value)
             rows.append({"id": key, "value": value})
     return rows
@@ -115,6 +117,8 @@ def resolve_edit(item: WorldItem, edit: ItemFieldEdit) -> str | bool | int | flo
     metadata: dict[str, Any] = ITEM_TYPE_PROPERTY_METADATA[item.type].get(
         edit.field, {}
     )
+    if edit.field == "emitEffects":
+        raise ValueError("Open the Effects menu to change this chain.")
     current = field["value"]
     options = metadata.get("options", [])
     kind = metadata.get("valueType", "text")

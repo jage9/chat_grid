@@ -1,7 +1,7 @@
 {
   "platformOnly": [
     {"id": "platform", "label": "Platforms", "tooltip": "Create or edit flat platforms, including disconnected islands."},
-    {"id":"worldIssues","label":"World issues","tooltip":"Check incline landings, teleporter destinations and named regions for missing platforms."}
+    {"id":"worldIssues","label":"World issues","tooltip":"Check landing support and missing or unavailable sound assignments."}
   ],
   "structure": [
     {"id": "wall", "label": "Walls", "tooltip": "Add a wall or edit walls at any elevation."},
@@ -9,7 +9,7 @@
     {"id": "region", "label": "Regions", "tooltip": "Add a named region or edit regions at any elevation."},
     {"id": "travelator", "label": "Travelators", "tooltip": "Create or edit a moving sidewalk."},
     {"id": "incline", "label": "Inclines", "tooltip": "Create or edit stairs and ramps between platforms."},
-    {"id":"worldIssues","label":"World issues","tooltip":"Check incline landings, teleporter destinations and named regions for missing platforms."}
+    {"id":"worldIssues","label":"World issues","tooltip":"Check landing support and missing or unavailable sound assignments."}
   ],
   "revoked": []
 }

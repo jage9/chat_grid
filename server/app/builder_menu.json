@@ -5,6 +5,7 @@
   {"id":"travelator","label":"Travelators","tooltip":"Create or edit a moving sidewalk.","permissions":["world.structure.edit"]},
   {"id":"incline","label":"Inclines","tooltip":"Create or edit stairs and ramps between platforms.","permissions":["world.structure.edit"]},
   {"id":"platform","label":"Platforms","tooltip":"Create or edit flat platforms, including disconnected islands.","permissions":["world.platform.edit"]},
-  {"id":"worldIssues","label":"World issues","tooltip":"Check incline landings, teleporter destinations and named regions for missing platforms.","permissions":["world.structure.edit","world.platform.edit"]},
+  {"id":"sounds","label":"Sounds","tooltip":"Browse and manage the grid's sound library.","permissions":["world.sound.link","world.sound.upload"]},
+  {"id":"worldIssues","label":"World issues","tooltip":"Check landing support and missing or unavailable sound assignments.","permissions":["world.structure.edit","world.platform.edit","world.sound.link","world.sound.upload"]},
   {"id":"checkpoints","label":"World checkpoints","tooltip":"Save the authored world, preview checkpoints, or restore one.","permissions":["world.checkpoint.capture","world.checkpoint.view"]}
 ]

@@ -115,7 +115,6 @@ export function runDisconnectFlow(deps: ConnectFlowDeps, terminalReason?: string
   deps.state.itemPropertyKeys = [];
   deps.state.itemPropertyIndex = 0;
   deps.state.editingPropertyKey = null;
-  deps.state.effectSelectIndex = 0;
 
   deps.mediaSetConnecting(false);
   deps.dom.connectButton.classList.remove('hidden');

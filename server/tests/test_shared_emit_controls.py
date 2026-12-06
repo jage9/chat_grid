@@ -26,8 +26,7 @@ EMIT_KEYS = {
     "emitSoundTempo",
     "emitInitialDelay",
     "emitLoopDelay",
-    "emitEffect",
-    "emitEffectValue",
+    "emitEffects",
     "directional",
     "facing",
 }
@@ -64,10 +63,7 @@ def test_shared_emit_controls_are_composed_for_each_eligible_plugin(world) -> No
             else:
                 assert visible_when["emitSound"] == "!"
         assert module.PROPERTY_METADATA["facing"]["visibleWhen"]["directional"] is True
-        assert (
-            module.PROPERTY_METADATA["emitEffectValue"]["visibleWhen"]["emitEffect"]
-            == "!off"
-        )
+        assert module.PROPERTY_METADATA["emitEffects"]["valueType"] == "effects"
 
 
 @pytest.mark.parametrize("item_type", EMIT_TYPES)
@@ -87,8 +83,9 @@ def test_shared_emit_updates_normalize_and_persist(tmp_path, world, item_type) -
             "emitSoundTempo": 60,
             "emitInitialDelay": 1.22,
             "emitLoopDelay": 3.44,
-            "emitEffect": "echo",
-            "emitEffectValue": 63.24,
+            "emitEffects": [
+                {"effect": "echo", "value": 63.24, "amount": 50, "bypass": False}
+            ],
             "directional": "on",
             "facing": 45,
         }
@@ -101,7 +98,7 @@ def test_shared_emit_updates_normalize_and_persist(tmp_path, world, item_type) -
     assert saved[0]["params"]["emitSound"] == ""
     loaded = ItemService(state_file=state_file).items[item.id]
     assert loaded.params["emitSound"] == ""
-    assert loaded.params["emitEffect"] == "echo"
+    assert loaded.params["emitEffects"] == item.params["emitEffects"]
     assert loaded.params["directional"] is True
 
 
@@ -141,15 +138,14 @@ def test_shared_emit_composition_preserves_fields_after_fixture_filtering() -> N
     assert validated["emitRange"] == 12
 
 
-def test_radio_station_does_not_receive_shared_emit_controls() -> None:
-    """Radio playback settings remain separate from configurable emitters."""
+def test_radio_station_uses_shared_source_and_volume_fields() -> None:
+    """The radio retains its controls and uses the shared sound properties."""
 
     module = cast(Any, ITEM_MODULES["radio_station"])
-    shared_only_keys = EMIT_KEYS - {"emitRange", "facing"}
-    assert not shared_only_keys.intersection(module.EDITABLE_PROPERTIES)
-    assert not shared_only_keys.intersection(module.PARAM_KEYS)
-    assert "emitVolume" not in module.PROPERTY_METADATA
-    assert "emitEffect" not in module.PROPERTY_METADATA
+    assert {"emitSound", "emitVolume"} <= set(module.EDITABLE_PROPERTIES)
+    assert module.PROPERTY_METADATA["emitSound"]["valueType"] == "sound"
+    assert "streamUrl" not in module.EDITABLE_PROPERTIES
+    assert "mediaVolume" not in module.EDITABLE_PROPERTIES
 
 
 @pytest.mark.parametrize("item_type", ["clock", "teleporter"])

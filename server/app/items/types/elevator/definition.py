@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from ...emit_validation import EMIT_EFFECT_OPTIONS
 
 LABEL = "elevator"
 TOOLTIP = "An elevator with configurable stops, a shared shaft and timed doors."
@@ -19,8 +18,7 @@ EDITABLE_PROPERTIES: tuple[str, ...] = (
     "emitSoundTempo",
     "emitInitialDelay",
     "emitLoopDelay",
-    "emitEffect",
-    "emitEffectValue",
+    "emitEffects",
     "emitSound",
 )
 CAPABILITIES: tuple[str, ...] = ("editable", "deletable", "usable")
@@ -48,8 +46,7 @@ DEFAULT_PARAMS: dict = {
     "emitSoundTempo": 50,
     "emitInitialDelay": 0,
     "emitLoopDelay": 0,
-    "emitEffect": "off",
-    "emitEffectValue": 50,
+    "emitEffects": [],
     "emitSound": "",
 }
 PARAM_KEYS: tuple[str, ...] = (
@@ -69,8 +66,7 @@ PARAM_KEYS: tuple[str, ...] = (
     "emitSoundTempo",
     "emitInitialDelay",
     "emitLoopDelay",
-    "emitEffect",
-    "emitEffectValue",
+    "emitEffects",
     "emitSound",
 )
 
@@ -163,15 +159,11 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "tooltip": "Delay in seconds between each playing of the emitted audio.",
         "range": {"min": 0, "max": 300, "step": 0.1},
     },
-    "emitEffect": {
-        "valueType": "list",
-        "tooltip": "Effect applied to the elevator's emitted sound.",
-        "options": list(EMIT_EFFECT_OPTIONS),
-    },
-    "emitEffectValue": {
-        "valueType": "number",
-        "tooltip": "Amount of the selected emitted sound effect.",
-        "range": {"min": 0, "max": 100, "step": 0.1},
+    "emitEffects": {
+        "valueType": "effects",
+        "label": "Effects",
+        "tooltip": "Open the ordered effects applied to this emitted sound.",
+        "visibleWhen": {"emitSound": "!"},
     },
     "emitSound": {
         "valueType": "sound",

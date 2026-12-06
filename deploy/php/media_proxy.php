@@ -295,14 +295,18 @@ function resolve_host_ips($host)
 
 function validate_public_ip($ip)
 {
+    if (defined('FILTER_FLAG_GLOBAL_RANGE') && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) === false) {
+        return false;
+    }
     return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
 }
 
-function validate_target_url($url, $allowlistSuffixes, &$error)
+function validate_target_url($url, $allowlistSuffixes, &$error, &$pinnedAddress)
 {
     $error = '';
+    $pinnedAddress = '';
     $parsed = parse_url($url);
-    if ($parsed === false || !isset($parsed['scheme']) || !isset($parsed['host'])) {
+    if ($parsed === false || !isset($parsed['scheme']) || !isset($parsed['host']) || isset($parsed['user']) || isset($parsed['pass'])) {
         $error = 'invalid url';
         return false;
     }
@@ -313,7 +317,7 @@ function validate_target_url($url, $allowlistSuffixes, &$error)
         return false;
     }
 
-    $host = strtolower((string) $parsed['host']);
+    $host = trim(strtolower((string) $parsed['host']), '[]');
     if ($host === 'localhost' || $host === '127.0.0.1' || $host === '::1') {
         $error = 'forbidden host';
         return false;
@@ -349,8 +353,24 @@ function validate_target_url($url, $allowlistSuffixes, &$error)
             return false;
         }
     }
+    if (!filter_var($host, FILTER_VALIDATE_IP)) {
+        $port = isset($parsed['port']) ? (int) $parsed['port'] : ($scheme === 'https' ? 443 : 80);
+        $address = $resolved[0];
+        if (strpos($address, ':') !== false) {
+            $address = '[' . $address . ']';
+        }
+        $pinnedAddress = $host . ':' . $port . ':' . $address;
+    }
 
     return true;
+}
+
+function pin_public_media_connection($handle, $address)
+{
+    curl_setopt($handle, CURLOPT_PROXY, '');
+    if ($address !== '') {
+        curl_setopt($handle, CURLOPT_RESOLVE, array($address));
+    }
 }
 
 function resolve_redirect_url($baseUrl, $location)
@@ -434,12 +454,12 @@ function normalize_dropbox_url($url)
     return $scheme . '://' . $auth . $hostPort . $path . $queryString . $fragment;
 }
 
-function resolve_safe_redirect_chain($initialUrl, $allowlistSuffixes, $requestHeaders, $maxRedirects, &$error)
+function resolve_safe_redirect_chain($initialUrl, $allowlistSuffixes, $requestHeaders, $maxRedirects, &$error, &$pinnedAddress)
 {
     $error = '';
     $currentUrl = $initialUrl;
     for ($hop = 0; $hop <= $maxRedirects; $hop += 1) {
-        if (!validate_target_url($currentUrl, $allowlistSuffixes, $error)) {
+        if (!validate_target_url($currentUrl, $allowlistSuffixes, $error, $pinnedAddress)) {
             return '';
         }
 
@@ -454,6 +474,7 @@ function resolve_safe_redirect_chain($initialUrl, $allowlistSuffixes, $requestHe
         }
 
         curl_setopt($ch, CURLOPT_URL, $currentUrl);
+        pin_public_media_connection($ch, $pinnedAddress);
         curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
         curl_setopt($ch, CURLOPT_MAXREDIRS, 0);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
@@ -546,7 +567,8 @@ if ($range !== '') {
 }
 
 $resolveError = '';
-$finalUrl = resolve_safe_redirect_chain($rawUrl, $allowlistSuffixes, $requestHeaders, 5, $resolveError);
+$pinnedAddress = '';
+$finalUrl = resolve_safe_redirect_chain($rawUrl, $allowlistSuffixes, $requestHeaders, 5, $resolveError, $pinnedAddress);
 if ($finalUrl === '') {
     if (strpos($resolveError, 'invalid url') === 0 || strpos($resolveError, 'unsupported scheme') === 0) {
         send_text(400, $resolveError);
@@ -565,6 +587,7 @@ if ($finalUrl === '') {
 }
 
 curl_setopt($ch, CURLOPT_URL, $finalUrl);
+pin_public_media_connection($ch, $pinnedAddress);
 curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
 curl_setopt($ch, CURLOPT_MAXREDIRS, 0);
 curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);

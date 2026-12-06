@@ -21,6 +21,7 @@ STATE_FILES = [
     "platforms.json",
     "travelators.json",
     "inclines.json",
+    "sounds.json",
 ]
 # A save cut off partway through, well-formed JSON of the wrong shape, and the
 # right shape holding an invalid entry.
@@ -95,6 +96,18 @@ def change_everything(world: World) -> None:
         }
     )
     server.item_service.piano_songs[f"song-{uuid.uuid4().hex}"] = {"notes": []}
+    server.sound_library.restore_state(
+        [
+            *server.sound_library.dump_state(),
+            {
+                "id": f"sound-{uuid.uuid4().hex}",
+                "name": "Radio",
+                "source": "link",
+                "kind": "stream",
+                "url": "https://example.com/listen",
+            },
+        ]
+    )
 
 
 def set_aside_copies(directory: Path, name: str) -> list[Path]:
@@ -143,6 +156,7 @@ def test_readable_state_files_are_not_set_aside(
     assert len(reloaded.server.travelator_service.travelators) == 2
     assert len(reloaded.server.incline_service.inclines) == 2
     assert len(reloaded.server.item_service.piano_songs) == 2
+    assert len(reloaded.server.sound_library.resources) == 2
 
 
 def test_interrupted_save_leaves_every_previous_file_intact(
@@ -275,6 +289,7 @@ def test_symlinked_state_file_keeps_its_link(
     assert len(reloaded.server.travelator_service.travelators) == 1
     assert len(reloaded.server.incline_service.inclines) == 1
     assert len(reloaded.server.item_service.piano_songs) == 1
+    assert len(reloaded.server.sound_library.resources) == 1
 
 
 def test_unreadable_symlinked_state_file_is_set_aside_at_its_target(

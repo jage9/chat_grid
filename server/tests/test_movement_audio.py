@@ -67,6 +67,51 @@ async def test_step_sound_keeps_the_acknowledged_landing_while_delivery_yields(
     assert (sound.x, sound.y, sound.z) == (2, 0, 0)
 
 
+async def test_actor_and_fast_observer_receive_step_before_a_slow_observer_resumes(
+    world, monkeypatch
+):
+    actor = world.join("Walker", x=1, y=0)
+    fast = world.join("Ready")
+    slow = world.join("Stalled")
+    resume = asyncio.Event()
+    fast_finished = asyncio.Event()
+    world.transport.clear()
+    original = world.transport.deliver
+
+    async def deliver(client, packet):
+        if client is slow and isinstance(packet, BroadcastPositionPacket):
+            await resume.wait()
+        delivered = await original(client, packet)
+        if (
+            isinstance(packet, WorldSoundPacket)
+            and world.transport.packets_of_type(actor, WorldSoundPacket)
+            and world.transport.packets_of_type(fast, WorldSoundPacket)
+        ):
+            fast_finished.set()
+        return delivered
+
+    monkeypatch.setattr(world.transport, "deliver", deliver)
+    moving = asyncio.create_task(
+        world.server._handle_message(actor, json.dumps(dict(type="move", dx=1, dy=0)))
+    )
+    try:
+        await asyncio.wait_for(fast_finished.wait(), timeout=1)
+        assert not world.transport.packets_of_type(slow, WorldSoundPacket)
+    finally:
+        resume.set()
+        await moving
+    for recipient in (actor, fast, slow):
+        movement = [
+            message
+            for message in world.transport.packets_to(recipient)
+            if isinstance(message, (BroadcastPositionPacket, WorldSoundPacket))
+        ]
+        assert [type(message) for message in movement] == [
+            BroadcastPositionPacket,
+            WorldSoundPacket,
+        ]
+
+
 async def test_grid_selects_surface_entrance_and_boarding_without_rescanning(
     make_world, tmp_path, monkeypatch
 ):

@@ -42,6 +42,7 @@ from .names import (
     normalize_nickname,
     normalize_username,
 )
+from . import effect_editor
 from .world_readouts import entry as readout_entry, readout, project_arrival
 from .acoustic_zones import (
     client_acoustic_zone_id,
@@ -103,6 +104,8 @@ from .item_catalog import (
 )
 from .item_runtime import ItemRuntime
 from .item_service import ItemService
+from . import sound_library_actions
+from .sound_library import DEFAULT_UPLOAD_BYTES, SoundLibrary, SoundLibraryRequest
 from .world_state import CheckpointError, PAGE_SIZE, WorldStateStore
 from .world_restore import incline_landings, public_world, reconcile_world_restore
 from .world_gate import WorldMutationGate
@@ -178,6 +181,7 @@ from .models import (
     MovementPolicyPacket,
     ItemUpsertPacket,
     ItemRemovePacket,
+    EffectEditorPacket,
     WorldReadoutPacket,
     PingPacket,
     PongPacket,
@@ -333,6 +337,7 @@ class SignalingServer:
         footstep_sounds_dir: Path | None = None,
         start_square: tuple[int, int, int] | None = None,
         motd: str = "",
+        max_sound_upload_bytes: int = DEFAULT_UPLOAD_BYTES,
     ):
         """Initialize runtime state, TLS context, and item service."""
 
@@ -381,6 +386,7 @@ class SignalingServer:
             if state_file and self.world_store.active_directory is not None
             else None
         )
+        blob_dir = state_file.parent / "sound-files" if state_file else None
         state_file = self.world_store.active_state_file()
         self._world_gate = WorldMutationGate()
         self.platform_service = PlatformService(
@@ -421,6 +427,19 @@ class SignalingServer:
             sounds_dir=ambiance_sounds_dir,
             geometry=self.platform_service,
         )
+        self.sound_library = SoundLibrary(
+            state_file=state_file.with_name("sounds.json") if state_file else None,
+            blob_dir=blob_dir if state_file is not None else None,
+            builtin_ambiances={
+                entry.id: (entry.title, entry.url)
+                for entry in self.ambiance_service.ambiance_types
+            },
+            max_upload_bytes=max_sound_upload_bytes,
+            chunk_bytes=max(0, (self.max_message_size - 512) * 3 // 4),
+        )
+        self.ambiance_service.validate_library_sound = (
+            self.sound_library.validate_ambiance
+        )
         self.travelator_service = TravelatorService(
             state_file=state_file.with_name("travelators.json") if state_file else None,
             geometry=self.platform_service,
@@ -433,6 +452,7 @@ class SignalingServer:
             self.platform_service,
             self.travelator_service,
             self.incline_service,
+            self.sound_library,
         )
         self.item_runtime = ItemRuntime(self)
         self.teleport_targets = TeleportTargetRuntime(
@@ -921,6 +941,15 @@ class SignalingServer:
         """Serve public login branding and same-origin session cookie helpers."""
 
         path = request.path.split("?", 1)[0]
+        sound_prefix = self._base_path_join("auth/session/sounds/")
+        if path.startswith(sound_prefix):
+            identifier = path[len(sound_prefix) :]
+            return await asyncio.to_thread(
+                sound_library_actions.serve_asset,
+                self.sound_library,
+                request,
+                identifier,
+            )
         if path == self._base_path_join("auth/session/branding"):
             branding = self._grid_branding().model_dump_json(exclude={"type"})
             headers = Headers()
@@ -1615,16 +1644,12 @@ class SignalingServer:
         movement_audio = landing_sounds(
             self, client, origin, walking=not travelator_step, boarded=boarded
         )
-        await self.delivery.send(
-            client,
-            position_packet,
+        await asyncio.gather(
+            self.delivery.send_ordered(client, (position_packet, *movement_audio)),
+            self.delivery.broadcast(
+                position_packet, exclude=client, following=movement_audio
+            ),
         )
-        await self.delivery.broadcast(
-            position_packet,
-            exclude=client,
-        )
-        for sound in movement_audio:
-            await self.delivery.broadcast(sound)
         for crossed_wall in crossed_walls:
             await self._play_wall_contact(crossed_wall, client)
         await self.item_runtime.sync_carried_items(client)
@@ -1770,6 +1795,7 @@ class SignalingServer:
     async def _disconnect_client(self, client: ClientConnection) -> None:
         """Retire presence/runtime state exactly once while holding the world gate."""
 
+        self.sound_library.abort_uploads(client.id)
         self.media_authorization.change(client.id, None, client.media_token_expires_at)
         self._door_action_snapshots.pop(client.id, None)
         if self.authenticated_clients.get(client.websocket) is client:
@@ -1888,6 +1914,7 @@ class SignalingServer:
             "door_interact",
             "builder_authoring",
             "item_actions",
+            "sound_library",
         ]
         if self.livekit_enabled:
             capabilities.append("livekit_voice")
@@ -1928,6 +1955,7 @@ class SignalingServer:
                 ],
                 "structurePresets": self.structure_service.preset_snapshot(),
                 "ambianceTypes": self.ambiance_service.ambiance_type_snapshot(),
+                "soundLibrary": self.sound_library.catalog(),
                 "footstepSets": [
                     entry.model_dump() for entry in self.platform_service.footstep_sets
                 ],
@@ -4187,6 +4215,10 @@ class SignalingServer:
             )
             return
 
+        if isinstance(packet, EffectEditorPacket):
+            await effect_editor.handle(self, client, packet)
+            return
+
         if isinstance(packet, WorldReadoutPacket):
             await self.delivery.send(client, readout(self, client, packet))
             return
@@ -4319,6 +4351,10 @@ class SignalingServer:
 
         if isinstance(packet, GridSettingsPacket):
             await self._handle_grid_settings(client, packet)
+            return
+
+        if isinstance(packet, SoundLibraryRequest):
+            await sound_library_actions.handle(self, client, packet)
             return
 
         if isinstance(packet, CommandTextRequestPacket):
@@ -4613,7 +4649,7 @@ class SignalingServer:
         the wall.
         """
 
-        sound = str(wall.contactSound).strip()
+        sound = self.sound_library.resolve(wall.contactSound.strip())
         if not sound:
             return
         await self.delivery.send(
@@ -4955,6 +4991,7 @@ def run() -> None:
         livekit_room_name=config.livekit.room_name,
         max_carried_items=config.items.max_carried_items,
         max_items_per_user=config.items.max_items_per_user,
+        max_sound_upload_bytes=config.sounds.max_upload_bytes,
         rate_limits=config.rate_limits,
     )
     asyncio.run(server.start())

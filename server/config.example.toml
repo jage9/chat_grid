@@ -46,6 +46,10 @@ state_save_debounce_ms = 200
 # Maximum delay before a pending state write is forced.
 state_save_max_delay_ms = 1000
 
+[sounds]
+# Size limit for uploaded recordings and playlists, in bytes.
+max_upload_bytes = 25000000
+
 # World Builder wall presets. Add more named tables as needed.
 [world.structure_presets.brick]
 title = "Brick"

@@ -6,12 +6,11 @@ LABEL = "radio"
 TOOLTIP = "Can play stations from the Internet. Tune multiple to the same station and they will sync up."
 EDITABLE_PROPERTIES: tuple[str, ...] = (
     "title",
-    "streamUrl",
+    "emitSound",
     "enabled",
-    "mediaVolume",
+    "emitVolume",
     "mediaChannel",
-    "mediaEffect",
-    "mediaEffectValue",
+    "emitEffects",
     "facing",
     "emitRange",
 )
@@ -23,24 +22,22 @@ EMIT_RANGE = 10
 DIRECTIONAL = True
 DEFAULT_TITLE = "radio"
 DEFAULT_PARAMS: dict = {
-    "streamUrl": "",
+    "emitSound": "",
     "enabled": True,
-    "mediaVolume": 50,
+    "emitVolume": 50,
     "mediaChannel": "stereo",
-    "mediaEffect": "off",
-    "mediaEffectValue": 50,
+    "emitEffects": [],
     "stationName": "",
     "nowPlaying": "",
     "facing": 0,
     "emitRange": 10,
 }
 PARAM_KEYS: tuple[str, ...] = (
-    "streamUrl",
+    "emitSound",
     "enabled",
-    "mediaVolume",
+    "emitVolume",
     "mediaChannel",
-    "mediaEffect",
-    "mediaEffectValue",
+    "emitEffects",
     "stationName",
     "nowPlaying",
     "facing",
@@ -48,14 +45,6 @@ PARAM_KEYS: tuple[str, ...] = (
 )
 
 CHANNEL_OPTIONS: tuple[str, ...] = ("stereo", "mono", "left", "right")
-EFFECT_OPTIONS: tuple[str, ...] = (
-    "reverb",
-    "echo",
-    "flanger",
-    "high_pass",
-    "low_pass",
-    "off",
-)
 
 PROPERTY_METADATA: dict[str, dict[str, object]] = {
     "title": {
@@ -63,18 +52,20 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "tooltip": "Display name spoken and shown for this item.",
         "maxLength": 80,
     },
-    "streamUrl": {
-        "valueType": "text",
-        "tooltip": "Audio stream URL used by this radio.",
+    "emitSound": {
+        "valueType": "sound",
+        "label": "Emitted sound",
+        "tooltip": "Choose a recording, live station or playlist for this radio.",
         "maxLength": 2048,
     },
     "enabled": {
         "valueType": "boolean",
         "tooltip": "Turns playback on or off for this radio.",
     },
-    "mediaVolume": {
+    "emitVolume": {
+        "label": "Volume",
         "valueType": "number",
-        "tooltip": "Playback media volume percent for this radio.",
+        "tooltip": "Playback volume percent for this radio.",
         "range": {"min": 0, "max": 100, "step": 1},
     },
     "mediaChannel": {
@@ -82,16 +73,11 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "tooltip": "Select how the station audio channels are rendered.",
         "options": list(CHANNEL_OPTIONS),
     },
-    "mediaEffect": {
-        "valueType": "list",
-        "tooltip": "Select the active radio effect.",
-        "options": list(EFFECT_OPTIONS),
-    },
-    "mediaEffectValue": {
-        "valueType": "number",
-        "tooltip": "Amount for the selected effect.",
-        "range": {"min": 0, "max": 100, "step": 0.1},
-        "visibleWhen": {"mediaEffect": "!off"},
+    "emitEffects": {
+        "valueType": "effects",
+        "label": "Effects",
+        "tooltip": "Open the ordered effects applied to this emitted sound.",
+        "visibleWhen": {"emitSound": "!"},
     },
     "stationName": {
         "valueType": "text",

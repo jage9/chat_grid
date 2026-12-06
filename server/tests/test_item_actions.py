@@ -66,7 +66,7 @@ async def test_map_cells_share_canonical_item_geometry_and_order(world: World):
     projection = await query(case["position"])
     assert projection.itemOrder == case["itemOrder"]
     assert {
-        key: [action.model_dump() for action in value]
+        key: [action.model_dump(exclude_none=True) for action in value]
         for key, value in projection.items.items()
     } == case["items"]
     assert (await query([2, 1, 0])).itemOrder == []

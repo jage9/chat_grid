@@ -7,6 +7,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/auth/session/branding': 'http://127.0.0.1:8765',
+      '/auth/session/sounds': 'http://127.0.0.1:8765',
       '/ws': {
         target: 'ws://127.0.0.1:8765',
         ws: true,

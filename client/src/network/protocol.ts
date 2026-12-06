@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { builderFieldSchema, builderFieldsSchema, builderProjectionSchema } from '../state/builderCatalog';
+import { soundLibraryResultSchema, soundLibraryUpdateSchema, soundResourceSchema, type SoundLibraryRequest } from './soundLibraryProtocol';
 import { pinPolicySchema } from '../state/pinPolicy';
 import { doorActionTargetSchema } from '../state/doorActions';
 
@@ -48,6 +49,22 @@ const commandTextResultSchema = z.object({
   prompt: z.object({ title: z.string(), label: z.string(), initial: z.string(), maxLength: z.number().int().nonnegative(), submitLabel: z.string() }).nullish(),
 });
 
+export const itemSoundPlaybackSchema = z.object({
+  kind: z.enum(['recording', 'stream', 'playlist']),
+  url: z.string().nullish(),
+  entryKind: z.enum(['recording', 'stream']).nullish(),
+  entryName: z.string().nullish(),
+  sequence: z.number().int().positive().nullish(),
+  actionRevision: z.number().int().positive().nullish(),
+  elapsedMs: z.number().int().nonnegative(),
+  duration: z.number().positive().nullish(),
+  repeat: z.enum(['off', 'one', 'all']).nullish(),
+  shuffle: z.boolean().nullish(),
+});
+
+export const itemPlaybackActions = ['next', 'previous', 'repeat', 'shuffle'] as const;
+export type ItemPlaybackAction = typeof itemPlaybackActions[number];
+
 export const itemSchema = z.object({
   id: z.string(),
   type: z.string().min(1),
@@ -66,6 +83,7 @@ export const itemSchema = z.object({
   capabilities: z.array(z.string()),
   useSound: z.string().optional(),
   emitSound: z.string().optional(),
+  soundPlayback: itemSoundPlaybackSchema.nullish(),
   params: z.record(z.string(), z.unknown()),
   carrierId: z.string().nullable().optional(),
   display: z.record(z.string(), z.string()).optional(),
@@ -89,7 +107,19 @@ export const itemSchema = z.object({
   ),
 });
 
+const effectStageSchema = z.object({
+  effect: z.enum(['reverb', 'echo', 'flanger', 'low_pass', 'high_pass', 'distortion', 'tremolo', 'ring_modulation', 'wah', 'delay']),
+  value: z.number(), amount: z.number(), bypass: z.boolean(),
+});
+const effectEditorResult = z.object({
+  type: z.literal('effect_editor_result'), requestId: z.string(), ok: z.boolean(), message: z.string(),
+  page: z.string(), title: z.string(), revision: z.string(), chain: z.array(effectStageSchema),
+  rows: z.array(z.object({ id: z.string(), label: z.string(), tooltip: z.string(),
+    left: z.string().optional(), right: z.string().optional(), pageUp: z.string().optional(), pageDown: z.string().optional() })),
+});
+
 export const ambianceRegionSchema = z.object({
+  effects: z.array(effectStageSchema).optional(),
   id: z.string(),
   name: z.string().min(1),
   soundId: z.string().min(1),
@@ -203,7 +233,7 @@ const structurePresetSchema = z.object({
   contactSound: z.string(),
 });
 
-const itemControlType = z.enum(['boolean', 'text', 'number', 'list', 'sound']);
+const itemControlType = z.enum(['boolean', 'text', 'number', 'list', 'sound', 'effects']);
 
 // Future controls may have a different options/range shape. Remove just those
 // fields before validating the rest of the welcome packet as usual.
@@ -299,6 +329,7 @@ export const welcomeMessageSchema = z.object({
       ),
       structurePresets: z.array(structurePresetSchema).optional(),
       ambianceTypes: z.array(ambianceTypeSchema).optional(),
+      soundLibrary: z.array(soundResourceSchema).optional(),
       footstepSets: z.array(z.object({ id: z.string().min(1), title: z.string().min(1), urls: z.array(z.string().min(1)) })).optional(),
     })
     .optional(),
@@ -579,14 +610,17 @@ export const itemActionsResultSchema = z.object({
   requestId: z.string(),
   itemOrder: z.array(z.string()).optional(),
   defaultUseItemId: z.string().nullish(),
-  items: z.record(z.string(), z.array(z.object({ id: z.string(), label: z.string(), tooltip: z.string() }))),
+  items: z.record(z.string(), z.array(z.object({
+    id: z.string(), label: z.string(), tooltip: z.string(),
+    expectedRevision: z.number().int().positive().nullish(),
+  }))),
 });
 
 export const itemActionResultSchema = z.object({
   type: z.literal('item_action_result'),
   acceptedField: z.object({ id: z.string(), value: z.union([z.string(), z.number(), z.boolean()]), displayValue: z.string().optional() }).nullish(),
   ok: z.boolean(),
-  action: z.enum(['add', 'duplicate', 'pickup', 'drop', 'delete', 'transfer', 'hand', 'use', 'secondary_use', 'update']),
+  action: z.enum(['add', 'duplicate', 'pickup', 'drop', 'delete', 'transfer', 'hand', 'use', 'secondary_use', 'playback', 'update']),
   message: z.string(),
   itemId: z.string().optional(),
   requestId: z.string().nullish(),
@@ -896,6 +930,7 @@ const checkpointResultSchema = z.object({
 const worldRestoredSchema = z.object({
   type: z.literal('world_restored'), items: z.array(itemSchema), structures: z.array(wallStructureSchema),
   ambiances: z.array(ambianceRegionSchema), regions: z.array(namedRegionSchema),
+  soundLibrary: z.array(soundResourceSchema).optional(),
   travelators: z.array(travelatorSchema).optional(),
   inclines: z.array(inclineSchema).optional(),
   platforms: z.array(platformSchema).optional(),
@@ -937,10 +972,13 @@ export type BuilderAuthoring = {
 };
 
 export const incomingMessageSchema = z.discriminatedUnion('type', [
+  soundLibraryResultSchema,
+  soundLibraryUpdateSchema,
   doorActionsSchema,
   commandMenuResultSchema,
   commandTextResultSchema,
   commandAccessUpdateSchema,
+  effectEditorResult,
   worldReadoutResultSchema,
   locationArrivalSchema,
   climbRefusedSchema,
@@ -1029,11 +1067,14 @@ type DraftAuthoring<Kind extends string, IdKey extends string, Draft> = { type: 
 type DraftDelete<Kind extends string, IdKey extends string> = { type: `${Kind}_delete`; expectedRevision: string; requestId?: string } & Record<IdKey, string>;
 
 export type OutgoingMessage =
+  | { type: 'effect_editor'; requestId: string; target: 'voice' | 'item' | 'ambiance'; targetId: string; action: string; page: string; revision: string; voice?: z.infer<typeof effectStageSchema>[] }
+  | SoundLibraryRequest
   | { type: 'grid_settings'; action: 'inspect' | 'set'; requestId: string; field?: string; value?: string; expectedRevision?: number }
   | { type: 'command_menu'; requestId: string; supportedIds: string[]; localFacts: Record<string, boolean> }
   | { type: 'command_text_request'; requestId: string; commandId: TextCommand; targetId?: string }
   | BuilderAuthoring
   | { type: 'item_interaction'; itemId: string; requestId: string; action: ItemInteractionAction; value?: string; sessionId?: string }
+  | { type: 'item_playback_action'; itemId: string; action: ItemPlaybackAction; expectedRevision: number }
   | { type: 'item_session_exit'; itemId: string; sessionId: string }
   | { type: 'elevator_select_floor'; itemId: string; z: number }
   | DoorAction

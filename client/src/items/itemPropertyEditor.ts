@@ -2,6 +2,7 @@ import { handleMenuRowKey } from '../input/listController';
 import { getEditSessionAction } from '../input/editSession';
 import { type WorldItem } from '../state/gameState';
 import type { OptionSelectorRequest } from '../input/optionSelector';
+import type { SoundPickerRequest } from '../input/soundLibraryController';
 import { applyNumericPropertyKey, announcePropertyValue, formatPropertyRow, getPropertyOptions, propertyOperation } from '../input/propertyControls';
 import type { IncomingMessage } from '../network/protocol';
 
@@ -22,6 +23,7 @@ export type ItemPropertyChange = {
  * Dependencies required to drive item property inspect/edit flows.
  */
 type EditorDeps = {
+  openEffects?: (id: string, back: () => void) => void;
   state: {
     mode: string;
     selectedItemId: string | null;
@@ -40,6 +42,8 @@ type EditorDeps = {
   openOptionSelector: (request: OptionSelectorRequest) => void;
   closeOptionSelector?: (request: OptionSelectorRequest) => boolean;
   isOptionSelectorActive?: (request: OptionSelectorRequest) => boolean;
+  openSoundPicker?: (request: SoundPickerRequest) => boolean;
+  closeSoundPicker?: (request: SoundPickerRequest) => boolean;
   describeItemPropertyHelp: (item: WorldItem, key: string) => string;
   getItemPropertyMetadata: (
     itemType: WorldItem['type'],
@@ -84,10 +88,13 @@ export function createItemPropertyEditor(deps: EditorDeps): {
   let session = 0;
   let draftVersion: number | undefined;
   let activeChoice: OptionSelectorRequest | null = null;
+  let activeSound: SoundPickerRequest | null = null;
 
   function reset(): void {
     if (activeChoice) deps.closeOptionSelector?.(activeChoice);
     activeChoice = null;
+    if (activeSound) deps.closeSoundPicker?.(activeSound);
+    activeSound = null;
     session += 1;
     queued.length = 0;
     pending = null;
@@ -233,7 +240,31 @@ export function createItemPropertyEditor(deps: EditorDeps): {
         deps.sfxUiCancel();
         return;
       }
+      if (selectedKey === 'emitEffects') {
+        deps.openEffects?.(itemId, () => { deps.state.mode = 'itemProperties'; deps.updateStatus(deps.itemPropertyLabel(selectedKey)); });
+        return;
+      }
       const metadata = deps.getItemPropertyMetadata(item.type, selectedKey);
+      if (selectedKey === 'useSound' || selectedKey === 'emitSound') {
+        const source = item.editorFields?.find(field => field.id === selectedKey)?.value ?? item[selectedKey] ?? '';
+        const selectorSession = session;
+        const request: SoundPickerRequest = {
+          title: `Select ${deps.itemPropertyLabel(selectedKey)}`,
+          purpose: selectedKey === 'useSound' ? 'one-shot' : 'continuous',
+          current: String(source),
+          allowNone: true,
+          onSelect: (value) => {
+            if (session !== selectorSession || deps.state.selectedItemId !== itemId) return;
+            activeSound = null;
+            enqueue({ itemId, key: selectedKey, value, expectedVersion: item.version });
+          },
+          onCancel: () => { activeSound = null; },
+        };
+        if (deps.openSoundPicker?.(request)) {
+          activeSound = request;
+          return;
+        }
+      }
       if (metadata?.valueType === 'boolean') {
         enqueue({ itemId, key: selectedKey, code: 'ArrowRight' });
         return;

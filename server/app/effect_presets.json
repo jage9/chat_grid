@@ -1,0 +1,12 @@
+[
+  {"id": "reverb", "label": "Reverb", "primary": "Amount", "secondary": "", "defaultValue": 50},
+  {"id": "delay", "label": "Delay", "primary": "Base delay", "secondary": "Delay per square", "defaultValue": 2},
+  {"id": "echo", "label": "Echo", "primary": "Amount", "secondary": "", "defaultValue": 50},
+  {"id": "flanger", "label": "Flanger", "primary": "Amount", "secondary": "", "defaultValue": 50},
+  {"id": "high_pass", "label": "High pass", "primary": "Amount", "secondary": "", "defaultValue": 50},
+  {"id": "low_pass", "label": "Low pass", "primary": "Amount", "secondary": "", "defaultValue": 50},
+  {"id": "distortion", "label": "Distortion", "primary": "Drive", "secondary": "Mix", "defaultValue": 50},
+  {"id": "tremolo", "label": "Tremolo", "primary": "Rate", "secondary": "Depth", "defaultValue": 50},
+  {"id": "ring_modulation", "label": "Ring modulation", "primary": "Frequency", "secondary": "Mix", "defaultValue": 50},
+  {"id": "wah", "label": "Wah", "primary": "Rate", "secondary": "Depth", "defaultValue": 50}
+]

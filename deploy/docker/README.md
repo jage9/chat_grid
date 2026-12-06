@@ -77,4 +77,6 @@ Both services use Docker's `local` logging driver, which rotates container logs 
 
 For a full backup, run `docker compose down`, copy the entire `grid/` directory including `.env`, then run `docker compose up -d --wait`. Restore the directory with the same owner and permissions. All database files and checkpoint generations stay under `grid/data/`.
 
+The sound library stores uploaded recordings in `grid/data/sound-files/`. Copy that directory as part of any grid migration or backup. The server serves files through the existing `auth/session/` proxy location. Set `sounds.max_upload_bytes` in the grid's TOML file to change the default 25 MB upload limit.
+
 For an existing non-Docker grid, the [host deployment guide](../README.md) describes the Apache/systemd install and update commands.

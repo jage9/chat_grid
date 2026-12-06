@@ -1,7 +1,9 @@
 import type { SpatialMode } from '../audio/spatial';
 import type { AudioLayerState } from '../types/audio';
 
-const EFFECT_LEVELS_STORAGE_KEY = 'chatGridEffectLevels';
+import { resolveEffectChain, type EffectStage } from '../audio/effects';
+
+const EFFECT_CHAIN_KEY = 'chatGridVoiceEffects';
 const AUDIO_INPUT_STORAGE_KEY = 'chatGridAudioInputDeviceId';
 const AUDIO_OUTPUT_STORAGE_KEY = 'chatGridAudioOutputDeviceId';
 const AUDIO_INPUT_NAME_STORAGE_KEY = 'chatGridAudioInputDeviceName';
@@ -55,18 +57,13 @@ export class SettingsStore {
     } catch { /* Keep the in-memory choice when browser storage is unavailable. */ }
   }
 
-  loadEffectLevels(): Partial<Record<'reverb' | 'echo' | 'flanger' | 'high_pass' | 'low_pass' | 'off', number>> | null {
-    const raw = localStorage.getItem(EFFECT_LEVELS_STORAGE_KEY);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as Partial<Record<'reverb' | 'echo' | 'flanger' | 'high_pass' | 'low_pass' | 'off', number>>;
-    } catch {
-      return null;
-    }
+  loadVoiceEffects(): EffectStage[] {
+    try { return resolveEffectChain(JSON.parse(localStorage.getItem(EFFECT_CHAIN_KEY) ?? '[]')); }
+    catch { return []; }
   }
 
-  saveEffectLevels(levels: Record<string, number>): void {
-    localStorage.setItem(EFFECT_LEVELS_STORAGE_KEY, JSON.stringify(levels));
+  saveVoiceEffects(stages: EffectStage[]): void {
+    localStorage.setItem(EFFECT_CHAIN_KEY, JSON.stringify(stages));
   }
 
   loadAudioLayers(): AudioLayerState {

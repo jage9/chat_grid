@@ -135,9 +135,15 @@ The number-key audio toggles act once per press; holding a key does not toggle r
 - `4`: Toggle world layer (other-user world sounds and ambiances)
 - `5`: Toggle the Navigation layer. It defaults on and remembers your choice in this browser. On arrival it announces doors, named regions, stair entrances and stair landings. They share a short tone. Doors and stairs sound in their direction, and regions and landings sound centered. You can still use `C` for a location readout with Navigation off.
 - `Shift+4`: Toggle HRTF spatial audio (saved per browser; standard mode is the default)
-- `Shift+E`: Effect select menu in standard or HRTF mode
+- `Shift+E`: Open your microphone effects. The browser remembers the chain and applies it to outgoing voice and local loopback.
 - `-` / `=`: Lower/raise master volume
 - `_` / `+` (`Shift+-` / `Shift+=`): Lower/raise active effect value
+
+### Editing effects
+
+Open **Effects** on an emitted sound or an ambiance, or press **Shift+E** for voice. Choose **Add effect**, then select an effect. Up and Down browse its controls, Left and Right adjust the highlighted value, and Page Up and Page Down make a larger adjustment. Space reads help. Changes take effect as the grid accepts them. Escape returns to the previous menu. Use **Move earlier**, **Move later**, **Bypass**, and **Remove effect** to arrange the chain.
+
+**Shift+Enter** starts or stops a private preview. For voice it monitors the active microphone. A placed source can use **Delay** to play one delayed signal. Set **Base delay** for a fixed time and **Delay per square** for extra time with listener distance. At 20 ms base and 2 ms per square, a listener ten squares away gets 40 ms of delay. The combined delay tops out at five seconds. Echo adds repeats separately.
 
 ## Text Entry Modes (`nickname`, `chat`, `itemPropertyEdit`, `worldBuilderPropertyEdit`)
 
@@ -280,7 +286,15 @@ Focus loss releases held notes while retaining the active piano mode.
 - World audio layer (`4`): Includes ambiance loops. `Shift+4` changes HRTF as usual.
 - Value adjustments play one confirmation when accepted by the server. Pressing past an existing numeric limit plays only the boundary sound.
 
+### Sound library
+
+Open **Sounds** in World Builder to manage the grid's library. An item's **Use sound** or **Emitted sound**, an ambiance's sound, or a wall's **Contact sound** opens the same picker. Search by name, use Up or Down to browse, press Space for help, and press Enter to choose. Press Escape to go back. Built-in sounds appear under **Built-in**.
+
+Press Shift+Enter to start or stop a private preview. Right-click a sound, press Applications or Shift+F10, or choose **Source actions** to open its menu. The menu offers preview and the source actions available to you. For example, **Test source** checks the link and whether your browser can play it. With permission, **Add link** and **Upload file** are available inside the picker. A successful upload or link addition highlights the new sound.
+
 ### Item actions
+
+For a radio playing a playlist, choose **Next station or track**, **Previous station or track**, **Repeat**, or **Shuffle** from Item actions. These choices affect the shared radio. **Retry audio** appears after a playback failure on your device and retries locally.
 
 Right-click an item on the map to open its actions. In the item list (Shift+I), press Applications or Shift+F10, or use Commands on touch. The menu shows the actions you have permission to use on the selected item. **Edit item**, **Transfer ownership**, and **Duplicate here** work from any square when the item is on the ground or you are holding it. Select a recipient and confirm to transfer ownership. **Duplicate here** creates an independent copy you own on your current square. Choose **Pick up item** while standing on a carryable item and **Drop item** while holding it. To **Delete item**, stand on the item or hold it, then confirm.
 

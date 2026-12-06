@@ -5,15 +5,6 @@ from __future__ import annotations
 from .helpers import parse_bool_like
 from .sound_policy import enforce_max_length, normalize_sound_reference
 
-EMIT_EFFECT_OPTIONS: tuple[str, ...] = (
-    "reverb",
-    "echo",
-    "flanger",
-    "high_pass",
-    "low_pass",
-    "off",
-)
-
 
 def _number_in_range(
     current_params: dict,
@@ -78,16 +69,6 @@ def validate_emit_properties(current_params: dict, next_params: dict) -> dict:
         minimum=0,
         maximum=100,
     )
-    emit_effect = (
-        str(next_params.get("emitEffect", current_params.get("emitEffect", "off")))
-        .strip()
-        .lower()
-    )
-    if emit_effect not in EMIT_EFFECT_OPTIONS:
-        raise ValueError(
-            "emitEffect must be one of reverb, echo, flanger, high_pass, low_pass, off."
-        )
-
     return {
         "emitRange": emit_range,
         "emitVolume": emit_volume,
@@ -135,17 +116,8 @@ def validate_emit_properties(current_params: dict, next_params: dict) -> dict:
             ),
             1,
         ),
-        "emitEffect": emit_effect,
-        "emitEffectValue": round(
-            _number_in_range(
-                current_params,
-                next_params,
-                "emitEffectValue",
-                default=50,
-                minimum=0,
-                maximum=100,
-            ),
-            1,
+        "emitEffects": next_params.get(
+            "emitEffects", current_params.get("emitEffects", [])
         ),
         "emitSound": enforce_max_length(
             normalize_sound_reference(

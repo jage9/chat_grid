@@ -15,6 +15,10 @@ allow_insecure_ws = true
 # Accounts, world state, checkpoint history, and generated data stay in this mount.
 data_dir = "/grid/data"
 
+[sounds]
+# Size limit for uploaded recordings and playlists, in bytes.
+max_upload_bytes = 25000000
+
 [livekit]
 room_name = "chatgrid"
 

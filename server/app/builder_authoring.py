@@ -136,6 +136,16 @@ def project(
         # A navigation row such as "doors" may share its ID with entity data.
         if key in values and row.get("valueType"):
             row["value"] = values[key]
+        if (
+            key == "contactSound"
+            and isinstance(entity, WallStructure)
+            or key == "type"
+            and isinstance(entity, AmbianceRegion)
+        ):
+            reference = values[key]
+            if isinstance(reference, str) and reference.startswith("sound:"):
+                resource = server.sound_library.find(reference[6:])
+                row["displayValue"] = resource.name if resource else "Missing sound"
         if key == "delete":
             name = (
                 entity.title
@@ -166,7 +176,9 @@ def project(
             elif key == "slide":
                 row["label"] += " vertically" if horizontal else " horizontally"
         elif isinstance(entity, AmbianceRegion):
-            if key in {"slideX", "slideY"}:
+            if key == "effects":
+                row["displayValue"] = str(len(entity.effects))
+            elif key in {"slideX", "slideY"}:
                 first, last = (
                     (entity.startX, entity.endX)
                     if key == "slideX"
@@ -271,6 +283,10 @@ def _set_wall(
     if key == "orientation":
         return service.rotate_wall(
             wall.id, orientation=cast(Literal["horizontal", "vertical"], value)
+        )
+    if key == "contactSound":
+        server.sound_library.validate_reference(
+            cast(str, value).strip(), continuous=False
         )
     return service.update_wall(
         wall.id,
@@ -397,7 +413,15 @@ async def handle(
                     if packet.operation is not None
                     else packet.value
                 )
-                _validate_value(row, value)
+                if (
+                    isinstance(entity, AmbianceRegion)
+                    and packet.field == "type"
+                    and isinstance(value, str)
+                    and value.startswith("sound:")
+                ):
+                    server.sound_library.validate_ambiance(value)
+                else:
+                    _validate_value(row, value)
                 pin_setup_required = (
                     isinstance(entity, WallDoor)
                     and packet.field == "unlockMode"

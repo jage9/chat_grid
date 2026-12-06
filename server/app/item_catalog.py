@@ -16,7 +16,6 @@ from .items.types.piano.definition import (
 )
 from .items.types.radio_station.definition import (
     CHANNEL_OPTIONS as RADIO_CHANNEL_OPTIONS,
-    EFFECT_OPTIONS as RADIO_EFFECT_OPTIONS,
 )
 
 __all__ = [
@@ -32,7 +31,6 @@ __all__ = [
     "PIANO_INSTRUMENT_OPTIONS",
     "PIANO_VOICE_MODE_OPTIONS",
     "RADIO_CHANNEL_OPTIONS",
-    "RADIO_EFFECT_OPTIONS",
     "get_item_definition",
     "get_item_global_properties",
     "get_item_interaction_metadata",

@@ -172,7 +172,7 @@ async def test_radio_media_fields_update_validate(
                 "type": "item_update",
                 "itemId": item.id,
                 "fieldEdit": {
-                    "field": "mediaVolume",
+                    "field": "emitVolume",
                     "operation": "set",
                     "value": 12,
                     "expectedVersion": item.version,
@@ -181,7 +181,7 @@ async def test_radio_media_fields_update_validate(
         ),
     )
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
-    assert item.params.get("mediaVolume") == 12
+    assert item.params.get("emitVolume") == 12
 
     await server._handle_message(
         client,
@@ -198,8 +198,8 @@ async def test_radio_media_fields_update_validate(
             }
         ),
     )
-    assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
-    assert item.params.get("mediaEffect") == "echo"
+    assert not transport.last_packet_of_type(client, ItemActionResultPacket).ok
+    assert item.params["emitEffects"] == []
 
     await server._handle_message(
         client,
@@ -245,9 +245,9 @@ def test_item_validator_strips_unknown_params(world: World) -> None:
     actor = world.join("tester")
     item = world.server.item_service.default_item(actor, "radio_station")
     updated = get_item_type_handler(item.type).validate_update(
-        item, {**item.params, "mediaVolume": 25, "hackedFlag": True}
+        item, {**item.params, "emitVolume": 25, "hackedFlag": True}
     )
-    assert updated["mediaVolume"] == 25
+    assert updated["emitVolume"] == 25
     assert "hackedFlag" not in updated
 
 
@@ -451,16 +451,14 @@ async def test_widget_update_and_use(
     monkeypatch.setattr(server.item_service, "now_ms", lambda: now_ms)
 
     for field, value in [
-        ("emitSound", "https://example.com/ambient.ogg"),
+        ("emitSound", "sound:builtin-clock"),
         ("directional", True),
         ("facing", 123.4),
         ("emitRange", 7),
         ("emitVolume", 42),
         ("emitSoundSpeed", 25),
         ("emitSoundTempo", 60),
-        ("emitEffect", "reverb"),
-        ("emitEffectValue", 63.2),
-        ("useSound", "ping.ogg"),
+        ("useSound", "sound:builtin-roll"),
     ]:
         await server._handle_message(
             client,
@@ -485,10 +483,9 @@ async def test_widget_update_and_use(
     assert item.params.get("emitVolume") == 42
     assert item.params.get("emitSoundSpeed") == 25
     assert item.params.get("emitSoundTempo") == 60
-    assert item.params.get("emitEffect") == "reverb"
-    assert item.params.get("emitEffectValue") == 63.2
-    assert item.params.get("useSound") == "sounds/ping.ogg"
-    assert item.params.get("emitSound") == "https://example.com/ambient.ogg"
+    assert item.params["emitEffects"] == []
+    assert item.params.get("useSound") == "sound:builtin-roll"
+    assert item.params.get("emitSound") == "sound:builtin-clock"
 
     await server._handle_message(
         client, json.dumps({"type": "item_use", "itemId": item.id})

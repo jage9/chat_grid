@@ -548,7 +548,7 @@ async def test_radio_metadata_refresh_updates_station_and_title(
     client = world.join("tester", x=10, y=10, client_id="u1")
 
     radio = server.item_service.default_item(client, "radio_station")
-    radio.params["streamUrl"] = "http://example.com/stream"
+    radio.params["emitSound"] = "http://example.com/stream"
     radio.params["enabled"] = True
     radio.params["emitRange"] = 10
     radio.params["stationName"] = ""
@@ -579,7 +579,7 @@ async def test_radio_metadata_refresh_skips_when_no_listener_in_range(
     radio = server.item_service.default_item(client, "radio_station")
     radio.x = 30
     radio.y = 30
-    radio.params["streamUrl"] = "http://example.com/stream"
+    radio.params["emitSound"] = "http://example.com/stream"
     radio.params["enabled"] = True
     radio.params["emitRange"] = 5
     server.item_service.add_item(radio)
@@ -663,7 +663,7 @@ async def test_radio_metadata_refresh_continues_after_one_stream_fails(
     client = world.join("tester", x=10, y=10, client_id="u1")
 
     failed_radio = server.item_service.default_item(client, "radio_station")
-    failed_radio.params["streamUrl"] = "https://failed.example/stream"
+    failed_radio.params["emitSound"] = "https://failed.example/stream"
     failed_radio.params["enabled"] = True
     failed_radio.params["emitRange"] = 10
     failed_radio.params["stationName"] = "Previous Station"
@@ -671,7 +671,7 @@ async def test_radio_metadata_refresh_continues_after_one_stream_fails(
     server.item_service.add_item(failed_radio)
 
     working_radio = server.item_service.default_item(client, "radio_station")
-    working_radio.params["streamUrl"] = "https://working.example/stream"
+    working_radio.params["emitSound"] = "https://working.example/stream"
     working_radio.params["enabled"] = True
     working_radio.params["emitRange"] = 10
     server.item_service.add_item(working_radio)
@@ -732,7 +732,7 @@ async def test_item_secondary_use_radio_fetches_missing_now_playing(
     radio = server.item_service.default_item(client, "radio_station")
     radio.x = 5
     radio.y = 5
-    radio.params["streamUrl"] = "https://radio.example/stream"
+    radio.params["emitSound"] = "https://radio.example/stream"
     radio.params["enabled"] = True
     radio.params["stationName"] = ""
     radio.params["nowPlaying"] = ""

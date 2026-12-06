@@ -1,0 +1,285 @@
+"""Exercise shared radio controls and finite playback through live item packets."""
+
+from contextlib import contextmanager
+from io import BytesIO
+import json
+import wave
+
+import pytest
+
+from app.item_service import ItemService
+from app.items.types.radio_station import runtime as radio_runtime
+from app.models import (
+    EffectStage,
+    ItemActionResultPacket,
+    ItemActionsResultPacket,
+    ItemUpsertPacket,
+)
+from app.sound_library import SoundResource
+from app.sound_sources import PlaylistEntry, SoundSourceUnavailable
+
+
+def playlist(world, *, resource_id="station-list", finite=False):
+    """Publish an in-memory resource without making external requests."""
+
+    kind = "recording" if finite else "stream"
+    world.server.sound_library.resources[resource_id] = SoundResource(
+        id=resource_id,
+        name="Station list",
+        source="upload",
+        kind="playlist",
+        entries=[
+            PlaylistEntry(
+                title=f"Entry {index}",
+                url=f"https://audio.example/track{index}",
+                kind=kind,
+                duration=2 if finite and index == 1 else None,
+            )
+            for index in (1, 2, 3)
+        ],
+    )
+    return f"sound:{resource_id}"
+
+
+@pytest.mark.asyncio
+async def test_radio_actions_recheck_location_permission_and_selection(world):
+    actor = world.join("Operator", permissions={"item.use"})
+    observer = world.join("Listener", permissions={"item.use"})
+    server = world.server
+    radio = server.item_service.default_item(actor, "radio_station")
+    radio.params["emitSound"] = playlist(world)
+    server.item_service.add_item(radio)
+    selected = server.item_runtime.sound_playback(radio)
+    assert selected is not None and selected.entryName == "Entry 1"
+    original = selected.actionRevision
+
+    async def send(client, **fields):
+        await server._handle_message(client, json.dumps({"itemId": radio.id, **fields}))
+
+    async def perform(client, action, revision):
+        await send(
+            client,
+            type="item_playback_action",
+            action=action,
+            expectedRevision=revision,
+        )
+        return world.transport.last_packet_of_type(client, ItemActionResultPacket)
+
+    await send(actor, type="item_actions", requestId="sound-actions")
+    menu = world.transport.last_packet_of_type(actor, ItemActionsResultPacket).items[
+        radio.id
+    ]
+    assert {
+        "playback_next",
+        "playback_previous",
+        "playback_repeat",
+        "playback_shuffle",
+    } <= {row.id for row in menu}
+    assert (await perform(actor, "next", original)).ok
+    heard = world.transport.last_packet_of_type(
+        observer, ItemUpsertPacket
+    ).item.soundPlayback
+    assert heard is not None and heard.entryName == "Entry 2"
+    assert not (await perform(observer, "previous", original)).ok
+    actor.x += 5
+    assert not (await perform(actor, "next", heard.actionRevision)).ok
+    assert (
+        await perform(observer, "repeat", heard.actionRevision)
+    ).message == "Repeat one."
+    assert not (await perform(observer, "repeat", heard.actionRevision)).ok
+    current = server.item_runtime.sound_playback(radio)
+    assert current.sequence == heard.sequence
+    assert (
+        await perform(observer, "shuffle", current.actionRevision)
+    ).message == "Shuffle on."
+    current = server.item_runtime.sound_playback(radio)
+    assert (
+        await perform(observer, "previous", current.actionRevision)
+    ).message == "Selected Entry 1."
+
+    outsider = world.join("Visitor", permissions=set())
+    current = server.item_runtime.sound_playback(radio)
+    assert current is not None
+    assert not (await perform(outsider, "next", current.actionRevision)).ok
+
+
+@pytest.mark.asyncio
+async def test_recorded_playlist_uses_grid_clock_and_rejects_client_completion(
+    world, monkeypatch
+):
+    builder = world.join("Builder")
+    server = world.server
+    now = 1_000_000
+    monkeypatch.setattr(server.item_service, "now_ms", lambda: now)
+    radio = server.item_service.default_item(builder, "radio_station")
+    radio.params["emitSound"] = playlist(world, finite=True)
+    server.item_service.add_item(radio)
+    initial = server.item_runtime.sound_playback(radio)
+    assert initial is not None
+    now += 1_999
+    await server.item_runtime.playback_tick()
+    assert server.item_runtime.sound_playback(radio).sequence == initial.sequence
+    now += 1
+    await server.item_runtime.playback_tick()
+    second = world.transport.last_packet_of_type(
+        builder, ItemUpsertPacket
+    ).item.soundPlayback
+    assert second is not None and second.entryName == "Entry 2"
+    now += 2_000
+    packet = json.dumps(
+        {"type": "item_playback_ended", "itemId": radio.id, "sequence": second.sequence}
+    )
+    await server._handle_message(builder, packet)
+    assert server.item_runtime.sound_playback(radio).entryName == "Entry 2"
+    await server.item_runtime.playback_duration_verified(radio, initial.sequence, 1.0)
+    assert server.item_runtime.sound_playback(radio).duration is None
+    await server.item_runtime.playback_duration_verified(radio, second.sequence, 2.1)
+    assert server.item_runtime.sound_playback(radio).entryName == "Entry 2"
+    now += 100
+    await server.item_runtime.playback_tick()
+    assert server.item_runtime.sound_playback(radio).entryName == "Entry 3"
+
+
+def test_disabling_shuffle_preserves_previously_selected_entries(world, monkeypatch):
+    server = world.server
+    actor = world.join("Listener")
+    radio = server.item_service.default_item(actor, "radio_station")
+    radio.params["emitSound"] = playlist(world)
+    playback = server.item_runtime.playback
+    monkeypatch.setattr(
+        "app.item_playback.random.shuffle", lambda values: values.reverse()
+    )
+    now = server.item_service.now_ms()
+    initial = playback.source(radio, now)
+    playback.operate(radio, "shuffle", initial.actionRevision, now)
+    shuffled = playback.source(radio, now)
+    assert (
+        playback.operate(radio, "next", shuffled.actionRevision, now)
+        == "Selected Entry 3."
+    )
+    advanced = playback.source(radio, now)
+    playback.operate(radio, "shuffle", advanced.actionRevision, now)
+    unshuffled = playback.source(radio, now)
+    assert (
+        playback.operate(radio, "previous", unshuffled.actionRevision, now)
+        == "Selected Entry 1."
+    )
+
+
+def test_recording_duration_comes_from_bounded_audio_bytes(monkeypatch):
+    samples = BytesIO()
+    with wave.open(samples, "wb") as recording:
+        recording.setnchannels(1)
+        recording.setsampwidth(2)
+        recording.setframerate(8000)
+        recording.writeframes(b"\x00\x00" * 2000)
+
+    @contextmanager
+    def source(url, **_options):
+        response = BytesIO(samples.getvalue())
+        response.status = 200
+        response.headers = {"Content-Length": str(len(samples.getvalue()))}
+        yield url, response
+
+    monkeypatch.setattr(radio_runtime, "open_validated_public_url", source)
+    assert radio_runtime.RadioRuntime._recording_duration(
+        "https://audio.example/track"
+    ) == pytest.approx(0.25)
+    monkeypatch.setattr(radio_runtime, "RECORDING_INSPECTION_MAX_BYTES", 20)
+    assert (
+        radio_runtime.RadioRuntime._recording_duration("https://audio.example/track")
+        is None
+    )
+
+
+def test_legacy_radio_fields_load_into_the_shared_source(tmp_path, world):
+    """Existing radios keep the same URL, volume and effect."""
+
+    service = ItemService(tmp_path / "items.json")
+    radio = service.default_item(world.join("Builder"), "radio_station")
+    service.add_item(radio)
+    dataset = service.dump_state()
+    dataset[0]["params"].pop("emitSound")
+    dataset[0]["params"].pop("emitVolume")
+    dataset[0]["params"].pop("emitEffects")
+    dataset[0]["params"].update(
+        streamUrl="https://audio.example/station",
+        mediaVolume=75,
+        mediaEffect="echo",
+        mediaEffectValue=31.5,
+    )
+    service.restore_state(dataset)
+    restored = service.items[radio.id]
+    assert restored.params["emitSound"] == "https://audio.example/station"
+    assert restored.params["emitVolume"] == 75
+    assert restored.params["emitEffects"] == [
+        EffectStage(effect="echo", value=31.5).model_dump()
+    ]
+    assert {"streamUrl", "mediaVolume", "mediaEffect", "mediaEffectValue"}.isdisjoint(
+        restored.params
+    )
+
+
+@pytest.mark.asyncio
+async def test_radio_skips_only_a_server_confirmed_failure(world, monkeypatch):
+    actor = world.join("Listener")
+    server = world.server
+    radio = server.item_service.default_item(actor, "radio_station")
+    radio.params["emitSound"] = playlist(world)
+    server.item_service.add_item(radio)
+    initial = server.item_runtime.sound_playback(radio)
+    assert initial is not None
+
+    async def unavailable_metadata(_url):
+        return None
+
+    monkeypatch.setattr(
+        server.item_runtime.radio, "fetch_metadata_safely", unavailable_metadata
+    )
+    monkeypatch.setattr(radio_runtime, "probe_sound", lambda _url, _kind: (None, []))
+    await server.item_runtime.radio.refresh_once()
+    assert server.item_runtime.sound_playback(radio).sequence == initial.sequence
+
+    def unavailable_source(_url, _kind):
+        raise SoundSourceUnavailable("The audio host is temporarily unavailable.")
+
+    monkeypatch.setattr(radio_runtime, "probe_sound", unavailable_source)
+    await server.item_runtime.radio.refresh_once()
+    assert server.item_runtime.sound_playback(radio).entryName == "Entry 2"
+
+
+@pytest.mark.asyncio
+async def test_radio_source_picker_retires_direct_url_writes(world):
+    """The normal item-edit path cannot create a resource or save a stale choice."""
+
+    builder = world.join("Builder")
+    server = world.server
+    radio = server.item_service.default_item(builder, "radio_station")
+    server.item_service.add_item(radio)
+    reference = playlist(world)
+
+    async def set_source(field, value):
+        await server._handle_message(
+            builder,
+            json.dumps(
+                {
+                    "type": "item_update",
+                    "itemId": radio.id,
+                    "fieldEdit": {
+                        "field": field,
+                        "operation": "set",
+                        "value": value,
+                        "expectedVersion": radio.version,
+                    },
+                }
+            ),
+        )
+        return world.transport.last_packet_of_type(builder, ItemActionResultPacket)
+
+    assert not (await set_source("streamUrl", "https://audio.example/old")).ok
+    assert not (await set_source("emitSound", "https://audio.example/raw")).ok
+    assert not (await set_source("emitSound", "sound:missing")).ok
+    assert radio.params["emitSound"] == ""
+    result = await set_source("emitSound", reference)
+    assert result.ok
+    assert result.acceptedField["displayValue"] == "Station list"

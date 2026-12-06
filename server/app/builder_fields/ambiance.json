@@ -117,6 +117,12 @@
     }
   },
   {
+    "id": "effects",
+    "label": "Effects",
+    "tooltip": "Open this ambiance's ordered effect chain.",
+    "context": "existing"
+  },
+  {
     "id": "delete",
     "label": "Delete ambiance",
     "tooltip": "Delete this entire ambiance region.",

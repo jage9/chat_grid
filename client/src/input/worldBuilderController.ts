@@ -10,6 +10,7 @@ import type { GameState, StructurePreset, WallStructure } from '../state/gameSta
 import type { OutgoingMessage } from '../network/protocol';
 import { getEditSessionAction } from './editSession';
 import type { OptionSelectorRequest } from './optionSelector';
+import type { SoundPickerRequest } from './soundLibraryController';
 import type { ConfirmationRequest } from './confirmationController';
 import {
   applyNumericPropertyKey,
@@ -30,6 +31,7 @@ import type { AmbianceType } from '../state/gameState';
 type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: string };
 
 export type WorldBuilderDeps = {
+  openEffects?: (id: string, back: () => void) => void;
   editDoors?: (wall: WallStructure, back: () => void) => void;
   state: GameState;
   send: (message: OutgoingMessage) => void;
@@ -45,9 +47,11 @@ export type WorldBuilderDeps = {
   closeOptionSelector?: (request: OptionSelectorRequest) => boolean;
   closeConfirmation?: (request: ConfirmationRequest) => boolean;
   closeBuilderDoorSettings?: () => void;
+  openSoundPicker?: (request: SoundPickerRequest) => boolean;
+  closeSoundPicker?: (request: SoundPickerRequest) => boolean;
 };
 
-const supportedRoots = new Set(['wall', 'ambiance', 'region', 'checkpoints', 'travelator', 'incline', 'platform', 'worldIssues']);
+const supportedRoots = new Set(['wall', 'ambiance', 'region', 'checkpoints', 'travelator', 'incline', 'platform', 'sounds', 'worldIssues']);
 type WallAction = 'type' | 'orientation' | 'setStart' | 'setEnd' | 'slide' | 'properties' | 'doors' | 'delete';
 type PropertyId = 'soundTransmission' | 'occlusionLowpassHz' | 'contactSound';
 
@@ -91,7 +95,13 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     deps.openConfirmation(request);
     closeOwnedPrompt = () => deps.closeConfirmation?.(request) ?? false;
   }
-  const childDeps = { ...deps, openOptionSelector, openConfirmation };
+  function openSoundPicker(request: SoundPickerRequest): boolean {
+    if (!deps.openSoundPicker || !deps.state.serverCapabilities.includes('sound_library')) return false;
+    if (!deps.openSoundPicker(request)) return false;
+    closeOwnedPrompt = () => deps.closeSoundPicker?.(request) ?? false;
+    return true;
+  }
+  const childDeps = { ...deps, openOptionSelector, openConfirmation, openSoundPicker };
   function sendSetting(_wall: WallStructure, property: PropertyId | 'preset' | 'orientation', value: string | number, expectedRevision: string | undefined): void {
     fields.set(property === 'preset' ? 'type' : property, value, undefined, true, expectedRevision);
   }
@@ -257,6 +267,14 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
         return;
       }
       if (entry === 'checkpoints') { checkpointController.open(); return; }
+      if (entry === 'sounds') {
+        openSoundPicker({ title: 'Sound library', purpose: 'manage', onCancel: () => {
+          activeCategory = null;
+          closeOwnedPrompt = undefined;
+          deps.announceMenuEntry('World Builder', rootActions()[index].label);
+        } });
+        return;
+      }
       if (entry === 'travelator') { travelators.openList(); return; }
       if (entry === 'incline') { inclines.openList(); return; }
       if (entry === 'platform') { platformBuilderController.openList(); return; }
@@ -406,6 +424,15 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     handleList(code, key, entries, (property) => {
       const wall = selectedWall();
       if (!wall) return;
+      if (property === 'contactSound') {
+        const expectedRevision = fields.revision();
+        if (openSoundPicker({
+          title: 'Select contact sound', purpose: 'one-shot', allowNone: true,
+          current: String(fields.field(property)?.value ?? ''),
+          onSelect: (value) => sendSetting(wall, property, value, expectedRevision),
+          onCancel: () => deps.announceMenuEntry('Wall properties', entries[index].label),
+        })) return;
+      }
       editingProperty = property;
       editingRevision = fields.revision();
       deps.state.nicknameInput = String(fields.field(property)?.value ?? '');

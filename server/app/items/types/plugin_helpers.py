@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from typing import Any
 
 from ..emit_validation import (
-    EMIT_EFFECT_OPTIONS,
     validate_emit_direction,
     validate_emit_properties,
 )
@@ -20,8 +19,7 @@ SHARED_EMIT_EDITABLE_PROPERTIES: tuple[str, ...] = (
     "emitSoundTempo",
     "emitInitialDelay",
     "emitLoopDelay",
-    "emitEffect",
-    "emitEffectValue",
+    "emitEffects",
     "directional",
     "facing",
 )
@@ -75,17 +73,11 @@ def _shared_emit_metadata() -> dict[str, dict[str, object]]:
             "range": {"min": 0, "max": 300, "step": 0.1},
             "visibleWhen": sound_condition,
         },
-        "emitEffect": {
-            "valueType": "list",
-            "tooltip": "Effect applied to emitted sound.",
-            "options": list(EMIT_EFFECT_OPTIONS),
-            "visibleWhen": sound_condition,
-        },
-        "emitEffectValue": {
-            "valueType": "number",
-            "tooltip": "Amount for the selected emitted sound effect.",
-            "range": {"min": 0, "max": 100, "step": 0.1},
-            "visibleWhen": {"emitSound": "!", "emitEffect": "!off"},
+        "emitEffects": {
+            "valueType": "effects",
+            "label": "Effects",
+            "tooltip": "Open the ordered effects applied to this emitted sound.",
+            "visibleWhen": {"emitSound": "!"},
         },
         "directional": {
             "valueType": "boolean",
@@ -142,8 +134,6 @@ def _compose_shared_emit_metadata(
         visible_when["emitSound"] = "!"
         if key == "facing":
             visible_when["directional"] = True
-        elif key == "emitEffectValue":
-            visible_when["emitEffect"] = "!off"
         value["visibleWhen"] = visible_when
         metadata[key] = value
     return metadata
@@ -174,7 +164,7 @@ def build_item_module(
 
     if include_emit_controls:
         authored_defaults = dict(getattr(definition, "DEFAULT_PARAMS", {}))
-        shared_defaults = {
+        shared_defaults: dict[str, object] = {
             "directional": bool(getattr(definition, "DIRECTIONAL", False)),
             "facing": 0,
             "emitRange": getattr(definition, "EMIT_RANGE", 15),
@@ -183,8 +173,7 @@ def build_item_module(
             "emitSoundTempo": 50,
             "emitInitialDelay": 0,
             "emitLoopDelay": 0,
-            "emitEffect": "off",
-            "emitEffectValue": 50,
+            "emitEffects": [],
             "emitSound": getattr(definition, "EMIT_SOUND", None) or "",
         }
         shared_defaults.update(authored_defaults)

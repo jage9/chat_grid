@@ -1,0 +1,219 @@
+"""Project item sound sources and control shared playlists on the grid."""
+
+from __future__ import annotations
+
+import itertools
+import random
+from dataclasses import dataclass, field
+from typing import Literal
+
+from .models import ItemSoundPlayback, WorldItem
+from .sound_library import SoundLibrary
+from .sound_sources import PlaylistEntry
+
+RepeatMode = Literal["off", "one", "all"]
+
+
+def emit_reference(item: WorldItem) -> str:
+    """Return the item's one emitted sound reference."""
+
+    return str(item.params.get("emitSound", item.emitSound) or "").strip()
+
+
+@dataclass
+class Playlist:
+    """One item's independent order, playhead and operator settings."""
+
+    resource_id: str
+    entries: list[PlaylistEntry]
+    order: list[int]
+    started_at: int
+    sequence: int
+    action_revision: int
+    cursor: int = 0
+    repeat: RepeatMode = "off"
+    shuffle: bool = False
+    finished: bool = False
+    active: bool = True
+    verified_durations: dict[int, float] = field(default_factory=dict)
+
+    @property
+    def index(self) -> int:
+        """Return the catalog index in the current playback order."""
+
+        return self.order[self.cursor]
+
+
+class ItemPlayback:
+    """Resolve sources and own the current selection even without subscribers."""
+
+    def __init__(self, library: SoundLibrary) -> None:
+        self.library = library
+        self._states: dict[str, Playlist] = {}
+        self._sequences = itertools.count(1)
+
+    def remove(self, item_id: str) -> None:
+        """Forget runtime state for a removed item."""
+
+        self._states.pop(item_id, None)
+
+    def clear(self) -> None:
+        """Discard runtime playheads after a world restore."""
+
+        self._states.clear()
+
+    def source(self, item: WorldItem, now: int) -> ItemSoundPlayback | None:
+        """Return the resolved source and authoritative elapsed time."""
+
+        reference = emit_reference(item)
+        resource = (
+            self.library.find(reference.removeprefix("sound:"))
+            if reference.startswith("sound:")
+            else None
+        )
+        if resource is None or resource.kind != "playlist" or not resource.entries:
+            self.remove(item.id)
+            if resource is not None and resource.kind != "playlist":
+                return ItemSoundPlayback(
+                    kind=resource.kind,
+                    url=self.library.playable_url(resource),
+                    entryName=resource.name,
+                    duration=resource.duration,
+                )
+            if reference.startswith("sound:"):
+                return ItemSoundPlayback(kind="recording")
+            return None
+
+        enabled = item.params.get("enabled") is not False
+        state = self._states.get(item.id)
+        if (
+            state is None
+            or state.resource_id != resource.id
+            or state.entries != resource.entries
+        ):
+            state = Playlist(
+                resource_id=resource.id,
+                entries=resource.entries,
+                order=list(range(len(resource.entries))),
+                started_at=now,
+                sequence=next(self._sequences),
+                action_revision=next(self._sequences),
+                active=enabled,
+            )
+            self._states[item.id] = state
+        elif state.active != enabled:
+            state.active = enabled
+            self._restart(state, now)
+        entry = resource.entries[state.index]
+        return ItemSoundPlayback(
+            kind="playlist",
+            url=entry.url if enabled and not state.finished else None,
+            entryKind=entry.kind,
+            entryName=entry.title,
+            sequence=state.sequence,
+            actionRevision=state.action_revision,
+            elapsedMs=max(0, now - state.started_at),
+            duration=state.verified_durations.get(state.index, entry.duration),
+            repeat=state.repeat,
+            shuffle=state.shuffle,
+        )
+
+    def operate(
+        self, item: WorldItem, action: str, expected_revision: int, now: int
+    ) -> str:
+        """Apply one shared radio action to the same selection the actor saw."""
+
+        source = self.source(item, now)
+        state = self._states.get(item.id)
+        if (
+            state is None
+            or source is None
+            or expected_revision != state.action_revision
+        ):
+            raise ValueError("This playlist changed. Open the item actions again.")
+        if action == "repeat":
+            next_modes: dict[RepeatMode, RepeatMode] = {
+                "off": "one",
+                "one": "all",
+                "all": "off",
+            }
+            state.repeat = next_modes[state.repeat]
+            state.action_revision = next(self._sequences)
+            return f"Repeat {state.repeat}."
+        if action == "shuffle":
+            state.shuffle = not state.shuffle
+            remaining = state.order[state.cursor + 1 :]
+            if state.shuffle:
+                random.shuffle(remaining)
+            else:
+                remaining.sort()
+            state.order[state.cursor + 1 :] = remaining
+            state.action_revision = next(self._sequences)
+            return f"Shuffle {'on' if state.shuffle else 'off'}."
+        if action not in ("next", "previous"):
+            raise ValueError("Unknown playlist operation.")
+        state.cursor = (state.cursor + (1 if action == "next" else -1)) % len(
+            state.order
+        )
+        self._restart(state, now)
+        return f"Selected {state.entries[state.index].title}."
+
+    def advance_if_due(self, item: WorldItem, now: int) -> bool:
+        """Advance an authored finite track when its server clock expires."""
+
+        source = self.source(item, now)
+        if (
+            source is None
+            or source.kind != "playlist"
+            or not source.url
+            or source.entryKind != "recording"
+            or not source.duration
+            or source.elapsedMs < source.duration * 1000
+        ):
+            return False
+        self._advance(self._states[item.id], now)
+        return True
+
+    def verify_duration(
+        self, item: WorldItem, sequence: int, duration: float, now: int
+    ) -> bool:
+        """Use a duration read by the grid while the same recording stays selected."""
+
+        source = self.source(item, now)
+        if (
+            source is None
+            or source.kind != "playlist"
+            or not source.url
+            or source.entryKind != "recording"
+            or source.sequence != sequence
+        ):
+            return False
+        state = self._states[item.id]
+        state.verified_durations[state.index] = duration
+        return True
+
+    def report_failure(self, item: WorldItem, sequence: int, now: int) -> bool:
+        """Try another entry when the grid's own probe confirms a source failure."""
+
+        source = self.source(item, now)
+        if source is None or not source.url or source.sequence != sequence:
+            return False
+        self._advance(self._states[item.id], now, failed=True)
+        return True
+
+    def _restart(self, state: Playlist, now: int) -> None:
+        state.started_at = now
+        state.sequence = next(self._sequences)
+        state.action_revision = next(self._sequences)
+        state.finished = False
+
+    def _advance(self, state: Playlist, now: int, *, failed: bool = False) -> None:
+        self._restart(state, now)
+        if state.repeat == "one" and not failed:
+            return
+        if state.cursor < len(state.order) - 1:
+            state.cursor += 1
+        elif state.repeat == "all" and not failed:
+            state.cursor = 0
+        else:
+            state.finished = True

@@ -12,7 +12,7 @@ def normalize_sound_reference(raw: object) -> str:
     lowered = token.lower()
     if lowered in {"none", "off"}:
         return ""
-    if lowered.startswith(("http://", "https://", "data:", "blob:")):
+    if lowered.startswith(("http://", "https://", "data:", "blob:", "sound:")):
         return token
     if token.startswith("/sounds/"):
         return token[1:]

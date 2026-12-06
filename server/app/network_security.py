@@ -4,24 +4,51 @@ from __future__ import annotations
 
 import ipaddress
 import socket
-from typing import Iterable
-from urllib.error import HTTPError
+import ssl
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from http.client import HTTPConnection, HTTPResponse, HTTPSConnection
 from urllib.parse import urljoin, urlsplit, urlunsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 IpAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
 
-class _NoRedirectHandler(HTTPRedirectHandler):
-    """Disable automatic redirects so each hop can be revalidated."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
-        """Return None so urllib surfaces redirects as HTTPError objects."""
-
-        return None
+class MediaResolutionError(ValueError):
+    """Describe an audio host that DNS could not resolve."""
 
 
-_NO_REDIRECT_OPENER = build_opener(_NoRedirectHandler)
+class _PublicHTTPConnection(HTTPConnection):
+    """Connect to an already validated public address."""
+
+    def __init__(self, host: str, port: int, address: str, timeout: float):
+        super().__init__(host, port=port, timeout=timeout)
+        self.address = address
+
+    def connect(self) -> None:
+        """Dial the checked address while preserving the requested Host header."""
+        self.sock = socket.create_connection((self.address, self.port), self.timeout)
+
+
+class _PublicHTTPSConnection(HTTPSConnection):
+    """Connect to a checked public address with original-host TLS verification."""
+
+    def __init__(self, host: str, port: int, address: str, timeout: float):
+        self.verified_context = ssl.create_default_context()
+        super().__init__(
+            host, port=port, timeout=timeout, context=self.verified_context
+        )
+        self.address = address
+
+    def connect(self) -> None:
+        """Dial the checked address and verify the certificate against the URL host."""
+        tcp = socket.create_connection((self.address, self.port), self.timeout)
+        try:
+            self.sock = self.verified_context.wrap_socket(
+                tcp, server_hostname=self.host
+            )
+        except BaseException:
+            tcp.close()
+            raise
 
 
 def _format_host(host: str) -> str:
@@ -77,14 +104,14 @@ def _resolve_host_ips(host: str) -> set[IpAddress]:
     try:
         infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
-        raise ValueError("DNS resolution failed.") from exc
+        raise MediaResolutionError("DNS resolution failed.") from exc
     for family, _type, _proto, _canonname, sockaddr in infos:
         if family == socket.AF_INET:
             resolved.add(ipaddress.ip_address(sockaddr[0]))
         elif family == socket.AF_INET6:
             resolved.add(ipaddress.ip_address(sockaddr[0]))
     if not resolved:
-        raise ValueError("DNS resolution failed.")
+        raise MediaResolutionError("DNS resolution failed.")
     return resolved
 
 
@@ -92,7 +119,7 @@ def _ensure_public_ips(addresses: Iterable[IpAddress], *, field_name: str) -> No
     """Reject non-public IP addresses for SSRF-sensitive outbound requests."""
 
     for address in addresses:
-        if not address.is_global:
+        if not address.is_global or address.is_multicast or address.is_reserved:
             raise ValueError(f"{field_name} must resolve to a public IP address.")
 
 
@@ -103,6 +130,11 @@ def validate_public_media_url(value: str, *, field_name: str = "url") -> str:
     if not text:
         return ""
 
+    text, _ = _public_media_target(text, field_name)
+    return text
+
+
+def _public_media_target(text: str, field_name: str) -> tuple[str, str]:
     try:
         parts = urlsplit(text)
         netloc = _normalize_netloc(parts)
@@ -114,8 +146,13 @@ def validate_public_media_url(value: str, *, field_name: str = "url") -> str:
         raise ValueError(f"{field_name} must use http or https.")
     if parts.username is not None or parts.password is not None:
         raise ValueError(f"{field_name} must not include credentials.")
-    _ensure_public_ips(_resolve_host_ips(parts.hostname or ""), field_name=field_name)
-    return urlunsplit((scheme, netloc, parts.path, parts.query, parts.fragment))
+    addresses = _resolve_host_ips(parts.hostname or "")
+    _ensure_public_ips(addresses, field_name=field_name)
+    # Prefer IPv4 on deployments that have DNS for both families with IPv4 egress.
+    address = min(addresses, key=lambda value: (value.version, int(value)))
+    return urlunsplit((scheme, netloc, parts.path, parts.query, parts.fragment)), str(
+        address
+    )
 
 
 def validate_media_reference(value: str, *, field_name: str = "url") -> str:
@@ -136,34 +173,47 @@ def validate_media_reference(value: str, *, field_name: str = "url") -> str:
     return text
 
 
+@contextmanager
 def open_validated_public_url(
     url: str,
     *,
     headers: dict[str, str] | None = None,
     timeout: float = 6.0,
     max_redirects: int = 5,
-):
+    allow_http: bool = True,
+) -> Iterator[tuple[str, HTTPResponse]]:
     """Open one public media URL while revalidating each redirect target."""
 
-    current_url = validate_public_media_url(url)
+    current_url = url.strip()
     request_headers = headers or {}
     for redirect_count in range(max_redirects + 1):
-        request = Request(current_url, headers=request_headers)
+        parts = urlsplit(current_url)
+        if not allow_http and parts.scheme.lower() != "https":
+            raise ValueError("Sound links and their redirects must use HTTPS.")
+        current_url, address = _public_media_target(current_url, "Media URL")
+        parts = urlsplit(current_url)
+        host = parts.hostname or ""
+        connection: HTTPConnection
+        if parts.scheme == "https":
+            connection = _PublicHTTPSConnection(
+                host, parts.port or 443, address, timeout
+            )
+        else:
+            connection = _PublicHTTPConnection(host, parts.port or 80, address, timeout)
         try:
-            return _NO_REDIRECT_OPENER.open(request, timeout=timeout)
-        except HTTPError as exc:
-            try:
-                if 300 <= exc.code < 400:
+            path = urlunsplit(("", "", parts.path or "/", parts.query, ""))
+            connection.request("GET", path, headers=request_headers)
+            with connection.getresponse() as response:
+                if 300 <= response.status < 400:
                     if redirect_count >= max_redirects:
                         raise ValueError("Too many redirects.")
-                    location = str(exc.headers.get("Location") or "").strip()
+                    location = str(response.headers.get("Location") or "").strip()
                     if not location:
                         raise ValueError("Redirect location missing or invalid.")
-                    current_url = validate_public_media_url(
-                        urljoin(current_url, location)
-                    )
+                    current_url = urljoin(current_url, location)
                     continue
-                raise
-            finally:
-                exc.close()
+                yield current_url, response
+                return
+        finally:
+            connection.close()
     raise ValueError("Too many redirects.")

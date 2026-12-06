@@ -1,5 +1,7 @@
 import { hearingRadius, type AmbianceRegion, type AmbianceType } from '../state/gameState';
 import { applyAcousticLowpass, normalizeAcousticMix, OPEN_AIR_LOWPASS_HZ, type AcousticMix } from './acoustics';
+import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime } from './effects';
+import { freshRadioPlaybackUrl } from './mediaUrl';
 import { AudioEngine, type SpatialAudioPosition } from './audioEngine';
 import {
   applySpatialMixToNodes,
@@ -118,9 +120,14 @@ type SharedMediaSource = {
   started: boolean;
 };
 
+type PlayableAmbiance = AmbianceType & { kind?: "recording" | "stream" };
+
 type AmbianceOutput = {
   soundId: string;
   url: string;
+  effectInput: GainNode;
+  effectKey: string;
+  effectRuntime: EffectRuntime | null;
   gain: GainNode;
   occlusionFilter: BiquadFilterNode;
   panner: PannerNode;
@@ -152,7 +159,12 @@ export class AmbianceRuntime {
   constructor(
     private readonly audio: AudioEngine,
     private readonly getAcousticMix: (source: SpatialAudioPosition, listener: SpatialAudioPosition) => AcousticMix,
+    private readonly resolveType: (reference: string) => PlayableAmbiance | undefined = () => undefined,
   ) {}
+
+  soundType(reference: string): PlayableAmbiance | undefined {
+    return this.resolveType(reference) ?? this.types.get(reference);
+  }
 
   /** Replaces the server-provided ambience sound catalog. */
   setTypes(types: Iterable<AmbianceType>): void {
@@ -184,7 +196,7 @@ export class AmbianceRuntime {
     const activeIds = new Set<string>();
     for (const region of ambiances) {
       if (!region || typeof region.id !== 'string') continue;
-      const type = this.types.get(region.soundId);
+      const type = this.soundType(region.soundId);
       const resolution = resolveAmbianceSpatialResolution(region, listener);
       if (!type || !resolution || !isAmbianceOnListenerFloor(region, listener)) {
         this.cleanupOutput(region.id);
@@ -255,12 +267,14 @@ export class AmbianceRuntime {
     if (!output) return;
     this.outputs.delete(regionId);
     try {
-      output.media.source.disconnect(output.gain);
+      output.media.source.disconnect(output.effectInput);
     } catch {
       // Ignore stale graph disconnects.
     }
     output.media.references -= 1;
     if (output.media.references <= 0) this.releaseMediaSource(output.media.url);
+    output.effectInput.disconnect();
+    disconnectEffectRuntime(output.effectRuntime);
     output.gain.disconnect();
     output.occlusionFilter.disconnect();
     disconnectSpatialPanner(output.panner);
@@ -299,13 +313,15 @@ export class AmbianceRuntime {
     });
   }
 
-  private createOutput(region: AmbianceRegion, type: AmbianceType): AmbianceOutput | null {
+  private createOutput(region: AmbianceRegion, type: PlayableAmbiance): AmbianceOutput | null {
     const context = this.audio.context;
     if (!context || typeof Audio !== 'function') {
       this.notePlayFailure(type.url);
       return null;
     }
     let gain: GainNode | null = null;
+    let effectInput: GainNode | null = null;
+    let effectRuntime: EffectRuntime | null = null;
     let occlusionFilter: BiquadFilterNode | null = null;
     let panner: PannerNode | null = null;
     let media: SharedMediaSource | undefined;
@@ -322,19 +338,28 @@ export class AmbianceRuntime {
 
       media = this.mediaSources.get(type.url);
       if (!media) {
-        const element = new Audio(type.url);
-        element.loop = true;
+        const element = new Audio();
+        element.loop = type.kind !== 'stream';
         element.preload = 'auto';
         element.crossOrigin = 'anonymous';
+        element.src = type.kind === 'stream' ? freshRadioPlaybackUrl(type.url) : type.url;
         const source = context.createMediaElementSource(element);
         media = { url: type.url, element, source, references: 0, playPending: false, started: false };
         this.mediaSources.set(type.url, media);
       }
-      media.source.connect(gain);
+      effectInput = context.createGain();
+      media.source.connect(effectInput);
+      const stages = resolveEffectChain(region.effects);
+      effectRuntime = connectEffectStages(context, effectInput, gain, stages);
       media.references += 1;
-      return { soundId: region.soundId, url: type.url, gain, occlusionFilter, panner, media };
+      return {
+        soundId: region.soundId, url: type.url, gain, occlusionFilter, panner, media,
+        effectInput, effectRuntime, effectKey: JSON.stringify(stages),
+      };
     } catch {
       if (media && media.references <= 0) this.releaseMediaSource(media.url);
+      effectInput?.disconnect();
+      disconnectEffectRuntime(effectRuntime);
       if (gain) gain.disconnect();
       if (occlusionFilter) occlusionFilter.disconnect();
       if (panner) disconnectSpatialPanner(panner);
@@ -376,6 +401,15 @@ export class AmbianceRuntime {
     const audioCtx = this.audio.context;
     if (!audioCtx || !resolution || !isAmbianceOnListenerFloor(region, listener)) return;
 
+    const stages = resolveEffectChain(region.effects);
+    const key = JSON.stringify(stages);
+    if (key !== output.effectKey) {
+      output.effectInput.disconnect();
+      disconnectEffectRuntime(output.effectRuntime);
+      output.effectRuntime = connectEffectStages(audioCtx, output.effectInput, output.gain, stages);
+      output.effectKey = key;
+    }
+    setEffectDistance(output.effectRuntime, resolution.distance);
     let acoustic: AcousticMix;
     try {
       const resolvedAcoustic = this.getAcousticMix(resolution.source, listener);

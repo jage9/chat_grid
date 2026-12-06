@@ -6,6 +6,7 @@ credential delivery without connecting to a voice server.
 """
 
 from contextlib import contextmanager
+import base64
 import json
 import os
 from pathlib import Path
@@ -271,6 +272,50 @@ def run_mount(mount, build):
                         f"/sounds/steps/{name}/{sample.name}" for sample in samples
                     }
                 assert welcome["worldConfig"]["ambianceTypes"]
+                assert any(
+                    sound["source"] == "builtin"
+                    for sound in welcome["worldConfig"]["soundLibrary"]
+                )
+                sample_bytes = (ROOT / "client/public/sounds/roll.ogg").read_bytes()
+                send(
+                    admin,
+                    "sound_library",
+                    requestId="compose-upload",
+                    action="begin_upload",
+                    name="Uploaded clip",
+                    filename="clip.ogg",
+                )
+                begun = receive(admin, "sound_library_result")
+                assert begun["ok"], begun
+                chunk = begun["chunkBytes"]
+                for start in range(0, len(sample_bytes), chunk):
+                    send(
+                        admin,
+                        "sound_library",
+                        requestId="compose-chunk",
+                        action="upload_chunk",
+                        uploadId=begun["uploadId"],
+                        data=base64.b64encode(
+                            sample_bytes[start : start + chunk]
+                        ).decode(),
+                    )
+                    assert receive(admin, "sound_library_result")["ok"]
+                send(
+                    admin,
+                    "sound_library",
+                    requestId="compose-finish",
+                    action="finish_upload",
+                    uploadId=begun["uploadId"],
+                )
+                completed = receive(admin, "sound_library_result")
+                assert completed["ok"], completed
+                sound_id = completed["soundId"]
+                send(admin, "sound_library", requestId="compose-catalog", action="list")
+                catalog = receive(admin, "sound_library_result")["sounds"]
+                sound = next(sound for sound in catalog if sound["id"] == sound_id)
+                sound_url = origin + mount + sound["url"].lstrip("/")
+                body, headers = request(sound_url, expected=206, Range="bytes=0-3")
+                assert body == b"OggS" and headers["Content-Type"] == "audio/ogg"
                 _, response_headers = request(
                     origin + mount + "auth/session/set",
                     Origin=origin,
@@ -344,6 +389,10 @@ def run_mount(mount, build):
             compose("up", "-d", "--wait", "--wait-timeout", "90")
             with login(origin, mount, "admin") as (admin, _, welcome):
                 assert item_id in {item["id"] for item in welcome["items"]}
+                assert sound_id in {
+                    sound["id"] for sound in welcome["worldConfig"]["soundLibrary"]
+                }
+                assert request(sound_url)[0] == sample_bytes
                 send(admin, "checkpoint_action", action="list")
                 result = receive(admin, "checkpoint_result")
                 assert result["ok"] and any(

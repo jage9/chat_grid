@@ -26,6 +26,7 @@ from .region_service import RegionService
 from .travelator_service import TravelatorService
 from .incline_service import InclineService
 from .platform_service import PlatformService
+from .sound_library import SoundLibrary
 from .state_files import _sync_directory, write_json_atomic
 from .structure_service import StructureService
 
@@ -191,6 +192,7 @@ class WorldStateStore:
         platforms: PlatformService | None = None,
         travelators: TravelatorService | None = None,
         inclines: InclineService | None = None,
+        sounds: SoundLibrary | None = None,
     ) -> None:
         """Register the same codecs used by each service's ordinary persistence."""
 
@@ -255,6 +257,13 @@ class WorldStateStore:
                 inclines,
                 InclineService(state_file=None, geometry=platform_copy),
             )
+        if sounds is not None:
+            self._register_service(
+                "sounds",
+                "sounds.json",
+                sounds,
+                SoundLibrary(state_file=None, blob_dir=None),
+            )
 
         def songs(value: object) -> object:
             item_copy.restore_piano_songs(value)
@@ -292,7 +301,11 @@ class WorldStateStore:
                 write_json_atomic(
                     self.active_directory / "platforms.json", platforms.dump_state()
                 )
-            for name, added in (("travelators", travelators), ("inclines", inclines)):
+            for name, added in (
+                ("travelators", travelators),
+                ("inclines", inclines),
+                ("sounds", sounds),
+            ):
                 if (
                     added is not None
                     and not (self.active_directory / f"{name}.json").exists()
@@ -507,7 +520,7 @@ class WorldStateStore:
                 data["platforms"] = PlatformService(
                     state_file=None, grid_size=int(self.world_config["gridSize"])
                 ).dump_state()
-            for name in ("travelators", "inclines"):
+            for name in ("travelators", "inclines", "sounds"):
                 if name in self.datasets and name not in data:
                     data[name] = []
             return manifest, self._validate(data)
