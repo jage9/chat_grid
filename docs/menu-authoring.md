@@ -21,3 +21,21 @@ subsequent changes will migrate their transactions and delegated handlers with
 shared regression coverage before removing their former paths.
 
 `coordinateEditor.ts` consumes MenuSession ownership and FieldRegistry axis parsing. Complete-tuple entry and individual axes edit one local draft; the domain callback commits only on Save. Metadata supplies coordinate limits and complete-entry length. The captured object version/settings revision is checked by the existing server handlers; rejected drafts remain available for explicit retry. Disconnect, restore, deletion and access revocation retire ownership so old completions cannot close newer interactions.
+
+
+The field-session migration uses `fieldEditorSession.ts` for ambiance and the
+incline/travelator controller family. It owns ordinary text/numeric entry,
+metadata-directed parsing, captured revisions, rejected draft review, accepted
+feedback and delegated picker return/cleanup. Actual request correlation and
+serialized relative-step queues remain in `authoringRequests.ts` and
+`builderFieldSession.ts`: adapters retire replies there before invoking field
+feedback. Draft geometry, saved-object mutations and refresh-on-return policies
+remain explicit domain operations. This preserves server-normalized decimals:
+shared draft controls send the typed finite value without snapping it locally.
+
+Option, sound and effect pickers receive owned return callbacks. Replacing or
+resetting the parent retires callbacks and closes only its own picker. Effects
+return an owner-safe release handle, so teardown cannot stop another interaction's
+preview. Stale text or choice rejection announces current accepted state and the
+submitted draft; explicit retry uses the reviewed revision. Unrelated later
+failures never resurrect an already accepted text draft.

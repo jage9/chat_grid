@@ -30,6 +30,7 @@ export function createEffectEditor(deps: {
   let pending = '';
   let pendingAdjustment = false;
   let seq = 0;
+  let owner = 0;
   let editing = false;
   let quickPending = false;
   const quickQueue: Array<{ stage: number; direction: 'next' | 'previous' }> = [];
@@ -40,7 +41,7 @@ export function createEffectEditor(deps: {
     deps.send({ type: 'effect_editor', target, targetId: id, page, action, revision: result?.revision ?? '',
       requestId: pending, ...(value === undefined ? {} : { value }), ...(target === 'voice' ? { voice: deps.voice() } : {}) });
   }
-  function reset() { deps.stopPreview(); pending = ''; pendingAdjustment = false; result = undefined; index = 0; chainIndex = 0; editing = false; quickPending = false; quickQueue.length = 0; }
+  function reset() { owner += 1; deps.stopPreview(); pending = ''; pendingAdjustment = false; result = undefined; index = 0; chainIndex = 0; editing = false; quickPending = false; quickQueue.length = 0; }
   function sendQuick() {
     const next = quickQueue.shift();
     if (!next) return;
@@ -72,6 +73,8 @@ export function createEffectEditor(deps: {
     },
     open(kind: EffectTarget, targetId: string, onClose: () => void) {
       reset(); target = kind; id = targetId; close = onClose; deps.enter(); send('chain');
+      const opened = owner;
+      return () => { if (opened === owner) reset(); };
     },
     receive(message: Result) {
       if (message.requestId !== pending) return;

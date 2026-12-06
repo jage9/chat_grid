@@ -31,7 +31,7 @@ import type { AmbianceType } from '../state/gameState';
 type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: string };
 
 export type WorldBuilderDeps = {
-  openEffects?: (id: string, back: () => void) => void;
+  openEffects?: (id: string, back: () => void) => void | (() => void);
   editDoors?: (wall: WallStructure, back: () => void) => void;
   state: GameState;
   send: (message: OutgoingMessage) => void;

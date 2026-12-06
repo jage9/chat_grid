@@ -247,7 +247,7 @@ describe('incline builder', () => {
     expect(t.packets()).toEqual([savedSet('incline', 'incline-2', { field: 'entryEnds', value: 'start' })]);
     t.reply({ ok: false, message: 'This incline changed. Review its current values and try again.', revision: 'revision-2',
       draft: { entryEnds: 'end' }, fields: { entryEnds: { value: 'end' } } });
-    expect(t.updateStatus).toHaveBeenLastCalledWith('This incline changed. Review its current values and try again.');
+    expect(t.updateStatus).toHaveBeenLastCalledWith('This incline changed. Review its current values and try again. Current value: end. Your draft: start.');
     t.key('Enter');
     expect(t.announceMenuEntry).toHaveBeenLastCalledWith('Entry ends', 'End only');
     t.selector.handleInput('ArrowDown', 'ArrowDown');
@@ -295,7 +295,7 @@ describe('incline builder', () => {
     const staleMessage = 'This incline changed. Review its current values and try again.';
     t.reply({ ok: false, message: staleMessage, revision: 'revision-2',
       draft: { travelTimeMs: 300 }, fields: { travelTimeMs: { value: 300 } } });
-    expect(t.updateStatus).toHaveBeenLastCalledWith(staleMessage);
+    expect(t.updateStatus).toHaveBeenLastCalledWith(`${staleMessage} Current value: 0.5. Your draft: -0.5.`);
     expect(t.state.mode).toBe('worldBuilderInclineEdit');
     expect(t.state.nicknameInput).toBe('-0.5');
     t.controller.handleEdit('Enter', 'Enter');
