@@ -301,7 +301,7 @@ class RadioRuntime:
 
         deadline = monotonic() + RECORDING_INSPECTION_TIMEOUT_S
         try:
-            with open_validated_public_url(url, timeout=3, allow_http=False) as (
+            with open_validated_public_url(url, timeout=3) as (
                 _,
                 response,
             ):
