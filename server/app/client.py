@@ -58,6 +58,7 @@ class ClientConnection:
     riding_travelator_id: str | None = None
     # Read only through InclineService.position, which rechecks coordinates.
     incline_id: str | None = None
+    incline_progress: int | None = None
     # One-shot: the incline whose endpoint the last accepted step landed on.
     # The arrival projection consumes it to name the landing platform instead
     # of that incline's entrance.
@@ -70,6 +71,7 @@ class ClientConnection:
     blocked_walk_at_ms: int = 0
     # Square, acoustic zone and incline (if on one) of the last arrival.
     discovery_position: tuple[int, int, int, str, str | None] | None = None
+    discovery_climb_progress: int | None = None
     discovery_features: frozenset[str] = frozenset()
     # Track quota crossings without scanning the grid on every item audio/pose update.
     projected_owned_items: set[str] = field(default_factory=set)

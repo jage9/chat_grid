@@ -15,6 +15,14 @@ it('toggles only navigation labels and their directional sound on a mixed arriva
 });
 
 describe('canonical opening-time readouts', () => {
+  it('reads and pings a linked platform exit only with Navigation enabled', () => {
+    const arrival = locationArrivalSchema.parse(fixture.platformExit);
+    expect(presentArrival(arrival, true)).toEqual({
+      text: 'Gallery, exit east',
+      directions: [{ dx: 1, dy: 0, dz: 0 }],
+    });
+    expect(presentArrival(arrival, false)).toEqual({ text: '', directions: [] });
+  });
   it('presents the server item snapshot across elevations without filtering its targets', () => {
     const send = vi.fn();
     const show = vi.fn();

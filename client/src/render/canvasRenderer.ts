@@ -35,8 +35,8 @@ export class CanvasRenderer {
     // Each incline intersects an elevation in one contiguous progress interval.
     const inclineSpans = [];
     for (const incline of state.inclines.values()) {
-      if (incline.length === 0) {
-        const endZ = incline.startZ + incline.heightChangeTenths / 10;
+      if (incline.length === 0 || incline.stepLengthTenths === 0) {
+        const endZ = incline.startZ + Math.max(1, incline.length) * incline.heightChangeTenths / 10;
         if (state.player.z < Math.min(incline.startZ, endZ) || state.player.z > Math.max(incline.startZ, endZ)) continue;
         const span = { startX: incline.startX, startY: incline.startY, endX: incline.startX, endY: incline.startY };
         inclineSpans.push(span);
@@ -54,8 +54,9 @@ export class CanvasRenderer {
       const last = Math.min(incline.length, Math.floor(Math.max(atBottom, atTop)));
       if (first > last) continue;
       const [dx, dy] = inclineVectors[incline.direction];
-      const startX = incline.startX + first * dx, startY = incline.startY + first * dy;
-      const endX = incline.startX + last * dx, endY = incline.startY + last * dy;
+      const stepLength = (incline.stepLengthTenths ?? 10) / 10;
+      const startX = Math.floor(incline.startX + first * dx * stepLength), startY = Math.floor(incline.startY + first * dy * stepLength);
+      const endX = Math.floor(incline.startX + last * dx * stepLength), endY = Math.floor(incline.startY + last * dy * stepLength);
       const span = { startX: Math.min(startX, endX), startY: Math.min(startY, endY), endX: Math.max(startX, endX), endY: Math.max(startY, endY) };
       inclineSpans.push(span);
       minX = Math.min(minX, span.startX);

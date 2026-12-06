@@ -292,6 +292,7 @@ class ElevatorRuntime:
 
         client.elevator_id = item.id
         client.incline_id = None
+        client.incline_progress = None
         floors = self._floor_elevations(item)
         if len(floors) == 2:
             self._queue_destination(item, next(z for z in floors if z != current_z))

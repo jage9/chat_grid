@@ -34,8 +34,8 @@ class Place:
     too. Compare people with places, never with bare coordinates.
     """
 
-    x: int
-    y: int
+    x: float
+    y: float
     z: int
     incline_id: str | None
     tenths: int
@@ -79,7 +79,7 @@ class InclineEntrance:
             for name, vector in CARDINAL_VECTORS.items()
             if vector == self.facing_step
         )
-        if self.incline.length == 0:
+        if self.incline.stepLengthTenths == 0:
             return f"{self.incline.name}, {climb} vertically, face {direction}"
         return f"{self.incline.name}, {climb} {direction}"
 
@@ -198,6 +198,8 @@ class InclineService:
         self, incline: Incline, *, others: Mapping[str, Incline] | None = None
     ) -> None:
         """Require a whole end elevation, bounded coordinates and unique entries."""
+        if incline.endXTenths % 10 or incline.endYTenths % 10:
+            raise InclineError("The end point must reach a whole square.")
         end_z = incline.endZ
         if end_z is None:
             raise InclineError("The end point must reach a whole elevation.")
@@ -215,8 +217,15 @@ class InclineService:
         incline = self.inclines.get(client.incline_id or "")
         if incline is None or client.elevator_id is not None:
             return None
-        progress = incline.progress_at(client.x, client.y, client.z)
-        if progress is None or client.z != incline.z_at(progress):
+        progress = client.incline_progress
+        if progress is None:
+            progress = incline.progress_at(client.x, client.y, client.z)
+        if (
+            progress is None
+            or not 0 <= progress <= incline.travelSteps
+            or incline.xy_at(progress) != (client.x, client.y)
+            or client.z != incline.z_at(progress)
+        ):
             return None
         return incline, progress
 
@@ -226,39 +235,42 @@ class InclineService:
         if riding is None:
             return Place.square(client.x, client.y, client.z)
         incline, progress = riding
-        return Place(
-            client.x, client.y, client.z, incline.id, incline.tenths_at(progress)
-        )
+        x, y = incline.horizontal_tenths_at(progress)
+        return Place(x / 10, y / 10, client.z, incline.id, incline.tenths_at(progress))
 
     def endpoint_edges(self, client: ClientConnection) -> list[tuple[int, int, int]]:
         """Return (dx, dy, floor) for each walled edge the client's square touches.
 
-        Off an incline these are the four edges on the client's own floor. On
-        an incline interior, only the squares next to an endpoint touch one:
-        the edge toward that endpoint, on its floor. Other interior squares have
-        none. On an endpoint of a one-square incline, its single edge is walled
-        on both endpoint floors, so that edge on the other floor is added.
+        Include the edges of adjacent platform exits at exact landings, and
+        the wall edges crossed when entering or leaving a flight.
         """
         riding = self.position(client)
-        if riding is not None:
-            incline, progress = riding
-            if incline.length == 0:
-                return []
-            dx, dy = incline.vector
-            return [
-                (step * dx, step * dy, floor)
-                for step in (-1, 1)
-                if 0 <= progress + step <= incline.length
-                for floor in incline.edge_floors(progress, progress + step)
-            ]
-        own = own_floor_edges(client)
+        edges = [] if riding else own_floor_edges(client)
         if client.elevator_id is not None:
-            return own
-        return own + [
-            (*entrance.step, entrance.incline.z_at(1 if entrance.end == "lower" else 0))
-            for entrance in self.entrances_at(client.x, client.y, client.z)
-            if entrance.incline.length == 1
-        ]
+            return edges
+        if riding:
+            flight, progress = riding
+            if flight.is_whole_step(progress):
+                edges.extend(
+                    (dx, dy, floor)
+                    for dx, dy, floor in own_floor_edges(client)
+                    if self.geometry.contains(client.x + dx, client.y + dy, floor)
+                )
+        flights = (
+            [riding[0]]
+            if riding
+            else [
+                entry.incline
+                for entry in self.entrances_at(client.x, client.y, client.z)
+            ]
+        )
+        for flight in flights:
+            for x, y, nx, ny, floor in flight.landing_boundaries():
+                if (client.x, client.y) == (x, y):
+                    edges.append((nx - x, ny - y, floor))
+                elif (client.x, client.y) == (nx, ny):
+                    edges.append((x - nx, y - ny, floor))
+        return list(dict.fromkeys(edges))
 
     def nearest_endpoint(self, client: ClientConnection) -> tuple[int, int, int] | None:
         """Return the closest supported landing for a rider, if any."""

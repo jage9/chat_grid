@@ -12,6 +12,7 @@ from pydantic import (
     StrictInt,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 from .door_policy import PIN_MAX_LENGTH
 from .sound_library import SoundLibraryRequest
@@ -1600,9 +1601,8 @@ class Incline(BaseModel):
 
     Builders specify a starting endpoint and a signed change in height. Walking
     uses the physical lower and upper endpoints regardless of authoring direction.
-    Progress `d` counts whole squares from the lower endpoint (`0`) to the
-    upper endpoint (`travelSteps`). A zero horizontal length is one vertical
-    step whose height is the signed height change. Heights derive from `d` in integer
+    Progress `d` counts steps from the lower endpoint (`0`) to the
+    upper endpoint (`travelSteps`). Each step has an authored horizontal length and height change. Coordinates derive from `d` in integer
     tenths, so walking back and forth never accumulates rounding.
     """
 
@@ -1614,13 +1614,26 @@ class Incline(BaseModel):
     startY: WorldCoordinate
     startZ: WorldCoordinate
     direction: CardinalDirection
-    length: StrictInt = Field(ge=0, le=1000)
+    length: StrictInt = Field(ge=1, le=1000)
+    stepLengthTenths: StrictInt = Field(default=10, ge=0, le=100)
     heightChangeTenths: StrictInt = Field(ge=-1000, le=1000)
     travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
     sortKey: str | None = None
     listEntry: dict[str, str] | None = None
 
-    def geometry(self) -> tuple[int, int, int, str, int, int]:
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_vertical_length(cls, values: object) -> object:
+        """Load the earlier single-step vertical geometry into explicit step fields."""
+        if (
+            isinstance(values, dict)
+            and type(values.get("length")) is int
+            and values["length"] == 0
+        ):
+            values = {**values, "length": 1, "stepLengthTenths": 0}
+        return values
+
+    def geometry(self) -> tuple[int, int, int, str, int, int, int]:
         """Identify the path independently of its display name or traversal time."""
         return (
             self.startX,
@@ -1628,6 +1641,7 @@ class Incline(BaseModel):
             self.startZ,
             self.direction,
             self.length,
+            self.stepLengthTenths,
             self.heightChangeTenths,
         )
 
@@ -1636,18 +1650,34 @@ class Incline(BaseModel):
     def require_height_change(cls, value: int) -> int:
         """Require an incline to gain or lose elevation."""
         if value == 0:
-            raise ValueError("Height change per square cannot be zero.")
+            raise ValueError("Height change per step cannot be zero.")
         return value
+
+    @property
+    def endXTenths(self) -> int:
+        """Return the authored end X in exact tenths."""
+        return (
+            10 * self.startX
+            + CARDINAL_VECTORS[self.direction][0] * self.length * self.stepLengthTenths
+        )
+
+    @property
+    def endYTenths(self) -> int:
+        """Return the authored end Y in exact tenths."""
+        return (
+            10 * self.startY
+            + CARDINAL_VECTORS[self.direction][1] * self.length * self.stepLengthTenths
+        )
 
     @property
     def endX(self) -> int:
         """Return the end point's x coordinate in authoring order."""
-        return self.startX + CARDINAL_VECTORS[self.direction][0] * self.length
+        return self.endXTenths // 10
 
     @property
     def endY(self) -> int:
         """Return the end point's y coordinate in authoring order."""
-        return self.startY + CARDINAL_VECTORS[self.direction][1] * self.length
+        return self.endYTenths // 10
 
     @property
     def end_tenths(self) -> int:
@@ -1657,7 +1687,7 @@ class Incline(BaseModel):
     @property
     def travelSteps(self) -> int:
         """Return the number of climb steps, including a vertical segment."""
-        return max(1, self.length)
+        return self.length
 
     @property
     def endZ(self) -> int | None:
@@ -1682,7 +1712,7 @@ class Incline(BaseModel):
     @property
     def vector(self) -> tuple[int, int]:
         """Return the uphill unit step."""
-        if self.length == 0:
+        if self.stepLengthTenths == 0:
             return (0, 0)
         return self.entry_vector
 
@@ -1717,37 +1747,45 @@ class Incline(BaseModel):
         """Return the upper endpoint elevation, or None when it is fractional."""
         return self.endZ if self.heightChangeTenths > 0 else self.startZ
 
+    def horizontal_tenths_at(self, progress: int) -> tuple[int, int]:
+        """Return exact horizontal coordinates at one climb step."""
+        dx, dy = self.entry_vector
+        lower_x = 10 * self.startX if self.heightChangeTenths > 0 else self.endXTenths
+        lower_y = 10 * self.startY if self.heightChangeTenths > 0 else self.endYTenths
+        return (
+            lower_x + dx * progress * self.stepLengthTenths,
+            lower_y + dy * progress * self.stepLengthTenths,
+        )
+
     def xy_at(self, progress: int) -> tuple[int, int]:
-        """Return a climb step's horizontal coordinates."""
-        dx, dy = self.vector
-        return self.lowerX + dx * progress, self.lowerY + dy * progress
+        """Return the integer occupied square for one exact climb step."""
+        x, y = self.horizontal_tenths_at(progress)
+        return x // 10, y // 10
 
     def progress_at(self, x: int, y: int, z: int | None = None) -> int | None:
-        """Return climb progress, using elevation to distinguish vertical endpoints."""
-        if self.length == 0:
-            if (x, y) != (self.startX, self.startY):
-                return None
-            if z == self.lowerZ:
-                return 0
-            return 1 if z == self.upperZ else None
+        """Find a matching step, using elevation to disambiguate horizontal cells."""
+        if (x, y, z) == (self.upperX, self.upperY, self.upperZ):
+            return self.travelSteps
+        for progress in range(self.travelSteps + 1):
+            if self.xy_at(progress) == (x, y) and (
+                z is None or self.z_at(progress) == z
+            ):
+                return progress
+        return None
+
+    def is_whole_step(self, progress: int) -> bool:
+        """Return whether this step coincides with a whole platform square."""
+        x, y = self.horizontal_tenths_at(progress)
+        return x % 10 == 0 and y % 10 == 0 and self.tenths_at(progress) % 10 == 0
+
+    def landing_boundaries(self) -> list[tuple[int, int, int, int, int]]:
+        """Return each landing's unit wall edge directed into the incline."""
         dx, dy = self.vector
-        offset_x, offset_y = x - self.lowerX, y - self.lowerY
-        progress = offset_x * dx + offset_y * dy
-        if (offset_x, offset_y) != (dx * progress, dy * progress):
-            return None
-        return progress if 0 <= progress <= self.length else None
-
-    def edge_floors(self, origin: int, target: int) -> list[int]:
-        """Return the floors whose walls apply to a step between two progress values.
-
-        Walls stand on platforms, so only an edge touching an endpoint is
-        walled, on that endpoint's floor. A one-square incline's single edge
-        touches both endpoints.
-        """
+        if (dx, dy) == (0, 0) or self.upperZ is None:
+            return []
         return [
-            self.z_at(progress)
-            for progress in (origin, target)
-            if progress in (0, self.travelSteps)
+            (self.lowerX, self.lowerY, self.lowerX + dx, self.lowerY + dy, self.lowerZ),
+            (self.upperX, self.upperY, self.upperX - dx, self.upperY - dy, self.upperZ),
         ]
 
     def nearest_endpoint(self, progress: int) -> tuple[int, int, int]:

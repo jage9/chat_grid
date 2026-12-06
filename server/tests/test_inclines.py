@@ -40,6 +40,7 @@ FLIGHT = dict(
     startZ=0,
     direction="east",
     length=20,
+    stepLengthTenths=10,
     heightChangeTenths=20,
     travelTimeMs=200,
 )
@@ -1122,11 +1123,65 @@ async def test_one_square_incline_reaches_an_unsupported_landing(grid):
     heights, _, refused = await grid.climb(rider, "up")
     assert heights == [3] and position(rider) == (6, 10, 3)
     assert refused == [] and rider.incline_id == created.inclineId
-    # The unsupported endpoint is a stair position, but it cannot be left by
-    # ordinary movement until a floor is authored there.
-    grid.platform(3, startX=7, endX=7, startY=10, endY=10)
+    # The unsupported endpoint remains a stair until a neighboring platform
+    # gives it a real exit at that elevation.
     await grid.step(rider, 1)
     assert position(rider) == (6, 10, 3)
+    grid.platform(3, startX=7, endX=7, startY=10, endY=10)
+    await grid.step(rider, 1)
+    assert position(rider) == (7, 10, 3) and rider.incline_id is None
+    await grid.step(rider, -1)
+    assert position(rider) == (6, 10, 3)
+    assert rider.incline_id == created.inclineId and rider.incline_progress == 1
+
+
+async def test_fractional_steps_advance_exact_progress_in_the_same_grid_square(grid):
+    grid.platform(1, startX=6, endX=6, startY=10, endY=10, name="Landing")
+    created = await grid.create(
+        name="Small stairs", length=10, stepLengthTenths=1, heightChangeTenths=1
+    )
+    assert created.ok
+    walker = grid.join("Walker", 5, 10)
+    for step in range(1, 10):
+        await grid.page(walker, "up")
+        assert position(walker) == (5, 10, 0)
+        assert walker.incline_progress == step
+        assert (await grid.location(walker)).startswith(
+            f"5.{step}, 10, 0.{step}, Small stairs"
+        )
+    assert await grid.page(walker, "up") == [["Landing"]]
+    assert position(walker) == (6, 10, 1) and walker.incline_id is None
+    for step in range(9, 0, -1):
+        await grid.page(walker, "down")
+        assert walker.incline_progress == step
+        assert (await grid.location(walker)).startswith(
+            f"5.{step}, 10, 0.{step}, Small stairs"
+        )
+    await grid.page(walker, "down")
+    assert position(walker) == (5, 10, 0) and walker.incline_id is None
+
+
+@pytest.mark.parametrize("wall_floor", [0, 3])
+@pytest.mark.parametrize("direction", ["up", "down"])
+async def test_long_stride_checks_the_wall_at_either_landing(
+    grid, wall_floor, direction
+):
+    grid.platform(3, startX=15, endX=15, startY=10, endY=10, name="Landing")
+    assert (await grid.create(length=1, stepLengthTenths=100, heightChangeTenths=30)).ok
+    wall = (
+        grid.wall("brick", 5, 10, 0, "east")
+        if wall_floor == 0
+        else grid.wall("brick", 15, 10, 3, "west")
+    )
+    start = (5, 10, 0) if direction == "up" else (15, 10, 3)
+    finish = (15, 10, 3) if direction == "up" else (5, 10, 0)
+    walker = grid.join("Walker", *start)
+    await grid.page(walker, direction)
+    assert position(walker) == start and walker.climb_task is None
+    assert grid.sounds(walker) == [("/sounds/brick.ogg", start[2], f"floor:{start[2]}")]
+    grid.server.structure_service.remove(wall.id)
+    await grid.page(walker, direction)
+    assert position(walker) == finish and walker.incline_id is None
 
 
 async def test_descend_to_last_stair_then_reverse_or_finish_the_landing(grid):

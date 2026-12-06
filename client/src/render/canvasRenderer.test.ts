@@ -25,7 +25,7 @@ describe('incline rendering', () => {
     state.platforms.clear();
     state.player.z = 10;
     state.inclines.set('ladder', { id: 'ladder', name: 'Ladder', startX: 5, startY: 5, startZ: 0,
-      direction: 'east', length: 0, heightChangeTenths: 100, travelTimeMs: 1000 });
+      direction: 'east', length: 10, stepLengthTenths: 0, heightChangeTenths: 10, travelTimeMs: 1000 });
     new CanvasRenderer(canvas).draw(state);
     expect(painted.filter(entry => entry.color === '#a16207')).toEqual([
       { color: '#a16207', box: [50, 350, 10, 10] },

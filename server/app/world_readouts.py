@@ -7,11 +7,12 @@ from typing import TYPE_CHECKING
 
 from .acoustic_zones import client_acoustic_zone_id
 from .builder_catalog import builder_menu
-from .movement import COMPASS_NAMES
+from .movement import COMPASS_NAMES, COMPASS_STEPS
 from .client import ClientConnection
 from .door_actions import available_actions
 from .item_catalog import ITEM_TYPE_LABELS
 from .incline_service import Place
+from .platform_exits import reachable_incline_entries, reachable_platform_exits
 from .locate import distance_squared, locatable_items, locatable_users
 from .item_targets import nearby_items
 from .sound_library_actions import resource_issues
@@ -57,24 +58,35 @@ def _regions_at(server: SignalingServer, x: int, y: int, z: int) -> list[NamedRe
 
 
 def location(
-    server: SignalingServer, x: int, y: int, z: int, incline: Incline | None = None
+    server: SignalingServer,
+    x: int,
+    y: int,
+    z: int,
+    riding: tuple[Incline, int] | None = None,
 ) -> str:
     """Name containing regions smallest first, then the platform after coordinates.
 
     A traveler on an incline's interior belongs to its lower floor for regions,
     and the incline name takes the place of the platform name.
     """
-    floor = z if incline is None else incline.lowerZ
-    regions = _regions_at(server, x, y, floor)
-    elevation = str(z)
-    if incline is not None and (progress := incline.progress_at(x, y, z)) is not None:
-        elevation = f"{incline.tenths_at(progress) / 10:.1f}".removesuffix(".0")
-    parts = [str(x), str(y), elevation, *(region.name for region in regions)]
-    platform = (
-        incline if incline is not None else server.platform_service.platform_at(x, y, z)
-    )
-    if platform:
-        parts.append(platform.name)
+    surface_name: str | None
+    if riding:
+        incline, progress = riding
+        place_x, place_y = incline.horizontal_tenths_at(progress)
+        coords = [
+            f"{value / 10:.1f}".removesuffix(".0")
+            for value in (place_x, place_y, incline.tenths_at(progress))
+        ]
+        floor = incline.lowerZ
+        surface_name = incline.name
+    else:
+        coords = [str(x), str(y), str(z)]
+        floor = z
+        platform = server.platform_service.platform_at(x, y, z)
+        surface_name = platform.name if platform else None
+    parts = [*coords, *(region.name for region in _regions_at(server, x, y, floor))]
+    if surface_name:
+        parts.append(surface_name)
     return ", ".join(parts)
 
 
@@ -104,7 +116,12 @@ def relative(actor: Place, target: Place) -> str:
         direction = f"{direction} and {vertical}"
     elif not dx or not dy:
         direction = f"directly {direction}"
-    distance = math.floor(math.hypot(dx, dy, dz) + 0.5)
+    exact_distance = math.hypot(dx, dy, dz)
+    distance = (
+        round(exact_distance, 1)
+        if exact_distance < 1
+        else math.floor(exact_distance + 0.5)
+    )
     return f"{distance} {'square' if distance == 1 else 'squares'} {direction}"
 
 
@@ -133,7 +150,7 @@ def entry(
 ) -> WorldReadoutEntry:
     """Resolve identity, naming and carried titles against the current world."""
     carrying = ""
-    incline = None
+    riding = None
     target = Place.square(x, y, z)
     if kind == "item":
         label = item_label(server.items[key])
@@ -141,11 +158,11 @@ def entry(
         person = next(peer for peer in server.clients.values() if peer.id == key)
         label = person.nickname
         target = server.incline_service.place(person)
-        incline = server.incline_service.inclines.get(target.incline_id or "")
+        riding = server.incline_service.position(person)
         titles = [item.title for item in server.item_service.find_carried_items(key)]
         if titles:
             carrying = ", carrying " + format_titles(titles)
-    place = location(server, x, y, z, incline)
+    place = location(server, x, y, z, riding)
     direction = relative(server.incline_service.place(actor), target)
     return WorldReadoutEntry(
         id=key,
@@ -239,7 +256,7 @@ def readout(
         )
     else:
         structures = []
-        incline = incline_of(server, actor)
+        riding = server.incline_service.position(actor)
         edges = server.structure_service.reachable_edges(actor)
         # One edge can hold a wall on each floor of a one-square incline.
         doors = {
@@ -277,7 +294,7 @@ def readout(
                 else:
                     structures.append(f"{wall.title} {direction}")
         result.hasStructures = bool(structures)
-        result.text = location(server, actor.x, actor.y, actor.z, incline) + "."
+        result.text = location(server, actor.x, actor.y, actor.z, riding) + "."
         if structures:
             result.text += " Structures: " + ", ".join(structures) + "."
     return result
@@ -329,10 +346,24 @@ def project_arrival(
     else:
         return None
     landed_from, actor.landed_from_incline_id = actor.landed_from_incline_id, None
-    if actor.discovery_position == position and not baseline:
+    if (
+        actor.discovery_position == position
+        and actor.discovery_climb_progress == actor.incline_progress
+        and not baseline
+    ):
         return None
     incline = incline_of(server, actor)
     features = _incline_features(server, actor, incline, landed_from)
+    for exit in reachable_platform_exits(server, actor):
+        features[f"platform-exit/{exit.platform.id}"] = _navigation_entry(
+            exit.label, exit.dx, exit.dy
+        )
+    for flight, _, dx, dy in reachable_incline_entries(server, actor):
+        direction = COMPASS_NAMES[COMPASS_STEPS.index((dx, dy))]
+        label = f"{flight.name}, entrance {direction}"
+        features[f"incline-entry/{flight.id}/{direction}"] = _navigation_entry(
+            label, dx, dy
+        )
     if actor.elevator_id is None:
         floor = actor.z if incline is None else incline.lowerZ
         features.update(
@@ -365,6 +396,7 @@ def project_arrival(
             features[f"user/{peer.id}"] = LocationArrivalEntry(label=peer.nickname)
     previous = actor.discovery_features
     actor.discovery_position = position
+    actor.discovery_climb_progress = actor.incline_progress
     actor.discovery_features = frozenset(features)
     if baseline:
         return None
@@ -405,8 +437,17 @@ def _incline_features(
         dx, dy = incline.vector
         grade = 0
         if actor.discovery_position is not None:
-            last_x, last_y, *_ = actor.discovery_position
-            progress_delta = dx * (actor.x - last_x) + dy * (actor.y - last_y)
+            last_x, last_y, last_z, _, last_incline = actor.discovery_position
+            previous = (
+                actor.discovery_climb_progress
+                if last_incline == incline.id
+                else incline.progress_at(last_x, last_y, last_z)
+            )
+            progress_delta = (
+                actor.incline_progress - previous
+                if actor.incline_progress is not None and previous is not None
+                else dx * (actor.x - last_x) + dy * (actor.y - last_y)
+            )
             grade = (progress_delta > 0) - (progress_delta < 0)
         return {
             f"incline/{incline.id}": _navigation_entry(

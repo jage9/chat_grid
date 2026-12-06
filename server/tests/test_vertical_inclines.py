@@ -6,7 +6,7 @@ import pytest
 
 from app.incline_authoring import project, set_field
 from app.incline_service import InclineError
-from app.models import InclineAuthoringResultPacket
+from app.models import InclineAuthoringResultPacket, Incline
 
 
 @pytest.mark.parametrize("change,start_z", [(100, 0), (-100, 10)])
@@ -57,18 +57,18 @@ async def test_zero_run_authors_a_vertical_segment_and_restores_it(
     service.restore_state(service.dump_state())
     assert service.inclines[ladder.id] == ladder
     rows = {row["id"]: row for row in project(ladder, existing=True)}
-    assert rows["heightChange"]["label"] == "Height change"
-    assert rows["travelTimeMs"]["label"] == "Travel time (ms)"
+    assert rows["heightChange"]["label"] == "Height change per step"
+    assert rows["travelTimeMs"]["label"] == "Travel time per step (ms)"
     assert rows["endPoint"]["displayValue"] == f"5, 5, {10 if change > 0 else 0}"
     changed = set_field(ladder, "length", None, "next")
-    assert changed.length == 1
+    assert changed.length == 2
     assert (
         next(
             row
             for row in project(changed, existing=True)
             if row["id"] == "heightChange"
         )["label"]
-        == "Height change per square"
+        == "Height change per step"
     )
 
 
@@ -87,3 +87,60 @@ def test_vertical_segment_keeps_whole_height_and_unique_entrance_checks(world):
         service.entrances_at(5, 5, 10)[0].label == "Ladder, down vertically, face west"
     )
     assert ladder.progress_at(5, 5, 5) is None
+
+
+@pytest.mark.parametrize(
+    "direction,expected",
+    [
+        ("east", [(0, 0), (5, 0), (10, 0)]),
+        ("west", [(0, 0), (-5, 0), (-10, 0)]),
+    ],
+)
+def test_half_square_steps_keep_exact_geometry_and_reverse(direction, expected):
+    incline = Incline(
+        id="stairs",
+        name="Stairs",
+        startX=0,
+        startY=0,
+        startZ=0,
+        direction=direction,
+        length=2,
+        stepLengthTenths=5,
+        heightChangeTenths=5,
+    )
+    assert [incline.horizontal_tenths_at(p) for p in range(3)] == expected
+    assert [incline.tenths_at(p) for p in range(3)] == [0, 5, 10]
+    descending = incline.model_copy(
+        update=dict(
+            startX=incline.endX,
+            direction="west" if direction == "east" else "east",
+            startZ=1,
+            heightChangeTenths=-5,
+        )
+    )
+    assert [descending.horizontal_tenths_at(p) for p in range(3)] == expected
+    assert [descending.tenths_at(p) for p in range(3)] == [0, 5, 10]
+
+
+def test_step_length_projected_adjustments_keep_exact_tenths_and_endpoint_preview():
+    incline = Incline(
+        id="stairs",
+        name="Stairs",
+        startX=0,
+        startY=0,
+        startZ=0,
+        direction="east",
+        length=10,
+        heightChangeTenths=10,
+    )
+    updated = set_field(incline, "stepLength", 0.1)
+    assert updated.stepLengthTenths == 1 and updated.endXTenths == 10
+    assert (
+        next(
+            row for row in project(updated, existing=False) if row["id"] == "endPoint"
+        )["displayValue"]
+        == "1, 0, 10"
+    )
+    updated = set_field(updated, "stepLength", None, "previous")
+    assert updated.stepLengthTenths == 0 and updated.travelSteps == 10
+    assert updated.xy_at(5) == (0, 0) and updated.z_at(5) == 5

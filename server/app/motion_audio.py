@@ -60,10 +60,11 @@ def landing_sounds(
     *,
     walking: bool,
     boarded: bool = False,
+    climbed: bool = False,
 ) -> list[WorldSoundPacket]:
     """Return only confirmed landing events, keeping ordinary forced moves silent."""
     sounds: list[tuple[str, bool]] = []
-    changed = origin != (client.x, client.y, client.z)
+    changed = climbed or origin != (client.x, client.y, client.z)
     on_incline = server.incline_service.position(client) is not None
     belt = (
         server.travelator_service.at(client.x, client.y, client.z)
