@@ -11,6 +11,7 @@ from .builder_authoring import revision
 from .builder_list import with_sort_key
 from .item_editor import editor_fields
 from .models import AmbianceUpsertPacket, EffectEditorPacket, EffectStage
+from .property_controls import resolve_adjustment, stepped_number
 
 if TYPE_CHECKING:
     from .client import ClientConnection
@@ -24,19 +25,49 @@ PRESETS = {
 }
 
 
-def menu(
-    chain: list[EffectStage], page: str, voice: bool = False
-) -> list[dict[str, str]]:
-    """Offer only actions that apply to this chain and selected stage."""
-    rows: list[dict[str, str]] = []
+def _control(stage: EffectStage, key: str) -> tuple[float, dict]:
+    """Expose delay in milliseconds while retaining saved normalized stage levels."""
+    scale = (10 if key == "value" else 0.1) if stage.effect == "delay" else 1
+    return round(getattr(stage, key) * scale, 8), {
+        "valueType": "number",
+        "range": {
+            "min": 0,
+            "max": 100 * scale,
+            "step": 0.01 if stage.effect == "delay" else 1,
+        },
+    }
 
-    def row(action: str, label: str, help_text: str, **keys: str) -> None:
+
+def _display(stage: EffectStage, key: str) -> str:
+    """Format the same accepted value for a control and its chain summary."""
+    value = getattr(stage, key)
+    if stage.effect == "delay":
+        ms, _ = _control(stage, key)
+        unit = "millisecond" if ms == 1 else "milliseconds"
+        return f"{ms:g} {unit}" + (" per square" if key == "amount" else "")
+    if key == "value" and stage.effect in {"ring_modulation", "wah", "tremolo"}:
+        base = 20 if stage.effect == "ring_modulation" else 0.25
+        return f"{value:g} percent, {base * 2 ** (6 * value / 100):.2f} Hz"
+    return f"{value:g} percent"
+
+
+def menu(
+    chain: list[EffectStage], page: str, voice: bool = False, *, context: bool = True
+) -> list[dict[str, object]]:
+    """Offer only actions that apply to this chain and selected stage."""
+    rows: list[dict[str, object]] = []
+
+    def row(action: str, label: str, help_text: str, **keys: object) -> None:
         rows.append(dict(id=action, label=label, tooltip=help_text, **keys))
 
     if page == "chain":
         for index, stage in enumerate(chain):
-            label = PRESETS[stage.effect]["label"] + (
-                ", bypassed" if stage.bypass else ""
+            preset = PRESETS[stage.effect]
+            values = [f"{preset['primary']}, {_display(stage, 'value')}"]
+            if preset["secondary"] and not (voice and stage.effect == "delay"):
+                values.append(f"{preset['secondary']}, {_display(stage, 'amount')}")
+            label = ", ".join(
+                [preset["label"], *values, *(["bypassed"] if stage.bypass else [])]
             )
             row(
                 f"open:{index}", f"{index + 1}. {label}", "Open this effect's controls."
@@ -50,7 +81,10 @@ def menu(
     elif page == "add":
         for key, preset in PRESETS.items():
             name = preset["label"]
-            row(f"add:{key}", name, f"Add {name} to the end of the chain.")
+            description = preset["description"]
+            if voice and key == "delay":
+                description = "Play your voice after a fixed delay."
+            row(f"add:{key}", name, description)
     else:
         if not page.isascii() or not page.isdecimal() or int(page) >= len(chain):
             raise ValueError("This effect is no longer available.")
@@ -62,29 +96,29 @@ def menu(
             secondary = ""
         for key, label in (("value", primary), ("amount", secondary)):
             if label:
-                value = getattr(stage, key)
-                display = f"{value:g} percent"
-                if key == "value" and stage.effect in {
-                    "ring_modulation",
-                    "wah",
-                    "tremolo",
-                }:
-                    base = 20 if stage.effect == "ring_modulation" else 0.25
-                    display = f"{base * 2 ** (6 * value / 100):.2f} Hz"
-                if stage.effect == "delay":
-                    ms = value * 10 if key == "value" else value / 10
-                    unit = "millisecond" if ms == 1 else "milliseconds"
-                    display = f"{ms:g} {unit}" + (
-                        " per square" if key == "amount" else ""
-                    )
+                value, metadata = _control(stage, key)
+                display = _display(stage, key)
                 row(
                     key,
                     f"{label}, {display}",
                     "Use Left or Right to adjust, or use the page keys for a larger change.",
-                    left=f"{key}:-1",
-                    right=f"{key}:1",
-                    pageUp=f"{key}:10",
-                    pageDown=f"{key}:-10",
+                    **metadata,
+                    name=f"{label} ({'ms' if stage.effect == 'delay' else 'percent'})",
+                    value=value,
+                    displayValue=display,
+                    edit=f"{key}:set",
+                    left=f"{key}:previous",
+                    right=f"{key}:next",
+                    pageUp=f"{key}:pageUp",
+                    pageDown=f"{key}:pageDown",
+                    **(
+                        {
+                            "shortcutUp": f"{key}:shortcutNext",
+                            "shortcutDown": f"{key}:shortcutPrevious",
+                        }
+                        if voice and key == "value"
+                        else {}
+                    ),
                 )
         row(
             "bypass",
@@ -100,11 +134,62 @@ def menu(
         if index + 1 < len(chain):
             row("later", "Move later", "Apply this effect after the next effect.")
         row("remove", "Remove effect", "Remove this effect from the chain.")
+    if context:
+        for entry in rows:
+            actions: list[dict[str, str]] = [
+                dict(
+                    id="preview",
+                    label="Preview",
+                    tooltip="Start or stop a private preview.",
+                )
+            ]
+            selected_page = (
+                str(entry["id"]).split(":", 1)[1]
+                if page == "chain" and str(entry["id"]).startswith("open:")
+                else page
+            )
+            if selected_page.isascii() and selected_page.isdecimal():
+                if page == "chain":
+                    actions.append(
+                        dict(
+                            id="controls",
+                            label="Open controls",
+                            tooltip="Edit this effect's properties.",
+                            page="chain",
+                            action=str(entry["id"]),
+                        )
+                    )
+                actions.extend(
+                    dict(
+                        id=str(control["id"]),
+                        label=str(control["label"]),
+                        tooltip=str(control["tooltip"]),
+                        page=selected_page,
+                        action=str(control["id"]),
+                    )
+                    for control in menu(chain, selected_page, voice, context=False)
+                    if control["id"] in {"bypass", "earlier", "later", "remove"}
+                )
+            elif page in {"chain", "add"}:
+                actions.append(
+                    dict(
+                        id=str(entry["id"]),
+                        label=str(entry["label"]),
+                        tooltip=str(entry["tooltip"]),
+                        page=page,
+                        action=str(entry["id"]),
+                    )
+                )
+            entry["contextActions"] = actions
     return rows
 
 
 def change(
-    chain: list[EffectStage], page: str, action: str, voice: bool = False
+    chain: list[EffectStage],
+    page: str,
+    action: str,
+    voice: bool = False,
+    value: float | None = None,
 ) -> str:
     """Recheck the offered operation and return the resulting menu page."""
     if not action:
@@ -114,7 +199,18 @@ def change(
         v
         for row in menu(chain, page, voice)
         for k, v in row.items()
-        if k not in ("label", "tooltip") and (k != "id" or "left" not in row)
+        if k
+        in (
+            "id",
+            "edit",
+            "left",
+            "right",
+            "pageUp",
+            "pageDown",
+            "shortcutUp",
+            "shortcutDown",
+        )
+        and (k != "id" or "left" not in row)
     }
     if action not in offered:
         raise ValueError("That effect action is no longer available.")
@@ -145,8 +241,21 @@ def change(
     if action == "bypass":
         stage.bypass = not stage.bypass
     elif ":" in action:
-        key, delta = action.split(":")
-        setattr(stage, key, max(0.0, min(100.0, getattr(stage, key) + int(delta))))
+        key, operation = action.split(":")
+        current, metadata = _control(stage, key)
+        accepted: str | bool | int | float
+        if operation in {"shortcutNext", "shortcutPrevious"}:
+            shortcut_scale = 10 if stage.effect == "delay" else 1
+            metadata["range"].update(step=5 * shortcut_scale, anchor=current)
+            operation = "next" if operation == "shortcutNext" else "previous"
+        if operation == "set":
+            if value is None:
+                raise ValueError("Enter a number for this field.")
+            accepted = stepped_number(value, metadata["range"])
+        else:
+            accepted = resolve_adjustment(current, metadata, operation, clamp=True)
+        scale = (10 if key == "value" else 0.1) if stage.effect == "delay" else 1
+        setattr(stage, key, round(float(accepted) / scale, 8))
     return page
 
 
@@ -196,14 +305,26 @@ async def handle(
             chain = packet.voice
             token = _chain_revision(chain)
         page = packet.page
+        quick_voice_adjustment = packet.target == "voice" and packet.action in {
+            "value:shortcutNext",
+            "value:shortcutPrevious",
+        }
         edits = bool(packet.action and not packet.action.startswith("open:"))
-        if packet.action and packet.revision != token:
+        if packet.action and packet.revision != token and not quick_voice_adjustment:
             reply["message"] = "Effects changed. Review the current chain."
             page = "chain"
         else:
             if edits and not server._consume_rate_limit(actor, "item_updates"):
                 raise ValueError("Wait a moment before adjusting effects again.")
-            page = change(chain, page, packet.action, packet.target == "voice")
+            try:
+                page = change(
+                    chain, page, packet.action, packet.target == "voice", packet.value
+                )
+            except ValueError as exc:
+                if str(exc) != "End of range.":
+                    raise
+                reply["message"] = str(exc)
+                edits = False
             if edits:
                 if item:
                     item.params["emitEffects"] = [s.model_dump() for s in chain]

@@ -746,8 +746,11 @@ const effectPreview = new EffectPreview(audio, updateStatus);
 let previewingMicrophone = false;
 const effectEditor = createEffectEditor({
   enter: () => { state.mode = 'effectSelect'; }, active: () => state.mode === 'effectSelect',
+  text: { state, applyTextInputEdit, setReplaceTextOnNextType: value => { replaceTextOnNextType = value; } },
   send: packet => signaling.send(packet), status: updateStatus, blip: () => audio.sfxUiBlip(),
   voice: () => audio.getVoiceEffects(),
+  quickActive: () => state.mode === 'normal',
+  voiceAdjusted: atDefault => audio.sfxEffectLevel(atDefault),
   applyVoice: (chain, index) => { audio.setVoiceEffects(chain, index); settings.saveVoiceEffects(chain); },
   preview: (target, id, chain) => {
     if (target === 'voice') {
@@ -1376,6 +1379,7 @@ function textInputMaxLengthForMode(mode: typeof state.mode): number | null {
     return item && key ? getItemPropertyMetadata(item.type, key)?.maxLength ?? 500 : 500;
   }
   if (mode === 'micGainEdit') return 8;
+  if (mode === 'effectSelect') return effectEditor.getTextEntry()?.maxLength ?? null;
   if (mode === 'adminRoleNameEdit') return adminController.roleNameField()?.maxLength ?? null;
   if (mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry()?.maxLength ?? null;
   if (mode === 'checkpointLabel') return state.checkpointUi?.labelField.maxLength ?? 0;
@@ -1411,6 +1415,7 @@ function isTextEditingMode(mode: typeof state.mode): boolean {
     (mode === state.mode && itemBehaviorRegistry.getTextEntry() !== null) ||
     mode === 'itemPropertyEdit' ||
     mode === 'micGainEdit' ||
+    (mode === 'effectSelect' && effectEditor.getTextEntry() !== null) ||
     mode === 'adminRoleNameEdit' ||
     mode === 'adminGridSettingsEdit' ||
     mode === 'checkpointLabel' ||
@@ -2137,11 +2142,7 @@ function openEffectSelectCommand(): void {
 }
 
 function adjustEffectValueCommand(step: number): void {
-  const adjusted = audio.adjustCurrentEffectLevel(step);
-  if (!adjusted) return;
-  settings.saveVoiceEffects(audio.getVoiceEffects());
-  audio.sfxEffectLevel(adjusted.value === adjusted.defaultValue);
-  updateStatus(`${adjusted.label} ${adjusted.value}`);
+  effectEditor.adjustVoice(audio.getActiveVoiceEffectIndex(), step > 0 ? 'next' : 'previous');
 }
 
 function speakFacingCommand(): void {
@@ -2502,6 +2503,7 @@ function openItemContext(itemId: string): void {
 }
 
 function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = state.sortedPeerIds[state.listIndex]): Array<CommandDescriptor & { run: () => void | Promise<void> }> {
+  if (mode === 'effectSelect') return effectEditor.getContextCommands();
   if (mode === 'listItems') return itemContextActions(state.sortedItemIds[state.itemListIndex]);
   if (mode === 'listUsers') {
     return getUserActions(peerId, {
@@ -2535,7 +2537,7 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = state
 }
 
 function canOpenCommandPaletteInMode(mode: GameMode): boolean {
-  return mode === 'normal' || mode === 'listUsers' || mode === 'listItems' || mode === 'commandPalette' || itemBehaviorRegistry.canOpenModeCommandPalette(mode);
+  return mode === 'normal' || mode === 'listUsers' || mode === 'listItems' || (mode === 'effectSelect' && effectEditor.getTextEntry() === null) || mode === 'commandPalette' || itemBehaviorRegistry.canOpenModeCommandPalette(mode);
 }
 
 function refreshCommandPalette(): void {
@@ -3029,7 +3031,7 @@ function handleModeInput(input: ModeInput): void {
       micGainEdit: ({ code: currentCode, key: currentKey, ctrlKey: currentCtrlKey }) =>
         handleMicGainEditModeInput(currentCode, currentKey, currentCtrlKey),
       commandPalette: ({ code: currentCode, key: currentKey }) => handleCommandPaletteModeInput(currentCode, currentKey),
-      effectSelect: ({ code, key, shiftKey }) => effectEditor.key(code, key, shiftKey),
+      effectSelect: ({ code, key, shiftKey, ctrlKey }) => effectEditor.key(code, key, shiftKey, ctrlKey),
       helpView: ({ code: currentCode }) => handleHelpViewModeInput(currentCode),
       listUsers: ({ code: currentCode, key: currentKey }) => handleListModeInput(currentCode, currentKey),
       listItems: ({ code: currentCode, key: currentKey }) => handleListItemsModeInput(currentCode, currentKey),
@@ -3129,6 +3131,7 @@ function getMobileTextEntry(): MobileTextEntry | null {
   if (state.mode === 'doorKeypad') return doorControls.getKeypadTextEntry();
   if (state.mode === 'doorSettingsEdit') return doorControls.getSettingsTextEntry();
   if (state.mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry();
+  if (state.mode === 'effectSelect') return effectEditor.getTextEntry();
   const maxLength = textInputMaxLengthForMode(state.mode);
   if (maxLength === null) return null;
   if (state.mode === 'chat') {
@@ -3339,6 +3342,12 @@ void loadGridBranding(withBase('auth/session/branding'), dom.connectionStatus, a
 
 // Pointer item actions use the same command palette and confirmation controls as keyboard actions.
 function openPointerItemMenu(event: MouseEvent): void {
+  if (state.running && state.mode === 'effectSelect' && effectEditor.getTextEntry() === null) {
+    event.preventDefault();
+    dom.canvas.focus();
+    openCommandPalette();
+    return;
+  }
   if (!state.running || !['normal', 'listItems'].includes(state.mode)) return;
   const cell = renderer.cellAtPointer(event.clientX, event.clientY);
   if (!cell) return;

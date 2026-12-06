@@ -172,7 +172,7 @@
         },
         {
           "keys": "Shift+E",
-          "description": "Edit the ordered voice effects chain"
+          "description": "Edit voice effects. Right-click or press Applications on an effect for its actions."
         },
         {
           "keys": "Underscore or Plus",

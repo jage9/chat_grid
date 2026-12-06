@@ -44,7 +44,7 @@ export function connectEffectChain(
     nodes: [],
     oscillators: [], delays: [],
   };
-  const effectMix = clampEffectLevel(effectValue) / 100;
+  const effectMix = (effect === 'delay' ? Math.max(0, Math.min(100, effectValue)) : clampEffectLevel(effectValue)) / 100;
 
   if (effect === 'off') {
     input.connect(destination);
@@ -58,7 +58,7 @@ export function connectEffectChain(
     input.connect(node);
     node.connect(destination);
     runtime.nodes.push(node);
-    runtime.delays.push({ node, base, perSquare: clampEffectLevel(amount) / 10000 });
+    runtime.delays.push({ node, base, perSquare: Math.max(0, Math.min(100, amount)) / 10000 });
     return runtime;
   }
 
@@ -203,7 +203,8 @@ export function resolveEffectChain(raw: unknown, legacyEffect?: unknown, legacyV
   const stages = Array.isArray(raw) ? raw : [{ effect: legacyEffect, value: legacyValue }];
   return stages.slice(0, 12).flatMap(stage => {
     if (!stage || !EFFECT_IDS.has(stage.effect) || stage.effect === 'off') return [];
-    const level = (n: unknown) => typeof n === 'number' && Number.isFinite(n) ? clampEffectLevel(n) : 50;
+    const level = (n: unknown) => typeof n === 'number' && Number.isFinite(n)
+      ? stage.effect === 'delay' ? Math.max(0, Math.min(100, n)) : clampEffectLevel(n) : 50;
     return [{ effect: stage.effect, value: level(stage.value), amount: level(stage.amount), bypass: stage.bypass === true }];
   });
 }

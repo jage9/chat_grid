@@ -13,16 +13,28 @@ it('drives live controls from the grid, previews only on request and ignores lat
       page, rows, revision, chain: [], ok: true, title: 'Effects', message: '' });
     if (packet.type === 'effect_editor_result') editor.receive(packet);
   };
-  receive('chain', [{ id: 'open:0', label: '1. Delay', tooltip: 'Open this effect.' }], '1');
+  receive('chain', [{ id: 'open:0', label: '1. Delay, Base delay, 20 milliseconds, Delay per square, 0 milliseconds per square', tooltip: 'Open this effect.' }], '1');
+  expect(status).toHaveBeenLastCalledWith('Effects, 1. Delay, Base delay, 20 milliseconds, Delay per square, 0 milliseconds per square');
   editor.key('Enter', '', false);
   expect(send.mock.lastCall![0]).toMatchObject({ action: 'open:0', targetId: 'speaker', revision: '1' });
-  receive('0', [{ id: 'value', label: 'Base delay, 20 milliseconds', tooltip: 'Adjust the delay.', right: 'value:1' }], '1');
+  receive('0', [{ id: 'value', label: 'Base delay, 20 milliseconds', tooltip: 'Adjust the delay.', valueType: 'number', displayValue: '20 milliseconds', right: 'value:next', pageUp: 'value:pageUp', pageDown: 'value:pageDown' }], '1');
   editor.key('Space', '', false);
-  expect(status).toHaveBeenLastCalledWith('Adjust the delay.');
+  expect(status).toHaveBeenLastCalledWith('Adjust the delay. Type: number. Editable.');
   editor.key('ArrowRight', '', false);
-  expect(send.mock.lastCall![0]).toMatchObject({ action: 'value:1', page: '0', revision: '1' });
-  receive('0', [{ id: 'value', label: 'Base delay, 30 milliseconds', tooltip: '' }], '2');
-  expect(status).toHaveBeenLastCalledWith('Base delay, 30 milliseconds');
+  expect(send.mock.lastCall![0]).toMatchObject({ action: 'value:next', page: '0', revision: '1' });
+  expect(status).toHaveBeenLastCalledWith('Adjust the delay. Type: number. Editable.');
+  receive('0', [{ id: 'value', label: 'Base delay, 20.01 milliseconds', tooltip: '', valueType: 'number', displayValue: '20.01 milliseconds', pageUp: 'value:pageUp', pageDown: 'value:pageDown' }], '2');
+  expect(status).toHaveBeenLastCalledWith('20.01 milliseconds');
+  const feedbackCount = status.mock.calls.length;
+  editor.key('PageUp', '', false);
+  expect(send.mock.lastCall![0]).toMatchObject({ action: 'value:pageUp', revision: '2' });
+  expect(status).toHaveBeenCalledTimes(feedbackCount);
+  receive('0', [{ id: 'value', label: 'Base delay, 20.11 milliseconds', tooltip: '', valueType: 'number', displayValue: '20.11 milliseconds', pageDown: 'value:pageDown' }], '3');
+  expect(status.mock.calls.slice(feedbackCount)).toEqual([['20.11 milliseconds']]);
+  editor.key('PageDown', '', false);
+  expect(send.mock.lastCall![0]).toMatchObject({ action: 'value:pageDown', revision: '3' });
+  receive('0', [{ id: 'value', label: 'Base delay, 20.01 milliseconds', tooltip: '', valueType: 'number', displayValue: '20.01 milliseconds' }], '4');
+  expect(status).toHaveBeenLastCalledWith('20.01 milliseconds');
   expect(preview).not.toHaveBeenCalled();
   editor.key('Enter', '', true);
   expect(preview).toHaveBeenCalledWith('item', 'speaker', []);
@@ -32,4 +44,81 @@ it('drives live controls from the grid, previews only on request and ignores lat
   const count = status.mock.calls.length;
   receive('chain', [], '3');
   expect(status).toHaveBeenCalledTimes(count);
+});
+
+it('uses the shared numeric text entry and submits the precise value without optimistic feedback', () => {
+  const send = vi.fn<(p: Extract<OutgoingMessage, { type: 'effect_editor' }>) => void>();
+  const status = vi.fn(), state = { nicknameInput: '', cursorPos: 0 }, editText = vi.fn();
+  const editor = createEffectEditor({ enter: vi.fn(), active: () => true, send, status, blip: vi.fn(),
+    voice: () => [], applyVoice: vi.fn(), updatePreview: vi.fn(), preview: vi.fn(), stopPreview: vi.fn(),
+    text: { state, setReplaceTextOnNextType: vi.fn(), applyTextInputEdit: editText } });
+  editor.open('item', 'speaker', vi.fn());
+  const row = { id: 'value', name: 'Base delay (ms)', label: 'Base delay, 20 milliseconds', valueType: 'number', value: 20,
+    displayValue: '20 milliseconds', edit: 'value:set', tooltip: 'Delay in milliseconds.', range: { min: 0, max: 1000, step: 0.01 } };
+  const receive = (displayValue: string) => {
+    const packet = incomingMessageSchema.parse({ type: 'effect_editor_result', requestId: send.mock.lastCall![0].requestId,
+      page: '0', rows: [{ ...row, displayValue }], revision: '1', chain: [], ok: true, title: 'Delay', message: '' });
+    if (packet.type === 'effect_editor_result') editor.receive(packet);
+  };
+  receive('20 milliseconds');
+  editor.key('Enter', '', false);
+  expect(editor.getTextEntry()).toMatchObject({ label: 'Base delay (ms)', value: '20', inputMode: 'decimal' });
+  editor.key('KeyA', 'a', false, true);
+  expect(editText).toHaveBeenCalledWith('KeyA', 'a', 20, true, true);
+  state.nicknameInput = '0.01';
+  editor.key('Enter', '', false);
+  expect(send.mock.lastCall![0]).toMatchObject({ action: 'value:set', value: 0.01, revision: '1' });
+  const count = status.mock.calls.length;
+  receive('0.01 milliseconds');
+  expect(status.mock.calls.slice(count)).toEqual([['0.01 milliseconds']]);
+  expect(editor.getTextEntry()).toBeNull();
+});
+
+it('returns to the selected chain stage and reads its accepted values', () => {
+  const send = vi.fn<(p: Extract<OutgoingMessage, { type: 'effect_editor' }>) => void>(), status = vi.fn();
+  const editor = createEffectEditor({ enter: vi.fn(), active: () => true, send, status, blip: vi.fn(),
+    voice: () => [], applyVoice: vi.fn(), updatePreview: vi.fn(), preview: vi.fn(), stopPreview: vi.fn() });
+  const chainRows = [0, 1, 2].map(i => ({ id: 'open:' + i, label: (i + 1) + '. Reverb, Amount, 50 percent', tooltip: 'Open this effect.' }));
+  const receive = (page: string, rows: unknown[]) => {
+    const packet = incomingMessageSchema.parse({ type: 'effect_editor_result', requestId: send.mock.lastCall![0].requestId,
+      page, rows, revision: '1', chain: [], ok: true, title: 'Effects', message: '' });
+    if (packet.type === 'effect_editor_result') editor.receive(packet);
+  };
+  editor.open('item', 'speaker', vi.fn());
+  receive('chain', chainRows);
+  editor.key('ArrowDown', '', false);
+  editor.key('ArrowDown', '', false);
+  expect(status).toHaveBeenLastCalledWith('3. Reverb, Amount, 50 percent');
+  editor.key('Enter', '', false);
+  expect(send.mock.lastCall![0].action).toBe('open:2');
+  receive('2', [{ id: 'value', label: 'Amount, 50 percent', tooltip: 'Adjust amount.' }]);
+  editor.key('Escape', '', false);
+  receive('chain', chainRows.map((row, index) => index === 2 ? { ...row, label: '3. Reverb, Amount, 60 percent, bypassed' } : row));
+  expect(status).toHaveBeenLastCalledWith('Effects, 3. Reverb, Amount, 60 percent, bypassed');
+});
+
+it('queues microphone shortcuts against accepted voice state and reads only each accepted value', () => {
+  const send = vi.fn<(p: Extract<OutgoingMessage, { type: 'effect_editor' }>) => void>(), status = vi.fn();
+  let voice = [{ effect: 'delay' as const, value: 0.001, amount: 0.1, bypass: false }];
+  const editor = createEffectEditor({ enter: vi.fn(), active: () => false, quickActive: () => true,
+    send, status, blip: vi.fn(), voice: () => voice,
+    applyVoice: chain => { voice = chain as typeof voice; },
+    updatePreview: vi.fn(), preview: vi.fn(), stopPreview: vi.fn() });
+  editor.adjustVoice(0, 'next');
+  editor.adjustVoice(0, 'previous');
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.lastCall![0]).toMatchObject({ action: 'value:shortcutNext', voice });
+  expect(status).not.toHaveBeenCalled();
+  const receive = (value: number, displayValue: string) => {
+    const packet = incomingMessageSchema.parse({ type: 'effect_editor_result', requestId: send.mock.lastCall![0].requestId,
+      page: '0', rows: [{ id: 'value', label: 'Base delay, ' + displayValue, displayValue, tooltip: '' }],
+      revision: 'voice', chain: [{ ...voice[0], value }], ok: true, title: 'Delay', message: '' });
+    if (packet.type === 'effect_editor_result') editor.receive(packet);
+  };
+  receive(5.001, '50.01 milliseconds');
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.lastCall![0]).toMatchObject({ action: 'value:shortcutPrevious', voice: [{ ...voice[0], value: 5.001 }] });
+  receive(0.001, '0.01 milliseconds');
+  expect(voice[0].value).toBe(0.001);
+  expect(status.mock.calls).toEqual([['50.01 milliseconds'], ['0.01 milliseconds']]);
 });

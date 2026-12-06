@@ -115,6 +115,10 @@ const effectEditorResult = z.object({
   type: z.literal('effect_editor_result'), requestId: z.string(), ok: z.boolean(), message: z.string(),
   page: z.string(), title: z.string(), revision: z.string(), chain: z.array(effectStageSchema),
   rows: z.array(z.object({ id: z.string(), label: z.string(), tooltip: z.string(),
+    contextActions: z.array(z.object({ id: z.string(), label: z.string(), tooltip: z.string(), page: z.string().optional(), action: z.string().optional() })).optional(),
+    valueType: z.literal('number').optional(), displayValue: z.string().optional(),
+    name: z.string().optional(), value: z.number().optional(), edit: z.string().optional(),
+    range: z.object({ min: z.number(), max: z.number(), step: z.number() }).optional(),
     left: z.string().optional(), right: z.string().optional(), pageUp: z.string().optional(), pageDown: z.string().optional() })),
 });
 
@@ -1068,7 +1072,7 @@ type DraftAuthoring<Kind extends string, IdKey extends string, Draft> = { type: 
 type DraftDelete<Kind extends string, IdKey extends string> = { type: `${Kind}_delete`; expectedRevision: string; requestId?: string } & Record<IdKey, string>;
 
 export type OutgoingMessage =
-  | { type: 'effect_editor'; requestId: string; target: 'voice' | 'item' | 'ambiance'; targetId: string; action: string; page: string; revision: string; voice?: z.infer<typeof effectStageSchema>[] }
+  | { type: 'effect_editor'; requestId: string; target: 'voice' | 'item' | 'ambiance'; targetId: string; action: string; page: string; revision: string; value?: number; voice?: z.infer<typeof effectStageSchema>[] }
   | SoundLibraryRequest
   | { type: 'grid_settings'; action: 'inspect' | 'set'; requestId: string; field?: string; value?: string; expectedRevision?: number }
   | { type: 'command_menu'; requestId: string; supportedIds: string[]; localFacts: Record<string, boolean> }

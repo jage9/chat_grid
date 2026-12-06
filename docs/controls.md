@@ -137,13 +137,15 @@ The number-key audio toggles act once per press; holding a key does not toggle r
 - `Shift+4`: Toggle HRTF spatial audio (saved per browser; standard mode is the default)
 - `Shift+E`: Open your microphone effects. The browser remembers the chain and applies it to outgoing voice and local loopback.
 - `-` / `=`: Lower/raise master volume
-- `_` / `+` (`Shift+-` / `Shift+=`): Lower/raise active effect value
+- `_` / `+` (`Shift+-` / `Shift+=`): Lower/raise the selected microphone effect by five percentage points. For Delay this changes the base delay by 50 ms and preserves any finer adjustment. Each accepted change reads its value once.
 
 ### Editing effects
 
-Open **Effects** on an emitted sound or an ambiance, or press **Shift+E** for voice. Choose **Add effect**, then select an effect. Up and Down browse its controls, Left and Right adjust the highlighted value, and Page Up and Page Down make a larger adjustment. Space reads help. Changes take effect as the grid accepts them. Escape returns to the previous menu. Use **Move earlier**, **Move later**, **Bypass**, and **Remove effect** to arrange the chain.
+Open **Effects** on an emitted sound or an ambiance, or press **Shift+E** for voice. The chain list reads each effect's configured values and whether it is bypassed. Choose **Add effect**, then select an effect. Space on an effect choice describes what it sounds like. Up and Down browse its controls and read each label and value. Left and Right adjust the highlighted value, and Page Up and Page Down make a larger adjustment. Enter opens the standard numeric text field. Accepted adjustments read the value once. Space reads help. Changes take effect as the grid accepts them. Escape returns to the previous menu. Use **Move earlier**, **Move later**, **Bypass**, and **Remove effect** to arrange the chain.
 
-**Shift+Enter** starts or stops a private preview. For voice it monitors the active microphone. A placed source can use **Delay** to play one delayed signal. Set **Base delay** for a fixed time and **Delay per square** for extra time with listener distance. At 20 ms base and 2 ms per square, a listener ten squares away gets 40 ms of delay. The combined delay tops out at five seconds. Echo adds repeats separately.
+Right-click the current selection, press the Applications key, **Shift+F10**, or **Shift+K** to open its Effects commands. The grid offers **Preview**, **Open controls**, **Bypass** or **Enable**, valid reorder actions, and **Remove effect** for the selected stage. Escape returns to the same selection.
+
+**Shift+Enter** starts or stops a private preview. For voice it monitors the active microphone. A placed source can use **Delay** to play one delayed signal. Set **Base delay** from 0 to 1000 ms for a fixed time and **Delay per square** from 0 to 10 ms for extra time with listener distance. Both controls adjust in 0.01 ms steps. At 20 ms base and 2 ms per square, a listener ten squares away gets 40 ms of delay. The combined delay tops out at five seconds. Echo adds repeats separately.
 
 ## Text Entry Modes (`nickname`, `chat`, `itemPropertyEdit`, `worldBuilderPropertyEdit`)
 

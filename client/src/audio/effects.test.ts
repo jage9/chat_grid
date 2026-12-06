@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { connectEffectStages, disconnectEffectRuntime, setEffectDistance, type EffectStage } from './effects';
+import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectStage } from './effects';
 
 function rig() {
   const param = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn() });
@@ -17,6 +17,16 @@ function rig() {
 }
 
 describe('shared voice and world effect graphs', () => {
+  it('preserves hundredth millisecond delays through normalization and rendering', () => {
+    const a = rig();
+    const stages = resolveEffectChain([{ effect: 'delay', value: 0.001, amount: 0.1 }]);
+    expect(stages[0]).toMatchObject({ value: 0.001, amount: 0.1 });
+    const chain = a.connect(stages);
+    setEffectDistance(chain, 1);
+    expect(chain.delays[0].base).toBeCloseTo(0.00001, 10);
+    expect(chain.delays[0].perSquare).toBeCloseTo(0.00001, 10);
+    expect(chain.delays[0].node.delayTime.setValueAtTime).toHaveBeenCalledWith(0.00002, 1);
+  });
   it('sets delay immediately for a new listener and smooths distance changes', () => {
     const a = rig(), b = rig();
     const near = a.connect([a.stage('delay')]), far = b.connect([b.stage('delay')]);
