@@ -121,11 +121,11 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "directional": {
         "valueType": "boolean",
-        "tooltip": "If on, emitted sound favors the elevator's facing direction.",
+        "tooltip": "Make car audio louder in front of the elevator and quieter behind it.",
     },
     "facing": {
         "valueType": "number",
-        "tooltip": "Facing direction in degrees used when directional sound is on.",
+        "tooltip": "Aim the car audio when directional sound is enabled.",
         "range": {"min": 0, "max": 360, "step": 1},
         "visibleWhen": {"directional": True},
     },
@@ -136,17 +136,17 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "emitVolume": {
         "valueType": "number",
-        "tooltip": "Elevator emitted sound volume percent.",
+        "tooltip": "Set how loud the car audio is before distance and obstruction reduce it.",
         "range": {"min": 0, "max": 100, "step": 1},
     },
     "emitSoundSpeed": {
         "valueType": "number",
-        "tooltip": "Playback speed and pitch. 50 is normal, 0 is half, and 100 is double.",
+        "tooltip": "Change playback speed and pitch together. Lower values slow and lower the sound, higher values speed and raise it. 50 keeps the original speed.",
         "range": {"min": 0, "max": 100, "step": 0.1},
     },
     "emitSoundTempo": {
         "valueType": "number",
-        "tooltip": "Playback tempo. 50 is normal, 0 is half, and 100 is double.",
+        "tooltip": "Change playback speed while preserving pitch when sound speed is unchanged. 50 keeps the original tempo.",
         "range": {"min": 0, "max": 100, "step": 0.1},
     },
     "emitInitialDelay": {
@@ -156,7 +156,7 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "emitLoopDelay": {
         "valueType": "number",
-        "tooltip": "Delay in seconds between each playing of the emitted audio.",
+        "tooltip": "Pause after each recording finishes before it plays again.",
         "range": {"min": 0, "max": 300, "step": 0.1},
     },
     "emitEffects": {
@@ -168,7 +168,7 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     "emitSound": {
         "valueType": "sound",
         "label": "Emitted sound",
-        "tooltip": "Looping sound emitted by the elevator car. Filename assumes sounds folder, or use a full URL.",
+        "tooltip": "Choose the audio emitted from the elevator car as it moves and stops.",
         "maxLength": 2048,
     },
 }

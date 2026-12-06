@@ -34,12 +34,12 @@ def _shared_emit_metadata() -> dict[str, dict[str, object]]:
         "emitSound": {
             "valueType": "sound",
             "label": "Emitted sound",
-            "tooltip": "Looping sound emitted by this item. Filename assumes sounds folder, or use a full URL.",
+            "tooltip": "Choose the audio played from this item while its emitter is enabled.",
             "maxLength": 2048,
         },
         "emitVolume": {
             "valueType": "number",
-            "tooltip": "Emitted sound volume percent.",
+            "tooltip": "Set how loud the emitted audio is before distance and obstruction reduce it.",
             "range": {"min": 0, "max": 100, "step": 1},
             "visibleWhen": sound_condition,
         },
@@ -51,13 +51,13 @@ def _shared_emit_metadata() -> dict[str, dict[str, object]]:
         },
         "emitSoundSpeed": {
             "valueType": "number",
-            "tooltip": "Playback speed and pitch percent for emitted sound. 50 is normal.",
+            "tooltip": "Change playback speed and pitch together. Lower values slow and lower the sound, higher values speed and raise it. 50 keeps the original speed.",
             "range": {"min": 0, "max": 100, "step": 0.1},
             "visibleWhen": sound_condition,
         },
         "emitSoundTempo": {
             "valueType": "number",
-            "tooltip": "Playback tempo percent for emitted sound. 50 is normal.",
+            "tooltip": "Change playback speed while preserving pitch when sound speed is unchanged. 50 keeps the original tempo.",
             "range": {"min": 0, "max": 100, "step": 0.1},
             "visibleWhen": sound_condition,
         },
@@ -69,7 +69,7 @@ def _shared_emit_metadata() -> dict[str, dict[str, object]]:
         },
         "emitLoopDelay": {
             "valueType": "number",
-            "tooltip": "Delay in seconds between each playing of emitted audio.",
+            "tooltip": "Pause after each recording finishes before it plays again.",
             "range": {"min": 0, "max": 300, "step": 0.1},
             "visibleWhen": sound_condition,
         },
@@ -81,12 +81,12 @@ def _shared_emit_metadata() -> dict[str, dict[str, object]]:
         },
         "directional": {
             "valueType": "boolean",
-            "tooltip": "Whether emitted sound favors the item's facing direction.",
+            "tooltip": "Make emitted audio louder in front of the item and quieter behind it.",
             "visibleWhen": sound_condition,
         },
         "facing": {
             "valueType": "number",
-            "tooltip": "Facing direction in degrees used when directional sound is on.",
+            "tooltip": "Aim the emitted audio when directional sound is enabled.",
             "range": {"min": 0, "max": 360, "step": 1},
             "visibleWhen": {"emitSound": "!", "directional": True},
         },

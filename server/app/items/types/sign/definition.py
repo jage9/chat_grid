@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 LABEL = "sign"
-TOOLTIP = (
-    "Press Enter to read its text. The owner can change the text in item properties."
-)
+TOOLTIP = "A written message read aloud when someone uses the sign."
 EDITABLE_PROPERTIES: tuple[str, ...] = ("title", "text")
 CAPABILITIES: tuple[str, ...] = ("editable", "carryable", "deletable", "usable")
 USE_SOUND: str | None = None
@@ -26,7 +24,7 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     "text": {
         "valueType": "text",
         "label": "Text",
-        "tooltip": "Text read when someone uses the sign. Up to 1000 characters.",
+        "tooltip": "The message read when someone uses the sign.",
         "maxLength": MAX_TEXT_LENGTH,
     },
 }

@@ -747,7 +747,7 @@ let previewingMicrophone = false;
 const effectEditor = createEffectEditor({
   enter: () => { state.mode = 'effectSelect'; }, active: () => state.mode === 'effectSelect',
   text: { state, applyTextInputEdit, setReplaceTextOnNextType: value => { replaceTextOnNextType = value; } },
-  send: packet => signaling.send(packet), status: updateStatus, blip: () => audio.sfxUiBlip(),
+  send: packet => signaling.send(packet), status: updateStatus, blip: () => audio.sfxUiBlip(), cancel: () => audio.sfxUiCancel(),
   voice: () => audio.getVoiceEffects(),
   quickActive: () => state.mode === 'normal',
   voiceAdjusted: atDefault => audio.sfxEffectLevel(atDefault),

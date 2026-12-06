@@ -1,12 +1,97 @@
 [
-  {"id": "reverb", "label": "Reverb", "primary": "Amount", "secondary": "", "defaultValue": 50, "description": "Make sound linger as though it is reflecting around a room."},
-  {"id": "delay", "label": "Delay", "primary": "Base delay", "secondary": "Delay per square", "defaultValue": 2, "description": "Play sound after a fixed delay, with an optional extra delay for each square from the listener."},
-  {"id": "echo", "label": "Echo", "primary": "Amount", "secondary": "", "defaultValue": 50, "description": "Repeat sound in fading copies."},
-  {"id": "flanger", "label": "Flanger", "primary": "Amount", "secondary": "", "defaultValue": 50, "description": "Add a sweeping, swirling tone by combining sound with a changing short delay."},
-  {"id": "high_pass", "label": "High pass", "primary": "Amount", "secondary": "", "defaultValue": 50, "description": "Reduce low frequencies to make sound thinner and brighter."},
-  {"id": "low_pass", "label": "Low pass", "primary": "Amount", "secondary": "", "defaultValue": 50, "description": "Reduce high frequencies to make sound muffled."},
-  {"id": "distortion", "label": "Distortion", "primary": "Drive", "secondary": "Mix", "defaultValue": 50, "description": "Make sound rough and overloaded. Drive increases the distortion and Mix blends it with the original."},
-  {"id": "tremolo", "label": "Tremolo", "primary": "Rate", "secondary": "Depth", "defaultValue": 50, "description": "Make the volume pulse. Rate controls how quickly it pulses and Depth controls how much it changes."},
-  {"id": "ring_modulation", "label": "Ring modulation", "primary": "Frequency", "secondary": "Mix", "defaultValue": 50, "description": "Give sound a metallic, robotic tone. Frequency sets the modulation pitch and Mix blends it with the original."},
-  {"id": "wah", "label": "Wah", "primary": "Rate", "secondary": "Depth", "defaultValue": 50, "description": "Sweep a resonant filter for a rhythmic wah sound. Rate controls the sweep speed and Depth controls its range."}
+  {
+    "id": "reverb",
+    "label": "Reverb",
+    "primary": "Amount",
+    "secondary": "",
+    "defaultValue": 50,
+    "description": "Make sound linger as though it is reflecting around a room.",
+    "primaryHelp": "Higher amounts make the room reflections louder and longer."
+  },
+  {
+    "id": "delay",
+    "label": "Delay",
+    "primary": "Base delay",
+    "secondary": "Delay per square",
+    "defaultValue": 2,
+    "description": "Play sound after a fixed delay, with an optional extra delay for each square from the listener.",
+    "primaryHelp": "Sets how long playback waits, even with the listener at the source.",
+    "secondaryHelp": "Adds more delay as the distance between the listener and the source increases."
+  },
+  {
+    "id": "echo",
+    "label": "Echo",
+    "primary": "Amount",
+    "secondary": "",
+    "defaultValue": 50,
+    "description": "Repeat sound in fading copies.",
+    "primaryHelp": "Higher amounts make the repeats louder, farther apart and slower to fade."
+  },
+  {
+    "id": "flanger",
+    "label": "Flanger",
+    "primary": "Amount",
+    "secondary": "",
+    "defaultValue": 50,
+    "description": "Add a sweeping, swirling tone by combining sound with a changing short delay.",
+    "primaryHelp": "Higher amounts make the swirling sweep stronger and faster."
+  },
+  {
+    "id": "high_pass",
+    "label": "High pass",
+    "primary": "Amount",
+    "secondary": "",
+    "defaultValue": 50,
+    "description": "Reduce low frequencies to make sound thinner and brighter.",
+    "primaryHelp": "Higher amounts cut more of the low frequencies and emphasize the cutoff frequency."
+  },
+  {
+    "id": "low_pass",
+    "label": "Low pass",
+    "primary": "Amount",
+    "secondary": "",
+    "defaultValue": 50,
+    "description": "Reduce high frequencies to make sound muffled.",
+    "primaryHelp": "Higher amounts cut more of the high frequencies and emphasize the cutoff frequency."
+  },
+  {
+    "id": "distortion",
+    "label": "Distortion",
+    "primary": "Drive",
+    "secondary": "Mix",
+    "defaultValue": 50,
+    "description": "Make sound rough and overloaded. Drive increases the distortion and Mix blends it with the original.",
+    "primaryHelp": "Controls how hard the sound is driven into distortion. Higher drive clips the peaks more strongly.",
+    "secondaryHelp": "Blends the clean sound with the distorted sound."
+  },
+  {
+    "id": "tremolo",
+    "label": "Tremolo",
+    "primary": "Rate",
+    "secondary": "Depth",
+    "defaultValue": 50,
+    "description": "Make the volume pulse. Rate controls how quickly it pulses and Depth controls how much it changes.",
+    "primaryHelp": "Sets how quickly the volume pulses.",
+    "secondaryHelp": "Sets how far the volume falls on each pulse."
+  },
+  {
+    "id": "ring_modulation",
+    "label": "Ring modulation",
+    "primary": "Frequency",
+    "secondary": "Mix",
+    "defaultValue": 50,
+    "description": "Give sound a metallic, robotic tone. Frequency sets the modulation pitch and Mix blends it with the original.",
+    "primaryHelp": "Sets the modulation frequency that gives the sound its metallic tone.",
+    "secondaryHelp": "Blends the original sound with the metallic tone."
+  },
+  {
+    "id": "wah",
+    "label": "Wah",
+    "primary": "Rate",
+    "secondary": "Depth",
+    "defaultValue": 50,
+    "description": "Sweep a resonant filter for a rhythmic wah sound. Rate controls the sweep speed and Depth controls its range.",
+    "primaryHelp": "Sets how quickly the filter sweeps back and forth.",
+    "secondaryHelp": "Sets how wide a band of frequencies the filter sweeps across."
+  }
 ]

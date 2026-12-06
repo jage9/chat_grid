@@ -3,7 +3,7 @@
     "id": "climbUp",
     "label": "Climb incline",
     "shortcut": "Page Up",
-    "tooltip": "Climb the incline at your square. If several inclines go up, use Q or E to face the one you want.",
+    "tooltip": "Take one uphill step. Facing selects the entrance when several routes go up from this square.",
     "section": "Navigation",
     "whenAny": []
   },
@@ -11,7 +11,7 @@
     "id": "climbDown",
     "label": "Descend incline",
     "shortcut": "Page Down",
-    "tooltip": "Descend the incline at your square. If several inclines go down, use Q or E to face the one you want.",
+    "tooltip": "Take one downhill step. Facing selects the entrance when several routes go down from this square.",
     "section": "Navigation",
     "whenAny": []
   },
@@ -59,7 +59,7 @@
     "id": "toggleLoopback",
     "label": "Toggle loopback monitor",
     "shortcut": "Shift+1",
-    "tooltip": "Toggle local microphone loopback monitoring.",
+    "tooltip": "Hear your own microphone in your audio output.",
     "section": "Audio",
     "whenAny": [],
     "permission": "voice.send",
@@ -93,7 +93,7 @@
     "id": "toggleHrtf",
     "label": "Toggle HRTF mode",
     "shortcut": "Shift+4",
-    "tooltip": "Toggle HRTF spatial audio.",
+    "tooltip": "Use headphone spatial cues to hear where sounds come from.",
     "section": "Audio",
     "whenAny": []
   },
@@ -109,7 +109,7 @@
     "id": "toggleNavigationLayer",
     "label": "Toggle navigation layer",
     "shortcut": "5",
-    "tooltip": "Enable or disable automatic announcements and directional cues for doors, named regions, and inclines.",
+    "tooltip": "Hear nearby doors, regions, incline entrances and platform exits as you move.",
     "section": "Audio",
     "whenAny": []
   },
@@ -133,7 +133,7 @@
     "id": "openEffectSelect",
     "label": "Open effect select",
     "shortcut": "Shift+E",
-    "tooltip": "Open the effects menu.",
+    "tooltip": "Choose, order and adjust effects on your microphone audio.",
     "section": "Audio",
     "whenAny": []
   },
@@ -189,7 +189,7 @@
     "id": "openMicGainEdit",
     "label": "Set microphone gain",
     "shortcut": "V",
-    "tooltip": "Open microphone gain editing.",
+    "tooltip": "Set how loud your microphone signal is before it is sent.",
     "section": "Audio",
     "whenAny": [],
     "permission": "voice.send",
@@ -220,7 +220,7 @@
     "id": "secondaryUseItem",
     "label": "Secondary item action or door lock",
     "shortcut": "Shift+Enter",
-    "tooltip": "Secondary item action.",
+    "tooltip": "Use the selected item's alternate action, such as hearing what a radio is playing.",
     "section": "Items",
     "whenAny": [
       "secondaryItemCount",
@@ -257,7 +257,7 @@
     "id": "listItems",
     "label": "List items",
     "shortcut": "Shift+I",
-    "tooltip": "List unheld items at every elevation. Press Enter to travel to an item on a teleportable platform.",
+    "tooltip": "Find unheld items across elevations and travel to an item where teleporting is allowed.",
     "section": "Items",
     "whenAny": [
       "listedItemCount"
@@ -334,7 +334,7 @@
     "id": "listUsers",
     "label": "List users",
     "shortcut": "Shift+L",
-    "tooltip": "Open the user list; Enter teleports and left or right adjust listen volume.",
+    "tooltip": "Find connected users, travel to a user or adjust how loudly you hear them.",
     "section": "Users",
     "whenAny": [
       "userCount"
@@ -430,7 +430,7 @@
     "id": "escape",
     "label": "Disconnect prompt",
     "shortcut": "Escape",
-    "tooltip": "Press once for a disconnect prompt and again to disconnect.",
+    "tooltip": "Ask for confirmation before leaving the grid.",
     "section": "System",
     "whenAny": []
   }

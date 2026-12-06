@@ -5,7 +5,7 @@ from __future__ import annotations
 from ....item_geometry import ITEM_SPAN_LIMIT
 
 LABEL = "widget"
-TOOLTIP = "A basic item. Make it a beacon or whatever you want."
+TOOLTIP = "An object with a configurable area, emitted audio and a sound when used."
 EDITABLE_PROPERTIES: tuple[str, ...] = (
     "title",
     "width",
@@ -82,11 +82,11 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     "enabled": {"valueType": "boolean", "tooltip": "Turns this widget on or off."},
     "directional": {
         "valueType": "boolean",
-        "tooltip": "If on, emitted sound favors the facing direction.",
+        "tooltip": "Make emitted audio louder in front of the widget and quieter behind it.",
     },
     "facing": {
         "valueType": "number",
-        "tooltip": "Facing direction in degrees used when directional is on.",
+        "tooltip": "Aim the emitted audio when directional sound is enabled.",
         "range": {"min": 0, "max": 360, "step": 1},
         "visibleWhen": {"directional": True},
     },
@@ -98,17 +98,17 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "emitVolume": {
         "valueType": "number",
-        "tooltip": "Emitted sound volume percent.",
+        "tooltip": "Set how loud the emitted audio is before distance and obstruction reduce it.",
         "range": {"min": 0, "max": 100, "step": 1},
     },
     "emitSoundSpeed": {
         "valueType": "number",
-        "tooltip": "Playback speed/pitch percent for emitted sound. 50 is normal, 0 is half, 100 is double. Using speed and tempo together may sound weird.",
+        "tooltip": "Change playback speed and pitch together. Lower values slow and lower the sound, higher values speed and raise it. 50 keeps the original speed.",
         "range": {"min": 0, "max": 100, "step": 0.1},
     },
     "emitSoundTempo": {
         "valueType": "number",
-        "tooltip": "Playback tempo percent for emitted sound. 50 is normal, 0 is half, 100 is double. Using speed and tempo together may sound weird.",
+        "tooltip": "Change playback speed while preserving pitch when sound speed is unchanged. 50 keeps the original tempo.",
         "range": {"min": 0, "max": 100, "step": 0.1},
     },
     "emitInitialDelay": {
@@ -118,7 +118,7 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "emitLoopDelay": {
         "valueType": "number",
-        "tooltip": "Delay in seconds between each playing of this audio.",
+        "tooltip": "Pause after each recording finishes before it plays again.",
         "range": {"min": 0, "max": 300, "step": 0.1},
     },
     "emitEffects": {
@@ -129,12 +129,12 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "useSound": {
         "valueType": "sound",
-        "tooltip": "Sound played on use. Filename assumes sounds folder, or use full URL.",
+        "tooltip": "Choose the sound played once when someone uses the widget.",
         "maxLength": 2048,
     },
     "emitSound": {
         "valueType": "sound",
-        "tooltip": "Looping emitted sound. Filename assumes sounds folder, or use full URL.",
+        "tooltip": "Choose the audio played from the widget while it is enabled.",
         "maxLength": 2048,
     },
 }

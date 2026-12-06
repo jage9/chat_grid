@@ -164,6 +164,11 @@ async def test_context_actions_offer_current_stage_controls_and_recheck_permissi
             world, actor, "item", item.id, "add", f"add:{effect}", state["revision"]
         )
     chain = await edit(world, actor, "item", item.id)
+    assert "fixed delay" in chain["rows"][0]["tooltip"]
+    controls = await edit(world, actor, "item", item.id, "0")
+    help_by_id = {row["id"]: row["tooltip"] for row in controls["rows"]}
+    assert "listener at the source" in help_by_id["value"]
+    assert "distance" in help_by_id["amount"]
     assert [action["id"] for action in chain["rows"][0]["contextActions"]] == [
         "preview",
         "controls",

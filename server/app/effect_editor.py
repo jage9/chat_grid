@@ -25,6 +25,12 @@ PRESETS = {
 }
 
 
+def _effect_help(preset: dict, voice: bool) -> str:
+    if voice and preset["id"] == "delay":
+        return "Play your voice after a fixed delay."
+    return preset["description"]
+
+
 def _control(stage: EffectStage, key: str) -> tuple[float, dict]:
     """Expose delay in milliseconds while retaining saved normalized stage levels."""
     scale = (10 if key == "value" else 0.1) if stage.effect == "delay" else 1
@@ -69,9 +75,7 @@ def menu(
             label = ", ".join(
                 [preset["label"], *values, *(["bypassed"] if stage.bypass else [])]
             )
-            row(
-                f"open:{index}", f"{index + 1}. {label}", "Open this effect's controls."
-            )
+            row(f"open:{index}", f"{index + 1}. {label}", _effect_help(preset, voice))
         if len(chain) < 12:
             row(
                 "open:add",
@@ -81,10 +85,7 @@ def menu(
     elif page == "add":
         for key, preset in PRESETS.items():
             name = preset["label"]
-            description = preset["description"]
-            if voice and key == "delay":
-                description = "Play your voice after a fixed delay."
-            row(f"add:{key}", name, description)
+            row(f"add:{key}", name, _effect_help(preset, voice))
     else:
         if not page.isascii() or not page.isdecimal() or int(page) >= len(chain):
             raise ValueError("This effect is no longer available.")
@@ -101,7 +102,7 @@ def menu(
                 row(
                     key,
                     f"{label}, {display}",
-                    "Use Left or Right to adjust, or use the page keys for a larger change.",
+                    preset["primaryHelp" if key == "value" else "secondaryHelp"],
                     **metadata,
                     name=f"{label} ({'ms' if stage.effect == 'delay' else 'percent'})",
                     value=value,
@@ -123,7 +124,9 @@ def menu(
         row(
             "bypass",
             "Enable" if stage.bypass else "Bypass",
-            "Toggle this effect in the chain.",
+            "Apply this effect again with its saved settings."
+            if stage.bypass
+            else "Skip this effect while keeping its settings and position.",
         )
         if index:
             row(

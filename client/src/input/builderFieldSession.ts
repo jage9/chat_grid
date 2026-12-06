@@ -1,6 +1,6 @@
 import type { BuilderAuthoring, IncomingMessage, RelativePropertyOperation } from '../network/protocol';
 import type { BuilderField } from '../state/builderCatalog';
-import { formatPropertyValue, propertyOperation } from './propertyControls';
+import { announcePropertyAdjustment, formatPropertyValue, propertyOperation } from './propertyControls';
 
 type Result = Extract<IncomingMessage, { type: 'builder_authoring_result' }>;
 export type ProjectedBuilderField = BuilderField & {
@@ -95,8 +95,8 @@ export function createBuilderFieldSession(deps: {
       else if (completed.change) {
         const projected = field(completed.change.field);
         if (completed.change.announce) {
-          if (projected) deps.status(display(projected));
-          deps.cue(true);
+          if (projected) announcePropertyAdjustment({ updateStatus: deps.status, cue: deps.cue }, display(projected));
+          else deps.cue(true);
         }
       }
       next();
