@@ -1,0 +1,243 @@
+"""Evaluate canonical acoustic paths for player and future world audio listeners."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from math import dist, floor, inf
+
+from .models import ElevatorAcousticPhase, WallStructure, WorldItem
+from .structure_service import StructureService
+
+OPEN_AIR_LOWPASS_HZ = 20_000.0
+CABIN_SOUND_TRANSMISSION = 0.25
+CABIN_LOWPASS_HZ = 800.0
+ENDPOINT_GRAZE_STRENGTH = 0.5
+
+
+@dataclass(frozen=True)
+class AcousticPoint:
+    """A world sound source or listener, independent of a connected browser."""
+
+    x: float
+    y: float
+    z: float
+    acoustic_zone_id: str
+
+
+@dataclass(frozen=True)
+class AcousticMix:
+    """Geometry transmission, before distance fades and device audio rendering."""
+
+    gain: float = 1.0
+    lowpass_hz: float = OPEN_AIR_LOWPASS_HZ
+
+    def combine(self, other: AcousticMix) -> AcousticMix:
+        """Multiply independent barriers and retain the stronger muffling."""
+        return AcousticMix(
+            self.gain * other.gain, min(self.lowpass_hz, other.lowpass_hz)
+        )
+
+
+@dataclass(frozen=True)
+class CabinPlan:
+    """One cabin barrier and its optional server-owned animation timeline."""
+
+    zone_id: str
+    sound_transmission: float
+    occlusion_lowpass_hz: float
+    strength: float
+    phase: ElevatorAcousticPhase | None = None
+
+
+@dataclass(frozen=True)
+class AcousticPlan:
+    """A fixed wall path plus cabin factors the device can interpolate locally."""
+
+    walls: AcousticMix
+    barriers: tuple[CabinPlan, ...]
+
+    def evaluate(self) -> AcousticMix:
+        """Sample the already resolved path without tracing its walls again."""
+        mix = self.walls
+        for barrier in self.barriers:
+            mix = mix.combine(
+                barrier_mix(
+                    barrier.sound_transmission,
+                    barrier.occlusion_lowpass_hz,
+                    barrier.strength,
+                )
+            )
+        return mix
+
+    @property
+    def can_transmit(self) -> bool:
+        """Return whether this resolved path has nonzero transmission."""
+        return self.evaluate().gain > 0
+
+
+def barrier_mix(
+    transmission: float, lowpass_hz: float, strength: float = 1
+) -> AcousticMix:
+    """Blend a partially encountered barrier using the shared acoustic curve."""
+    amount = max(0, min(1, strength))
+    cutoff = max(20, min(OPEN_AIR_LOWPASS_HZ, lowpass_hz))
+    return AcousticMix(
+        1 - amount * (1 - max(0, min(1, transmission))),
+        OPEN_AIR_LOWPASS_HZ * (cutoff / OPEN_AIR_LOWPASS_HZ) ** amount,
+    )
+
+
+def cabin_barrier() -> dict[str, float]:
+    """Project the same cabin material used by server-side listeners."""
+    return {
+        "soundTransmission": CABIN_SOUND_TRANSMISSION,
+        "occlusionLowpassHz": CABIN_LOWPASS_HZ,
+    }
+
+
+class AcousticEvaluator:
+    """Sample walls, doors and cabins once for a coherent listener projection."""
+
+    def __init__(
+        self,
+        structures: StructureService,
+        items: Mapping[str, WorldItem],
+        elevator_phase: Callable[[WorldItem], ElevatorAcousticPhase | None]
+        | None = None,
+    ) -> None:
+        """Use the world's wall index and sample cabin state at a single instant."""
+        self._structures = structures
+        self.cabin_plans: dict[str, CabinPlan] = {}
+        for item in items.values():
+            if item.type != "elevator":
+                continue
+            state = str(item.params.get("state", "idle"))
+            opening = 1.0 if state == "door_open" else 0.0
+            phase = (
+                elevator_phase(item) if elevator_phase else item.elevatorAcousticPhase
+            )
+            if phase is not None and phase.state == state:
+                progress = max(0.0, min(1.0, phase.elapsedMs / phase.durationMs))
+                if state in {"opening", "arriving"}:
+                    opening = progress
+                elif state == "closing":
+                    opening = 1 - progress
+            self.cabin_plans[f"elevator:{item.id}"] = CabinPlan(
+                f"elevator:{item.id}",
+                CABIN_SOUND_TRANSMISSION,
+                CABIN_LOWPASS_HZ,
+                1 - opening,
+                phase if phase is not None and phase.state == state else None,
+            )
+
+    def plan(self, listener: AcousticPoint, source: AcousticPoint) -> AcousticPlan:
+        """Project geometry once and preserve cabin timing for device interpolation."""
+        cabins = (
+            ()
+            if listener.acoustic_zone_id == source.acoustic_zone_id
+            else tuple(
+                self.cabin_plans.get(zone, CabinPlan(zone, 0, OPEN_AIR_LOWPASS_HZ, 1))
+                for zone in (listener.acoustic_zone_id, source.acoustic_zone_id)
+                if not zone.startswith("floor:")
+            )
+        )
+        return AcousticPlan(self.wall_mix(listener, source), cabins)
+
+    def hearing_plan(
+        self, listener: AcousticPoint, source: AcousticPoint, hearing_radius: float
+    ) -> AcousticPlan | None:
+        """Resolve a listener's eligible path, excluding distant sources before tracing."""
+        if not self.in_hearing_range(listener, source, hearing_radius):
+            return None
+        plan = self.plan(listener, source)
+        return plan if plan.can_transmit else None
+
+    @staticmethod
+    def in_hearing_range(
+        listener: AcousticPoint, source: AcousticPoint, hearing_radius: float
+    ) -> bool:
+        """Apply the shared spherical hearing range before path tracing or cache use."""
+        return (
+            dist((listener.x, listener.y, listener.z), (source.x, source.y, source.z))
+            <= hearing_radius
+        )
+
+    def evaluate(self, listener: AcousticPoint, source: AcousticPoint) -> AcousticMix:
+        """Return current path gain and filtering for any two world positions."""
+        return self.plan(listener, source).evaluate()
+
+    def can_transmit(self, listener: AcousticPoint, source: AcousticPoint) -> bool:
+        """Allow subscriptions only across paths with nonzero transmission."""
+        return self.plan(listener, source).can_transmit
+
+    def wall_mix(self, listener: AcousticPoint, source: AcousticPoint) -> AcousticMix:
+        """Trace reciprocal cell-center rays, preserving grazes and closed corners."""
+        if listener.z != source.z:
+            return AcousticMix()
+        # Math.round in the browser rounds negative halves toward positive infinity.
+        x, y = floor(listener.x + 0.5), floor(listener.y + 0.5)
+        end_x, end_y = floor(source.x + 0.5), floor(source.y + 0.5)
+        dx, dy = end_x - x, end_y - y
+        step_x, step_y = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0)
+        delta_x, delta_y = 1 / abs(dx) if dx else inf, 1 / abs(dy) if dy else inf
+        next_x, next_y = delta_x / 2, delta_y / 2
+        mix = AcousticMix()
+
+        def edge(orientation: str, line_x: int, line_y: int) -> WallStructure | None:
+            return self._structures.acoustic_wall_at(
+                listener.z, orientation, line_x, line_y
+            )
+
+        def wall_mix(wall: WallStructure | None, strength: float = 1) -> AcousticMix:
+            return (
+                barrier_mix(wall.soundTransmission, wall.occlusionLowpassHz, strength)
+                if wall
+                else AcousticMix()
+            )
+
+        def corner_mix(
+            vertical: WallStructure | None,
+            horizontal: WallStructure | None,
+            other_vertical: WallStructure | None,
+            other_horizontal: WallStructure | None,
+        ) -> AcousticMix:
+            closed = vertical is not None and horizontal is not None
+            return wall_mix(
+                vertical, 1 if closed or other_vertical else ENDPOINT_GRAZE_STRENGTH
+            ).combine(
+                wall_mix(
+                    horizontal,
+                    1 if closed or other_horizontal else ENDPOINT_GRAZE_STRENGTH,
+                )
+            )
+
+        while (x, y) != (end_x, end_y):
+            corner = abs(next_x - next_y) < 1e-10
+            if not corner and next_x < next_y:
+                mix = mix.combine(wall_mix(edge("vertical", x + (step_x > 0), y)))
+                x += step_x
+                next_x += delta_x
+            elif not corner and next_y < next_x:
+                mix = mix.combine(wall_mix(edge("horizontal", x, y + (step_y > 0))))
+                y += step_y
+                next_y += delta_y
+            else:
+                vertical = edge("vertical", x + (step_x > 0), y)
+                horizontal = edge("horizontal", x, y + (step_y > 0))
+                far_vertical = edge("vertical", x + (step_x > 0), y + step_y)
+                far_horizontal = edge("horizontal", x + step_x, y + (step_y > 0))
+                near = corner_mix(vertical, horizontal, far_vertical, far_horizontal)
+                far = corner_mix(far_vertical, far_horizontal, vertical, horizontal)
+                mix = mix.combine(
+                    AcousticMix(
+                        min(near.gain, far.gain), min(near.lowpass_hz, far.lowpass_hz)
+                    )
+                )
+                x += step_x
+                y += step_y
+                next_x += delta_x
+                next_y += delta_y
+            if mix.gain <= 0:
+                return mix
+        return mix

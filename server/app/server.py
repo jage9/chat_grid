@@ -49,6 +49,8 @@ from .acoustic_zones import (
     client_position_packet,
     floor_acoustic_zone_id,
 )
+from .acoustics import cabin_barrier
+from .voice_acoustics import VoiceAcoustics
 from .region_service import RegionError, RegionService
 from .travelator_service import TravelatorError, TravelatorService
 from .travelator_runtime import TravelatorRuntime
@@ -620,6 +622,23 @@ class SignalingServer:
             ),
             self._project_movement_policy,
         )
+        self.voice_acoustics = VoiceAcoustics(self)
+        self.delivery.register_projection(
+            (
+                WelcomePacket,
+                BroadcastPositionPacket,
+                BroadcastTeleportCompletePacket,
+                StructureUpsertPacket,
+                StructureRemovePacket,
+                ItemUpsertPacket,
+                ItemRemovePacket,
+                ItemElevatorStatusPacket,
+                AuthPermissionsPacket,
+                UserLeftPacket,
+                WorldRestoredPacket,
+            ),
+            self.voice_acoustics.project,
+        )
 
     def _movement_policy(self, client: ClientConnection) -> MovementPolicyPacket:
         """Resolve walking and each climbing direction against current surfaces."""
@@ -1107,6 +1126,12 @@ class SignalingServer:
             ),
         )
         await self.item_runtime.piano.refresh_controls(client)
+        # A publisher's role change alters every listener's permitted source set.
+        event = object()
+        for listener in list(self.clients.values()):
+            projected = self.voice_acoustics.project(listener, event)
+            if projected is not None:
+                await self.delivery.send(listener, projected)
 
     def _sync_media_permission(self, client: ClientConnection) -> None:
         """Track media grants separately from signaling permission cache refreshes."""
@@ -2102,10 +2127,7 @@ class SignalingServer:
                     exclude={"type"}
                 ),
                 "hearingRadius": self.hearing_radius,
-                "elevatorAcoustics": {
-                    "soundTransmission": 0.25,
-                    "occlusionLowpassHz": 800,
-                },
+                "elevatorAcoustics": cabin_barrier(),
                 "movementMaxStepsPerTick": self.movement_max_steps_per_tick,
                 "floors": [
                     platform.model_dump(include={"id", "name", "z"})

@@ -1338,6 +1338,32 @@ class ElevatorAcousticPhase(BaseModel):
     durationMs: float = Field(gt=0)
 
 
+class VoiceAcousticBarrier(BaseModel):
+    """One grid-selected cabin barrier, interpolated on its supplied timeline."""
+
+    soundTransmission: float = Field(ge=0, le=1)
+    occlusionLowpassHz: float = Field(ge=20, le=20_000)
+    strength: float = Field(ge=0, le=1)
+    phase: ElevatorAcousticPhase | None = None
+
+
+class VoiceAcousticSource(BaseModel):
+    """An eligible microphone source and its grid-owned transmission plan."""
+
+    id: str
+    gain: float = Field(ge=0, le=1)
+    lowpassHz: float = Field(ge=20, le=20_000)
+    barriers: list[VoiceAcousticBarrier]
+
+
+class VoiceAcousticsPacket(BasePacket):
+    """Replace a listener's eligible sources and a publisher's allowed listeners."""
+
+    type: Literal["voice_acoustics"] = "voice_acoustics"
+    sources: list[VoiceAcousticSource]
+    allowedListenerIds: list[str]
+
+
 class ItemSoundPlayback(BaseModel):
     """Current server-selected source and timing for a placed item."""
 

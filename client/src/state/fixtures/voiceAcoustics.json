@@ -1,0 +1,7 @@
+{
+  "curtain": {
+    "type": "voice_acoustics",
+    "sources": [{"id": "source", "gain": 0.4, "lowpassHz": 1800.0, "barriers": []}],
+    "allowedListenerIds": ["source"]
+  }
+}

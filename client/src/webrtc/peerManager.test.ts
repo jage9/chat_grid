@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConnectionState, RoomEvent, Track, type LocalAudioTrack } from 'livekit-client';
 import type { AudioEngine } from '../audio/audioEngine';
-import { PeerManager, type PeerRuntime } from './peerManager';
+import { PeerManager } from './peerManager';
 import { SPATIAL_RAMP_SECONDS } from '../audio/spatial';
+import voiceAcoustics from '../state/fixtures/voiceAcoustics.json';
 
 const livekit = vi.hoisted(() => {
   class MockRoom {
@@ -10,7 +11,7 @@ const livekit = vi.hoisted(() => {
     handlers = new Map<string, (...args: unknown[]) => void>();
     state = 'disconnected';
     remoteParticipants = new Map<string, unknown>();
-    localParticipant = { publishTrack: vi.fn(async (_track: LocalAudioTrack): Promise<void> => undefined) };
+    localParticipant = { publishTrack: vi.fn(async (_track: LocalAudioTrack): Promise<void> => undefined), setTrackSubscriptionPermissions: vi.fn() };
     connect = vi.fn(async (_url: string, _token: string) => { this.state = 'connected'; });
     disconnect = vi.fn(async (_stopTracks?: boolean) => {
       this.state = 'disconnected';
@@ -50,6 +51,7 @@ function setup() {
     isSessionRunning: () => running,
     requestToken,
   });
+  manager.setVoiceAcoustics(['speaker', 'new-peer', 'new-session'].map(id => ({ id, gain: 1, lowpassHz: 20_000, barriers: [] })), []);
   return { manager, status, requestToken, attachRemoteStream, cleanupPeerAudio, stopGrid: () => { running = false; } };
 }
 
@@ -63,25 +65,87 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-import { setGridHearingRadius } from '../state/gameState';
 
 describe('LiveKit voice recovery', () => {
-  it.each(['speaker', 'listener', 'cabin connectivity'])('keeps the stream through its spatial fade when %s leaves hearing range', async (change) => {
+  it('applies the server curtain fixture to playback and subscription authorization', async () => {
+    const { manager } = setup();
+    manager.setVoiceAcoustics(voiceAcoustics.curtain.sources, voiceAcoustics.curtain.allowedListenerIds);
+    const peer = manager.ensurePeer('source', { userId: 'account', x: 0, y: 0, z: 0 });
+    await manager.connectToRoom('wss://voice.test', 'token');
+    const setSubscribed = vi.fn();
+    latestRoom().remoteParticipants.set(peer.id, { audioTrackPublications: new Map([['voice', { setSubscribed }]]) });
+    manager.setPeerPosition(peer.id, 0, 0, 0, 'floor:0');
+    expect(setSubscribed).toHaveBeenLastCalledWith(true);
+    expect(peer.acousticGain).toBe(0.4);
+    expect(peer.occlusionLowpassHz).toBe(1800);
+    manager.cleanupAll();
+  });
+
+  it('starts with denied subscriptions and installs the publisher allowlist before publishing', async () => {
+    const { manager } = setup();
+    manager.setVoiceAcoustics([], ['allowed-listener']);
+    const track = {} as MediaStreamTrack;
+    await manager.replaceOutgoingTrack({ getAudioTracks: () => [track] } as MediaStream);
+    await manager.connectToRoom('wss://voice.test', 'token');
+    const room = latestRoom();
+    const permissions = room.localParticipant.setTrackSubscriptionPermissions;
+    expect(permissions.mock.calls).toEqual([
+      [false, []],
+      [false, [{ participantIdentity: 'allowed-listener', allTracksAllowed: true }]],
+    ]);
+    expect(permissions.mock.invocationCallOrder[1]).toBeLessThan(room.localParticipant.publishTrack.mock.invocationCallOrder[0]);
+    expect(room.connect).toHaveBeenCalledWith('wss://voice.test', 'token', { autoSubscribe: false });
+
+    manager.setVoiceAcoustics([], ['allowed-listener']);
+    expect(permissions).toHaveBeenCalledTimes(2);
+    manager.setVoiceAcoustics([], []);
+    expect(permissions).toHaveBeenLastCalledWith(false, []);
+    const permissionCallCount = permissions.mock.calls.length;
+    room.emit(RoomEvent.Reconnected);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(permissions).toHaveBeenLastCalledWith(false, []);
+    expect(permissions).toHaveBeenCalledTimes(permissionCallCount);
+    manager.cleanupAll();
+  });
+
+  it('uses server transmission and denies missing sources before attaching a received track', async () => {
+    vi.stubGlobal('MediaStream', class { constructor(public tracks: unknown[]) {} });
+    const { manager, attachRemoteStream } = setup();
+    manager.setVoiceAcoustics([], []);
+    const peer = manager.ensurePeer('speaker', { userId: 'account', x: 0, y: 0, z: 0 });
+    await manager.connectToRoom('wss://voice.test', 'token');
+    const setSubscribed = vi.fn();
+    latestRoom().remoteParticipants.set(peer.id, { audioTrackPublications: new Map([['voice', { setSubscribed }]]) });
+    latestRoom().emit(RoomEvent.TrackSubscribed, { kind: Track.Kind.Audio, mediaStreamTrack: {} }, { setSubscribed }, { identity: peer.id });
+    expect(setSubscribed).toHaveBeenLastCalledWith(false);
+    expect(attachRemoteStream).not.toHaveBeenCalled();
+    expect(peer.acousticGain).toBe(0);
+    manager.setVoiceAcoustics([{ id: peer.id, gain: 0.7, lowpassHz: 9000, barriers: [] }], []);
+    expect(setSubscribed).toHaveBeenLastCalledWith(true);
+    expect(peer.acousticGain).toBe(0.7);
+    expect(peer.occlusionLowpassHz).toBe(9000);
+    manager.setVoiceAcoustics([], []);
+    expect(peer.acousticGain).toBe(0);
+    manager.cleanupAll();
+  });
+
+  it('applies a projection received before presence and clears it when the session ends', async () => {
+    const { manager } = setup();
+    manager.setVoiceAcoustics([{ id: 'speaker', gain: 0.25, lowpassHz: 800, barriers: [] }], []);
+    expect(manager.ensurePeer('speaker', {}).acousticGain).toBe(0.25);
+    manager.cleanupAll();
+    expect(manager.ensurePeer('speaker', {}).acousticGain).toBe(0);
+  });
+
+  it('keeps the stream through its spatial fade after the server removes the source', async () => {
     const { manager, cleanupPeerAudio } = setup();
-    let connected = true;
-    manager.setSubscriptionResolver(() => connected);
     const peer = manager.ensurePeer('speaker', { userId: 'account', x: 0, y: 0, z: 0 });
     await manager.connectToRoom('wss://voice.test', 'token');
     const setSubscribed = vi.fn();
     latestRoom().remoteParticipants.set(peer.id, { audioTrackPublications: new Map([['voice', { setSubscribed }]]) });
     peer.remoteStream = {} as MediaStream;
     cleanupPeerAudio.mockClear();
-    if (change === 'speaker') manager.setPeerPosition(peer.id, 0, 0, 40, 'floor:40');
-    else if (change === 'listener') manager.setListenerPosition(0, 0, 40);
-    else {
-      connected = false;
-      manager.setSubscriptionResolver(() => connected);
-    }
+    manager.setVoiceAcoustics([], []);
     expect(cleanupPeerAudio).not.toHaveBeenCalled();
     expect(setSubscribed).not.toHaveBeenCalledWith(false);
     await vi.advanceTimersByTimeAsync(SPATIAL_RAMP_SECONDS * 1000 - 1);
@@ -101,9 +165,12 @@ describe('LiveKit voice recovery', () => {
     latestRoom().remoteParticipants.set(peer.id, { audioTrackPublications: new Map([['voice', { setSubscribed }]]) });
     peer.remoteStream = {} as MediaStream;
     cleanupPeerAudio.mockClear();
-    manager.setListenerPosition(0, 0, 40);
+    manager.setVoiceAcoustics([], []);
     await vi.advanceTimersByTimeAsync(100);
-    manager.setPeerPosition(peer.id, 0, 0, 40, 'elevator:car');
+    manager.setVoiceAcoustics([
+      { id: peer.id, gain: 1, lowpassHz: 20_000, barriers: [] },
+      { id: 'new-peer', gain: 1, lowpassHz: 20_000, barriers: [] },
+    ], []);
     await vi.advanceTimersByTimeAsync(1000);
     expect(setSubscribed).toHaveBeenLastCalledWith(true);
     expect(cleanupPeerAudio).not.toHaveBeenCalled();
@@ -130,10 +197,8 @@ describe('LiveKit voice recovery', () => {
     manager.cleanupAll();
   });
 
-  it('range-gates subscriptions in 3D while retaining the world connectivity resolver', async () => {
+  it('uses the server snapshot for subscription eligibility, including a muted source', async () => {
     const { manager } = setup();
-    const connectedZones = vi.fn((peer: PeerRuntime) => peer.acousticZoneId === 'cabin-a');
-    manager.setSubscriptionResolver(connectedZones);
     const peer = manager.ensurePeer('speaker', { x: 20, y: 0, z: 0, acousticZoneId: 'cabin-a' });
     const setSubscribed = vi.fn();
     const publication = { setSubscribed };
@@ -141,31 +206,11 @@ describe('LiveKit voice recovery', () => {
     const room = latestRoom();
     room.remoteParticipants.set('speaker', { audioTrackPublications: new Map([['audio', publication]]) });
 
-    manager.setPeerPosition(peer.id, 20, 0, 0, 'cabin-a');
+    manager.setVoiceAcoustics([{ id: peer.id, gain: 0, lowpassHz: 20_000, barriers: [] }], []);
     expect(setSubscribed).toHaveBeenLastCalledWith(true);
-    manager.setPeerPosition(peer.id, 20, 0, 1, 'cabin-a');
+    expect(peer.acousticGain).toBe(0);
+    manager.setVoiceAcoustics([], []);
     expect(setSubscribed).toHaveBeenLastCalledWith(false);
-    try {
-      setGridHearingRadius(30);
-      manager.setPeerPosition(peer.id, 20, 0, 2, 'cabin-a');
-      expect(setSubscribed).toHaveBeenLastCalledWith(true);
-    } finally {
-      setGridHearingRadius(undefined);
-    }
-    manager.setPeerPosition(peer.id, 0, 0, 20, 'cabin-a');
-    expect(setSubscribed).toHaveBeenLastCalledWith(true);
-    manager.setListenerPosition(0, 0, -1);
-    expect(setSubscribed).toHaveBeenLastCalledWith(false);
-    manager.setListenerPosition(0, 0, 0);
-    expect(setSubscribed).toHaveBeenLastCalledWith(true);
-    manager.setPeerPosition(peer.id, 20, 0, 0, 'cabin-a');
-    manager.setListenerPosition(-1, 0, 0);
-    expect(setSubscribed).toHaveBeenLastCalledWith(false);
-    manager.setListenerPosition(1, 0, 0);
-    expect(setSubscribed).toHaveBeenLastCalledWith(true);
-    manager.setPeerPosition(peer.id, 0, 0, 0, 'cabin-b');
-    expect(setSubscribed).toHaveBeenLastCalledWith(false);
-    expect(connectedZones).toHaveBeenCalled();
     manager.cleanupAll();
   });
 
@@ -348,7 +393,7 @@ describe('LiveKit voice recovery', () => {
     await vi.advanceTimersByTimeAsync(2000);
     await manager.connectToRoom('wss://voice.test', 'fresh-token');
     const room = latestRoom();
-    expect(room.connect).toHaveBeenCalledWith('wss://voice.test', 'fresh-token');
+    expect(room.connect).toHaveBeenCalledWith('wss://voice.test', 'fresh-token', { autoSubscribe: false });
     expect(room.localParticipant.publishTrack).toHaveBeenCalledWith(expect.objectContaining({ mediaStreamTrack: track }));
     expect(manager.ensurePeer('peer', {})).toBe(peer);
     expect(status).toHaveBeenLastCalledWith('Voice reconnected.');

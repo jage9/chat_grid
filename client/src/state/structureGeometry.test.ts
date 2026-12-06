@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WallStructure } from './gameState';
+import acousticPaths from './fixtures/acousticPaths.json';
 import {
   wallContainsEdge,
   wallTransmissionBetween,
@@ -26,6 +27,11 @@ function wall(overrides: Partial<WallStructure> = {}): WallStructure {
 }
 
 describe('wall structure geometry', () => {
+  it('matches the grid acoustic cases for residual world audio interpolation', () => {
+    for (const test of acousticPaths) {
+      expect(wallAcousticMixBetween(test.structures as WallStructure[], test.listener, test.source), test.name).toEqual(test.expected);
+    }
+  });
   it.each(['horizontal', 'vertical'] as const)('inherits current wall acoustics at a closed %s door', (orientation) => {
     const run = wall({
       startX: 4, startY: 5, orientation, length: 3,

@@ -2,6 +2,7 @@ import { incomingMessageSchema } from './protocol';
 import readouts from '../state/fixtures/worldReadouts.json';
 import accessCases from '../input/commandAccess.fixture.json';
 import movementSounds from '../audio/movementSounds.fixture.json';
+import voiceAcoustics from '../state/fixtures/voiceAcoustics.json';
 import { runGridCommand } from '../input/mainModeCommands';
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState, type WallStructure, type WorldItem } from '../state/gameState';
@@ -35,7 +36,6 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
   const peerManager = {
     ensurePeer: vi.fn(),
     setPeerPosition: vi.fn(),
-    setListenerPosition: vi.fn(),
     setPeerNickname: vi.fn(),
   };
   const provided = {
@@ -81,6 +81,14 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
     peerManager,
   };
 }
+
+it('passes the complete voice acoustic snapshot to the voice presentation', async () => {
+  const setVoiceAcoustics = vi.fn();
+  const { handler } = setupRemoteMovement({ setVoiceAcoustics });
+  const packet = incomingMessageSchema.parse(voiceAcoustics.curtain);
+  await handler(packet);
+  expect(setVoiceAcoustics).toHaveBeenCalledWith(packet);
+});
 
 it('preloads the grid chosen footstep recordings only once the world snapshot arrives', async () => {
   const preloadFootsteps = vi.fn();
@@ -133,7 +141,7 @@ it.each([readouts.crossElevationItems[0], { id: 'radio', x: 0, y: 0, z: 0, descr
   });
 
 it('leaves gameplay and world state untouched by version preflight', async () => {
-  const { handler, state, peerManager } = setupRemoteMovement();
+  const { handler, state } = setupRemoteMovement();
   const peers = new Map(state.peers);
   await handler(incomingMessageSchema.parse({
     type: 'welcome', preflight: true, id: 'joining', users: [],
@@ -143,7 +151,6 @@ it('leaves gameplay and world state untouched by version preflight', async () =>
   expect(state.running).toBe(false);
   expect(state.player.id).toBe('self');
   expect(state.peers).toEqual(peers);
-  expect(peerManager.setListenerPosition).not.toHaveBeenCalled();
 });
 
 it('uses live grants for direct commands and dismisses an add menu when eligibility changes', async () => {
@@ -510,12 +517,12 @@ describe('local facing announcements', () => {
   });
 
   it('updates listener position for every confirmed local xyz movement', async () => {
-    const { handler, peerManager } = setupRemoteMovement();
+    const { handler, state } = setupRemoteMovement();
     await handler({
       type: 'update_position', id: 'self', x: 9, y: 13, z: 25,
       facingDeg: 0, acousticZoneId: 'cabin:1',
     });
-    expect(peerManager.setListenerPosition).toHaveBeenCalledWith(9, 13, 25);
+    expect(state.player).toMatchObject({ x: 9, y: 13, z: 25, acousticZoneId: 'cabin:1' });
   });
 
   it('announces the grid label for a confirmed local facing change', async () => {

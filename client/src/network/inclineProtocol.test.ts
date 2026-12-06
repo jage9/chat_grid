@@ -14,7 +14,7 @@ it('keeps inclines current, speaks climb refusals and routes authoring replies w
   const updateStatus = vi.fn();
   const setMovementPolicy = vi.fn();
   const provided = { state, updateStatus, setMovementPolicy, handleInclineAuthoringResult, handleInclineActionResult, getWorldGridSize: () => 41,
-    peerManager: { setListenerPosition: vi.fn() },
+    peerManager: {},
     dom: { connectButton: element, disconnectButton: element, focusGridButton: element, canvas: element, instructions: element } };
   const handle = createOnMessageHandler(new Proxy(provided, {
     get: (target, key, receiver) => Reflect.has(target, key) ? Reflect.get(target, key, receiver) : vi.fn(),
