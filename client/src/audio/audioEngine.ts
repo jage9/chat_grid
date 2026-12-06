@@ -529,7 +529,7 @@ export class AudioEngine {
   }
 
   /** Resolve at playback completion or cancellation; silent gain still owns its timeline. */
-  async playOwnedSpatialSample(url: string, source: SpatialAudioPosition, listener: SpatialAudioPosition,
+  async playOwnedSpatialSample(url: string, source: SpatialSamplePosition, listener: SpatialAudioPosition,
     gain: number, range: number, signal: AbortSignal): Promise<boolean> {
     const playback = await this.startSpatialSample(url, source, listener, gain, range, false, signal);
     if (playback) await playback.finished;
