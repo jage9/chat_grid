@@ -29,6 +29,28 @@ function browse(test: ReturnType<typeof setup>) {
   test.result({ type: 'checkpoint_result', ok: true, action: 'preview', message: '', preview });
 }
 
+it('preserves a rejected checkpoint label for retry with live metadata and mobile limits', () => {
+  const t = setup(); t.key('Enter'); t.state.nicknameInput = 'My saved draft'; t.key('Enter');
+  t.result({ type: 'checkpoint_result', action: 'capture', ok: false, message: 'Checkpoint storage is busy. Try again.' });
+  expect(t.state.mode).toBe('checkpointLabel'); expect(t.controller.getTextEntry()).toMatchObject({ label: 'Checkpoint label', value: 'My saved draft', maxLength: 100 });
+  t.key('Enter'); expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'capture', label: 'My saved draft' });
+  t.updateStatus.mockClear(); t.result({ type: 'checkpoint_result', action: 'capture', ok: true, message: 'Saved.' });
+  expect(t.updateStatus.mock.calls).toEqual([['Saved.']]);
+});
+
+it('rechecks projected checkpoint text limits and capture access from the open label editor', () => {
+  const t = setup(); t.state.checkpointUi = structuredClone(catalog.all); t.key('Enter');
+  t.state.checkpointUi.labelField.maxLength = 3; t.state.nicknameInput = 'Too long'; t.key('Enter');
+  expect(t.updateStatus).toHaveBeenLastCalledWith('Checkpoint label must contain 0 to 3 characters.'); expect(t.send).not.toHaveBeenCalled();
+  t.state.checkpointUi = catalog.viewOnly; t.key('Enter'); expect(t.state.mode).toBe('checkpointMenu'); expect(t.send).not.toHaveBeenCalled();
+});
+
+it('preserves checkpoint home identity when the projected menu reorders in place', () => {
+  const t = setup(); t.state.checkpointUi = structuredClone(catalog.all); t.controller.open(); t.key('ArrowDown');
+  t.state.checkpointUi.pages.home.reverse(); t.key('Enter');
+  expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'list' });
+});
+
 describe('manual checkpoint controls', () => {
   it('follows server order and copy and withdraws a pending restore confirmation', () => {
     const test = setup();
@@ -124,7 +146,6 @@ describe('manual checkpoint controls', () => {
     test.key('Enter');
     test.confirmation.handleInput('Enter', 'Enter');
     expect(test.send.mock.calls.some(([packet]) => packet.action === 'restore')).toBe(false);
-    test.key('ArrowDown');
     test.key('Enter');
     test.confirmation.handleInput('ArrowDown', 'ArrowDown');
     test.confirmation.handleInput('Enter', 'Enter');

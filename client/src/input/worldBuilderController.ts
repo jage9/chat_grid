@@ -217,6 +217,8 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     },
     handleCheckpointInput: checkpointController.handleInput,
     handleCheckpointResult: checkpointController.result,
+    getCheckpointTextEntry: checkpointController.getTextEntry,
+    getEditingCheckpointMaxLength: checkpointController.getEditingMaxLength,
     resetCheckpoints: checkpointController.reset,
     handlePreset: walls.handlePreset,
     handleDirection: walls.handleDirection,

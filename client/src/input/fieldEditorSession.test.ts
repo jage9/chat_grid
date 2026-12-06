@@ -3,7 +3,7 @@ import { createFieldEditorSession } from './fieldEditorSession';
 import type { PropertyControlMetadata } from './propertyControls';
 
 // Shared field interaction contract used by ambiance and both authoritative draft kinds.
-describe.each(['ambiance', 'incline', 'travelator', 'platform', 'region', 'wall', 'door'] as const)('%s field session contract', domain => {
+describe.each(['ambiance', 'incline', 'travelator', 'platform', 'region', 'wall', 'door', 'effects', 'checkpoint'] as const)('%s field session contract', domain => {
   function setup() {
     const state = { nicknameInput: '', cursorPos: 0 }; const status = vi.fn(); const cue = vi.fn();
     const enter = vi.fn(), submit = vi.fn(() => true), cancel = vi.fn();

@@ -52,3 +52,12 @@ field input. Wall properties and ordinary door fields use shared field entry and
 captured revisions; sound, choice, confirmation and door-list returns carry owned
 cleanup. Door PIN setup keeps its private buffer and confirmation transaction.
 Neither a stale PIN reply nor shared scalar error feedback echoes a secret draft.
+
+Effects and checkpoint label entry also consume the field session. Effects queue
+relative keys through the shared request tracker and apply each step against the
+accepted projection. A stale response that returns the chain announces the unsaved
+draft without rebinding it to a positional stage or playing an acceptance cue.
+An authoritative same-field rejection can retain the draft for explicit retry;
+denial or deletion closes the editor and preview. Checkpoints retain their capture,
+preview and restore transactions; label failure preserves text, and menu and
+confirmation return paths preserve selection through the shared cursor/session.

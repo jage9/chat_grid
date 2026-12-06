@@ -1392,7 +1392,7 @@ function textInputMaxLengthForMode(mode: typeof state.mode): number | null {
   if (mode === 'soundLibrary') return soundLibrary.getTextEntry()?.maxLength ?? null;
   if (mode === 'adminRoleNameEdit') return adminController.roleNameField()?.maxLength ?? null;
   if (mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry()?.maxLength ?? null;
-  if (mode === 'checkpointLabel') return state.checkpointUi?.labelField.maxLength ?? 0;
+  if (mode === 'checkpointLabel') return worldBuilderController.getEditingCheckpointMaxLength();
   const draftEditor = worldBuilderController.draftTextEditor(mode);
   if (draftEditor) return draftEditor.getEditingMaxLength();
   if (mode === 'worldBuilderPlatformEdit') return worldBuilderController.getEditingPlatformMaxLength();
@@ -3184,8 +3184,7 @@ function getMobileTextEntry(): MobileTextEntry | null {
     return { label: 'Microphone gain', value: state.nicknameInput, maxLength, inputMode: 'decimal', submitLabel: 'Save' };
   }
   if (state.mode === 'checkpointLabel') {
-    const field = state.checkpointUi?.labelField;
-    return { label: field?.label ?? '', value: state.nicknameInput, maxLength, inputMode: 'text', submitLabel: state.checkpointUi?.pages.home.find(row => row.id === 'save')?.label ?? '' };
+    return worldBuilderController.getCheckpointTextEntry();
   }
   if (state.mode === 'worldBuilderRegionEdit') {
     return worldBuilderController.getRegionTextEntry();
