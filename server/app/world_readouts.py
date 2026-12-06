@@ -41,20 +41,7 @@ if TYPE_CHECKING:
 
 
 def _regions_at(server: SignalingServer, x: int, y: int, z: int) -> list[NamedRegion]:
-    return sorted(
-        (
-            region
-            for region in server.region_service.regions.values()
-            if region.floorZ == z
-            and region.startX <= x <= region.endX
-            and region.startY <= y <= region.endY
-        ),
-        key=lambda r: (
-            (r.endX - r.startX + 1) * (r.endY - r.startY + 1),
-            r.name.casefold(),
-            r.id,
-        ),
-    )
+    return server.region_service.at_position(x, y, z)
 
 
 def location(

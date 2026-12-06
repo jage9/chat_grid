@@ -11,6 +11,7 @@ from ..item_types import ItemUseResult
 from ..platform_service import PlatformService
 from .runtime_services import RuntimeServices
 from .runtime_packets import RuntimePacket
+from ..world_events import RuntimeSubscription
 
 PacketHandler = Callable[[ClientConnection, ClientPacket], Awaitable[None]]
 
@@ -21,6 +22,9 @@ class RuntimeHooks:
 
     shutdown: Callable[[], Awaitable[None]]
     custom_packets: Callable[[RuntimeServices], tuple[RuntimePacket, ...]] | None = None
+    event_subscriptions: (
+        Callable[[RuntimeServices], tuple[RuntimeSubscription, ...]] | None
+    ) = None
     start: Callable[[], None] | None = None
     client_disconnected: Callable[[ClientConnection], Awaitable[None]] | None = None
     item_removed: Callable[[WorldItem], Awaitable[None]] | None = None
@@ -55,6 +59,7 @@ def bind_runtime_hooks(runtime: object) -> RuntimeHooks:
     """Reject malformed callback ownership/signatures before any runtime is started."""
     arity = {
         "custom_packets": 1,
+        "event_subscriptions": 1,
         "shutdown": 0,
         "start": 0,
         "client_disconnected": 1,

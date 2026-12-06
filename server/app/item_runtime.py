@@ -42,6 +42,9 @@ from .incline_service import InclineService
 from .sound_library import SoundLibrary
 from .items.runtime_packets import RuntimePacketRegistry
 from .items.runtime_services import runtime_services
+from .world_events import WorldEvent, WorldEvents
+from .proximity import Proximity
+from .world_gate import WorldMutationGate
 from .items.registry import create_item_runtimes
 from .items.runtime_contract import RuntimeHooks, bind_runtime_hooks
 from .item_type_handlers import get_item_type_handler
@@ -114,6 +117,9 @@ class ItemRuntimeHost(Protocol):
     platform_service: PlatformService
     incline_service: InclineService
     sound_library: SoundLibrary
+    world_events: WorldEvents
+    proximity: Proximity
+    _world_gate: WorldMutationGate
 
     def _client_has_permission(self, client: ClientConnection, key: str) -> bool: ...
 
@@ -169,6 +175,7 @@ class ItemRuntime:
             type, Callable[[ClientConnection, ClientPacket], Awaitable[None]]
         ] = {}
         self.packet_schemas = RuntimePacketRegistry()
+        self.bind_event_subscriptions()
         for kind in self.runtimes:
             runtime = self._hooks(kind)
             if runtime.custom_packets is not None:
@@ -246,6 +253,7 @@ class ItemRuntime:
         """Start all item background runtimes."""
 
         self.running = True
+        self.bind_event_subscriptions()
         for kind in self.runtimes:
             runtime = self._hooks(kind)
             start = runtime.start
@@ -256,12 +264,62 @@ class ItemRuntime:
         """Stop all item tasks owned by generic and type-specific runtimes."""
 
         self.running = False
+        for kind in self.runtimes:
+            self.host.world_events.release("runtime:" + kind)
         self.item_last_use_ms.clear()
         self.playback.clear()
         await asyncio.gather(
             self.teleport.shutdown(),
             *(self._hooks(kind).shutdown() for kind in self.runtimes),
         )
+
+    def bind_event_subscriptions(self) -> None:
+        """Bind declared observers idempotently for initial composition or restoration."""
+        for kind in self.runtimes:
+            owner = "runtime:" + kind
+            self.host.world_events.release(owner)
+            register = self._hooks(kind).event_subscriptions
+            if register is not None:
+                for subscription in register(self.runtime_services):
+                    self.host.world_events.subscribe(
+                        owner, subscription.kinds, subscription.callback
+                    )
+
+    async def perform_item_use(
+        self, client: ClientConnection, item_id: str, expected_version: int
+    ) -> None:
+        """Apply scheduled use through current session, version and ordinary action rules.
+
+        Call from owned work after event delivery, never inline in an observer.
+        The gate protects eligibility checks and the shared action's commit.
+        """
+        async with self.host._world_gate.operation():
+            if (
+                self.clients.get(client.websocket) is not client
+                or not client.authenticated
+                or not client.world_ready
+                or client.revoked
+                or client.session_replaced
+            ):
+                return
+            item = self.items.get(item_id)
+            if item is None or item.version != expected_version:
+                await self.send_result(
+                    client, False, "use", "Review the current item.", item_id
+                )
+                return
+            if not self.consume_rate_limit(client, "item_updates"):
+                await self.send_result(
+                    client,
+                    False,
+                    "use",
+                    "You are using this action too quickly.",
+                    item_id,
+                )
+                return
+            await self._handle_use(
+                client, ItemUsePacket(type="item_use", itemId=item_id)
+            )
 
     async def prepare_client_disconnect(self, client: ClientConnection) -> None:
         """Release per-client item runtime state before position persistence."""
@@ -2195,7 +2253,10 @@ class ItemRuntime:
         accepted_field: dict | None = None,
     ) -> None:
         """Send a structured item action result to one client."""
-
+        if ok and action == "use" and item_id is not None:
+            await self.host.world_events.publish(
+                WorldEvent("item_used", item_id, client.id)
+            )
         if interaction is not None and item_id is not None:
             session_id = await self.item_sessions.open(
                 client,

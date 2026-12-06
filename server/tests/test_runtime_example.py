@@ -26,6 +26,7 @@ from app.server import SignalingServer
 from app.delivery import RecordingTransport
 from app.models import AuthResultPacket, ItemActionResultPacket, ItemInteractionResultPacket
 from app.world_restore import reconcile_world_restore
+from app.acoustic_zones import client_position_packet
 
 async def run():
     transport = RecordingTransport()
@@ -75,6 +76,31 @@ async def run():
     await send(actor)
     await asyncio.gather(*tuple(runtime.tasks))
     assert transport.last_packet_of_type(actor, ItemInteractionResultPacket).message == 'Counter value 2.'
+    # Explicitly arm from a current action offer, then enter through normal
+    # movement broadcasts. The callback schedules the existing authorized use.
+    await server.delivery.broadcast(client_position_packet(actor))
+    async def cross():
+        actor.x += 1
+        await server.delivery.broadcast(client_position_packet(actor))
+        actor.x -= 1
+        await server.delivery.broadcast(client_position_packet(actor))
+        await asyncio.gather(*tuple(runtime._work._tasks.get((item.id, actor.id), ())))
+    await send(actor, type='counter_arm')
+    server.item_runtime.item_last_use_ms.clear()
+    await cross()
+    assert item.params['value'] == 3
+    assert runtime.use_events >= 2
+    actor.permissions = set()
+    await cross()
+    assert item.params['value'] == 3
+    actor.permissions = set(server.auth_service.list_all_permissions())
+    # A trigger armed before an authoring edit must not apply its stale action.
+    await send(actor, type='counter_arm')
+    await server._handle_message(actor, json.dumps(dict(type='item_update', itemId=item.id, fieldEdit=dict(field='value', operation='set', value=4, expectedVersion=item.version))))
+    server.item_runtime.item_last_use_ms.clear()
+    await cross()
+    assert item.params['value'] == 4
+    assert not transport.last_packet_of_type(actor, ItemActionResultPacket).ok
     release = asyncio.Event()
     async def sleep(_delay):
         await release.wait()
@@ -85,7 +111,7 @@ async def run():
     assert not runtime.tasks
     await send(actor)
     await reconcile_world_restore(server, {})
-    assert not runtime.tasks
+    assert not runtime.tasks and not runtime.triggers and not server.proximity._watches
     assert 'counter' in server.item_runtime.runtimes
     await send(actor)
     assert runtime.tasks

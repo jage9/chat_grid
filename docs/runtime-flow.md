@@ -294,6 +294,49 @@ An owned callback can initiate teardown: its siblings are canceled and joined,
 while that callback finishes cooperatively. A periodic caller stops after its
 current callback; a one-shot caller returns after completing teardown. The task
 owner remains reusable, allowing restored runtimes to start fresh work.
+
+World runtimes declare `event_subscriptions(services)` as tuples of typed
+`RuntimeSubscription` records. The dispatcher binds them under `runtime:<type>`
+and releases them on shutdown. Dynamically subscribed work uses `item:<id>` or
+`session:<id>` ownership; deletion and disconnect retire the corresponding scopes.
+Committed movement, item updates/removal and wall/door changes are observed once
+before broadcast fanout, even with no recipients. Admission, accepted item use,
+disconnect and restoration have explicit lifecycle notifications. Recipient
+projections never produce extra internal events.
+
+Subscribers run serially in registration order. Derived events are depth-first;
+membership exits are sorted before entries. Releasing a subscription immediately
+prevents its remaining callbacks. Observer errors are logged and isolated;
+cancellation propagates. Subscribers read committed state and schedule owned work;
+they must not mutate world state inline or republish their triggering event.
+Reentrant cycles of the same event are rejected within each publishing task;
+independent operations can still publish their own committed changes. Door events
+identify the changed door as `entity_id` and its wall as `related_id`. Door
+properties, revision and placement are compared; unrelated wall properties and
+repeated snapshots cannot manufacture door changes.
+Scheduled `perform_item_use` enters the world gate and rechecks the live session,
+expected item version, budget, permissions, proximity and ordinary use rules.
+
+Region readouts and membership use the same indexed `RegionService.at_position`
+query. `services.proximity.watch` indexes a stable source and an inclusive
+spherical range, using the shared acoustic distance rule. Proximity represents
+distance; wall transmission remains part of acoustic rendering. New watches seed
+existing occupants without synthetic entry, then report real crossings. Source
+updates reevaluate nearby and prior occupants through spatial indexes. A watch
+can declare its current source actor; movement updates actor and attached source
+bounds together, preventing false crossings for its own carrier. Source updates
+rebind this relationship after a handoff. Source deletion, owner release and
+restoration remove their watches. A restore clears memberships once and silently
+seeds corrected positions before publication, so the following position broadcast
+cannot manufacture a second entry. It emits `world_restored` after reconciliation
+and service restart succeed. A failed reconciliation resets the baselines and
+reenables normal observation without a success notification.
+
+The executable [counter runtime example](examples/item-type-sample/runtime.py)
+composes these APIs: its validated `counter_arm` request offers an explicit
+session-owned trigger that runs the ordinary counter use action when that actor
+leaves and reenters the source square. It checks the version again when executing,
+so an authoring edit or permission change after arming cannot bypass current rules.
 Clock/radio polling starts immediately; door/travelator polling waits one interval
 before its first tick. These existing loops use fixed delay after each completed
 tick, so slow work never overlaps or catches up in a burst. The scheduler also

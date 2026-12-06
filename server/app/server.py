@@ -99,6 +99,9 @@ from .config import (
     resolve_storage_paths,
 )
 from .runtime_tasks import RuntimeTasks
+from .world_events import WorldEvents
+from .world_runtime_events import WorldRuntimeEvents
+from .proximity import Proximity
 from .delivery import Delivery, Transport, WebsocketTransport
 from .item_catalog import (
     ITEM_TYPE_EDITABLE_PROPERTIES,
@@ -464,7 +467,11 @@ class SignalingServer:
             self.incline_service,
             self.sound_library,
         )
+        self.world_events = WorldEvents()
+        self.proximity = Proximity()
         self.item_runtime = ItemRuntime(self)
+        self.runtime_events = WorldRuntimeEvents(self)
+        self.delivery.committed_observer = self.runtime_events.observe
         self.teleport_targets = TeleportTargetRuntime(
             TeleportTargetCallbacks(
                 delivery=self.delivery,
@@ -1914,6 +1921,8 @@ class SignalingServer:
                 await asyncio.Future()
         finally:
             await self._world_tasks.close()
+            self.world_events.clear()
+            self.proximity.reset()
             await self.media_authorization.stop()
             for retirement in list(self._session_retirement_tasks):
                 retirement.cancel()
@@ -2005,6 +2014,7 @@ class SignalingServer:
                 LOGGER.exception(
                     "disconnect carried-item drop failed id=%s", disconnected.id
                 )
+            await self.runtime_events.disconnected(disconnected)
             self.travelator_runtime.release_client(disconnected)
             # Each step is guarded so one failure cannot skip the rest or
             # stop other users from hearing that this user left.
@@ -2288,6 +2298,7 @@ class SignalingServer:
             client.x, client.y, client.z = self.platform_service.spawn()
             self._persist_client_position(client, force=True)
             await self.delivery.send(client, client_position_packet(client))
+        await self.runtime_events.connected(client)
         self._persist_client_last_seen(client, force=True)
         LOGGER.info(
             "client authenticated id=%s user_id=%s username=%s total=%d",

@@ -29,6 +29,16 @@ malformed factories. Wheel tests use injected sleep to verify independent result
 and cancellation without waiting three seconds. Existing item, elevator, field,
 duplication and cooldown tests preserve the domain contracts.
 
+Packages can declare `event_subscriptions(services)` returning typed
+`RuntimeSubscription` records. The dispatcher owns their `runtime:<type>` scope;
+dynamic observers and proximity watches use `item:<id>` or `session:<id>` scopes.
+`services.events` reports committed state, while `services.proximity` provides
+indexed inclusive crossings with source-change invalidation. Observers schedule
+owned work instead of mutating world state inline. The scheduled
+`services.perform_item_use` operation rechecks live eligibility and the displayed
+version through the existing action rules. The executable counter example
+demonstrates an explicitly armed trigger and its lifecycle cleanup.
+
 Optional runtime callbacks are represented by `items/runtime_contract.py:RuntimeHooks`.
 Registration rejects non-callable hooks, incompatible argument counts and synchronous
 implementations of asynchronous hooks. The core dispatches typed callback records;

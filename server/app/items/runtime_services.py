@@ -13,6 +13,8 @@ from ..item_service import ItemService
 from ..item_sessions import ItemSessions
 from ..models import ItemActionDescriptor, ItemSoundPlayback, WorldItem
 from ..platform_service import PlatformService
+from ..proximity import Proximity
+from ..world_events import WorldEvents
 
 if TYPE_CHECKING:
     from ..item_runtime import ItemRuntime
@@ -27,6 +29,9 @@ class RuntimeServices:
     """
 
     delivery: Delivery
+    events: WorldEvents
+    proximity: Proximity
+    perform_item_use: Callable[[ClientConnection, str, int], Coroutine[Any, Any, None]]
     item_service: ItemService
     item_sessions: ItemSessions
     clients: Mapping[ServerConnection, ClientConnection]
@@ -64,6 +69,9 @@ def runtime_services(host: ItemRuntime) -> RuntimeServices:
     """Bind the dispatcher once; packages receive only the explicit operations above."""
     return RuntimeServices(
         delivery=host.delivery,
+        events=host.host.world_events,
+        proximity=host.host.proximity,
+        perform_item_use=host.perform_item_use,
         item_service=host.item_service,
         item_sessions=host.item_sessions,
         clients=MappingProxyType(host.clients),

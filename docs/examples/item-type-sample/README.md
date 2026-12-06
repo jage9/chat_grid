@@ -21,3 +21,12 @@ The package rechecks target/version/eligibility and returns the existing
 needed. The runtime cancels its pending readouts on deletion, disconnect, restore
 and shutdown. Use normal counter actions to change its value;
 the readout does not bypass the normal mutation handler.
+
+`counter_arm` takes the same item/version/request fields and opts the current
+actor into a proximity trigger. Arm it while the ordinary use action is offered,
+leave its source square, then return. The named watch schedules the existing use
+action through the world gate; current permissions, version and proximity are
+checked again. A field edit after arming requires arming the trigger again.
+The package's declared `item_used` subscription tracks runtime-only statistics.
+Watches and owned actions are released on deletion, disconnect, restore and
+shutdown. No server dispatcher aliases or client packet bypasses are needed.
