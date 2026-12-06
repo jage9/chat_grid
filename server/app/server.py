@@ -52,7 +52,7 @@ from .acoustic_zones import (
 from .region_service import RegionError, RegionService
 from .travelator_service import TravelatorError, TravelatorService
 from .travelator_runtime import TravelatorRuntime
-from .incline_service import InclineError, InclineService
+from .incline_service import InclineError, InclineService, InclineStep
 from . import entity_authoring, incline_authoring
 from .movement import FACING_LABELS, resolve_walk_step
 from .locate import locate
@@ -83,7 +83,8 @@ from .models import (
 from .ambiance_service import AmbianceError, AmbianceService
 from .builder_catalog import builder_catalog, builder_menu
 from .checkpoint_ui import checkpoint_ui, project_preview, project_summary
-from .motion_audio import landing_sounds
+from .motion_audio import incline_departure_sounds, landing_sounds
+from .platform_exits import can_step_to_platform, incline_entry_for_step
 from .client import ClientConnection, RateLimitName
 from .config import (
     DEFAULT_HEARING_RADIUS,
@@ -347,6 +348,7 @@ class SignalingServer:
         self._ssl_context = self._build_ssl_context(ssl_cert, ssl_key)
         self.clients: dict[ServerConnection, ClientConnection] = {}
         self.authenticated_clients: dict[ServerConnection, ClientConnection] = {}
+        self._climb_sleep = asyncio.sleep
         self._session_retirement_tasks: set[asyncio.Task[None]] = set()
         self.delivery = Delivery(transport or WebsocketTransport(), self.clients)
         resolved_auth_db_path = auth_db_path or Path.cwd() / "runtime" / "chatgrid.db"
@@ -624,9 +626,8 @@ class SignalingServer:
         directions: tuple[Literal["up", "down"], ...] = ("up", "down")
         for direction in directions:
             try:
-                dx, dy = self.incline_service.climb_step(client, direction)
-                step = self.incline_service.plan_step(client, dx, dy)
-                durations.append(step.incline.travelTimeMs if step else walk_ms)
+                step = self.incline_service.climb_plan(client, direction)
+                durations.append(step.incline.travelTimeMs)
             except InclineError:
                 durations.append(walk_ms)
         return MovementPolicyPacket(
@@ -1413,10 +1414,12 @@ class SignalingServer:
         now_ms: int,
         requested_delta: int,
         interval_ms: int,
+        *,
+        timed_traversal: bool = False,
     ) -> bool:
         """Limit accepted steps to the surface cadence with a bounded burst budget."""
         deadline = client.next_movement_at_ms
-        if client.last_movement_at_ms is not None:
+        if client.last_movement_at_ms is not None and not timed_traversal:
             deadline = max(deadline, client.last_movement_at_ms + interval_ms)
         # Keep a small allowance for transport jitter while retaining the
         # accumulated deadline, so early packets cannot increase sustained speed.
@@ -1482,6 +1485,13 @@ class SignalingServer:
         A held key that just landed at the end of a flight stays quiet; a fresh
         press explains.
         """
+        if client.climb_task is not None:
+            # Preserve one held-key repeat arriving just ahead of the landing.
+            if self.item_service.now_ms() >= client.next_movement_at_ms - min(
+                20, client.last_movement_interval_ms // 10
+            ):
+                client.climb_repeat = direction
+            return
         if self.item_runtime.is_teleporting(client) or client.elevator_id is not None:
             await self.delivery.send(client, client_position_packet(client))
             return
@@ -1494,22 +1504,84 @@ class SignalingServer:
         else:
             interval_ms = policy[1 if direction == "up" else 2]
         try:
-            dx, dy = self.incline_service.climb_step(client, direction)
+            step = self.incline_service.climb_plan(client, direction)
         except InclineError as exc:
             if self._new_walk_contact(
                 client, (str(exc), client.x, client.y), interval_ms=interval_ms
             ):
                 await self.delivery.send(client, ClimbRefusedPacket(message=str(exc)))
             return
-        await self._apply_position(client, dx, dy, climbing=True)
-        if self.incline_service.position(client) is not None:
-            return
+        x, y = step.incline.xy_at(step.target)
+        await self._apply_position(
+            client, x - client.x, y - client.y, incline_step=step
+        )
+
+    async def _finish_climb(
+        self,
+        client: ClientConnection,
+        step: InclineStep,
+        origin: tuple[int, int, int, str | None, int | None],
+        generation: int,
+    ) -> None:
+        """Complete one timed step only if its rider and geometry still match."""
         try:
-            self.incline_service.climb_step(client, direction)
-        except InclineError as exc:
-            self._new_walk_contact(
-                client, (str(exc), client.x, client.y), interval_ms=interval_ms
-            )
+            await self._climb_sleep(step.incline.travelTimeMs / 1000)
+            async with self._world_gate.operation():
+                current = self.incline_service.inclines.get(step.incline.id)
+                if (
+                    self.clients.get(client.websocket) is not client
+                    or client.revoked
+                    or not client.world_ready
+                    or generation != client.motion_generation
+                    or (
+                        client.x,
+                        client.y,
+                        client.z,
+                        client.incline_id,
+                        client.incline_progress,
+                    )
+                    != origin
+                    or current is None
+                    or current.geometry() != step.incline.geometry()
+                    or client.elevator_id is not None
+                    or self.item_runtime.is_teleporting(client)
+                ):
+                    return
+                if client.incline_id is None and not self.platform_service.contains(
+                    client.x, client.y, client.z
+                ):
+                    return
+                x, y = step.incline.xy_at(step.target)
+                await self._apply_position(
+                    client,
+                    x - client.x,
+                    y - client.y,
+                    incline_step=InclineStep(current, step.origin, step.target),
+                    arriving=True,
+                )
+                direction: Literal["up", "down"] = (
+                    "up" if step.target > step.origin else "down"
+                )
+                if client.incline_id is None:
+                    try:
+                        self.incline_service.climb_plan(client, direction)
+                    except InclineError as exc:
+                        self._new_walk_contact(
+                            client,
+                            (str(exc), client.x, client.y),
+                            interval_ms=step.incline.travelTimeMs,
+                        )
+                repeat = client.climb_repeat
+                client.climb_task = None
+                client.climb_repeat = None
+                if repeat is not None:
+                    await self._apply_climb(client, repeat)
+        except Exception:
+            LOGGER.exception("climb completion failed for client %s", client.id)
+        finally:
+            if client.climb_task is asyncio.current_task():
+                client.climb_task = None
+                client.climb_repeat = None
 
     async def _apply_position(
         self,
@@ -1518,10 +1590,13 @@ class SignalingServer:
         dy: int,
         *,
         travelator_id: str | None = None,
-        climbing: bool = False,
+        incline_step: InclineStep | None = None,
+        arriving: bool = False,
     ) -> None:
         """Validate and publish walking, incline and automatic belt steps through one path."""
-        if dx == 0 and dy == 0:
+        if (dx == 0 and dy == 0 and incline_step is None) or (
+            client.climb_task is not None and not arriving and travelator_id is None
+        ):
             return
         next_x, next_y = client.x + dx, client.y + dy
         travelator_step = travelator_id is not None
@@ -1534,32 +1609,34 @@ class SignalingServer:
                 client_position_packet(client),
             )
             return
-        incline_step = (
-            self.incline_service.plan_step(client, dx, dy)
-            if climbing and not travelator_step
-            else None
-        )
+        entering = None
         if incline_step is None:
             next_z = client.z
-            wall_floors = [client.z]
-            supported = self.incline_service.position(
-                client
-            ) is None and self.platform_service.valid_step(
-                client.x, client.y, client.z, next_x, next_y
+            wall_moves = [(client.x, client.y, next_x, next_y, client.z)]
+            entering = (
+                incline_entry_for_step(self, client, dx, dy)
+                if not travelator_step
+                else None
+            )
+            supported = (
+                entering is not None
+                or (
+                    not travelator_step or self.incline_service.position(client) is None
+                )
+                and can_step_to_platform(self, client, dx, dy)
             )
         else:
-            incline, origin_progress, target = (
-                incline_step.incline,
-                incline_step.origin,
-                incline_step.target,
-            )
-            supported = target is not None
-            next_z = incline.z_at(target) if target is not None else client.z
-            wall_floors = (
-                incline.edge_floors(origin_progress, target)
-                if target is not None
-                else []
-            )
+            incline, target = incline_step.incline, incline_step.target
+            supported = True
+            next_z = incline.z_at(target)
+            wall_moves = [
+                edge
+                for edge in incline.landing_boundaries()
+                if (client.x, client.y) != (next_x, next_y)
+                and (edge[0], edge[1]) in ((client.x, client.y), (next_x, next_y))
+            ]
+            if target < incline_step.origin:
+                wall_moves.reverse()
         if not supported:
             contact = ("platform-edge", dx, dy)
             if travelator_step:
@@ -1583,7 +1660,7 @@ class SignalingServer:
             )
             return
         now_ms = self.item_service.now_ms()
-        requested_delta = max(abs(dx), abs(dy))
+        requested_delta = 1 if incline_step is not None else max(abs(dx), abs(dy))
         platform = self.platform_service.platform_at(client.x, client.y, client.z)
         interval_ms = (
             incline_step.incline.travelTimeMs
@@ -1592,8 +1669,16 @@ class SignalingServer:
             if platform is not None
             else self.movement_tick_ms
         )
-        movement_allowed = travelator_step or self._consume_movement_budget(
-            client, now_ms, requested_delta, interval_ms
+        movement_allowed = (
+            arriving
+            or travelator_step
+            or self._consume_movement_budget(
+                client,
+                now_ms,
+                requested_delta,
+                interval_ms,
+                timed_traversal=incline_step is not None,
+            )
         )
         if not movement_allowed:
             PACKET_LOGGER.warning(
@@ -1612,26 +1697,18 @@ class SignalingServer:
             return
         crossed_walls = [
             wall
-            for floor in wall_floors
+            for x, y, nx, ny, floor in wall_moves
             for wall in self.structure_service.walls_crossed_for_move(
-                x=client.x,
-                y=client.y,
-                z=floor,
-                next_x=next_x,
-                next_y=next_y,
+                x=x, y=y, z=floor, next_x=nx, next_y=ny
             )
         ]
         blocking_wall = next(
             (
                 wall
-                for floor in wall_floors
+                for x, y, nx, ny, floor in wall_moves
                 if (
                     wall := self.structure_service.blocking_wall_for_move(
-                        x=client.x,
-                        y=client.y,
-                        z=floor,
-                        next_x=next_x,
-                        next_y=next_y,
+                        x=x, y=y, z=floor, next_x=nx, next_y=ny
                     )
                 )
                 is not None
@@ -1650,18 +1727,35 @@ class SignalingServer:
         client.blocked_travelator_contact = None
         client.blocked_walk_contact = None
         origin = (client.x, client.y, client.z)
-        moved = (client.x, client.y) != (next_x, next_y)
+        if incline_step is not None and not arriving:
+            client.climb_task = asyncio.create_task(
+                self._finish_climb(
+                    client,
+                    incline_step,
+                    (*origin, client.incline_id, client.incline_progress),
+                    client.motion_generation,
+                )
+            )
+            for cue in incline_departure_sounds(self, client):
+                await self.delivery.broadcast(cue)
+            return
+        moved = incline_step is not None or origin != (next_x, next_y, next_z)
         client.x = next_x
         client.y = next_y
         client.z = next_z
         landed = (
             incline_step is not None
-            and incline_step.target in (0, incline_step.incline.length)
+            and incline_step.target in (0, incline_step.incline.travelSteps)
             and self.platform_service.contains(next_x, next_y, next_z)
+        )
+        client.incline_progress = (
+            incline_step.target if incline_step is not None and not landed else None
         )
         client.incline_id = (
             incline_step.incline.id if incline_step is not None and not landed else None
         )
+        if entering is not None:
+            client.incline_id, client.incline_progress = entering[0].id, entering[1]
         client.landed_from_incline_id = (
             incline_step.incline.id if incline_step is not None and landed else None
         )
@@ -1673,7 +1767,12 @@ class SignalingServer:
         if moved:
             position_packet.movement = "travelator" if travelator_step else "walk"
         movement_audio = landing_sounds(
-            self, client, origin, walking=not travelator_step, boarded=boarded
+            self,
+            client,
+            origin,
+            walking=not travelator_step,
+            boarded=boarded,
+            climbed=incline_step is not None,
         )
         await asyncio.gather(
             self.delivery.send_ordered(client, (position_packet, *movement_audio)),
@@ -1826,6 +1925,8 @@ class SignalingServer:
     async def _disconnect_client(self, client: ClientConnection) -> None:
         """Retire presence/runtime state exactly once while holding the world gate."""
 
+        if client.climb_task is not None:
+            client.climb_task.cancel()
         self.sound_library.abort_uploads(client.id)
         self.media_authorization.change(client.id, None, client.media_token_expires_at)
         self._door_action_snapshots.pop(client.id, None)
@@ -1843,6 +1944,7 @@ class SignalingServer:
             if landing is not None:
                 disconnected.x, disconnected.y, disconnected.z = landing
             disconnected.incline_id = None
+            disconnected.incline_progress = None
             dropped: list[WorldItem] = []
             try:
                 dropped = self.item_runtime.release_carried_items(disconnected)
@@ -3028,6 +3130,7 @@ class SignalingServer:
                     if riding and riding[1] in (0, riding[0].length):
                         occupant.landed_from_incline_id = riding[0].id
                         occupant.incline_id = None
+                        occupant.incline_progress = None
                         self._persist_client_position(occupant, force=True)
                         retained_players.append(occupant)
             if previous is not None and relocate_players:
@@ -3055,6 +3158,7 @@ class SignalingServer:
                             self.platform_service.spawn()
                         )
                         occupant.incline_id = None
+                        occupant.incline_progress = None
                         self._persist_client_position(occupant, force=True)
                         relocated.append(occupant)
             self._request_state_save()
@@ -3121,11 +3225,7 @@ class SignalingServer:
 
     def _guard_ridden_incline(self, current: Incline, edited: Incline | None) -> None:
         """Allow presentation and timing edits while preserving occupied geometry."""
-        if edited is not None and {
-            **entity_authoring.draft_values(edited),
-            "name": current.name,
-            "travelTimeMs": current.travelTimeMs,
-        } == entity_authoring.draft_values(current):
+        if edited is not None and edited.geometry() == current.geometry():
             return
         riders = self.incline_service.riders(current.id, self.clients.values())
         if riders:

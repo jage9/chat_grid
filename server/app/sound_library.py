@@ -14,14 +14,16 @@ import os
 from pathlib import Path, PurePath
 import re
 import time
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
 
 from .sound_sources import (
     MAX_PLAYLIST_BYTES,
     MAX_URL_LENGTH,
+    RECORDING_SUFFIXES,
     PlaylistEntry,
     SoundKind,
     SoundSourceError,
@@ -35,6 +37,9 @@ from .state_files import read_state_text, set_aside_unreadable, write_json_atomi
 
 LINK_PERMISSION = "world.sound.link"
 UPLOAD_PERMISSION = "world.sound.upload"
+if TYPE_CHECKING:
+    from .item_service import ItemService
+
 DEFAULT_UPLOAD_BYTES = 25_000_000
 MAX_CHUNK_BYTES = 192 * 1024
 MAX_CATALOG_BYTES = 512_000
@@ -78,6 +83,70 @@ class SoundResource(BaseModel):
     duration: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     blob: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     mime: str | None = None
+
+
+def normalize_radio_sources(
+    items: list[dict], sounds: list[dict]
+) -> tuple[list[dict], list[dict]]:
+    """Materialize existing public radio URLs without contacting their hosts."""
+    resources = {entry["id"]: SoundResource.model_validate(entry) for entry in sounds}
+    by_url = {
+        public_sound_url(resource.url): resource.id
+        for resource in resources.values()
+        if resource.source == "link" and resource.url
+    }
+    normalized = []
+    for original in items:
+        item = original
+        reference = str(original.get("params", {}).get("emitSound", "")).strip()
+        if (
+            original.get("type") == "radio_station"
+            and reference
+            and not reference.startswith("sound:")
+        ):
+            try:
+                url = public_sound_url(reference)
+            except SoundSourceError:
+                normalized.append(item)
+                continue
+            identifier = by_url.get(url)
+            if identifier is None:
+                identifier = "radio-" + sha256(url.encode()).hexdigest()[:32]
+                if identifier in resources:
+                    normalized.append(item)
+                    continue
+                resource = SoundResource(
+                    id=identifier,
+                    name=str(
+                        original.get("params", {}).get("stationName")
+                        or original.get("title")
+                        or "Radio source"
+                    )[:120],
+                    source="link",
+                    kind="recording"
+                    if urlsplit(url).path.lower().endswith(RECORDING_SUFFIXES)
+                    else "stream",
+                    url=url,
+                )
+                candidate = {**resources, identifier: resource}
+                try:
+                    SoundLibrary._validate_size(candidate)
+                except SoundSourceError:
+                    normalized.append(item)
+                    continue
+                resources = candidate
+                by_url[url] = identifier
+            item = {
+                **original,
+                "params": {
+                    **original.get("params", {}),
+                    "emitSound": f"sound:{identifier}",
+                },
+            }
+        normalized.append(item)
+    return normalized, [
+        resource.model_dump(exclude_none=True) for resource in resources.values()
+    ]
 
 
 class SoundLibraryRequest(BaseModel):
@@ -196,6 +265,28 @@ class SoundLibrary:
                     self.state_file = None
                     self.blob_dir = None
                     self._storage_unreadable = True
+
+    def migrate_radios(self, items: ItemService) -> None:
+        """Persist linked resources before replacing legacy radio assignments."""
+        if self._storage_unreadable:
+            return
+        current = items.dump_state()
+        normalized, catalog = normalize_radio_sources(current, self.dump_state())
+        if normalized == current:
+            return
+        # A failure leaves the old URLs playable. A restart repeats this operation
+        # against stable resource IDs if only the catalog write completed.
+        try:
+            self._commit(
+                {entry["id"]: SoundResource.model_validate(entry) for entry in catalog}
+            )
+        except (OSError, SoundSourceError):
+            LOGGER.exception(
+                "Could not register legacy radio sounds; keeping their URLs."
+            )
+            return
+        items.restore_state(normalized)
+        items.save_state()
 
     def dump_state(self) -> list[dict]:
         """Return authored source data for saves and checkpoints."""

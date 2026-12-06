@@ -52,3 +52,24 @@ it('rejects a zero height change in a grid incline', () => {
   const parsed = incomingMessageSchema.safeParse({ type: 'incline_upsert', incline: { ...draft, id: 'stairs', heightChangeTenths: 0 } });
   expect(parsed.success).toBe(false);
 });
+
+it('accepts a zero horizontal length vertical incline from the grid', () => {
+  const { draft } = fixture;
+  const parsed = incomingMessageSchema.parse({
+    type: 'incline_upsert', incline: { ...draft, id: 'ladder', length: 0, heightChangeTenths: 100 },
+  });
+  expect(parsed).toMatchObject({ type: 'incline_upsert', incline: { length: 0, heightChangeTenths: 100 } });
+});
+
+
+it('keeps the grid step count and fractional horizontal step length', () => {
+  const parsed = incomingMessageSchema.parse({
+    type: 'incline_upsert',
+    incline: { ...fixture.draft, id: 'stairs', length: 10, stepLengthTenths: 5 },
+  });
+  if (parsed.type !== 'incline_upsert') throw new Error('Wrong packet');
+  expect(parsed.incline).toMatchObject({ length: 10, stepLengthTenths: 5 });
+  expect(incomingMessageSchema.safeParse({
+    type: 'incline_upsert', incline: { ...fixture.draft, id: 'stairs', stepLengthTenths: 101 },
+  }).success).toBe(false);
+});

@@ -6,7 +6,15 @@ from app.models import AmbianceRegion
 
 
 async def edit(
-    world, actor, target, key="", page="chain", action="", token="", voice=None
+    world,
+    actor,
+    target,
+    key="",
+    page="chain",
+    action="",
+    token="",
+    voice=None,
+    value=None,
 ):
     await world.server._handle_message(
         actor,
@@ -20,6 +28,7 @@ async def edit(
                 "revision": token,
                 "requestId": "editor",
                 "voice": voice or [],
+                "value": value,
             }
         ),
     )
@@ -43,10 +52,19 @@ async def test_item_effects_are_live_revision_bound_and_permission_checked(world
         added["page"] == "0"
         and added["rows"][0]["label"] == "Base delay, 20 milliseconds"
     )
+    assert added["rows"][0]["valueType"] == "number"
+    assert added["rows"][0]["displayValue"] == "20 milliseconds"
     accepted = await edit(
-        world, actor, "item", item.id, "0", "amount:10", added["revision"]
+        world, actor, "item", item.id, "0", "amount:pageUp", added["revision"]
     )
-    assert accepted["rows"][1]["label"] == "Delay per square, 1 millisecond per square"
+    assert (
+        accepted["rows"][1]["label"] == "Delay per square, 0.1 milliseconds per square"
+    )
+    assert accepted["rows"][1]["displayValue"] == "0.1 milliseconds per square"
+    retired = await edit(
+        world, actor, "item", item.id, "0", "amount:10", accepted["revision"]
+    )
+    assert not retired["ok"] and item.params["emitEffects"] == accepted["chain"]
     stale = await edit(world, actor, "item", item.id, "0", "remove", added["revision"])
     assert (
         stale["message"]
@@ -95,3 +113,150 @@ async def test_ambiance_and_voice_offer_same_editing_and_separate_state(world):
             assert not state["message"], (target, cmd, state["message"])
         assert [(s["effect"], s["bypass"]) for s in state["chain"]] == [("wah", True)]
     assert len(region.effects) == 1 and region.effects[0].effect == "wah"
+    summary = await edit(world, actor, "ambiance", region.id)
+    assert "Rate, 50 percent, 2.00 Hz" in summary["rows"][0]["label"]
+
+
+async def test_add_effect_help_describes_what_the_builder_will_hear(world):
+    actor = world.join("Editor", permissions={"item.edit.own"})
+    item = world.server.item_service.default_item(actor, "teleporter")
+    world.server.item_service.add_item(item)
+    opened = await edit(world, actor, "item", item.id)
+    choices = await edit(
+        world, actor, "item", item.id, "chain", "open:add", opened["revision"]
+    )
+    descriptions = {row["id"]: row["tooltip"] for row in choices["rows"]}
+    assert len(descriptions) == 10
+    for effect, sound in (
+        ("reverb", "reflecting"),
+        ("delay", "delay"),
+        ("echo", "fading"),
+        ("flanger", "swirling"),
+        ("high_pass", "brighter"),
+        ("low_pass", "muffled"),
+        ("distortion", "rough"),
+        ("tremolo", "pulse"),
+        ("ring_modulation", "metallic"),
+        ("wah", "resonant"),
+    ):
+        assert sound in descriptions[f"add:{effect}"]
+    voice = await edit(world, actor, "voice")
+    voice_choices = await edit(
+        world, actor, "voice", page="chain", action="open:add", token=voice["revision"]
+    )
+    assert (
+        next(row for row in voice_choices["rows"] if row["id"] == "add:delay")[
+            "tooltip"
+        ]
+        == "Play your voice after a fixed delay."
+    )
+
+
+async def test_context_actions_offer_current_stage_controls_and_recheck_permissions(
+    world,
+):
+    actor = world.join("Editor", permissions={"item.edit.own"})
+    item = world.server.item_service.default_item(actor, "teleporter")
+    world.server.item_service.add_item(item)
+    state = await edit(world, actor, "item", item.id)
+    for effect in ("delay", "echo"):
+        state = await edit(
+            world, actor, "item", item.id, "add", f"add:{effect}", state["revision"]
+        )
+    chain = await edit(world, actor, "item", item.id)
+    assert [action["id"] for action in chain["rows"][0]["contextActions"]] == [
+        "preview",
+        "controls",
+        "bypass",
+        "later",
+        "remove",
+    ]
+    actions = chain["rows"][1]["contextActions"]
+    assert [action["id"] for action in actions] == [
+        "preview",
+        "controls",
+        "bypass",
+        "earlier",
+        "remove",
+    ]
+    earlier = next(action for action in actions if action["id"] == "earlier")
+    actor.permissions = set()
+    denied = await edit(
+        world,
+        actor,
+        "item",
+        item.id,
+        earlier["page"],
+        earlier["action"],
+        chain["revision"],
+    )
+    assert not denied["ok"]
+    assert [stage["effect"] for stage in item.params["emitEffects"]] == [
+        "delay",
+        "echo",
+    ]
+
+
+async def test_delay_preserves_hundredth_millisecond_values_and_chain_summaries(world):
+    actor = world.join("Editor", permissions={"item.edit.own"})
+    item = world.server.item_service.default_item(actor, "teleporter")
+    world.server.item_service.add_item(item)
+    state = await edit(world, actor, "item", item.id)
+    state = await edit(
+        world, actor, "item", item.id, "add", "add:delay", state["revision"]
+    )
+    for key, maximum in (("value", 1000), ("amount", 10)):
+        row = next(row for row in state["rows"] if row["id"] == key)
+        assert row["range"] == {"min": 0, "max": maximum, "step": 0.01}
+        state = await edit(
+            world, actor, "item", item.id, "0", f"{key}:set", state["revision"], value=0
+        )
+        boundary = await edit(
+            world, actor, "item", item.id, "0", f"{key}:previous", state["revision"]
+        )
+        assert boundary["ok"] and boundary["message"] == "End of range."
+        assert boundary["revision"] == state["revision"]
+        state = await edit(
+            world, actor, "item", item.id, "0", f"{key}:next", state["revision"]
+        )
+        expected = "0.01 milliseconds" + (" per square" if key == "amount" else "")
+        assert (
+            next(row for row in state["rows"] if row["id"] == key)["displayValue"]
+            == expected
+        )
+    assert item.params["emitEffects"][0]["value"] == 0.001
+    assert item.params["emitEffects"][0]["amount"] == 0.1
+    voice = await edit(world, actor, "voice", voice=state["chain"])
+    assert voice["rows"][0]["label"] == "1. Delay, Base delay, 0.01 milliseconds"
+    state = await edit(world, actor, "item", item.id, "0", "bypass", state["revision"])
+    state = await edit(world, actor, "item", item.id, "chain", token=state["revision"])
+    assert (
+        state["rows"][0]["label"]
+        == "1. Delay, Base delay, 0.01 milliseconds, Delay per square, 0.01 milliseconds per square, bypassed"
+    )
+
+
+async def test_voice_shortcuts_preserve_fine_delay_and_existing_coarse_levels(world):
+    actor = world.join("Speaker")
+    for effect, initial in (("delay", 0.001), ("tremolo", 42.5)):
+        state = await edit(
+            world,
+            actor,
+            "voice",
+            page="0",
+            action="value:shortcutNext",
+            voice=[{"effect": effect, "value": initial, "amount": 0, "bypass": False}],
+        )
+        assert state["ok"] and not state["message"]
+        assert state["chain"][0]["value"] == initial + 5
+        if effect == "delay":
+            assert state["rows"][0]["displayValue"] == "50.01 milliseconds"
+        state = await edit(
+            world,
+            actor,
+            "voice",
+            page="0",
+            action="value:shortcutPrevious",
+            voice=state["chain"],
+        )
+        assert state["ok"] and state["chain"][0]["value"] == initial

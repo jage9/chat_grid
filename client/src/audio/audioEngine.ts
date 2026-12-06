@@ -1,8 +1,6 @@
 import { hearingRadius } from '../state/gameState';
 import VOICE_PRESENTATION from './voicePresentation.json';
 import {
-  EFFECT_SEQUENCE,
-  clampEffectLevel,
   connectEffectStages,
   type EffectStage,
   disconnectEffectRuntime,
@@ -216,13 +214,8 @@ export class AudioEngine {
     this.rebuildOutboundEffectGraph();
   }
 
-  adjustCurrentEffectLevel(step: number) {
-    const stage = this.voiceEffects[this.activeStage];
-    if (!stage) return null;
-    stage.value = clampEffectLevel(stage.value + step);
-    this.rebuildOutboundEffectGraph();
-    const preset = EFFECT_SEQUENCE.find(p => p.id === stage.effect)!;
-    return { ...preset, value: stage.value };
+  getActiveVoiceEffectIndex(): number {
+    return this.activeStage;
   }
 
   setOutputMode(mode: OutputMode): void {

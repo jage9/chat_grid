@@ -97,6 +97,7 @@ async def reconcile_world_restore(
             client.elevator_id = None
             client.motion_generation += 1
             client.incline_id = None
+            client.incline_progress = None
             if client.id in landings:
                 client.x, client.y, client.z = landings[client.id]
             # Walls occupy edges. A valid tile remains a valid standing position.

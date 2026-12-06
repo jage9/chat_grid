@@ -127,6 +127,7 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
 ```
 
 - `emitSound`: choose a recording, stream, or playlist from the sound library.
+- On startup and checkpoint restore, the grid registers legacy public HTTPS radio URLs as linked resources and writes their `sound:<id>` references to `emitSound`. Radios sharing a URL share the resource. URLs that cannot be registered keep their original assignment.
 - `enabled`: boolean on/off flag.
   - UI behavior: in property menu, `Enter` toggles on/off directly.
 - `emitVolume`: integer, range `0-100`, default `50`.

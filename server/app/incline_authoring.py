@@ -59,6 +59,7 @@ def new_draft(x: int, y: int, z: int) -> Incline:
             startZ=z,
             direction="east" if x + length <= COORDINATE_LIMIT else "west",
             length=length,
+            stepLengthTenths=10,
             heightChangeTenths=round(
                 Decimal(str(rows["heightChange"]["default"])) * 10
             ),
@@ -72,6 +73,7 @@ def project(incline: Incline, *, existing: bool) -> list[dict]:
     values: dict[str, object] = {
         **draft_values(incline),
         "heightChange": _tenths(incline.heightChangeTenths),
+        "stepLength": _tenths(incline.stepLengthTenths),
     }
     context = "existing" if existing else "draft"
     result = []
@@ -83,7 +85,7 @@ def project(incline: Incline, *, existing: bool) -> list[dict]:
             row["value"] = values[field]
         if field == "endPoint":
             row["displayValue"] = (
-                f"{incline.endX}, {incline.endY}, {_tenths(incline.end_tenths)}"
+                f"{_tenths(incline.endXTenths)}, {_tenths(incline.endYTenths)}, {_tenths(incline.end_tenths)}"
             )
         elif field == "delete":
             row["confirmation"] = f"Delete {incline.name}?"
@@ -120,11 +122,13 @@ def set_field(
             raise InclineError(
                 f"Keep {row['label'].lower()} from {limits['min']} to {limits['max']}."
             )
-        if field == "heightChange":
+        if field in {"heightChange", "stepLength"}:
             tenths = int(Decimal(str(stepped_number(value, limits))) * 10)
-            if tenths == 0:
-                raise InclineError("Height change per square cannot be zero.")
-            values["heightChangeTenths"] = tenths
+            if field == "heightChange" and tenths == 0:
+                raise InclineError("Height change per step cannot be zero.")
+            values[
+                "heightChangeTenths" if field == "heightChange" else "stepLengthTenths"
+            ] = tenths
         elif value != int(value):
             raise InclineError("Enter a whole number.")
         else:

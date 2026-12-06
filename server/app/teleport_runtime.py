@@ -197,6 +197,7 @@ class TeleportRuntime:
             # later item edit or deletion can change this authoritative move.
             client.x, client.y, client.z = destination
             client.incline_id = None
+            client.incline_progress = None
             client.facing_deg = state.facing_deg
             client.last_position_update_ms = self.callbacks.now_ms()
             self.callbacks.persist_client_position(client)

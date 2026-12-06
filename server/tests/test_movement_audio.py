@@ -4,8 +4,96 @@ import asyncio
 import json
 from pathlib import Path
 
-from app.models import WorldSoundPacket, BroadcastPositionPacket, FootstepSet
-from app.motion_audio import landing_sounds
+import pytest
+
+from app.models import (
+    WorldSoundPacket,
+    BroadcastPositionPacket,
+    FootstepSet,
+    Incline,
+    Platform,
+)
+from app.motion_audio import incline_departure_sounds, landing_sounds
+
+
+@pytest.mark.parametrize("length", [0, 1])
+def test_one_step_incline_plays_each_landings_own_surface(world, monkeypatch, length):
+    server = world.server
+    monkeypatch.setattr(
+        server.platform_service,
+        "footstep_sets",
+        [
+            FootstepSet(
+                id="default", title="Default", urls=["/sounds/steps/default/one.ogg"]
+            ),
+            FootstepSet(
+                id="stone", title="Stone", urls=["/sounds/steps/stone/one.ogg"]
+            ),
+            FootstepSet(id="wood", title="Wood", urls=["/sounds/steps/wood/one.ogg"]),
+        ],
+    )
+    server.platform_service.platforms["ground"].footstepSet = "stone"
+    flight = Incline(
+        id="flight",
+        name="Stair",
+        startX=1,
+        startY=0,
+        startZ=0,
+        direction="east",
+        length=length,
+        heightChangeTenths=20,
+    )
+    server.incline_service.inclines[flight.id] = flight
+    server.platform_service.platforms["landing"] = Platform(
+        id="landing",
+        name="Landing",
+        startX=flight.endX,
+        endX=flight.endX,
+        startY=0,
+        endY=0,
+        z=2,
+        footstepSet="wood",
+    )
+    actor = world.join("Walker", x=1, y=0)
+    departure = incline_departure_sounds(server, actor)
+    assert [(p.sound, p.x, p.y, p.z, p.acousticZoneId) for p in departure] == [
+        ("/sounds/steps/stone/one.ogg", 1, 0, 0, "floor:0")
+    ]
+    origin = (actor.x, actor.y, actor.z)
+    actor.x, actor.z = flight.endX, 2
+    landing = landing_sounds(server, actor, origin, walking=True)
+    assert [(p.sound, p.x, p.y, p.z, p.acousticZoneId) for p in landing] == [
+        ("/sounds/steps/wood/one.ogg", flight.endX, 0, 2, "floor:2")
+    ]
+    assert all(p.localFeedback and p.actorId == actor.id for p in departure + landing)
+    origin = (actor.x, actor.y, actor.z)
+    assert (
+        incline_departure_sounds(server, actor)[0].sound == "/sounds/steps/wood/one.ogg"
+    )
+    actor.x, actor.z = 1, 0
+    assert (
+        landing_sounds(server, actor, origin, walking=True)[0].sound
+        == "/sounds/steps/stone/one.ogg"
+    )
+
+
+def test_incline_departure_stays_silent_between_landings(world):
+    server = world.server
+    flight = Incline(
+        id="flight",
+        name="Ramp",
+        startX=1,
+        startY=0,
+        startZ=0,
+        direction="east",
+        length=2,
+        heightChangeTenths=1,
+    )
+    server.incline_service.inclines[flight.id] = flight
+    actor = world.join("Walker", x=2, y=0, incline_id=flight.id)
+    assert server.platform_service.contains(actor.x, actor.y, actor.z)
+    assert server.incline_service.position(actor) is not None
+    assert incline_departure_sounds(server, actor) == []
 
 
 def test_missing_surface_recording_uses_the_grids_default_set(make_world, tmp_path):

@@ -123,6 +123,7 @@ export type GameMode =
   | 'itemInteractionText'
   | 'micGainEdit'
   | 'effectSelect'
+  | 'soundLibrary'
   | 'listUsers'
   | 'listItems'
   | 'addItem'

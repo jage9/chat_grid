@@ -42,11 +42,12 @@ async def test_new_draft_starts_at_the_builder_and_previews_every_field(world):
         startZ=0,
         direction="east",
         length=10,
+        stepLengthTenths=10,
         heightChangeTenths=10,
         travelTimeMs=200,
     )
     assert [row["id"] for row in draft.fields] == [
-        "name", "startX", "startY", "startZ", "direction", "length", "heightChange",
+        "name", "startX", "startY", "startZ", "direction", "length", "stepLength", "heightChange",
         "travelTimeMs", "endPoint", "create",
     ]  # fmt: skip
     assert rows(draft)["endPoint"]["displayValue"] == "15, 5, 10"
@@ -132,7 +133,9 @@ async def test_stale_height_change_recovers_and_preserves_start_when_accepted(wo
     assert rows(stale)["heightChange"]["value"] == 0.5
     accepted = await edit(stale, "heightChange", -0.5)
     assert accepted.ok
-    assert accepted.draft == positive | dict(heightChangeTenths=-5, travelTimeMs=300)
+    assert accepted.draft == positive | dict(
+        heightChangeTenths=-5, travelTimeMs=300, stepLengthTenths=10
+    )
     assert rows(accepted)["heightChange"]["value"] == -0.5
     assert rows(accepted)["endPoint"]["displayValue"] == "10, 0, -5"
     service.restore_state(service.dump_state())
@@ -181,12 +184,12 @@ def test_restore_rejects_unannouncable_incline_names(world):
 @pytest.mark.parametrize(
     "field, change, message",
     [
-        ("heightChange", dict(value=0), "Height change per square cannot be zero."),
-        ("heightChange", dict(value=-0.01), "Height change per square cannot be zero."),
+        ("heightChange", dict(value=0), "Height change per step cannot be zero."),
+        ("heightChange", dict(value=-0.01), "Height change per step cannot be zero."),
         (
             "heightChange",
             dict(value=100.1),
-            "Keep height change per square from -100 to 100.",
+            "Keep height change per step from -100 to 100.",
         ),
         ("heightChange", dict(value="1"), "Enter a number for this property."),
         ("heightChange", dict(value=True), "Enter a number for this property."),
@@ -195,12 +198,12 @@ def test_restore_rejects_unannouncable_incline_names(world):
         (
             "travelTimeMs",
             dict(value=99),
-            "Keep travel time per square (ms) from 100 to 1000.",
+            "Keep travel time per step (ms) from 100 to 1000.",
         ),
         (
             "travelTimeMs",
             dict(value=1001),
-            "Keep travel time per square (ms) from 100 to 1000.",
+            "Keep travel time per step (ms) from 100 to 1000.",
         ),
         ("travelTimeMs", dict(value=200.5), "Enter a whole number."),
         (
