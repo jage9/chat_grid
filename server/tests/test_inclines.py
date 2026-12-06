@@ -77,6 +77,7 @@ class Grid:
         monkeypatch.setattr(self.server.item_service, "now_ms", lambda: self.now[0])
         self.server.travelator_runtime.now_ms = lambda: self.now[0]
         self.server.item_runtime.teleport._sleep = _instant
+        self.server._climb_sleep = _instant
         self.builder = world.join("Builder", x=30, y=30)
 
     def join(self, name, x, y, z=0, *, account=False, **fields):
@@ -125,6 +126,8 @@ class Grid:
             self.transport.clear()
             self.now[0] += self.server.movement_tick_ms
             await self.send(client, type="climb", direction=direction)
+            if client.climb_task is not None:
+                await client.climb_task
             heights.append(client.z)
             said += self.labels(client)
             refused += [
@@ -1404,7 +1407,8 @@ async def test_incline_rider_ignores_belts_and_platform_footsteps_below(grid):
     await grid.page(walker, "up")
     assert position(walker) == (6, 10, 2) and walker.incline_id is not None
     sounds = [p.sound for p in grid.transport.packets_of_type(walker, WorldSoundPacket)]
-    assert len(sounds) == 1 and sounds[0].startswith("/sounds/steps/default/")
+    assert len(sounds) == 2
+    assert all(sound.startswith("/sounds/steps/default/") for sound in sounds)
     runtime = grid.server.travelator_runtime
     await runtime.tick()
     grid.now[0] += 1000

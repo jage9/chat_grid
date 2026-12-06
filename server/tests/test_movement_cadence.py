@@ -1,5 +1,6 @@
 """Surface movement timing through normal move and climb intents."""
 
+import asyncio
 import json
 
 import pytest
@@ -36,8 +37,9 @@ async def test_platform_cadence_rejects_early_steps_and_accepts_the_deadline(
     assert client.x == 7
 
 
+@pytest.mark.parametrize("length", [0, 1])
 async def test_single_step_incline_uses_its_cadence_from_either_landing(
-    world, monkeypatch
+    world, monkeypatch, length
 ):
     server = world.server
     server.incline_service.add(
@@ -47,29 +49,116 @@ async def test_single_step_incline_uses_its_cadence_from_either_landing(
             startY=5,
             startZ=0,
             direction="east",
-            length=1,
+            length=length,
             heightChangeTenths=400,
             travelTimeMs=1000,
         )
     )
     client = world.join("climber", x=5, y=5)
+    release = asyncio.Event()
+
+    async def wait_for_travel(seconds):
+        assert seconds == 1
+        await release.wait()
+
+    monkeypatch.setattr(server, "_climb_sleep", wait_for_travel)
     now = [10_000]
     monkeypatch.setattr(server.item_service, "now_ms", lambda: now[0])
     await send(world, client, type="move", dx=0, dy=1)
     now[0] += 200
     await send(world, client, type="move", dx=0, dy=-1)
     now[0] += 200
+    observer = world.join("observer")
+    world.transport.clear()
     await send(world, client, type="climb", direction="up")
     assert (client.x, client.y, client.z) == (5, 5, 0)
-    now[0] += 800
-    await send(world, client, type="climb", direction="up")
-    assert (client.x, client.y, client.z) == (6, 5, 40)
+    assert [
+        p.z for p in world.transport.packets_of_type(observer, WorldSoundPacket)
+    ] == [0]
+    assert client.climb_task is not None and client.z == 0
     now[0] += 979
-    await send(world, client, type="climb", direction="down")
-    assert client.z == 40
+    await send(world, client, type="climb", direction="up")
+    assert client.climb_repeat is None
     now[0] += 21
+    release.set()
+    await client.climb_task
+    assert (client.x, client.y, client.z) == (5 + length, 5, 40)
+    assert [
+        p.z for p in world.transport.packets_of_type(observer, WorldSoundPacket)
+    ] == [0, 40]
+    release.clear()
     await send(world, client, type="climb", direction="down")
+    assert client.climb_task is not None and client.z == 40
+    release.set()
+    await client.climb_task
     assert (client.x, client.y, client.z) == (5, 5, 0)
+
+
+async def test_changing_the_route_during_climb_cancels_the_arrival(world, monkeypatch):
+    server = world.server
+    incline = server.incline_service.add(
+        dict(
+            name="Ladder",
+            startX=5,
+            startY=5,
+            startZ=0,
+            direction="east",
+            length=0,
+            heightChangeTenths=400,
+            travelTimeMs=1000,
+        )
+    )
+    client = world.join("climber", x=5, y=5)
+    release = asyncio.Event()
+    monkeypatch.setattr(server, "_climb_sleep", lambda seconds: release.wait())
+    await send(world, client, type="climb", direction="up")
+    pending = client.climb_task
+    assert pending is not None
+    server.incline_service.remove(incline.id)
+    release.set()
+    await pending
+    assert client.z == 0 and client.climb_task is None
+    assert [p.z for p in world.transport.packets_of_type(client, WorldSoundPacket)] == [
+        0
+    ]
+
+
+async def test_held_page_key_preserves_one_repeat_at_the_arrival_boundary(
+    world, monkeypatch
+):
+    server = world.server
+    server.incline_service.add(
+        dict(
+            name="Ramp",
+            startX=5,
+            startY=5,
+            startZ=0,
+            direction="east",
+            length=2,
+            heightChangeTenths=200,
+            travelTimeMs=1000,
+        )
+    )
+    client = world.join("climber", x=5, y=5)
+    now = [10_000]
+    release = asyncio.Semaphore(0)
+    monkeypatch.setattr(server.item_service, "now_ms", lambda: now[0])
+    monkeypatch.setattr(server, "_climb_sleep", lambda seconds: release.acquire())
+    await send(world, client, type="climb", direction="up")
+    first = client.climb_task
+    assert first is not None
+    now[0] += 995
+    for _ in range(2):
+        await send(world, client, type="climb", direction="up")
+    now[0] += 5
+    release.release()
+    await first
+    second = client.climb_task
+    assert client.z == 20 and second is not None and second is not first
+    now[0] += 1000
+    release.release()
+    await second
+    assert client.z == 40 and client.climb_task is None
 
 
 async def test_current_surface_timing_is_projected_at_welcome_and_after_edit(world):
@@ -139,6 +228,8 @@ async def test_slow_incline_landing_suppresses_the_first_held_repeat(
     now = [10_000]
     monkeypatch.setattr(server.item_service, "now_ms", lambda: now[0])
     await send(world, client, type="climb", direction="up")
+    assert client.climb_task is not None
+    await client.climb_task
     for _ in range(3):
         now[0] += 1000
         await send(world, client, type="climb", direction="up")

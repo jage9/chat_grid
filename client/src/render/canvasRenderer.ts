@@ -35,6 +35,17 @@ export class CanvasRenderer {
     // Each incline intersects an elevation in one contiguous progress interval.
     const inclineSpans = [];
     for (const incline of state.inclines.values()) {
+      if (incline.length === 0) {
+        const endZ = incline.startZ + incline.heightChangeTenths / 10;
+        if (state.player.z < Math.min(incline.startZ, endZ) || state.player.z > Math.max(incline.startZ, endZ)) continue;
+        const span = { startX: incline.startX, startY: incline.startY, endX: incline.startX, endY: incline.startY };
+        inclineSpans.push(span);
+        minX = Math.min(minX, span.startX);
+        minY = Math.min(minY, span.startY);
+        maxX = Math.max(maxX, span.endX);
+        maxY = Math.max(maxY, span.endY);
+        continue;
+      }
       // Include the ten heights that the grid floors to the player's elevation.
       const elevationOffset = 10 * (state.player.z - incline.startZ);
       const atBottom = elevationOffset / incline.heightChangeTenths;

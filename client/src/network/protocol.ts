@@ -161,7 +161,7 @@ export const inclineSchema = z.object({
   startY: z.number().int(),
   startZ: z.number().int(),
   direction: z.enum(['north', 'east', 'south', 'west']),
-  length: z.number().int().positive(),
+  length: z.number().int().nonnegative().max(1000),
   heightChangeTenths: z.number().int().min(-1000).max(1000).refine((value) => value !== 0),
   travelTimeMs: z.number().int().min(100).max(1000).default(200),
   sortKey: z.string().optional(),

@@ -85,6 +85,17 @@ def project(incline: Incline, *, existing: bool) -> list[dict]:
             row["displayValue"] = (
                 f"{incline.endX}, {incline.endY}, {_tenths(incline.end_tenths)}"
             )
+        elif field == "heightChange" and incline.length == 0:
+            row["label"] = "Height change"
+            row["tooltip"] = (
+                "Set the total vertical height from the start in tenths, from negative "
+                "100 to 100, excluding zero. The end must reach a whole elevation."
+            )
+        elif field == "travelTimeMs" and incline.length == 0:
+            row["label"] = "Travel time (ms)"
+            row["tooltip"] = (
+                "Set the time for the vertical step from 100 to 1000 milliseconds."
+            )
         elif field == "delete":
             row["confirmation"] = f"Delete {incline.name}?"
         result.append(row)

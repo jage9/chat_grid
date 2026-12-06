@@ -1600,7 +1600,8 @@ class Incline(BaseModel):
     Builders specify a starting endpoint and a signed change in height. Walking
     uses the physical lower and upper endpoints regardless of authoring direction.
     Progress `d` counts whole squares from the lower endpoint (`0`) to the
-    upper endpoint (`length`). Heights are always derived from `d` in integer
+    upper endpoint (`travelSteps`). A zero horizontal length is one vertical
+    step whose height is the signed height change. Heights derive from `d` in integer
     tenths, so walking back and forth never accumulates rounding.
     """
 
@@ -1612,11 +1613,22 @@ class Incline(BaseModel):
     startY: WorldCoordinate
     startZ: WorldCoordinate
     direction: CardinalDirection
-    length: StrictInt = Field(ge=1, le=1000)
+    length: StrictInt = Field(ge=0, le=1000)
     heightChangeTenths: StrictInt = Field(ge=-1000, le=1000)
     travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
     sortKey: str | None = None
     listEntry: dict[str, str] | None = None
+
+    def geometry(self) -> tuple[int, int, int, str, int, int]:
+        """Identify the path independently of its display name or traversal time."""
+        return (
+            self.startX,
+            self.startY,
+            self.startZ,
+            self.direction,
+            self.length,
+            self.heightChangeTenths,
+        )
 
     @field_validator("heightChangeTenths")
     @classmethod
@@ -1639,7 +1651,12 @@ class Incline(BaseModel):
     @property
     def end_tenths(self) -> int:
         """Return the exact elevation of the end point in authoring order."""
-        return 10 * self.startZ + self.length * self.heightChangeTenths
+        return 10 * self.startZ + self.travelSteps * self.heightChangeTenths
+
+    @property
+    def travelSteps(self) -> int:
+        """Return the number of climb steps, including a vertical segment."""
+        return max(1, self.length)
 
     @property
     def endZ(self) -> int | None:
@@ -1664,6 +1681,13 @@ class Incline(BaseModel):
     @property
     def vector(self) -> tuple[int, int]:
         """Return the uphill unit step."""
+        if self.length == 0:
+            return (0, 0)
+        return self.entry_vector
+
+    @property
+    def entry_vector(self) -> tuple[int, int]:
+        """Return the facing that selects the uphill entrance."""
         dx, dy = CARDINAL_VECTORS[self.direction]
         return (dx, dy) if self.heightChangeTenths > 0 else (-dx, -dy)
 
@@ -1692,8 +1716,19 @@ class Incline(BaseModel):
         """Return the upper endpoint elevation, or None when it is fractional."""
         return self.endZ if self.heightChangeTenths > 0 else self.startZ
 
-    def progress_at(self, x: int, y: int) -> int | None:
-        """Return squares from the lower endpoint when (x, y) lies on this incline."""
+    def xy_at(self, progress: int) -> tuple[int, int]:
+        """Return a climb step's horizontal coordinates."""
+        dx, dy = self.vector
+        return self.lowerX + dx * progress, self.lowerY + dy * progress
+
+    def progress_at(self, x: int, y: int, z: int | None = None) -> int | None:
+        """Return climb progress, using elevation to distinguish vertical endpoints."""
+        if self.length == 0:
+            if (x, y) != (self.startX, self.startY):
+                return None
+            if z == self.lowerZ:
+                return 0
+            return 1 if z == self.upperZ else None
         dx, dy = self.vector
         offset_x, offset_y = x - self.lowerX, y - self.lowerY
         progress = offset_x * dx + offset_y * dy
@@ -1711,18 +1746,18 @@ class Incline(BaseModel):
         return [
             self.z_at(progress)
             for progress in (origin, target)
-            if progress in (0, self.length)
+            if progress in (0, self.travelSteps)
         ]
 
     def nearest_endpoint(self, progress: int) -> tuple[int, int, int]:
         """Return the closer endpoint, preferring the lower one on ties."""
-        if 2 * progress <= self.length or self.upperZ is None:
+        if 2 * progress <= self.travelSteps or self.upperZ is None:
             return (self.lowerX, self.lowerY, self.lowerZ)
         return (self.upperX, self.upperY, self.upperZ)
 
     def entries(self) -> tuple[tuple[int, int, int, int, int], ...]:
         """Return (x, y, z, dx, dy) for the uphill and downhill entry steps."""
-        dx, dy = self.vector
+        dx, dy = self.entry_vector
         lower = (self.lowerX, self.lowerY, self.lowerZ, dx, dy)
         if self.upperZ is None:
             return (lower,)

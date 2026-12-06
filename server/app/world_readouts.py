@@ -67,7 +67,7 @@ def location(
     floor = z if incline is None else incline.lowerZ
     regions = _regions_at(server, x, y, floor)
     elevation = str(z)
-    if incline is not None and (progress := incline.progress_at(x, y)) is not None:
+    if incline is not None and (progress := incline.progress_at(x, y, z)) is not None:
         elevation = f"{incline.tenths_at(progress) / 10:.1f}".removesuffix(".0")
     parts = [str(x), str(y), elevation, *(region.name for region in regions)]
     platform = (

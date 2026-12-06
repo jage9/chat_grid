@@ -62,6 +62,8 @@ class ClientConnection:
     # The arrival projection consumes it to name the landing platform instead
     # of that incline's entrance.
     landed_from_incline_id: str | None = None
+    climb_task: asyncio.Task[None] | None = field(default=None, repr=False)
+    climb_repeat: Literal["up", "down"] | None = None
     motion_generation: int = 0
     blocked_travelator_contact: tuple[str, int, int] | None = None
     blocked_walk_contact: tuple[str, int, int] | None = None

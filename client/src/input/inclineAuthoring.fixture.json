@@ -90,10 +90,10 @@
     {
       "id": "length",
       "label": "Length (squares)",
-      "tooltip": "Set the number of squares from start to end, from 1 to 1000.",
+      "tooltip": "Set the horizontal squares from start to end, from 0 to 1000. Zero makes a vertical ladder at the same square.",
       "valueType": "number",
       "range": {
-        "min": 1,
+        "min": 0,
         "max": 1000,
         "step": 1,
         "anchor": 0

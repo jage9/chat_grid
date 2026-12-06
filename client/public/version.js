@@ -1,4 +1,4 @@
 // Shared release version for the grid and web client.
-window.CHGRID_VERSION = "0.2.23";
+window.CHGRID_VERSION = "0.2.24";
 // Optional display timezone for timestamps. Falls back to America/Detroit if unset/invalid.
 window.CHGRID_TIME_ZONE = "America/Detroit";

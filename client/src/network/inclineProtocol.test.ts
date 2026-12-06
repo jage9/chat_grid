@@ -52,3 +52,11 @@ it('rejects a zero height change in a grid incline', () => {
   const parsed = incomingMessageSchema.safeParse({ type: 'incline_upsert', incline: { ...draft, id: 'stairs', heightChangeTenths: 0 } });
   expect(parsed.success).toBe(false);
 });
+
+it('accepts a zero horizontal length vertical incline from the grid', () => {
+  const { draft } = fixture;
+  const parsed = incomingMessageSchema.parse({
+    type: 'incline_upsert', incline: { ...draft, id: 'ladder', length: 0, heightChangeTenths: 100 },
+  });
+  expect(parsed).toMatchObject({ type: 'incline_upsert', incline: { length: 0, heightChangeTenths: 100 } });
+});
