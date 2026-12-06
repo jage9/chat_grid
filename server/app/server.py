@@ -1167,16 +1167,26 @@ class SignalingServer:
                 continue
             await self._send_auth_permissions(active)
 
+    def _online_user_ids(self) -> set[str]:
+        """Return accounts currently present on the grid."""
+        return {
+            client.user_id
+            for client in self.clients.values()
+            if client.world_ready and client.user_id
+        }
+
     async def _announce_role_promotions(
         self,
         user_ids: list[str],
         previous: AdminRoleSummary,
         assigned: AdminRoleSummary,
     ) -> None:
-        """Tell the grid when a reassignment strictly increases a member's grants."""
+        """Tell the grid when an online member gains a strictly more capable role."""
         if not set(previous.permissions) < set(assigned.permissions):
             return
         for user_id in user_ids:
+            if user_id not in self._online_user_ids():
+                continue
             user = self.auth_service.get_user_by_id(user_id)
             if user is not None and user.role == assigned.name:
                 await self.delivery.broadcast(
@@ -3653,11 +3663,7 @@ class SignalingServer:
                 await deny(denied_action, "Not authorized.")
                 return True
             users = self.auth_service.list_users_for_admin()
-            online_user_ids = {
-                connected.user_id
-                for connected in self.clients.values()
-                if connected.world_ready and connected.user_id
-            }
+            online_user_ids = self._online_user_ids()
             for entry in users:
                 entry["online"] = str(entry["id"]) in online_user_ids
             if packet.action == "ban":
