@@ -29,30 +29,6 @@ def _footstep_url(server: "SignalingServer", selected: str) -> str:
     return _RANDOM.choice(urls)
 
 
-def incline_departure_sounds(
-    server: "SignalingServer", client: ClientConnection
-) -> list[WorldSoundPacket]:
-    """Play the departing landing's surface once when an incline step starts."""
-    if server.incline_service.position(client) is not None:
-        return []
-    platform = server.platform_service.platform_at(client.x, client.y, client.z)
-    if platform is None or client.elevator_id is not None:
-        return []
-    return [
-        WorldSoundPacket(
-            type="world_sound",
-            sound=_footstep_url(server, platform.footstepSet),
-            x=client.x,
-            y=client.y,
-            z=client.z,
-            acousticZoneId=client_acoustic_zone_id(client),
-            actorId=client.id,
-            localFeedback=True,
-            gain=MOTION_AUDIO["gain"],
-        )
-    ]
-
-
 def landing_sounds(
     server: "SignalingServer",
     client: ClientConnection,

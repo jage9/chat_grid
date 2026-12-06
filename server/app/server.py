@@ -52,7 +52,12 @@ from .acoustic_zones import (
 from .region_service import RegionError, RegionService
 from .travelator_service import TravelatorError, TravelatorService
 from .travelator_runtime import TravelatorRuntime
-from .incline_service import InclineError, InclineService, InclineStep
+from .incline_service import (
+    InclineError,
+    InclineService,
+    InclineStep,
+    NoInclineInDirection,
+)
 from . import entity_authoring, incline_authoring
 from .movement import FACING_LABELS, resolve_walk_step
 from .locate import locate
@@ -83,7 +88,7 @@ from .models import (
 from .ambiance_service import AmbianceError, AmbianceService
 from .builder_catalog import builder_catalog, builder_menu
 from .checkpoint_ui import checkpoint_ui, project_preview, project_summary
-from .motion_audio import incline_departure_sounds, landing_sounds
+from .motion_audio import landing_sounds
 from .platform_exits import can_step_to_platform, incline_entry_for_step
 from .client import ClientConnection, RateLimitName
 from .config import (
@@ -1505,6 +1510,8 @@ class SignalingServer:
             interval_ms = policy[1 if direction == "up" else 2]
         try:
             step = self.incline_service.climb_plan(client, direction)
+        except NoInclineInDirection:
+            return
         except InclineError as exc:
             if self._new_walk_contact(
                 client, (str(exc), client.x, client.y), interval_ms=interval_ms
@@ -1752,8 +1759,6 @@ class SignalingServer:
                     client.motion_generation,
                 )
             )
-            for cue in incline_departure_sounds(self, client):
-                await self.delivery.broadcast(cue)
             return
         moved = incline_step is not None or origin != (next_x, next_y, next_z)
         client.x = next_x

@@ -36,8 +36,8 @@ it('keeps inclines current, speaks climb refusals and routes authoring replies w
   state.inclines.set('gone', { ...stairs, id: 'gone' });
   await receive({ type: 'world_restored', items: [], structures: [], ambiances: [], regions: [], inclines: [stairs] });
   expect([...state.inclines.values()]).toEqual([stairs]);
-  await receive({ type: 'climb_refused', message: 'No incline goes up from here.' });
-  expect(updateStatus).toHaveBeenLastCalledWith('No incline goes up from here.');
+  await receive({ type: 'climb_refused', message: 'Ladder is closed to entry from this end.' });
+  expect(updateStatus).toHaveBeenLastCalledWith('Ladder is closed to entry from this end.');
 
   await receive({ type: 'incline_authoring_result', action: 'inspect', requestId: 'incline-1', ok: true, message: '',
     inclineId: 'stairs', revision: 'r1', ...fixture });
