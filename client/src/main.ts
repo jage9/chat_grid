@@ -819,6 +819,7 @@ const doorControls = createDoorControls({
   choose: (request): void => worldBuilderController.openOptionSelector(request),
   closeChoice: (request) => optionSelector.close(request),
   confirm: (request): void => worldBuilderController.openConfirmation(request),
+  closeConfirmation: request => confirmationController.close(request),
   status: updateStatus, normal: () => { state.mode = 'normal'; },
   focusGrid: () => dom.canvas.focus(),
   cue: (success) => success ? audio.sfxUiConfirm() : audio.sfxUiCancel(),
@@ -1395,7 +1396,7 @@ function textInputMaxLengthForMode(mode: typeof state.mode): number | null {
   const draftEditor = worldBuilderController.draftTextEditor(mode);
   if (draftEditor) return draftEditor.getEditingMaxLength();
   if (mode === 'worldBuilderPlatformEdit') return worldBuilderController.getEditingPlatformMaxLength();
-  if (mode === 'worldBuilderPropertyEdit') return 200;
+  if (mode === 'worldBuilderPropertyEdit') return worldBuilderController.getEditingWallMaxLength();
   if (mode === 'worldBuilderAmbianceEdit') return worldBuilderController.getEditingAmbianceMaxLength();
   if (mode === 'worldBuilderRegionEdit') return worldBuilderController.getEditingRegionMaxLength();
   return null;
@@ -3198,14 +3199,7 @@ function getMobileTextEntry(): MobileTextEntry | null {
     return worldBuilderController.getAmbianceTextEntry();
   }
   if (state.mode === 'worldBuilderPropertyEdit') {
-    const label = worldBuilderController.getEditingPropertyLabel();
-    return {
-      label,
-      value: state.nicknameInput,
-      maxLength,
-      inputMode: label === 'Contact sound' ? 'text' : 'decimal',
-      submitLabel: 'Save',
-    };
+    return worldBuilderController.getWallTextEntry();
   }
   const roleName = adminController.roleNameField();
   return roleName ? { label: roleName.fieldLabel, value: state.nicknameInput, maxLength, inputMode: 'text', submitLabel: 'Save' } : null;

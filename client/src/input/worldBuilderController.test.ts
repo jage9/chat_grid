@@ -58,6 +58,45 @@ function setup() {
 }
 
 describe('wall field projections', () => {
+  it('keeps direct contact-sound entry when a sound-library picker is unavailable', () => {
+    const t = setup(); for (let i = 0; i < 5; i++) t.controller.handleWallActions('ArrowDown', 'ArrowDown');
+    t.controller.handleWallActions('Enter', 'Enter'); t.controller.handlePropertyList('ArrowDown', 'ArrowDown'); t.controller.handlePropertyList('ArrowDown', 'ArrowDown');
+    t.controller.handlePropertyList('Enter', 'Enter'); t.state.nicknameInput = '/sounds/contact.ogg'; t.controller.handlePropertyEdit('Enter', 'Enter');
+    expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'contactSound', value: '/sounds/contact.ogg', expectedRevision: '1' });
+  });
+
+  it('retains stale wall text for informed retry with the current revision', () => {
+    const t = setup(); for (let i = 0; i < 5; i++) t.controller.handleWallActions('ArrowDown', 'ArrowDown');
+    t.controller.handleWallActions('Enter', 'Enter'); t.controller.handlePropertyList('Enter', 'Enter');
+    expect(t.controller.getWallTextEntry()).toMatchObject({ label: 'Sound transmission', maxLength: 64 });
+    t.state.nicknameInput = '0.35'; t.controller.handlePropertyEdit('Enter', 'Enter');
+    t.state.structures.get('wall')!.soundTransmission = 0.5; t.reply(false, 'Changed.');
+    expect(t.state.mode).toBe('worldBuilderPropertyEdit'); expect(t.state.nicknameInput).toBe('0.35');
+    expect(t.status).toHaveBeenLastCalledWith('Changed. Current value: 0.5. Your draft: 0.35.');
+    t.controller.handlePropertyEdit('Enter', 'Enter');
+    expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'soundTransmission', value: 0.35, expectedRevision: '2' });
+  });
+
+  it('restores the selected wall field on cancel and retires removed projected fields', () => {
+    const t = setup(); for (let i = 0; i < 5; i++) t.controller.handleWallActions('ArrowDown', 'ArrowDown');
+    t.controller.handleWallActions('Enter', 'Enter'); t.controller.handlePropertyList('ArrowDown', 'ArrowDown');
+    t.controller.handlePropertyList('Enter', 'Enter'); t.controller.handlePropertyEdit('Escape', 'Escape');
+    expect(t.announce).toHaveBeenLastCalledWith('Wall properties', expect.stringContaining('Occlusion'));
+    t.controller.handlePropertyList('Enter', 'Enter');
+    t.state.builderCatalog.wall = t.state.builderCatalog.wall.filter(row => row.id !== 'occlusionLowpassHz');
+    t.controller.reconcileWalls(); t.reply(); t.send.mockClear(); t.controller.handlePropertyEdit('Enter', 'Enter');
+    expect(t.status).toHaveBeenLastCalledWith('This property is no longer editable.');
+    expect(t.state.mode).toBe('worldBuilderPropertyList'); expect(t.send).not.toHaveBeenCalled();
+  });
+
+  it('preserves wall identity through an in-place sort change before normal Enter', () => {
+    const t = setup(); t.controller.handleWallActions('Escape', 'Escape');
+    const wall = t.state.structures.get('wall')!; wall.sortKey = 'z';
+    t.state.structures.set('other', { ...wall, id: 'other', title: 'Other', sortKey: 'a' });
+    t.controller.handleWallList('Enter', 'Enter');
+    expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'inspect', targetId: 'wall' });
+  });
+
   it('keeps a type choice bound to the revision shown before a refresh', () => {
     const test = setup();
     test.controller.handleWallActions('Enter', 'Enter');

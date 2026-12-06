@@ -24,7 +24,7 @@ shared regression coverage before removing their former paths.
 
 
 The field-session migration uses `fieldEditorSession.ts` for ambiance, platform,
-region and incline/travelator controllers. It owns ordinary text/numeric entry,
+region, wall, door and incline/travelator controllers. It owns ordinary text/numeric entry,
 metadata-directed parsing, captured revisions, rejected draft review, accepted
 feedback and delegated picker return/cleanup. Actual request correlation and
 serialized relative-step queues remain in `authoringRequests.ts` and
@@ -45,3 +45,10 @@ regions retain the shared request tracker and queued relative updates. Cancel
 returns to the selected field. Their mobile labels, signed entry and text limits
 come from the same active field session as keyboard entry. Ambiance mobile entry
 also consumes its session directly, including metadata limits and signed fields.
+
+Wall authoring lives in `wallBuilderController.ts`; World Builder routes categories
+and readouts. Walls and doors use the shared stable menu cursor before interpreting
+field input. Wall properties and ordinary door fields use shared field entry and
+captured revisions; sound, choice, confirmation and door-list returns carry owned
+cleanup. Door PIN setup keeps its private buffer and confirmation transaction.
+Neither a stale PIN reply nor shared scalar error feedback echoes a secret draft.
