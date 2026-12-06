@@ -601,7 +601,7 @@ async def test_radio_metadata_refresh_skips_when_no_listener_in_range(
 def test_item_listener_range_uses_3d_euclidean_distance_and_acoustic_zone(
     make_world,
 ) -> None:
-    """Listener checks use the audible source position and keep elevator zones isolated."""
+    """Admission uses source geometry and keeps closed cabins eligible at zero gain."""
 
     world = make_world(grid_size=41)
     server = world.server
@@ -619,26 +619,26 @@ def test_item_listener_range_uses_3d_euclidean_distance_and_acoustic_zone(
     carrier.x = 30
     carrier.y = 30
 
-    assert server.item_runtime.has_listener_in_range(radio) is True
+    assert server.item_runtime.is_listener_in_range(listener, radio) is True
 
     listener.x = 14
     listener.y = 14
-    assert server.item_runtime.has_listener_in_range(radio) is False
+    assert server.item_runtime.is_listener_in_range(listener, radio) is False
 
     listener.x = 13
     listener.y = 10
     listener.z = 4
-    assert server.item_runtime.has_listener_in_range(radio) is True
+    assert server.item_runtime.is_listener_in_range(listener, radio) is True
     listener.z = 6
-    assert server.item_runtime.has_listener_in_range(radio) is False
+    assert server.item_runtime.is_listener_in_range(listener, radio) is False
 
     listener.x = 10
     listener.y = 10
     listener.z = 0
     listener.elevator_id = elevator.id
-    assert server.item_runtime.has_listener_in_range(radio) is True
+    assert server.item_runtime.is_listener_in_range(listener, radio) is True
     elevator.params["state"] = "idle"
-    assert server.item_runtime.has_listener_in_range(radio) is False
+    assert server.item_runtime.is_listener_in_range(listener, radio) is True
     elevator.params["state"] = "door_open"
 
     radio.carrierId = carrier.id
@@ -650,7 +650,7 @@ def test_item_listener_range_uses_3d_euclidean_distance_and_acoustic_zone(
     listener.y = 20
     listener.z = 0
     listener.elevator_id = "car-1"
-    assert server.item_runtime.has_listener_in_range(radio) is True
+    assert server.item_runtime.is_listener_in_range(listener, radio) is True
 
 
 @pytest.mark.asyncio

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from math import dist
 from typing import TYPE_CHECKING
 
 from .acoustics import AcousticEvaluator, AcousticPlan, AcousticPoint
@@ -36,6 +35,7 @@ from .world_audio_sources import (
     ambiance_source,
     expanded,
     item_sources,
+    item_audio_source,
     travelator_source_id,
 )
 
@@ -169,20 +169,62 @@ class WorldAcoustics:
         self.walls = dict(self.server.structure_service.structures)
         self._loaded = True
 
-    def _item_sources(self, item: WorldItem) -> tuple[WorldAudioSource, ...]:
-        sources = item_sources(item)
-        carrier = self.listeners.get(item.carrierId) if item.carrierId else None
+    @staticmethod
+    def _active_listener(client: ClientConnection) -> bool:
+        return (
+            client.authenticated
+            and client.world_ready
+            and not client.revoked
+            and not client.session_replaced
+        )
+
+    def item_source(self, item: WorldItem) -> WorldAudioSource:
+        """Resolve a producer against the same canonical placement as world rendering."""
+        if not self._loaded:
+            self._load()
+        return self._place_carried_source(item_audio_source(item))
+
+    def _place_carried_source(self, source: WorldAudioSource) -> WorldAudioSource:
+        carrier = self.listeners.get(source.carrier_id) if source.carrier_id else None
         if carrier is None:
-            return sources
+            return source
         point = acoustic_point(carrier)
-        return tuple(
-            replace(
-                source,
-                bounds=Bounds(point.x, point.y, point.z, point.x, point.y, point.z),
-                floors=(),
-                zone_id=point.acoustic_zone_id,
+        return replace(
+            source,
+            bounds=Bounds(point.x, point.y, point.z, point.x, point.y, point.z),
+            floors=(),
+            zone_id=point.acoustic_zone_id,
+        )
+
+    def item_source_point(self, item: WorldItem) -> AcousticPoint:
+        """Return a canonical event origin; recipient transforms resolve broad footprints."""
+        return self.item_source(item).point(
+            AcousticPoint(item.x, item.y, item.z, f"floor:{item.z}")
+        )
+
+    def item_in_range(self, client: ClientConnection, item: WorldItem) -> bool:
+        """Do not discard an existing timeline because its current gain is zero."""
+        return (
+            self._active_listener(client)
+            and self.item_source(item).admission_point(acoustic_point(client))
+            is not None
+        )
+
+    def item_has_listener(self, item: WorldItem) -> bool:
+        """Use local listener buckets before allocating producer playback/metadata work."""
+        source = self.item_source(item)
+        return any(
+            self._active_listener(self.listeners[identity])
+            and source.admission_point(acoustic_point(self.listeners[identity]))
+            is not None
+            for identity in self.listener_index.intersecting(
+                expanded(source.bounds, source.radius)
             )
-            for source in sources
+        )
+
+    def _item_sources(self, item: WorldItem) -> tuple[WorldAudioSource, ...]:
+        return tuple(
+            self._place_carried_source(source) for source in item_sources(item)
         )
 
     def _peer_sources(self, peer: ClientConnection) -> tuple[WorldAudioSource, ...]:
@@ -370,12 +412,7 @@ class WorldAcoustics:
         self, listener: ClientConnection, event: object
     ) -> WorldAcousticsPacket | None:
         """Publish only affected plans; blocked sources remain subscribed for door changes."""
-        if (
-            not listener.authenticated
-            or not listener.world_ready
-            or listener.revoked
-            or listener.session_replaced
-        ):
+        if not self._active_listener(listener):
             return None
         self._prepare(event)
         reset = listener.id not in self.entries or isinstance(
@@ -406,15 +443,8 @@ class WorldAcoustics:
             source = self.private_sources.get(listener.id, {}).get(
                 identity
             ) or self.catalog.sources.get(identity)
-            position = source.point(point) if source else None
-            if (
-                source is None
-                or position is None
-                or dist(
-                    (point.x, point.y, point.z), (position.x, position.y, position.z)
-                )
-                > source.radius
-            ):
+            position = source.admission_point(point) if source else None
+            if position is None:
                 if identity in entries:
                     self._remove_entry(listener.id, identity)
                     removed.append(identity)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import isfinite
+from math import dist, isfinite
 
 from .acoustics import AcousticPoint
 from .models import AmbianceRegion, WorldItem
@@ -69,6 +69,18 @@ class WorldAudioSource:
             self.zone_id or f"floor:{z:g}",
         )
 
+    def admission_point(self, listener: AcousticPoint) -> AcousticPoint | None:
+        """Admit by spherical range, independently of current wall/cabin transmission."""
+        source = self.point(listener)
+        return (
+            source
+            if dist(
+                (listener.x, listener.y, listener.z), (source.x, source.y, source.z)
+            )
+            <= self.radius
+            else None
+        )
+
 
 def item_source_bounds(item: WorldItem) -> tuple[Bounds, tuple[float, ...]]:
     """Share nearest-point placement between continuous and item-use events."""
@@ -88,10 +100,9 @@ def item_source_bounds(item: WorldItem) -> tuple[Bounds, tuple[float, ...]]:
     return bounds, floors
 
 
-def item_sources(item: WorldItem) -> tuple[WorldAudioSource, ...]:
-    """Describe generic emission and the distinct instrument/cabin anchor roles."""
+def item_audio_source(item: WorldItem) -> WorldAudioSource:
+    """Describe generic item placement/range even before playback resources are acquired."""
     from .item_catalog import get_item_global_properties
-    from .items.registry import ITEM_AUDIO_SOURCE_PROVIDERS
 
     bounds, floors = item_source_bounds(item)
     raw = item.params.get(
@@ -102,21 +113,27 @@ def item_sources(item: WorldItem) -> tuple[WorldAudioSource, ...]:
         if isinstance(raw, (int, float)) and isfinite(raw) and raw > 0
         else 15.0
     )
+    return WorldAudioSource(
+        item_source_id(item.id),
+        item.id,
+        bounds,
+        radius,
+        floors,
+        carrier_id=item.carrierId,
+    )
+
+
+def item_sources(item: WorldItem) -> tuple[WorldAudioSource, ...]:
+    """Describe configured generic emission plus package-owned additional roles."""
+    from .items.registry import ITEM_AUDIO_SOURCE_PROVIDERS
+
+    source = item_audio_source(item)
     result = []
     if item.params.get("emitSound", item.emitSound) or item.soundPlayback is not None:
-        result.append(
-            WorldAudioSource(
-                item_source_id(item.id),
-                item.id,
-                bounds,
-                radius,
-                floors,
-                carrier_id=item.carrierId,
-            )
-        )
+        result.append(source)
     provider = ITEM_AUDIO_SOURCE_PROVIDERS.get(item.type)
     if provider is not None:
-        result.extend(provider(item, radius))
+        result.extend(provider(item, source.radius))
     return tuple(result)
 
 

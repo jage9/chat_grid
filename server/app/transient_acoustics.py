@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from math import dist
 from typing import TYPE_CHECKING
 from weakref import ref, ReferenceType
 
@@ -122,12 +121,7 @@ class TransientAcoustics:
                 update={"acousticAdmission": "denied", "acousticPlan": None}
             )
         source = self._source(client, event)
-        point = acoustic_point(client)
-        position = source.point(point)
-        if (
-            dist((point.x, point.y, point.z), (position.x, position.y, position.z))
-            > source.radius
-        ):
+        if source.admission_point(acoustic_point(client)) is None:
             return event.model_copy(
                 update={"acousticAdmission": "denied", "acousticPlan": None}
             )
@@ -162,7 +156,7 @@ class TransientAcoustics:
         bounds = Bounds(x, y, z, x, y, z)
         floors: tuple[float, ...] = ()
         zone: str | None = event.acousticZoneId
-        if isinstance(event, ItemUseSoundPacket):
+        if isinstance(event, (ItemUseSoundPacket, ItemClockAnnouncePacket)):
             item = self.server.items.get(event.itemId)
             if item is not None and not item.carrierId:
                 # Source-owned zones (cabins) publish their own precise event placement.

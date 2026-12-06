@@ -465,7 +465,7 @@ class SignalingServer:
             self.incline_service,
             self.sound_library,
         )
-        self.item_runtime = ItemRuntime(self)
+        self.item_runtime: ItemRuntime = ItemRuntime(self)
         self.teleport_targets = TeleportTargetRuntime(
             TeleportTargetCallbacks(
                 delivery=self.delivery,
@@ -625,7 +625,7 @@ class SignalingServer:
             self._project_movement_policy,
         )
         self.voice_acoustics = VoiceAcoustics(self)
-        self.world_acoustics = WorldAcoustics(self)
+        self.world_acoustics: WorldAcoustics = WorldAcoustics(self)
         self.transient_acoustics = TransientAcoustics(self)
         self.delivery.register_transform(
             TransientAcoustics.EVENTS,

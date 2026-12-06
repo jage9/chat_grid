@@ -446,3 +446,18 @@ browser wall cases were exported into `retiredBrowserAcousticPaths.json` before
 removing their implementation; all 92 distinct cases now exercise the production
 server evaluator. The prior cabin join/timeline and edge-membership cases also
 run against the authoritative evaluator/index.
+
+Item producers use the same `WorldAudioSource.admission_point` contract as
+continuous and transient projections: nearest point on the source geometry,
+current carrier placement and spherical range. Admission is independent of
+instantaneous wall/cabin gain, source volume or facing. Producer queries recheck
+the current authenticated session and use the existing listener spatial index;
+closed cabins remain eligible before doors open. Sources need no configured
+continuous emitter role to supply valid geometry for a one-shot or announcement.
+`ItemRuntime` delegates these queries instead of inferring elevator states.
+Radio metadata/resource polling uses this admission query. The clock scheduler
+already publishes its sequence directly; its recipient plans and whole-sequence
+lease use the same source placement and admission contract. The normal timed
+clock, item-use intent and radio refresh regressions are in
+`server/tests/test_audio_producer_admission.py`, including a closed zero-gain
+door opened through its normal interaction while the announcement remains active.
