@@ -665,6 +665,15 @@ export class AudioEngine {
     }
   }
 
+  /** Decode a bounded set of short samples after user-initiated audio setup. */
+  async preloadSamples(urls: readonly string[]): Promise<void> {
+    if (!this.audioCtx || this.audioCtx.state === 'closed') return;
+    const samples = Array.from(new Set(urls)).slice(0, 64);
+    for (let offset = 0; offset < samples.length; offset += 4) {
+      await Promise.allSettled(samples.slice(offset, offset + 4).map(url => this.getSampleBuffer(url)));
+    }
+  }
+
   /** Starts a looping sample and returns a stop callback for explicit teardown. */
   async startLoopingSample(url: string, gain = 1): Promise<(() => void) | null> {
     await this.ensureContext();

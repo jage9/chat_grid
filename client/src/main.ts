@@ -1723,6 +1723,7 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
 /** Performs end-to-end connect flow: validation, media setup, then signaling connection. */
 async function connect(): Promise<void> {
   if (state.running) return;
+  void audio.ensureContext().catch(() => undefined);
   doorControls.close();
   cancelReconnect();
   connectionAbort?.abort();
@@ -1820,6 +1821,9 @@ const onAppMessage = createOnMessageHandler({
   setAmbianceTypes: (types) => {
     ambianceRuntime.setTypes(types.map((type) => ({ ...type, url: resolveIncomingSoundUrl(type.url) })));
     worldBuilderController.setAmbianceTypes(types);
+  },
+  preloadFootsteps: (urls) => {
+    void audio.preloadSamples(urls.map(resolveIncomingSoundUrl).filter(Boolean));
   },
   refreshStructureGeometry: () => {
     wallEdgeIndex = buildWallEdgeIndex(state.structures.values());

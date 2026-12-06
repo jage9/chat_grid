@@ -1615,16 +1615,12 @@ class SignalingServer:
         movement_audio = landing_sounds(
             self, client, origin, walking=not travelator_step, boarded=boarded
         )
-        await self.delivery.send(
-            client,
-            position_packet,
+        await asyncio.gather(
+            self.delivery.send_ordered(client, (position_packet, *movement_audio)),
+            self.delivery.broadcast(
+                position_packet, exclude=client, following=movement_audio
+            ),
         )
-        await self.delivery.broadcast(
-            position_packet,
-            exclude=client,
-        )
-        for sound in movement_audio:
-            await self.delivery.broadcast(sound)
         for crossed_wall in crossed_walls:
             await self._play_wall_contact(crossed_wall, client)
         await self.item_runtime.sync_carried_items(client)

@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 import inspect
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Sequence
 from typing import Callable, Protocol, TypeVar
 
 from websockets.asyncio.server import ServerConnection
@@ -151,6 +151,14 @@ class Delivery:
 
         await self.try_send(client, packet)
 
+    async def send_ordered(
+        self, client: ClientConnection, packets: Sequence[object]
+    ) -> None:
+        """Deliver successive packets without waiting on other recipients."""
+        for packet in packets:
+            if not await self.try_send(client, packet):
+                break
+
     async def try_send(self, client: ClientConnection, packet: object) -> bool:
         """Report whether a targeted packet's socket write completed."""
 
@@ -198,9 +206,13 @@ class Delivery:
                 await self.transport.deliver(client, projected)
 
     async def broadcast(
-        self, packet: object, exclude: ClientConnection | None = None
+        self,
+        packet: object,
+        exclude: ClientConnection | None = None,
+        *,
+        following: Sequence[object] = (),
     ) -> None:
-        """Deliver concurrently to roster clients except the excluded object."""
+        """Deliver concurrently while preserving this packet order per recipient."""
 
         recipients = [
             client
@@ -208,5 +220,11 @@ class Delivery:
             if client is not exclude
         ]
         if not recipients:
+            return
+        if following:
+            packets = (packet, *following)
+            await asyncio.gather(
+                *(self.send_ordered(client, packets) for client in recipients)
+            )
             return
         await asyncio.gather(*(self.try_send(client, packet) for client in recipients))

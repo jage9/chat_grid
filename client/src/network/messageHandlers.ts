@@ -24,6 +24,7 @@ type MessageHandlerDeps = {
   setWorldGridSize: (size: number) => void;
   setStructurePresets: (presets: StructurePreset[]) => void;
   setAmbianceTypes: (types: AmbianceType[]) => void;
+  preloadFootsteps?: (urls: string[]) => void;
   refreshStructureGeometry: () => void;
   setElevatorAcoustics?: (barrier: { soundTransmission: number; occlusionLowpassHz: number }) => void;
   setMovementTickMs: (value: number) => void;
@@ -314,6 +315,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
 
       case 'welcome':
         if (message.preflight) break;
+        deps.preloadFootsteps?.((message.worldConfig?.footstepSets ?? []).flatMap(set => set.urls));
         deps.state.facingLabels = message.uiDefinitions?.facingLabels;
         deps.state.commandAccess = message.uiDefinitions?.commandAccess;
         deps.state.textPolicy = message.worldConfig?.textPolicy;
