@@ -1364,6 +1364,24 @@ class VoiceAcousticsPacket(BasePacket):
     allowedListenerIds: list[str]
 
 
+class WorldAcousticSource(VoiceAcousticSource):
+    """Stable continuous source anchor with its listener-specific resolved position."""
+
+    x: float
+    y: float
+    z: float
+    acousticZoneId: str
+
+
+class WorldAcousticsPacket(BasePacket):
+    """Apply continuous acoustic entry deltas; reset replaces an old connection/world."""
+
+    type: Literal["world_acoustics"] = "world_acoustics"
+    reset: bool = False
+    upserts: list[WorldAcousticSource]
+    removedIds: list[str]
+
+
 class ItemSoundPlayback(BaseModel):
     """Current server-selected source and timing for a placed item."""
 
