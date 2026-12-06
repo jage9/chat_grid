@@ -102,9 +102,13 @@ def incline_entry_for_step(
 
 
 def reachable_incline_entries(
-    server: SignalingServer, actor: ClientConnection, *, check_walls: bool = True
+    server: SignalingServer,
+    actor: ClientConnection,
+    *,
+    check_walls: bool = True,
+    include_closed: bool = False,
 ) -> list[tuple[Incline, int, int, int]]:
-    """Find neighboring climb steps in one pass, omitting ambiguous entrances."""
+    """Find neighboring climb steps, omitting ambiguous or closed entries by default."""
     if (
         actor.elevator_id is not None
         or server.incline_service.position(actor) is not None
@@ -118,7 +122,9 @@ def reachable_incline_entries(
         if difference < 0 or difference % rise:
             continue
         progress = difference // rise
-        if progress > incline.travelSteps or not incline.allows_entry_at(progress):
+        if progress > incline.travelSteps or (
+            not include_closed and not incline.allows_entry_at(progress)
+        ):
             continue
         x, y = incline.horizontal_tenths_at(progress)
         if x % 10 or y % 10:
