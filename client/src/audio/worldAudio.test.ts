@@ -1,130 +1,78 @@
-import { describe, expect, it, vi } from 'vitest';
-import { type AudioEngine } from './audioEngine';
-import { WorldAudioRouter } from './worldAudio';
-import type { WallStructure } from '../state/gameState';
-import { wallAcousticMixBetween } from '../state/structureGeometry';
+import initialPlan from '../state/fixtures/transientAcoustics.json';
 import { worldSoundSchema } from '../network/protocol';
+import { describe, expect, it, vi } from 'vitest';
+import { AudioEngine } from './audioEngine';
+import { WorldAudioRouter, type WorldSoundSource } from './worldAudio';
 
-function createAudioMock() {
-  return {
-    setSpatialTransmissionResolver: vi.fn(),
-    playSpatialSample: vi.fn(async () => undefined),
-    playSpatialSampleAndWait: vi.fn(async () => undefined),
-  } as unknown as AudioEngine;
+const listener = { x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' };
+const source = (id = 'one'): WorldSoundSource => ({ x: 2, y: 0, z: 0, acousticZoneId: 'floor:0', playbackId: id,
+  acousticAdmission: 'accepted', acousticPlan: { id: `sound:${id}`, x: 2, y: 0, z: 0, acousticZoneId: 'floor:0', gain: 0, lowpassHz: 800, barriers: [] } });
+
+function setup(enabled = true) {
+  const audio = { setSpatialTransmissionResolver: vi.fn(), playOwnedSpatialSample: vi.fn<AudioEngine['playOwnedSpatialSample']>(async () => true) };
+  const leases = { sendInterest: vi.fn(() => true), applyPlans: vi.fn() };
+  const router = new WorldAudioRouter(audio as unknown as AudioEngine, () => listener, () => enabled, () => ({ gain: 0, lowpassHz: 800 }), leases);
+  return { audio, leases, router };
 }
 
-const listener = { x: 1, y: 2, z: 0, acousticZoneId: 'elevator:car-1' };
-const source = { x: 3, y: 4, z: 0, acousticZoneId: 'floor:0' };
-
-describe('WorldAudioRouter', () => {
-  it.each(['horizontal', 'vertical'] as const)('plays a %s door sound equally on both sides of an opaque wall', (orientation) => {
-    const wall: WallStructure = {
-      id: 'wall', floorZ: 0, startX: 4, startY: 5, orientation, length: 1,
-      title: 'Wall', movementBlocked: true, soundTransmission: 0, occlusionLowpassHz: 800,
-      height: 40, preset: 'brick', contactSound: '/sounds/wall.ogg',
-      doors: [{
-        id: 'door', offset: 0, title: 'Door', isOpen: false, isLocked: false,
-        hasPin: false, unlockMode: 'none', keypadSides: 'both', pinRequiredFor: 'unlock',
-        unlockTimeoutSeconds: 0, revision: 0,
-      }],
-    };
-    const event = worldSoundSchema.parse({
-      type: 'world_sound', sound: '/sounds/door_close.ogg', x: 4, y: 5, z: 0,
-      acousticZoneId: 'floor:0', doorOrientation: orientation,
-    });
-    const positive = { x: 4, y: 5, z: 0, acousticZoneId: 'floor:0' };
-    const negative = { ...positive, ...(orientation === 'horizontal' ? { y: 4 } : { x: 3 }) };
-    for (const player of [negative, positive]) {
-      const audio = createAudioMock();
-      const router = new WorldAudioRouter(
-        audio, () => player, () => true,
-        (emitter, listener) => wallAcousticMixBetween([wall], listener, emitter),
-        (emitter, listener) => emitter.acousticZoneId === listener.acousticZoneId,
-      );
-      router.playSample(event.sound, event);
-      const [, emitter] = vi.mocked(audio.playSpatialSample).mock.calls[0];
-      expect({ x: emitter.x, y: emitter.y }).toEqual({ x: player.x, y: player.y });
-      expect(wallAcousticMixBetween([wall], player, emitter)).toEqual({ gain: 1, lowpassHz: 20_000 });
-    }
-
-    const divider = {
-      ...wall, id: 'divider', doors: [], soundTransmission: 0.25, occlusionLowpassHz: 1800,
-      ...(orientation === 'horizontal' ? { startY: 3 } : { startX: 2 }),
-    };
-    const farPlayer = { ...negative, ...(orientation === 'horizontal' ? { y: 1 } : { x: 0 }) };
-    const audio = createAudioMock();
-    const router = new WorldAudioRouter(
-      audio, () => farPlayer, () => true,
-      (emitter, listener) => wallAcousticMixBetween([wall, divider], listener, emitter),
-      () => true,
-    );
-    router.playSample(event.sound, event);
-    const [, emitter] = vi.mocked(audio.playSpatialSample).mock.calls[0];
-    expect(wallAcousticMixBetween([wall, divider], farPlayer, emitter)).toEqual({ gain: 0.25, lowpassHz: 1800 });
-  });
-  it('suppresses every world one-shot when its source zone is isolated', () => {
-    const audio = createAudioMock();
-    const router = new WorldAudioRouter(
-      audio,
-      () => listener,
-      () => true,
-      () => ({ gain: 0, lowpassHz: 800 }),
-      () => false,
-    );
-
-    router.playSample('/sounds/steps/default/step-1.ogg', source);
-
-    expect(audio.playSpatialSample).not.toHaveBeenCalled();
+describe('playback-owned world acoustic leases', () => {
+  it('begins before decoding and keeps a gain-zero source admitted until the complete sequence ends', async () => {
+    const { audio, leases, router } = setup();
+    let finish!: (value: boolean) => void;
+    audio.playOwnedSpatialSample.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const done = router.playSequence(['/one.ogg', '/two.ogg'], worldSoundSchema.parse(initialPlan));
+    expect(leases.sendInterest).toHaveBeenCalledExactlyOnceWith('one', 'begin');
+    expect(leases.sendInterest.mock.invocationCallOrder[0]).toBeLessThan(audio.playOwnedSpatialSample.mock.invocationCallOrder[0]);
+    expect(audio.playOwnedSpatialSample.mock.calls[0][1]).toEqual(expect.objectContaining({ acousticAnchorId: 'sound:one' }));
+    finish(true);
+    await done;
+    expect(audio.playOwnedSpatialSample).toHaveBeenCalledTimes(2);
+    expect(leases.sendInterest.mock.calls).toEqual([['one', 'begin'], ['one', 'release']]);
   });
 
-  it('passes audible sources through the shared positional engine', () => {
-    const audio = createAudioMock();
-    const router = new WorldAudioRouter(
-      audio,
-      () => listener,
-      () => true,
-      () => ({ gain: 0.4, lowpassHz: 800 }),
-      () => true,
-    );
-
-    router.playSample('/sounds/steps/default/step-1.ogg', { ...source, gain: 0.7, range: 12 });
-
-    expect(audio.playSpatialSample).toHaveBeenCalledWith(
-      '/sounds/steps/default/step-1.ogg',
-      { ...source, gain: 0.7, range: 12 },
-      listener,
-      0.7,
-      12,
-    );
+  it.each(['layer disabled', 'missing plan', 'empty URL', 'denied admission'])('releases a known event with %s immediately without decoding', async reason => {
+    const { audio, leases, router } = setup(reason !== 'layer disabled');
+    const event: WorldSoundSource = worldSoundSchema.parse(initialPlan);
+    if (reason === 'missing plan') delete event.acousticPlan;
+    if (reason === 'denied admission') event.acousticAdmission = 'denied';
+    await router.playSequence([reason === 'empty URL' ? '' : '/one.ogg'], event);
+    router.cleanup();
+    expect(audio.playOwnedSpatialSample).not.toHaveBeenCalled();
+    expect(leases.sendInterest).toHaveBeenCalledExactlyOnceWith('one', 'release');
   });
 
-  it('starts a landing sample at zero rider transmission so an opening door can reveal it', () => {
-    const audio = createAudioMock();
-    const router = new WorldAudioRouter(
-      audio,
-      () => listener,
-      () => true,
-      () => ({ gain: 0, lowpassHz: 800 }),
-      () => true,
-    );
-
-    router.playSample('/sounds/elevator_open.ogg', source);
-
-    expect(audio.playSpatialSample).toHaveBeenCalled();
+  it('releases failed decoding immediately and stops the remaining words', async () => {
+    const { audio, leases, router } = setup();
+    audio.playOwnedSpatialSample.mockResolvedValueOnce(false);
+    await router.playSequence(['/one.ogg', '/two.ogg'], source());
+    expect(audio.playOwnedSpatialSample).toHaveBeenCalledTimes(1);
+    expect(leases.sendInterest).toHaveBeenLastCalledWith('one', 'release');
   });
 
-  it('suppresses every world one-shot when the world layer is disabled', () => {
-    const audio = createAudioMock();
-    const router = new WorldAudioRouter(
-      audio,
-      () => listener,
-      () => false,
-      () => ({ gain: 1, lowpassHz: 20_000 }),
-      () => true,
-    );
+  it('cancels pending playback on layer or session cleanup and releases only once', async () => {
+    const { audio, leases, router } = setup();
+    let finish!: (value: boolean) => void;
+    audio.playOwnedSpatialSample.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const done = router.playSequence(['/one.ogg', '/two.ogg'], source());
+    const signal = audio.playOwnedSpatialSample.mock.calls[0][5];
+    router.cleanup();
+    expect(signal.aborted).toBe(true);
+    expect(leases.sendInterest.mock.calls).toEqual([['one', 'begin'], ['one', 'release']]);
+    finish(false);
+    await done;
+    expect(audio.playOwnedSpatialSample).toHaveBeenCalledTimes(1);
+    expect(leases.sendInterest).toHaveBeenCalledTimes(2);
+  });
 
-    router.playSample('/sounds/steps/default/step-1.ogg', source);
-
-    expect(audio.playSpatialSample).not.toHaveBeenCalled();
+  it('cancels a started lease when the grid rejects a stalled claim', async () => {
+    const { audio, leases, router } = setup();
+    let finish!: (value: boolean) => void;
+    audio.playOwnedSpatialSample.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const done = router.playSequence(['/one.ogg'], source());
+    router.interestResult('one', false);
+    expect(audio.playOwnedSpatialSample.mock.calls[0][5].aborted).toBe(true);
+    finish(false);
+    await done;
+    expect(leases.sendInterest).toHaveBeenLastCalledWith('one', 'release');
   });
 });

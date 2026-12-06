@@ -1,77 +1,86 @@
+import { soundAudioId } from './worldAudioIdentity';
 import { hearingRadius } from '../state/gameState';
-import {
-  AudioEngine,
-  type SpatialAudioPosition,
-  type SpatialTransmissionResolver,
-} from './audioEngine';
-
+import { AudioEngine, type SpatialAudioPosition, type SpatialTransmissionResolver } from './audioEngine';
+import type { WorldAcousticsMessage } from '../network/protocol';
 import motionAudio from '../../../server/app/motion_audio.json';
 export const WORLD_FOOTSTEP_GAIN = motionAudio.gain;
 
 export type WorldSoundSource = SpatialAudioPosition & {
-  itemId?: string;
-  gain?: number;
-  range?: number;
-  doorOrientation?: 'horizontal' | 'vertical';
+  itemId?: string; gain?: number; range?: number;
+  playbackId?: string;
+  acousticAdmission?: 'accepted' | 'denied';
+  acousticPlan?: WorldAcousticsMessage['upserts'][number] | null;
 };
 
-type ListenerPositionGetter = () => SpatialAudioPosition;
-type AcousticConnectivityResolver = (
-  source: SpatialAudioPosition,
-  listener: SpatialAudioPosition,
-) => boolean;
+type LeaseDependencies = {
+  sendInterest: (playbackId: string, action: 'begin' | 'release') => boolean;
+  applyPlans: (message: WorldAcousticsMessage) => void;
+};
 
-/** Central entry point for positional one-shot sounds emitted by the world. */
+/** Own one explicit server lease across decoding and an entire sound sequence. */
 export class WorldAudioRouter {
-  constructor(
-    private readonly audio: AudioEngine,
-    private readonly getListenerPosition: ListenerPositionGetter,
+  private readonly active = new Map<string, AbortController>();
+
+  constructor(private readonly audio: AudioEngine,
+    private readonly getListenerPosition: () => SpatialAudioPosition,
     private readonly isWorldLayerEnabled: () => boolean,
-    private readonly resolveTransmission: SpatialTransmissionResolver,
-    private readonly canRouteSource: AcousticConnectivityResolver,
+    resolveTransmission: SpatialTransmissionResolver,
+    private readonly leases: LeaseDependencies,
   ) {
     this.audio.setSpatialTransmissionResolver(resolveTransmission);
   }
 
   playSample(url: string, source: WorldSoundSource): void {
-    const audibleSource = this.sourceOnListenerSide(source);
-    if (!url || !this.canRoute(audibleSource)) return;
-    void this.audio.playSpatialSample(
-      url,
-      audibleSource,
-      this.getListenerPosition(),
-      source.gain ?? 1,
-      source.range ?? hearingRadius,
-    );
+    void this.playSequence([url], source);
   }
 
   async playSequence(urls: string[], source: WorldSoundSource): Promise<void> {
-    if (urls.length === 0 || !this.canRoute(source)) return;
-    for (const url of urls) {
-      if (!url || !this.canRoute(source)) return;
-      await this.audio.playSpatialSampleAndWait(
-        url,
-        this.sourceOnListenerSide(source),
-        this.getListenerPosition(),
-        source.gain ?? 1,
-        source.range ?? hearingRadius,
-      );
+    const id = source.playbackId;
+    if (!id || this.active.has(id)) return;
+    if (source.acousticAdmission !== 'accepted' || !source.acousticPlan || !this.isWorldLayerEnabled() || !urls[0]) {
+      this.sendInterest(id, 'release');
+      return;
+    }
+    const controller = new AbortController();
+    this.active.set(id, controller);
+    const position = { ...source.acousticPlan, acousticAnchorId: source.acousticPlan.id };
+    try {
+      this.leases.applyPlans({ type: 'world_acoustics', reset: false, upserts: [source.acousticPlan], removedIds: [] });
+      // Send immediately, before either context initialization or asset decoding starts.
+      if (!this.sendInterest(id, 'begin')) return;
+      for (const url of urls) {
+        if (!url || controller.signal.aborted || !this.isWorldLayerEnabled()) break;
+        const played = await this.audio.playOwnedSpatialSample(url, position, this.getListenerPosition(),
+          source.gain ?? 1, source.range ?? hearingRadius, controller.signal);
+        if (!played) break;
+      }
+    } catch {
+      // Playback failure still ends the complete owned sequence lease.
+    } finally {
+      this.release(id);
     }
   }
 
-  private sourceOnListenerSide(source: WorldSoundSource): WorldSoundSource {
-    const listener = this.getListenerPosition();
-    if (source.doorOrientation === 'horizontal' && listener.y < source.y) {
-      return { ...source, y: source.y - 1 };
-    }
-    if (source.doorOrientation === 'vertical' && listener.x < source.x) {
-      return { ...source, x: source.x - 1 };
-    }
-    return source;
+  /** Cancel pending decoding and active playback on layer, world or session teardown. */
+  cleanup(): void {
+    for (const id of Array.from(this.active.keys())) this.release(id);
   }
 
-  private canRoute(source: WorldSoundSource): boolean {
-    return this.isWorldLayerEnabled()
-      && this.canRouteSource(source, this.getListenerPosition());
+  /** A claim can be denied if the connection stalled beyond pending admission lifetime. */
+  interestResult(playbackId: string, accepted: boolean): void {
+    if (!accepted) this.release(playbackId);
+  }
+
+  private release(id: string): void {
+    const controller = this.active.get(id);
+    if (!controller) return;
+    this.active.delete(id);
+    controller.abort();
+    this.sendInterest(id, 'release');
+    this.leases.applyPlans({ type: 'world_acoustics', reset: false, upserts: [], removedIds: [soundAudioId(id)] });
+  }
+
+  private sendInterest(id: string, action: 'begin' | 'release'): boolean {
+    try { return this.leases.sendInterest(id, action); } catch { return false; }
   }
 }

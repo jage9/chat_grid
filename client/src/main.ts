@@ -19,7 +19,7 @@ import { ItemEmitRuntime } from './audio/itemEmitRuntime';
 import { AmbianceRuntime } from './audio/ambianceRuntime';
 import { TeleportTransitionController, travelPosition, type TeleportTravel } from './audio/teleportTransition';
 import { ElevatorAudioRuntime } from './items/types/elevator/runtime';
-import { AcousticZoneRuntime, elevatorAcousticZoneId } from './audio/acousticZones';
+import { elevatorAcousticZoneId } from './audio/acousticZones';
 import { WorldAudioRouter, WORLD_FOOTSTEP_GAIN } from './audio/worldAudio';
 import { normalizeDegrees } from './audio/spatial';
 import {
@@ -74,10 +74,6 @@ import {
   type PeerState,
   type WorldItem,
 } from './state/gameState';
-import {
-  buildWallEdgeIndex,
-  wallAcousticMixBetween,
-} from './state/structureGeometry';
 import {
   applyServerItemUiDefinitions,
   getItemTypeGlobalProperties,
@@ -332,7 +328,6 @@ const voiceMutes = new VoiceMutePreferences(settings);
 let worldGridSize = GRID_SIZE;
 let movementTickMs = MOVE_COOLDOWN_MS;
 let movementPolicy: MovementPolicy | null = null;
-let wallEdgeIndex = buildWallEdgeIndex(state.structures.values());
 let statusTimeout: number | null = null;
 let lastFocusedElement: Element | null = null;
 let lastAnnouncementText = '';
@@ -345,7 +340,6 @@ const messageBuffer: string[] = [];
 let messageCursor = -1;
 let privateChatTarget: string | null = null;
 let privateNicknameCompose = false;
-const acousticZoneRuntime = new AcousticZoneRuntime();
 const worldAcousticStore = new WorldAcousticStore();
 let audioLayers: AudioLayerState = {
   voice: true,
@@ -359,23 +353,8 @@ const travelatorPresentation = new TravelatorPresentation({
   startLoop: () => audio.startLoopingSample(TRAVELATOR_SOUNDS.slide, WORLD_FOOTSTEP_GAIN),
 });
 
-function wallAcousticMixTo(sourceX: number, sourceY: number, sourceZ: number) {
-  return wallAcousticMixBetween(
-    state.structures.values(),
-    { x: state.player.x, y: state.player.y, z: state.player.z },
-    { x: sourceX, y: sourceY, z: sourceZ },
-    wallEdgeIndex,
-  );
-}
-
-function resolveWorldAcousticMix(source: SpatialAudioPosition, listener: SpatialAudioPosition) {
-  if (source.acousticAnchorId) return worldAcousticStore.mix(source.acousticAnchorId);
-  const wall = wallAcousticMixBetween(state.structures.values(), listener, source, wallEdgeIndex);
-  const zone = acousticZoneRuntime.mix(listener.acousticZoneId, source.acousticZoneId, state.items);
-  return {
-    gain: zone.gain * wall.gain,
-    lowpassHz: Math.min(zone.lowpassHz, wall.lowpassHz),
-  };
+function resolveWorldAcousticMix(source: SpatialAudioPosition, _listener: SpatialAudioPosition) {
+  return worldAcousticStore.mix(source.acousticAnchorId ?? '');
 }
 
 function itemAcousticMix(item: WorldItem) {
@@ -424,11 +403,10 @@ const worldAudio = new WorldAudioRouter(
   currentListener,
   () => audioLayers.world,
   resolveWorldAcousticMix,
-  (source, listener) => acousticZoneRuntime.canTransmit(
-    listener.acousticZoneId,
-    source.acousticZoneId,
-    state.items,
-  ),
+  {
+    sendInterest: (playbackId, action) => signaling.send({ type: 'world_sound_interest', playbackId, action }),
+    applyPlans: message => worldAcousticStore.apply(message),
+  },
 );
 const peerTravelatorAudio = new PeerTravelatorAudio({
   startLoop: (source, listener) => audio.startLoopingSpatialSample(TRAVELATOR_SOUNDS.slide, source, listener, WORLD_FOOTSTEP_GAIN),
@@ -577,10 +555,6 @@ const teleportTransition = new TeleportTransitionController({
   },
 });
 
-/** Refresh local presentation state for world sounds. Voice uses grid projections. */
-function refreshAcousticModel(): void {
-  acousticZoneRuntime.sync(state.items.values());
-}
 const mediaSession = new MediaSession({
   isVoiceSendAllowed: () => authController.getVoiceSendAllowed(),
   state,
@@ -625,7 +599,6 @@ const itemBehaviorRegistry = new ItemBehaviorRegistry({
   updateStatus,
   openHelpViewer: (lines, returnMode) => openHelpViewer(lines, returnMode),
   withBase,
-  getWallAcousticMix: (sourceX, sourceY, sourceZ) => wallAcousticMixTo(sourceX, sourceY, sourceZ),
   confirm: (request) => confirmationController.open(request),
   closeConfirmation: (request) => confirmationController.close(request),
   applyTextInputEdit,
@@ -1092,6 +1065,7 @@ function applyConfiguredPeerListenGains(): void {
 
 /** Applies current layer toggles to peer voice, media streams, and item emitters. */
 async function applyAudioLayerState(): Promise<void> {
+  if (!audioLayers.world) worldAudio.cleanup();
   ambianceRuntime.update(state.ambiances.values(), currentListener(), audioLayers.world && state.running);
   audio.setVoiceLayerEnabled(audioLayers.voice);
   if (audioLayers.voice) {
@@ -1500,7 +1474,6 @@ function gameLoop(): void {
   handleMovement();
   void refreshAudioSubscriptions();
   const listenerPosition = currentListener();
-  acousticZoneRuntime.sync(state.items.values());
   peerTravelatorAudio.update(state.peers.values(), listenerPosition, audioLayers.world);
   peerManager.updateVoiceAcoustics();
   audio.setListenerFacing(state.player.facingDeg);
@@ -1745,6 +1718,7 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
     },
     radioCleanupAll: () => radioRuntime.cleanupAll(),
     emitCleanupAll: () => {
+      worldAudio.cleanup();
       travelatorPresentation.cleanup();
       peerTravelatorAudio.cleanup();
       teleportTransition.reset();
@@ -1789,6 +1763,7 @@ function cancelReconnect(): void {
 
 /** Tears down active session state, media, peers, and UI back to pre-connect mode. */
 function disconnect(terminalReason?: string): void {
+  worldAudio.cleanup();
   worldAcousticStore.clear();
   soundLibrary.close();
   soundCatalog.clear();
@@ -1873,14 +1848,12 @@ const onAppMessage = createOnMessageHandler({
   preloadFootsteps: (urls) => {
     void audio.preloadSamples(urls.map(resolveIncomingSoundUrl).filter(Boolean));
   },
-  refreshStructureGeometry: () => {
-    wallEdgeIndex = buildWallEdgeIndex(state.structures.values());
-  },
-  setElevatorAcoustics: value => acousticZoneRuntime.setCabinBarrier(value),
   setMovementTickMs: (value) => {
     movementTickMs = Math.max(1, value);
   },
   setMovementPolicy: value => { movementPolicy = value; },
+  handleWorldSoundInterest: message => worldAudio.interestResult(message.playbackId, message.accepted),
+  releaseWorldSound: playbackId => { signaling.send({ type: 'world_sound_interest', playbackId, action: 'release' }); },
   setWorldAcoustics: message => worldAcousticStore.apply(message),
   setVoiceAcoustics: message => peerManager.setVoiceAcoustics(message.sources, message.allowedListenerIds),
   setConnecting: (value) => {
@@ -1893,7 +1866,6 @@ const onAppMessage = createOnMessageHandler({
   dom,
   peerManager,
   refreshAudioSubscriptions,
-  refreshAcousticModel,
   cleanupItemAudio: (itemId) => {
     radioRuntime.cleanup(itemId);
     itemEmitRuntime.cleanup(itemId);
@@ -1957,6 +1929,7 @@ const onAppMessage = createOnMessageHandler({
   handleElevatorStatus: (message) => elevatorControls.handleStatus(message),
   handlePeerTeleport: () => {},
   handleWorldRestored: () => {
+    worldAudio.cleanup();
     worldAcousticStore.clear();
     soundLibrary.close();
     commandText.cancel();

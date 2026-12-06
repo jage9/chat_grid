@@ -467,13 +467,15 @@ export class AudioEngine {
     gain: number,
     range: number,
     loop: boolean,
-  ): Promise<SpatialSampleLoop | null> {
+    signal?: AbortSignal,
+  ): Promise<(SpatialSampleLoop & { finished: Promise<void> }) | null> {
     await this.ensureContext();
     const { audioCtx, sfxGainNode } = this;
-    if (!audioCtx || !sfxGainNode) return null;
+    if (!audioCtx || !sfxGainNode || signal?.aborted) return null;
 
     try {
       const buffer = await this.getSampleBuffer(url);
+      if (signal?.aborted) return null;
       const source = audioCtx.createBufferSource();
       source.buffer = buffer;
       source.loop = loop;
@@ -500,7 +502,17 @@ export class AudioEngine {
       };
       this.activeSpatialSamples.add(runtime);
       this.applySpatialSampleRuntime(runtime, playerPosition, true);
-      source.onended = () => {
+      let finish!: () => void;
+      const finished = new Promise<void>(resolve => { finish = resolve; });
+      let stopped = false;
+      const stop = () => {
+        if (stopped) return;
+        try { source.stop(); } finally { dispose(); }
+      };
+      const dispose = () => {
+        if (stopped) return;
+        stopped = true;
+        signal?.removeEventListener('abort', stop);
         this.activeSpatialSamples.delete(runtime);
         try {
           source.disconnect();
@@ -510,10 +522,13 @@ export class AudioEngine {
         gainNode.disconnect();
         occlusionFilter.disconnect();
         disconnectSpatialPanner(pannerNode);
+        finish();
       };
-      source.start();
-      let stopped = false;
+      source.onended = dispose;
+      signal?.addEventListener('abort', stop, { once: true });
+      try { source.start(); } catch (error) { dispose(); throw error; }
       return {
+        finished,
         updateSource: (position) => {
           runtime.sourceX = position.x;
           runtime.sourceY = position.y;
@@ -521,17 +536,20 @@ export class AudioEngine {
           runtime.sourceAcousticZoneId = position.acousticZoneId;
           runtime.acousticAnchorId = position.acousticAnchorId;
         },
-        stop: () => {
-          if (stopped) return;
-          stopped = true;
-          this.activeSpatialSamples.delete(runtime);
-          source.stop();
-        },
+        stop,
       };
     } catch {
       // Ignore sample decode/load errors.
       return null;
     }
+  }
+
+  /** Resolve at playback completion or cancellation; silent gain still owns its timeline. */
+  async playOwnedSpatialSample(url: string, source: SpatialAudioPosition, listener: SpatialAudioPosition,
+    gain: number, range: number, signal: AbortSignal): Promise<boolean> {
+    const playback = await this.startSpatialSample(url, source, listener, gain, range, false, signal);
+    if (playback) await playback.finished;
+    return playback !== null;
   }
 
   /** Plays one spatial sample and resolves when playback finishes. */
@@ -542,55 +560,8 @@ export class AudioEngine {
     gain = 1,
     range = hearingRadius,
   ): Promise<void> {
-    await this.ensureContext();
-    const { audioCtx, sfxGainNode } = this;
-    if (!audioCtx || !sfxGainNode) return;
-
-    try {
-      const buffer = await this.getSampleBuffer(url);
-      const source = audioCtx.createBufferSource();
-      source.buffer = buffer;
-      const gainNode = audioCtx.createGain();
-      const occlusionFilter = audioCtx.createBiquadFilter();
-      occlusionFilter.type = 'lowpass';
-      occlusionFilter.frequency.value = 20_000;
-      gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
-      source.connect(gainNode);
-      const pannerNode = createSpatialPanner(audioCtx);
-      gainNode.connect(occlusionFilter).connect(pannerNode).connect(this.worldGainNode ?? sfxGainNode);
-      const runtime: ActiveSpatialSampleRuntime = {
-        sourceX: sourcePosition.x,
-        sourceY: sourcePosition.y,
-        sourceZ: sourcePosition.z,
-        sourceAcousticZoneId: sourcePosition.acousticZoneId,
-        acousticAnchorId: sourcePosition.acousticAnchorId,
-        range: Math.max(1, range),
-        baseGain: gain,
-        gainNode,
-        occlusionFilter,
-        pannerNode,
-        sourceNode: source,
-      };
-      this.activeSpatialSamples.add(runtime);
-      this.applySpatialSampleRuntime(runtime, playerPosition, true);
-      await new Promise<void>((resolve) => {
-        source.onended = () => {
-          this.activeSpatialSamples.delete(runtime);
-          try {
-            source.disconnect();
-          } catch {
-            // Ignore stale graph disconnects.
-          }
-          gainNode.disconnect();
-          occlusionFilter.disconnect();
-          disconnectSpatialPanner(pannerNode);
-          resolve();
-        };
-        source.start();
-      });
-    } catch {
-      // Ignore sample decode/load errors.
-    }
+    const playback = await this.startSpatialSample(url, sourcePosition, playerPosition, gain, range, false);
+    if (playback) await playback.finished;
   }
 
   async playSample(url: string, gain = 1, fadeInMs = 0, waitForEnd = false): Promise<void> {

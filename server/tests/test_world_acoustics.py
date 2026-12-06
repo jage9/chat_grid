@@ -17,6 +17,7 @@ from app.world_audio_sources import (
     item_source_id,
     ambiance_source_id,
     travelator_source_id,
+    sound_source_id,
 )
 import json
 from pathlib import Path
@@ -148,6 +149,8 @@ def test_identity_contract_matches_browser_fixture():
             else ambiance_source_id(case["owner"])
             if case["kind"] == "ambiance"
             else travelator_source_id(case["owner"])
+            if case["kind"] == "peer"
+            else sound_source_id(case["owner"])
         )
         assert actual == case["id"]
 

@@ -83,7 +83,6 @@ function setup() {
     requestPropertyChange,
     updateStatus,
     openHelpViewer: vi.fn(),
-    getWallAcousticMix: vi.fn(() => ({ gain: 1, lowpassHz: 20_000 })),
   });
   return { updateStatus, state, audio, controller, item, items, listener, signalingSend, requestPropertyChange, transmission, updateSpatialAudio };
 }

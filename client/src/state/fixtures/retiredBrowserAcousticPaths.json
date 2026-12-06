@@ -1,0 +1,4349 @@
+[
+  {
+    "name": "retired-browser-case-1",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 1,
+        "startY": 0,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      }
+    ],
+    "listener": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "source": {
+      "x": 2,
+      "y": 1,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-2",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 1,
+        "startY": 0,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.5,
+        "occlusionLowpassHz": 2200,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      }
+    ],
+    "listener": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "source": {
+      "x": 2,
+      "y": 1,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.5,
+      "lowpassHz": 2200
+    }
+  },
+  {
+    "name": "retired-browser-case-3",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 1,
+        "startY": 0,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 2200,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": [
+          {
+            "id": "door",
+            "offset": 1,
+            "title": "Door",
+            "isOpen": false,
+            "isLocked": false,
+            "unlockMode": "none",
+            "keypadSides": "both",
+            "pinRequiredFor": "unlock",
+            "unlockTimeoutSeconds": 10,
+            "hasPin": false,
+            "revision": 0
+          }
+        ]
+      }
+    ],
+    "listener": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "source": {
+      "x": 2,
+      "y": 1,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 2200
+    }
+  },
+  {
+    "name": "retired-browser-case-4",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 1,
+        "startY": 0,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": [
+          {
+            "id": "door",
+            "offset": 1,
+            "title": "Door",
+            "isOpen": true,
+            "isLocked": false,
+            "unlockMode": "none",
+            "keypadSides": "both",
+            "pinRequiredFor": "unlock",
+            "unlockTimeoutSeconds": 10,
+            "hasPin": false,
+            "revision": 0
+          }
+        ]
+      }
+    ],
+    "listener": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "source": {
+      "x": 2,
+      "y": 1,
+      "z": 0
+    },
+    "expected": {
+      "gain": 1,
+      "lowpassHz": 20000
+    }
+  },
+  {
+    "name": "retired-browser-case-5",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 1,
+        "startY": 0,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      }
+    ],
+    "listener": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "source": {
+      "x": 2,
+      "y": 1,
+      "z": 1
+    },
+    "expected": {
+      "gain": 1,
+      "lowpassHz": 20000
+    }
+  },
+  {
+    "name": "retired-browser-case-6",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.5,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-7",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      },
+      {
+        "id": "other",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-8",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 2,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.5,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.5,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-9",
+    "structures": [
+      {
+        "id": "wall",
+        "floorZ": 0,
+        "startX": 0,
+        "startY": -1,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "solid",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": []
+      }
+    ],
+    "listener": {
+      "x": -0.5,
+      "y": 0,
+      "z": 0
+    },
+    "source": {
+      "x": 1,
+      "y": 0,
+      "z": 0
+    },
+    "expected": {
+      "gain": 1,
+      "lowpassHz": 20000
+    }
+  },
+  {
+    "name": "retired-browser-case-10",
+    "structures": [
+      {
+        "id": "wall-1",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": [
+          {
+            "id": "door",
+            "offset": 0,
+            "title": "Door",
+            "isOpen": false,
+            "isLocked": false,
+            "hasPin": false,
+            "unlockMode": "none",
+            "keypadSides": "both",
+            "pinRequiredFor": "unlock",
+            "unlockTimeoutSeconds": 0,
+            "revision": 0
+          }
+        ]
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-11",
+    "structures": [
+      {
+        "id": "wall-1",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": [
+          {
+            "id": "door",
+            "offset": 0,
+            "title": "Door",
+            "isOpen": false,
+            "isLocked": false,
+            "hasPin": false,
+            "unlockMode": "none",
+            "keypadSides": "both",
+            "pinRequiredFor": "unlock",
+            "unlockTimeoutSeconds": 0,
+            "revision": 0
+          }
+        ]
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-12",
+    "structures": [
+      {
+        "id": "wall-1",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 2200,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": [
+          {
+            "id": "door",
+            "offset": 0,
+            "title": "Door",
+            "isOpen": false,
+            "isLocked": false,
+            "hasPin": false,
+            "unlockMode": "none",
+            "keypadSides": "both",
+            "pinRequiredFor": "unlock",
+            "unlockTimeoutSeconds": 0,
+            "revision": 0
+          }
+        ]
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 2200
+    }
+  },
+  {
+    "name": "retired-browser-case-13",
+    "structures": [
+      {
+        "id": "wall-1",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 2200,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": [
+          {
+            "id": "door",
+            "offset": 0,
+            "title": "Door",
+            "isOpen": true,
+            "isLocked": false,
+            "hasPin": false,
+            "unlockMode": "none",
+            "keypadSides": "both",
+            "pinRequiredFor": "unlock",
+            "unlockTimeoutSeconds": 0,
+            "revision": 0
+          }
+        ]
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 1,
+      "lowpassHz": 20000
+    }
+  },
+  {
+    "name": "retired-browser-case-14",
+    "structures": [
+      {
+        "id": "wall-1",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": [
+          {
+            "id": "door",
+            "offset": 0,
+            "title": "Door",
+            "isOpen": false,
+            "isLocked": false,
+            "hasPin": false,
+            "unlockMode": "none",
+            "keypadSides": "both",
+            "pinRequiredFor": "unlock",
+            "unlockTimeoutSeconds": 0,
+            "revision": 0
+          }
+        ]
+      }
+    ],
+    "listener": {
+      "x": 3,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-15",
+    "structures": [
+      {
+        "id": "wall-1",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": [
+          {
+            "id": "door",
+            "offset": 0,
+            "title": "Door",
+            "isOpen": false,
+            "isLocked": false,
+            "hasPin": false,
+            "unlockMode": "none",
+            "keypadSides": "both",
+            "pinRequiredFor": "unlock",
+            "unlockTimeoutSeconds": 0,
+            "revision": 0
+          }
+        ]
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 3,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-16",
+    "structures": [
+      {
+        "id": "wall-1",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 2200,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": [
+          {
+            "id": "door",
+            "offset": 0,
+            "title": "Door",
+            "isOpen": false,
+            "isLocked": false,
+            "hasPin": false,
+            "unlockMode": "none",
+            "keypadSides": "both",
+            "pinRequiredFor": "unlock",
+            "unlockTimeoutSeconds": 0,
+            "revision": 0
+          }
+        ]
+      }
+    ],
+    "listener": {
+      "x": 3,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 2200
+    }
+  },
+  {
+    "name": "retired-browser-case-17",
+    "structures": [
+      {
+        "id": "wall-1",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 2200,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg",
+        "doors": [
+          {
+            "id": "door",
+            "offset": 0,
+            "title": "Door",
+            "isOpen": true,
+            "isLocked": false,
+            "hasPin": false,
+            "unlockMode": "none",
+            "keypadSides": "both",
+            "pinRequiredFor": "unlock",
+            "unlockTimeoutSeconds": 0,
+            "revision": 0
+          }
+        ]
+      }
+    ],
+    "listener": {
+      "x": 3,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 1,
+      "lowpassHz": 20000
+    }
+  },
+  {
+    "name": "retired-browser-case-18",
+    "structures": [
+      {
+        "id": "first",
+        "floorZ": 0,
+        "startX": 1,
+        "startY": 1,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.5,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "second",
+        "floorZ": 0,
+        "startX": 3,
+        "startY": 1,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.25,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 1,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.125,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-19",
+    "structures": [
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.5,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-20",
+    "structures": [
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.5,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-21",
+    "structures": [
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.5,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-23",
+    "structures": [
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-24",
+    "structures": [],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 1,
+      "lowpassHz": 20000
+    }
+  },
+  {
+    "name": "retired-browser-case-25",
+    "structures": [],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 1,
+      "lowpassHz": 20000
+    }
+  },
+  {
+    "name": "retired-browser-case-26",
+    "structures": [],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 1,
+      "lowpassHz": 20000
+    }
+  },
+  {
+    "name": "retired-browser-case-27",
+    "structures": [],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 1,
+      "lowpassHz": 20000
+    }
+  },
+  {
+    "name": "retired-browser-case-28",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-29",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-30",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-31",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-32",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.7,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-33",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.7,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-34",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.7,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-35",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.7,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-36",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.19999999999999996,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-37",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.19999999999999996,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-38",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.19999999999999996,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-39",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.19999999999999996,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-40",
+    "structures": [
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.8,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-41",
+    "structures": [
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.8,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-42",
+    "structures": [
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.8,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-43",
+    "structures": [
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.8,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-44",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.11999999999999997,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-45",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.11999999999999997,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-46",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-47",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-48",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.7,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-49",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.7,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-50",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.24,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-51",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.24,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-52",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.11999999999999997,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-53",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.11999999999999997,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-54",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.19999999999999996,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-55",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.19999999999999996,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-56",
+    "structures": [
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.9,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-57",
+    "structures": [
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.9,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-58",
+    "structures": [
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.9,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-59",
+    "structures": [
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.9,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-60",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-61",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-62",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.15999999999999998,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-63",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.15999999999999998,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-64",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.32000000000000006,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-65",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.32000000000000006,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-66",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.7,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-67",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.7,
+      "lowpassHz": 4000
+    }
+  },
+  {
+    "name": "retired-browser-case-68",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.19999999999999996,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-69",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.19999999999999996,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-70",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.15999999999999998,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-71",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.15999999999999998,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-72",
+    "structures": [
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-73",
+    "structures": [
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-74",
+    "structures": [
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-75",
+    "structures": [
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.6,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-76",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.11999999999999997,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-77",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.11999999999999997,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-78",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.15999999999999998,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-79",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.15999999999999998,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-80",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.32000000000000006,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-81",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.32000000000000006,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-82",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.24,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-83",
+    "structures": [
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.24,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-84",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.11999999999999997,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-85",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.11999999999999997,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-86",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.15999999999999998,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-87",
+    "structures": [
+      {
+        "id": "west",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.2,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "east",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.4,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "south",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 4,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.6,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "north",
+        "floorZ": 0,
+        "startX": 5,
+        "startY": 5,
+        "orientation": "vertical",
+        "length": 1,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.8,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.15999999999999998,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-88",
+    "structures": [
+      {
+        "id": "wall-1",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 2,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.5,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.5,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-89",
+    "structures": [
+      {
+        "id": "wall-1",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 2,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.5,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.5,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-90",
+    "structures": [
+      {
+        "id": "wall-1",
+        "floorZ": 0,
+        "startX": 4,
+        "startY": 5,
+        "orientation": "horizontal",
+        "length": 2,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 800,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 4,
+      "y": 4,
+      "z": 0
+    },
+    "source": {
+      "x": 5,
+      "y": 5,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0,
+      "lowpassHz": 800
+    }
+  },
+  {
+    "name": "retired-browser-case-91",
+    "structures": [
+      {
+        "id": "glass",
+        "floorZ": 0,
+        "startX": 1,
+        "startY": 1,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.65,
+        "occlusionLowpassHz": 7000,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      },
+      {
+        "id": "curtain",
+        "floorZ": 0,
+        "startX": 3,
+        "startY": 1,
+        "orientation": "vertical",
+        "length": 3,
+        "title": "Wall",
+        "movementBlocked": true,
+        "soundTransmission": 0.5,
+        "occlusionLowpassHz": 2200,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "/sounds/wall.ogg"
+      }
+    ],
+    "listener": {
+      "x": 0,
+      "y": 1,
+      "z": 0
+    },
+    "source": {
+      "x": 4,
+      "y": 1,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0.325,
+      "lowpassHz": 2200
+    }
+  },
+  {
+    "name": "retired-door-controls-closed",
+    "structures": [
+      {
+        "id": "w",
+        "title": "Wall",
+        "floorZ": 0,
+        "orientation": "horizontal",
+        "startX": 0,
+        "startY": 2,
+        "length": 3,
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 500,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "",
+        "doors": [
+          {
+            "id": "d",
+            "title": "Studio",
+            "offset": 1,
+            "revision": 4,
+            "hasPin": true,
+            "isLocked": true,
+            "isOpen": false,
+            "unlockMode": "keypad",
+            "keypadSides": "negative",
+            "pinRequiredFor": "unlock",
+            "unlockTimeoutSeconds": 0
+          }
+        ]
+      }
+    ],
+    "listener": {
+      "x": 1,
+      "y": 1,
+      "z": 0
+    },
+    "source": {
+      "x": 1,
+      "y": 2,
+      "z": 0
+    },
+    "expected": {
+      "gain": 0,
+      "lowpassHz": 500
+    }
+  },
+  {
+    "name": "retired-door-controls-open",
+    "structures": [
+      {
+        "id": "w",
+        "title": "Wall",
+        "floorZ": 0,
+        "orientation": "horizontal",
+        "startX": 0,
+        "startY": 2,
+        "length": 3,
+        "movementBlocked": true,
+        "soundTransmission": 0,
+        "occlusionLowpassHz": 500,
+        "height": 40,
+        "preset": "brick",
+        "contactSound": "",
+        "doors": [
+          {
+            "id": "d",
+            "title": "Studio",
+            "offset": 1,
+            "revision": 4,
+            "hasPin": true,
+            "isLocked": true,
+            "isOpen": true,
+            "unlockMode": "keypad",
+            "keypadSides": "negative",
+            "pinRequiredFor": "unlock",
+            "unlockTimeoutSeconds": 0
+          }
+        ]
+      }
+    ],
+    "listener": {
+      "x": 1,
+      "y": 1,
+      "z": 0
+    },
+    "source": {
+      "x": 1,
+      "y": 2,
+      "z": 0
+    },
+    "expected": {
+      "gain": 1,
+      "lowpassHz": 20000
+    }
+  }
+]

@@ -73,7 +73,6 @@ type PianoControllerDeps = {
   requestPropertyChange: (change: ItemPropertyChange) => void;
   updateStatus: (message: string) => void;
   openHelpViewer: (lines: string[], returnMode: GameMode) => void;
-  getWallAcousticMix: (sourceX: number, sourceY: number, sourceZ: number) => { gain: number; lowpassHz: number };
 };
 
 /** Encapsulates all client-side piano item behavior and per-mode runtime state. */

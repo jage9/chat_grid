@@ -397,8 +397,8 @@ and `:instrument`. Ambiances use `ambiance:<owner>` and riders use
 sharing their media timeline. Every browser entry retains its own receipt clock
 for server-issued cabin phase interpolation. Fully blocked continuous sources
 remain subscribed, so opening a door or removing a wall can reveal existing audio.
-The browser still traces unmigrated one-shot paths; continuous paths resolve by
-explicit anchor ID without coordinate matching.
+All world paths resolve by explicit acoustic anchor ID. Browser wall tracing
+and independently reconstructed cabin transmission are retired.
 
 The server cases in `server/tests/test_world_acoustics.py` cover blocked paths,
 movement work counts, selective source/geometry edits, carrier/cabin placement,
@@ -425,3 +425,24 @@ and door phase sampling remain the existing evaluator's acoustic domain. Browser
 renderers pass the same explicit anchor ID; polyphonic playback retains separate
 playback IDs. The custom-package regression exercises discovery and projection
 without adding a catalogue type branch.
+
+Transient sound delivery runs one registered pre-write transform for all sound
+producers. `TransientAcoustics` issues recipient-scoped pending tickets with the
+initial plan; explicit begin transfers a ticket into a playback-owned private
+source. Release removes its subscriptions and indexed paths. Pending tickets
+alone expire; active audio cannot disappear because of elapsed time or overlap
+counts. Failed writes and last-connection teardown have direct cleanup paths.
+Claim/release processing shares the world operation gate so checkpoint restore
+cannot interleave lease ownership with its reset.
+
+`server/tests/test_transient_acoustics.py` covers 140 simultaneous active sounds,
+six-minute playback, 4096-ticket admission, cross-connection claims, pending
+expiry, failed delivery, reconnect/restore, initially blocked paths and range
+reentry. `client/src/audio/audioEngine.ownedSample.test.ts` drives actual buffer
+startup at zero gain, reveals the same playback after a grid delta and exercises
+cancellation before and after decoding. Router tests check begin-before-decode,
+whole-sequence ownership, rejected claims and layer/session teardown. Retired
+browser wall cases were exported into `retiredBrowserAcousticPaths.json` before
+removing their implementation; all 92 distinct cases now exercise the production
+server evaluator. The prior cabin join/timeline and edge-membership cases also
+run against the authoritative evaluator/index.
