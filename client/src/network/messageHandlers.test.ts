@@ -3,6 +3,7 @@ import readouts from '../state/fixtures/worldReadouts.json';
 import accessCases from '../input/commandAccess.fixture.json';
 import movementSounds from '../audio/movementSounds.fixture.json';
 import voiceAcoustics from '../state/fixtures/voiceAcoustics.json';
+import transientAcoustics from '../state/fixtures/transientAcoustics.json';
 import { runGridCommand } from '../input/mainModeCommands';
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState, type WallStructure, type WorldItem } from '../state/gameState';
@@ -45,7 +46,6 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
     handleLocationArrival,
     state,
     peerManager,
-    refreshAcousticModel: vi.fn(),
     playWorldSound,
     playSample,
     resolveIncomingSoundUrl: (url: string) => url,
@@ -98,6 +98,18 @@ it('passes continuous world acoustic deltas through the normal protocol handler'
   }] });
   await handler(packet);
   expect(setWorldAcoustics).toHaveBeenCalledWith(packet);
+});
+
+it('routes the server zero-transmission fixture and claim denials through normal controls', async () => {
+  const playWorldSound = vi.fn();
+  const handleWorldSoundInterest = vi.fn();
+  const { handler } = setupRemoteMovement({ playWorldSound, handleWorldSoundInterest });
+  const packet = incomingMessageSchema.parse(transientAcoustics);
+  await handler(packet);
+  expect(playWorldSound).toHaveBeenCalledWith(transientAcoustics.sound, packet);
+  const denied = incomingMessageSchema.parse({ type: 'world_sound_interest_result', playbackId: 'one', action: 'begin', accepted: false });
+  await handler(denied);
+  expect(handleWorldSoundInterest).toHaveBeenCalledWith(denied);
 });
 
 it('preloads the grid chosen footstep recordings only once the world snapshot arrives', async () => {
@@ -627,7 +639,7 @@ describe('remote movement audio', () => {
 });
 
 describe('item target message routing', () => {
-  it('keeps a broad widget use sound at the nearest edge and preserves its configured range', async () => {
+  it('passes the grid-resolved broad widget source without recomputing its acoustic placement', async () => {
     const state = createInitialState();
     state.player.x = 9;
     state.player.y = 5;
@@ -642,12 +654,13 @@ describe('item target message routing', () => {
     const handler = createOnMessageHandler({
       state, playWorldSound, resolveIncomingSoundUrl: (url: string) => url,
     } as unknown as Parameters<typeof createOnMessageHandler>[0]);
-    const packet = { type: 'item_use_sound' as const, itemId: widget.id, sound: '/sounds/widget.ogg', x: 2, y: 3, z: 0, acousticZoneId: 'floor:0', range: 6 };
+    const packet = { type: 'item_use_sound' as const, itemId: widget.id, sound: '/sounds/widget.ogg', x: 2, y: 3, z: 0, acousticZoneId: 'floor:0', range: 6,
+      playbackId: 'use', acousticAdmission: 'accepted' as const, acousticPlan: { id: 'sound:use', x: 7, y: 5, z: 2, acousticZoneId: 'floor:2', gain: 1, lowpassHz: 20000, barriers: [] } };
     await handler(packet);
-    expect(playWorldSound).toHaveBeenLastCalledWith(packet.sound, expect.objectContaining({ x: 7, y: 5, z: 2, range: 6 }));
+    expect(playWorldSound).toHaveBeenLastCalledWith(packet.sound, packet);
     state.player.x = 4;
     await handler(packet);
-    expect(playWorldSound).toHaveBeenLastCalledWith(packet.sound, expect.objectContaining({ x: 4, y: 5, z: 2, range: 6 }));
+    expect(playWorldSound).toHaveBeenLastCalledWith(packet.sound, packet);
   });
 
   it('preserves elevator landing and cabin cue positions instead of moving them to the listener floor', async () => {

@@ -343,7 +343,6 @@ export const welcomeMessageSchema = z.object({
   worldConfig: z
     .object({
       hearingRadius: z.number().positive().optional(),
-      elevatorAcoustics: z.object({ soundTransmission: z.number().min(0).max(1), occlusionLowpassHz: z.number().min(20).max(20000) }).optional(),
       gridSize: z.number().int().positive(),
       textPolicy: z.object({
         nicknameMaxLength: z.number().int().positive(),
@@ -681,7 +680,18 @@ export const itemHandTargetsSchema = z.object({
   targets: z.array(itemTargetSummarySchema),
 });
 
+const worldSoundAdmission = {
+  playbackId: z.string().min(1).optional(),
+  acousticAdmission: z.enum(['accepted', 'denied']).optional(),
+  acousticPlan: worldAcousticsSchema.shape.upserts.element.nullish(),
+};
+export const worldSoundInterestResultSchema = z.object({
+  type: z.literal('world_sound_interest_result'), playbackId: z.string(),
+  action: z.enum(['begin', 'release']), accepted: z.boolean(),
+});
+
 export const itemUseSoundSchema = z.object({
+  ...worldSoundAdmission,
   type: z.literal('item_use_sound'),
   itemId: z.string(),
   sound: z.string(),
@@ -693,6 +703,7 @@ export const itemUseSoundSchema = z.object({
 });
 
 export const itemClockAnnounceSchema = z.object({
+  ...worldSoundAdmission,
   type: z.literal('item_clock_announce'),
   itemId: z.string(),
   sounds: z.array(z.string()),
@@ -935,6 +946,7 @@ export const regionActionResultSchema = z.object({
 });
 
 export const worldSoundSchema = z.object({
+  ...worldSoundAdmission,
   type: z.literal('world_sound'),
   sound: z.string(),
   x: z.number().int(),
@@ -1011,6 +1023,7 @@ export type BuilderAuthoring = {
 export const incomingMessageSchema = z.discriminatedUnion('type', [
   voiceAcousticsSchema,
   worldAcousticsSchema,
+  worldSoundInterestResultSchema,
   soundLibraryResultSchema,
   soundLibraryUpdateSchema,
   doorActionsSchema,
@@ -1106,6 +1119,7 @@ type DraftAuthoring<Kind extends string, IdKey extends string, Draft> = { type: 
 type DraftDelete<Kind extends string, IdKey extends string> = { type: `${Kind}_delete`; expectedRevision: string; requestId?: string } & Record<IdKey, string>;
 
 export type OutgoingMessage =
+  | { type: 'world_sound_interest'; playbackId: string; action: 'begin' | 'release' }
   | { type: 'effect_editor'; requestId: string; target: 'voice' | 'item' | 'ambiance'; targetId: string; action: string; page: string; revision: string; value?: number; voice?: z.infer<typeof effectStageSchema>[] }
   | SoundLibraryRequest
   | { type: 'grid_settings'; action: 'inspect' | 'set'; requestId: string; field?: string; value?: string; expectedRevision?: number }

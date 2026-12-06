@@ -203,13 +203,25 @@ async def test_grid_selects_surface_entrance_and_boarding_without_rescanning(
         now[0] += 1000
         await server._handle_message(actor, json.dumps(dict(type="move", dx=dx, dy=0)))
 
+    def event_content(packet):
+        return packet.model_dump(
+            exclude_none=True,
+            exclude={"playbackId", "acousticAdmission", "acousticPlan"},
+        )
+
     await walk()
     sample = world.transport.last_packet_of_type(actor, WorldSoundPacket)
-    assert sample.model_dump(exclude_none=True) == {
+    assert event_content(sample) == {
         **cases["step"],
         "localFeedback": True,
     }
-    assert world.transport.last_packet_of_type(observer, WorldSoundPacket) == sample
+    received = world.transport.last_packet_of_type(observer, WorldSoundPacket)
+    assert event_content(received) == event_content(sample)
+    assert received.playbackId == sample.playbackId and sample.playbackId
+    assert sample.acousticAdmission == "denied" and sample.acousticPlan is None
+    assert received.acousticAdmission == "accepted"
+    assert received.acousticPlan.id == f"sound:{sample.playbackId}"
+    assert received.acousticPlan.gain == 1
 
     def rescan(*args, **kwargs):
         raise AssertionError("Footstep catalog must stay cached between movements")
@@ -217,16 +229,12 @@ async def test_grid_selects_surface_entrance_and_boarding_without_rescanning(
     monkeypatch.setattr("app.platform_service.discover_footstep_sets", rescan)
     await walk()
     assert (
-        world.transport.last_packet_of_type(actor, WorldSoundPacket).model_dump(
-            exclude_none=True
-        )
+        event_content(world.transport.last_packet_of_type(actor, WorldSoundPacket))
         == cases["entrance"]
     )
     await walk()
     assert (
-        world.transport.last_packet_of_type(actor, WorldSoundPacket).model_dump(
-            exclude_none=True
-        )
+        event_content(world.transport.last_packet_of_type(actor, WorldSoundPacket))
         == cases["boarding"]
     )
     count = len(world.transport.packets_of_type(actor, WorldSoundPacket))

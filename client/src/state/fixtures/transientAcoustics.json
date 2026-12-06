@@ -1,0 +1,12 @@
+{
+  "type": "world_sound",
+  "playbackId": "one",
+  "acousticAdmission": "accepted",
+  "acousticPlan": {
+    "id": "sound:one", "gain": 0, "lowpassHz": 800, "barriers": [],
+    "x": 2, "y": 0, "z": 0, "acousticZoneId": "floor:0"
+  },
+  "sound": "/sounds/test.ogg",
+  "x": 2, "y": 0, "z": 0, "acousticZoneId": "floor:0",
+  "localFeedback": false, "gain": 1
+}

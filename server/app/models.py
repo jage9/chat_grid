@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Annotated, Literal, TypeAlias
+from uuid import uuid4
 
 from pydantic import (
     BaseModel,
@@ -1055,8 +1056,17 @@ class GridSettingsResultPacket(BasePacket):
     values: dict[str, str] = Field(default_factory=dict)
 
 
+class WorldSoundInterestPacket(BasePacket):
+    """Claim or release only a playback instance issued to this current session."""
+
+    type: Literal["world_sound_interest"]
+    playbackId: str = Field(min_length=1, max_length=128)
+    action: Literal["begin", "release"]
+
+
 ClientPacket = (
-    SoundLibraryRequest
+    WorldSoundInterestPacket
+    | SoundLibraryRequest
     | CommandMenuRequestPacket
     | CommandTextRequestPacket
     | GridSettingsPacket
@@ -1982,7 +1992,24 @@ class ItemHandTargetsResultPacket(BasePacket):
     targets: list[ItemTransferTargetSummary]
 
 
-class ItemUseSoundPacket(BasePacket):
+class WorldSoundEvent(BasePacket):
+    """Server-issued opaque playback identity and recipient-specific admission."""
+
+    playbackId: str = Field(default_factory=lambda: uuid4().hex)
+    acousticAdmission: Literal["accepted", "denied"] | None = None
+    acousticPlan: WorldAcousticSource | None = None
+
+
+class WorldSoundInterestResultPacket(BasePacket):
+    """Reject an expired, unauthorized or old-session claim without blocking startup."""
+
+    type: Literal["world_sound_interest_result"] = "world_sound_interest_result"
+    playbackId: str
+    action: Literal["begin", "release"]
+    accepted: bool
+
+
+class ItemUseSoundPacket(WorldSoundEvent):
     type: Literal["item_use_sound"]
     itemId: str
     sound: str
@@ -1993,7 +2020,7 @@ class ItemUseSoundPacket(BasePacket):
     range: int | None = None
 
 
-class WorldSoundPacket(BasePacket):
+class WorldSoundPacket(WorldSoundEvent):
     """One server-validated positional sound emitted by world geometry."""
 
     type: Literal["world_sound"]
@@ -2009,7 +2036,7 @@ class WorldSoundPacket(BasePacket):
     gain: float = 1.0
 
 
-class ItemClockAnnouncePacket(BasePacket):
+class ItemClockAnnouncePacket(WorldSoundEvent):
     type: Literal["item_clock_announce"]
     itemId: str
     sounds: list[str]

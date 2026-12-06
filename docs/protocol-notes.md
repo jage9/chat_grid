@@ -553,7 +553,7 @@ landing, or a ramp and the floor below it, remain separate; stepping between a
 ramp square and the floor square with the same coordinates is a new arrival. Incline names, landings, incline entrances and reachable platform exits come before named regions, items, doors and users. Exit entries name the destination platform and compass direction and carry that direction in `navigation`. The same exit eligibility is used by `move`, including whole position and elevation checks on an incline and blocking walls. Ordinary platforms also offer neighboring platform exits. Continuing on the same surface produces no exit notice. A client with Navigation enabled speaks these entries in server order and plays the same cue once per distinct navigation direction. With Navigation disabled, it presents only the remaining entries and their cues. Explicit location queries are independent of this preference.
 
 
-Elevator sound uses `welcome.worldConfig.elevatorAcoustics`, with `soundTransmission: 0.25` and `occlusionLowpassHz: 800` while the cabin is closed. The browser applies the wall barrier gain and cutoff curves as door phases open and close. Each distinct cabin contributes one barrier.
+Elevator sound plans contain the canonical closed cabin material (`soundTransmission: 0.25`, `occlusionLowpassHz: 800`) and any active door phase. The browser interpolates these supplied curves. Each distinct cabin contributes one barrier; the former global welcome material and browser geometry tracing path are retired.
 
 `elevator_position` carries `itemId` and integer `z` for a moving cabin. This transient height drives cabin ambience spatial position and range, including an empty car passing a listener. Welcome and item snapshots include optional `elevatorTravelZ` for a car in transit, so a joining client starts at the current height. Arrival uses the normal item upsert to clear it. Riders and carried items retain the existing authoritative progressive position updates. Intermediate heights are excluded from saved item state and checkpoints.
 
@@ -562,3 +562,32 @@ Elevator sound uses `welcome.worldConfig.elevatorAcoustics`, with `soundTransmis
 Each effect row includes server-ordered `contextActions`. Preview is a private device action. Stage controls and mutation actions carry their page and operation and submit with the menu revision. The browser presents these offers through the shared Commands menu.
 
 `effect_editor` requests the ordered menu for an item, ambiance, or local microphone chain. `effect_editor_result` supplies the current revision, stage list, labels, help and applicable operations. Numeric rows include a name, value, display value and range for the shared property controls and text field. Relative changes use the offered field operation. Direct entry sends the offered set action and a numeric `value`. Delay fields use milliseconds with a 0.01 ms step while their saved stage values retain the existing normalized representation. Send the offered operation with the revision that produced it. The grid rechecks item or builder access and refreshes a stale menu before another edit. World edits publish the usual item or ambiance update. Microphone settings stay per device. Existing single effects on saved items load as one-stage chains. Each listener renders the same authored chain with their own source distance for speaker delay.
+
+
+### Transient acoustic leases
+
+Every delivered `world_sound`, `item_use_sound` and `item_clock_announce` is
+decorated by the delivery layer with a server-issued opaque `playbackId`,
+`acousticAdmission` (`accepted` or `denied`) and, when accepted, its initial
+`acousticPlan`. This includes listener-relative doorway and bounded-item
+placement. The browser starts from that plan without a startup request roundtrip.
+It sends `world_sound_interest` with `action: begin` before decoding, then
+`action: release` when the owned sample or complete announcement sequence ends.
+The grid replies with `world_sound_interest_result` (`playbackId`, `action`,
+`accepted`); a denied begin cancels any pending or started playback.
+
+Claims are scoped to an authenticated current connection and an ID actually
+issued to it. Repeated begin/release are idempotent. A connection may own 4096
+issued pending plus active leases. At this limit only new admission is denied;
+existing active playback is never removed to make room. Unclaimed pending
+admissions expire after 60 seconds. Active leases have no elapsed-time or FIFO
+expiry. Failed transport, unavailable assets, disabled world audio and session
+teardown release ownership immediately where known. Decode cancellation prevents
+a late decoded buffer from starting after its lease has ended.
+
+Each active instance is a private `sound:<playbackId>` acoustic anchor. It uses
+the same listener/path/cabin indexes and `world_acoustics` deltas as continuous
+sources, including initially fully blocked paths and leaving/reentering range.
+Coordinates never serve as playback identity. Actor-local movement feedback is
+nonspatial device playback and requires no world-spatial lease. Its existing
+layer preference behavior is retained.

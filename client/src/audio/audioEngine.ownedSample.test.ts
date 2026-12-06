@@ -1,0 +1,90 @@
+import initialEvent from '../state/fixtures/transientAcoustics.json';
+import { expect, it, vi } from 'vitest';
+import { AudioEngine } from './audioEngine';
+import { WorldAcousticStore } from './worldAcoustics';
+import { WorldAudioRouter } from './worldAudio';
+import { sourceRegistry } from './sourceRegistry';
+
+function setup() {
+  const parameter = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn() });
+  const node = () => ({ connect: vi.fn((target: unknown) => target), disconnect: vi.fn() });
+  const source = { ...node(), start: vi.fn(), stop: vi.fn(), loop: false, buffer: null, onended: null as (() => void) | null };
+  const gain = { ...node(), gain: parameter() };
+  const filter = { ...node(), frequency: parameter() };
+  const panner = { ...node(), positionX: parameter(), positionY: parameter(), positionZ: parameter(), context: {} };
+  const context = { currentTime: 0, createBufferSource: vi.fn(() => source), createGain: () => gain,
+    createBiquadFilter: () => filter, createPanner: () => panner };
+  panner.context = context;
+  const audio = new AudioEngine();
+  vi.spyOn(audio, 'ensureContext').mockResolvedValue();
+  const internals = audio as unknown as { audioCtx: unknown; sfxGainNode: unknown; worldGainNode: unknown; getSampleBuffer: (url: string) => Promise<AudioBuffer> };
+  internals.audioCtx = context;
+  internals.sfxGainNode = node();
+  internals.worldGainNode = node();
+  const decode = vi.spyOn(internals, 'getSampleBuffer').mockResolvedValue({} as AudioBuffer);
+  return { audio, source, gain, context, decode };
+}
+
+const listener = { x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' };
+const position = { ...listener, x: 2, acousticAnchorId: 'sound:one' };
+
+it('starts a real buffer at zero transmission and reveals the same playback after a grid delta', async () => {
+  const { audio, source, gain } = setup();
+  const store = new WorldAcousticStore(() => 0);
+  const plan = initialEvent.acousticPlan;
+  store.apply({ type: 'world_acoustics', reset: false, upserts: [plan], removedIds: [] });
+  audio.setSpatialTransmissionResolver(source => store.mix(source.acousticAnchorId!));
+  const controller = new AbortController();
+  let ended = false;
+  const playback = audio.playOwnedSpatialSample('/long.ogg', position, listener, 1, 15, controller.signal).then(value => { ended = true; return value; });
+  await vi.waitFor(() => expect(source.start).toHaveBeenCalledOnce());
+  expect(gain.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 0, 0.02);
+  expect(ended).toBe(false);
+  store.apply({ type: 'world_acoustics', reset: false, upserts: [{ ...plan, gain: 1, lowpassHz: 20000 }], removedIds: [] });
+  audio.updateSpatialSamples(listener);
+  expect(gain.gain.setTargetAtTime.mock.lastCall![0]).toBeGreaterThan(0);
+  expect(source.start).toHaveBeenCalledOnce();
+  source.onended!();
+  expect(await playback).toBe(true);
+  expect(source.disconnect).toHaveBeenCalledOnce();
+});
+
+it('never starts an abandoned pending decode and releases an active graph on cancellation', async () => {
+  const first = setup();
+  let decoded!: (buffer: AudioBuffer) => void;
+  first.decode.mockImplementation(() => new Promise(resolve => { decoded = resolve; }));
+  const pendingController = new AbortController();
+  const pending = first.audio.playOwnedSpatialSample('/pending.ogg', position, listener, 1, 15, pendingController.signal);
+  await vi.waitFor(() => expect(first.decode).toHaveBeenCalled());
+  pendingController.abort();
+  decoded({} as AudioBuffer);
+  expect(await pending).toBe(false);
+  expect(first.context.createBufferSource).not.toHaveBeenCalled();
+
+  const active = setup();
+  const activeController = new AbortController();
+  const playing = active.audio.playOwnedSpatialSample('/playing.ogg', position, listener, 1, 15, activeController.signal);
+  await vi.waitFor(() => expect(active.source.start).toHaveBeenCalledOnce());
+  activeController.abort();
+  await playing;
+  expect(active.source.stop).toHaveBeenCalledOnce();
+  expect(active.source.disconnect).toHaveBeenCalledOnce();
+});
+
+it('preserves item ownership from a leased event and completes the lease when its registry owner is released', async () => {
+  const { audio, source, context } = setup();
+  const store = new WorldAcousticStore(() => 0);
+  const leases = { sendInterest: vi.fn(() => true), applyPlans: (message: Parameters<WorldAcousticStore['apply']>[0]) => store.apply(message) };
+  const router = new WorldAudioRouter(audio, () => listener, () => true, point => store.mix(point.acousticAnchorId!), leases);
+  const playback = router.playSequence(['/owned.ogg'], { ...initialEvent, itemId: 'item-owner', acousticAdmission: 'accepted' });
+  await vi.waitFor(() => expect(source.start).toHaveBeenCalledOnce());
+  const registry = sourceRegistry(context as unknown as AudioContext);
+  expect([...registry.sources.values()].map(entry => [entry.ownerId, entry.layer])).toEqual([['item-owner', 'item']]);
+  registry.releaseOwner('item-owner');
+  await playback;
+  expect(source.stop).toHaveBeenCalledOnce();
+  expect(registry.sources.size).toBe(0);
+  expect(leases.sendInterest.mock.calls).toEqual([['one', 'begin'], ['one', 'release']]);
+  router.cleanup();
+  expect(source.stop).toHaveBeenCalledOnce();
+});

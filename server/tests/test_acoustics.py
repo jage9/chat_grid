@@ -209,3 +209,66 @@ def test_door_timeline_samples_authoritative_phase(state, elapsed, gain):
     assert len(plan.barriers) == 1
     assert plan.barriers[0].phase == phase
     assert plan.barriers[0].strength == pytest.approx((1 - gain) / 0.75)
+
+
+@pytest.mark.parametrize(
+    "case",
+    json.loads(
+        (
+            Path(__file__).parents[2]
+            / "client/src/state/fixtures/retiredBrowserAcousticPaths.json"
+        ).read_text()
+    ),
+    ids=lambda case: case["name"],
+)
+def test_all_retired_browser_wall_cases_run_through_authoritative_evaluator(case):
+    """The retired tracer's 92 distinct cases remain checks of the production grid path."""
+    evaluator = evaluator_for(
+        [WallStructure.model_validate(row) for row in case["structures"]], {}
+    )
+    actual = evaluator.evaluate(
+        AcousticPoint(
+            **case["listener"], acoustic_zone_id=f"floor:{case['listener']['z']}"
+        ),
+        AcousticPoint(
+            **case["source"], acoustic_zone_id=f"floor:{case['source']['z']}"
+        ),
+    )
+    assert actual.gain == pytest.approx(case["expected"]["gain"])
+    assert actual.lowpass_hz == pytest.approx(case["expected"]["lowpassHz"])
+
+
+def test_retired_browser_edge_membership_case_uses_canonical_wall_edges():
+    run = WallStructure(
+        id="run", floorZ=0, startX=2, startY=3, orientation="horizontal", length=3
+    )
+    edges = set(StructureService.wall_edges(run))
+    assert (0, "horizontal", 2, 3) in edges
+    assert (0, "horizontal", 4, 3) in edges
+    assert (0, "horizontal", 5, 3) not in edges
+
+
+@pytest.mark.parametrize(
+    "state,elapsed,duration,expected",
+    [
+        ("opening", 0, 2600, 0.25),
+        ("opening", 1300, 2600, 0.625),
+        ("closing", 0, 3700, 1),
+        ("closing", 4000, 3700, 0.25),
+        ("arriving", 1500, 3000, 0.625),
+        ("arriving", 2000, 3000, 0.75),
+        ("arriving", 2250, 3000, 0.8125),
+        ("arriving", 3000, 3000, 1),
+    ],
+)
+def test_retired_browser_join_and_phase_cases_use_authoritative_timeline(
+    state, elapsed, duration, expected
+):
+    item = elevator(state)
+    phase = ElevatorAcousticPhase(
+        id=10, state=state, elapsedMs=elapsed, durationMs=duration
+    )
+    evaluator = evaluator_for([], {item.id: item}, lambda _item: phase)
+    assert evaluator.evaluate(
+        point(0, 0, zone="elevator:car"), point(0, 0)
+    ).gain == pytest.approx(expected)

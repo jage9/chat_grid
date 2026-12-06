@@ -462,13 +462,15 @@ export class AudioEngine {
     gain: number,
     range: number,
     loop: boolean,
+    signal?: AbortSignal,
   ): Promise<SpatialSamplePlayback | null> {
     await this.ensureContext();
     const { audioCtx, sfxGainNode } = this;
-    if (!audioCtx || !sfxGainNode) return null;
+    if (!audioCtx || !sfxGainNode || signal?.aborted) return null;
 
     try {
       const buffer = await this.getSampleBuffer(url);
+      if (signal?.aborted) return null;
       const source = audioCtx.createBufferSource();
       source.buffer = buffer;
       source.loop = loop;
@@ -498,15 +500,17 @@ export class AudioEngine {
       const finish = () => {
         if (completed) return;
         completed = true;
+        signal?.removeEventListener('abort', stop);
         this.activeSpatialSamples.delete(runtime);
-        source.disconnect();
-        disconnectSourceRenderer(renderer);
-        resolveEnded();
+        try { source.disconnect(); }
+        finally { try { disconnectSourceRenderer(renderer); } finally { resolveEnded(); } }
       };
       const stop = () => { if (!completed) { try { source.stop(); } finally { finish(); } } };
       source.onended = finish;
       ownSourceRenderer(renderer, stop);
+      signal?.addEventListener('abort', stop, { once: true });
       try { source.start(); } catch (error) { finish(); throw error; }
+
       return {
         finished,
         updateSource: (position) => {
@@ -524,6 +528,14 @@ export class AudioEngine {
     }
   }
 
+  /** Resolve at playback completion or cancellation; silent gain still owns its timeline. */
+  async playOwnedSpatialSample(url: string, source: SpatialAudioPosition, listener: SpatialAudioPosition,
+    gain: number, range: number, signal: AbortSignal): Promise<boolean> {
+    const playback = await this.startSpatialSample(url, source, listener, gain, range, false, signal);
+    if (playback) await playback.finished;
+    return playback !== null;
+  }
+
   /** Plays one spatial sample and resolves when playback finishes. */
   async playSpatialSampleAndWait(
     url: string, sourcePosition: SpatialAudioPosition, playerPosition: SpatialAudioPosition,
@@ -531,7 +543,6 @@ export class AudioEngine {
   ): Promise<void> {
     const playback = await this.startSpatialSample(url, sourcePosition, playerPosition, gain, range, false);
     await playback?.finished;
-
   }
 
   async playSample(url: string, gain = 1, fadeInMs = 0, waitForEnd = false): Promise<void> {

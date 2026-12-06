@@ -49,9 +49,9 @@ from .acoustic_zones import (
     client_position_packet,
     floor_acoustic_zone_id,
 )
-from .acoustics import cabin_barrier
 from .voice_acoustics import VoiceAcoustics
 from .world_acoustics import WorldAcoustics
+from .transient_acoustics import TransientAcoustics
 from .region_service import RegionError, RegionService
 from .travelator_service import TravelatorError, TravelatorService
 from .travelator_runtime import TravelatorRuntime
@@ -218,6 +218,7 @@ from .models import (
     TeleportTransitionPacket,
     WallStructure,
     WorldSoundPacket,
+    WorldSoundInterestPacket,
     WorldItem,
 )
 from .network_security import normalize_origin
@@ -625,6 +626,16 @@ class SignalingServer:
         )
         self.voice_acoustics = VoiceAcoustics(self)
         self.world_acoustics = WorldAcoustics(self)
+        self.transient_acoustics = TransientAcoustics(self)
+        self.delivery.register_transform(
+            TransientAcoustics.EVENTS,
+            self.transient_acoustics.decorate,
+            self.transient_acoustics.delivery_result,
+        )
+        self.delivery.register_projection(
+            (WelcomePacket, WorldRestoredPacket, UserLeftPacket),
+            self.transient_acoustics.project_cleanup,
+        )
         self.delivery.register_projection(
             WorldAcoustics.EVENTS, self.world_acoustics.project
         )
@@ -2007,6 +2018,7 @@ class SignalingServer:
                 LOGGER.exception(
                     "disconnect carried-item drop failed id=%s", disconnected.id
                 )
+            self.transient_acoustics.release_session(disconnected)
             self.travelator_runtime.release_client(disconnected)
             # Each step is guarded so one failure cannot skip the rest or
             # stop other users from hearing that this user left.
@@ -2132,7 +2144,6 @@ class SignalingServer:
                     exclude={"type"}
                 ),
                 "hearingRadius": self.hearing_radius,
-                "elevatorAcoustics": cabin_barrier(),
                 "movementMaxStepsPerTick": self.movement_max_steps_per_tick,
                 "floors": [
                     platform.model_dump(include={"id", "name", "z"})
@@ -4385,6 +4396,11 @@ class SignalingServer:
                         self.clients.pop(client.websocket, None)
                 if admitted:
                     await self._publish_authenticated_client(client)
+            return
+
+        if isinstance(packet, WorldSoundInterestPacket):
+            async with self._world_gate.operation():
+                await self.transient_acoustics.handle(client, packet)
             return
 
         if isinstance(packet, PingPacket):

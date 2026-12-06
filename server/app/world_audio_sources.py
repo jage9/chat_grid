@@ -25,6 +25,11 @@ def travelator_source_id(peer: str) -> str:
     return f"peer:{peer}:travelator"
 
 
+def sound_source_id(playback: str) -> str:
+    """Address one issued playback instance independently of its coordinates or asset."""
+    return f"sound:{playback}"
+
+
 def expanded(bounds: Bounds, radius: float) -> Bounds:
     """Inflate a source footprint for the conservative audible candidate query."""
     return Bounds(
@@ -65,11 +70,8 @@ class WorldAudioSource:
         )
 
 
-def item_sources(item: WorldItem) -> tuple[WorldAudioSource, ...]:
-    """Describe generic emission and the distinct instrument/cabin anchor roles."""
-    from .item_catalog import get_item_global_properties
-    from .items.registry import ITEM_AUDIO_SOURCE_PROVIDERS
-
+def item_source_bounds(item: WorldItem) -> tuple[Bounds, tuple[float, ...]]:
+    """Share nearest-point placement between continuous and item-use events."""
     floors = tuple(
         float(z)
         for z in item.params.get("floorZs", ())
@@ -83,6 +85,15 @@ def item_sources(item: WorldItem) -> tuple[WorldAudioSource, ...]:
         item.endY if item.endY is not None else item.y,
         max(floors, default=item.endZ if item.endZ is not None else item.z),
     )
+    return bounds, floors
+
+
+def item_sources(item: WorldItem) -> tuple[WorldAudioSource, ...]:
+    """Describe generic emission and the distinct instrument/cabin anchor roles."""
+    from .item_catalog import get_item_global_properties
+    from .items.registry import ITEM_AUDIO_SOURCE_PROVIDERS
+
+    bounds, floors = item_source_bounds(item)
     raw = item.params.get(
         "emitRange", get_item_global_properties(item.type)["emitRange"]
     )
