@@ -188,6 +188,44 @@ async def test_closed_end_remains_visible_as_closed(climb_world):
     }
 
 
+async def test_closed_side_entrance_remains_visible(climb_world):
+    world, _send = climb_world
+    world.server.incline_service.add(
+        dict(
+            name="West stairs",
+            startX=5,
+            startY=5,
+            startZ=0,
+            direction="east",
+            length=4,
+            stepLengthTenths=10,
+            heightChangeTenths=10,
+            entryEnds="start",
+        )
+    )
+    world.server.platform_service.platforms["upper-approach"] = Platform(
+        id="upper-approach",
+        name="Upper approach",
+        startX=10,
+        startY=5,
+        endX=11,
+        endY=5,
+        z=4,
+    )
+    actor = world.join("Climber", x=10, y=5, z=4)
+    navigation(world, actor)
+    actor.x = 11
+    navigation(world, actor)
+    actor.x = 10
+    announced = navigation(world, actor)
+    assert announced is not None
+    entry = next(
+        row for row in announced.entries if row.label.startswith("West stairs,")
+    )
+    assert entry.label == "West stairs, closed entrance west"
+    assert entry.navigation.model_dump() == {"dx": -1, "dy": 0, "dz": 0}
+
+
 async def test_disabling_entry_during_timed_departure_cancels_boarding(
     climb_world, monkeypatch
 ):
