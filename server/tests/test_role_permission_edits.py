@@ -62,6 +62,18 @@ async def test_only_strict_role_promotions_notify_the_grid(world):
             ),
             message,
         )
+    offline = auth.register("offline", "password99", role="writer").user
+    await check(
+        dict(
+            type="admin_user_set_role",
+            userId=offline.id,
+            roleId=auth.get_role_by_name("user")["id"],
+        )
+    )
+    promoted = auth.get_user_by_id(offline.id)
+    assert promoted and promoted.role == "user"
+    waiting = auth.register("waiting", "password99", role="writer").user
+    world.join("Waiting", user_id=waiting.id, world_ready=False)
     await check(
         dict(
             type="admin_role_delete",
@@ -70,6 +82,8 @@ async def test_only_strict_role_promotions_notify_the_grid(world):
         ),
         "River was promoted to user.",
     )
+    reassigned = auth.get_user_by_id(waiting.id)
+    assert reassigned and reassigned.role == "user"
 
 
 async def test_builder_categories_and_stale_edit_follow_role_changes(world):
