@@ -122,7 +122,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 
 - `chat_submit_result` acknowledges one draft by `requestId` with `ok`, `message`, `private` and `action`. The client retains a failed draft, ignores stale acknowledgements and closes the current compose view only after success. Acknowledgements add no chat-history echo.
 - The grid supplies `worldConfig.chatDeliveryPolicy` in the welcome packet. The browser client waits `acknowledgementTimeoutMs` (currently 10 seconds) before showing `acknowledgementTimeoutMessage` for the pending draft. The draft stays available for manual retry. Check chat history first because delivery may have succeeded.
-- `chat_message`: system and user chat stream.
+- `chat_message`: system and user chat stream. A system line can include `sound: "notify"` to play the grid's notification cue once. The grid sends this with role promotions.
 - `private_message` carries `direction`, `peerNickname` and `message`. Only the recipient gets the incoming copy. The sender gets an outgoing copy after the recipient's socket write succeeds, or a private error if delivery fails.
 - `pong`: ping response.
 - `nickname_result`: accepted/rejected nickname result.

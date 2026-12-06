@@ -347,6 +347,16 @@ describe('elevator landing doors', () => {
   });
 });
 
+it('adds one role promotion to history and plays the grid-requested notification once', async () => {
+  const { handler, pushChatMessage, playSample } = setupRemoteMovement({
+    SYSTEM_SOUND_URLS: { notify: '/sounds/notify.ogg', logon: '', logout: '' },
+  });
+  const message = 'River was promoted to editor.';
+  await handler(incomingMessageSchema.parse({ type: 'chat_message', system: true, sound: 'notify', message }));
+  expect(pushChatMessage.mock.calls).toEqual([[message]]);
+  expect(playSample.mock.calls).toEqual([['/sounds/notify.ogg', 1]]);
+});
+
 describe('private message announcements', () => {
   it.each(['incoming', 'outgoing'] as const)('adds one labeled history line and private cue for %s delivery', async (direction) => {
     const { handler, pushChatMessage, playSample } = setupRemoteMovement();
