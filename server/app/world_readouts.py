@@ -420,11 +420,18 @@ def project_arrival(
         features[f"platform-exit/{exit.platform.id}"] = _navigation_entry(
             exit.label, exit.dx, exit.dy
         )
-    for flight, _, dx, dy in reachable_incline_entries(server, actor):
+    for flight, progress, dx, dy in reachable_incline_entries(
+        server, actor, include_closed=True
+    ):
         if flight.id == origin_incline:
             continue
         direction = COMPASS_NAMES[COMPASS_STEPS.index((dx, dy))]
-        label = f"{flight.name}, entrance {direction}"
+        closed = not flight.allows_entry_at(progress)
+        label = (
+            f"{flight.name}, closed entrance {direction}"
+            if closed
+            else f"{flight.name}, entrance {direction}"
+        )
         features[f"incline-entry/{flight.id}/{direction}"] = _navigation_entry(
             label, dx, dy
         )
@@ -475,43 +482,31 @@ def _incline_features(
     incline: Incline | None,
     landed_from: str | None,
 ) -> dict[str, LocationArrivalEntry]:
-    """Name the incline while on it; on an endpoint, the landing and its entrances.
-
-    The landing platform is named only on the step that arrives from an
-    incline, and that incline's own entrance here is left out.
-    """
+    """Report incline entrances at endpoints without repeating surface names."""
     if incline is not None:
-        dx, dy = incline.vector
-        grade = 0
-        if actor.discovery_position is not None:
-            last_x, last_y, last_z, _, last_incline = actor.discovery_position
-            previous = (
-                actor.discovery_climb_progress
-                if last_incline == incline.id
-                else incline.progress_at(last_x, last_y, last_z)
-            )
-            progress_delta = (
-                actor.incline_progress - previous
-                if actor.incline_progress is not None and previous is not None
-                else dx * (actor.x - last_x) + dy * (actor.y - last_y)
-            )
-            grade = (progress_delta > 0) - (progress_delta < 0)
-        return {
-            f"incline/{incline.id}": _navigation_entry(
-                incline.name, dx * grade, dy * grade, grade
-            )
-        }
+        return {}
     features: dict[str, LocationArrivalEntry] = {}
-    platform = server.platform_service.platform_at(actor.x, actor.y, actor.z)
-    if landed_from is not None and platform is not None:
-        features[f"landing/{platform.id}"] = _navigation_entry(platform.name)
     if actor.elevator_id is None:
-        for entrance in server.incline_service.entrances_at(actor.x, actor.y, actor.z):
+        for entrance in server.incline_service.entrances_at(
+            actor.x, actor.y, actor.z, include_closed=True
+        ):
             if entrance.incline.id != landed_from:
                 # Keyed by what is said, so a wide staircase built from
                 # parallel one-square inclines reads once along its foot.
-                dx, dy = entrance.step
-                features[f"entrance/{entrance.label}"] = _navigation_entry(
-                    entrance.label, dx, dy, 1 if entrance.end == "lower" else -1
+                label = (
+                    f"{entrance.label}, closed to entry"
+                    if not entrance.enabled
+                    else entrance.label
+                )
+                dx, dy = (
+                    entrance.step
+                    if entrance.incline.vector != (0, 0)
+                    else entrance.facing_step
+                )
+                features[f"entrance/{label}"] = _navigation_entry(
+                    label,
+                    dx,
+                    dy,
+                    1 if entrance.end == "lower" else -1,
                 )
     return features

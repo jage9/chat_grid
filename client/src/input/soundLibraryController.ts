@@ -183,7 +183,7 @@ export function createSoundLibraryController(deps: Dependencies) {
       { id: 'link', label: 'Link', tooltip: 'Choose a linked recording, live stream or playlist.', run: () => { source = 'link'; filter = ''; renderList(); } },
     ];
     if (picker.allowNone) options.push({ id: 'none', label: 'None', tooltip: 'Clear this sound.', run: () => select('none') });
-    show(picker.title, options, closePicker);
+    show(picker.title, options, closePicker, source);
   }
 
   async function refresh(focusId?: string, message?: string, showList = false): Promise<void> {
@@ -192,7 +192,23 @@ export function createSoundLibraryController(deps: Dependencies) {
     const response = await request({ action: 'list', purpose: active.purpose });
     if (!response || picker !== active) return;
     catalog = response;
-    if (!response.ok) { deps.status(response.message); return; }
+    if (!response.ok) {
+      if (view === 'busy' && !source) sources();
+      deps.status(response.message);
+      return;
+    }
+    if (!source && view === 'busy') {
+      const current = active.current;
+      const assigned = response.sounds?.find(sound =>
+        current === `sound:${sound.id}` || current === sound.url || current === sound.sourceUrl ||
+        (sound.source === 'builtin' && (sound.id === `builtin-${current}` || sound.id === `builtin-ambiance-${current}`)));
+      if (assigned) {
+        source = assigned.source === 'link' ? 'link' : 'sound';
+        selectedId = assigned.id;
+        renderList(selectedId);
+      } else sources();
+      return;
+    }
     selectedId = focusId ?? selectedId;
     if (source && (view === 'list' || showList)) renderList(selectedId);
     if (message) deps.status(message);
@@ -243,8 +259,8 @@ export function createSoundLibraryController(deps: Dependencies) {
   function addLink(resource?: SoundResource): void {
     let name = resource?.name ?? '';
     let link = resource?.sourceUrl ?? resource?.url ?? '';
-    const urlPrompt = () => prompt('Public HTTPS URL', link, 2048, url => {
-      if (!url.trim()) { deps.status('Enter a public HTTPS URL.'); return; }
+    const urlPrompt = () => prompt('Public audio URL', link, 2048, url => {
+      if (!url.trim()) { deps.status('Enter a public HTTP or HTTPS audio URL.'); return; }
       link = url.trim();
       const allowed: SoundKind[] = picker?.purpose === 'one-shot' ? ['recording'] : picker?.purpose === 'ambiance' ? ['recording', 'stream'] : ['recording', 'stream', 'playlist'];
       view = 'actions';
@@ -384,8 +400,12 @@ export function createSoundLibraryController(deps: Dependencies) {
   function open(active: SoundPickerRequest): void {
     close();
     returnMode = deps.state.mode;
-    picker = active; catalog = null; source = undefined; filter = ''; selectedId = active.current?.startsWith('sound:') ? active.current.slice(6) : undefined;
-    sources();
+    picker = active; catalog = null; source = undefined; filter = ''; selectedId = undefined;
+    if (active.current && active.current !== 'none') {
+      view = 'busy';
+      deps.state.mode = 'soundLibrary';
+      deps.focus();
+    } else sources();
     void refresh();
   }
 

@@ -51,30 +51,30 @@ class PlaylistEntry(BaseModel):
 
 
 def public_sound_url(value: str) -> str:
-    """Normalize a public HTTPS URL and convert ordinary Dropbox share links."""
+    """Validate public HTTP and HTTPS sound links and normalize Dropbox shares."""
     value = value.strip()
     try:
         parts = urlsplit(value)
         host = parts.hostname
         parts.port
     except ValueError as exc:
-        raise SoundSourceError("Enter a valid public HTTPS link.") from exc
+        raise SoundSourceError("Enter a valid public HTTP or HTTPS link.") from exc
     if (
         not host
-        or parts.scheme != "https"
+        or parts.scheme not in {"http", "https"}
         or parts.username is not None
         or parts.password is not None
         or len(value) > MAX_URL_LENGTH
         or any(char.isspace() or ord(char) < 32 for char in value)
         or "\\" in value
     ):
-        raise SoundSourceError("Enter a valid public HTTPS link.")
+        raise SoundSourceError("Enter a valid public HTTP or HTTPS link.")
     try:
         literal = ip_address(host)
     except ValueError:
         literal = None
     if literal is not None and not literal.is_global:
-        raise SoundSourceError("Sound links must point to a public HTTPS server.")
+        raise SoundSourceError("Sound links must point to a public server.")
     if host in {"www.dropbox.com", "dropbox.com"} and parts.path.startswith(
         ("/s/", "/scl/fi/")
     ):
@@ -85,7 +85,7 @@ def public_sound_url(value: str) -> str:
         ]
         query.append(("raw", "1"))
         return urlunsplit(parts._replace(query=urlencode(query), fragment=""))
-    return urlunsplit(parts._replace(fragment=""))
+    return value if parts.scheme == "http" else urlunsplit(parts._replace(fragment=""))
 
 
 def recording_mime(header: bytes) -> str:
@@ -195,7 +195,7 @@ def playlist_entries(data: bytes, *, base: str = "") -> list[PlaylistEntry]:
             url = public_sound_url(urljoin(base, value) if base else value)
         except SoundSourceError as exc:
             raise SoundSourceError(
-                f"Playlist entry {index} needs a public HTTPS audio URL."
+                f"Playlist entry {index} needs a public HTTP or HTTPS audio URL."
             ) from exc
         try:
             duration = float(length)
@@ -220,13 +220,12 @@ def playlist_entries(data: bytes, *, base: str = "") -> list[PlaylistEntry]:
 
 
 def probe_sound(url: str, kind: SoundKind) -> tuple[str, list[PlaylistEntry]]:
-    """Inspect a public sound source and keep relative playlists based on the final URL."""
+    """Check an accepted source using its original transport and validated redirects."""
     try:
         with open_validated_public_url(
             public_sound_url(url),
             headers={"User-Agent": "ChatGrid sound source check"},
             timeout=3,
-            allow_http=False,
         ) as (resolved_url, response):
             if response.status in (401, 403):
                 raise SoundSourceError(
