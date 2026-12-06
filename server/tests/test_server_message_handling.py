@@ -892,6 +892,8 @@ async def test_auth_login_failure_message_is_generic(
 async def test_auth_login_defers_activation_until_welcome_ready(
     world: World,
 ) -> None:
+    from app.models import WorldAcousticsPacket
+
     server, transport = world.server, world.transport
     observer = world.join("observer", x=40, y=40)
     username = f"ready_{uuid.uuid4().hex[:8]}"
@@ -915,6 +917,9 @@ async def test_auth_login_defers_activation_until_welcome_ready(
         for packet in transport.packets_to(observer)
     )
 
+    assert not transport.packets_of_type(client, WorldAcousticsPacket)
+    assert not transport.packets_of_type(observer, WorldAcousticsPacket)
+
     transport.clear()
     await server._handle_message(client, json.dumps({"type": "welcome_ready"}))
 
@@ -923,13 +928,40 @@ async def test_auth_login_defers_activation_until_welcome_ready(
     welcome = transport.last_packet_of_type(client, WelcomePacket)
     assert not welcome.preflight
     assert welcome.items is not None and welcome.uiDefinitions is not None
-    assert [getattr(packet, "type", "") for packet in transport.packets_to(observer)][
-        -3:
-    ] == [
+    observer_packets = transport.packets_to(observer)
+    assert [
+        getattr(packet, "type", "")
+        for packet in observer_packets
+        if not isinstance(packet, WorldAcousticsPacket)
+    ][-3:] == [
         "update_position",
         "update_nickname",
         "chat_message",
     ]
+    observer_types = [getattr(packet, "type", "") for packet in observer_packets]
+    assert (
+        observer_types.index("update_position")
+        < observer_types.index("world_acoustics")
+        < observer_types.index("update_nickname")
+    )
+    client_packets = transport.packets_to(client)
+    assert client_packets.index(welcome) < next(
+        index
+        for index, packet in enumerate(client_packets)
+        if isinstance(packet, WorldAcousticsPacket)
+    )
+    deliveries = transport.all_deliveries()
+    admitted_at = next(
+        index
+        for index, (recipient, packet) in enumerate(deliveries)
+        if recipient is client and packet is welcome
+    )
+    projected_at = next(
+        index
+        for index, (recipient, packet) in enumerate(deliveries)
+        if recipient is observer and isinstance(packet, WorldAcousticsPacket)
+    )
+    assert admitted_at < projected_at
     presence = transport.last_packet_of_type(observer, BroadcastPositionPacket)
     assert presence.userId == client.user_id
     assert (presence.id, presence.x, presence.y, presence.z) == (
