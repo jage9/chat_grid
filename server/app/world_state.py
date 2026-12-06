@@ -26,7 +26,7 @@ from .region_service import RegionService
 from .travelator_service import TravelatorService
 from .incline_service import InclineService
 from .platform_service import PlatformService
-from .sound_library import SoundLibrary
+from .sound_library import SoundLibrary, normalize_radio_sources
 from .state_files import _sync_directory, write_json_atomic
 from .structure_service import StructureService
 
@@ -323,6 +323,9 @@ class WorldStateStore:
                     "The active world generation is incomplete or unreadable."
                 )
 
+        if sounds is not None:
+            sounds.migrate_radios(items)
+
     def _register_service(
         self, name: str, filename: str, service: DurableService, staged: DurableService
     ) -> None:
@@ -385,6 +388,11 @@ class WorldStateStore:
             normalized = {
                 name: self.datasets[name].normalize(data[name]) for name in ordered
             }
+            if "sounds" in normalized:
+                normalized["items"], normalized["sounds"] = normalize_radio_sources(
+                    cast(list[dict], normalized["items"]),
+                    cast(list[dict], normalized["sounds"]),
+                )
             if "platforms" in normalized:
                 geometry = PlatformService(state_file=None)
                 geometry.restore_state(normalized["platforms"])

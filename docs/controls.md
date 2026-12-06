@@ -147,6 +147,10 @@ Right-click the current selection, press the Applications key, **Shift+F10**, or
 
 **Shift+Enter** starts or stops a private preview. For voice it monitors the active microphone. A placed source can use **Delay** to play one delayed signal. Set **Base delay** from 0 to 1000 ms for a fixed time and **Delay per square** from 0 to 10 ms for extra time with listener distance. Both controls adjust in 0.01 ms steps. At 20 ms base and 2 ms per square, a listener ten squares away gets 40 ms of delay. The combined delay tops out at five seconds. Echo adds repeats separately.
 
+### Sound selection
+
+Sound fields first offer **Sound** and **Link**, then the corresponding list. **Add** is first when permitted. Browse with the shared list controls, press Enter to select, or use Shift+Enter for a private preview. Applications, Shift+F10, Shift+K and right-click open the selected source's actions. Commands includes **Filter sounds**. Adding a link or naming an upload uses the standard text entry controls. Escape returns through the lists to the property.
+
 ## Text Entry Modes (`nickname`, `chat`, `itemPropertyEdit`, `worldBuilderPropertyEdit`)
 
 - `Enter`: Confirm

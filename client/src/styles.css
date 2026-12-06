@@ -400,36 +400,6 @@ canvas {
   background: rgb(0 0 0 / 72%);
 }
 
-.sound-library {
-  width: min(32rem, calc(100vw - 2rem));
-  max-height: 80dvh;
-  border: 1px solid #64748b;
-  border-radius: 8px;
-  background: #111827;
-  color: #f9fafb;
-}
-
-.sound-library::backdrop {
-  background: rgb(0 0 0 / 72%);
-}
-
-.sound-library label {
-  display: grid;
-  gap: 0.25rem;
-  margin: 0.5rem 0;
-}
-
-.sound-library input,
-.sound-library select,
-.sound-library progress {
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.sound-library button {
-  margin: 0.35rem 0.35rem 0 0;
-}
-
 .mobile-command-header {
   display: flex;
   align-items: center;

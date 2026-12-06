@@ -778,6 +778,9 @@ const optionSelector = createOptionSelector({
   cancel: () => audio.sfxUiCancel(),
 });
 const soundLibrary = createSoundLibraryController({
+  state, status: updateStatus, announce: announceMenuEntry, focus: () => dom.canvas.focus(),
+  applyTextInputEdit, setReplaceTextOnNextType: value => { replaceTextOnNextType = value; },
+  confirm: request => confirmationController.open(request),
   send: message => signaling.send(message),
   url: resolveIncomingSoundUrl,
   blip: () => audio.sfxUiBlip(),
@@ -1380,6 +1383,7 @@ function textInputMaxLengthForMode(mode: typeof state.mode): number | null {
   }
   if (mode === 'micGainEdit') return 8;
   if (mode === 'effectSelect') return effectEditor.getTextEntry()?.maxLength ?? null;
+  if (mode === 'soundLibrary') return soundLibrary.getTextEntry()?.maxLength ?? null;
   if (mode === 'adminRoleNameEdit') return adminController.roleNameField()?.maxLength ?? null;
   if (mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry()?.maxLength ?? null;
   if (mode === 'checkpointLabel') return state.checkpointUi?.labelField.maxLength ?? 0;
@@ -1416,6 +1420,7 @@ function isTextEditingMode(mode: typeof state.mode): boolean {
     mode === 'itemPropertyEdit' ||
     mode === 'micGainEdit' ||
     (mode === 'effectSelect' && effectEditor.getTextEntry() !== null) ||
+    (mode === 'soundLibrary' && soundLibrary.getTextEntry() !== null) ||
     mode === 'adminRoleNameEdit' ||
     mode === 'adminGridSettingsEdit' ||
     mode === 'checkpointLabel' ||
@@ -2504,6 +2509,7 @@ function openItemContext(itemId: string): void {
 
 function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = state.sortedPeerIds[state.listIndex]): Array<CommandDescriptor & { run: () => void | Promise<void> }> {
   if (mode === 'effectSelect') return effectEditor.getContextCommands();
+  if (mode === 'soundLibrary') return soundLibrary.getContextCommands();
   if (mode === 'listItems') return itemContextActions(state.sortedItemIds[state.itemListIndex]);
   if (mode === 'listUsers') {
     return getUserActions(peerId, {
@@ -2537,7 +2543,7 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = state
 }
 
 function canOpenCommandPaletteInMode(mode: GameMode): boolean {
-  return mode === 'normal' || mode === 'listUsers' || mode === 'listItems' || (mode === 'effectSelect' && effectEditor.getTextEntry() === null) || mode === 'commandPalette' || itemBehaviorRegistry.canOpenModeCommandPalette(mode);
+  return mode === 'normal' || mode === 'listUsers' || mode === 'listItems' || (mode === 'effectSelect' && effectEditor.getTextEntry() === null) || (mode === 'soundLibrary' && soundLibrary.getTextEntry() === null) || mode === 'commandPalette' || itemBehaviorRegistry.canOpenModeCommandPalette(mode);
 }
 
 function refreshCommandPalette(): void {
@@ -3032,6 +3038,7 @@ function handleModeInput(input: ModeInput): void {
         handleMicGainEditModeInput(currentCode, currentKey, currentCtrlKey),
       commandPalette: ({ code: currentCode, key: currentKey }) => handleCommandPaletteModeInput(currentCode, currentKey),
       effectSelect: ({ code, key, shiftKey, ctrlKey }) => effectEditor.key(code, key, shiftKey, ctrlKey),
+      soundLibrary: ({ code, key, shiftKey, ctrlKey }) => soundLibrary.key(code, key, shiftKey, ctrlKey, state.keysPressed[code] === true),
       helpView: ({ code: currentCode }) => handleHelpViewModeInput(currentCode),
       listUsers: ({ code: currentCode, key: currentKey }) => handleListModeInput(currentCode, currentKey),
       listItems: ({ code: currentCode, key: currentKey }) => handleListItemsModeInput(currentCode, currentKey),
@@ -3132,6 +3139,7 @@ function getMobileTextEntry(): MobileTextEntry | null {
   if (state.mode === 'doorSettingsEdit') return doorControls.getSettingsTextEntry();
   if (state.mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry();
   if (state.mode === 'effectSelect') return effectEditor.getTextEntry();
+  if (state.mode === 'soundLibrary') return soundLibrary.getTextEntry();
   const maxLength = textInputMaxLengthForMode(state.mode);
   if (maxLength === null) return null;
   if (state.mode === 'chat') {
@@ -3342,7 +3350,8 @@ void loadGridBranding(withBase('auth/session/branding'), dom.connectionStatus, a
 
 // Pointer item actions use the same command palette and confirmation controls as keyboard actions.
 function openPointerItemMenu(event: MouseEvent): void {
-  if (state.running && state.mode === 'effectSelect' && effectEditor.getTextEntry() === null) {
+  if (state.running && ((state.mode === 'effectSelect' && effectEditor.getTextEntry() === null)
+    || (state.mode === 'soundLibrary' && soundLibrary.getTextEntry() === null))) {
     event.preventDefault();
     dom.canvas.focus();
     openCommandPalette();
