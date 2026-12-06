@@ -11,6 +11,7 @@ from websockets.asyncio.server import ServerConnection
 from app.client import ClientConnection
 from app.delivery import RecordingTransport
 from app.models import AuthResultPacket, ItemActionResultPacket, WelcomePacket
+from tools.wire_json import rows_json
 
 if TYPE_CHECKING:
     from app.server import SignalingServer
@@ -149,4 +150,4 @@ async def serialized_session(
     capture("reconnect-admission")
     await server._disconnect_client(reconnect)
     await server.item_runtime.shutdown()
-    return json.dumps(rows, ensure_ascii=False, indent=2) + "\n"
+    return rows_json(rows)

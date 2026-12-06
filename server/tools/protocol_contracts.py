@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 from app import models
 from app.items.runtime_packets import RuntimePacketRegistry
 from app.sound_library import SoundLibraryResult, SoundLibraryUpdate
+from tools.wire_json import rows_json, schemas_json
 
 # These are internal inputs to the chat intent handler, never outbound packets.
 INTERNAL_MODELS = {"ChatMessagePacket", "PrivateMessagePacket"}
@@ -315,25 +316,16 @@ def artifacts(request_models: dict[str, type[BaseModel]]) -> dict[str, str]:
     responses = [case for case in cases if case["direction"] == "response"]
     return {
         "client/src/network/generated/requests.ts": request_types(request_models),
-        "client/src/network/generated/requestSchemas.json": json.dumps(
+        "client/src/network/generated/requestSchemas.json": schemas_json(
             {
                 kind: model.model_json_schema()
                 for kind, model in sorted(request_models.items())
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n",
-        "client/src/network/fixtures/requestExamples.json": json.dumps(
-            [case for case in cases if case["direction"] == "request"],
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n",
-        "client/src/network/fixtures/wireContracts.json": json.dumps(
-            responses, ensure_ascii=False, indent=2
-        )
-        + "\n",
+            }
+        ),
+        "client/src/network/fixtures/requestExamples.json": rows_json(
+            [case for case in cases if case["direction"] == "request"]
+        ),
+        "client/src/network/fixtures/wireContracts.json": rows_json(responses),
     }
 
 
