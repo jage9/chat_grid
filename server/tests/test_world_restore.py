@@ -1,7 +1,5 @@
 """Runtime retirement during live checkpoint restoration."""
 
-import asyncio
-
 import pytest
 
 from app.models import BroadcastPositionPacket, WorldRestoredPacket
@@ -32,7 +30,7 @@ async def test_restore_cancels_old_work_before_it_runs_and_releases_riders(world
         rider.x = 30
 
     # This runnable already occupies a place on the loop's ready queue.
-    old_task = asyncio.create_task(stale_move())
+    old_task = server.item_runtime.elevator._work.spawn("removed-car", stale_move())
     server.item_runtime.elevator._tasks["removed-car"] = old_task
     server.item_runtime.piano.active_keys_by_client[rider.id] = {
         ("piano", "expired-session", "C4"): 60
