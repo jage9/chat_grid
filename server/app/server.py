@@ -51,6 +51,7 @@ from .acoustic_zones import (
 )
 from .acoustics import cabin_barrier
 from .voice_acoustics import VoiceAcoustics
+from .world_acoustics import WorldAcoustics
 from .region_service import RegionError, RegionService
 from .travelator_service import TravelatorError, TravelatorService
 from .travelator_runtime import TravelatorRuntime
@@ -623,6 +624,10 @@ class SignalingServer:
             self._project_movement_policy,
         )
         self.voice_acoustics = VoiceAcoustics(self)
+        self.world_acoustics = WorldAcoustics(self)
+        self.delivery.register_projection(
+            WorldAcoustics.EVENTS, self.world_acoustics.project
+        )
         self.delivery.register_projection(
             (
                 WelcomePacket,

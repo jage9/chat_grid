@@ -44,7 +44,7 @@ type SoundSpec = {
 };
 
 type OutputMode = 'stereo' | 'mono';
-export type SpatialAudioPosition = { x: number; y: number; z: number; acousticZoneId: string };
+export type SpatialAudioPosition = { x: number; y: number; z: number; acousticZoneId: string; acousticAnchorId?: string };
 
 type SpatialSamplePosition = SpatialAudioPosition & { itemId?: string };
 
@@ -63,6 +63,7 @@ type ActiveSpatialSampleRuntime = {
   sourceY: number;
   sourceZ: number;
   sourceAcousticZoneId: string;
+  acousticAnchorId?: string;
   range: number;
   baseGain: number;
   gainNode: GainNode;
@@ -489,6 +490,7 @@ export class AudioEngine {
         sourceY: sourcePosition.y,
         sourceZ: sourcePosition.z,
         sourceAcousticZoneId: sourcePosition.acousticZoneId,
+        acousticAnchorId: sourcePosition.acousticAnchorId,
         range: Math.max(1, range),
         baseGain: gain,
         gainNode,
@@ -517,6 +519,7 @@ export class AudioEngine {
           runtime.sourceY = position.y;
           runtime.sourceZ = position.z;
           runtime.sourceAcousticZoneId = position.acousticZoneId;
+          runtime.acousticAnchorId = position.acousticAnchorId;
         },
         stop: () => {
           if (stopped) return;
@@ -560,6 +563,7 @@ export class AudioEngine {
         sourceY: sourcePosition.y,
         sourceZ: sourcePosition.z,
         sourceAcousticZoneId: sourcePosition.acousticZoneId,
+        acousticAnchorId: sourcePosition.acousticAnchorId,
         range: Math.max(1, range),
         baseGain: gain,
         gainNode,
@@ -754,6 +758,7 @@ export class AudioEngine {
         y: sample.sourceY,
         z: sample.sourceZ,
         acousticZoneId: sample.sourceAcousticZoneId,
+        acousticAnchorId: sample.acousticAnchorId,
       },
       playerPosition,
     );

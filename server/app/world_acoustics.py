@@ -1,0 +1,456 @@
+"""Incremental continuous world-audio plans, independent of microphone authorization."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from math import dist
+from typing import TYPE_CHECKING
+
+from .acoustics import AcousticEvaluator, AcousticPlan, AcousticPoint
+from .client import ClientConnection
+from .models import (
+    AmbianceRemovePacket,
+    AmbianceUpsertPacket,
+    BroadcastPositionPacket,
+    BroadcastTeleportCompletePacket,
+    ItemElevatorStatusPacket,
+    ItemRemovePacket,
+    ItemUpsertPacket,
+    ElevatorPositionPacket,
+    StructureRemovePacket,
+    StructureUpsertPacket,
+    UserLeftPacket,
+    VoiceAcousticBarrier,
+    WelcomePacket,
+    WorldAcousticSource,
+    WorldAcousticsPacket,
+    WorldRestoredPacket,
+    WallStructure,
+    WorldItem,
+)
+from .spatial_volumes import Bounds, SpatialVolumes
+from .voice_acoustics import acoustic_point
+from .world_audio_sources import (
+    WorldAudioCatalog,
+    WorldAudioSource,
+    ambiance_source,
+    expanded,
+    item_sources,
+    travelator_source_id,
+)
+
+if TYPE_CHECKING:
+    from .server import SignalingServer
+
+
+def path_bounds(first: AcousticPoint, second: AcousticPoint) -> Bounds:
+    """Conservatively index each acoustic segment for selective geometry invalidation."""
+    return Bounds(
+        min(first.x, second.x),
+        min(first.y, second.y),
+        min(first.z, second.z),
+        max(first.x, second.x),
+        max(first.y, second.y),
+        max(first.z, second.z),
+    )
+
+
+def wall_bounds(wall: WallStructure) -> Bounds:
+    """Include the half-cell wall plane and its full vertical acoustic extent."""
+    x, y = wall.startX, wall.startY
+    return Bounds(
+        x - 0.5,
+        y - 0.5,
+        wall.floorZ,
+        x + (wall.length if wall.orientation == "horizontal" else 0.5),
+        y + (wall.length if wall.orientation == "vertical" else 0.5),
+        wall.floorZ + wall.height,
+    )
+
+
+@dataclass(frozen=True)
+class _Entry:
+    source: AcousticPoint
+    plan: AcousticPlan
+    sampled_at: int
+
+    def semantic(self) -> tuple:
+        # Elapsed phase time changes on the device, not in incremental equality.
+        return (
+            self.source,
+            self.plan.walls,
+            tuple(
+                (
+                    barrier.zone_id,
+                    barrier.sound_transmission,
+                    barrier.occlusion_lowpass_hz,
+                    barrier.strength if barrier.phase is None else None,
+                    (barrier.phase.id, barrier.phase.state, barrier.phase.durationMs)
+                    if barrier.phase
+                    else None,
+                )
+                for barrier in self.plan.barriers
+            ),
+        )
+
+
+class WorldAcoustics:
+    """Index sources, listeners and subscribed paths; serialize only changed entries."""
+
+    EVENTS = (
+        WelcomePacket,
+        WorldRestoredPacket,
+        BroadcastPositionPacket,
+        BroadcastTeleportCompletePacket,
+        ItemUpsertPacket,
+        ItemRemovePacket,
+        ItemElevatorStatusPacket,
+        AmbianceUpsertPacket,
+        AmbianceRemovePacket,
+        ElevatorPositionPacket,
+        StructureUpsertPacket,
+        StructureRemovePacket,
+        UserLeftPacket,
+    )
+
+    def __init__(self, server: SignalingServer) -> None:
+        """Bind the world without taking ownership of its data or transport."""
+        self.server = server
+        self.catalog = WorldAudioCatalog()
+        self.listeners: dict[str, ClientConnection] = {}
+        self.listener_index: SpatialVolumes[str] = SpatialVolumes()
+        self.entries: dict[str, dict[str, _Entry]] = {}
+        self.subscribers: dict[str, set[str]] = {}
+        self.paths: SpatialVolumes[tuple[str, str]] = SpatialVolumes()
+        self.dirty: dict[str, set[str]] = {}
+        self.walls: dict[str, WallStructure] = {}
+        self.cabins: dict[str, WorldItem] = {}
+        self._loaded = False
+        self.zone_paths: dict[str, set[tuple[str, str]]] = {}
+        self.entry_zones: dict[tuple[str, str], tuple[str, ...]] = {}
+        self._event: object | None = None
+        self._evaluators: dict[tuple[str, str], AcousticEvaluator] = {}
+        self.plan_count = 0
+        self.serialized_count = 0
+
+    def _index_listener(self, listener: ClientConnection) -> None:
+        self.listeners[listener.id] = listener
+        self.listener_index.upsert(
+            listener.id,
+            Bounds(
+                listener.x, listener.y, listener.z, listener.x, listener.y, listener.z
+            ),
+        )
+
+    def _load(self) -> None:
+        self.catalog = WorldAudioCatalog()
+        self.entries.clear()
+        self.subscribers.clear()
+        self.paths.clear()
+        self.dirty.clear()
+        self.zone_paths.clear()
+        self.entry_zones.clear()
+        self.listeners.clear()
+        self.listener_index.clear()
+        for listener in self.server.clients.values():
+            self._index_listener(listener)
+        self.cabins.clear()
+        for item in self.server.items.values():
+            sources = self._item_sources(item)
+            self.catalog.replace(f"item:{item.id}", sources)
+            if any(source.provides_acoustic_zone for source in sources):
+                self.cabins[item.id] = item
+        for region in self.server.ambiance_service.ambiances.values():
+            self.catalog.replace(f"ambiance:{region.id}", (ambiance_source(region),))
+        for listener in self.server.clients.values():
+            self.catalog.replace(f"peer:{listener.id}", self._peer_sources(listener))
+        self.walls = dict(self.server.structure_service.structures)
+        self._loaded = True
+
+    def _item_sources(self, item: WorldItem) -> tuple[WorldAudioSource, ...]:
+        sources = item_sources(item)
+        carrier = self.listeners.get(item.carrierId) if item.carrierId else None
+        if carrier is None:
+            return sources
+        point = acoustic_point(carrier)
+        return tuple(
+            replace(
+                source,
+                bounds=Bounds(point.x, point.y, point.z, point.x, point.y, point.z),
+                floors=(),
+                zone_id=point.acoustic_zone_id,
+            )
+            for source in sources
+        )
+
+    def _peer_sources(self, peer: ClientConnection) -> tuple[WorldAudioSource, ...]:
+        if not peer.riding_travelator_id:
+            return ()
+        point = acoustic_point(peer)
+        return (
+            WorldAudioSource(
+                travelator_source_id(peer.id),
+                peer.id,
+                Bounds(point.x, point.y, point.z, point.x, point.y, point.z),
+                self.server.hearing_radius,
+                zone_id=point.acoustic_zone_id,
+            ),
+        )
+
+    def _invalidate_zone(self, zone: str) -> None:
+        for listener, identity in self.zone_paths.get(zone, ()):
+            self.dirty.setdefault(listener, set()).add(identity)
+
+    def _mark_sources(
+        self, identities: set[str], old: dict[str, WorldAudioSource]
+    ) -> None:
+        for identity in identities:
+            recipients = set(self.subscribers.get(identity, ()))
+            for source in (old.get(identity), self.catalog.sources.get(identity)):
+                if source is not None:
+                    recipients.update(
+                        self.listener_index.intersecting(
+                            expanded(source.bounds, source.radius)
+                        )
+                    )
+            for recipient in recipients:
+                self.dirty.setdefault(recipient, set()).add(identity)
+
+    def _replace(self, owner: str, sources: tuple[WorldAudioSource, ...]) -> None:
+        old = {
+            identity: self.catalog.sources[identity]
+            for identity in self.catalog.owners.get(owner, ())
+        }
+        identities = self.catalog.replace(owner, sources)
+        self._mark_sources(identities, old)
+
+    def _invalidate_bounds(self, bounds: Bounds) -> None:
+        for listener, identity in self.paths.intersecting(bounds):
+            self.dirty.setdefault(listener, set()).add(identity)
+
+    def _prepare(self, event: object) -> None:
+        if self._event is event:
+            return
+        self._event = event
+        self._evaluators.clear()
+        if not self._loaded or isinstance(event, WorldRestoredPacket):
+            self._load()
+        if isinstance(
+            event, (BroadcastPositionPacket, BroadcastTeleportCompletePacket)
+        ):
+            listener = self.listeners.get(event.id)
+            if listener is not None:
+                self._index_listener(listener)
+                self._replace(f"peer:{listener.id}", self._peer_sources(listener))
+                owners = {
+                    self.catalog.sources[identity].owner_id
+                    for identity in self.catalog.carriers.get(listener.id, ())
+                }
+                for owner in owners:
+                    item = self.server.items.get(owner)
+                    if item is not None:
+                        self._replace(f"item:{owner}", self._item_sources(item))
+                self.dirty.setdefault(listener.id, set()).update(
+                    self.entries.get(listener.id, ())
+                )
+                self.dirty[listener.id].update(
+                    self.catalog.volumes.at(listener.x, listener.y, listener.z)
+                )
+        elif isinstance(event, ItemUpsertPacket):
+            sources = self._item_sources(event.item)
+            old_zones = {
+                source.zone_id
+                for identity in self.catalog.owners.get(f"item:{event.item.id}", ())
+                if (source := self.catalog.sources[identity]).provides_acoustic_zone
+            }
+            self._replace(f"item:{event.item.id}", sources)
+            self.cabins.pop(event.item.id, None)
+            if any(source.provides_acoustic_zone for source in sources):
+                self.cabins[event.item.id] = event.item
+            for zone in old_zones | {
+                source.zone_id for source in sources if source.provides_acoustic_zone
+            }:
+                if zone is not None:
+                    self._invalidate_zone(zone)
+        elif isinstance(event, ItemRemovePacket):
+            old_zones = {
+                source.zone_id
+                for identity in self.catalog.owners.get(f"item:{event.itemId}", ())
+                if (source := self.catalog.sources[identity]).provides_acoustic_zone
+            }
+            self._replace(f"item:{event.itemId}", ())
+            self.cabins.pop(event.itemId, None)
+            for zone in old_zones:
+                if zone is not None:
+                    self._invalidate_zone(zone)
+        elif isinstance(event, ElevatorPositionPacket):
+            item = self.server.items.get(event.itemId)
+            if item is not None:
+                self._replace(
+                    f"item:{item.id}",
+                    self._item_sources(
+                        item.model_copy(update={"elevatorTravelZ": event.z})
+                    ),
+                )
+        elif isinstance(event, ItemElevatorStatusPacket):
+            self._invalidate_zone(f"elevator:{event.itemId}")
+        elif isinstance(event, AmbianceUpsertPacket):
+            self._replace(
+                f"ambiance:{event.ambiance.id}", (ambiance_source(event.ambiance),)
+            )
+        elif isinstance(event, AmbianceRemovePacket):
+            self._replace(f"ambiance:{event.ambianceId}", ())
+        elif isinstance(event, (StructureUpsertPacket, StructureRemovePacket)):
+            identity = (
+                event.structure.id
+                if isinstance(event, StructureUpsertPacket)
+                else event.structureId
+            )
+            previous = self.walls.pop(identity, None)
+            if previous:
+                self._invalidate_bounds(wall_bounds(previous))
+            if isinstance(event, StructureUpsertPacket):
+                self.walls[identity] = event.structure
+                self._invalidate_bounds(wall_bounds(event.structure))
+        elif isinstance(event, UserLeftPacket):
+            self._replace(f"peer:{event.id}", ())
+            for identity in tuple(self.entries.get(event.id, ())):
+                self._remove_entry(event.id, identity)
+            self.entries.pop(event.id, None)
+            self.dirty.pop(event.id, None)
+            self.listeners.pop(event.id, None)
+            self.listener_index.remove(event.id)
+
+    def _remove_entry(self, listener: str, identity: str) -> None:
+        self.entries.get(listener, {}).pop(identity, None)
+        recipients = self.subscribers.get(identity)
+        if recipients is not None:
+            recipients.discard(listener)
+            if not recipients:
+                del self.subscribers[identity]
+        self.paths.remove((listener, identity))
+        key = (listener, identity)
+        for zone in self.entry_zones.pop(key, ()):
+            members = self.zone_paths[zone]
+            members.discard(key)
+            if not members:
+                del self.zone_paths[zone]
+
+    def project(
+        self, listener: ClientConnection, event: object
+    ) -> WorldAcousticsPacket | None:
+        """Publish only affected plans; blocked sources remain subscribed for door changes."""
+        if (
+            not listener.authenticated
+            or not listener.world_ready
+            or listener.revoked
+            or listener.session_replaced
+        ):
+            return None
+        self._prepare(event)
+        reset = listener.id not in self.entries or isinstance(
+            event, (WelcomePacket, WorldRestoredPacket)
+        )
+        if listener.id not in self.listeners:
+            self._index_listener(listener)
+            self._replace(f"peer:{listener.id}", self._peer_sources(listener))
+        if isinstance(event, ItemElevatorStatusPacket):
+            self._index_listener(listener)
+            self.dirty.setdefault(listener.id, set()).update(
+                entries_id for entries_id in self.entries.get(listener.id, ())
+            )
+            self.dirty[listener.id].update(
+                self.catalog.volumes.at(listener.x, listener.y, listener.z)
+            )
+        entries = self.entries.setdefault(listener.id, {})
+        identities = self.dirty.pop(listener.id, set())
+        if reset:
+            identities.update(entries)
+            identities.update(
+                self.catalog.volumes.at(listener.x, listener.y, listener.z)
+            )
+        upserts = []
+        removed = []
+        point = acoustic_point(listener)
+        for identity in sorted(identities):
+            source = self.catalog.sources.get(identity)
+            position = source.point(point) if source else None
+            if (
+                source is None
+                or position is None
+                or dist(
+                    (point.x, point.y, point.z), (position.x, position.y, position.z)
+                )
+                > source.radius
+            ):
+                if identity in entries:
+                    self._remove_entry(listener.id, identity)
+                    removed.append(identity)
+                continue
+            zones_key = (
+                min(point.acoustic_zone_id, position.acoustic_zone_id),
+                max(point.acoustic_zone_id, position.acoustic_zone_id),
+            )
+            evaluator = self._evaluators.get(zones_key)
+            if evaluator is None:
+                cabin_ids = {
+                    zone.removeprefix("elevator:")
+                    for zone in zones_key
+                    if zone.startswith("elevator:")
+                }
+                evaluator = AcousticEvaluator(
+                    self.server.structure_service,
+                    {
+                        identity: self.cabins[identity]
+                        for identity in cabin_ids
+                        if identity in self.cabins
+                    },
+                    self.server.item_runtime.elevator.acoustic_phase,
+                )
+                self._evaluators[zones_key] = evaluator
+            plan = evaluator.plan(point, position)
+            self.plan_count += 1
+            entry = _Entry(position, plan, self.server.item_service.now_ms())
+            previous = entries.get(identity)
+            self._remove_entry(listener.id, identity)
+            entries[identity] = entry
+            self.subscribers.setdefault(identity, set()).add(listener.id)
+            self.paths.upsert((listener.id, identity), path_bounds(point, position))
+            zones = tuple(
+                sorted(
+                    {
+                        zone
+                        for zone in (point.acoustic_zone_id, position.acoustic_zone_id)
+                        if not zone.startswith("floor:")
+                    }
+                )
+            )
+            self.entry_zones[(listener.id, identity)] = zones
+            for zone in zones:
+                self.zone_paths.setdefault(zone, set()).add((listener.id, identity))
+            if not reset and previous and previous.semantic() == entry.semantic():
+                continue
+            self.serialized_count += 1
+            upserts.append(
+                WorldAcousticSource(
+                    id=identity,
+                    x=position.x,
+                    y=position.y,
+                    z=position.z,
+                    acousticZoneId=position.acoustic_zone_id,
+                    gain=plan.walls.gain,
+                    lowpassHz=plan.walls.lowpass_hz,
+                    barriers=[
+                        VoiceAcousticBarrier(
+                            soundTransmission=barrier.sound_transmission,
+                            occlusionLowpassHz=barrier.occlusion_lowpass_hz,
+                            strength=barrier.strength,
+                            phase=barrier.phase,
+                        )
+                        for barrier in plan.barriers
+                    ],
+                )
+            )
+        if not reset and not upserts and not removed:
+            return None
+        return WorldAcousticsPacket(reset=reset, upserts=upserts, removedIds=removed)

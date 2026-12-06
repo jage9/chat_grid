@@ -5,10 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Callable, Protocol, TYPE_CHECKING
 
 from ..item_types import ItemUseResult
 from ..models import WorldItem
+
+if TYPE_CHECKING:
+    from ..world_audio_sources import WorldAudioSource
+
+AudioSourceProvider = Callable[[WorldItem, float], tuple["WorldAudioSource", ...]]
 
 
 class ItemModule(Protocol):
@@ -40,12 +45,16 @@ class ItemTypePlugin:
     type: str
     order: int
     module: ItemModule
+    audio_sources: AudioSourceProvider | None = None
 
 
-def _load_item_type_plugins() -> list[ItemTypePlugin]:
+def _load_item_type_plugins(
+    base_dir: Path | None = None, package: str | None = None
+) -> list[ItemTypePlugin]:
     """Discover and load item-type plugins from `items/types/*/plugin.py`."""
 
-    base_dir = Path(__file__).resolve().parent / "types"
+    base_dir = base_dir or Path(__file__).resolve().parent / "types"
+    package = package or f"{__package__}.types"
     plugins: list[ItemTypePlugin] = []
     if not base_dir.exists():
         raise RuntimeError(f"item type plugin directory missing: {base_dir}")
@@ -59,7 +68,7 @@ def _load_item_type_plugins() -> list[ItemTypePlugin]:
         if not plugin_file.exists():
             # Ignore stale/partial directories (for example, leftover cache folders).
             continue
-        plugin_module = import_module(f"{__package__}.types.{entry.name}.plugin")
+        plugin_module = import_module(f"{package}.{entry.name}.plugin")
         raw_plugin = getattr(plugin_module, "ITEM_TYPE_PLUGIN", None)
         if not isinstance(raw_plugin, dict):
             raise RuntimeError(f"invalid ITEM_TYPE_PLUGIN in {plugin_module.__name__}")
@@ -72,7 +81,19 @@ def _load_item_type_plugins() -> list[ItemTypePlugin]:
             raise RuntimeError(f"plugin {plugin_module.__name__} missing int 'order'")
         if module is None:
             raise RuntimeError(f"plugin {plugin_module.__name__} missing 'module'")
-        plugins.append(ItemTypePlugin(type=type_id.strip(), order=order, module=module))
+        audio_sources = raw_plugin.get("audio_sources")
+        if audio_sources is not None and not callable(audio_sources):
+            raise RuntimeError(
+                f"plugin {plugin_module.__name__} has invalid audio_sources"
+            )
+        plugins.append(
+            ItemTypePlugin(
+                type=type_id.strip(),
+                order=order,
+                module=module,
+                audio_sources=audio_sources,
+            )
+        )
 
     if not plugins:
         raise RuntimeError("no item type plugins discovered")
@@ -91,4 +112,10 @@ ITEM_PLUGINS: tuple[ItemTypePlugin, ...] = tuple(_load_item_type_plugins())
 ITEM_TYPE_ORDER: tuple[str, ...] = tuple(plugin.type for plugin in ITEM_PLUGINS)
 ITEM_MODULES: dict[str, ItemModule] = {
     plugin.type: plugin.module for plugin in ITEM_PLUGINS
+}
+
+ITEM_AUDIO_SOURCE_PROVIDERS: dict[str, AudioSourceProvider] = {
+    plugin.type: plugin.audio_sources
+    for plugin in ITEM_PLUGINS
+    if plugin.audio_sources is not None
 }

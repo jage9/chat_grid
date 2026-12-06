@@ -124,3 +124,38 @@ class SpatialVolumes(Generic[Key]):
         """Discard an old world atomically before restoration repopulates it."""
         self._entries.clear()
         self._levels.clear()
+
+    def intersecting(self, bounds: Bounds) -> set[Key]:
+        """Find intersecting volumes without expanding a huge query into fine cells.
+
+        At each level visit whichever is smaller: the query's cell rectangle or
+        the occupied buckets. Exact bounds filtering removes bucket false hits.
+        """
+        candidates: set[Key] = set()
+        for level, buckets in self._levels.items():
+            size = self._size * 2**level
+            starts = tuple(
+                floor(value / size)
+                for value in (bounds.min_x, bounds.min_y, bounds.min_z)
+            )
+            ends = tuple(
+                floor(value / size)
+                for value in (bounds.max_x, bounds.max_y, bounds.max_z)
+            )
+            count = (
+                (ends[0] - starts[0] + 1)
+                * (ends[1] - starts[1] + 1)
+                * (ends[2] - starts[2] + 1)
+            )
+            if count <= len(buckets):
+                for x in range(starts[0], ends[0] + 1):
+                    for y in range(starts[1], ends[1] + 1):
+                        for z in range(starts[2], ends[2] + 1):
+                            candidates.update(buckets.get((x, y, z), ()))
+            else:
+                for cell, occupants in buckets.items():
+                    if all(
+                        starts[axis] <= cell[axis] <= ends[axis] for axis in range(3)
+                    ):
+                        candidates.update(occupants)
+        return {key for key in candidates if self._entries[key][0].intersects(bounds)}

@@ -1,3 +1,4 @@
+import { travelatorAudioId } from './worldAudioIdentity';
 import { hearingRadius } from '../state/gameState';
 import type { SpatialAudioPosition, SpatialSampleLoop } from './audioEngine';
 import { resolveSpatialMix } from './spatial';
@@ -34,7 +35,7 @@ export class PeerTravelatorAudio {
       const beltId = peer.ridingTravelatorId ?? null;
       if (rider.beltId !== beltId) this.stop(rider);
       rider.beltId = beltId;
-      rider.source = { x: peer.x, y: peer.y, z: peer.z, acousticZoneId: peer.acousticZoneId };
+      rider.source = { x: peer.x, y: peer.y, z: peer.z, acousticZoneId: peer.acousticZoneId, acousticAnchorId: travelatorAudioId(peer.id) };
       const audible = enabled && beltId !== null
         && (resolveSpatialMix({
           dx: peer.x - listener.x, dy: peer.y - listener.y, dz: peer.z - listener.z,

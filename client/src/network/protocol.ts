@@ -294,6 +294,16 @@ export const voiceAcousticsSchema = z.object({
 });
 export type VoiceAcousticSource = z.infer<typeof voiceAcousticsSchema>['sources'][number];
 
+export const worldAcousticsSchema = z.object({
+  type: z.literal('world_acoustics'), reset: z.boolean(),
+  upserts: z.array(voiceAcousticsSchema.shape.sources.element.extend({
+    x: z.number().finite(), y: z.number().finite(), z: z.number().finite(), acousticZoneId: z.string(),
+  })),
+  removedIds: z.array(z.string()),
+});
+export type WorldAcousticsMessage = z.infer<typeof worldAcousticsSchema>;
+
+
 export const welcomeMessageSchema = z.object({
   type: z.literal('welcome'),
   preflight: z.boolean().optional(),
@@ -1000,6 +1010,7 @@ export type BuilderAuthoring = {
 
 export const incomingMessageSchema = z.discriminatedUnion('type', [
   voiceAcousticsSchema,
+  worldAcousticsSchema,
   soundLibraryResultSchema,
   soundLibraryUpdateSchema,
   doorActionsSchema,

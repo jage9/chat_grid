@@ -29,6 +29,7 @@ type MessageHandlerDeps = {
   setElevatorAcoustics?: (barrier: { soundTransmission: number; occlusionLowpassHz: number }) => void;
   setMovementTickMs: (value: number) => void;
   setMovementPolicy?: (policy: MovementPolicy) => void;
+  setWorldAcoustics?: (message: Extract<IncomingMessage, { type: 'world_acoustics' }>) => void;
   setVoiceAcoustics?: (message: Extract<IncomingMessage, { type: 'voice_acoustics' }>) => void;
   setConnecting: (value: boolean) => void;
   rendererSetGridSize: (size: number) => void;
@@ -152,6 +153,9 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
 
   return async function onMessage(message: IncomingMessage): Promise<void> {
     switch (message.type) {
+      case 'world_acoustics':
+        deps.setWorldAcoustics?.(message);
+        return;
       case 'voice_acoustics':
         deps.setVoiceAcoustics?.(message);
         break;

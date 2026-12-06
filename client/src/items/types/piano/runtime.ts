@@ -1,3 +1,4 @@
+import { itemAudioId } from '../../../audio/worldAudioIdentity';
 import type { ItemPropertyChange } from '../../itemPropertyEditor';
 import keyboard from './keyboard.json';
 import {
@@ -323,6 +324,7 @@ export class PianoController {
         y: this.deps.state.player.y,
         z: this.deps.state.player.z,
         acousticZoneId: listener.acousticZoneId,
+        acousticAnchorId: itemAudioId(item.id, 'instrument'),
       };
     }
     return {
@@ -330,6 +332,7 @@ export class PianoController {
       y: item.y,
       z: item.z,
       acousticZoneId: worldItemAcousticZoneId(item, this.deps.state),
+      acousticAnchorId: itemAudioId(item.id, 'instrument'),
     };
   }
 
@@ -368,6 +371,7 @@ export class PianoController {
       y: note.y,
       z: note.z,
       acousticZoneId: worldItemAcousticZoneId(item, this.deps.state),
+      acousticAnchorId: itemAudioId(item.id, 'instrument'),
     };
     const acoustic = this.deps.audio.resolveSpatialTransmission(initial, listener);
     return {

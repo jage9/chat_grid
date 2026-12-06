@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from ..plugin_helpers import build_item_module
 from . import actions, definition, validator
+from .audio_sources import audio_sources
 
 ITEM_TYPE_PLUGIN = {
     "type": "elevator",
+    "audio_sources": audio_sources,
     "order": 35,
     "module": build_item_module(
         definition,

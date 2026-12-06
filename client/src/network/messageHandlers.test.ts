@@ -90,6 +90,16 @@ it('passes the complete voice acoustic snapshot to the voice presentation', asyn
   expect(setVoiceAcoustics).toHaveBeenCalledWith(packet);
 });
 
+it('passes continuous world acoustic deltas through the normal protocol handler', async () => {
+  const setWorldAcoustics = vi.fn();
+  const { handler } = setupRemoteMovement({ setWorldAcoustics });
+  const packet = incomingMessageSchema.parse({ type: 'world_acoustics', reset: true, removedIds: [], upserts: [{
+    id: 'item:radio:emit', x: 2, y: 0, z: 0, acousticZoneId: 'floor:0', gain: 0, lowpassHz: 800, barriers: [],
+  }] });
+  await handler(packet);
+  expect(setWorldAcoustics).toHaveBeenCalledWith(packet);
+});
+
 it('preloads the grid chosen footstep recordings only once the world snapshot arrives', async () => {
   const preloadFootsteps = vi.fn();
   const setSoundLibrary = vi.fn();

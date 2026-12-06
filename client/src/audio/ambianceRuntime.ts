@@ -1,3 +1,4 @@
+import { ambianceAudioId } from './worldAudioIdentity';
 import { hearingRadius, type AmbianceRegion, type AmbianceType } from '../state/gameState';
 import { applyAcousticLowpass, normalizeAcousticMix, OPEN_AIR_LOWPASS_HZ, type AcousticMix } from './acoustics';
 import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime } from './effects';
@@ -98,6 +99,7 @@ export function resolveAmbianceSpatialResolution(
       y: nearest.y,
       z: region.floorZ,
       acousticZoneId: `floor:${region.floorZ}`,
+      acousticAnchorId: ambianceAudioId(region.id),
     },
     distance,
     falloff,

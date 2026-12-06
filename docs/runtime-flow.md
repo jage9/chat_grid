@@ -380,3 +380,48 @@ Arrival discovery is projected only for the player whose canonical placement
 changed, after the position packet. Its server-maintained feature IDs prevent
 repeated item announcements while crossing a multisquare widget and permit a
 fresh announcement after leaving and returning. The same reachable platform exits drive ordinary platform movement, exits from incline steps and navigation discovery. An exit appears only when the next platform is reachable at the exact elevation without a blocking wall. Continuing on the same platform produces no exit notice. The server includes platform names and exit directions in ordered arrival entries, after nearby items. Crossing a connection omits its immediate return exit and the crossed door from that square's automatic arrival. Movement supplies the actual crossed unit wall edges, including the landing edges of a long or height-changing incline step. Those notices become eligible again after leaving the arrival square. Other exits and doors remain eligible, and deliberate inspection still describes the connection. Teleports preserve destination discovery. The browser's Navigation layer controls their automatic speech and shared spatial tone. Item and user entries still play their own cues.
+
+Continuous world audio uses `WorldAudioCatalog` descriptors and `WorldAcoustics`
+listener projections. The catalogue enumerates items once at load/restore, then
+replaces only the committed owner's sources. Audible volume, listener point,
+reverse subscription, cabin zone and path bounds indexes limit movement and
+geometry updates to affected links. Equivalent plans are compared before packet
+construction; unchanged links produce no serialized acoustic entries. Microphone
+eligibility and forwarding authorization remain in `VoiceAcoustics`.
+
+`world_acoustics` applies `upserts` and `removedIds` by stable acoustic anchor ID;
+`reset` replaces state on welcome and world restoration. Item emission (including
+radio), cabin ambience and instrument anchors use `item:<owner>:emit`, `:cabin`
+and `:instrument`. Ambiances use `ambiance:<owner>` and riders use
+`peer:<owner>:travelator`. Playback instances can share an acoustic anchor without
+sharing their media timeline. Every browser entry retains its own receipt clock
+for server-issued cabin phase interpolation. Fully blocked continuous sources
+remain subscribed, so opening a door or removing a wall can reveal existing audio.
+The browser still traces unmigrated one-shot paths; continuous paths resolve by
+explicit anchor ID without coordinate matching.
+
+The server cases in `server/tests/test_world_acoustics.py` cover blocked paths,
+movement work counts, selective source/geometry edits, carrier/cabin placement,
+deletion, restoration and connection cleanup. The browser's normal decoder and
+handler are exercised by `client/src/network/messageHandlers.test.ts`; per-entry
+clock and reset coverage is in `client/src/audio/worldAcoustics.test.ts`. Both
+languages consume `world-audio-identities.fixture.json` for anchor parity.
+
+An item package can offer additional anchors without changing the catalogue or
+projection. Define a provider in that package, for example:
+
+```python
+def audio_sources(item: WorldItem, radius: float) -> tuple[WorldAudioSource, ...]:
+    return (WorldAudioSource(item_source_id(item.id, "bell"), item.id,
+        Bounds(item.x, item.y, item.z, item.x, item.y, item.z), radius),)
+```
+
+Export it as `"audio_sources": audio_sources` in that package's
+`ITEM_TYPE_PLUGIN`. Discovery registers it alongside the existing module.
+Generic configured emission is added automatically; providers add distinct roles.
+The package owns role names and any source-specific geometry. The descriptor's
+`provides_acoustic_zone` capability declares a source-owned zone; cabin material
+and door phase sampling remain the existing evaluator's acoustic domain. Browser
+renderers pass the same explicit anchor ID; polyphonic playback retains separate
+playback IDs. The custom-package regression exercises discovery and projection
+without adding a catalogue type branch.

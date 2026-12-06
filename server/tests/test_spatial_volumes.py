@@ -63,3 +63,18 @@ def test_point_query_checks_local_candidates_instead_of_scanning_the_world(monke
     monkeypatch.setattr(Bounds, "contains", contains)
     assert index.at(0, 0, 0) == {0}
     assert checked <= 2
+
+
+def test_intersections_match_exact_bounds_including_huge_queries():
+    index = SpatialVolumes[int]()
+    volumes = {i: Bounds(i * 100 - 1, -1, -1, i * 100 + 1, 1, 1) for i in range(1000)}
+    for identity, bounds in volumes.items():
+        index.upsert(identity, bounds)
+    for query in (
+        Bounds(-1, -1, -1, 1, 1, 1),
+        Bounds(-(10**9), -(10**9), -(10**9), 10**9, 10**9, 10**9),
+        Bounds(1, 1, 1, 99, 2, 2),
+    ):
+        assert index.intersecting(query) == {
+            identity for identity, bounds in volumes.items() if bounds.intersects(query)
+        }
