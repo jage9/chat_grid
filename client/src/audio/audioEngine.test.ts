@@ -18,6 +18,9 @@ class FakeAudioContext {
     return { context: this, positionX: param(), positionY: param(), positionZ: param(), connect: vi.fn() };
   }
   setSinkId = vi.fn(async (_id: string) => undefined);
+  createBiquadFilter() {
+    return { type: 'lowpass', frequency: { value: 20_000 }, connect: vi.fn(node => node), disconnect: vi.fn() };
+  }
   createGain() {
     const param = () => ({
       value: 1,

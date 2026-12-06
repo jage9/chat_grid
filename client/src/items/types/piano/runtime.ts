@@ -330,6 +330,7 @@ export class PianoController {
       y: item.y,
       z: item.z,
       acousticZoneId: worldItemAcousticZoneId(item, this.deps.state),
+      acousticSourceId: `item:${item.id}`,
     };
   }
 
@@ -368,6 +369,7 @@ export class PianoController {
       y: note.y,
       z: note.z,
       acousticZoneId: worldItemAcousticZoneId(item, this.deps.state),
+      acousticSourceId: `item:${item.id}`,
     };
     const acoustic = this.deps.audio.resolveSpatialTransmission(initial, listener);
     return {

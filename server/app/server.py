@@ -116,6 +116,9 @@ from . import sound_library_actions
 from .sound_library import DEFAULT_UPLOAD_BYTES, SoundLibrary, SoundLibraryRequest
 from .world_state import CheckpointError, PAGE_SIZE, WorldStateStore
 from .world_restore import incline_landings, public_world, reconcile_world_restore
+from .world_events import WorldEvent, WorldEvents, Membership
+from .world_runtime_events import WorldRuntimeEvents
+from .world_acoustics import WorldAcoustics
 from .world_gate import WorldMutationGate
 from . import travelator_authoring
 from .models import (
@@ -217,6 +220,10 @@ from .models import (
     TeleportTransitionPacket,
     WallStructure,
     WorldSoundPacket,
+    ElevatorPositionPacket,
+    ItemUseSoundPacket,
+    ItemClockAnnouncePacket,
+    ItemPianoNoteBroadcastPacket,
     WorldItem,
 )
 from .network_security import normalize_origin
@@ -357,6 +364,8 @@ class SignalingServer:
         self.authenticated_clients: dict[ServerConnection, ClientConnection] = {}
         self._climb_sleep = asyncio.sleep
         self._session_retirement_tasks: set[asyncio.Task[None]] = set()
+        self.world_events = WorldEvents()
+        self.world_membership = Membership()
         self.delivery = Delivery(transport or WebsocketTransport(), self.clients)
         resolved_auth_db_path = auth_db_path or Path.cwd() / "runtime" / "chatgrid.db"
         auth_secret = (
@@ -567,6 +576,8 @@ class SignalingServer:
             notify=self.delivery.send,
             sound=self._play_door_sound,
         )
+        self.runtime_events = WorldRuntimeEvents(self)
+        self.delivery.observe_broadcast(self.runtime_events.observe)
         self._door_action_snapshots: dict[str, list[dict]] = {}
         self.delivery.register_projection(
             (ItemUpsertPacket, ItemRemovePacket, WorldRestoredPacket),
@@ -622,9 +633,45 @@ class SignalingServer:
             ),
             self._project_movement_policy,
         )
+        self.world_acoustics = WorldAcoustics(self)
+        self.delivery.register_transform(
+            (
+                WorldSoundPacket,
+                ItemUseSoundPacket,
+                ItemClockAnnouncePacket,
+                ItemPianoNoteBroadcastPacket,
+            ),
+            self.world_acoustics.transform,
+        )
+        self.delivery.register_projection(
+            (
+                UserLeftPacket,
+                ElevatorPositionPacket,
+                PlatformUpsertPacket,
+                PlatformRemovePacket,
+                RegionUpsertPacket,
+                RegionRemovePacket,
+                WelcomePacket,
+                BroadcastPositionPacket,
+                BroadcastTeleportCompletePacket,
+                StructureUpsertPacket,
+                StructureRemovePacket,
+                ItemUpsertPacket,
+                ItemRemovePacket,
+                ItemElevatorStatusPacket,
+                AmbianceUpsertPacket,
+                AmbianceRemovePacket,
+                WorldRestoredPacket,
+            ),
+            self.world_acoustics.project,
+        )
         self.voice_acoustics = VoiceAcoustics(self)
         self.delivery.register_projection(
             (
+                PlatformUpsertPacket,
+                PlatformRemovePacket,
+                RegionUpsertPacket,
+                RegionRemovePacket,
                 WelcomePacket,
                 BroadcastPositionPacket,
                 BroadcastTeleportCompletePacket,
@@ -737,6 +784,7 @@ class SignalingServer:
                 structure=builder_list.public_wall(self.structure_service, wall),
             )
         )
+        await self.world_events.publish(WorldEvent("door_changed", wall.id))
 
     async def _play_door_sound(
         self,
@@ -821,7 +869,7 @@ class SignalingServer:
             )
             if now_ms - last_saved_ms < POSITION_PERSIST_DEBOUNCE_MS:
                 return
-        position = (
+        position: tuple[int, int, int] = (
             self.item_runtime.elevator.recovery_position(client)
             if client.elevator_id
             else self.incline_service.recovery_landing(client)
@@ -1926,6 +1974,8 @@ class SignalingServer:
                     await self._pending_reboot_task
                 self._pending_reboot_task = None
             self._flush_state_save()
+            self.world_events.clear()
+            self.world_membership.clear()
             self.auth_service.close()
 
     async def _handle_client(self, websocket: ServerConnection) -> None:
@@ -1987,6 +2037,10 @@ class SignalingServer:
         client.permissions = set()
         if websocket in self.clients:
             disconnected = self.clients.pop(websocket)
+            self.world_events.release("session:" + disconnected.id)
+            membership_exits = self.world_membership.remove(disconnected.id)
+            self.runtime_events.forget(disconnected.id)
+            self.world_acoustics.forget(disconnected.id)
             # Like an elevator rider, leave from the nearest endpoint so dropped
             # items and the saved position rest on a platform. Resolve it before
             # the first await: once off the roster, the incline may be deleted.
@@ -2051,6 +2105,10 @@ class SignalingServer:
                 ),
                 exclude=disconnected,
             )
+
+            for event in membership_exits:
+                await self.world_events.publish(event)
+            await self.world_events.publish(WorldEvent("disconnected", disconnected.id))
 
     async def _send_welcome(self, client: ClientConnection) -> None:
         """Send a complete world snapshot and optional voice credentials."""
@@ -2313,6 +2371,8 @@ class SignalingServer:
             ),
             exclude=client,
         )
+
+        await self.world_events.publish(WorldEvent("connected", client.id))
 
     def _grid_branding(self) -> GridBrandingPacket:
         return GridBrandingPacket(

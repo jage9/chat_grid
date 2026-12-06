@@ -1,3 +1,4 @@
+import type { CoordinateEditorRequest } from '../input/coordinateEditor';
 ﻿import { describe, expect, it, vi } from 'vitest';
 import { createItemPropertyEditor } from './itemPropertyEditor';
 import { createItemPropertyPresentation } from './itemPropertyPresentation';
@@ -58,7 +59,11 @@ function setup() {
   const updateStatus = vi.fn();
   const sfxUiCancel = vi.fn();
   const sfxUiBlip = vi.fn();
+  let coordinateRequest: CoordinateEditorRequest | null = null;
+  const openCoordinates = vi.fn((request: CoordinateEditorRequest) => { coordinateRequest = request; state.mode = 'coordinateEditor'; });
   const editor = createItemPropertyEditor({
+    openCoordinates, closeCoordinates: () => { coordinateRequest = null; },
+    isCoordinatesActive: request => coordinateRequest === request,
     state, signalingSend, updateStatus, sfxUiCancel, sfxUiBlip,
     ...presentation,
     itemPropertyLabel,
@@ -76,7 +81,7 @@ function setup() {
     const request = signalingSend.mock.lastCall![0];
     editor.handleActionResult({ type: 'item_action_result', action: 'update', ok, message, itemId: item.id, requestId: request.requestId });
   }
-  return { item, state, signalingSend, updateStatus, sfxUiCancel, sfxUiBlip, editor, reply };
+  return { item, state, signalingSend, updateStatus, sfxUiCancel, sfxUiBlip, editor, reply, openCoordinates };
 }
 
 describe('accepted item property feedback', () => {
@@ -346,4 +351,40 @@ describe('contextual property shortcuts', () => {
     reply(true, { speed: 30 });
     expect(newAccepted).toHaveBeenCalledWith(item, '30');
   });
+});
+
+// Server counterpart: tests/test_item_field_edits.py::test_coordinate_editor_submission_rechecks_world_version_and_permission.
+it('uses axis entry for a coordinate property and rechecks the captured version at Save', () => {
+  const test = setup();
+  applyServerItemUiDefinitions({ itemTypes: [{ type: 'teleporter', editableProperties: ['destination'], propertyMetadata: { destination: { valueType: 'coordinates', label: 'Destination', maxLength: 100 } } }] });
+  test.item.type = 'teleporter'; test.item.params = { destination: '0, 0, 0' };
+  test.item.editorFields = [{ id: 'destination', value: '0, 0, 0' }];
+  test.state.itemPropertyKeys = ['destination'];
+  test.editor.handleItemPropertiesModeInput('Enter', 'Enter');
+  const request = test.openCoordinates.mock.lastCall![0]; const complete = vi.fn();
+  expect(request.value).toBe('0, 0, 0');
+  test.item.version = 2;
+  request.onSubmit('-3, 4, 40', complete);
+  expect(test.signalingSend.mock.lastCall?.[0].fieldEdit.expectedVersion).toBe(1);
+  test.reply(false, {}, 'Item changed.');
+  expect(complete).toHaveBeenCalledWith(false, 'Item changed.');
+  request.onSubmit('-3, 4, 40', complete);
+  expect(test.signalingSend.mock.lastCall?.[0].fieldEdit.expectedVersion).toBe(2);
+  test.reply(true, { destination: '-3, 4, 40' });
+  expect(complete).toHaveBeenLastCalledWith(true, '-3, 4, 40');
+});
+
+it('completes a coordinate draft rejection when its field offer disappears before Save', () => {
+  const test = setup();
+  applyServerItemUiDefinitions({ itemTypes: [{ type: 'teleporter', editableProperties: ['destination'], propertyMetadata: { destination: { valueType: 'coordinates', label: 'Destination', maxLength: 100 } } }] });
+  test.item.type = 'teleporter'; test.item.params = { destination: '0, 0, 0' };
+  test.item.editorFields = [{ id: 'destination', value: '0, 0, 0' }];
+  test.state.itemPropertyKeys = ['destination'];
+  test.editor.handleItemPropertiesModeInput('Enter', 'Enter');
+  const request = test.openCoordinates.mock.lastCall![0];
+  test.item.editorFields = [];
+  const complete = vi.fn();
+  request.onSubmit('1, 2, 0', complete);
+  expect(complete).toHaveBeenCalledWith(false, 'Destination is not editable.');
+  expect(test.signalingSend).not.toHaveBeenCalled();
 });

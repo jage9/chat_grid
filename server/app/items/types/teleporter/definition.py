@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ....coordinates import COORDINATE_TEXT_MAX_LENGTH as MAX_DESTINATION_LENGTH
+
 LABEL = "teleporter"
 TOOLTIP = "Send yourself to a configured grid destination."
 EDITABLE_PROPERTIES: tuple[str, ...] = ("title", "destination")
@@ -13,7 +15,6 @@ EMIT_RANGE = 5
 DIRECTIONAL = False
 DEFAULT_TITLE = "Teleporter"
 DEFAULT_DESTINATION = "0, 0, 0"
-MAX_DESTINATION_LENGTH = 100
 DEFAULT_PARAMS: dict = {"destination": DEFAULT_DESTINATION}
 PARAM_KEYS: tuple[str, ...] = ("destination",)
 
@@ -24,9 +25,9 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "maxLength": 80,
     },
     "destination": {
-        "valueType": "text",
+        "valueType": "coordinates",
         "label": "Destination",
-        "tooltip": "Destination coordinates as x, y, z.",
+        "tooltip": "Edit signed X, Y and Z coordinates, then save them together.",
         "maxLength": MAX_DESTINATION_LENGTH,
     },
 }

@@ -3,11 +3,12 @@
 from copy import deepcopy
 from typing import TYPE_CHECKING, TypeVar, cast
 
-from .builder_authoring import _validate_value, revision
+from .builder_authoring import revision
+from .structure_service import StructureError
 from .builder_catalog import builder_catalog
 from .builder_list import with_sort_key
 from .models import BuilderProjection, COORDINATE_LIMIT, NamedRegion, Platform
-from .property_controls import display_value, resolve_adjustment
+from .property_controls import display_value, resolve_adjustment, validate_field_value
 
 Rectangle = TypeVar("Rectangle", Platform, NamedRegion)
 
@@ -45,7 +46,7 @@ def project(
         if row.get("context") in {"draft", "list"}:
             continue
         key = row["id"]
-        if key in values:
+        if key in values and row.get("valueType") != "action":
             row["value"] = values[key]
         if key == "delete":
             row["confirmation"] = f"Delete {entity.name}?"
@@ -98,7 +99,7 @@ def set_field(
         raise ValueError("This property is not currently editable.")
     if operation is not None:
         value = resolve_adjustment(row.get("value"), row, operation)
-    _validate_value(row, value)
+    validate_field_value(row, value, error=StructureError)
     if field in {"slideX", "slideY"}:
         axis = field[-1]
         start, end = getattr(entity, "start" + axis), getattr(entity, "end" + axis)

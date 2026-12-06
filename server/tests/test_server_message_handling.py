@@ -923,9 +923,15 @@ async def test_auth_login_defers_activation_until_welcome_ready(
     welcome = transport.last_packet_of_type(client, WelcomePacket)
     assert not welcome.preflight
     assert welcome.items is not None and welcome.uiDefinitions is not None
-    assert [getattr(packet, "type", "") for packet in transport.packets_to(observer)][
-        -3:
-    ] == [
+    assert any(
+        getattr(packet, "type", "") == "world_acoustics"
+        for packet in transport.packets_to(observer)
+    )
+    assert [
+        getattr(packet, "type", "")
+        for packet in transport.packets_to(observer)
+        if getattr(packet, "type", "") != "world_acoustics"
+    ][-3:] == [
         "update_position",
         "update_nickname",
         "chat_message",

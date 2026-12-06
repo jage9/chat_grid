@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .acoustic_zones import client_acoustic_zone_id
+from .acoustic_environments import environment_id
 from .acoustics import AcousticEvaluator, AcousticPlan, AcousticPoint
 from .client import ClientConnection
 from .models import (
@@ -128,6 +129,7 @@ class VoiceAcoustics:
         evaluator = self._prepare(event)
         sources: list[VoiceAcousticSource] = []
         allowed: list[str] = []
+        listener_environment = environment_id(self.server, acoustic_point(listener))
         can_publish = self.server._client_has_permission(listener, "voice.send")
         elapsed = max(0, self.server.item_service.now_ms() - self._sampled_at)
         for peer in sorted(self.server.clients.values(), key=lambda client: client.id):
@@ -161,6 +163,10 @@ class VoiceAcoustics:
                     gain=path.plan.walls.gain,
                     lowpassHz=path.plan.walls.lowpass_hz,
                     barriers=barriers,
+                    sourceEnvironmentId=environment_id(
+                        self.server, acoustic_point(peer)
+                    ),
+                    listenerEnvironmentId=listener_environment,
                 )
             )
         return VoiceAcousticsPacket(sources=sources, allowedListenerIds=allowed)

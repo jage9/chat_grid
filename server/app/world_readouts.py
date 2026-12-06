@@ -40,7 +40,8 @@ if TYPE_CHECKING:
     from .server import SignalingServer
 
 
-def _regions_at(server: SignalingServer, x: int, y: int, z: int) -> list[NamedRegion]:
+def regions_at(server: SignalingServer, x: int, y: int, z: int) -> list[NamedRegion]:
+    """Return containing regions using inclusive bounds and exact elevation."""
     return sorted(
         (
             region
@@ -84,7 +85,7 @@ def location(
         floor = z
         platform = server.platform_service.platform_at(x, y, z)
         surface_name = platform.name if platform else None
-    parts = [*coords, *(region.name for region in _regions_at(server, x, y, floor))]
+    parts = [*coords, *(region.name for region in regions_at(server, x, y, floor))]
     if surface_name:
         parts.append(surface_name)
     return ", ".join(parts)
@@ -391,7 +392,7 @@ def project_arrival(
         features.update(
             {
                 f"region/{region.id}": _navigation_entry(region.name)
-                for region in _regions_at(server, actor.x, actor.y, floor)
+                for region in regions_at(server, actor.x, actor.y, floor)
             }
         )
     features.update(

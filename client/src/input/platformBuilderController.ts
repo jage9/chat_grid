@@ -1,3 +1,4 @@
+import { parseFieldInput } from './fieldRegistry';
 import { createAuthoringRequests } from './authoringRequests';
 import { builderCategoryPresent, builderField, builderRows, builderListEntry } from './builderDefinitions';
 import type { Platform } from '../state/platformGeometry';
@@ -6,12 +7,11 @@ import type { WorldBuilderDeps } from './worldBuilderController';
 import { handleMenuRowKey } from './listController';
 import { getEditSessionAction } from './editSession';
 import type { BuilderField } from '../state/builderCatalog';
-import { parseCoordinate } from './coordinateControls';
 import { compareBuilderSortKeys } from './builderSort';
 import type { MobileTextEntry } from './mobileController';
-import { adjustPropertyValue, announcePropertyValue, applyNumericPropertyKey, describePropertyHelp, formatPropertyRow, formatPropertyValue, getPropertyOptions, propertyOperation, validateNumericPropertyInput, validateTextPropertyInput } from './propertyControls';
+import { adjustPropertyValue, announcePropertyValue, applyNumericPropertyKey, describePropertyHelp, formatPropertyRow, formatPropertyValue, getPropertyOptions, propertyOperation } from './propertyControls';
 
-type PlatformDraft = Omit<Platform, 'id' | 'editor' | 'sortKey' | 'listEntry'>;
+type PlatformDraft = Omit<Platform, 'id' | 'editor' | 'sortKey' | 'listEntry' | 'effects'>;
 type Property = keyof PlatformDraft;
 
 /** Edit flat platforms through the shared property, text, menu and confirmation controls. */
@@ -211,6 +211,10 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     else if (control.type === 'cancel') { openList(); deps.cancel(); }
     else if (control.type === 'select') {
       if (requests.pending) return;
+      if (rows[index].id === 'effects' && selectedId) {
+        deps.openEnvironmentalEffects?.('platform', selectedId, openActions);
+        return;
+      }
       if (property) {
         if (metadata(property).valueType === 'boolean') {
           if (draft) setProperty(property, !Boolean(propertyValue(platform, property)));
@@ -284,9 +288,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     } else if (action === 'submit') {
       const raw = deps.state.nicknameInput.trim();
       const row = metadata(editing);
-      const parsed = row.valueType === 'number'
-        ? (row.range?.step ?? 1) >= 1 ? parseCoordinate(row.label, raw, row) : validateNumericPropertyInput(row.label, raw, row, false)
-        : validateTextPropertyInput(row.label, raw, row);
+      const parsed = parseFieldInput(row.label, raw, row);
       if (!parsed.ok) { deps.updateStatus(parsed.message); deps.cancel(); return; }
       setProperty(editing, parsed.value, editingRevision);
       deps.setReplaceTextOnNextType(false);

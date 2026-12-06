@@ -1,6 +1,8 @@
 import type { BuilderProjection } from './builderCatalog';
 
 export type Platform = {
+  effects?: import('../audio/effects').EffectStage[];
+  environmentPriority?: number;
   id: string;
   name: string;
   z: number;

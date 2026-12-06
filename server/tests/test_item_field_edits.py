@@ -156,3 +156,39 @@ async def test_raw_item_patches_cannot_bypass_projected_fields_or_revisions(
     rejected = world.transport.last_packet_of_type(actor, ItemActionResultPacket)
     assert rejected.requestId == "raw-rejected" and not rejected.ok
     assert item.model_dump() == before
+
+
+async def test_coordinate_editor_submission_rechecks_world_version_and_permission(
+    world,
+):
+    actor = world.join("builder", permissions={"item.edit.own"})
+    grid = world.server
+    item = grid.item_service.default_item(actor, "teleporter")
+    grid.item_service.add_item(item)
+    opened_version = item.version
+
+    async def save(value, version):
+        await grid._handle_message(
+            actor,
+            json.dumps(
+                {
+                    "type": "item_update",
+                    "itemId": item.id,
+                    "requestId": "coordinates",
+                    "fieldEdit": {
+                        "field": "destination",
+                        "operation": "set",
+                        "value": value,
+                        "expectedVersion": version,
+                    },
+                }
+            ),
+        )
+        return world.transport.last_packet_of_type(actor, ItemActionResultPacket)
+
+    accepted = await save("-3, +4, 40", opened_version)
+    assert accepted.ok and item.params["destination"] == "-3, 4, 40"
+    assert not (await save("2, 2, 0", opened_version)).ok
+    actor.permissions = set()
+    assert not (await save("2, 2, 0", item.version)).ok
+    assert item.params["destination"] == "-3, 4, 40"

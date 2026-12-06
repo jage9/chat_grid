@@ -2,41 +2,21 @@
 
 from __future__ import annotations
 
-import re
+from ....coordinates import parse_coordinates, format_coordinates
 
-from ....models import COORDINATE_LIMIT, WorldItem
+from ....models import WorldItem
 from ...helpers import keep_only_known_params
-from .definition import DEFAULT_DESTINATION, MAX_DESTINATION_LENGTH, PARAM_KEYS
-
-_DESTINATION_PATTERN = re.compile(
-    r"\s*([+-]?[0-9]+)\s*,\s*([+-]?[0-9]+)\s*,\s*([+-]?[0-9]+)\s*"
-)
+from .definition import DEFAULT_DESTINATION, PARAM_KEYS
 
 
 def parse_destination(value: object) -> tuple[int, int, int]:
-    """Parse three integer coordinates within the authored world limits."""
-
-    if not isinstance(value, str):
-        raise ValueError("destination must contain exactly three integers: x, y, z.")
-    if len(value) > MAX_DESTINATION_LENGTH:
-        raise ValueError(
-            f"destination must be {MAX_DESTINATION_LENGTH} characters or less."
-        )
-    match = _DESTINATION_PATTERN.fullmatch(value)
-    if match is None:
-        raise ValueError("destination must contain exactly three integers: x, y, z.")
-    x, y, z = (int(coordinate) for coordinate in match.groups())
-    if any(abs(coordinate) > COORDINATE_LIMIT for coordinate in (x, y, z)):
-        raise ValueError(
-            f"Coordinates must be between {-COORDINATE_LIMIT} and {COORDINATE_LIMIT}."
-        )
-    return x, y, z
+    """Parse a teleporter transaction using shared authoring coordinate rules."""
+    return parse_coordinates(value, label="destination")
 
 
 def format_destination(destination: tuple[int, int, int]) -> str:
-    """Format destination coordinates in the canonical editable form."""
-
-    return ", ".join(str(coordinate) for coordinate in destination)
+    """Format the persisted teleporter destination with the shared coordinate format."""
+    return format_coordinates(destination)
 
 
 def validate_update(item: WorldItem, next_params: dict) -> dict:

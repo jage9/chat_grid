@@ -1,12 +1,12 @@
+import { audioDiagnostics } from './diagnostics';
+import { sourceRendererInput, createSourceRenderer, disconnectSourceRenderer, updateRendererEnvironments } from './sourceRenderer';
 import { hearingRadius, type AmbianceRegion, type AmbianceType } from '../state/gameState';
-import { applyAcousticLowpass, normalizeAcousticMix, OPEN_AIR_LOWPASS_HZ, type AcousticMix } from './acoustics';
+import { applyAcousticLowpass, normalizeAcousticMix, type AcousticMix } from './acoustics';
 import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime } from './effects';
 import { freshRadioPlaybackUrl } from './mediaUrl';
 import { AudioEngine, type SpatialAudioPosition } from './audioEngine';
 import {
   applySpatialMixToNodes,
-  createSpatialPanner,
-  disconnectSpatialPanner,
   resolveSpatialMix,
   SPATIAL_TIME_CONSTANT_SECONDS,
 } from './spatial';
@@ -98,6 +98,7 @@ export function resolveAmbianceSpatialResolution(
       y: nearest.y,
       z: region.floorZ,
       acousticZoneId: `floor:${region.floorZ}`,
+      acousticSourceId: `ambiance:${region.id}`,
     },
     distance,
     falloff,
@@ -275,9 +276,7 @@ export class AmbianceRuntime {
     if (output.media.references <= 0) this.releaseMediaSource(output.media.url);
     output.effectInput.disconnect();
     disconnectEffectRuntime(output.effectRuntime);
-    output.gain.disconnect();
-    output.occlusionFilter.disconnect();
-    disconnectSpatialPanner(output.panner);
+    disconnectSourceRenderer(output);
   }
 
   private releaseMediaSource(url: string): void {
@@ -326,15 +325,10 @@ export class AmbianceRuntime {
     let panner: PannerNode | null = null;
     let media: SharedMediaSource | undefined;
     try {
-      gain = context.createGain();
-      gain.gain.value = 0;
-      occlusionFilter = context.createBiquadFilter();
-      occlusionFilter.type = 'lowpass';
-      occlusionFilter.frequency.value = OPEN_AIR_LOWPASS_HZ;
-      panner = createSpatialPanner(context, 'ambiance');
-      gain.connect(occlusionFilter);
-      occlusionFilter.connect(panner);
-      panner.connect(this.audio.getOutputDestinationNode() ?? context.destination);
+      ({ gain, occlusionFilter, panner } = createSourceRenderer(
+        context, this.audio.getOutputDestinationNode() ?? context.destination, 'ambiance',
+        { id: `ambiance:${region.id}`, ownerId: region.id, assetId: type.url, timelineId: type.url, layer: 'world' },
+      ));
 
       media = this.mediaSources.get(type.url);
       if (!media) {
@@ -350,7 +344,7 @@ export class AmbianceRuntime {
       effectInput = context.createGain();
       media.source.connect(effectInput);
       const stages = resolveEffectChain(region.effects);
-      effectRuntime = connectEffectStages(context, effectInput, gain, stages);
+      effectRuntime = connectEffectStages(context, effectInput, sourceRendererInput(gain), stages);
       media.references += 1;
       return {
         soundId: region.soundId, url: type.url, gain, occlusionFilter, panner, media,
@@ -360,9 +354,7 @@ export class AmbianceRuntime {
       if (media && media.references <= 0) this.releaseMediaSource(media.url);
       effectInput?.disconnect();
       disconnectEffectRuntime(effectRuntime);
-      if (gain) gain.disconnect();
-      if (occlusionFilter) occlusionFilter.disconnect();
-      if (panner) disconnectSpatialPanner(panner);
+      if (gain && occlusionFilter && panner) disconnectSourceRenderer({ gain, occlusionFilter, panner });
       this.notePlayFailure(type.url);
       return null;
     }
@@ -381,6 +373,7 @@ export class AmbianceRuntime {
       }
     } catch {
       if (this.layerEnabled && generation === this.generation && this.mediaSources.get(media.url) === media) {
+        audioDiagnostics.report({ sourceId: `ambiance:${media.url}`, resource: media.url, kind: 'playback' });
         this.notePlayFailure(media.url);
       }
     } finally {
@@ -406,9 +399,10 @@ export class AmbianceRuntime {
     if (key !== output.effectKey) {
       output.effectInput.disconnect();
       disconnectEffectRuntime(output.effectRuntime);
-      output.effectRuntime = connectEffectStages(audioCtx, output.effectInput, output.gain, stages);
+      output.effectRuntime = connectEffectStages(audioCtx, output.effectInput, sourceRendererInput(output.gain), stages);
       output.effectKey = key;
     }
+    updateRendererEnvironments(output, resolution.source, listener);
     setEffectDistance(output.effectRuntime, resolution.distance);
     let acoustic: AcousticMix;
     try {

@@ -27,11 +27,12 @@ function setup() {
   const back = vi.fn();
   const openConfirmation = vi.fn();
   const openOptionSelector = vi.fn();
+  const openEnvironmentalEffects = vi.fn();
   const cancel = vi.fn();
   const controller = createPlatformBuilderController({
     state, send, updateStatus, announceMenuEntry: vi.fn(),
     blip: vi.fn(), confirm: vi.fn(), cancel, applyTextInputEdit: vi.fn(),
-    setReplaceTextOnNextType: vi.fn(), openOptionSelector, openConfirmation,
+    setReplaceTextOnNextType: vi.fn(), openOptionSelector, openConfirmation, openEnvironmentalEffects,
   }, back);
   function replyDraft() {
     expect(send.mock.lastCall![0].type).toBe('platform_new');
@@ -40,7 +41,7 @@ function setup() {
     controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, message: '', draft, fields });
     send.mockClear();
   }
-  return { controller, state, send, updateStatus, back, openConfirmation, openOptionSelector, cancel, replyDraft };
+  return { controller, state, send, updateStatus, back, openConfirmation, openOptionSelector, openEnvironmentalEffects, cancel, replyDraft };
 }
 
 describe('platform coordinate editing', () => {
@@ -202,11 +203,11 @@ describe('platform coordinate editing', () => {
   });
 
   it('uses shared confirmation before deleting an existing platform', () => {
-    const { controller, send, openConfirmation } = setup();
+    const { controller, state, send, openConfirmation } = setup();
     controller.openList();
     controller.handleList('ArrowDown', 'ArrowDown');
     controller.handleList('Enter', 'Enter');
-    for (let i = 0; i < 9; i++) controller.handleActions('ArrowDown', 'ArrowDown');
+    for (let i = 0; i < state.platforms.get('ground')!.editor!.fields.findIndex((row) => row.id === 'delete'); i++) controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('Enter', 'Enter');
     expect(send).not.toHaveBeenCalled();
     expect(openConfirmation).toHaveBeenCalledWith(expect.objectContaining({
@@ -429,4 +430,20 @@ describe('platform coordinate editing', () => {
     expect(state.platforms.get('ground')!.name).toBe('Another builder');
   });
 
+});
+
+// Corresponds to server/tests/test_effect_editor.py::test_environment_effects_recheck_permissions_and_revision_and_persist.
+it('opens platform effects through the projected property row and restores focus', () => {
+  const { controller, state, openEnvironmentalEffects, updateStatus } = setup();
+  controller.openList();
+  controller.handleList('ArrowDown', '');
+  controller.handleList('Enter', '');
+  const rows = state.platforms.get('ground')!.editor!.fields;
+  for (let i = 0; i < rows.findIndex((row) => row.id === 'effects'); i++) controller.handleActions('ArrowDown', '');
+  controller.handleActions('Space', ' ');
+  expect(updateStatus.mock.lastCall![0]).toContain('Edit the effects heard inside this environment.');
+  controller.handleActions('Enter', '');
+  expect(openEnvironmentalEffects).toHaveBeenCalledWith('platform', 'ground', expect.any(Function));
+  openEnvironmentalEffects.mock.lastCall![2]();
+  expect(state.mode).toBe('worldBuilderPlatformActions');
 });

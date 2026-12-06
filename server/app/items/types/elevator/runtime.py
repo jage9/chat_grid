@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ....item_runtime import ItemRuntime
+
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable
@@ -11,6 +16,7 @@ from typing import Literal
 
 from .actions import describe_car
 from ....item_geometry import move_item
+from ....elevator_geometry import parse_stops, validate_shaft_support
 from ....runtime_tasks import cancel_and_join
 from ....acoustic_zones import (
     client_position_packet,
@@ -21,6 +27,7 @@ from ....client import ClientConnection
 from ....delivery import Delivery
 from ....models import (
     ElevatorAcousticPhase,
+    ElevatorSelectFloorPacket,
     ElevatorPositionPacket,
     ElevatorPassengerPacket,
     ItemElevatorStatusPacket,
@@ -81,6 +88,110 @@ class ElevatorRuntime:
         self._tasks.clear()
         self._phases.clear()
         return cancel_and_join(tasks)
+
+    def prepare_add(self, client: ClientConnection, item: WorldItem) -> None:
+        """Include the builder's landing and place the new car at that stop."""
+        stops = sorted({*item.params["floorZs"], client.z})
+        item.params["floorZs"] = stops
+        item.z = min(stops)
+        item.params["currentZ"] = client.z
+
+    def placement_position(self, item: WorldItem) -> tuple[int, int, int]:
+        """Announce the car's actual landing independently of the shaft base."""
+        return item.x, item.y, int(item.params["currentZ"])
+
+    def prepare_duplicate(self, client: ClientConnection, item: WorldItem) -> None:
+        """Reset the copied car to its nearest configured stop without live requests."""
+        stops = parse_stops(item.params["floorZs"])
+        item.z = min(stops)
+        item.params.update(
+            currentZ=min(stops, key=lambda z: (abs(z - client.z), z)),
+            targetZ=None,
+            requestedZs=[],
+            state="idle",
+            doorOpen=False,
+        )
+
+    def validate_update(
+        self,
+        services: ItemRuntime,
+        current_item: WorldItem,
+        update_item: WorldItem,
+        next_params: dict,
+    ) -> None:
+        """Recheck car occupancy and supported stops against current world state."""
+        if next_params["floorZs"] != current_item.params["floorZs"]:
+            if (
+                current_item.params.get("state") != "idle"
+                or current_item.params.get("requestedZs")
+                or any(
+                    other.elevator_id == current_item.id
+                    for other in services.clients.values()
+                )
+            ):
+                raise ValueError(
+                    "Stops can only be changed while the elevator is idle, empty, and has no pending calls."
+                )
+            current_z = int(current_item.params["currentZ"])
+            next_params["currentZ"] = min(
+                next_params["floorZs"], key=lambda z: (abs(z - current_z), z)
+            )
+            next_params["doorOpen"] = False
+            update_item.params = next_params
+            update_item.z = min(next_params["floorZs"])
+            validate_shaft_support(update_item, services.host.platform_service)
+
+    def packet_handlers(self, services: ItemRuntime) -> dict:
+        """Register floor selection while retaining authoritative permission checks."""
+
+        async def select(
+            client: ClientConnection, packet: ElevatorSelectFloorPacket
+        ) -> None:
+            item = services.items.get(packet.itemId)
+            if not services.client_has_permission(client, "item.use"):
+                await services.send_result(
+                    client, False, "use", "Not authorized to use items."
+                )
+            elif item is None or item.type != "elevator":
+                await services.send_result(client, False, "use", "Elevator not found.")
+            else:
+                await self.select_floor(client, item, packet.z)
+
+        return {ElevatorSelectFloorPacket: select}
+
+    async def handle_use(self, client: ClientConnection, item: WorldItem) -> None:
+        """Apply the elevator-specific use contract after generic authorization."""
+        if client.elevator_id not in (None, item.id):
+            await self.callbacks.send_item_result(
+                client,
+                False,
+                "use",
+                "Exit your current elevator first.",
+                item.id,
+            )
+            return
+        await self.use(client, item)
+
+    async def before_secondary_use(
+        self, services: ItemRuntime, client: ClientConnection, item: WorldItem
+    ) -> bool:
+        """Expose elevator status through the shared secondary-action contract."""
+        await services.send_result(
+            client, True, "secondary_use", self.status(item), item.id
+        )
+        return True
+
+    def project_item(self, item: WorldItem) -> dict:
+        """Project car movement and controls from authoritative runtime state."""
+        return {
+            "elevatorTravelZ": self.travel_position(item),
+            "elevatorAcousticPhase": self.acoustic_phase(item),
+            "elevatorControls": self.destination_controls(item),
+        }
+
+    async def item_removed(self, item: WorldItem) -> None:
+        """Cancel any trip owned by a removed item."""
+        await self.cancel(item.id)
 
     async def cancel(self, item_id: str) -> None:
         """Cancel one elevator's active transition task, if present."""
@@ -774,3 +885,26 @@ class ElevatorRuntime:
         if not isfinite(value):
             return default
         return max(0, min(300, value))
+
+
+def create_runtime(host: ItemRuntime) -> ElevatorRuntime:
+    """Bind the elevator runtime to shared authoritative item services."""
+    return ElevatorRuntime(
+        ElevatorRuntimeCallbacks(
+            get_item=lambda item_id: host.items.get(item_id),
+            iter_clients=lambda: host.clients.values(),
+            delivery=host.delivery,
+            broadcast_item=host.broadcast_item,
+            send_item_result=host.send_result,
+            request_state_save=host.request_state_save,
+            persist_client_position=lambda client: host.host._persist_client_position(
+                client, force=True
+            ),
+            find_carried_items=host.item_service.find_carried_items,
+            now_ms=host.item_service.now_ms,
+            floor_name=host.floor_name,
+            landing_position=host.host.platform_service.landing_position,
+            fallback_spawn=host.host.platform_service.spawn,
+            get_emit_range=host.get_emit_range,
+        )
+    )

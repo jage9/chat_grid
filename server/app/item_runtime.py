@@ -5,11 +5,11 @@ from __future__ import annotations
 import asyncio
 import math
 import logging
-import uuid
 from copy import deepcopy
+from collections.abc import Awaitable, Callable
 from functools import partial
 from datetime import datetime, timezone
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 from websockets.asyncio.server import ServerConnection
 
@@ -36,15 +36,13 @@ from .item_geometry import (
     move_item,
     validate_item_bounds,
 )
-from .elevator_geometry import parse_stops, validate_shaft_support
+from .elevator_geometry import validate_shaft_support
 from .platform_service import PlatformService
 from .incline_service import InclineService
 from .sound_library import SoundLibrary
+from .items.registry import create_item_runtimes
+from .world_events import WorldEvent, WorldEvents
 from .item_type_handlers import get_item_type_handler
-from .items.types.clock.runtime import ClockRuntime
-from .items.types.elevator.runtime import ElevatorRuntime, ElevatorRuntimeCallbacks
-from .items.types.piano.runtime import PianoRuntime
-from .items.types.radio_station.runtime import RadioRuntime
 from .teleport_runtime import (
     TeleportDestination,
     TeleportRuntime,
@@ -64,13 +62,10 @@ from .models import (
     ItemHandPacket,
     ItemHandTargetsPacket,
     ItemHandTargetsResultPacket,
-    ItemPianoNotePacket,
-    ItemPianoRecordingPacket,
     ItemPickupPacket,
     ItemPlaybackActionPacket,
     ItemSoundPlayback,
     ItemRemovePacket,
-    ElevatorSelectFloorPacket,
     ItemSecondaryUsePacket,
     ItemTransferPacket,
     ItemTransferTargetSummary,
@@ -88,6 +83,12 @@ from .models import (
 )
 
 LOGGER = logging.getLogger("chgrid.server")
+
+if TYPE_CHECKING:
+    from .items.types.clock.runtime import ClockRuntime
+    from .items.types.elevator.runtime import ElevatorRuntime
+    from .items.types.piano.runtime import PianoRuntime
+    from .items.types.radio_station.runtime import RadioRuntime
 
 _ACTION_TEXT = {
     "inspect": ("Inspect", "Read all item properties."),
@@ -111,6 +112,7 @@ class ItemRuntimeHost(Protocol):
     platform_service: PlatformService
     incline_service: InclineService
     sound_library: SoundLibrary
+    world_events: WorldEvents
 
     def _client_has_permission(self, client: ClientConnection, key: str) -> bool: ...
 
@@ -153,11 +155,26 @@ class ItemRuntime:
             item, self.get_client_by_id(item.carrierId or "")
         )
         self.item_last_use_ms: dict[str, int] = {}
-        self.piano = PianoRuntime(self)
         self.item_sessions = ItemSessions(self)
         self.playback = ItemPlayback(host.sound_library)
-        self.radio = RadioRuntime(self)
-        self.clock = ClockRuntime(self)
+        self.runtimes = create_item_runtimes(self)
+        self.piano = cast("PianoRuntime", self.runtimes["piano"])
+        self.radio = cast("RadioRuntime", self.runtimes["radio_station"])
+        self.clock = cast("ClockRuntime", self.runtimes["clock"])
+        self.elevator = cast("ElevatorRuntime", self.runtimes["elevator"])
+        self.runtime_packet_handlers: dict[
+            type, Callable[[ClientConnection, ClientPacket], Awaitable[None]]
+        ] = {}
+        for runtime in self.runtimes.values():
+            register = getattr(runtime, "packet_handlers", None)
+            for packet_type, callback in (
+                register(self) if register is not None else {}
+            ).items():
+                if packet_type in self.runtime_packet_handlers:
+                    raise ValueError(
+                        f"duplicate item packet handler: {packet_type.__name__}"
+                    )
+                self.runtime_packet_handlers[packet_type] = callback
         self.teleport = TeleportRuntime(
             TeleportRuntimeCallbacks(
                 delivery=self.delivery,
@@ -175,25 +192,6 @@ class ItemRuntime:
                 landing_audio=lambda client, origin: self.host._publish_movement_audio(
                     client, origin
                 ),
-            )
-        )
-        self.elevator = ElevatorRuntime(
-            ElevatorRuntimeCallbacks(
-                get_item=lambda item_id: self.items.get(item_id),
-                iter_clients=lambda: self.clients.values(),
-                delivery=self.delivery,
-                broadcast_item=self.broadcast_item,
-                send_item_result=self.send_result,
-                request_state_save=self.request_state_save,
-                persist_client_position=lambda client: (
-                    self.host._persist_client_position(client, force=True)
-                ),
-                find_carried_items=self.item_service.find_carried_items,
-                now_ms=self.item_service.now_ms,
-                floor_name=self.floor_name,
-                landing_position=self.host.platform_service.landing_position,
-                fallback_spawn=self.host.platform_service.spawn,
-                get_emit_range=self.get_emit_range,
             )
         )
 
@@ -225,8 +223,10 @@ class ItemRuntime:
         """Start all item background runtimes."""
 
         self.running = True
-        self.radio.start()
-        self.clock.start()
+        for runtime in self.runtimes.values():
+            start = getattr(runtime, "start", None)
+            if start is not None:
+                start()
 
     async def shutdown(self) -> None:
         """Stop all item tasks owned by generic and type-specific runtimes."""
@@ -236,10 +236,7 @@ class ItemRuntime:
         self.playback.clear()
         await asyncio.gather(
             self.teleport.shutdown(),
-            self.piano.shutdown(),
-            self.elevator.shutdown(),
-            self.clock.shutdown(),
-            self.radio.shutdown(),
+            *(runtime.shutdown() for runtime in self.runtimes.values()),
         )
 
     async def prepare_client_disconnect(self, client: ClientConnection) -> None:
@@ -247,7 +244,10 @@ class ItemRuntime:
 
         await self.item_sessions.close(client, notify=False)
         await self.teleport.client_disconnected(client)
-        await self.piano.client_disconnected(client)
+        for runtime in self.runtimes.values():
+            callback = getattr(runtime, "client_disconnected", None)
+            if callback is not None:
+                await callback(client)
 
     def release_carried_items(self, client: ClientConnection) -> list[WorldItem]:
         """Land an elevator rider and drop everything they carry, without awaiting.
@@ -459,22 +459,9 @@ class ItemRuntime:
         if isinstance(packet, ItemPlaybackActionPacket):
             await self._handle_playback_action(client, packet)
             return True
-        if isinstance(packet, ElevatorSelectFloorPacket):
-            item = self.items.get(packet.itemId)
-            if not self.client_has_permission(client, "item.use"):
-                await self.send_result(
-                    client, False, "use", "Not authorized to use items."
-                )
-            elif item is None or item.type != "elevator":
-                await self.send_result(client, False, "use", "Elevator not found.")
-            else:
-                await self.elevator.select_floor(client, item, packet.z)
-            return True
-        if isinstance(packet, ItemPianoNotePacket):
-            await self._handle_piano_note(client, packet)
-            return True
-        if isinstance(packet, ItemPianoRecordingPacket):
-            await self._handle_piano_recording(client, packet)
+        runtime_handler = self.runtime_packet_handlers.get(type(packet))
+        if runtime_handler is not None:
+            await runtime_handler(client, packet)
             return True
         if isinstance(packet, ItemUpdatePacket):
             await self._handle_update(client, packet)
@@ -616,11 +603,10 @@ class ItemRuntime:
             await self.send_result(client, False, "add", "Unknown item type.")
             return
         item = self.item_service.default_item(client, packet.itemType)
-        if item.type == "elevator":
-            stops = sorted({*item.params["floorZs"], client.z})
-            item.params["floorZs"] = stops
-            item.z = min(stops)
-            item.params["currentZ"] = client.z
+        runtime = self.runtimes.get(item.type)
+        prepare_add = getattr(runtime, "prepare_add", None)
+        if prepare_add is not None:
+            prepare_add(client, item)
         if not self._item_footprint_in_bounds(item):
             await self.send_result(
                 client,
@@ -643,8 +629,13 @@ class ItemRuntime:
             item.z,
         )
         item_text = f"{item.title} ({self._item_type_label(item)})"
-        placed_z = item.params["currentZ"] if item.type == "elevator" else item.z
-        location = f"{item.x}, {item.y}, {placed_z}, {self.floor_name(item.x, item.y, placed_z)}"
+        placement_position = getattr(runtime, "placement_position", None)
+        placed_x, placed_y, placed_z = (
+            placement_position(item)
+            if placement_position is not None
+            else (item.x, item.y, item.z)
+        )
+        location = f"{placed_x}, {placed_y}, {placed_z}, {self.floor_name(placed_x, placed_y, placed_z)}"
         await self.delivery.broadcast(
             BroadcastChatMessagePacket(
                 type="chat_message",
@@ -692,19 +683,11 @@ class ItemRuntime:
             endpoint = getattr(source, field)
             if endpoint is not None:
                 setattr(item, field, endpoint + new - start)
-        if item.type == "radio_station":
-            item.params.update(stationName="", nowPlaying="")
-        if item.type == "elevator":
-            stops = parse_stops(item.params["floorZs"])
-            item.z = min(stops)
-            item.params.update(
-                currentZ=min(stops, key=lambda z: (abs(z - client.z), z)),
-                targetZ=None,
-                requestedZs=[],
-                state="idle",
-                doorOpen=False,
-            )
+        runtime = self.runtimes.get(item.type)
         try:
+            prepare_duplicate = getattr(runtime, "prepare_duplicate", None)
+            if prepare_duplicate is not None:
+                prepare_duplicate(client, item)
             item.params = get_item_type_handler(item.type).validate_update(
                 item, deepcopy(item.params)
             )
@@ -719,22 +702,13 @@ class ItemRuntime:
                 "The item footprint does not fit at this position.",
             )
             return
-        song = None
-        if item.type == "piano":
-            source_song_id = str(item.params.get("songId", ""))
-            song = deepcopy(self.item_service.piano_songs.get(source_song_id))
-            item.params["songId"] = str(uuid.uuid4()) if song is not None else ""
-        # Finish validation before publishing either the item or a new song.
-        if song is not None:
-            self.item_service.piano_songs[item.params["songId"]] = song
-            if not self.item_service.save_piano_songs():
-                self.item_service.piano_songs.pop(item.params["songId"], None)
-                await self.send_result(
-                    client,
-                    False,
-                    "duplicate",
-                    "Could not save the copied recording. Please try again.",
-                )
+        # All validation precedes any package-owned persistence or publication.
+        commit_duplicate = getattr(runtime, "commit_duplicate", None)
+        if commit_duplicate is not None:
+            try:
+                commit_duplicate(item)
+            except ValueError as exc:
+                await self.send_result(client, False, "duplicate", str(exc))
                 return
         self.item_service.add_item(item)
         self.request_state_save()
@@ -975,10 +949,12 @@ class ItemRuntime:
             delete_item.type,
             delete_item.title,
         )
-        self.piano.remove_item(delete_item)
+        for runtime in self.runtimes.values():
+            callback = getattr(runtime, "item_removed", None)
+            if callback is not None:
+                await callback(delete_item)
         self.item_service.remove_item(delete_item.id)
         self.playback.remove(delete_item.id)
-        await self.elevator.cancel(delete_item.id)
         self.item_last_use_ms.pop(delete_item.id, None)
         await self.delivery.broadcast(
             ItemRemovePacket(type="item_remove", itemId=delete_item.id)
@@ -1332,17 +1308,10 @@ class ItemRuntime:
                 use_item.id,
             )
             return
-        if use_item.type == "elevator":
-            if client.elevator_id not in (None, use_item.id):
-                await self.send_result(
-                    client,
-                    False,
-                    "use",
-                    "Exit your current elevator first.",
-                    use_item.id,
-                )
-                return
-            await self.elevator.use(client, use_item)
+        runtime = self.runtimes.get(use_item.type)
+        handle_use = getattr(runtime, "handle_use", None)
+        if handle_use is not None:
+            await handle_use(client, use_item)
             return
         handler = get_item_type_handler(use_item.type)
         now_ms = self.item_service.now_ms()
@@ -1428,29 +1397,12 @@ class ItemRuntime:
             )
         if use_result.play_use_sound:
             await self._play_item_use_sound(use_item)
-        if use_item.type == "clock":
-            await self.clock.broadcast_announcement(
-                use_item, top_of_hour=False, alarm=False
-            )
-        if use_item.type == "piano":
-            session_id = await self.item_sessions.open(
-                client, use_item.id, "piano", renew=True
-            )
-            if session_id is None:
-                await self.send_result(
-                    client,
-                    False,
-                    "use",
-                    "The item is no longer available here.",
-                    use_item.id,
-                )
-                return
-            await self.piano.send_status(
-                client,
-                item_id=use_item.id,
-                event="use_mode_entered",
-                recording_state=self.piano.recording_state_for(use_item.id),
-            )
+        after_use = getattr(runtime, "after_use", None)
+        if after_use is not None and not await after_use(self, client, use_item):
+            return
+        await self.host.world_events.publish(
+            WorldEvent("item_used", use_item.id, client.id)
+        )
         await self.send_result(
             client,
             True,
@@ -1514,14 +1466,12 @@ class ItemRuntime:
                 secondary_item.id,
             )
             return
-        if secondary_item.type == "elevator":
-            await self.send_result(
-                client,
-                True,
-                "secondary_use",
-                self.elevator.status(secondary_item),
-                secondary_item.id,
-            )
+        secondary_hook = getattr(
+            self.runtimes.get(secondary_item.type), "before_secondary_use", None
+        )
+        if secondary_hook is not None and await secondary_hook(
+            self, client, secondary_item
+        ):
             return
         handler = get_item_type_handler(secondary_item.type)
         if handler.secondary_use is None:
@@ -1533,52 +1483,6 @@ class ItemRuntime:
                 secondary_item.id,
             )
             return
-        source = self.sound_playback(secondary_item)
-        if (
-            secondary_item.type == "radio_station"
-            and secondary_item.params.get("enabled") is not False
-            and source is not None
-            and source.kind == "playlist"
-            and source.url is None
-        ):
-            await self.send_result(
-                client,
-                True,
-                "secondary_use",
-                "No playlist entry is playing.",
-                secondary_item.id,
-            )
-            return
-        if (
-            secondary_item.type == "radio_station"
-            and source is not None
-            and source.entryName
-            and secondary_item.params.get("enabled") is not False
-            and not (
-                secondary_item.params.get("stationName")
-                or secondary_item.params.get("nowPlaying")
-            )
-        ):
-            await self.send_result(
-                client,
-                True,
-                "secondary_use",
-                f"Selected {source.entryName}.",
-                secondary_item.id,
-            )
-            return
-        if secondary_item.type == "radio_station" and not (
-            str(secondary_item.params.get("stationName", "")).strip()
-            or str(secondary_item.params.get("nowPlaying", "")).strip()
-        ):
-            stream_url = self.radio.source_url(secondary_item)
-            if stream_url:
-                metadata = await self.radio.fetch_metadata_safely(stream_url)
-                await self.radio.apply_metadata(
-                    [(secondary_item, source.sequence if source else None)],
-                    metadata,
-                    stream_url,
-                )
         try:
             secondary_result = handler.secondary_use(
                 secondary_item,
@@ -1721,22 +1625,6 @@ class ItemRuntime:
             ),
         )
 
-    async def _handle_piano_note(
-        self, client: ClientConnection, packet: ItemPianoNotePacket
-    ) -> None:
-        """Handle one piano note item packet."""
-
-        await self.piano.handle_note(client, packet)
-        return
-
-    async def _handle_piano_recording(
-        self, client: ClientConnection, packet: ItemPianoRecordingPacket
-    ) -> None:
-        """Handle one piano recording item packet."""
-
-        await self.piano.handle_recording_action(client, packet)
-        return
-
     async def _handle_playback_action(
         self, client: ClientConnection, packet: ItemPlaybackActionPacket
     ) -> None:
@@ -1873,29 +1761,11 @@ class ItemRuntime:
                     ):
                         raise ValueError("Choose this sound from the sound library.")
                 next_params = handler.validate_update(update_item, next_params)
-                if (
-                    update_item.type == "elevator"
-                    and next_params["floorZs"] != current_item.params["floorZs"]
-                ):
-                    if (
-                        current_item.params.get("state") != "idle"
-                        or current_item.params.get("requestedZs")
-                        or any(
-                            other.elevator_id == current_item.id
-                            for other in self.clients.values()
-                        )
-                    ):
-                        raise ValueError(
-                            "Stops can only be changed while the elevator is idle, empty, and has no pending calls."
-                        )
-                    current_z = int(current_item.params["currentZ"])
-                    next_params["currentZ"] = min(
-                        next_params["floorZs"], key=lambda z: (abs(z - current_z), z)
-                    )
-                    next_params["doorOpen"] = False
-                    update_item.params = next_params
-                    update_item.z = min(next_params["floorZs"])
-                    validate_shaft_support(update_item, self.host.platform_service)
+                validate_runtime = getattr(
+                    self.runtimes.get(update_item.type), "validate_update", None
+                )
+                if validate_runtime is not None:
+                    validate_runtime(self, current_item, update_item, next_params)
             except ValueError as exc:
                 await send_result(client, False, "update", str(exc), update_item.id)
                 return
@@ -2061,6 +1931,11 @@ class ItemRuntime:
             ),
         }
 
+    def _runtime_projection(self, item: WorldItem) -> dict:
+        """Ask the registered package to enrich its own outbound state."""
+        project = getattr(self.runtimes.get(item.type), "project_item", None)
+        return project(item) if project is not None else {}
+
     def outbound_item(self, item: WorldItem) -> WorldItem:
         """Return one outbound item snapshot enriched with server-owned display values."""
 
@@ -2069,18 +1944,9 @@ class ItemRuntime:
             update={
                 "display": display,
                 "soundPlayback": self.sound_playback(item),
-                "elevatorTravelZ": self.elevator.travel_position(item),
-                "elevatorAcousticPhase": self.elevator.acoustic_phase(item)
-                if item.type == "elevator"
-                else None,
                 "editorFields": projected_editor_fields(item, display),
                 "inspectFields": inspect_fields(item, display),
-                "pianoPitchMap": self.piano.pitch_map(item)
-                if item.type == "piano"
-                else None,
-                "elevatorControls": self.elevator.destination_controls(item)
-                if item.type == "elevator"
-                else None,
+                **self._runtime_projection(item),
             }
         )
 

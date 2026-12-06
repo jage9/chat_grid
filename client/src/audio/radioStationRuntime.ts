@@ -1,11 +1,11 @@
+import { audioDiagnostics } from './diagnostics';
+import { sourceRendererInput, createSourceRenderer, disconnectSourceRenderer, updateRendererEnvironments } from './sourceRenderer';
 import { hearingRadius, type WorldItem } from '../state/gameState';
 import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime, type EffectStage } from './effects';
 import { AudioEngine } from './audioEngine';
 import { freshRadioPlaybackUrl } from './mediaUrl';
 import {
   applySpatialMixToNodes,
-  createSpatialPanner,
-  disconnectSpatialPanner,
   resolveSpatialMix,
 } from './spatial';
 import { volumePercentToGain } from './volume';
@@ -168,9 +168,7 @@ export class RadioStationRuntime {
     output.sourceInput.disconnect();
     output.effectInput.disconnect();
     disconnectEffectRuntime(output.effectRuntime);
-    output.gain.disconnect();
-    output.occlusionFilter.disconnect();
-    disconnectSpatialPanner(output.panner);
+    disconnectSourceRenderer(output);
     this.itemRadioOutputs.delete(itemId);
     this.releaseSharedSource(output.sourceKey);
   }
@@ -269,6 +267,7 @@ export class RadioStationRuntime {
       const acousticGain = acoustic.gain;
       applyAcousticLowpass(audioCtx, output.occlusionFilter, acoustic.lowpassHz);
       const sourcePosition = resolveWorldItemSourcePosition(item, playerPosition.z, playerPosition.x, playerPosition.y);
+      updateRendererEnvironments(output, sourcePosition, playerPosition);
       setEffectDistance(output.effectRuntime, Math.hypot(
         sourcePosition.x - playerPosition.x, sourcePosition.y - playerPosition.y, sourcePosition.z - playerPosition.z,
       ));
@@ -318,7 +317,7 @@ export class RadioStationRuntime {
     if (output.effectKey === key) return;
     output.effectInput.disconnect();
     disconnectEffectRuntime(output.effectRuntime);
-    output.effectRuntime = connectEffectStages(audioCtx, output.effectInput, output.gain, stages);
+    output.effectRuntime = connectEffectStages(audioCtx, output.effectInput, sourceRendererInput(output.gain), stages);
     output.effectKey = key;
   }
 
@@ -469,7 +468,10 @@ export class RadioStationRuntime {
     const failures = (this.sharedStartFailureCount.get(sourceKey) ?? 0) + 1;
     if (failures === 1) {
       for (const [itemId, output] of this.itemRadioOutputs) {
-        if (output.sourceKey === sourceKey && output.wasAudible) this.reportFailure(itemId);
+        if (output.sourceKey === sourceKey && output.wasAudible) {
+          audioDiagnostics.report({ sourceId: `item:${itemId}`, kind: 'playback', resource: sourceKey });
+          this.reportFailure(itemId);
+        }
       }
     }
     if (failures >= STREAM_PLAY_MAX_RETRIES) {
@@ -506,18 +508,14 @@ export class RadioStationRuntime {
     const shared = this.getOrCreateSharedSource(sourceKey, soundUrl, item);
     if (!shared) return;
 
-    const gain = audioCtx.createGain();
-    const occlusionFilter = audioCtx.createBiquadFilter();
-    occlusionFilter.type = 'lowpass';
-    occlusionFilter.frequency.value = 20_000;
-    gain.gain.value = 0;
+    const { gain, occlusionFilter, panner } = createSourceRenderer(
+      audioCtx, this.audio.getOutputDestinationNode() ?? audioCtx.destination, 'item',
+      { id: `item:${item.id}:radio`, ownerId: item.id, assetId: soundUrl, timelineId: sourceKey, layer: 'media' },
+    );
     const effectInput = audioCtx.createGain();
     const channelSource = connectRadioChannelSource(audioCtx, shared.source, channel, effectInput);
     const stages = resolveEffectChain(item.params.emitEffects, item.params.mediaEffect, item.params.mediaEffectValue);
-    const effectRuntime = connectEffectStages(audioCtx, effectInput, gain, stages);
-    const destination = this.audio.getOutputDestinationNode() ?? audioCtx.destination;
-    const panner = createSpatialPanner(audioCtx, 'item');
-    gain.connect(occlusionFilter).connect(panner).connect(destination);
+    const effectRuntime = connectEffectStages(audioCtx, effectInput, sourceRendererInput(gain), stages);
     this.itemRadioOutputs.set(item.id, {
       sourceKey,
       channel,

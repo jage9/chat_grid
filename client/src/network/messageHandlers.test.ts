@@ -90,6 +90,13 @@ it('passes the complete voice acoustic snapshot to the voice presentation', asyn
   expect(setVoiceAcoustics).toHaveBeenCalledWith(packet);
 });
 
+it('applies undispatched world grants before returning control to the websocket event loop', async () => {
+  const { handler, state } = setupRemoteMovement();
+  const pending = handler(incomingMessageSchema.parse({ type: 'command_access', commandAccess: accessCases.revoked }));
+  expect(state.commandAccess).toEqual(accessCases.revoked);
+  await pending;
+});
+
 it('preloads the grid chosen footstep recordings only once the world snapshot arrives', async () => {
   const preloadFootsteps = vi.fn();
   const setSoundLibrary = vi.fn();

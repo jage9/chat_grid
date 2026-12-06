@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal, TypeAlias
 
-from .runtime_tasks import cancel_and_join
+from .runtime_tasks import RuntimeTasks
 from .acoustic_zones import client_position_packet
 from .client import ClientConnection
 from .delivery import Delivery
@@ -79,6 +79,7 @@ class TeleportRuntime:
         self._sleep = sleep
         self._active: dict[str, _ActiveTeleport] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._work = RuntimeTasks(sleep=sleep)
 
     @property
     def active_client_ids(self) -> frozenset[str]:
@@ -144,7 +145,7 @@ class TeleportRuntime:
                 client,
                 self._transition_packet("start", state),
             )
-            self._tasks[client.id] = asyncio.create_task(self._run(state))
+            self._tasks[client.id] = self._work.spawn(client.id, self._run(state))
         except BaseException:
             self._active.pop(client.id, None)
             raise
@@ -154,19 +155,15 @@ class TeleportRuntime:
         """Cancel one actor's task without sending packets to its closed socket."""
 
         self._active.pop(client.id, None)
-        task = self._tasks.pop(client.id, None)
-        if task is None:
-            return
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        self._tasks.pop(client.id, None)
+        await self._work.cancel(client.id)
 
     def shutdown(self) -> Awaitable[None]:
         """Cancel and await every active transition task."""
 
-        tasks = list(self._tasks.values())
         self._tasks.clear()
         self._active.clear()
-        return cancel_and_join(tasks)
+        return self._work.close()
 
     async def _run(self, state: _ActiveTeleport) -> None:
         """Advance one transition through midpoint and completion phases."""

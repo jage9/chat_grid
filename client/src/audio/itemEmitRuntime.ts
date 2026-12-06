@@ -1,3 +1,5 @@
+import { audioDiagnostics } from './diagnostics';
+import { sourceRendererInput, createSourceRenderer, disconnectSourceRenderer, updateRendererEnvironments } from './sourceRenderer';
 import { resolveEmitRates as resolveRates } from './emitRates';
 import { hearingRadius, type WorldItem } from '../state/gameState';
 import { getItemTypeGlobalProperties } from '../items/itemRegistry';
@@ -9,8 +11,6 @@ import { freshRadioPlaybackUrl } from './mediaUrl';
 export { resolveItemEmitSound } from './itemSoundSource';
 import {
   applySpatialMixToNodes,
-  createSpatialPanner,
-  disconnectSpatialPanner,
   resolveSpatialMix,
 } from './spatial';
 import { volumePercentToGain } from './volume';
@@ -140,9 +140,7 @@ export class ItemEmitRuntime {
       output.source.disconnect();
       output.effectInput.disconnect();
       disconnectEffectRuntime(output.effectRuntime);
-      output.gain.disconnect();
-      output.occlusionFilter.disconnect();
-      disconnectSpatialPanner(output.panner);
+      disconnectSourceRenderer(output);
       this.outputs.delete(itemId);
     }
     this.pendingEmitStarts.delete(itemId);
@@ -254,14 +252,13 @@ export class ItemEmitRuntime {
       const releasePlayhead = seekToPlaylistPlayhead(element, item);
       const source = audioCtx.createMediaElementSource(element);
       const effectInput = audioCtx.createGain();
-      const gain = audioCtx.createGain();
-      const occlusionFilter = audioCtx.createBiquadFilter();
-      occlusionFilter.type = 'lowpass';
-      occlusionFilter.frequency.value = 20_000;
-      gain.gain.value = 0;
+      const { gain, occlusionFilter, panner } = createSourceRenderer(
+        audioCtx, this.audio.getOutputDestinationNode() ?? audioCtx.destination, 'item',
+        { id: `item:${item.id}:emit`, ownerId: item.id, assetId: soundUrl, timelineId: managed ? sourceKey : `emit:${item.id}`, layer: 'item' },
+      );
       source.connect(effectInput);
       const stages = resolveEffectChain(item.params.emitEffects, item.params.emitEffect, item.params.emitEffectValue);
-      const effectRuntime = connectEffectStages(audioCtx, effectInput, gain, stages);
+      const effectRuntime = connectEffectStages(audioCtx, effectInput, sourceRendererInput(gain), stages);
       const initialRates = resolveEmitRates(item);
       setElementPreservesPitch(element, initialRates.preservePitch);
       element.playbackRate = managed || streaming ? 1 : initialRates.playbackRate;
@@ -361,9 +358,6 @@ export class ItemEmitRuntime {
           }
         }
       }
-      const destination = this.audio.getOutputDestinationNode() ?? audioCtx.destination;
-      const panner = createSpatialPanner(audioCtx, 'item');
-      gain.connect(occlusionFilter).connect(panner).connect(destination);
       this.outputs.set(item.id, {
         soundUrl,
         sourceKey,
@@ -421,7 +415,7 @@ export class ItemEmitRuntime {
       if (output.effectKey !== effectKey) {
         output.effectInput.disconnect();
         disconnectEffectRuntime(output.effectRuntime);
-        output.effectRuntime = connectEffectStages(audioCtx, output.effectInput, output.gain, stages);
+        output.effectRuntime = connectEffectStages(audioCtx, output.effectInput, sourceRendererInput(output.gain), stages);
         output.effectKey = effectKey;
       }
       const managed = item.soundPlayback?.sequence != null;
@@ -449,6 +443,7 @@ export class ItemEmitRuntime {
       const acousticGain = acoustic.gain;
       applyAcousticLowpass(audioCtx, output.occlusionFilter, acoustic.lowpassHz);
       const sourcePosition = resolveWorldItemSourcePosition(item, playerPosition.z, playerPosition.x, playerPosition.y);
+      updateRendererEnvironments(output, sourcePosition, playerPosition);
       setEffectDistance(output.effectRuntime, Math.hypot(
         sourcePosition.x - playerPosition.x, sourcePosition.y - playerPosition.y, sourcePosition.z - playerPosition.z,
       ));
@@ -531,6 +526,7 @@ export class ItemEmitRuntime {
       })
       .catch(() => {
         if (this.outputs.get(itemId)?.element !== element) return;
+        audioDiagnostics.report({ sourceId: `item:${itemId}`, resource: element.src, kind: 'playback' });
         const failures = (this.emitStartFailureCount.get(itemId) ?? 0) + 1;
         if (failures === 1) this.reportFailure(itemId);
         if (failures >= STREAM_PLAY_MAX_RETRIES) {

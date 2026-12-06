@@ -1,9 +1,9 @@
 import { hearingRadius, type WorldItem } from '../../../state/gameState';
 import { AudioEngine } from '../../../audio/audioEngine';
+import { createSourceRenderer, disconnectSourceRenderer, sourceRendererInput, updateRendererEnvironments } from '../../../audio/sourceRenderer';
+import { audioDiagnostics } from '../../../audio/diagnostics';
 import {
   applySpatialMixToNodes,
-  createSpatialPanner,
-  disconnectSpatialPanner,
   resolveSpatialMix,
 } from '../../../audio/spatial';
 import { applyAcousticLowpass, normalizeAcousticMix, type AcousticMix } from '../../../audio/acoustics';
@@ -71,9 +71,7 @@ export class ElevatorAudioRuntime {
     output.element.removeEventListener('canplay', output.onCanPlay);
     output.element.src = '';
     output.source.disconnect();
-    output.gain.disconnect();
-    output.occlusionFilter.disconnect();
-    disconnectSpatialPanner(output.panner);
+    disconnectSourceRenderer(output);
     this.outputs.delete(itemId);
   }
 
@@ -125,14 +123,12 @@ export class ElevatorAudioRuntime {
       element.preload = 'metadata';
       element.crossOrigin = 'anonymous';
       const source = audioCtx.createMediaElementSource(element);
-      const gain = audioCtx.createGain();
-      const occlusionFilter = audioCtx.createBiquadFilter();
-      occlusionFilter.type = 'lowpass';
-      occlusionFilter.frequency.value = 20_000;
-      gain.gain.value = 0;
       const destination = this.audio.getOutputDestinationNode() ?? audioCtx.destination;
-      const panner = createSpatialPanner(audioCtx, 'item');
-      source.connect(gain).connect(occlusionFilter).connect(panner).connect(destination);
+      const { gain, occlusionFilter, panner } = createSourceRenderer(audioCtx, destination, 'item', {
+        id: `elevator:${item.id}`, ownerId: item.id, assetId: CABIN_SOUND_PATH,
+        timelineId: `elevator:${item.id}`, layer: 'item',
+      });
+      source.connect(sourceRendererInput(gain));
       const startAtRandomOffset = (): boolean => {
         const startSeconds = resolveElevatorAmbienceStart(element.duration);
         if (startSeconds <= 0) return false;
@@ -144,6 +140,7 @@ export class ElevatorAudioRuntime {
         const output = this.outputs.get(item.id);
         if (output) output.ready = true;
         void element.play().catch(() => {
+          audioDiagnostics.report({ sourceId: `elevator:${item.id}`, resource: CABIN_SOUND_PATH, kind: 'playback' });
           // A later sync can retry after browser autoplay permission is available.
         });
         return true;
@@ -192,6 +189,9 @@ export class ElevatorAudioRuntime {
       }
       const inside = occupiedElevatorId === item.id;
       const currentZ = (item.elevatorTravelZ ?? Number(item.params.currentZ));
+      updateRendererEnvironments(output, {
+        x: item.x, y: item.y, z: currentZ, acousticZoneId: `elevator:${item.id}`,
+      }, playerPosition);
       const spatialConfig = this.getSpatialConfig(item);
       const mix = inside
         ? resolveSpatialMix({
@@ -224,6 +224,7 @@ export class ElevatorAudioRuntime {
       });
       if (output.ready && output.element.paused) {
         void output.element.play().catch(() => {
+          audioDiagnostics.report({ sourceId: `elevator:${item.id}`, resource: CABIN_SOUND_PATH, kind: 'playback' });
           // Retry on a later animation frame after browser autoplay permission.
         });
       }

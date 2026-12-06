@@ -5,6 +5,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+from ..capabilities import ItemCapability, compose_capabilities
+
 from ..emit_validation import (
     validate_emit_direction,
     validate_emit_properties,
@@ -93,17 +95,6 @@ def _shared_emit_metadata() -> dict[str, dict[str, object]]:
     }
 
 
-def _merge_unique(*groups: tuple[str, ...]) -> tuple[str, ...]:
-    """Merge ordered string groups without introducing duplicate property keys."""
-
-    merged: list[str] = []
-    for group in groups:
-        for key in group:
-            if key not in merged:
-                merged.append(key)
-    return tuple(merged)
-
-
 def _compose_shared_emit_metadata(
     authored_metadata: dict[str, dict[str, object]],
     *,
@@ -143,12 +134,13 @@ def build_item_module(
     definition: Any,
     *,
     validate_update: Any,
-    use_item: Any,
+    use_item: Any = None,
     secondary_use_item: Any = None,
     interact: Any = None,
     include_emit_controls: bool = True,
     validate_shared_emit: bool = True,
     always_visible_emit_keys: tuple[str, ...] = (),
+    capabilities: tuple[ItemCapability, ...] = (),
 ) -> Any:
     """Compose a plugin module-like object from split definition/validator/actions files."""
 
@@ -163,51 +155,50 @@ def build_item_module(
         exports["secondary_use_item"] = secondary_use_item
 
     if include_emit_controls:
-        authored_defaults = dict(getattr(definition, "DEFAULT_PARAMS", {}))
-        shared_defaults: dict[str, object] = {
-            "directional": bool(getattr(definition, "DIRECTIONAL", False)),
-            "facing": 0,
-            "emitRange": getattr(definition, "EMIT_RANGE", 15),
-            "emitVolume": 100,
-            "emitSoundSpeed": 50,
-            "emitSoundTempo": 50,
-            "emitInitialDelay": 0,
-            "emitLoopDelay": 0,
-            "emitEffects": [],
-            "emitSound": getattr(definition, "EMIT_SOUND", None) or "",
-        }
-        shared_defaults.update(authored_defaults)
-        exports["DEFAULT_PARAMS"] = shared_defaults
-        exports["PARAM_KEYS"] = _merge_unique(
-            tuple(getattr(definition, "PARAM_KEYS", ())), SHARED_EMIT_PARAM_KEYS
-        )
-        exports["EDITABLE_PROPERTIES"] = _merge_unique(
-            tuple(
-                key
-                for key in getattr(definition, "EDITABLE_PROPERTIES", ())
-                if key not in SHARED_EMIT_EDITABLE_PROPERTIES
+
+        def validate_emitter(item: Any, next_params: dict) -> dict:
+            """Normalize the fields owned by the emitter capability."""
+            return {
+                **validate_emit_direction(item.params, next_params),
+                **validate_emit_properties(item.params, next_params),
+            }
+
+        emitter = ItemCapability(
+            name="audio_emission",
+            defaults={
+                "directional": bool(getattr(definition, "DIRECTIONAL", False)),
+                "facing": 0,
+                "emitRange": getattr(definition, "EMIT_RANGE", 15),
+                "emitVolume": 100,
+                "emitSoundSpeed": 50,
+                "emitSoundTempo": 50,
+                "emitInitialDelay": 0,
+                "emitLoopDelay": 0,
+                "emitEffects": [],
+                "emitSound": getattr(definition, "EMIT_SOUND", None) or "",
+            },
+            metadata=_compose_shared_emit_metadata(
+                {},
+                always_visible_keys=always_visible_emit_keys,
             ),
-            SHARED_EMIT_EDITABLE_PROPERTIES,
+            editable=SHARED_EMIT_EDITABLE_PROPERTIES,
+            validate=validate_emitter if validate_shared_emit else None,
         )
         exports["PROPERTY_METADATA"] = _compose_shared_emit_metadata(
-            getattr(definition, "PROPERTY_METADATA", {}),
+            exports.get("PROPERTY_METADATA", {}),
             always_visible_keys=always_visible_emit_keys,
         )
-
-        if validate_shared_emit:
-            authored_validate_update = exports["validate_update"]
-
-            def validate_with_shared_emit(item: Any, next_params: dict) -> dict:
-                """Validate shared emitter fields before an item-specific validator."""
-
-                emit_params = {}
-                emit_params.update(validate_emit_direction(item.params, next_params))
-                emit_params.update(validate_emit_properties(item.params, next_params))
-                composed_params = {**next_params, **emit_params}
-                validated = authored_validate_update(item, composed_params)
-                # Item validators may have captured their original PARAM_KEYS tuple;
-                # merge shared fields back after their item-specific filtering.
-                return {**validated, **emit_params}
-
-            exports["validate_update"] = validate_with_shared_emit
+        # Shared emitter controls follow the item's unique controls.
+        exports["EDITABLE_PROPERTIES"] = tuple(
+            key
+            for key in exports.get("EDITABLE_PROPERTIES", ())
+            if key not in SHARED_EMIT_EDITABLE_PROPERTIES
+        )
+        capabilities = (emitter, *capabilities)
+    if capabilities:
+        compose_capabilities(exports, capabilities)
+    if not callable(exports.get("use_item")):
+        raise ValueError(
+            "item module requires a use action or a capability providing one"
+        )
     return SimpleNamespace(**exports)

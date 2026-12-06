@@ -25,6 +25,7 @@ export function handleListControlKey<T>(
   currentIndex: number,
   labelFor: (entry: T) => string,
 ): ListControlResult {
+  if (code === 'Escape') return { type: 'cancel' };
   if (entries.length === 0) return { type: 'none' };
 
   if (code === 'ArrowDown' || code === 'ArrowUp') {
@@ -41,7 +42,6 @@ export function handleListControlKey<T>(
   }
 
   if (code === 'Enter') return { type: 'select' };
-  if (code === 'Escape') return { type: 'cancel' };
   return { type: 'none' };
 }
 

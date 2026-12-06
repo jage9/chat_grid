@@ -1,6 +1,6 @@
 import type { CheckpointPreview, CheckpointSummary, IncomingMessage } from '../network/protocol';
 import type { WorldBuilderDeps } from './worldBuilderController';
-import { handleMenuRowKey } from './listController';
+import { createMenuSession } from './menuSession';
 import { getEditSessionAction } from './editSession';
 import type { ConfirmationRequest } from './confirmationController';
 
@@ -8,9 +8,8 @@ type Row = { id: string; label: string; tooltip?: string };
 
 /** Manual checkpoint capture, browsing, comparison and confirmed restore. */
 export function createCheckpointController(deps: WorldBuilderDeps, back: () => void) {
-  let index = 0;
   let page = 0;
-  let listIndex = 0;
+  let listSelectedId: string | undefined;
   let checkpoints: CheckpointSummary[] = [];
   let hasNext = false;
   let preview: CheckpointPreview | null = null;
@@ -21,6 +20,11 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
   let restoreDialog: ConfirmationRequest | null = null;
   const rowsFor = (page: string): Row[] => deps.state.checkpointUi?.pages[page] ?? [];
   const title = (page: string): string => deps.state.checkpointUi?.titles[page] ?? '';
+  const menu = createMenuSession<'home' | 'list' | 'preview', Row>({
+    rows: page => page === 'home' ? menuRows() : page === 'list' ? listRows() : previewRows(),
+    title, enter: () => {}, announce: deps.announceMenuEntry,
+    status: deps.updateStatus, blip: deps.blip,
+  });
   function allowed(action: 'capture' | 'list' | 'preview' | 'restore'): boolean {
     if (action === 'capture') return rowsFor('home').some(row => row.id === 'save');
     if (action === 'restore') return rowsFor('preview').some(row => row.id === 'restore');
@@ -45,11 +49,10 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
   const menuRows = () => rowsFor('home');
   function open() {
     reset();
-    index = 0;
     const rows = menuRows();
     if (!rows.length) { back(); return; }
     deps.state.mode = 'checkpointMenu';
-    deps.announceMenuEntry(title('home'), rows[0].label);
+    menu.open('home');
   }
   function label(checkpoint: CheckpointSummary): string {
     const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' }).format(checkpoint.createdAt);
@@ -65,12 +68,10 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
   }
   function showList() {
     deps.state.mode = 'checkpointList';
-    const rows = listRows();
-    index = Math.min(index, Math.max(0, rows.length - 1));
-    deps.announceMenuEntry(title('list'), rows[index]?.label ?? '');
+    menu.open('list', listSelectedId);
   }
   function requestList(nextPage: number) {
-    index = 0;
+    listSelectedId = undefined;
     deps.state.mode = 'checkpointList';
     request({ action: 'list', page: nextPage });
   }
@@ -82,7 +83,7 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
   }
   function showPreview() {
     deps.state.mode = 'checkpointPreview';
-    index = 0;
+    menu.open('preview', undefined, { announce: false });
     if (preview) deps.updateStatus(summary(preview));
   }
   function handleInput(code: string, key: string, ctrlKey = false) {
@@ -102,22 +103,18 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
       return;
     }
     const mode = deps.state.mode;
-    const rows = mode === 'checkpointMenu' ? menuRows() : mode === 'checkpointList' ? listRows() : previewRows();
-    index = Math.min(index, Math.max(0, rows.length - 1));
-    if (code === 'Escape' && !rows.length) { open(); return; }
-    const control = handleMenuRowKey(code, key, rows, index, {
-      label: (row) => row.label, tooltip: (row) => row.tooltip, updateStatus: deps.updateStatus, blip: deps.blip,
-    });
-    if (control.type === 'move') { index = control.index; return; }
+    const control = menu.handle(code, key);
+    if (control.type === 'move') return;
     if (control.type === 'cancel') {
       if (mode === 'checkpointMenu') back();
-      else if (mode === 'checkpointPreview') { index = listIndex; showList(); }
+      else if (mode === 'checkpointPreview') { showList(); }
       else open();
       deps.cancel();
       return;
     }
     if (control.type !== 'select') return;
-    const row = rows[index];
+    const row = menu.selected();
+    if (!row) return;
     if (mode === 'checkpointMenu') {
       if (row.id === 'save') {
         deps.state.nicknameInput = '';
@@ -127,10 +124,10 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
         deps.updateStatus(deps.state.checkpointUi?.labelField.tooltip ?? '');
       } else if (row.id === 'browse') requestList(0);
     } else if (mode === 'checkpointList') {
-      if (row.id === 'previous' || row.id === 'next') { index = 0; requestList(page + (row.id === 'next' ? 1 : -1)); }
+      if (row.id === 'previous' || row.id === 'next') { listSelectedId = undefined; requestList(page + (row.id === 'next' ? 1 : -1)); }
       else if (row.id === 'empty') return;
       else {
-        listIndex = index;
+        listSelectedId = row.id;
         request({ action: 'preview', checkpointId: row.id });
       }
     } else if (row.id === 'summary') {
@@ -184,7 +181,7 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
       showPreview();
     } else {
       deps.state.mode = message.action === 'restore' ? 'normal' : 'checkpointMenu';
-      index = 0;
+      menu.open('home', undefined, { announce: false });
       deps.updateStatus(message.message);
       deps.confirm();
     }
@@ -200,7 +197,7 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
     if ((mode === 'checkpointLabel' && !allowed('capture'))
       || ((mode === 'checkpointList' || mode === 'checkpointPreview') && !allowed('preview'))) open();
     else if (mode === 'checkpointMenu' && !menuRows().length) { reset(); back(); }
-    index = 0;
+    menu.take();
   }
   return { open, reset, handleInput, result, reconcileAccess };
 }

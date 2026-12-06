@@ -1,0 +1,18 @@
+{
+  "type": "world_acoustics",
+  "sources": [
+    {
+      "sourceId": null,
+      "gain": 0.5,
+      "lowpassHz": 2200.0,
+      "barriers": [],
+      "sourceEnvironmentId": "platform:room",
+      "listenerEnvironmentId": null,
+      "id": "item:source",
+      "x": 2.0,
+      "y": 0.0,
+      "z": 0.0,
+      "acousticZoneId": "floor:0"
+    }
+  ]
+}

@@ -27,6 +27,8 @@ def test_platform_builder_catalog_matches_validation_and_installed_sounds(
         "teleportable",
         "travelTimeMs",
         "create",
+        "environmentPriority",
+        "effects",
         "delete",
     ]
     assert fields["name"]["maxLength"] == schema["name"]["maxLength"]

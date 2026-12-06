@@ -319,3 +319,11 @@ The grid describes item interactions as lists, text entry, and default-No confir
 ### Platform and region editors
 
 Platform and region editors use the same [property editor controls](#property-editors). Up/Down browses fields; Left/Right and Page keys adjust values; Enter opens text or coordinate entry or an option list; Space reads field help. The grid validates each edit against current world state and returns the accepted value. If another builder changes the object while an editor or delete confirmation is open, review the refreshed values after a stale edit is rejected. Platform creation starts from a grid-provided draft; region creation starts at the current tile.
+
+Platform and named-region property editors include Environment priority and
+Environmental effects. Priority follows the shared range control (-1000 to 1000,
+step 1); Environmental effects opens the existing ordered effect-chain editor.
+Returning restores the selected property row. Space describes the selected
+property or effect using the grid's current metadata.
+
+Coordinate properties, including teleporter Destination and grid Start square, open labeled X, Y and Z fields followed by Save coordinates. Up/Down selects an axis; Left/Right and Page Up/Down adjust its draft value using shared range controls. Enter opens signed direct entry. Enter accepts that axis locally; Save coordinates submits the entire tuple. Escape from direct entry returns to the axis; Escape from the coordinate menu cancels the draft. Rejections preserve the draft for review and retry. Touch uses the same semantic controls and signed text entry.

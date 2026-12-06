@@ -15,9 +15,10 @@ function setup() {
   const send = vi.fn();
   const updateStatus = vi.fn();
   const openConfirmation = vi.fn();
+  const openEnvironmentalEffects = vi.fn();
   const announceMenuEntry = vi.fn();
   const controller = createWorldBuilderController({
-    state, send, openConfirmation,
+    state, send, openConfirmation, openEnvironmentalEffects,
     updateStatus, announceMenuEntry, blip: vi.fn(), confirm: vi.fn(), cancel: vi.fn(),
     applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(), openOptionSelector: vi.fn(),
   });
@@ -29,7 +30,7 @@ function setup() {
     acknowledged.add(packet.requestId);
     controller.handleRegionActionResult({ ...result, requestId: packet.requestId });
   }
-  return { acknowledge, announceMenuEntry, controller, state, send, openConfirmation, updateStatus };
+  return { acknowledge, announceMenuEntry, controller, state, send, openConfirmation, openEnvironmentalEffects, updateStatus };
 }
 
 function openRegionList(controller: ReturnType<typeof createWorldBuilderController>) {
@@ -119,8 +120,7 @@ describe('named region builder', () => {
     const region = { id: 'region', name: 'Den', floorZ: 15, startX: 1, startY: 1, endX: 2, endY: 2 };
     state.regions.set(region.id, region);
     editFirstRegion(controller);
-    controller.handleRegionActions('ArrowUp', 'ArrowUp');
-    controller.handleRegionActions('ArrowUp', 'ArrowUp');
+    for (let i = 0; i < state.regions.get(region.id)!.editor!.fields.findIndex((row) => row.id === 'floorZ'); i++) controller.handleRegionActions('ArrowDown', 'ArrowDown');
     expect(updateStatus).toHaveBeenLastCalledWith('Elevation: 15');
     controller.handleRegionActions('Space', ' ');
     expect(updateStatus).toHaveBeenLastCalledWith(expect.stringContaining('Set the elevation where this region is announced.'));
@@ -276,4 +276,21 @@ describe('region authoring sessions', () => {
     expect(updateStatus).not.toHaveBeenCalled();
     expect(state.regions.get('region')!.name).toBe('Lounge');
   });
+});
+
+// Corresponds to server/tests/test_effect_editor.py::test_region_environment_uses_structure_edit_permission.
+it('opens region effects through normal property navigation and restores focus', () => {
+  const { controller, state, openEnvironmentalEffects, updateStatus, announceMenuEntry } = setup();
+  state.regions.set('region', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  editFirstRegion(controller);
+  const rows = state.regions.get('region')!.editor!.fields;
+  for (let i = 0; i < rows.findIndex((row) => row.id === 'effects'); i++) controller.handleRegionActions('ArrowDown', '');
+  controller.handleRegionActions('Space', ' ');
+  expect(updateStatus.mock.lastCall![0]).toContain('Edit the effects heard inside this environment.');
+  controller.handleRegionActions('Enter', '');
+  expect(openEnvironmentalEffects).toHaveBeenCalledWith('region', 'region', expect.any(Function));
+  state.regions.set('region', { ...state.regions.get('region')!, name: 'Studio' });
+  openEnvironmentalEffects.mock.lastCall![2]();
+  expect(state.mode).toBe('worldBuilderRegionActions');
+  expect(announceMenuEntry).toHaveBeenLastCalledWith('Studio', 'Environmental effects');
 });

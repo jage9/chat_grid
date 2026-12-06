@@ -2,7 +2,7 @@
 import type { CommandDescriptor } from './commandTypes';
 import type { ConfirmationRequest } from './confirmationController';
 import type { SoundKind, SoundLibraryRequest, SoundLibraryResult, SoundPurpose, SoundResource } from '../network/soundLibraryProtocol';
-import { handleMenuRowKey, restoreMenuRowIndex } from './listController';
+import { createMenuSession } from './menuSession';
 
 export type SoundPickerRequest = {
   title: string;
@@ -45,8 +45,13 @@ export function createSoundLibraryController(deps: Dependencies) {
   let returnMode: GameMode = 'normal';
   let catalog: SoundLibraryResult | null = null;
   let source: Source | undefined;
-  let rows: Row[] = [];
-  let index = 0;
+  const menu = createMenuSession<{ title: string; rows: Row[] }, Row>({
+    rows: request => request.rows, title: request => request.title,
+    enter: () => { deps.state.mode = 'soundLibrary'; deps.focus(); },
+    announce: deps.announce, status: deps.status, blip: deps.blip,
+    searchLabel: row => row.resource?.name ?? row.label,
+    emptyLabel: 'No sounds are available.',
+  });
   let filter = '';
   let selectedId: string | undefined;
   let text: TextEntry | undefined;
@@ -146,7 +151,7 @@ export function createSoundLibraryController(deps: Dependencies) {
     if (!picker || picker !== active) return false;
     picker = null;
     text = undefined;
-    rows = [];
+    menu.take();
     if (uploading) cancelUpload(uploading);
     for (const [id, response] of pending) {
       if (response.openingUpload) continue;
@@ -167,12 +172,8 @@ export function createSoundLibraryController(deps: Dependencies) {
 
   function show(title: string, next: Row[], onBack: () => void, selected?: string): void {
     text = undefined;
-    rows = next;
-    index = restoreMenuRowIndex(rows, selected, 0);
     back = onBack;
-    deps.state.mode = 'soundLibrary';
-    deps.focus();
-    deps.announce(title, rows[index]?.label ?? 'No sounds are available.');
+    menu.open({ title, rows: next }, selected);
   }
 
   function sources(): void {
@@ -381,17 +382,16 @@ export function createSoundLibraryController(deps: Dependencies) {
       deps.applyTextInputEdit(code, keyValue, text.maxLength, ctrlKey, true);
       return;
     }
-    if (shiftKey && code === 'Enter' && rows[index]?.resource) { if (!repeat) void togglePreview(rows[index].resource!); return; }
-    const navigation = handleMenuRowKey(code, keyValue, rows, index, { label: entry => entry.label, searchLabel: entry => entry.resource?.name ?? entry.label,
-      tooltip: entry => entry.tooltip, updateStatus: deps.status, blip: deps.blip });
-    if (navigation.type === 'move') { index = navigation.index; selectedId = rows[index].id; }
-    else if (navigation.type === 'select' && !repeat) rows[index]?.run();
+    if (shiftKey && code === 'Enter' && menu.selected()?.resource) { if (!repeat) void togglePreview(menu.selected()!.resource!); return; }
+    const navigation = menu.handle(code, keyValue);
+    if (navigation.type === 'move') selectedId = menu.selected()?.id;
+    else if (navigation.type === 'select' && !repeat) menu.selected()?.run();
   }
 
   function getContextCommands(): Array<CommandDescriptor & { run(): void }> {
     if (!picker || text || view === 'busy') return [];
     const active = picker;
-    const resource = rows[index]?.resource;
+    const resource = menu.selected()?.resource;
     const commands = resource ? resourceActions(resource) : [];
     if (view === 'list') commands.push({ id: 'filter', label: 'Filter sounds', tooltip: 'Filter this list by name.', run: () => prompt('Filter sounds', filter, 120, value => { filter = value.trim(); renderList(); }, () => renderList(selectedId)) });
     return commands.map(command => ({ id: command.id, label: command.label, tooltip: command.tooltip, shortcut: command.id === 'preview' ? 'Shift+Enter' : '', section: 'Sounds', run: () => { if (picker === active) command.run(); } }));

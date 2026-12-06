@@ -1,7 +1,42 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AudioEngine } from './audioEngine';
+import { sourceRegistry } from './sourceRegistry';
 
 describe('moving spatial sample loops', () => {
+  it('applies local world environments to centered travelator/teleport loops and releases their updater', async () => {
+    const parameter = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() });
+    const node = () => ({ context, connect: vi.fn((target: unknown) => target), disconnect: vi.fn() });
+    const stop = vi.fn();
+    const context = {
+      currentTime: 0,
+      createBufferSource: () => ({ ...node(), start: vi.fn(), stop, loop: false, buffer: null }),
+      createGain: () => ({ ...node(), gain: parameter() }),
+      createBiquadFilter: () => ({ ...node(), frequency: parameter() }),
+      createPanner: () => ({ ...node(), positionX: parameter(), positionY: parameter(), positionZ: parameter() }),
+    };
+    const audio = new AudioEngine();
+    vi.spyOn(audio, 'ensureContext').mockResolvedValue();
+    const internals = audio as unknown as { audioCtx: unknown; sfxGainNode: unknown; getSampleBuffer: (url: string) => Promise<AudioBuffer> };
+    internals.audioCtx = context;
+    internals.sfxGainNode = node();
+    vi.spyOn(internals, 'getSampleBuffer').mockResolvedValue({} as AudioBuffer);
+    const resolve = vi.fn(() => ({}));
+    audio.setEnvironmentResolver(resolve);
+    const listener = { x: 1, y: 2, z: 0, acousticZoneId: 'floor:0' };
+    audio.updateSpatialSamples(listener);
+    const release = await audio.startLoopingSample('/slide.ogg');
+    expect(resolve).toHaveBeenLastCalledWith(listener, listener);
+    const moved = { ...listener, x: 3 };
+    audio.updateSpatialSamples(moved);
+    expect(resolve).toHaveBeenLastCalledWith(moved, moved);
+    release!();
+    release!();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(sourceRegistry(context as unknown as AudioContext).sources.size).toBe(0);
+    resolve.mockClear();
+    audio.updateSpatialSamples(listener);
+    expect(resolve).not.toHaveBeenCalled();
+  });
   it('uses the shared world mix as source and listener move, and stops only once', async () => {
     const parameter = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn() });
     const node = () => ({ connect: vi.fn((target: unknown) => target), disconnect: vi.fn() });

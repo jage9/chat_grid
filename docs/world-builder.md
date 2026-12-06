@@ -82,3 +82,11 @@ With Navigation layer `5` on, a reachable exit to another platform announces its
 Each accepted Page key step takes the configured incline travel time, including a single step between landings. Everyone in range hears one footstep when the rider arrives: interior steps use the default footsteps, and a step onto a landing uses that platform's footstep set.
 
 Inclines persist in `inclines.json` beside the other world files and are included in world checkpoints. A player who disconnects on an incline returns at its nearest supported whole endpoint, and items carried on an incline are saved at that endpoint. If neither endpoint is supported, recovery uses the grid start square. The users list says “here” only for someone in the same place. It says “same square” for someone on a different surface at your square and exact height, such as where two ramps cross, and gives the vertical distance for someone above or below you. Locate and the users list describe riders on the same incline by compass direction, straight-line distance and whether the other rider is uphill or downhill, even across whole elevations. A wide staircase made of parallel inclines with the same name announces its entrance once along its foot.
+
+Environmental effects are available on existing platforms and named regions through
+the shared effect editor. Environment priority uses the shared integer range
+control (-1000 to 1000); higher priority wins at overlaps and stable identity breaks
+ties. Empty effect chains preserve existing world sound. Source effects precede
+source environment, transmission, a different listener environment, and output
+preferences. A shared environment is applied once; boundary changes crossfade.
+Editing effects rechecks the current object, permission and revision at submission.

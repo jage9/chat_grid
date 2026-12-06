@@ -205,7 +205,9 @@ async def test_grid_selects_surface_entrance_and_boarding_without_rescanning(
 
     await walk()
     sample = world.transport.last_packet_of_type(actor, WorldSoundPacket)
-    assert sample.model_dump(exclude_none=True) == {
+    assert sample.acousticPlan is not None
+    assert sample.acousticPlan.gain == 1
+    assert sample.model_dump(exclude_none=True, exclude={"acousticPlan"}) == {
         **cases["step"],
         "localFeedback": True,
     }
@@ -218,14 +220,14 @@ async def test_grid_selects_surface_entrance_and_boarding_without_rescanning(
     await walk()
     assert (
         world.transport.last_packet_of_type(actor, WorldSoundPacket).model_dump(
-            exclude_none=True
+            exclude_none=True, exclude={"acousticPlan"}
         )
         == cases["entrance"]
     )
     await walk()
     assert (
         world.transport.last_packet_of_type(actor, WorldSoundPacket).model_dump(
-            exclude_none=True
+            exclude_none=True, exclude={"acousticPlan"}
         )
         == cases["boarding"]
     )

@@ -1,3 +1,4 @@
+import type { CoordinateEditorRequest } from '../input/coordinateEditor';
 import { handleMenuRowKey } from '../input/listController';
 import { getEditSessionAction } from '../input/editSession';
 import { type WorldItem } from '../state/gameState';
@@ -16,6 +17,7 @@ export type ItemPropertyChange = {
   context?: {
     isCurrent: () => boolean;
     onAccepted: (item: WorldItem, value: string) => void;
+    onRejected?: (message: string) => void;
   };
 };
 
@@ -23,6 +25,9 @@ export type ItemPropertyChange = {
  * Dependencies required to drive item property inspect/edit flows.
  */
 type EditorDeps = {
+  openCoordinates?: (request: CoordinateEditorRequest) => void;
+  closeCoordinates?: (request: CoordinateEditorRequest) => void;
+  isCoordinatesActive?: (request: CoordinateEditorRequest) => boolean;
   openEffects?: (id: string, back: () => void) => void;
   state: {
     mode: string;
@@ -88,9 +93,12 @@ export function createItemPropertyEditor(deps: EditorDeps): {
   let session = 0;
   let draftVersion: number | undefined;
   let activeChoice: OptionSelectorRequest | null = null;
+  let activeCoordinates: CoordinateEditorRequest | null = null;
   let activeSound: SoundPickerRequest | null = null;
 
   function reset(): void {
+    if (activeCoordinates) deps.closeCoordinates?.(activeCoordinates);
+    activeCoordinates = null;
     if (activeChoice) deps.closeOptionSelector?.(activeChoice);
     activeChoice = null;
     if (activeSound) deps.closeSoundPicker?.(activeSound);
@@ -108,6 +116,7 @@ export function createItemPropertyEditor(deps: EditorDeps): {
   }
 
   function ownsCurrentScreen(): boolean {
+    if (deps.state.mode === 'coordinateEditor' || deps.state.mode === 'coordinateAxisEdit') return Boolean(activeCoordinates && deps.isCoordinatesActive?.(activeCoordinates));
     if (deps.state.mode === 'optionSelect') return Boolean(activeChoice && deps.isOptionSelectorActive?.(activeChoice));
     return deps.state.mode === 'itemProperties' || deps.state.mode === 'itemPropertyEdit';
   }
@@ -123,7 +132,9 @@ export function createItemPropertyEditor(deps: EditorDeps): {
       const item = deps.state.items.get(change.itemId);
       if (!item || !isCurrent(change)) continue;
       if (!deps.isItemPropertyEditable(item, change.key)) {
-        deps.updateStatus(`${deps.itemPropertyLabel(change.key)} is not editable.`);
+        const message = `${deps.itemPropertyLabel(change.key)} is not editable.`;
+        if (change.context?.onRejected) change.context.onRejected(message);
+        else deps.updateStatus(message);
         deps.sfxUiCancel();
         continue;
       }
@@ -164,7 +175,8 @@ export function createItemPropertyEditor(deps: EditorDeps): {
       for (let index = queued.length - 1; index >= 0; index -= 1) {
         if (queued[index].itemId === change.itemId && queued[index].key === change.key) queued.splice(index, 1);
       }
-      deps.updateStatus(message.message);
+      if (change.context?.onRejected) change.context.onRejected(message.message);
+      else deps.updateStatus(message.message);
       deps.sfxUiCancel();
       sendNext();
       return true;
@@ -264,6 +276,30 @@ export function createItemPropertyEditor(deps: EditorDeps): {
           activeSound = request;
           return;
         }
+      }
+      if (metadata?.valueType === 'coordinates' && deps.openCoordinates) {
+        const editorSession = session;
+        let expectedVersion = item.version;
+        const request: CoordinateEditorRequest = {
+          title: deps.itemPropertyLabel(selectedKey),
+          value: String(item.editorFields?.find(row => row.id === selectedKey)?.value ?? item.params[selectedKey] ?? ''),
+          onSubmit: (value, complete) => {
+            enqueue({ itemId, key: selectedKey, value, expectedVersion, context: {
+              isCurrent: () => session === editorSession && deps.state.selectedItemId === itemId && activeCoordinates === request,
+              onAccepted: (_item, accepted) => complete(true, accepted),
+              onRejected: message => { expectedVersion = deps.state.items.get(itemId)?.version ?? expectedVersion; complete(false, message); },
+            } });
+          },
+          onClose: saved => {
+            activeCoordinates = null;
+            if (editorSession !== session) return;
+            deps.state.mode = 'itemProperties';
+            if (!saved) deps.updateStatus(formatPropertyRow(deps.itemPropertyLabel(selectedKey), deps.getItemPropertyValue(item, selectedKey)));
+          },
+        };
+        activeCoordinates = request;
+        deps.openCoordinates(request);
+        return;
       }
       if (metadata?.valueType === 'boolean') {
         enqueue({ itemId, key: selectedKey, code: 'ArrowRight' });

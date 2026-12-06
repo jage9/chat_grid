@@ -1,16 +1,16 @@
+import { parseFieldInput } from './fieldRegistry';
 import { createAuthoringRequests } from './authoringRequests';
 import { handleMenuRowKey, restoreMenuRowIndex } from './listController';
-import { parseCoordinate } from './coordinateControls';
 import { compareBuilderSortKeys } from './builderSort';
 import { getEditSessionAction } from './editSession';
 import { builderCategoryPresent, builderField, builderRows, builderListEntry } from './builderDefinitions';
 import type { BuilderField } from '../state/builderCatalog';
-import { applyNumericPropertyKey, describePropertyHelp, formatPropertyRow, formatPropertyValue, propertyOperation, validateTextPropertyInput } from './propertyControls';
+import { applyNumericPropertyKey, describePropertyHelp, formatPropertyRow, formatPropertyValue, propertyOperation } from './propertyControls';
 import type { NamedRegion } from '../state/gameState';
 import type { RelativePropertyOperation } from '../network/protocol';
 import type { WorldBuilderDeps } from './worldBuilderController';
 
-type Action = 'name' | 'startX' | 'startY' | 'endX' | 'endY' | 'slideX' | 'slideY' | 'floorZ' | 'delete';
+type Action = 'name' | 'startX' | 'startY' | 'endX' | 'endY' | 'slideX' | 'slideY' | 'floorZ' | 'delete' | 'environmentPriority' | 'effects';
 
 
 /** Build the existing accessible menu and text flows for named rectangles. */
@@ -97,13 +97,14 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
     }));
   }
 
-  function openActions(region: NamedRegion): void {
+  function openActions(region: NamedRegion, focusId?: string): void {
     regionRequests.reset();
     selectedId = region.id;
     refreshList(region.id);
-    index = 0;
+    const entries = actionEntries(region);
+    index = Math.max(0, entries.findIndex((entry) => entry.id === focusId));
     deps.state.mode = 'worldBuilderRegionActions';
-    deps.announceMenuEntry(region.name, actionEntries(region)[0].label);
+    deps.announceMenuEntry(region.name, entries[index].label);
   }
 
   function refreshList(focusId = regions[listIndex - 1]?.id): void {
@@ -198,7 +199,12 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
     }
     handleMenu(code, key, entries, (entry) => {
       if (regionRequests.pending) return;
-      if (entry.id !== 'delete' && ['text', 'number'].includes(entry.valueType ?? '')) {
+      if (entry.id === 'effects') {
+        deps.openEnvironmentalEffects?.('region', region.id, () => {
+          const latest = current();
+          if (latest) openActions(latest, 'effects');
+        });
+      } else if (entry.id !== 'delete' && ['text', 'number'].includes(entry.valueType ?? '')) {
         editing = entry.id;
         editingRevision = region.editor?.revision;
         deps.state.nicknameInput = String(entry.value ?? '');
@@ -247,8 +253,7 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
     } else if (action === 'submit') {
       const raw = deps.state.nicknameInput.trim();
       const row = definition(editing);
-      const parsed = row.valueType === 'number' ? parseCoordinate(row.label, raw, row)
-        : validateTextPropertyInput(row.label, raw, row);
+      const parsed = parseFieldInput(row.label, raw, row);
       if (!parsed.ok) { deps.updateStatus(parsed.message); deps.cancel(); return; }
       setField(editing, parsed.value, editingRevision);
       deps.setReplaceTextOnNextType(false);

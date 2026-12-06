@@ -5,8 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .items.types.teleporter.definition import MAX_DESTINATION_LENGTH
-from .items.types.teleporter.validator import format_destination, parse_destination
+from .coordinates import (
+    COORDINATE_TEXT_MAX_LENGTH,
+    format_coordinates,
+    parse_coordinates,
+)
 from .platform_service import PlatformService
 from .state_files import read_state_text, write_json_atomic
 
@@ -36,7 +39,7 @@ FIELDS: tuple[dict, ...] = (
         "id": "startSquare",
         "label": "Start square",
         "tooltip": "Choose the x, y, z coordinates of a supported platform square. New accounts and players without a supported saved position start here.",
-        "maxLength": MAX_DESTINATION_LENGTH,
+        "maxLength": COORDINATE_TEXT_MAX_LENGTH,
         "minLength": 1,
     },
 )
@@ -93,21 +96,28 @@ class GridSettings:
     def start_square(self) -> tuple[int, int, int] | None:
         """Return the configured start, including a live override when present."""
         value = self._overrides.get("startSquare")
-        return parse_destination(value) if value is not None else self._default_start
+        return parse_coordinates(value) if value is not None else self._default_start
 
     def values(self) -> dict[str, str]:
         """Project current values, using a supported default when no start was set."""
         return {
             **self._defaults,
             **self._overrides,
-            "startSquare": format_destination(
+            "startSquare": format_coordinates(
                 self.start_square or self.geometry.spawn()
             ),
         }
 
     def fields(self) -> list[dict]:
         """Supply ordered text fields with the same limits enforced on submit."""
-        return [{**field, "valueType": "text", "editable": True} for field in FIELDS]
+        return [
+            {
+                **field,
+                "valueType": "coordinates" if field["id"] == "startSquare" else "text",
+                "editable": True,
+            }
+            for field in FIELDS
+        ]
 
     def set(self, field: str, value: object, expected_revision: int | None) -> str:
         """Validate and durably accept one edit against its displayed revision."""
@@ -136,8 +146,8 @@ class GridSettings:
                 f"{definition['label']} requires {definition['minLength']} to {definition['maxLength']} characters."
             )
         if field == "startSquare":
-            point = parse_destination(value)
+            point = parse_coordinates(value)
             if require_support and not self.geometry.contains(*point):
                 raise ValueError("The start square must be on a platform.")
-            value = format_destination(point)
+            value = format_coordinates(point)
         return value

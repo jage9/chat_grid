@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ....item_runtime import ItemRuntime
+
 import asyncio
 from collections.abc import Awaitable
 from http.client import HTTPException, HTTPResponse
@@ -94,6 +99,60 @@ class RadioRuntime:
         """Return item persistence used for metadata updates."""
 
         return self.host.item_service
+
+    def prepare_duplicate(self, client, item: WorldItem) -> None:
+        """Discard observed metadata when creating an independently playing copy."""
+        item.params.update(stationName="", nowPlaying="")
+
+    async def before_secondary_use(
+        self, services: ItemRuntime, client, secondary_item: WorldItem
+    ) -> bool:
+        """Resolve playlist selection and refresh radio metadata before inspection."""
+        source = services.sound_playback(secondary_item)
+        if (
+            secondary_item.params.get("enabled") is not False
+            and source is not None
+            and source.kind == "playlist"
+            and source.url is None
+        ):
+            await services.send_result(
+                client,
+                True,
+                "secondary_use",
+                "No playlist entry is playing.",
+                secondary_item.id,
+            )
+            return True
+        if (
+            source is not None
+            and source.entryName
+            and secondary_item.params.get("enabled") is not False
+            and not (
+                secondary_item.params.get("stationName")
+                or secondary_item.params.get("nowPlaying")
+            )
+        ):
+            await services.send_result(
+                client,
+                True,
+                "secondary_use",
+                f"Selected {source.entryName}.",
+                secondary_item.id,
+            )
+            return True
+        if not (
+            str(secondary_item.params.get("stationName", "")).strip()
+            or str(secondary_item.params.get("nowPlaying", "")).strip()
+        ):
+            stream_url = self.source_url(secondary_item)
+            if stream_url:
+                metadata = await self.fetch_metadata_safely(stream_url)
+                await self.apply_metadata(
+                    [(secondary_item, source.sequence if source else None)],
+                    metadata,
+                    stream_url,
+                )
+        return False
 
     def start(self) -> None:
         """Start background metadata polling."""
@@ -367,3 +426,8 @@ class RadioRuntime:
                 await asyncio.sleep(RADIO_METADATA_POLL_INTERVAL_S)
         except asyncio.CancelledError:
             return
+
+
+def create_runtime(host: ItemRuntime) -> RadioRuntime:
+    """Bind this package runtime to shared authoritative item services."""
+    return RadioRuntime(host)

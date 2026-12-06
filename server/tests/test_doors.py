@@ -310,7 +310,19 @@ async def test_door_sound_describes_both_sides_and_inherits_wall_acoustics(
         world.transport.clear()
         assert (await action(world, guest, wall_id, operation, doorId=door_id)).ok
         source = world.transport.last_packet_of_type(owner, WorldSoundPacket)
-        assert source == world.transport.last_packet_of_type(guest, WorldSoundPacket)
+        guest_source = world.transport.last_packet_of_type(guest, WorldSoundPacket)
+        assert source.model_dump(exclude={"acousticPlan"}) == guest_source.model_dump(
+            exclude={"acousticPlan"}
+        )
+        assert source.acousticPlan is not None and guest_source.acousticPlan is not None
+        assert source.acousticPlan.gain == guest_source.acousticPlan.gain == 1
+        assert (
+            source.acousticPlan.sourceId == f"transient:{owner.x}:{owner.y}:0:floor:0"
+        )
+        assert (
+            guest_source.acousticPlan.sourceId
+            == f"transient:{guest.x}:{guest.y}:0:floor:0"
+        )
         assert source.doorOrientation == orientation
         assert (source.x, source.y, source.z) == (4, 5, 0)
 

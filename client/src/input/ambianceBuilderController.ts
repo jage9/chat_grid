@@ -1,3 +1,4 @@
+import { parseFieldInput } from './fieldRegistry';
 import type { OutgoingMessage } from '../network/protocol';
 import { createAuthoringRequests } from './authoringRequests';
 import { createBuilderFieldSession } from './builderFieldSession';
@@ -12,8 +13,6 @@ import {
   describePropertyHelp,
   formatPropertyRow,
   getPropertyOptions,
-  validateNumericPropertyInput,
-  validateTextPropertyInput,
   type PropertyControlMetadata,
 } from './propertyControls';
 import type { AmbianceRegion, AmbianceType } from '../state/gameState';
@@ -381,28 +380,10 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
         deps.setReplaceTextOnNextType(false);
         return;
       }
-      if (property === 'name') {
-        const parsed = validateTextPropertyInput(label, raw, definition('name'));
-        if (!parsed.ok) {
-          deps.updateStatus(parsed.message);
-          deps.cancel();
-          return;
-        }
-        if (!sendUpdate(ambiance.id, 'name', parsed.value, editingRevision)) return;
-      } else {
-        const parsed = validateNumericPropertyInput(
-          label,
-          raw,
-          propertyMetadata(property),
-          (propertyMetadata(property).range?.step ?? 1) >= 1,
-        );
-        if (!parsed.ok) {
-          deps.updateStatus(parsed.message);
-          deps.cancel();
-          return;
-        }
-        if (!sendUpdate(ambiance.id, property, parsed.value, editingRevision)) return;
-      }
+      const parsed = parseFieldInput(label, raw, property === 'name' ? definition('name') : propertyMetadata(property));
+      if (!parsed.ok) { deps.updateStatus(parsed.message); deps.cancel(); return; }
+      if (typeof parsed.value === "boolean") { deps.updateStatus("This field requires text or a number."); deps.cancel(); return; }
+      if (!sendUpdate(ambiance.id, property, parsed.value, editingRevision)) return;
       editingProperty = null;
       deps.setReplaceTextOnNextType(false);
       deps.state.mode = 'worldBuilderAmbianceActions';

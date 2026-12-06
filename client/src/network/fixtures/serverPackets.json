@@ -1,0 +1,770 @@
+[
+  {
+    "type": "auth_required",
+    "message": "Sign in"
+  },
+  {
+    "type": "auth_result",
+    "ok": false,
+    "message": "Denied",
+    "clearResumeHint": true
+  },
+  {
+    "type": "auth_result",
+    "ok": true,
+    "message": "Welcome",
+    "sessionToken": "session",
+    "reconnectToken": "reconnect",
+    "role": "builder",
+    "voiceSendAllowed": true,
+    "adminMenuActions": []
+  },
+  {
+    "type": "auth_permissions",
+    "role": "player",
+    "voiceSendAllowed": false,
+    "commandAccess": {
+      "openChat": true,
+      "useItem": "Use an item"
+    }
+  },
+  {
+    "type": "session_replaced",
+    "message": "You were signed out because this account logged in elsewhere."
+  },
+  {
+    "type": "livekit_token",
+    "token": "token",
+    "url": "wss://voice.example.test"
+  },
+  {
+    "type": "livekit_unavailable",
+    "message": "Voice is unavailable on this grid."
+  },
+  {
+    "type": "voice_acoustics",
+    "sources": [
+      {
+        "gain": 0.25,
+        "lowpassHz": 800.0,
+        "barriers": [],
+        "id": "peer"
+      }
+    ],
+    "allowedListenerIds": [
+      "peer"
+    ]
+  },
+  {
+    "type": "item_session_closed",
+    "itemId": "item",
+    "sessionId": "session",
+    "kind": "interaction",
+    "reason": ""
+  },
+  {
+    "type": "item_interaction_result",
+    "itemId": "item",
+    "requestId": "request",
+    "ok": false,
+    "message": "Changed",
+    "close": true
+  },
+  {
+    "type": "command_access",
+    "commandAccess": {
+      "openChat": true
+    }
+  },
+  {
+    "type": "command_text_result",
+    "requestId": "request",
+    "commandId": "openChat",
+    "ok": true,
+    "prompt": {
+      "title": "Chat",
+      "label": "Message",
+      "initial": "",
+      "maxLength": 100,
+      "submitLabel": "Send"
+    }
+  },
+  {
+    "type": "platform_upsert",
+    "platform": {
+      "effects": [
+        {
+          "effect": "reverb",
+          "value": 50.0,
+          "amount": 50.0,
+          "bypass": false
+        }
+      ],
+      "environmentPriority": 2,
+      "id": "platform",
+      "name": "Hall",
+      "startX": 0,
+      "startY": 0,
+      "endX": 5,
+      "endY": 5,
+      "z": 0,
+      "footstepSet": "default",
+      "teleportable": true,
+      "travelTimeMs": 200,
+      "editor": {
+        "revision": "8759b0be65f8c75271fdae7f0e9d5c7199d7aef7491220d7f04ee361ff1ae00d",
+        "fields": [
+          {
+            "id": "name",
+            "minLength": 1,
+            "label": "Name",
+            "tooltip": "Name this walking surface in location readouts and platform exit announcements.",
+            "valueType": "text",
+            "maxLength": 100,
+            "default": "Platform",
+            "value": "Hall"
+          },
+          {
+            "id": "startX",
+            "label": "Start X",
+            "tooltip": "Set one X boundary of the platform. The smaller X coordinate becomes the west edge.",
+            "valueType": "number",
+            "range": {
+              "min": -1000000,
+              "max": 1000000,
+              "step": 1,
+              "anchor": 0
+            },
+            "value": 0
+          },
+          {
+            "id": "startY",
+            "label": "Start Y",
+            "tooltip": "Set one Y boundary of the platform. The smaller Y coordinate becomes the south edge.",
+            "valueType": "number",
+            "range": {
+              "min": -1000000,
+              "max": 1000000,
+              "step": 1,
+              "anchor": 0
+            },
+            "value": 0
+          },
+          {
+            "id": "endX",
+            "label": "End X",
+            "tooltip": "Set the other X boundary of the platform. The larger X coordinate becomes the east edge.",
+            "valueType": "number",
+            "range": {
+              "min": -1000000,
+              "max": 1000000,
+              "step": 1,
+              "anchor": 0
+            },
+            "value": 5
+          },
+          {
+            "id": "endY",
+            "label": "End Y",
+            "tooltip": "Set the other Y boundary of the platform. The larger Y coordinate becomes the north edge.",
+            "valueType": "number",
+            "range": {
+              "min": -1000000,
+              "max": 1000000,
+              "step": 1,
+              "anchor": 0
+            },
+            "value": 5
+          },
+          {
+            "id": "z",
+            "label": "Elevation",
+            "tooltip": "Set the elevation of the platform surface.",
+            "valueType": "number",
+            "range": {
+              "min": -1000000,
+              "max": 1000000,
+              "step": 1,
+              "anchor": 0
+            },
+            "value": 0
+          },
+          {
+            "id": "footstepSet",
+            "label": "Footsteps",
+            "tooltip": "Choose the footstep sounds heard when someone walks on this platform.",
+            "valueType": "list",
+            "default": "default",
+            "options": [
+              {
+                "id": "default",
+                "label": "Default"
+              },
+              {
+                "id": "bridge",
+                "label": "Bridge"
+              }
+            ],
+            "value": "default"
+          },
+          {
+            "id": "teleportable",
+            "label": "Teleportable",
+            "tooltip": "Allow players and item teleporters to choose destinations on this platform.",
+            "valueType": "boolean",
+            "default": true,
+            "value": true
+          },
+          {
+            "id": "travelTimeMs",
+            "label": "Travel time per square (ms)",
+            "tooltip": "Set how long walking one square takes. Lower values make walking faster.",
+            "valueType": "number",
+            "range": {
+              "min": 100,
+              "max": 1000,
+              "step": 1,
+              "anchor": 0
+            },
+            "default": 200,
+            "maxLength": 4,
+            "value": 200
+          },
+          {
+            "id": "environmentPriority",
+            "label": "Environment priority",
+            "tooltip": "At overlaps, apply the environment with the highest priority. Stable identity breaks ties.",
+            "valueType": "number",
+            "range": {
+              "min": -1000,
+              "max": 1000,
+              "step": 1
+            },
+            "default": 0,
+            "value": 2
+          },
+          {
+            "id": "effects",
+            "label": "Environmental effects",
+            "tooltip": "Edit the effects heard inside this environment. A shared source and listener environment is applied once.",
+            "valueType": "action",
+            "context": "existing"
+          },
+          {
+            "id": "delete",
+            "label": "Delete platform",
+            "tooltip": "Delete this platform after confirmation. People move to 0, 0, 0, or the lowest corner of the first remaining platform. Required item support and a remaining platform are needed.",
+            "valueType": "action",
+            "context": "existing",
+            "confirmation": "Delete Hall? People on it move to 0, 0, 0, or the lowest corner of the first remaining platform."
+          }
+        ]
+      },
+      "sortKey": "1000001:68616c6c!706c6174666f726d",
+      "listEntry": {
+        "id": "platform",
+        "label": "Hall, 0, 0 to 5, 5, elevation 0",
+        "tooltip": "Edit the platform boundaries, elevation and walking surface."
+      }
+    }
+  },
+  {
+    "type": "region_upsert",
+    "region": {
+      "effects": [
+        {
+          "effect": "echo",
+          "value": 50.0,
+          "amount": 50.0,
+          "bypass": false
+        }
+      ],
+      "environmentPriority": 3,
+      "id": "region",
+      "name": "Hall",
+      "floorZ": 0,
+      "startX": 0,
+      "startY": 0,
+      "endX": 5,
+      "endY": 5,
+      "editor": {
+        "revision": "840718d69def2333b2aaa843e12f824ae7af1940498f7d8f6887cc8d5f4b3a2d",
+        "fields": [
+          {
+            "id": "name",
+            "minLength": 1,
+            "label": "Name",
+            "tooltip": "Name the area announced by Navigation when entered and included in location readouts.",
+            "valueType": "text",
+            "maxLength": 100,
+            "default": "Region",
+            "value": "Hall"
+          },
+          {
+            "id": "startX",
+            "label": "Start X",
+            "tooltip": "Move the west boundary while keeping the east boundary fixed.",
+            "valueType": "number",
+            "range": {
+              "min": -1000000,
+              "max": 5,
+              "step": 1,
+              "anchor": 0
+            },
+            "value": 0
+          },
+          {
+            "id": "startY",
+            "label": "Start Y",
+            "tooltip": "Move the south boundary while keeping the north boundary fixed.",
+            "valueType": "number",
+            "range": {
+              "min": -1000000,
+              "max": 5,
+              "step": 1,
+              "anchor": 0
+            },
+            "value": 0
+          },
+          {
+            "id": "endX",
+            "label": "End X",
+            "tooltip": "Move the east boundary while keeping the west boundary fixed.",
+            "valueType": "number",
+            "range": {
+              "min": 0,
+              "max": 1000000,
+              "step": 1,
+              "anchor": 0
+            },
+            "value": 5
+          },
+          {
+            "id": "endY",
+            "label": "End Y",
+            "tooltip": "Move the north boundary while keeping the south boundary fixed.",
+            "valueType": "number",
+            "range": {
+              "min": 0,
+              "max": 1000000,
+              "step": 1,
+              "anchor": 0
+            },
+            "value": 5
+          },
+          {
+            "id": "slideX",
+            "label": "Slide X",
+            "tooltip": "Move the whole region east or west while preserving its size.",
+            "valueType": "number",
+            "range": {
+              "min": -1000000,
+              "max": 999995,
+              "step": 1,
+              "anchor": 0
+            },
+            "value": 0,
+            "displayValue": "0 to 5"
+          },
+          {
+            "id": "slideY",
+            "label": "Slide Y",
+            "tooltip": "Move the whole region north or south while preserving its size.",
+            "valueType": "number",
+            "range": {
+              "min": -1000000,
+              "max": 999995,
+              "step": 1,
+              "anchor": 0
+            },
+            "value": 0,
+            "displayValue": "0 to 5"
+          },
+          {
+            "id": "floorZ",
+            "label": "Elevation",
+            "tooltip": "Set the elevation where this region is announced.",
+            "valueType": "number",
+            "range": {
+              "min": -1000000,
+              "max": 1000000,
+              "step": 1,
+              "anchor": 0
+            },
+            "value": 0
+          },
+          {
+            "id": "environmentPriority",
+            "label": "Environment priority",
+            "tooltip": "At overlaps, apply the environment with the highest priority. Stable identity breaks ties.",
+            "valueType": "number",
+            "range": {
+              "min": -1000,
+              "max": 1000,
+              "step": 1
+            },
+            "default": 0,
+            "value": 3
+          },
+          {
+            "id": "effects",
+            "label": "Environmental effects",
+            "tooltip": "Edit the effects heard inside this environment. A shared source and listener environment is applied once.",
+            "valueType": "action",
+            "context": "existing"
+          },
+          {
+            "id": "delete",
+            "label": "Delete region",
+            "tooltip": "Delete this named region after confirmation.",
+            "context": "existing",
+            "confirmation": "Delete Hall?"
+          }
+        ]
+      },
+      "sortKey": "1000001:68616c6c!726567696f6e",
+      "listEntry": {
+        "id": "region",
+        "label": "Hall, 0, 0 to 5, 5, elevation 0",
+        "tooltip": "Edit the name and boundaries announced for this area."
+      }
+    }
+  },
+  {
+    "type": "world_restored",
+    "items": [],
+    "structures": [],
+    "regions": [],
+    "ambiances": [],
+    "platforms": [],
+    "travelators": [],
+    "inclines": [],
+    "soundLibrary": []
+  },
+  {
+    "type": "grid_settings_result",
+    "requestId": "request",
+    "action": "inspect",
+    "ok": false,
+    "message": "Denied",
+    "fields": [],
+    "values": {}
+  },
+  {
+    "type": "update_position",
+    "id": "peer",
+    "x": 0,
+    "y": 0,
+    "z": 0,
+    "facingDeg": 0,
+    "acousticZoneId": "floor:0"
+  },
+  {
+    "type": "item_action_result",
+    "ok": false,
+    "action": "use",
+    "message": "Unavailable",
+    "itemId": "item"
+  },
+  {
+    "type": "world_acoustics",
+    "sources": [
+      {
+        "sourceId": "item:instrument",
+        "gain": 0.5,
+        "lowpassHz": 9000.0,
+        "barriers": [
+          {
+            "soundTransmission": 0.25,
+            "occlusionLowpassHz": 900.0,
+            "strength": 0.5,
+            "phase": {
+              "id": 1,
+              "state": "opening",
+              "elapsedMs": 120,
+              "durationMs": 1000.0
+            }
+          }
+        ],
+        "sourceEnvironmentId": "platform:hall",
+        "listenerEnvironmentId": "region:lobby",
+        "id": "item:instrument",
+        "x": 0.5,
+        "y": 2.25,
+        "z": 3.5,
+        "acousticZoneId": "floor:3.5"
+      },
+      {
+        "sourceId": "elevator:car",
+        "gain": 0.5,
+        "lowpassHz": 9000.0,
+        "barriers": [
+          {
+            "soundTransmission": 0.25,
+            "occlusionLowpassHz": 900.0,
+            "strength": 0.5,
+            "phase": {
+              "id": 1,
+              "state": "opening",
+              "elapsedMs": 120,
+              "durationMs": 1000.0
+            }
+          }
+        ],
+        "sourceEnvironmentId": "platform:hall",
+        "listenerEnvironmentId": "region:lobby",
+        "id": "elevator:car",
+        "x": 1.5,
+        "y": 2.25,
+        "z": 3.5,
+        "acousticZoneId": "elevator:car"
+      },
+      {
+        "sourceId": "ambiance:rain",
+        "gain": 0.5,
+        "lowpassHz": 9000.0,
+        "barriers": [
+          {
+            "soundTransmission": 0.25,
+            "occlusionLowpassHz": 900.0,
+            "strength": 0.5,
+            "phase": {
+              "id": 1,
+              "state": "opening",
+              "elapsedMs": 120,
+              "durationMs": 1000.0
+            }
+          }
+        ],
+        "sourceEnvironmentId": "platform:hall",
+        "listenerEnvironmentId": "region:lobby",
+        "id": "ambiance:rain",
+        "x": 2.5,
+        "y": 2.25,
+        "z": 3.5,
+        "acousticZoneId": "floor:3.5"
+      },
+      {
+        "sourceId": "peer:player",
+        "gain": 0.5,
+        "lowpassHz": 9000.0,
+        "barriers": [
+          {
+            "soundTransmission": 0.25,
+            "occlusionLowpassHz": 900.0,
+            "strength": 0.5,
+            "phase": {
+              "id": 1,
+              "state": "opening",
+              "elapsedMs": 120,
+              "durationMs": 1000.0
+            }
+          }
+        ],
+        "sourceEnvironmentId": "platform:hall",
+        "listenerEnvironmentId": "region:lobby",
+        "id": "peer:player",
+        "x": 3.5,
+        "y": 2.25,
+        "z": 3.5,
+        "acousticZoneId": "floor:3.5"
+      },
+      {
+        "sourceId": "sound:step",
+        "gain": 0.5,
+        "lowpassHz": 9000.0,
+        "barriers": [
+          {
+            "soundTransmission": 0.25,
+            "occlusionLowpassHz": 900.0,
+            "strength": 0.5,
+            "phase": {
+              "id": 1,
+              "state": "opening",
+              "elapsedMs": 120,
+              "durationMs": 1000.0
+            }
+          }
+        ],
+        "sourceEnvironmentId": "platform:hall",
+        "listenerEnvironmentId": "region:lobby",
+        "id": "sound:step",
+        "x": 4.5,
+        "y": 2.25,
+        "z": 3.5,
+        "acousticZoneId": "floor:3.5"
+      }
+    ]
+  },
+  {
+    "type": "world_acoustics",
+    "sources": []
+  },
+  {
+    "type": "voice_acoustics",
+    "sources": [
+      {
+        "sourceId": "item:instrument",
+        "gain": 0.5,
+        "lowpassHz": 9000.0,
+        "barriers": [
+          {
+            "soundTransmission": 0.25,
+            "occlusionLowpassHz": 900.0,
+            "strength": 0.5,
+            "phase": {
+              "id": 1,
+              "state": "opening",
+              "elapsedMs": 120,
+              "durationMs": 1000.0
+            }
+          }
+        ],
+        "sourceEnvironmentId": "platform:hall",
+        "listenerEnvironmentId": "region:lobby",
+        "id": "player"
+      }
+    ],
+    "allowedListenerIds": [
+      "listener"
+    ]
+  },
+  {
+    "type": "voice_acoustics",
+    "sources": [],
+    "allowedListenerIds": []
+  },
+  {
+    "type": "world_sound",
+    "sound": "/sounds/step.ogg",
+    "x": 1,
+    "y": 2,
+    "z": 3,
+    "acousticZoneId": "floor:3",
+    "range": 15,
+    "actorId": "player",
+    "localFeedback": false,
+    "gain": 0.75,
+    "acousticPlan": {
+      "sourceId": "item:instrument",
+      "gain": 0.5,
+      "lowpassHz": 9000.0,
+      "barriers": [
+        {
+          "soundTransmission": 0.25,
+          "occlusionLowpassHz": 900.0,
+          "strength": 0.5,
+          "phase": {
+            "id": 1,
+            "state": "opening",
+            "elapsedMs": 120,
+            "durationMs": 1000.0
+          }
+        }
+      ],
+      "sourceEnvironmentId": "platform:hall",
+      "listenerEnvironmentId": "region:lobby"
+    }
+  },
+  {
+    "type": "item_use_sound",
+    "itemId": "instrument",
+    "sound": "/sounds/tone.ogg",
+    "x": 1,
+    "y": 2,
+    "z": 3,
+    "acousticZoneId": "floor:3",
+    "range": 15,
+    "acousticPlan": {
+      "sourceId": "item:instrument",
+      "gain": 0.5,
+      "lowpassHz": 9000.0,
+      "barriers": [
+        {
+          "soundTransmission": 0.25,
+          "occlusionLowpassHz": 900.0,
+          "strength": 0.5,
+          "phase": {
+            "id": 1,
+            "state": "opening",
+            "elapsedMs": 120,
+            "durationMs": 1000.0
+          }
+        }
+      ],
+      "sourceEnvironmentId": "platform:hall",
+      "listenerEnvironmentId": "region:lobby"
+    }
+  },
+  {
+    "type": "item_clock_announce",
+    "itemId": "clock",
+    "sounds": [
+      "/sounds/clock.ogg"
+    ],
+    "x": 1,
+    "y": 2,
+    "z": 3,
+    "acousticZoneId": "floor:3",
+    "range": 15,
+    "acousticPlan": {
+      "sourceId": "item:instrument",
+      "gain": 0.5,
+      "lowpassHz": 9000.0,
+      "barriers": [
+        {
+          "soundTransmission": 0.25,
+          "occlusionLowpassHz": 900.0,
+          "strength": 0.5,
+          "phase": {
+            "id": 1,
+            "state": "opening",
+            "elapsedMs": 120,
+            "durationMs": 1000.0
+          }
+        }
+      ],
+      "sourceEnvironmentId": "platform:hall",
+      "listenerEnvironmentId": "region:lobby"
+    }
+  },
+  {
+    "type": "item_piano_note",
+    "itemId": "instrument",
+    "senderId": "player",
+    "keyId": "c4",
+    "midi": 60,
+    "on": true,
+    "instrument": "piano",
+    "voiceMode": "poly",
+    "octave": 0,
+    "attack": 10,
+    "decay": 50,
+    "release": 20,
+    "brightness": 50,
+    "x": 1,
+    "y": 2,
+    "z": 3,
+    "emitRange": 15,
+    "acousticPlan": {
+      "sourceId": "item:instrument",
+      "gain": 0.5,
+      "lowpassHz": 9000.0,
+      "barriers": [
+        {
+          "soundTransmission": 0.25,
+          "occlusionLowpassHz": 900.0,
+          "strength": 0.5,
+          "phase": {
+            "id": 1,
+            "state": "opening",
+            "elapsedMs": 120,
+            "durationMs": 1000.0
+          }
+        }
+      ],
+      "sourceEnvironmentId": "platform:hall",
+      "listenerEnvironmentId": "region:lobby"
+    }
+  }
+]

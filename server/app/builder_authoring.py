@@ -23,7 +23,7 @@ from .models import (
     WallDoor,
     WallStructure,
 )
-from .property_controls import resolve_adjustment
+from .property_controls import resolve_adjustment, validate_field_value
 from .structure_service import StructureError
 from .builder_list import public_wall, with_sort_key
 
@@ -230,43 +230,6 @@ def placement(
     return row
 
 
-def _validate_value(row: dict, value: object) -> None:
-    kind = row.get("valueType")
-    if kind == "number":
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-        ):
-            raise StructureError("Enter a finite number.")
-        bounds = row.get("range", {})
-        if (
-            not bounds.get("min", -COORDINATE_LIMIT)
-            <= value
-            <= bounds.get("max", COORDINATE_LIMIT)
-        ):
-            raise StructureError("Keep the value within the current property limits.")
-        if bounds.get("step", 1) >= 1 and value != int(value):
-            raise StructureError("Enter a whole number for this property.")
-    elif kind == "boolean":
-        if not isinstance(value, bool):
-            raise StructureError("Choose Yes or No for this property.")
-    elif kind in {"text", "sound"}:
-        if (
-            not isinstance(value, str)
-            or len(value) > row.get("maxLength", 1000)
-            or len(value.strip()) < row.get("minLength", 0)
-        ):
-            raise StructureError("Enter text within the property length limit.")
-    elif kind == "list":
-        if not any(
-            value == option.get("id", option) for option in row.get("options", [])
-        ):
-            raise StructureError("Choose one of this property's available options.")
-    elif row["id"] not in {"pin", "clearPin"}:
-        raise StructureError("This row is an action, not an editable property.")
-
-
 def _set_wall(
     server: SignalingServer, wall: WallStructure, key: str, value: object
 ) -> WallStructure:
@@ -421,7 +384,7 @@ async def handle(
                 ):
                     server.sound_library.validate_ambiance(value)
                 else:
-                    _validate_value(row, value)
+                    validate_field_value(row, value, error=StructureError)
                 pin_setup_required = (
                     isinstance(entity, WallDoor)
                     and packet.field == "unlockMode"

@@ -11,3 +11,12 @@ This is a reference layout for adding a new server item type plugin.
 
 Use this folder as a copy template when creating a real item under:
 `server/app/items/types/<item_type>/`.
+
+## Capability composition
+
+This counter keeps its unique increment action while composing the standard
+`audio_emission` capability with `MESSAGE`. The message capability owns its
+persisted text default, metadata, validation and secondary action. Copy
+`capabilities.py` alongside the other package files. The catalog projects the
+secondary-action offer from the composed action registration.
+The server still checks current permissions and placement before dispatch.

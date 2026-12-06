@@ -106,7 +106,7 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
 }
 ```
 
-- `destination`: text containing exactly three integers, normalized to `x, y, z`; maximum 100 characters. Each coordinate must be within the grid coordinate limits. A destination can be saved before its platform exists. The server checks for a platform that accepts teleport arrivals on use and again before moving the player.
+- `destination`: persisted text containing exactly three integers, normalized to `x, y, z`; maximum 100 characters. Each coordinate must be within the grid coordinate limits. A destination can be saved before its platform exists. The server checks for a platform that accepts teleport arrivals on use and again before moving the player.
 - The normal `title` field provides its editable name. Its own `x`, `y`, and `z` locate the device; they are separate from its destination.
 - Capabilities: `editable`, `deletable`, `usable`. Cooldown: 1000 ms. No persistent per-item runtime state or custom client behavior is required.
 
@@ -400,3 +400,5 @@ limits and conflict checks remain server-owned even when a client bypasses UI.
 
 
 Elevator snapshots may carry `elevatorTravelZ`, the transient server height during travel. It is excluded from persisted item records and checkpoints. The saved `params.currentZ` continues to identify the last completed stop for recovery.
+
+The `coordinates` property control presents a transactional X/Y/Z editor for teleporter destinations and grid start squares. Signed integer entry and shared adjustments edit a device-local draft; Save submits the canonical coordinate tuple through the existing version-bound intent. Persistence remains the canonical `x, y, z` string.

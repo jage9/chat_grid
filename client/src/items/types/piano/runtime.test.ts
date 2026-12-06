@@ -123,7 +123,7 @@ describe('PianoController spatial audio', () => {
     });
 
     expect(audio.resolveSpatialTransmission).toHaveBeenCalledWith(
-      { x: item.x, y: item.y, z: item.z, acousticZoneId: 'floor:40' },
+      { x: item.x, y: item.y, z: item.z, acousticZoneId: 'floor:40', acousticSourceId: `item:${item.id}` },
       listener,
     );
     const synth = piano.MockPianoSynth.instances[0]!;

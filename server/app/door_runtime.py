@@ -14,7 +14,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 
 from .door_actions import available_actions as available_door_actions
-from .runtime_tasks import cancel_and_join
+from .runtime_tasks import RuntimeTasks
 from .client import ClientConnection
 from .models import DoorActionPacket, DoorActionResultPacket, WallDoor, WallStructure
 from .structure_service import StructureError, StructureService
@@ -63,6 +63,7 @@ class DoorRuntime:
         self.sessions: dict[str, KeypadSession] = {}
         self.failures: dict[str, deque[int]] = {}
         self._task: asyncio.Task[None] | None = None
+        self._work = RuntimeTasks()
         # Short gameplay PINs have inherently low entropy. Keep only salted
         # verifiers in the private world file and bound online attempts below.
         self._hasher = PasswordHasher(time_cost=2, memory_cost=8192, parallelism=1)
@@ -77,15 +78,21 @@ class DoorRuntime:
         """Run deadline reconciliation while the server is serving."""
 
         if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._run())
+            self._task = self._work.periodic(
+                "runtime",
+                0.25,
+                self.expire,
+                on_error=lambda _error: LOGGER.exception(
+                    "door deadline reconciliation failed"
+                ),
+            )
 
     def stop(self) -> Awaitable[None]:
         """Cancel transient keypad work before shutdown."""
 
-        task = self._task
         self._task = None
         self.sessions.clear()
-        return cancel_and_join([task] if task is not None else [])
+        return self._work.close()
 
     def release_client(self, client: ClientConnection) -> None:
         """Discard partial entry when a client disconnects."""
@@ -93,14 +100,6 @@ class DoorRuntime:
         for door_id, session in list(self.sessions.items()):
             if session.client is client:
                 del self.sessions[door_id]
-
-    async def _run(self) -> None:
-        while True:
-            await asyncio.sleep(0.25)
-            try:
-                await self.expire()
-            except Exception:
-                LOGGER.exception("door deadline reconciliation failed")
 
     def _find(
         self, wall_id: str, door_id: str | None

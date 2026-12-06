@@ -60,7 +60,7 @@ Current defaults:
 - An elevator's optional `emitSound` belongs to the multi-floor shaft and emits at its configured stops. A rider hears it through the door at the current landing.
 - Door opening and closing play their spatial clips for landing listeners and riders. Entry/exit remains blocked for each clip's duration. `/sounds/elevator_up.ogg` or `/sounds/elevator_down.ogg` starts alongside the opening clip so the direction beep adds no delay.
 - The direction chime plays directly in the cabin for passengers and in the landing zone for other listeners. The door clips use the landing zone and reach passengers as the door opens.
-- On the same floor, the grid traces voice paths and the browser traces sampled world sound paths. Each traces a center-to-center ray through canonical wall edges and multiplies every crossed wall's `soundTransmission` into the existing distance gain.
+- On the same floor, the grid traces voice and sampled world sound paths. It traces a center-to-center ray through canonical wall edges and multiplies every crossed wall's `soundTransmission` into the existing distance gain.
 - Solid walls use transmission `0`; curtains default to `0.5`. Multiple crossed walls multiply (for example, two curtains produce `0.25`).
 - Wall gain applies to LiveKit voice, radios, item emitters, elevator landing audio, footsteps, teleports, clocks, piano notes, and positional item-use sounds. Active continuous and one-shot mixes update as the listener or wall layout changes.
 - `WorldAudioRouter` is the single entry point for sampled world one-shots. It applies the world-layer toggle, acoustic-zone transmission, wall gain/filtering, range, distance, and pan for footsteps, teleports, structure contact, item-use sounds, and clock sequences.
@@ -72,7 +72,7 @@ Current defaults:
 
 ## Voice connectivity and forwarding
 
-Use the server's `AcousticEvaluator.hearing_plan` for a world listener, including a listener without a player connection. Supply its position and acoustic zone, the source position and zone, and the hearing radius. The plan uses the world structure index, door openings and cabin state. Shared geometry fixtures also exercise the browser tracer used for non-voice sounds.
+Use the server's `AcousticEvaluator.hearing_plan` for a world listener, including a listener without a player connection. Supply its position and acoustic zone, the source position and zone, and the hearing radius. The plan uses the world structure index, door openings and cabin state. Shared geometry fixtures exercise the authoritative tracer; browser adapters consume projected paths.
 
 The grid sends each session its eligible sources and the listeners allowed to receive its microphone. The receiving browser disables automatic subscription. The publishing browser starts with an empty track allowlist and installs the grid's allowed listener identities in LiveKit. LiveKit enforces that list when forwarding media, including when a receiver requests a disallowed track. Changes take effect when publisher signaling reaches LiveKit. A modified publisher can change its own allowlist. Room-level subscribe grants and the RoomService operation to change current subscriptions do not supply a durable per-publisher access policy. [LiveKit subscription permission implementation](https://github.com/livekit/livekit/blob/v1.13.11/pkg/rtc/uptrackmanager.go) and [RoomService API](https://docs.livekit.io/reference/other/roomservice-api/#updatesubscriptions)
 
@@ -84,3 +84,27 @@ Radio stream startup appends a cache-busting query token on runtime creation to 
 The media element sets anonymous CORS mode before assigning its stream URL so direct HTTPS playback initializes consistently across browsers.
 If a browser leaves a stream-start request pending, the runtime resets that attempt after 15 seconds and resumes its bounded retry schedule.
 Re-entering the audible range clears a retained source's retry cooldown and starts a fresh attempt.
+
+## Shared rendering and environmental effects
+
+`sourceRenderer.ts` owns a spatial instance independently of its buffer, stream or
+synthesizer. Emitters, radio, ambiance, voices, sampled world sounds, piano voices
+and spatial discovery oscillators use this graph. UI tones retain the lightweight
+nonspatial path. `DecodedAssets` coalesces concurrent decoding and caches decoded
+assets per AudioContext; playback nodes remain independent for overlapping sounds.
+Failed loads can retry. `AudioDiagnostics` limits duplicate reports, identifies the
+resource/source, and distinguishes confirmed HTTP 404/410 resources from temporary
+network or decoder failures.
+
+Platforms and named regions expose environmental effect chains and integer
+priority. Existing worlds default to empty chains. At inclusive bounds, the highest
+priority wins; ascending stable identity (including the structure kind) breaks
+ties. The abstraction accepts other authored spaces and acoustic-zone restrictions.
+Source-specific effects run before the source environment, then transmission gain
+and filtering, the listener environment, and device positioning/output. A shared
+source/listener environment runs once. Changes crossfade processing branches;
+retired branches and oscillators are released, including on layer cleanup.
+Environment resolvers are scoped to the AudioContext, with live world lookups so
+edits and restoration apply to existing voices on their next spatial update.
+
+Authoritative non-voice source projections and bounded transient updates are described in [Acoustic projections](acoustic-projections.md). The browser wall tracer and obsolete cabin decision runtime have been retired. Environmental membership is selected by the grid; the device resolves supplied environment IDs to effect chains and interpolates transitions.

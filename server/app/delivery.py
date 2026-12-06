@@ -126,6 +126,8 @@ class Delivery:
         self.transport = transport
         self.roster = roster
         self.pending_admissions: dict[ServerConnection, ClientConnection] = {}
+        self._transforms: dict[type, Callable[[ClientConnection, object], object]] = {}
+        self._broadcast_observers: list[Callable[[object], Awaitable[None]]] = []
         self._projections: dict[
             type,
             list[
@@ -134,6 +136,21 @@ class Delivery:
                 ]
             ],
         ] = {}
+
+    def register_transform(
+        self,
+        packet_types: tuple[type, ...],
+        transform: Callable[[ClientConnection, object], object],
+    ) -> None:
+        """Adapt a committed packet for a recipient before its transport delivery."""
+        for packet_type in packet_types:
+            if packet_type in self._transforms:
+                raise ValueError("duplicate recipient transform")
+            self._transforms[packet_type] = transform
+
+    def observe_broadcast(self, callback: Callable[[object], Awaitable[None]]) -> None:
+        """Observe each committed broadcast once, independently of recipient count."""
+        self._broadcast_observers.append(callback)
 
     def register_projection(
         self,
@@ -169,7 +186,9 @@ class Delivery:
                 return False
         if client.session_replaced and not isinstance(packet, SessionReplacedPacket):
             return False
-        delivered = await self.transport.deliver(client, packet)
+        transform = self._transforms.get(type(packet))
+        outbound = transform(client, packet) if transform else packet
+        delivered = await self.transport.deliver(client, outbound)
         if delivered:
             await self._project(client, packet)
         return delivered
@@ -214,6 +233,8 @@ class Delivery:
     ) -> None:
         """Deliver concurrently while preserving this packet order per recipient."""
 
+        for observer in tuple(self._broadcast_observers):
+            await observer(packet)
         recipients = [
             client
             for client in (*self.roster.values(), *self.pending_admissions.values())

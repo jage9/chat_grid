@@ -1,3 +1,4 @@
+import { parseFieldInput, fieldRegistry } from './fieldRegistry';
 import { createAuthoringRequests } from './authoringRequests';
 import { compareBuilderSortKeys } from './builderSort';
 import type { GameMode, GameState, Incline, Travelator } from '../state/gameState';
@@ -10,7 +11,7 @@ import type { DraftAuthoringRequest, InclineDraft, OutgoingMessage, TravelatorDr
 import type { MobileTextEntry } from './mobileController';
 import {
   applyNumericPropertyKey, describePropertyHelp, formatPropertyRow, formatPropertyValue, getPropertyOptions, isReadonlyProperty,
-  parsePropertyNumber, propertyOperation, validateTextPropertyInput, type PropertyControlMetadata,
+  propertyOperation, type PropertyControlMetadata,
 } from './propertyControls';
 
 type ProjectedField = BuilderField & { value?: string | number | boolean; displayValue?: string };
@@ -362,7 +363,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     else if (control.type === 'select') {
       if (requests.pending) return;
       if (property) {
-        if (metadata(property).valueType === 'list') openOptions(property);
+        if (fieldRegistry.resolve(metadata(property)).editor === 'options') openOptions(property);
         else openTextEditor(property);
       } else if (draft) {
         sendAuthoring({ action: 'create', draft }, 'add');
@@ -384,10 +385,9 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
       if (returnToActions(true, () => deps.updateStatus(entries()[index].label))) deps.cancel();
     } else if (action === 'submit') {
       const raw = deps.state.nicknameInput.trim();
-      const parsed = row.valueType === 'text'
-        ? validateTextPropertyInput(propertyLabel(editing), raw, row)
-        : parsePropertyNumber(propertyLabel(editing), raw);
+      const parsed = parseFieldInput(propertyLabel(editing), raw, row, { numericAuthority: 'server' });
       if (!parsed.ok) { deps.updateStatus(parsed.message); deps.cancel(); return; }
+      if (typeof parsed.value === "boolean") { deps.updateStatus("This field requires text or a number."); deps.cancel(); return; }
       if (!setProperty(editing, parsed.value)) return;
       submittedText = true;
       deps.setReplaceTextOnNextType(false);

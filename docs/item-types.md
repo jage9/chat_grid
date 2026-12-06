@@ -61,7 +61,7 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
 - Default name: `Teleporter`; destination: `0, 0, 0`.
 - Default emitted sound: `/sounds/whirr.ogg`, with an emit range of `5` squares.
 - Editable, deletable, usable, and stationary. Edit its name and **Destination** using the shared item property editor.
-- Destination is one text field containing exactly three integers: `x, y, z`. Spaces are allowed. `z` is the destination platform's elevation.
+- Destination opens signed **X**, **Y**, and **Z** fields. Use direct integer entry or the shared arrow/Page adjustments, then **Save coordinates** to submit all three together. `Z` is the destination platform's elevation.
 - Use from its square to teleport to a platform with **Teleportable** turned on. Walls along the route do not affect teleportation.
 - The transition lasts two seconds: current location audio fades out for one second, the server switches position, then destination audio fades in for one second. The existing teleport start and arrival sounds play.
 - Facing and held items follow the user. Ordinary item use permissions apply. Movement and further item use are blocked during the transition; elevator riders must leave the elevator before using it.

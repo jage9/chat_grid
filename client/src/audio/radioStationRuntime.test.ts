@@ -1,3 +1,4 @@
+import { sourceRegistry } from './sourceRegistry';
 import { describe, expect, it, vi } from 'vitest';
 import type { WorldItem } from '../state/gameState';
 import { AudioEngine } from './audioEngine';
@@ -94,6 +95,7 @@ describe('radio station subscription range', () => {
       const radio = item();
       const listener = { x: 0, y: 0, z: 0 };
       await runtime.sync([radio], listener);
+      expect(sourceRegistry(context as unknown as AudioContext).sources.get(`item:${radio.id}:radio`)?.layer).toBe('media');
       await vi.advanceTimersByTimeAsync(1);
       expect(media.play).toHaveBeenCalledOnce();
       media.dispatchEvent(new Event('waiting'));
@@ -105,6 +107,7 @@ describe('radio station subscription range', () => {
       expect(runtime.canRetry(radio.id)).toBe(false);
       await runtime.setLayerEnabled(false, [radio], listener);
       expect(media.src).toBe('');
+      expect(sourceRegistry(context as unknown as AudioContext).sources.size).toBe(0);
       media.dispatchEvent(new Event('waiting'));
       expect(vi.getTimerCount()).toBe(0);
     } finally {

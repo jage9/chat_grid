@@ -1,10 +1,14 @@
+import type { InterfaceState } from '../state/interfaceState';
+import { replaceSessionProjection, type SessionState } from '../state/sessionState';
+import { applyPlayerPlacement, type PlayerState } from '../state/playerState';
+import { replaceWorldState, type WorldState } from '../state/worldState';
+import { MessageDomains } from './messageDomains';
+import { registerSessionDomain } from './sessionHandlers';
 import { type CommandAccess, type IncomingMessage, type MovementPolicy } from './protocol';
 import { gridCommandDenial } from '../input/mainModeCommands';
 import { setGridHearingRadius } from '../state/gameState';
-import type { BuilderCatalog } from '../state/builderCatalog';
-import type { DoorActionTarget } from '../state/doorActions';
-import { legacyPlatforms, type Platform } from '../state/platformGeometry';
-import { type NamedRegion, type Travelator, type Incline, type AmbianceRegion, type AmbianceType, type StructurePreset, type WallStructure, type WorldItem } from '../state/gameState';
+import { legacyPlatforms } from '../state/platformGeometry';
+import { type AmbianceType, type StructurePreset, type WorldItem } from '../state/gameState';
 import { type WorldSoundSource } from '../audio/worldAudio';
 import { announcePropertyValue } from '../input/propertyControls';
 import { resolveWorldItemSourcePosition } from '../audio/worldItemPosition';
@@ -13,7 +17,7 @@ import { worldItemAcousticZoneId } from '../audio/acousticZones';
 /**
  * Dependency contract for creating a message handler without hard-coupling to `main.ts`.
  */
-type MessageHandlerDeps = {
+export type MessageHandlerDeps = {
   handleWorldReadout?: (message: Extract<IncomingMessage, { type: 'world_readout_result' }>) => void;
   handleLocationArrival?: (message: Extract<IncomingMessage, { type: 'location_arrival' }>) => void;
   handleLocalPosition?: (message: Extract<IncomingMessage, { type: 'update_position' }>) => void;
@@ -29,36 +33,13 @@ type MessageHandlerDeps = {
   setElevatorAcoustics?: (barrier: { soundTransmission: number; occlusionLowpassHz: number }) => void;
   setMovementTickMs: (value: number) => void;
   setMovementPolicy?: (policy: MovementPolicy) => void;
+  setWorldAcoustics?: (message: Extract<IncomingMessage, { type: 'world_acoustics' }>) => void;
   setVoiceAcoustics?: (message: Extract<IncomingMessage, { type: 'voice_acoustics' }>) => void;
   setConnecting: (value: boolean) => void;
   rendererSetGridSize: (size: number) => void;
   applyServerItemUiDefinitions: (defs: unknown) => boolean;
-  state: {
-    builderCatalog: BuilderCatalog;
-    checkpointUi?: import('./protocol').CheckpointUi;
-    facingLabels?: Record<string, string>;
-    commandAccess?: CommandAccess;
-    userActions?: import('../state/gameState').GameState['userActions'];
-    serverCapabilities?: string[];
-    textPolicy?: import('../state/gameState').TextPolicy;
-    addItemTypeIndex: number;
-    player: { id: string | null; nickname: string; x: number; y: number; z: number; facingDeg: number; acousticZoneId: string; ridingTravelatorId?: string | null };
-    running: boolean;
-    peers: Map<string, { id: string; userId?: string | null; nickname: string; x: number; y: number; z: number; facingDeg: number; acousticZoneId: string; ridingTravelatorId?: string | null }>;
-    items: Map<string, WorldItem>;
-    structures: Map<string, WallStructure>;
-    doorActions: DoorActionTarget[];
-    platforms: Map<string, Platform>;
-    ambiances: Map<string, AmbianceRegion>;
-    regions: Map<string, NamedRegion>;
-    travelators: Map<string, Travelator>;
-    inclines: Map<string, Incline>;
-    mode: string;
-    selectedItemId: string | null;
-    itemPropertyKeys: string[];
-    itemPropertyIndex: number;
-    elevatorItemId: string | null;
-  };
+  state: WorldState & PlayerState & SessionState & Pick<InterfaceState,
+    'addItemTypeIndex' | 'mode' | 'selectedItemId' | 'itemPropertyKeys' | 'itemPropertyIndex'>;
   dom: {
     connectButton: HTMLElement;
     disconnectButton: HTMLElement;
@@ -150,8 +131,18 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
     }
   }
 
+  const domains = new MessageDomains();
+  registerSessionDomain(domains, deps, applyCommandAccess);
+
   return async function onMessage(message: IncomingMessage): Promise<void> {
+    if (domains.has(message.type)) {
+      await domains.dispatch(message);
+      return;
+    }
     switch (message.type) {
+      case 'world_acoustics':
+        deps.setWorldAcoustics?.(message);
+        break;
       case 'voice_acoustics':
         deps.setVoiceAcoustics?.(message);
         break;
@@ -192,35 +183,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
       case 'builder_authoring_result':
         deps.handleBuilderAuthoringResult?.(message);
         break;
-      case 'session_replaced':
-        deps.handleSessionReplaced(message);
-        break;
-      case 'auth_required':
-        deps.handleAuthRequired(message);
-        break;
-
-      case 'auth_result':
-        await deps.handleAuthResult(message);
-        break;
-      case 'auth_permissions':
-        applyCommandAccess(message.commandAccess);
-        if (message.userActions) deps.state.userActions = message.userActions;
-        if (message.builderMenu) deps.state.builderCatalog.root = message.builderMenu;
-        if (message.checkpointUi) deps.state.checkpointUi = message.checkpointUi;
-        deps.handleAuthPermissions(message);
-        break;
-      case 'admin_roles_list':
-        deps.handleAdminRolesList(message);
-        break;
-      case 'admin_users_list':
-        deps.handleAdminUsersList(message);
-        break;
-      case 'admin_action_result':
-        deps.handleAdminActionResult(message);
-        break;
-      case 'grid_settings_result':
-        deps.handleGridSettingsResult?.(message);
-        break;
       case 'item_transfer_targets':
         deps.handleItemTransferTargets(message);
         break;
@@ -233,16 +195,8 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
       case 'world_restored':
         deps.handleWorldRestored?.();
         if (message.soundLibrary) deps.setSoundLibrary?.(message.soundLibrary);
-        if (message.platforms) deps.state.platforms = new Map(message.platforms.map((p) => [p.id, p]));
-        deps.state.items = new Map(message.items.map((item) => [
-          item.id, { ...item, soundPlaybackReceivedAt: performance.now() },
-        ]));
-        deps.state.structures = new Map(message.structures.map((wall) => [wall.id, wall]));
-        deps.state.ambiances = new Map(message.ambiances.map((ambiance) => [ambiance.id, ambiance]));
-        deps.state.regions = new Map(message.regions.map((region) => [region.id, region]));
-        deps.state.travelators = new Map((message.travelators ?? []).map((travelator) => [travelator.id, travelator]));
+        replaceWorldState(deps.state, message);
         deps.handleTravelatorGeometryChanged?.();
-        deps.state.inclines = new Map((message.inclines ?? []).map((incline) => [incline.id, incline]));
         deps.state.selectedItemId = null;
         deps.state.itemPropertyKeys = [];
         deps.state.itemPropertyIndex = 0;
@@ -331,9 +285,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         if (message.preflight) break;
         deps.setSoundLibrary?.(message.worldConfig?.soundLibrary ?? []);
         deps.preloadFootsteps?.((message.worldConfig?.footstepSets ?? []).flatMap(set => set.urls));
-        deps.state.facingLabels = message.uiDefinitions?.facingLabels;
-        deps.state.commandAccess = message.uiDefinitions?.commandAccess;
-        deps.state.textPolicy = message.worldConfig?.textPolicy;
+        replaceSessionProjection(deps.state, message);
         setGridHearingRadius(message.worldConfig?.hearingRadius);
         if (message.worldConfig?.elevatorAcoustics) deps.setElevatorAcoustics?.(message.worldConfig.elevatorAcoustics);
         deps.state.doorActions = message.doorActions ?? [];
@@ -350,10 +302,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.setAmbianceTypes(message.worldConfig?.ambianceTypes ?? []);
         deps.rendererSetGridSize(deps.getWorldGridSize());
         const schemaReady = deps.applyServerItemUiDefinitions(message.uiDefinitions);
-        deps.state.builderCatalog = message.uiDefinitions?.builderCatalog ?? {};
-        deps.state.checkpointUi = message.uiDefinitions?.checkpointUi;
-        deps.state.userActions = message.uiDefinitions?.userActions;
-        deps.state.serverCapabilities = [...(message.serverInfo?.capabilities ?? [])];
         if (!schemaReady) {
           deps.updateStatus('Item schema missing from server. Item menus unavailable.');
         }
@@ -361,12 +309,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.state.player.id = message.id;
         deps.state.running = true;
         deps.setConnecting(false);
-        deps.state.player.x = message.player.x;
-        deps.state.player.y = message.player.y;
-        deps.state.player.z = message.player.z;
-        deps.state.player.facingDeg = message.player.facingDeg;
-        deps.state.player.acousticZoneId = message.player.acousticZoneId;
-        deps.state.player.ridingTravelatorId = message.player.ridingTravelatorId ?? null;
+        applyPlayerPlacement(deps.state.player, message.player);
         deps.dom.connectButton.classList.add('hidden');
         deps.dom.disconnectButton.classList.remove('hidden');
         deps.dom.focusGridButton.classList.remove('hidden');
@@ -422,16 +365,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
       case 'update_position': {
         if (message.id === deps.state.player.id) {
           deps.handleLocalPosition?.(message);
-          const positionChanged = deps.state.player.x !== message.x || deps.state.player.y !== message.y || deps.state.player.z !== message.z;
-          const facingChanged = deps.state.player.facingDeg !== message.facingDeg;
-          const floorChanged = deps.state.player.z !== message.z;
-          deps.state.player.x = message.x;
-          deps.state.player.y = message.y;
-          deps.state.player.z = message.z;
-          deps.state.player.facingDeg = message.facingDeg;
-          const zoneChanged = deps.state.player.acousticZoneId !== message.acousticZoneId;
-          deps.state.player.acousticZoneId = message.acousticZoneId;
-          deps.state.player.ridingTravelatorId = message.ridingTravelatorId ?? null;
+          const { positionChanged, facingChanged, floorChanged, zoneChanged } = applyPlayerPlacement(deps.state.player, message);
           if (floorChanged || zoneChanged) {
             deps.refreshAcousticModel();
             await deps.refreshAudioSubscriptions(true);

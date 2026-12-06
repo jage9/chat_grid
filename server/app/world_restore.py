@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, TypedDict
 
 from .acoustic_zones import client_position_packet
 from .models import WorldRestoredPacket
+from .world_events import WorldEvent
 from .rectangle_editor import public_entity
 from .builder_list import public_wall, with_sort_key
 
@@ -130,6 +131,8 @@ async def reconcile_world_restore(
         )
         for client in corrected:
             await server.delivery.broadcast(client_position_packet(client))
+        server.world_membership.clear()
+        await server.world_events.publish(WorldEvent("world_restored", "world"))
     finally:
         if items_running:
             server.item_runtime.start()

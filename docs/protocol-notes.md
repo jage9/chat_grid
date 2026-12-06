@@ -562,3 +562,40 @@ Elevator sound uses `welcome.worldConfig.elevatorAcoustics`, with `soundTransmis
 Each effect row includes server-ordered `contextActions`. Preview is a private device action. Stage controls and mutation actions carry their page and operation and submit with the menu revision. The browser presents these offers through the shared Commands menu.
 
 `effect_editor` requests the ordered menu for an item, ambiance, or local microphone chain. `effect_editor_result` supplies the current revision, stage list, labels, help and applicable operations. Numeric rows include a name, value, display value and range for the shared property controls and text field. Relative changes use the offered field operation. Direct entry sends the offered set action and a numeric `value`. Delay fields use milliseconds with a 0.01 ms step while their saved stage values retain the existing normalized representation. Send the offered operation with the revision that produced it. The grid rechecks item or builder access and refreshes a stale menu before another edit. World edits publish the usual item or ambiance update. Microphone settings stay per device. Existing single effects on saved items load as one-stage chains. Each listener renders the same authored chain with their own source distance for speaker delay.
+
+## Domain contracts and state ownership
+
+Session wire contracts live in `server/app/protocol/session.py` and
+`client/src/network/sessionProtocol.ts`, sharing the packet envelope and action
+metadata respectively. The public model/protocol entry points re-export the
+contracts while the remaining domains migrate. Browser runtime validation remains
+Zod: automatic schema generation was evaluated but would not preserve the existing
+presentation transforms and capability filtering without a separate transform
+layer. Serialized contract examples in `server/tests/protocol_cases.py` feed
+`client/src/network/fixtures/serverPackets.json`. The server parity test rejects a
+stale fixture and the browser contract test decodes it without dropping its payload.
+Both run in existing CI test jobs. Extend the cases when changing a contract,
+including populated optional fields and denial/request-correlation examples.
+
+`MessageDomains` registers typed handlers, rejects duplicate packet ownership, and
+awaits handlers before dispatch completes. `sessionHandlers.ts` owns authentication
+and permission projections; domain registration never bypasses the validated wire
+envelope or server authorization. `WorldState` owns server-projected collections
+and restore installation. `playerState.ts` owns local/peer placement and occupancy;
+its placement API preserves local movement timing. `sessionState.ts` owns session
+offers and grid metadata, replacing them on welcome to clear stale reconnect
+grants. `interfaceState.ts` owns focus modes, held keys, selections and unsaved text.
+`GameState` composes these owners while keeping the existing controller-facing
+shape. Shared world entity schemas live in `network/worldProtocol.ts`, session
+schemas in `sessionProtocol.ts`, and reused primitives in `commonProtocol.ts`;
+`protocol.ts` re-exports them and owns the validated packet envelope.
+A world replacement does not itself change focus, unsent text or
+device preferences; the restore handler coordinates interaction closure and audio
+refresh. Session/microphone services own connection resources; settings stores own
+device preferences. Keyboard and touch continue through the semantic command and
+mode registries and current commandAccess grants.
+
+Persisted world state keeps its existing format. New environmental fields have
+empty-chain/zero-priority defaults, so existing worlds require no migration. A
+future incompatible persisted change must introduce an explicit format version
+and migration at the state-file boundary rather than guessing in packet handlers.

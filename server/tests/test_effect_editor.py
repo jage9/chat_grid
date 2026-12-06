@@ -265,3 +265,39 @@ async def test_voice_shortcuts_preserve_fine_delay_and_existing_coarse_levels(wo
             voice=state["chain"],
         )
         assert state["ok"] and state["chain"][0]["value"] == initial
+
+
+async def test_environment_effects_recheck_permissions_and_revision_and_persist(world):
+    from app.platform_service import PlatformService
+
+    actor = world.join("Builder", permissions={"world.platform.edit"})
+    platform = next(iter(world.server.platform_service.platforms.values()))
+    opened = await edit(world, actor, "platform", platform.id)
+    assert opened["ok"]
+    added = await edit(
+        world, actor, "platform", platform.id, "add", "add:reverb", opened["revision"]
+    )
+    assert added["ok"] and platform.effects[0].effect == "reverb"
+    stale = await edit(
+        world, actor, "platform", platform.id, "0", "remove", opened["revision"]
+    )
+    assert stale["chain"] == added["chain"] and stale["message"]
+    actor.permissions = set()
+    denied = await edit(
+        world, actor, "platform", platform.id, "0", "remove", added["revision"]
+    )
+    assert not denied["ok"] and platform.effects
+    restored = PlatformService(state_file=None)
+    restored.restore_state(world.server.platform_service.dump_state())
+    assert restored.platforms[platform.id].effects == platform.effects
+
+
+async def test_region_environment_uses_structure_edit_permission(world):
+    actor = world.join("Builder", permissions={"world.structure.edit"})
+    region = world.server.region_service.add_region(actor)
+    opened = await edit(world, actor, "region", region.id)
+    assert opened["ok"]
+    added = await edit(
+        world, actor, "region", region.id, "add", "add:echo", opened["revision"]
+    )
+    assert added["ok"] and region.effects[0].effect == "echo"

@@ -14,6 +14,25 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from .protocol.common import (
+    BasePacket as BasePacket,
+)
+from .protocol.session import (
+    AuthRegisterPacket as AuthRegisterPacket,
+    AuthLoginPacket as AuthLoginPacket,
+    AuthResumePacket as AuthResumePacket,
+    AuthReconnectPacket as AuthReconnectPacket,
+    AuthLogoutPacket as AuthLogoutPacket,
+    WelcomeReadyPacket as WelcomeReadyPacket,
+    LiveKitTokenRequestPacket as LiveKitTokenRequestPacket,
+    AuthRequiredPacket as AuthRequiredPacket,
+    AuthResultPacket as AuthResultPacket,
+    SessionReplacedPacket as SessionReplacedPacket,
+    LiveKitTokenPacket as LiveKitTokenPacket,
+    LiveKitUnavailablePacket as LiveKitUnavailablePacket,
+)
+from .protocol.session import LIVEKIT_UNAVAILABLE_MESSAGE as LIVEKIT_UNAVAILABLE_MESSAGE
+from .coordinates import COORDINATE_LIMIT as COORDINATE_LIMIT
 from .door_policy import PIN_MAX_LENGTH
 from .sound_library import SoundLibraryRequest
 
@@ -23,9 +42,8 @@ from .names import (
     ROLE_NAME_MAX_LENGTH,
 )
 
-COORDINATE_LIMIT = 1_000_000
+
 CHECKPOINT_LABEL_MAX_LENGTH = 100
-LIVEKIT_UNAVAILABLE_MESSAGE = "Voice is unavailable on this grid."
 WorldCoordinate: TypeAlias = Annotated[
     StrictInt, Field(ge=-COORDINATE_LIMIT, le=COORDINATE_LIMIT)
 ]
@@ -46,11 +64,6 @@ CARDINAL_VECTORS: dict[str, tuple[int, int]] = {
 
 RelativePropertyOperation: TypeAlias = Literal["previous", "next", "pageUp", "pageDown"]
 FacingDeg: TypeAlias = Literal[0, 45, 90, 135, 180, 225, 270, 315]
-
-
-class BasePacket(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    type: str
 
 
 class MovePacket(BasePacket):
@@ -133,43 +146,6 @@ class PrivateMessagePacket(BasePacket):
     type: Literal["private_message"]
     targetId: str = Field(min_length=1, max_length=128)
     message: str = Field(min_length=1, max_length=CHAT_MESSAGE_MAX_LENGTH)
-
-
-class AuthRegisterPacket(BasePacket):
-    type: Literal["auth_register"]
-    username: str = Field(min_length=1, max_length=128)
-    password: str = Field(min_length=1, max_length=256)
-    email: str | None = Field(default=None, max_length=320)
-
-
-class AuthLoginPacket(BasePacket):
-    type: Literal["auth_login"]
-    username: str = Field(min_length=1, max_length=128)
-    password: str = Field(min_length=1, max_length=256)
-
-
-class AuthResumePacket(BasePacket):
-    type: Literal["auth_resume"]
-    sessionToken: str = Field(min_length=1, max_length=512)
-
-
-class AuthReconnectPacket(BasePacket):
-    type: Literal["auth_reconnect"]
-    reconnectToken: str = Field(min_length=1, max_length=512)
-
-
-class AuthLogoutPacket(BasePacket):
-    type: Literal["auth_logout"]
-
-
-class WelcomeReadyPacket(BasePacket):
-    type: Literal["welcome_ready"]
-
-
-class LiveKitTokenRequestPacket(BasePacket):
-    """Request fresh voice credentials for the current authenticated session."""
-
-    type: Literal["livekit_token_request"]
 
 
 class AdminRequest(BasePacket):
@@ -270,7 +246,7 @@ class EffectEditorPacket(BasePacket):
 
     type: Literal["effect_editor"]
     requestId: str = Field(max_length=100)
-    target: Literal["item", "ambiance", "voice"]
+    target: Literal["item", "ambiance", "voice", "platform", "region"]
     targetId: str = Field(default="", max_length=128)
     page: str = Field(default="chain", max_length=20)
     action: str = Field(default="", max_length=40)
@@ -887,6 +863,8 @@ class PlatformAddPacket(BasePacket):
     teleportable: bool = True
     travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
 
+    environmentPriority: StrictInt = Field(default=0, ge=-1000, le=1000)
+
 
 class PlatformUpdatePacket(BasePacket):
     """Replace supplied properties on an existing flat platform."""
@@ -1179,38 +1157,6 @@ class GridBrandingPacket(BasePacket):
     welcomeMessage: str
 
 
-class AuthRequiredPacket(BasePacket):
-    type: Literal["auth_required"]
-    message: str
-    authPolicy: dict | None = None
-    gridName: str | None = None
-    welcomeMessage: str | None = None
-    serverVersion: str | None = None
-    expectedClientRevision: str | None = None
-
-
-class AuthResultPacket(BasePacket):
-    type: Literal["auth_result"]
-    ok: bool
-    message: str
-    clearResumeHint: bool | None = None
-    sessionToken: str | None = None
-    reconnectToken: str | None = None
-    username: str | None = None
-    role: str | None = None
-    voiceSendAllowed: bool | None = None
-    adminMenuActions: list[dict[str, str]] | None = None
-    nickname: str | None = None
-    authPolicy: dict | None = None
-
-
-class SessionReplacedPacket(BasePacket):
-    """Terminal notification after another password login replaces this connection."""
-
-    type: Literal["session_replaced"] = "session_replaced"
-    message: str = "You were signed out because this account logged in elsewhere."
-
-
 class AuthPermissionsPacket(BasePacket):
     type: Literal["auth_permissions"]
     role: str
@@ -1282,21 +1228,6 @@ class BroadcastNicknamePacket(BasePacket):
     nickname: str
 
 
-class LiveKitTokenPacket(BasePacket):
-    """Short-lived LiveKit credentials for one authenticated browser session."""
-
-    type: Literal["livekit_token"]
-    token: str
-    url: str
-
-
-class LiveKitUnavailablePacket(BasePacket):
-    """Tell an authenticated client that this grid has no voice service configured."""
-
-    type: Literal["livekit_unavailable"] = "livekit_unavailable"
-    message: str = LIVEKIT_UNAVAILABLE_MESSAGE
-
-
 class BroadcastChatMessagePacket(BasePacket):
     type: Literal["chat_message"]
     message: str
@@ -1347,13 +1278,38 @@ class VoiceAcousticBarrier(BaseModel):
     phase: ElevatorAcousticPhase | None = None
 
 
-class VoiceAcousticSource(BaseModel):
-    """An eligible microphone source and its grid-owned transmission plan."""
+class AcousticTransmission(BaseModel):
+    """Server-resolved wall and cabin processing for any world source."""
 
-    id: str
+    sourceId: str | None = None
     gain: float = Field(ge=0, le=1)
     lowpassHz: float = Field(ge=20, le=20_000)
     barriers: list[VoiceAcousticBarrier]
+    sourceEnvironmentId: str | None = None
+    listenerEnvironmentId: str | None = None
+
+
+class WorldAcousticSource(AcousticTransmission):
+    """Stable source identity and the position used to evaluate its plan."""
+
+    id: str
+    x: float
+    y: float
+    z: float
+    acousticZoneId: str
+
+
+class WorldAcousticsPacket(BasePacket):
+    """Replace a listener's authoritative world source transmission plans."""
+
+    type: Literal["world_acoustics"] = "world_acoustics"
+    sources: list[WorldAcousticSource]
+
+
+class VoiceAcousticSource(AcousticTransmission):
+    """An eligible microphone source and its grid-owned transmission plan."""
+
+    id: str
 
 
 class VoiceAcousticsPacket(BasePacket):
@@ -1482,6 +1438,8 @@ class BuilderProjection(BaseModel):
 class Platform(BaseModel):
     """One named flat standing surface with inclusive integer coordinates."""
 
+    effects: list[EffectStage] = Field(default_factory=list, max_length=12)
+    environmentPriority: StrictInt = Field(default=0, ge=-1000, le=1000)
     id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=100)
     startX: WorldCoordinate
@@ -1579,6 +1537,8 @@ class AmbianceRegion(BaseModel):
 class NamedRegion(BaseModel):
     """Server-owned inclusive rectangle describing a named place."""
 
+    effects: list[EffectStage] = Field(default_factory=list, max_length=12)
+    environmentPriority: StrictInt = Field(default=0, ge=-1000, le=1000)
     id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=100)
     floorZ: WorldCoordinate
@@ -1974,6 +1934,8 @@ class ItemUseSoundPacket(BasePacket):
     acousticZoneId: str
     range: int | None = None
 
+    acousticPlan: AcousticTransmission | None = None
+
 
 class WorldSoundPacket(BasePacket):
     """One server-validated positional sound emitted by world geometry."""
@@ -1990,6 +1952,8 @@ class WorldSoundPacket(BasePacket):
     localFeedback: bool = False
     gain: float = 1.0
 
+    acousticPlan: AcousticTransmission | None = None
+
 
 class ItemClockAnnouncePacket(BasePacket):
     type: Literal["item_clock_announce"]
@@ -2000,6 +1964,8 @@ class ItemClockAnnouncePacket(BasePacket):
     z: int
     acousticZoneId: str
     range: int | None = None
+
+    acousticPlan: AcousticTransmission | None = None
 
 
 class ItemPianoNoteBroadcastPacket(BasePacket):
@@ -2020,6 +1986,8 @@ class ItemPianoNoteBroadcastPacket(BasePacket):
     y: int
     z: int
     emitRange: int
+
+    acousticPlan: AcousticTransmission | None = None
 
 
 class ItemPianoStatusPacket(BasePacket):

@@ -99,6 +99,25 @@
     }
   },
   {
+    "id": "environmentPriority",
+    "label": "Environment priority",
+    "tooltip": "At overlaps, apply the environment with the highest priority. Stable identity breaks ties.",
+    "valueType": "number",
+    "range": {
+      "min": -1000,
+      "max": 1000,
+      "step": 1
+    },
+    "default": 0
+  },
+  {
+    "id": "effects",
+    "label": "Environmental effects",
+    "tooltip": "Edit the effects heard inside this environment. A shared source and listener environment is applied once.",
+    "valueType": "action",
+    "context": "existing"
+  },
+  {
     "id": "delete",
     "label": "Delete region",
     "tooltip": "Delete this named region after confirmation.",

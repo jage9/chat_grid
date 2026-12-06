@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 from app.acoustic_zones import client_position_packet
+from app.acoustic_environments import environment_id
+from app.acoustics import AcousticPoint
 from app.models import (
     ItemRemovePacket,
     ItemUpsertPacket,
@@ -14,6 +16,8 @@ from app.models import (
     VoiceAcousticsPacket,
     WallDoor,
     WorldRestoredPacket,
+    Platform,
+    EffectStage,
 )
 
 
@@ -51,6 +55,105 @@ async def publish(world, actor):
 
 def latest(world, listener):
     return world.transport.last_packet_of_type(listener, VoiceAcousticsPacket)
+
+
+def test_voice_environment_ids_follow_source_and_listener_membership(voice_world):
+    world, listener, source = voice_world
+    for identity, x, effect in (
+        ("source-space", source.x, "echo"),
+        ("listener-space", listener.x, "reverb"),
+    ):
+        world.server.platform_service.platforms[identity] = Platform(
+            id=identity,
+            name=identity,
+            startX=x,
+            endX=x,
+            startY=0,
+            endY=0,
+            z=0,
+            effects=[EffectStage(effect=effect)],
+        )
+    plan = snapshot(world, listener).sources[0]
+    assert plan.id == source.id
+    assert plan.sourceEnvironmentId == "platform:source-space"
+    assert plan.listenerEnvironmentId == "platform:listener-space"
+    source.x = 3
+    moved = snapshot(world, listener).sources[0]
+    assert moved.sourceEnvironmentId is None
+    assert moved.listenerEnvironmentId == "platform:listener-space"
+
+
+@pytest.mark.parametrize("kind", ["platform", "region"])
+async def test_environment_edits_refresh_voice_selection_without_movement(
+    voice_world, kind
+):
+    from app.models import (
+        NamedRegion,
+        PlatformUpsertPacket,
+        PlatformRemovePacket,
+        RegionUpsertPacket,
+        RegionRemovePacket,
+    )
+
+    world, listener, source = voice_world
+    await publish(world, source)
+    values = dict(
+        id="room",
+        name="Room",
+        startX=source.x,
+        endX=source.x,
+        startY=source.y,
+        endY=source.y,
+        effects=[EffectStage(effect="echo")],
+    )
+    if kind == "platform":
+        space = Platform(z=source.z, **values)
+        world.server.platform_service.platforms[space.id] = space
+        await world.server.delivery.broadcast(
+            PlatformUpsertPacket(type="platform_upsert", platform=space)
+        )
+    else:
+        space = NamedRegion(floorZ=source.z, **values)
+        world.server.region_service.regions[space.id] = space
+        await world.server.delivery.broadcast(
+            RegionUpsertPacket(type="region_upsert", region=space)
+        )
+    assert latest(world, listener).sources[0].sourceEnvironmentId == f"{kind}:room"
+    if kind == "platform":
+        world.server.platform_service.platforms.pop("room")
+        await world.server.delivery.broadcast(
+            PlatformRemovePacket(type="platform_remove", platformId="room")
+        )
+    else:
+        world.server.region_service.regions.pop("room")
+        await world.server.delivery.broadcast(
+            RegionRemovePacket(type="region_remove", regionId="room")
+        )
+    assert latest(world, listener).sources[0].sourceEnvironmentId is None
+
+
+def test_environment_membership_boundaries_overlap_and_cabins(voice_world):
+    world, _, _ = voice_world
+    platforms = world.server.platform_service.platforms
+    for identity, priority in (("b", 0), ("a", 0), ("priority", 1)):
+        platforms[identity] = Platform(
+            id=identity,
+            name=identity,
+            startX=0,
+            endX=2,
+            startY=0,
+            endY=2,
+            z=0,
+            effects=[EffectStage(effect="echo")],
+            environmentPriority=priority,
+        )
+    point = AcousticPoint(2, 2, 0, "floor:0")
+    assert environment_id(world.server, point) == "platform:priority"
+    del platforms["priority"]
+    assert environment_id(world.server, point) == "platform:a"
+    assert environment_id(world.server, AcousticPoint(2.01, 2, 0, "floor:0")) is None
+    assert environment_id(world.server, AcousticPoint(2, 2, 1, "floor:1")) is None
+    assert environment_id(world.server, AcousticPoint(2, 2, 0, "elevator:car")) is None
 
 
 async def test_wall_door_and_removal_reconcile_both_subscription_directions(

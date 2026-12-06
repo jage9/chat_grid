@@ -1,3 +1,4 @@
+import { createMenuSession } from './menuSession';
 import { handleListControlKey, handleMenuRowKey, restoreMenuRowIndex } from './listController';
 import { getEditSessionAction } from './editSession';
 import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
@@ -61,7 +62,12 @@ export function createAdminController(deps: AdminControllerDeps): {
 } {
   const adminMenuActions: AdminMenuAction[] = [];
   let serverAdminMenuActions: AdminMenuAction[] = [];
-  let adminMenuIndex = 0;
+  const rootMenu = createMenuSession<AdminMenuAction[], AdminMenuAction>({
+    rows: request => request, title: () => 'Administration',
+    enter: () => { deps.state.mode = 'adminMenu'; },
+    announce: deps.announceMenuEntry, status: deps.updateStatus,
+    blip: deps.sfxUiBlip, helpBlip: deps.sfxUiBlip,
+  });
   let adminRoles: AdminRoleSummary[] = [];
   let adminRoleIndex = 0;
   let adminRoleActions: AdminRoleActions | null = null;
@@ -119,9 +125,8 @@ export function createAdminController(deps: AdminControllerDeps): {
       }))
       .filter((entry) => entry.id.length > 0 && entry.label.length > 0);
     if (deps.state.mode.startsWith('admin')) {
-      const previous = adminMenuActions[adminMenuIndex]?.id;
       adminMenuActions.splice(0, adminMenuActions.length, ...serverAdminMenuActions);
-      adminMenuIndex = Math.max(0, adminMenuActions.findIndex(action => action.id === previous));
+      if (rootMenu.request) rootMenu.refresh(rootMenu.request, [...adminMenuActions], { announce: false });
       if (!adminMenuActions.length || (selectedRoot && !adminMenuActions.some(action => action.id === selectedRoot))) {
         resetPendingLists();
         deps.state.mode = adminMenuActions.length ? 'adminMenu' : 'normal';
@@ -142,9 +147,7 @@ export function createAdminController(deps: AdminControllerDeps): {
       return;
     }
     adminMenuActions.splice(0, adminMenuActions.length, ...actions);
-    adminMenuIndex = 0;
-    deps.state.mode = 'adminMenu';
-    deps.announceMenuEntry('Administration', adminMenuActions[0].label);
+    rootMenu.open([...adminMenuActions]);
   }
 
   function handleAdminRolesList(message: Extract<IncomingMessage, { type: 'admin_roles_list' }>): void {
@@ -251,20 +254,11 @@ export function createAdminController(deps: AdminControllerDeps): {
       deps.state.mode = 'normal';
       return;
     }
-    const control = handleMenuRowKey(code, key, adminMenuActions, adminMenuIndex, {
-      label: (entry) => entry.label,
-      tooltip: (entry) => entry.tooltip,
-      updateStatus: deps.updateStatus,
-      blip: deps.sfxUiBlip,
-      helpBlip: deps.sfxUiBlip,
-    });
-    if (control.type === 'move') {
-      adminMenuIndex = control.index;
-      return;
-    }
+    const control = rootMenu.handle(code, key);
+    if (control.type === 'move') return;
     if (code === 'Space') return;
     if (control.type === 'select') {
-      const selected = adminMenuActions[adminMenuIndex];
+      const selected = rootMenu.selected();
       if (!selected) return;
       selectedRoot = selected.id;
       if (selected.id === 'grid_settings') {

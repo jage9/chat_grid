@@ -1,7 +1,11 @@
+import { createPlayerState, type PlayerState } from './playerState';
+import { createSessionState, type SessionState } from './sessionState';
+import { createInterfaceState, type InterfaceState } from './interfaceState';
+export type { Player, PeerState } from './playerState';
+export type { TextPolicy } from './sessionState';
+export type { GameMode, SelectionContext } from './interfaceState';
+import { createWorldState, type WorldState } from './worldState';
 import defaultHearingRadius from '../../../server/app/default_hearing_radius.json';
-import type { BuilderProjection } from './builderCatalog';
-import type { DoorActionTarget } from './doorActions';
-import { type Platform } from './platformGeometry';
 
 export const GRID_SIZE = 41;
 
@@ -15,67 +19,12 @@ export const MOVE_COOLDOWN_MS = 200;
 
 export type ItemType = string;
 
-export type WorldItem = {
-  id: string;
-  type: ItemType;
-  title: string;
-  x: number;
-  y: number;
-  z: number;
-  endX?: number;
-  endY?: number;
-  endZ?: number;
-  createdBy: string;
-  updatedBy: string;
-  createdAt: number;
-  updatedAt: number;
-  version: number;
-  capabilities: string[];
-  useSound?: string;
-  emitSound?: string;
-  soundPlayback?: import('zod').infer<typeof import('../network/protocol').itemSoundPlaybackSchema> | null;
+/** Wire entities derive from their validated domain schemas; only receipt time is device-owned. */
+export type WorldItem = import('zod').infer<typeof import('../network/protocol').itemSchema> & {
   soundPlaybackReceivedAt?: number;
-  params: Record<string, unknown>;
-  carrierId?: string | null;
-  display?: Record<string, string>;
-  elevatorTravelZ?: number;
-  elevatorAcousticPhase?: { id: number; state: 'opening' | 'arriving' | 'closing'; elapsedMs: number; durationMs: number };
-  editorFields?: Array<{ id: string; value: string | number | boolean; displayValue?: string }> | null;
-  inspectFields?: Array<{ id: string; displayValue: string }> | null;
-  pianoPitchMap?: number[] | null;
-  elevatorControls?: { title: string; autoOpen: boolean; options: Array<{ id: string; label: string; tooltip?: string }> } | null;
-  occupiedOffsets: Array<{ x: number; y: number }>;
 };
-
-/** Server-owned inclusive rectangle carrying a looping world sound. */
-export type AmbianceRegion = {
-  effects?: import('../audio/effects').EffectStage[];
-  id: string;
-  name: string;
-  soundId: string;
-  floorZ: number;
-  startX: number;
-  startY: number;
-  endX: number;
-  endY: number;
-  volume: number;
-  fadeDistance: number;
-  sortKey?: string;
-  listEntry?: import('./builderCatalog').BuilderListEntry | null;
-};
-
-export type NamedRegion = {
-  id: string;
-  name: string;
-  floorZ: number;
-  startX: number;
-  startY: number;
-  endX: number;
-  endY: number;
-  editor?: BuilderProjection;
-  sortKey?: string;
-  listEntry?: import('./builderCatalog').BuilderListEntry | null;
-};
+export type AmbianceRegion = import('zod').infer<typeof import('../network/worldProtocol').ambianceRegionSchema>;
+export type NamedRegion = import('zod').infer<typeof import('../network/worldProtocol').namedRegionSchema>;
 
 /** Ordered endpoints of a one-square-wide moving sidewalk. */
 export type Travelator = NamedRegion & { secondsPerSquare?: number };
@@ -87,211 +36,17 @@ export type AmbianceType = { id: string; title: string; url: string };
 
 export type WallDoor = import('zod').infer<typeof import('../network/protocol').doorSchema>;
 
-export type WallStructure = {
-  doors?: WallDoor[];
-  doorActions?: import('./builderCatalog').BuilderListEntry[] | null;
-  id: string;
-  floorZ: number;
-  startX: number;
-  startY: number;
-  orientation: 'horizontal' | 'vertical';
-  length: number;
-  title: string;
-  movementBlocked: boolean;
-  soundTransmission: number;
-  occlusionLowpassHz: number;
-  height: number;
-  preset: string;
-  contactSound: string;
-  sortKey?: string;
-  listEntry?: import('./builderCatalog').BuilderListEntry | null;
-};
+export type WallStructure = import('zod').infer<typeof import('../network/worldProtocol').wallStructureSchema>;
 
 export type StructurePreset = Omit<WallStructure, 'id' | 'floorZ' | 'startX' | 'startY' | 'orientation' | 'length' | 'preset' | 'doors'> & {
   id: string;
 };
 
-export type SelectionContext = 'pickupDrop' | 'delete' | 'edit' | 'use' | 'secondaryUse' | 'inspect' | 'manage' | null;
-
-export type GameMode =
-  | 'normal'
-  | 'commandPalette'
-  | 'helpView'
-  | 'nickname'
-  | 'chat'
-  | 'itemInteraction'
-  | 'itemInteractionText'
-  | 'micGainEdit'
-  | 'effectSelect'
-  | 'soundLibrary'
-  | 'listUsers'
-  | 'listItems'
-  | 'addItem'
-  | 'selectItem'
-  | 'itemProperties'
-  | 'itemPropertyEdit'
-  | 'optionSelect'
-  | 'itemManageOptions'
-  | 'itemManageTransferUser'
-  | 'confirmYesNo'
-  | 'adminMenu'
-  | 'adminGridSettings'
-  | 'adminGridSettingsEdit'
-  | 'adminRoleList'
-  | 'adminRolePermissionList'
-  | 'adminRoleDeleteReplacement'
-  | 'adminUserList'
-  | 'adminUserRoleSelect'
-  | 'adminUserDeleteConfirm'
-  | 'adminRoleNameEdit'
-  | 'worldBuilder'
-  | 'checkpointMenu'
-  | 'checkpointLabel'
-  | 'checkpointList'
-  | 'checkpointPreview'
-  | 'worldBuilderPreset'
-  | 'worldBuilderDirection'
-  | 'worldBuilderWallList'
-  | 'worldBuilderIssues'
-  | 'worldBuilderWallActions'
-  | 'worldBuilderPropertyList'
-  | 'worldBuilderPropertyEdit'
-  | 'doorSettings'
-  | 'doorSettingsEdit'
-  | 'doorKeypad'
-  | 'worldBuilderRegionList'
-  | 'worldBuilderRegionActions'
-  | 'worldBuilderRegionEdit'
-  | 'worldBuilderTravelatorList'
-  | 'worldBuilderTravelatorActions'
-  | 'worldBuilderTravelatorEdit'
-  | 'worldBuilderInclineList'
-  | 'worldBuilderInclineActions'
-  | 'worldBuilderInclineEdit'
-  | 'worldBuilderPlatformList'
-  | 'worldBuilderPlatformActions'
-  | 'worldBuilderPlatformEdit'
-  | 'worldBuilderAmbianceList'
-  | 'worldBuilderAmbianceActions'
-  | 'worldBuilderAmbianceEdit'
-  | 'pianoUse';
-
-export type Player = {
-  id: string | null;
-  nickname: string;
-  x: number;
-  y: number;
-  z: number;
-  facingDeg: number;
-  acousticZoneId: string;
-  ridingTravelatorId?: string | null;
-  lastMoveTime: number;
-};
-
-export type PeerState = {
-  id: string;
-  userId?: string | null;
-  nickname: string;
-  x: number;
-  y: number;
-  z: number;
-  facingDeg: number;
-  acousticZoneId: string;
-  ridingTravelatorId?: string | null;
-};
-
-export type TextPolicy = {
-  nicknameMaxLength: number;
-  nicknameInputMaxLength: number;
-  messageMaxLength: number;
-  composeMaxLength: number;
-  lengthUnit: 'unicodeCodePoints';
-};
-
-export type GameState = {
-  textPolicy?: TextPolicy;
-  userActions?: import('../input/optionSelector').OptionSelectorEntry[];
-  serverCapabilities: string[];
-  facingLabels?: Record<string, string>;
-  commandAccess?: import('../network/protocol').CommandAccess;
-  builderCatalog: import('./builderCatalog').BuilderCatalog;
-  checkpointUi?: import('../network/protocol').CheckpointUi;
-  running: boolean;
-  mode: GameMode;
-  keysPressed: Record<string, boolean>;
-  nicknameInput: string;
-  cursorPos: number;
-  cursorVisible: boolean;
-  sortedPeerIds: string[];
-  listIndex: number;
-  sortedItemIds: string[];
-  itemListIndex: number;
-  selectedItemIds: string[];
-  selectionContext: SelectionContext;
-  selectedItemIndex: number;
-  selectedItemId: string | null;
-  itemPropertyKeys: string[];
-  itemPropertyIndex: number;
-  editingPropertyKey: string | null;
-  addItemTypeIndex: number;
-  isMuted: boolean;
-  player: Player;
-  peers: Map<string, PeerState>;
-  items: Map<string, WorldItem>;
-  structures: Map<string, WallStructure>;
-  doorActions: DoorActionTarget[];
-  platforms: Map<string, Platform>;
-  ambiances: Map<string, AmbianceRegion>;
-  regions: Map<string, NamedRegion>;
-  travelators: Map<string, Travelator>;
-  inclines: Map<string, Incline>;
-  elevatorItemId: string | null;
-};
+/** Compose focused projection owners while preserving the existing controller-facing shape. */
+export type GameState = WorldState & PlayerState & SessionState & InterfaceState;
 
 export function createInitialState(): GameState {
-  return {
-    running: false,
-    mode: 'normal',
-    keysPressed: {},
-    nicknameInput: '',
-    cursorPos: 0,
-    cursorVisible: true,
-    sortedPeerIds: [],
-    listIndex: 0,
-    sortedItemIds: [],
-    itemListIndex: 0,
-    selectedItemIds: [],
-    selectionContext: null,
-    selectedItemIndex: 0,
-    selectedItemId: null,
-    itemPropertyKeys: [],
-    itemPropertyIndex: 0,
-    editingPropertyKey: null,
-      addItemTypeIndex: 0,
-    isMuted: false,
-    player: {
-      id: null,
-      nickname: 'anon',
-      x: 20,
-      y: 20,
-      z: 0,
-      facingDeg: 0,
-      acousticZoneId: 'floor:0',
-      lastMoveTime: 0,
-    },
-    peers: new Map(),
-    items: new Map(),
-    structures: new Map(),
-    doorActions: [],
-    builderCatalog: {},
-    serverCapabilities: [],
-    platforms: new Map(),
-    ambiances: new Map(),
-    regions: new Map(),
-    travelators: new Map(),
-    inclines: new Map(),
-    elevatorItemId: null,
-  };
+  return { ...createWorldState(), ...createPlayerState(), ...createSessionState(), ...createInterfaceState() };
 }
 
 export function isItemOnFloor(item: WorldItem, z: number): boolean {
