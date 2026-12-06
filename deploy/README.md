@@ -79,6 +79,8 @@ tail -f "$REPO_ROOT/server/runtime/server.log"
 
 ## 5) One-Command Update
 
+The updater syncs the locked runtime dependencies into the service's `server/.venv` before publishing the client and restarting the service. If dependency installation fails, the update stops before either step.
+
 ```bash
 cd "$REPO_ROOT"
 ./deploy/scripts/up.sh "$REPO_ROOT" "$PUBLISH_DIR" "$BASE_PATH" "$UNIT_NAME"
