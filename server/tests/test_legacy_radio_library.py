@@ -1,9 +1,11 @@
 """Register existing radio URLs in the shared library on startup and restore."""
 
 import json
+from contextlib import contextmanager
 
 from app import world_state
 from app.item_playback import ItemPlayback
+from app.sound_sources import probe_sound
 from app.sound_library import SoundLibrary, SoundResource, normalize_radio_sources
 
 
@@ -121,6 +123,24 @@ def test_http_radio_link_survives_catalog_restore_and_remains_playable(world):
         row["id"] == sound.id and row["url"] == "http://bestmidi.com:8000"
         for row in restored.catalog("continuous", (False, False))
     )
+
+
+def test_source_check_uses_validated_http_only_for_legacy_http_stations(monkeypatch):
+    class Stream:
+        status = 200
+
+        def getheader(self, _name):
+            return "audio/mpeg"
+
+    @contextmanager
+    def open_stream(url, *, allow_http, **_options):
+        assert allow_http == url.startswith("http://")
+        yield url, Stream()
+
+    monkeypatch.setattr("app.sound_sources.open_validated_public_url", open_stream)
+    for scheme in ("http", "https"):
+        url = f"{scheme}://bestmidi.com:8000/live"
+        assert probe_sound(url, "stream") == (url, [])
 
 
 def test_old_checkpoint_materializes_the_same_library_links_during_restore(

@@ -222,13 +222,14 @@ def playlist_entries(data: bytes, *, base: str = "") -> list[PlaylistEntry]:
 
 
 def probe_sound(url: str, kind: SoundKind) -> tuple[str, list[PlaylistEntry]]:
-    """Inspect a public sound source and keep relative playlists based on the final URL."""
+    """Check an accepted source using its original transport and validated redirects."""
+    legacy_http = url.lower().startswith("http://")
     try:
         with open_validated_public_url(
-            public_sound_url(url),
+            public_sound_url(url, allow_legacy_http=legacy_http),
             headers={"User-Agent": "ChatGrid sound source check"},
             timeout=3,
-            allow_http=False,
+            allow_http=legacy_http,
         ) as (resolved_url, response):
             if response.status in (401, 403):
                 raise SoundSourceError(
