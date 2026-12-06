@@ -2,15 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { createFieldEditorSession } from './fieldEditorSession';
 import type { PropertyControlMetadata } from './propertyControls';
 
-// Shared field interaction contract used by ambiance and both authoritative draft kinds.
-describe.each(['ambiance', 'incline', 'travelator', 'platform', 'region', 'wall', 'door', 'effects', 'checkpoint'] as const)('%s field session contract', domain => {
+// Kernel policy contracts; each migrated domain also exercises its real controller.
+describe.each([
+  { name: 'shared range normalization', numericAuthority: undefined },
+  { name: 'server decimal normalization', numericAuthority: 'server' as const },
+])('$name field session contract', ({ numericAuthority }) => {
   function setup() {
     const state = { nicknameInput: '', cursorPos: 0 }; const status = vi.fn(); const cue = vi.fn();
     const enter = vi.fn(), submit = vi.fn(() => true), cancel = vi.fn();
     let metadata: PropertyControlMetadata | undefined = { valueType: 'number', maxLength: 20, range: { min: 0.05, max: 1, step: 0.01 } };
     const editor = createFieldEditorSession({ state, status, cue, enter, setReplace: vi.fn(), text: vi.fn() });
     editor.open({ id: 'speed', label: 'Speed', value: 0.2, metadata: () => metadata, revision: 'shown', active: () => true,
-      numericAuthority: domain === 'incline' || domain === 'travelator' ? 'server' : undefined, submit, cancel, submitted: vi.fn() });
+      numericAuthority, submit, cancel, submitted: vi.fn() });
     return { editor, state, status, cue, enter, submit, cancel, project: (next?: PropertyControlMetadata) => { metadata = next; } };
   }
   it('shares signed mobile entry, held key feedback and server normalization policy', () => {
@@ -21,7 +24,7 @@ describe.each(['ambiance', 'incline', 'travelator', 'platform', 'region', 'wall'
     t.project({ valueType: 'number', maxLength: 20, range: { min: -1, max: 1, step: 0.01 } });
     expect(t.editor.getTextEntry()?.inputMode).toBe('text');
     t.state.nicknameInput = '0.123'; t.editor.handle('Enter', 'Enter');
-    expect(t.submit).toHaveBeenLastCalledWith(domain === 'incline' || domain === 'travelator' ? 0.123 : 0.12, 'shown');
+    expect(t.submit).toHaveBeenLastCalledWith(numericAuthority === 'server' ? 0.123 : 0.12, 'shown');
     t.status.mockClear(); t.cue.mockClear(); t.editor.confirm(0.12);
     expect(t.status.mock.calls).toEqual([['0.12']]); expect(t.cue.mock.calls).toEqual([[true]]);
   });

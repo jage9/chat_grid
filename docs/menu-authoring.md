@@ -61,3 +61,11 @@ An authoritative same-field rejection can retain the draft for explicit retry;
 denial or deletion closes the editor and preview. Checkpoints retain their capture,
 preview and restore transactions; label failure preserves text, and menu and
 confirmation return paths preserve selection through the shared cursor/session.
+
+Grid settings uses the same scalar field session and stable cursor. Coordinate
+entry delegates its lifetime to the session while retaining the grid's async
+completion and numeric revision contract. Stale scalar drafts remain editable
+after current-value review; a withdrawn field retires its editor. Picker replacement
+and revocation close only the owned coordinate interaction and retire old callbacks.
+If a response omits the authoritative revision, the draft remains visible and
+writes stay disabled until settings are reopened with a valid revision.
