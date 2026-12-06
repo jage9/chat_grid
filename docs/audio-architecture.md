@@ -67,7 +67,7 @@ Current defaults:
 - One-shot admission uses acoustic connectivity at the start of playback. A landing sample can begin at zero transmission and fade in as the door opens.
 - One-shot packets carry the authoritative source acoustic-zone id. This keeps all floor sounds outside a closed or moving elevator cabin and fades them consistently with the door transition.
 - A voice path with zero transmission is excluded. Partial barriers keep the subscription active. The grid supplies wall gain, cutoff and cabin transition timing. The browser interpolates those values and applies distance gain, panning, filtering and HRTF.
-- A ray passing exactly through a grid corner follows diagonal movement semantics: one occupied component edge leaves an open route, while two occupied edges apply both transmissions.
+- A ray grazing the end of an isolated wall applies half the barrier strength. Crossing a continuous wall at a corner applies its full strength once. Two walls closing the same corner apply both transmissions. Open doors leave the corresponding edge clear.
 - Wall impacts and passable-structure crossings emit their configured `contactSound`. The mover receives immediate local feedback; other users receive a server-validated positional world sound that follows normal distance, floor, layer, and wall-occlusion rules.
 
 ## Voice connectivity and forwarding
