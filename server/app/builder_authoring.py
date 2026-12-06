@@ -133,7 +133,8 @@ def project(
                 ]
             if key == "pin":
                 row["displayValue"] = "Set" if entity.hasPin else "Unset"
-        if key in values:
+        # A navigation row such as "doors" may share its ID with entity data.
+        if key in values and row.get("valueType"):
             row["value"] = values[key]
         if key == "delete":
             name = (
