@@ -91,6 +91,7 @@ function savedSet(kind: Kind, requestId: string, change: Record<string, unknown>
   const { idKey, id } = kinds[kind];
   return { type: `${kind}_authoring`, action: 'set', requestId, ...change, [idKey]: id, expectedRevision: 'revision-1' };
 }
+const inclineRow = (id: string) => inclineFixture.fields.findIndex((field) => field.id === id);
 const inspect = (requestId: string) => ({ type: 'incline_authoring', action: 'inspect', requestId, inclineId: 'stairs' });
 
 describe('shared draft entity builder', () => {
@@ -143,10 +144,12 @@ describe('shared draft entity builder', () => {
 
   it.each([
     ['travelator', 6, 'Edit Speed (seconds per square): 0.1', 'decimal', '0.123', 'secondsPerSquare', 0.12],
-    ['incline', 5, 'Edit Length (squares): 10', 'text', '12', 'length', 12],
-    ['incline', 6, 'Edit Height change per square: 0.5', 'text', '2.5', 'heightChange', 2.5],
-    ['incline', 6, 'Edit Height change per square: 0.5', 'text', '-0.25', 'heightChange', -0.3],
-    ['incline', 7, 'Edit Travel time per square (ms): 200', 'text', '201', 'travelTimeMs', 201],
+    ['incline', inclineRow('length'), 'Edit Steps: 10', 'text', '12', 'length', 12],
+    ['incline', inclineRow('stepLength'), 'Edit Step length (squares): 1', 'decimal', '0.1', 'stepLength', 0.1],
+    ['incline', inclineRow('stepLength'), 'Edit Step length (squares): 1', 'decimal', '0', 'stepLength', 0],
+    ['incline', inclineRow('heightChange'), 'Edit Height change per step: 0.5', 'text', '2.5', 'heightChange', 2.5],
+    ['incline', inclineRow('heightChange'), 'Edit Height change per step: 0.5', 'text', '-0.25', 'heightChange', -0.3],
+    ['incline', inclineRow('travelTimeMs'), 'Edit Travel time per step (ms): 200', 'text', '201', 'travelTimeMs', 201],
   ] as const)('submits the typed %s value on row %i and announces the grid’s accepted value once', (kind, row, prompt, inputMode, typed, field, value) => {
     const t = setup(kind);
     t.open(row); t.key('Enter');
@@ -232,8 +235,8 @@ describe('travelator builder', () => {
 describe('incline builder', () => {
   it('previews a draft height change on the grid without touching the saved incline', () => {
     const t = setup('incline');
-    t.open(5, false); t.down(1);
-    expect(t.updateStatus).toHaveBeenLastCalledWith('Height change per square: 0.5');
+    t.open(inclineRow('heightChange') - 1, false); t.down(1);
+    expect(t.updateStatus).toHaveBeenLastCalledWith('Height change per step: 0.5');
     t.key('ArrowRight');
     expect(t.packets()).toEqual([{ type: 'incline_authoring', action: 'set', requestId: 'incline-2', field: 'heightChange', operation: 'next', draft: inclineFixture.draft }]);
     t.reply({ fields: { heightChange: { value: 0.6 }, endPoint: { displayValue: '10, 0, 6' } }, draft: { heightChangeTenths: 6 } });
@@ -245,7 +248,7 @@ describe('incline builder', () => {
 
   it('keeps a typed descent through a stale revision and announces the accepted change once', () => {
     const t = setup('incline');
-    t.open(6);
+    t.open(inclineRow('heightChange'));
     t.key('Space', ' ');
     expect(t.updateStatus.mock.lastCall![0]).toContain('Range: -100 to 100 step 0.1.');
     t.key('Enter');
@@ -277,7 +280,7 @@ describe('incline builder', () => {
 
   it('reads the calculated end point without ever sending a change', () => {
     const t = setup('incline');
-    t.open(6); t.down(2);
+    t.open(inclineRow('endPoint') - 1); t.down(1);
     expect(t.updateStatus).toHaveBeenLastCalledWith('End point: 10, 0, 5');
     const tooltip = t.state.builderCatalog.incline.find((row) => row.id === 'endPoint')!.tooltip;
     t.key('Space', ' ');
@@ -293,7 +296,7 @@ describe('incline builder', () => {
 
   it('creates the previewed draft and continues editing the saved incline', () => {
     const t = setup('incline');
-    t.open(9, false);
+    t.open(inclineRow('delete'), false);
     t.key('Enter');
     expect(t.packets()).toEqual([{ type: 'incline_authoring', action: 'create', requestId: 'incline-2', draft: inclineFixture.draft }]);
     t.reply({ message: 'Landing platform missing. See World issues.' });
@@ -307,7 +310,7 @@ describe('incline builder', () => {
 
   it('confirms its own deletion when the removal broadcast arrives before the result', () => {
     const t = setup('incline');
-    t.open(9); t.key('Enter');
+    t.open(inclineRow('delete')); t.key('Enter');
     expect(t.announceMenuEntry).toHaveBeenLastCalledWith('Delete Stairs?', 'No');
     expect(t.send).not.toHaveBeenCalled();
     t.confirmation.handleInput('ArrowDown', 'ArrowDown');
@@ -329,7 +332,7 @@ describe('incline builder', () => {
     ['the editor', 0, (t) => t.controller.reconcileWorld()],
     ['Escape from the direction choices', 4, (t) => t.selector.handleInput('Escape', 'Escape')],
     ['a direction chosen afterwards', 4, (t) => t.selector.handleInput('Enter', 'Enter')],
-    ['Escape from the delete confirmation', 9, (t) => t.confirmation.handleInput('Escape', 'Escape')],
+    ['Escape from the delete confirmation', inclineRow('delete'), (t) => t.confirmation.handleInput('Escape', 'Escape')],
   ])('reports another builder deleting the incline once, found by %s', (_case, row, discover) => {
     const t = setup('incline');
     t.open(row);
@@ -361,10 +364,10 @@ describe('incline builder', () => {
   });
 
   it.each<[string, number, Record<string, string | number>, (t: Setup) => void, 'announceMenuEntry' | 'updateStatus', unknown[][], unknown[][]]>([
-    ['a cancelled delete confirmation', 9, { name: 'Renamed' }, (t) => t.confirmation.handleInput('Escape', 'Escape'),
+    ['a cancelled delete confirmation', inclineRow('delete'), { name: 'Renamed' }, (t) => t.confirmation.handleInput('Escape', 'Escape'),
       'announceMenuEntry', [], [['Renamed', 'Delete incline']]],
     ['a cancelled text edit', 5, { length: 12 }, (t) => t.controller.handleEdit('Escape', 'Escape'),
-      'updateStatus', [], [['Length (squares): 12']]],
+      'updateStatus', [], [['Steps: 12']]],
     ['a cancelled text edit after focus moved', 5, { length: 12 }, (t) => { t.controller.handleEdit('Escape', 'Escape'); t.key('ArrowUp'); },
       'updateStatus', [['Direction from start: East']], []],
   ])('reads the row after %s only once the hidden edit is refreshed', (_case, row, change, close, spy, beforeReply, afterReply) => {
