@@ -17,7 +17,7 @@ it.each([
   const send = vi.fn<(packet: Extract<OutgoingMessage, { type: 'effect_editor' }>) => void>();
   const preview = vi.fn(), status = vi.fn();
   const editor = createEffectEditor({ enter: () => { state.mode = 'effectSelect'; }, active: () => state.mode === 'effectSelect',
-    send, preview, status, blip: vi.fn(), voice: () => [], applyVoice: vi.fn(), updatePreview: vi.fn(), stopPreview: vi.fn() });
+    send, preview, status, blip: vi.fn(), cancel: vi.fn(), voice: () => [], applyVoice: vi.fn(), updatePreview: vi.fn(), stopPreview: vi.fn() });
   editor.open('item', 'speaker', vi.fn());
   const actions = [
     { id: 'preview', label: 'Preview', tooltip: 'Private preview.' },

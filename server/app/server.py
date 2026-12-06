@@ -464,7 +464,7 @@ class SignalingServer:
                 teleport=self.item_runtime.teleport,
                 get_user=self._find_by_id,
                 get_item=lambda item_id: self.items.get(item_id),
-                incline_landing=self.incline_service.nearest_endpoint,
+                incline_landing=self.incline_service.recovery_landing,
             )
         )
         self.travelator_runtime = TravelatorRuntime(
@@ -800,7 +800,7 @@ class SignalingServer:
         position = (
             self.item_runtime.elevator.recovery_position(client)
             if client.elevator_id
-            else self.incline_service.nearest_endpoint(client)
+            else self.incline_service.recovery_landing(client)
             or (client.x, client.y, client.z)
         )
         self.auth_service.set_last_position(
@@ -1551,6 +1551,25 @@ class SignalingServer:
                     client.x, client.y, client.z
                 ):
                     return
+                direction: Literal["up", "down"] = (
+                    "up" if step.target > step.origin else "down"
+                )
+                if current.entryEnds != step.incline.entryEnds:
+                    try:
+                        accepted = self.incline_service.climb_plan(client, direction)
+                    except InclineError as exc:
+                        await self.delivery.send(
+                            client, ClimbRefusedPacket(message=str(exc))
+                        )
+                        return
+                    if accepted.incline.id != current.id:
+                        await self.delivery.send(
+                            client,
+                            ClimbRefusedPacket(
+                                message="This incline entrance has changed."
+                            ),
+                        )
+                        return
                 x, y = step.incline.xy_at(step.target)
                 await self._apply_position(
                     client,
@@ -1558,9 +1577,6 @@ class SignalingServer:
                     y - client.y,
                     incline_step=InclineStep(current, step.origin, step.target),
                     arriving=True,
-                )
-                direction: Literal["up", "down"] = (
-                    "up" if step.target > step.origin else "down"
                 )
                 if client.incline_id is None:
                     try:
@@ -1746,6 +1762,7 @@ class SignalingServer:
         landed = (
             incline_step is not None
             and incline_step.target in (0, incline_step.incline.travelSteps)
+            and incline_step.incline.is_whole_step(incline_step.target)
             and self.platform_service.contains(next_x, next_y, next_z)
         )
         client.incline_progress = (
@@ -1758,6 +1775,9 @@ class SignalingServer:
             client.incline_id, client.incline_progress = entering[0].id, entering[1]
         client.landed_from_incline_id = (
             incline_step.incline.id if incline_step is not None and landed else None
+        )
+        client.arrival_crossed_doors = self.structure_service.doors_crossed_for_moves(
+            wall_moves
         )
         client.last_position_update_ms = now_ms
         self._persist_client_position(client)
@@ -1940,7 +1960,7 @@ class SignalingServer:
             # Like an elevator rider, leave from the nearest endpoint so dropped
             # items and the saved position rest on a platform. Resolve it before
             # the first await: once off the roster, the incline may be deleted.
-            landing = self.incline_service.nearest_endpoint(disconnected)
+            landing = self.incline_service.recovery_landing(disconnected)
             if landing is not None:
                 disconnected.x, disconnected.y, disconnected.z = landing
             disconnected.incline_id = None
@@ -3127,7 +3147,11 @@ class SignalingServer:
                     if not platform.contains(occupant.x, occupant.y, occupant.z):
                         continue
                     riding = self.incline_service.position(occupant)
-                    if riding and riding[1] in (0, riding[0].length):
+                    if (
+                        riding
+                        and riding[1] in (0, riding[0].length)
+                        and riding[0].is_whole_step(riding[1])
+                    ):
                         occupant.landed_from_incline_id = riding[0].id
                         occupant.incline_id = None
                         occupant.incline_progress = None

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 LABEL = "clock"
-TOOLTIP = "It tells the time. What did you think it did?"
+TOOLTIP = (
+    "Announce the current time, with optional hourly announcements and a daily alarm."
+)
 EDITABLE_PROPERTIES: tuple[str, ...] = (
     "title",
     "timeZone",

@@ -1,15 +1,15 @@
 {
   "platformOnly": [
     {"id": "platform", "label": "Platforms", "tooltip": "Create or edit flat platforms, including disconnected islands."},
-    {"id":"worldIssues","label":"World issues","tooltip":"Check landing support and missing or unavailable sound assignments."}
+    {"id":"worldIssues","label":"World issues","tooltip":"Find missing landing platforms and broken sound assignments in the authored world."}
   ],
   "structure": [
-    {"id": "wall", "label": "Walls", "tooltip": "Add a wall or edit walls at any elevation."},
-    {"id": "ambiance", "label": "Ambiances", "tooltip": "Add an ambiance or edit ambiances at any elevation."},
-    {"id": "region", "label": "Regions", "tooltip": "Add a named region or edit regions at any elevation."},
+    {"id": "wall", "label": "Walls", "tooltip": "Build barriers and doors, and control how sound passes through them."},
+    {"id": "ambiance", "label": "Ambiances", "tooltip": "Place recordings or streams in regions and shape their sound with effects."},
+    {"id": "region", "label": "Regions", "tooltip": "Name areas that players hear through navigation and location readouts."},
     {"id": "travelator", "label": "Travelators", "tooltip": "Create or edit a moving sidewalk."},
-    {"id": "incline", "label": "Inclines", "tooltip": "Create or edit stairs and ramps between platforms."},
-    {"id":"worldIssues","label":"World issues","tooltip":"Check landing support and missing or unavailable sound assignments."}
+    {"id": "incline", "label": "Inclines", "tooltip": "Build stairs, ramps and vertical ladders, including one-way routes."},
+    {"id":"worldIssues","label":"World issues","tooltip":"Find missing landing platforms and broken sound assignments in the authored world."}
   ],
   "revoked": []
 }

@@ -2,14 +2,14 @@ import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
 import { EFFECT_SEQUENCE, type EffectStage } from '../audio/effects';
 import { handleMenuRowKey } from './listController';
 import type { CommandDescriptor } from './commandTypes';
-import { announcePropertyValue, applyNumericPropertyKey, describePropertyHelp, propertyOperation, validateNumericPropertyInput } from './propertyControls';
+import { announcePropertyAdjustment, announcePropertyValue, applyNumericPropertyKey, describePropertyHelp, propertyOperation, validateNumericPropertyInput } from './propertyControls';
 
 type Request = Extract<OutgoingMessage, { type: 'effect_editor' }>;
 type Result = Extract<IncomingMessage, { type: 'effect_editor_result' }>;
 export type EffectTarget = Request['target'];
 
 export function createEffectEditor(deps: {
-  enter(): void; active(): boolean; send(packet: Request): void; status(text: string): void; blip(): void;
+  enter(): void; active(): boolean; send(packet: Request): void; status(text: string): void; blip(): void; cancel(): void;
   updatePreview(chain: EffectStage[]): void;
   voice(): EffectStage[]; applyVoice(chain: EffectStage[], index?: number): void;
   quickActive?: () => boolean;
@@ -94,7 +94,7 @@ export function createEffectEditor(deps: {
       const adjusted = pendingAdjustment;
       pending = '';
       pendingAdjustment = false;
-      if (!message.ok) { reset(); close(); deps.status(message.message); return; }
+      if (!message.ok) { reset(); close(); deps.status(message.message); deps.cancel(); return; }
       const last = result;
       result = message;
       index = Math.max(0, Math.min(last?.page === message.page ? index : message.page === 'chain' ? chainIndex : 0, message.rows.length - 1));
@@ -103,7 +103,7 @@ export function createEffectEditor(deps: {
       deps.updatePreview(message.chain);
       const row = message.rows[index];
       if (adjusted && !message.message && last?.page === message.page && row?.displayValue !== undefined) {
-        announcePropertyValue(deps.status, row.displayValue);
+        announcePropertyAdjustment({ updateStatus: deps.status, cue: () => deps.blip() }, row.displayValue);
       } else {
         deps.status([message.message, last?.page === message.page ? '' : message.title, row?.label].filter(Boolean).join(', '));
       }
@@ -121,7 +121,7 @@ export function createEffectEditor(deps: {
         }
         if (code === 'Space') { deps.status(describePropertyHelp(selected.name ?? selected.label, selected, true)); return; }
         if (applyNumericPropertyKey(code, deps.text.state, selected, {
-          setReplaceTextOnNextType: deps.text.setReplaceTextOnNextType, updateStatus: deps.status, cue: () => deps.blip(),
+          setReplaceTextOnNextType: deps.text.setReplaceTextOnNextType, updateStatus: deps.status, cue: success => success ? deps.blip() : deps.cancel(),
         }, selected.value)) return;
         deps.text.applyTextInputEdit(code, key, 20, ctrlKey, true);
         return;

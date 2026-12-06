@@ -233,6 +233,37 @@ describe('travelator builder', () => {
 });
 
 describe('incline builder', () => {
+  it('uses the shared entry-end choices, explains each option and retries a stale selection', () => {
+    const t = setup('incline');
+    t.open(inclineRow('entryEnds') - 1); t.down(1);
+    expect(t.updateStatus).toHaveBeenLastCalledWith('Entry ends: Both ends');
+    t.key('Enter');
+    expect(t.announceMenuEntry).toHaveBeenLastCalledWith('Entry ends', 'Both ends');
+    t.selector.handleInput('ArrowDown', 'ArrowDown');
+    expect(t.updateStatus).toHaveBeenLastCalledWith('Start only');
+    t.selector.handleInput('Space', ' ');
+    expect(t.updateStatus).toHaveBeenLastCalledWith('Allow one-way travel from the starting endpoint toward the calculated end point.');
+    t.selector.handleInput('Enter', 'Enter');
+    expect(t.packets()).toEqual([savedSet('incline', 'incline-2', { field: 'entryEnds', value: 'start' })]);
+    t.reply({ ok: false, message: 'This incline changed. Review its current values and try again.', revision: 'revision-2',
+      draft: { entryEnds: 'end' }, fields: { entryEnds: { value: 'end' } } });
+    expect(t.updateStatus).toHaveBeenLastCalledWith('This incline changed. Review its current values and try again.');
+    t.key('Enter');
+    expect(t.announceMenuEntry).toHaveBeenLastCalledWith('Entry ends', 'End only');
+    t.selector.handleInput('ArrowDown', 'ArrowDown');
+    t.selector.handleInput('Space', ' ');
+    expect(t.updateStatus).toHaveBeenLastCalledWith('Disable entry while this incline is being built. Players already on it can still leave.');
+    t.selector.handleInput('Enter', 'Enter');
+    expect(t.packets()[1]).toEqual({ ...savedSet('incline', 'incline-3', { field: 'entryEnds', value: 'none' }), expectedRevision: 'revision-2' });
+    t.updateStatus.mockClear();
+    t.reply({ draft: { entryEnds: 'none' }, fields: { entryEnds: { value: 'none' } } });
+    expect(t.updateStatus.mock.calls).toEqual([['Neither end']]);
+    t.edit({ entryEnds: 'none' });
+    t.key('Enter'); t.selector.handleInput('Escape', 'Escape');
+    expect(t.state.mode).toBe('worldBuilderInclineActions');
+    expect(t.updateStatus).toHaveBeenLastCalledWith('Entry ends: Neither end');
+  });
+
   it('previews a draft height change on the grid without touching the saved incline', () => {
     const t = setup('incline');
     t.open(inclineRow('heightChange') - 1, false); t.down(1);
@@ -242,7 +273,7 @@ describe('incline builder', () => {
     t.reply({ fields: { heightChange: { value: 0.6 }, endPoint: { displayValue: '10, 0, 6' } }, draft: { heightChangeTenths: 6 } });
     expect(t.updateStatus).toHaveBeenLastCalledWith('0.6');
     expect(t.world.get('stairs')!.heightChangeTenths).toBe(5);
-    t.down(2);
+    t.down(inclineRow('endPoint') - inclineRow('heightChange'));
     expect(t.updateStatus).toHaveBeenLastCalledWith('End point: 10, 0, 6');
   });
 
@@ -274,7 +305,7 @@ describe('incline builder', () => {
     t.reply({ revision: 'revision-3', draft: { travelTimeMs: 300, heightChangeTenths: -5 },
       fields: { travelTimeMs: { value: 300 }, heightChange: { value: -0.5 }, endPoint: { displayValue: '10, 0, -5' } } });
     expect(t.updateStatus.mock.calls).toEqual([['-0.5']]);
-    t.down(2);
+    t.down(inclineRow('endPoint') - inclineRow('heightChange'));
     expect(t.updateStatus).toHaveBeenLastCalledWith('End point: 10, 0, -5');
   });
 

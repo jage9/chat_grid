@@ -150,7 +150,7 @@ def test_microphone_gain_uses_the_servers_grant_and_the_installed_action(world):
             "id": "openMicGainEdit",
             "label": "Set microphone gain",
             "shortcut": "V",
-            "tooltip": "Open microphone gain editing.",
+            "tooltip": "Set how loud your microphone signal is before it is sent.",
             "section": "Audio",
         }
     ]

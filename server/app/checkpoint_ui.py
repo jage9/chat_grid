@@ -55,7 +55,7 @@ def checkpoint_ui(permissions: set[str]) -> dict:
                 _row(
                     "empty",
                     "No saved checkpoints.",
-                    "Escape returns to World checkpoints.",
+                    "Save a checkpoint to preserve the current world for a later restore.",
                 ),
             ]
             if view
@@ -81,7 +81,7 @@ def checkpoint_ui(permissions: set[str]) -> dict:
         "labelField": {
             "id": "label",
             "label": "Checkpoint label",
-            "tooltip": "Checkpoint label. Enter saves.",
+            "tooltip": "Name this saved world so builders can recognize it before restoring.",
             "valueType": "text",
             "maxLength": CHECKPOINT_LABEL_MAX_LENGTH,
         },
@@ -96,7 +96,7 @@ def project_summary(value: CheckpointSummary) -> CheckpointSummary:
             *[f"{count} {_dataset(key)}" for key, count in value.counts.items()],
         ]
     )
-    value.tooltip = f"Saved by {value.createdBy}. Press Enter to preview changes."
+    value.tooltip = f"Saved by {value.createdBy}. Preview the changes restoring this checkpoint would make."
     return value
 
 

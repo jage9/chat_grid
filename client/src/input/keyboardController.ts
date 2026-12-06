@@ -27,6 +27,7 @@ type KeyboardControllerDeps = {
   getModeKeyUpTarget: (activeMode: GameMode) => GameMode | null;
   onModeKeyUp: (mode: GameMode, input: Pick<ModeInput, 'code' | 'shiftKey'>) => void;
   onReleaseAllKeys: () => void;
+  onClimbKeyDown?: (direction: 'up' | 'down') => void;
   pasteIntoActiveTextInput: (text: string) => boolean;
   updateStatus: (message: string) => void;
   setReplaceTextOnNextType: (value: boolean) => void;
@@ -198,7 +199,10 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
     if (CLIMBING_KEYS.has(code)) {
       // Page keys climb only from a fresh press in normal mode. A page jump held in a menu,
       // or one that closes the menu, stays in the menu.
-      if (freshPress) deps.state.keysPressed[code] = canWalk && deps.state.mode === 'normal';
+      if (freshPress) {
+        deps.state.keysPressed[code] = canWalk && deps.state.mode === 'normal';
+        if (deps.state.keysPressed[code]) deps.onClimbKeyDown?.(code === 'PageUp' ? 'up' : 'down');
+      }
       return;
     }
     deps.state.keysPressed[code] = !walkingAlias || (canWalk && deps.state.mode === 'normal');
@@ -223,16 +227,21 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
     }
   });
 
-  function releaseAllKeys(): void {
+  function releaseGridKeys(): void {
     keysDown.clear();
-    focusShortcutKeysDown.clear();
     for (const code of Object.keys(deps.state.keysPressed)) {
       deps.state.keysPressed[code] = false;
     }
     deps.onReleaseAllKeys();
   }
 
+  function releaseAllKeys(): void {
+    focusShortcutKeysDown.clear();
+    releaseGridKeys();
+  }
+
   window.addEventListener('blur', releaseAllKeys);
+  deps.dom.canvas.addEventListener('blur', releaseGridKeys);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) releaseAllKeys();
   });

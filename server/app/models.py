@@ -1616,6 +1616,7 @@ class Incline(BaseModel):
     direction: CardinalDirection
     length: StrictInt = Field(ge=1, le=1000)
     stepLengthTenths: StrictInt = Field(default=10, ge=0, le=100)
+    entryEnds: Literal["both", "start", "end", "none"] = "both"
     heightChangeTenths: StrictInt = Field(ge=-1000, le=1000)
     travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
     sortKey: str | None = None
@@ -1781,26 +1782,36 @@ class Incline(BaseModel):
     def landing_boundaries(self) -> list[tuple[int, int, int, int, int]]:
         """Return each landing's unit wall edge directed into the incline."""
         dx, dy = self.vector
-        if (dx, dy) == (0, 0) or self.upperZ is None:
+        if (dx, dy) == (0, 0):
             return []
         return [
-            (self.lowerX, self.lowerY, self.lowerX + dx, self.lowerY + dy, self.lowerZ),
-            (self.upperX, self.upperY, self.upperX - dx, self.upperY - dy, self.upperZ),
+            (x, y, x + edge_dx, y + edge_dy, self.z_at(progress))
+            for progress, edge_dx, edge_dy in (
+                (0, dx, dy),
+                (self.travelSteps, -dx, -dy),
+            )
+            if self.is_whole_step(progress)
+            for x, y in [self.xy_at(progress)]
         ]
 
-    def nearest_endpoint(self, progress: int) -> tuple[int, int, int]:
-        """Return the closer endpoint, preferring the lower one on ties."""
-        if 2 * progress <= self.travelSteps or self.upperZ is None:
-            return (self.lowerX, self.lowerY, self.lowerZ)
-        return (self.upperX, self.upperY, self.upperZ)
+    def allows_entry_at(self, progress: int) -> bool:
+        """Allow boarding at the configured authored ends, or along an unrestricted flight."""
+        if self.entryEnds == "both":
+            return True
+        if self.entryEnds == "none":
+            return False
+        from_lower = (self.entryEnds == "start") == (self.heightChangeTenths > 0)
+        return progress == (0 if from_lower else self.travelSteps)
 
     def entries(self) -> tuple[tuple[int, int, int, int, int], ...]:
-        """Return (x, y, z, dx, dy) for the uphill and downhill entry steps."""
+        """Return (x, y, z, dx, dy) for enabled endpoint entrances."""
         dx, dy = self.entry_vector
-        lower = (self.lowerX, self.lowerY, self.lowerZ, dx, dy)
-        if self.upperZ is None:
-            return (lower,)
-        return (lower, (self.upperX, self.upperY, self.upperZ, -dx, -dy))
+        entries = []
+        if self.is_whole_step(0) and self.allows_entry_at(0):
+            entries.append((self.lowerX, self.lowerY, self.lowerZ, dx, dy))
+        if self.upperZ is not None and self.allows_entry_at(self.travelSteps):
+            entries.append((self.upperX, self.upperY, self.upperZ, -dx, -dy))
+        return tuple(entries)
 
 
 class AmbianceType(BaseModel):

@@ -61,6 +61,17 @@ export function announcePropertyValue(
   updateStatus(formatPropertyValue(value, metadata));
 }
 
+/** Give one value announcement and the standard cue after an adjustment is accepted. */
+export function announcePropertyAdjustment(
+  feedback: { updateStatus: (message: string) => void; cue: (success: boolean) => void },
+  value: string | number | boolean,
+  metadata?: PropertyControlMetadata,
+  success = true,
+): void {
+  announcePropertyValue(feedback.updateStatus, value, metadata);
+  feedback.cue(success);
+}
+
 /** Step a numeric text editor using the same formatting, cursor, and feedback contract. */
 export function applyNumericPropertyKey(
   code: string,
@@ -81,8 +92,7 @@ export function applyNumericPropertyKey(
   state.nicknameInput = adjustment.displayValue;
   state.cursorPos = adjustment.displayValue.length;
   feedback.setReplaceTextOnNextType(false);
-  announcePropertyValue(feedback.updateStatus, adjustment.value, metadata);
-  feedback.cue(!adjustment.hitBoundary);
+  announcePropertyAdjustment(feedback, adjustment.value, metadata, !adjustment.hitBoundary);
   return adjustment;
 }
 

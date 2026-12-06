@@ -291,7 +291,7 @@ class ItemRuntime:
         current = (
             (item.x, item.y, item.z)
             if client is None
-            else self.host.incline_service.nearest_endpoint(client)
+            else self.host.incline_service.recovery_landing(client)
             or (client.x, client.y, client.z)
         )
         for position in (current, previous):
@@ -537,12 +537,12 @@ class ItemRuntime:
                         (
                             "playback_repeat",
                             f"Repeat, {playback.repeat}",
-                            "Cycle repeat between Off, One and All.",
+                            "Choose whether playback stops at the end, repeats the current recording or repeats the whole playlist.",
                         ),
                         (
                             "playback_shuffle",
                             f"Shuffle, {'on' if playback.shuffle else 'off'}",
-                            "Toggle the shared shuffle order.",
+                            "Play playlist entries in a shared random order, or return to their listed order.",
                         ),
                     )
                 )

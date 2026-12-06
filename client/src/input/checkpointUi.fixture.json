@@ -27,7 +27,7 @@
         {
           "id": "empty",
           "label": "No saved checkpoints.",
-          "tooltip": "Escape returns to World checkpoints."
+          "tooltip": "Save a checkpoint to preserve the current world for a later restore."
         }
       ],
       "preview": [
@@ -64,7 +64,7 @@
     "labelField": {
       "id": "label",
       "label": "Checkpoint label",
-      "tooltip": "Checkpoint label. Enter saves.",
+      "tooltip": "Name this saved world so builders can recognize it before restoring.",
       "valueType": "text",
       "maxLength": 100
     }
@@ -92,7 +92,7 @@
         {
           "id": "empty",
           "label": "No saved checkpoints.",
-          "tooltip": "Escape returns to World checkpoints."
+          "tooltip": "Save a checkpoint to preserve the current world for a later restore."
         }
       ],
       "preview": [
@@ -113,7 +113,7 @@
     "labelField": {
       "id": "label",
       "label": "Checkpoint label",
-      "tooltip": "Checkpoint label. Enter saves.",
+      "tooltip": "Name this saved world so builders can recognize it before restoring.",
       "valueType": "text",
       "maxLength": 100
     }
@@ -140,7 +140,7 @@
     "labelField": {
       "id": "label",
       "label": "Checkpoint label",
-      "tooltip": "Checkpoint label. Enter saves.",
+      "tooltip": "Name this saved world so builders can recognize it before restoring.",
       "valueType": "text",
       "maxLength": 100
     }
@@ -161,7 +161,7 @@
     "labelField": {
       "id": "label",
       "label": "Checkpoint label",
-      "tooltip": "Checkpoint label. Enter saves.",
+      "tooltip": "Name this saved world so builders can recognize it before restoring.",
       "valueType": "text",
       "maxLength": 100
     }

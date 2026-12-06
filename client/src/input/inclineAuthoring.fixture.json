@@ -7,6 +7,7 @@
     "direction": "east",
     "length": 10,
     "stepLengthTenths": 10,
+    "entryEnds": "both",
     "heightChangeTenths": 5,
     "travelTimeMs": 200
   },
@@ -24,7 +25,7 @@
     {
       "id": "startX",
       "label": "Start X",
-      "tooltip": "Set the x coordinate of the starting endpoint.",
+      "tooltip": "Set the east-west coordinate of the authored starting endpoint.",
       "valueType": "number",
       "range": {
         "min": -1000000,
@@ -38,7 +39,7 @@
     {
       "id": "startY",
       "label": "Start Y",
-      "tooltip": "Set the y coordinate of the starting endpoint.",
+      "tooltip": "Set the north-south coordinate of the authored starting endpoint.",
       "valueType": "number",
       "range": {
         "min": -1000000,
@@ -52,7 +53,7 @@
     {
       "id": "startZ",
       "label": "Start elevation",
-      "tooltip": "Set the elevation of the starting endpoint.",
+      "tooltip": "Set the elevation of the authored starting endpoint.",
       "valueType": "number",
       "range": {
         "min": -1000000,
@@ -71,19 +72,23 @@
       "options": [
         {
           "id": "north",
-          "label": "North"
+          "label": "North",
+          "tooltip": "Run from the starting endpoint toward the north."
         },
         {
           "id": "east",
-          "label": "East"
+          "label": "East",
+          "tooltip": "Run from the starting endpoint toward the east."
         },
         {
           "id": "south",
-          "label": "South"
+          "label": "South",
+          "tooltip": "Run from the starting endpoint toward the south."
         },
         {
           "id": "west",
-          "label": "West"
+          "label": "West",
+          "tooltip": "Run from the starting endpoint toward the west."
         }
       ],
       "value": "east"
@@ -91,7 +96,7 @@
     {
       "id": "length",
       "label": "Steps",
-      "tooltip": "Set the number of Page Up or Page Down steps from start to end, from 1 to 1000.",
+      "tooltip": "Set the number of climbing steps between the two endpoints.",
       "valueType": "number",
       "range": {
         "min": 1,
@@ -106,7 +111,7 @@
     {
       "id": "stepLength",
       "label": "Step length (squares)",
-      "tooltip": "Set horizontal travel per step from 0 to 10 squares in tenths. Zero makes a vertical ladder.",
+      "tooltip": "Set horizontal distance traveled on each climbing step. Zero makes a vertical ladder.",
       "valueType": "number",
       "range": {
         "min": 0,
@@ -121,7 +126,7 @@
     {
       "id": "heightChange",
       "label": "Height change per step",
-      "tooltip": "Use a positive value to go up per step or a negative value to go down. Set a change in tenths from negative 100 to 100, excluding zero.",
+      "tooltip": "Set elevation gained on each step from start toward end. Positive rises, negative descends, and zero is unavailable.",
       "valueType": "number",
       "range": {
         "min": -100,
@@ -136,7 +141,7 @@
     {
       "id": "travelTimeMs",
       "label": "Travel time per step (ms)",
-      "tooltip": "Set climbing time per step from 100 to 1000 milliseconds. Lower values make travel faster. The default is 200 milliseconds.",
+      "tooltip": "Set how long each climbing step takes. Lower values make climbing faster.",
       "valueType": "number",
       "range": {
         "min": 100,
@@ -149,9 +154,39 @@
       "value": 200
     },
     {
+      "id": "entryEnds",
+      "label": "Entry ends",
+      "tooltip": "Choose travel from both endpoints, one-way travel from one endpoint, or closed entry while building.",
+      "valueType": "list",
+      "default": "both",
+      "options": [
+        {
+          "id": "both",
+          "label": "Both ends",
+          "tooltip": "Allow players to enter at the starting endpoint or the calculated end point."
+        },
+        {
+          "id": "start",
+          "label": "Start only",
+          "tooltip": "Allow one-way travel from the starting endpoint toward the calculated end point."
+        },
+        {
+          "id": "end",
+          "label": "End only",
+          "tooltip": "Allow one-way travel from the calculated end point toward the starting endpoint."
+        },
+        {
+          "id": "none",
+          "label": "Neither end",
+          "tooltip": "Disable entry while this incline is being built. Players already on it can still leave."
+        }
+      ],
+      "value": "both"
+    },
+    {
       "id": "endPoint",
       "label": "End point",
-      "tooltip": "Calculated from the start, direction, length and height change. It must reach a whole elevation.",
+      "tooltip": "Read the endpoint calculated from the start, direction, steps, step length and height change. Fractional elevation is saved as unfinished work in World issues.",
       "valueType": "readonly",
       "displayValue": "10, 0, 5"
     },

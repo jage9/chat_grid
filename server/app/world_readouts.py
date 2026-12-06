@@ -182,7 +182,11 @@ def _world_issues(server: SignalingServer) -> list[str]:
     geometry = server.platform_service
     inclines = server.incline_service
     issues = [
-        f"{incline.name}, {end} at {x}, {y}, {z} needs a platform."
+        (
+            f"{incline.name}, {end} at {x}, {y}, {z} has a fractional elevation. Adjust the steps or height change to meet a platform."
+            if isinstance(z, float)
+            else f"{incline.name}, {end} at {x}, {y}, {z} needs a platform."
+        )
         for incline in sorted(
             inclines.inclines.values(), key=lambda i: (i.name.casefold(), i.id)
         )
@@ -346,6 +350,12 @@ def project_arrival(
     else:
         return None
     landed_from, actor.landed_from_incline_id = actor.landed_from_incline_id, None
+    crossed_doors, actor.arrival_crossed_doors = (
+        actor.arrival_crossed_doors,
+        frozenset(),
+    )
+    if not isinstance(event, BroadcastPositionPacket) or event.movement is None:
+        crossed_doors = frozenset()
     if (
         actor.discovery_position == position
         and actor.discovery_climb_progress == actor.incline_progress
@@ -353,17 +363,29 @@ def project_arrival(
     ):
         return None
     incline = incline_of(server, actor)
-    features = _incline_features(server, actor, incline, landed_from)
-    for exit in reachable_platform_exits(server, actor):
-        features[f"platform-exit/{exit.platform.id}"] = _navigation_entry(
-            exit.label, exit.dx, exit.dy
+    previous_position = actor.discovery_position
+    crossing = (
+        isinstance(event, BroadcastPositionPacket)
+        and event.movement is not None
+        and actor.elevator_id is None
+        and previous_position is not None
+        and previous_position[2] == position[2]
+        and previous_position[3] == position[3]
+        and 0
+        < max(
+            abs(position[0] - previous_position[0]),
+            abs(position[1] - previous_position[1]),
         )
-    for flight, _, dx, dy in reachable_incline_entries(server, actor):
-        direction = COMPASS_NAMES[COMPASS_STEPS.index((dx, dy))]
-        label = f"{flight.name}, entrance {direction}"
-        features[f"incline-entry/{flight.id}/{direction}"] = _navigation_entry(
-            label, dx, dy
-        )
+        <= 1
+    )
+    origin_platform = (
+        server.platform_service.platform_at(*previous_position[:3])
+        if crossing and previous_position is not None and previous_position[4] is None
+        else None
+    )
+    origin_incline = previous_position[4] if crossing and previous_position else None
+    current_platform = server.platform_service.platform_at(actor.x, actor.y, actor.z)
+    features: dict[str, LocationArrivalEntry] = {}
     if actor.elevator_id is None:
         floor = actor.z if incline is None else incline.lowerZ
         features.update(
@@ -383,7 +405,32 @@ def project_arrival(
             if not item.carrierId
         }
     )
+    features.update(_incline_features(server, actor, incline, landed_from))
+    for exit in reachable_platform_exits(server, actor):
+        if (
+            origin_platform is not None
+            and exit.platform.id == origin_platform.id
+            and (
+                incline is not None
+                or current_platform is None
+                or current_platform.id != origin_platform.id
+            )
+        ):
+            continue
+        features[f"platform-exit/{exit.platform.id}"] = _navigation_entry(
+            exit.label, exit.dx, exit.dy
+        )
+    for flight, _, dx, dy in reachable_incline_entries(server, actor):
+        if flight.id == origin_incline:
+            continue
+        direction = COMPASS_NAMES[COMPASS_STEPS.index((dx, dy))]
+        label = f"{flight.name}, entrance {direction}"
+        features[f"incline-entry/{flight.id}/{direction}"] = _navigation_entry(
+            label, dx, dy
+        )
     for target in available_actions(server.structure_service, actor):
+        if (target["structureId"], target["doorId"]) in crossed_doors:
+            continue
         dx, dy = CARDINAL_VECTORS[target["direction"]]
         features[
             f"door/{target['doorId']}/{target['direction']}/{target['discoveryLabel']}"

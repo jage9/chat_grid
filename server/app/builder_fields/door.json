@@ -23,7 +23,7 @@
     "id": "title",
     "minLength": 1,
     "label": "Name",
-    "tooltip": "Set the name of this door.",
+    "tooltip": "Name the door announced by Navigation and described in nearby structures.",
     "valueType": "text",
     "maxLength": 80
   },
@@ -35,11 +35,13 @@
     "options": [
       {
         "id": "none",
-        "label": "None"
+        "label": "None",
+        "tooltip": "Operate the door without a keypad."
       },
       {
         "id": "keypad",
-        "label": "Keypad"
+        "label": "Keypad",
+        "tooltip": "Protect the door with a PIN entered on its keypad."
       }
     ]
   },
@@ -63,15 +65,18 @@
     "options": [
       {
         "id": "both",
-        "label": "Both"
+        "label": "Both",
+        "tooltip": "Require the configured PIN from either side of the door."
       },
       {
         "id": "negative",
-        "label": "Negative"
+        "label": "Negative",
+        "tooltip": "Require the configured PIN from the south side of an east-west wall or the west side of a north-south wall."
       },
       {
         "id": "positive",
-        "label": "Positive"
+        "label": "Positive",
+        "tooltip": "Require the configured PIN from the north side of an east-west wall or the east side of a north-south wall."
       }
     ]
   },
@@ -83,15 +88,18 @@
     "options": [
       {
         "id": "unlock",
-        "label": "Unlock"
+        "label": "Unlock",
+        "tooltip": "Require the PIN to unlock the door; locking needs no PIN."
       },
       {
         "id": "lock",
-        "label": "Lock"
+        "label": "Lock",
+        "tooltip": "Require the PIN to lock the door; unlocking needs no PIN."
       },
       {
         "id": "both",
-        "label": "Both"
+        "label": "Both",
+        "tooltip": "Require the PIN to lock or unlock the door."
       }
     ]
   },

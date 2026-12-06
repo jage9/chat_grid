@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 LABEL = "radio"
-TOOLTIP = "Can play stations from the Internet. Tune multiple to the same station and they will sync up."
+TOOLTIP = "Play a recording, live station or playlist for nearby listeners."
 EDITABLE_PROPERTIES: tuple[str, ...] = (
     "title",
     "emitSound",
@@ -70,7 +70,7 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "mediaChannel": {
         "valueType": "list",
-        "tooltip": "Select how the station audio channels are rendered.",
+        "tooltip": "Stereo keeps both channels, mono combines them, and left or right plays only that source channel.",
         "options": list(CHANNEL_OPTIONS),
     },
     "emitEffects": {
@@ -89,7 +89,7 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "facing": {
         "valueType": "number",
-        "tooltip": "Facing direction in degrees used for directional emit.",
+        "tooltip": "Aim the radio audio when directional sound is enabled.",
         "range": {"min": 0, "max": 360, "step": 1},
         "visibleWhen": {"directional": True},
     },

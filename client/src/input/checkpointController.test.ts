@@ -76,7 +76,7 @@ describe('manual checkpoint controls', () => {
     test.result({ type: 'checkpoint_result', ok: true, action: 'list', message: '', checkpoints: [], page: 0 });
     expect(test.announceMenuEntry).toHaveBeenLastCalledWith('Checkpoints', 'No saved checkpoints.');
     test.key('Space', ' ');
-    expect(test.updateStatus).toHaveBeenLastCalledWith('Escape returns to World checkpoints.');
+    expect(test.updateStatus).toHaveBeenLastCalledWith('Save a checkpoint to preserve the current world for a later restore.');
     const requestCount = test.send.mock.calls.length;
     test.key('Enter');
     expect(test.send).toHaveBeenCalledTimes(requestCount);

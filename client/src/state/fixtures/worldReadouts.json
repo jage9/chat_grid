@@ -15,6 +15,14 @@
     "entries":[{"label":"Gallery, exit east","navigation":{"dx":1,"dy":0,"dz":0}}],
     "hasItem":false,"hasUser":false
   },
+  "itemBeforeExit": {
+    "type":"location_arrival","x":2,"y":2,"z":0,"acousticZoneId":"floor:0",
+    "entries":[
+      {"label":"Cabinet (widget)"},
+      {"label":"Gallery, exit east","navigation":{"dx":1,"dy":0,"dz":0}}
+    ],
+    "hasItem":true,"hasUser":false
+  },
   "arrival": {
     "type":"location_arrival","x":1,"y":1,"z":0,"acousticZoneId":"floor:0",
     "entries":[

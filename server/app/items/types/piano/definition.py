@@ -90,7 +90,7 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "voiceMode": {
         "valueType": "list",
-        "tooltip": "Mono plays one note at a time; poly allows chords.",
+        "tooltip": "Mono plays one note at a time. Poly allows several notes to sound together.",
         "options": list(VOICE_MODE_OPTIONS),
     },
     "octave": {
@@ -100,7 +100,7 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "attack": {
         "valueType": "number",
-        "tooltip": "How quickly notes ramp in. Lower is sharper; higher is softer.",
+        "tooltip": "Control how quickly a note reaches full volume. Lower values give a sharper start, higher values soften it.",
         "range": {"min": 0, "max": 100, "step": 1},
     },
     "decay": {
@@ -115,7 +115,7 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "brightness": {
         "valueType": "number",
-        "tooltip": "Tone brightness; higher values sound brighter.",
+        "tooltip": "Control the high frequencies in each note. Higher values make the tone brighter.",
         "range": {"min": 0, "max": 100, "step": 1},
     },
     "emitRange": {

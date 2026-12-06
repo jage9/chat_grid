@@ -82,7 +82,7 @@ export function createInteractionController(deps: Deps) {
       deps.state.nicknameInput = next.value;
       deps.state.cursorPos = next.value.length;
       deps.setReplaceTextOnNextType(false);
-      deps.status(`${next.message || next.title}. Up to ${next.maxLength} characters. Enter to save, Escape to cancel.`);
+      deps.status(next.message || next.title);
     }
     else if (next.kind === 'confirm') {
       confirmation = {

@@ -98,7 +98,7 @@ def interact(
             Row(
                 id=entry["id"],
                 label=entry["text"],
-                tooltip="Enter offers Replace message and Erase message.",
+                tooltip="Read this message and choose whether to replace or erase it.",
                 action=Action(
                     id="entry",
                     data={"entryId": entry["id"], "expectedText": entry["text"]},

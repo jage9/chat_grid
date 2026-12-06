@@ -9,7 +9,7 @@
     "id": "name",
     "minLength": 1,
     "label": "Name",
-    "tooltip": "Name this travelator.",
+    "tooltip": "Name this moving sidewalk in its entrance announcements and builder list.",
     "valueType": "text",
     "maxLength": 100,
     "default": "Travelator"
@@ -61,19 +61,23 @@
     "options": [
       {
         "id": "north",
-        "label": "North"
+        "label": "North",
+        "tooltip": "Carry riders north. Reversing swaps the entrance and exit; turning keeps the entrance and length."
       },
       {
         "id": "east",
-        "label": "East"
+        "label": "East",
+        "tooltip": "Carry riders east. Reversing swaps the entrance and exit; turning keeps the entrance and length."
       },
       {
         "id": "south",
-        "label": "South"
+        "label": "South",
+        "tooltip": "Carry riders south. Reversing swaps the entrance and exit; turning keeps the entrance and length."
       },
       {
         "id": "west",
-        "label": "West"
+        "label": "West",
+        "tooltip": "Carry riders west. Reversing swaps the entrance and exit; turning keeps the entrance and length."
       }
     ]
   },
@@ -93,7 +97,7 @@
   {
     "id": "secondsPerSquare",
     "label": "Speed (seconds per square)",
-    "tooltip": "Set the time to move one square. Lower values move faster. Default is 0.1 seconds per square.",
+    "tooltip": "Set the time for the moving sidewalk to carry someone one square. Lower values move faster.",
     "valueType": "number",
     "range": {
       "min": 0.05,

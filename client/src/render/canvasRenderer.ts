@@ -37,7 +37,7 @@ export class CanvasRenderer {
     for (const incline of state.inclines.values()) {
       if (incline.length === 0 || incline.stepLengthTenths === 0) {
         const endZ = incline.startZ + Math.max(1, incline.length) * incline.heightChangeTenths / 10;
-        if (state.player.z < Math.min(incline.startZ, endZ) || state.player.z > Math.max(incline.startZ, endZ)) continue;
+        if (state.player.z < Math.floor(Math.min(incline.startZ, endZ)) || state.player.z > Math.floor(Math.max(incline.startZ, endZ))) continue;
         const span = { startX: incline.startX, startY: incline.startY, endX: incline.startX, endY: incline.startY };
         inclineSpans.push(span);
         minX = Math.min(minX, span.startX);

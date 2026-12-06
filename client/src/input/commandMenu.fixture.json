@@ -1,7 +1,7 @@
 [
-  {"id":"toggleNavigationLayer","label":"Toggle navigation layer","shortcut":"5","tooltip":"Enable or disable automatic announcements and directional cues for doors, named regions, and inclines.","section":"Audio"},
-  {"id":"openEffectSelect","label":"Open effect select","shortcut":"Shift+E","tooltip":"Open the effects menu.","section":"Audio"},
+  {"id":"toggleNavigationLayer","label":"Toggle navigation layer","shortcut":"5","tooltip":"Hear nearby doors, regions, incline entrances and platform exits as you move.","section":"Audio"},
+  {"id":"openEffectSelect","label":"Open effect select","shortcut":"Shift+E","tooltip":"Choose, order and adjust effects on your microphone audio.","section":"Audio"},
   {"id":"turnLeft","label":"Turn left 45 degrees","shortcut":"Q","tooltip":"Turn left 45 degrees.","section":"Navigation"},
   {"id":"turnRight","label":"Turn right 45 degrees","shortcut":"E","tooltip":"Turn right 45 degrees.","section":"Navigation"},
-  {"id":"openMicGainEdit","label":"Set microphone gain","shortcut":"V","tooltip":"Open microphone gain editing.","section":"Audio"}
+  {"id":"openMicGainEdit","label":"Set microphone gain","shortcut":"V","tooltip":"Set how loud your microphone signal is before it is sent.","section":"Audio"}
 ]

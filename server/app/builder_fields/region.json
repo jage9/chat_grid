@@ -9,7 +9,7 @@
     "id": "name",
     "minLength": 1,
     "label": "Name",
-    "tooltip": "Set the name announced when someone checks their region.",
+    "tooltip": "Name the area announced by Navigation when entered and included in location readouts.",
     "valueType": "text",
     "maxLength": 100,
     "default": "Region"
@@ -17,7 +17,7 @@
   {
     "id": "startX",
     "label": "Start X",
-    "tooltip": "Move the west edge by one square with Left or Right.",
+    "tooltip": "Move the west boundary while keeping the east boundary fixed.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -29,7 +29,7 @@
   {
     "id": "startY",
     "label": "Start Y",
-    "tooltip": "Move the south edge by one square with Left or Right.",
+    "tooltip": "Move the south boundary while keeping the north boundary fixed.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -41,7 +41,7 @@
   {
     "id": "endX",
     "label": "End X",
-    "tooltip": "Move the east edge by one square with Left or Right.",
+    "tooltip": "Move the east boundary while keeping the west boundary fixed.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -53,7 +53,7 @@
   {
     "id": "endY",
     "label": "End Y",
-    "tooltip": "Move the north edge by one square with Left or Right.",
+    "tooltip": "Move the north boundary while keeping the south boundary fixed.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -65,7 +65,7 @@
   {
     "id": "slideX",
     "label": "Slide X",
-    "tooltip": "Move the whole rectangle along X by one square with Left or Right.",
+    "tooltip": "Move the whole region east or west while preserving its size.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -77,7 +77,7 @@
   {
     "id": "slideY",
     "label": "Slide Y",
-    "tooltip": "Move the whole rectangle along Y by one square with Left or Right.",
+    "tooltip": "Move the whole region north or south while preserving its size.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -89,7 +89,7 @@
   {
     "id": "floorZ",
     "label": "Elevation",
-    "tooltip": "Set the height of this region. Enter a signed integer.",
+    "tooltip": "Set the elevation where this region is announced.",
     "valueType": "number",
     "range": {
       "min": -1000000,

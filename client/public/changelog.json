@@ -1,6 +1,13 @@
 {
   "sections": [
     {
+      "date": "December 6, 2026",
+      "items": [
+        "Added a sound chooser for uploaded audio and links.",
+        "Added five effects: distortion, tremolo, ring modulation, wah, and delay. You can now stack effects and choose the order they play in."
+      ]
+    },
+    {
       "date": "December 5, 2026",
       "items": [
         "Press 5 to toggle the Navigation layer. It announces nearby doors, named regions, and stairs as you reach them. The tone comes from the direction of the door or stairs.",

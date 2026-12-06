@@ -45,10 +45,11 @@ async def test_new_draft_starts_at_the_builder_and_previews_every_field(world):
         stepLengthTenths=10,
         heightChangeTenths=10,
         travelTimeMs=200,
+        entryEnds="both",
     )
     assert [row["id"] for row in draft.fields] == [
         "name", "startX", "startY", "startZ", "direction", "length", "stepLength", "heightChange",
-        "travelTimeMs", "endPoint", "create",
+        "travelTimeMs", "entryEnds", "endPoint", "create",
     ]  # fmt: skip
     assert rows(draft)["endPoint"]["displayValue"] == "15, 5, 10"
     assert not world.server.incline_service.inclines
@@ -63,19 +64,20 @@ async def test_new_draft_starts_at_the_builder_and_previews_every_field(world):
         ("heightChange", 0.25, "heightChangeTenths", 3),
         ("heightChange", 0.5, "heightChangeTenths", 5),
         ("travelTimeMs", 1000, "travelTimeMs", 1000),
+        ("entryEnds", "start", "entryEnds", "start"),
     ):
         draft = await request(
             world, actor, "set", draft=draft.draft, field=field, value=value
         )
         assert draft.ok, (field, draft.message)
         assert draft.draft[key] == stored
-    # Unsupported, fractional drafts stay editable; only creation validates them.
+    # Unfinished fractional elevations can be saved and reported for later repair.
     assert rows(draft)["heightChange"]["value"] == 0.5
     assert rows(draft)["endPoint"]["displayValue"] == "6, 10, 2.5"
-    failed = await request(world, actor, "create", draft=draft.draft)
-    assert (failed.ok, failed.message) == (
-        False,
-        "The end point must reach a whole elevation.",
+    saved = await request(world, actor, "create", draft=draft.draft)
+    assert (saved.ok, saved.message) == (
+        True,
+        "Endpoint elevation is fractional. See World issues.",
     )
 
 
@@ -134,7 +136,7 @@ async def test_stale_height_change_recovers_and_preserves_start_when_accepted(wo
     accepted = await edit(stale, "heightChange", -0.5)
     assert accepted.ok
     assert accepted.draft == positive | dict(
-        heightChangeTenths=-5, travelTimeMs=300, stepLengthTenths=10
+        heightChangeTenths=-5, travelTimeMs=300, stepLengthTenths=10, entryEnds="both"
     )
     assert rows(accepted)["heightChange"]["value"] == -0.5
     assert rows(accepted)["endPoint"]["displayValue"] == "10, 0, -5"
@@ -170,6 +172,53 @@ async def test_incline_travel_time_is_versioned_and_survives_dataset_reload(worl
     service = world.server.incline_service
     service.restore_state(service.dump_state())
     assert service.inclines[created.inclineId].travelTimeMs == 1000
+
+
+async def test_entry_ends_choice_is_revision_bound_and_survives_reload(world):
+    actor = world.join("Builder", x=5, y=10)
+    opened = await request(world, actor, "create", draft=STAIRS)
+    field = rows(opened)["entryEnds"]
+    assert field["value"] == "both"
+    assert [option["id"] for option in field["options"]] == [
+        "both",
+        "start",
+        "end",
+        "none",
+    ]
+    assert all(option["tooltip"] for option in field["options"])
+    changed = await request(
+        world,
+        actor,
+        "set",
+        inclineId=opened.inclineId,
+        expectedRevision=opened.revision,
+        field="entryEnds",
+        value="start",
+    )
+    assert changed.ok and changed.draft["entryEnds"] == "start"
+    stale = await request(
+        world,
+        actor,
+        "set",
+        inclineId=opened.inclineId,
+        expectedRevision=opened.revision,
+        field="entryEnds",
+        value="none",
+    )
+    assert not stale.ok and rows(stale)["entryEnds"]["value"] == "start"
+    accepted = await request(
+        world,
+        actor,
+        "set",
+        inclineId=opened.inclineId,
+        expectedRevision=stale.revision,
+        field="entryEnds",
+        value="none",
+    )
+    assert accepted.ok and accepted.draft["entryEnds"] == "none"
+    service = world.server.incline_service
+    service.restore_state(service.dump_state())
+    assert service.inclines[opened.inclineId].entryEnds == "none"
 
 
 def test_restore_rejects_unannouncable_incline_names(world):
@@ -212,6 +261,7 @@ def test_restore_rejects_unannouncable_incline_names(world):
             "End point is calculated and cannot be set.",
         ),
         ("heightChangeTenths", dict(value=1), "Unknown incline property."),
+        ("entryEnds", dict(value="lower"), "Choose which ends allow entry."),
         ("id", dict(value=1), "Unknown incline property."),
         ("create", dict(value=1), "Unknown incline property."),
     ],
@@ -234,7 +284,7 @@ async def test_live_edits_are_revision_bound_and_broadcast(world):
     assert upsert.incline.listEntry == {
         "id": created.inclineId,
         "label": "Stairs, 5, 10 to 25, 10, elevation 0 to 40",
-        "tooltip": "Press Enter to edit this incline.",
+        "tooltip": "Edit the climbing route, step timing and allowed entry ends.",
     }
 
     async def edit(expected, field, **change):

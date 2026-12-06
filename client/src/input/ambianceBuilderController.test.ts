@@ -109,7 +109,7 @@ describe('ambiance field projections', () => {
     }
     expect(test.status).toHaveBeenLastCalledWith('Elevation: 40');
     test.controller.handleAmbianceActions('Space', ' ');
-    expect(test.status).toHaveBeenLastCalledWith(expect.stringContaining('Set the height of this ambiance. Enter a signed integer.'));
+    expect(test.status).toHaveBeenLastCalledWith(expect.stringContaining('Set the elevation where this ambiance is placed.'));
     test.controller.handleAmbianceActions('Enter', 'Enter');
     expect(test.state.mode).toBe('worldBuilderAmbianceEdit');
     expect(test.state.nicknameInput).toBe('40');

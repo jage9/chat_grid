@@ -15,6 +15,14 @@ it('toggles only navigation labels and their directional sound on a mixed arriva
 });
 
 describe('canonical opening-time readouts', () => {
+  it('keeps the server item-first order when presenting platform connections', () => {
+    const arrival = locationArrivalSchema.parse(fixture.itemBeforeExit);
+    expect(presentArrival(arrival, true)).toEqual({
+      text: 'Cabinet (widget), Gallery, exit east',
+      directions: [{ dx: 1, dy: 0, dz: 0 }],
+    });
+    expect(presentArrival(arrival, false)).toEqual({ text: 'Cabinet (widget)', directions: [] });
+  });
   it('reads and pings a linked platform exit only with Navigation enabled', () => {
     const arrival = locationArrivalSchema.parse(fixture.platformExit);
     expect(presentArrival(arrival, true)).toEqual({

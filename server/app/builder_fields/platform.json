@@ -10,7 +10,7 @@
     "id": "name",
     "minLength": 1,
     "label": "Name",
-    "tooltip": "Name this platform.",
+    "tooltip": "Name this walking surface in location readouts and platform exit announcements.",
     "valueType": "text",
     "maxLength": 100,
     "default": "Platform"
@@ -18,7 +18,7 @@
   {
     "id": "startX",
     "label": "Start X",
-    "tooltip": "Set the west corner coordinate. Enter a signed integer. Opposite corners are normalized when saved.",
+    "tooltip": "Set one X boundary of the platform. The smaller X coordinate becomes the west edge.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -30,7 +30,7 @@
   {
     "id": "startY",
     "label": "Start Y",
-    "tooltip": "Set the south corner coordinate. Enter a signed integer. Opposite corners are normalized when saved.",
+    "tooltip": "Set one Y boundary of the platform. The smaller Y coordinate becomes the south edge.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -42,7 +42,7 @@
   {
     "id": "endX",
     "label": "End X",
-    "tooltip": "Set the east corner coordinate. Enter a signed integer. Opposite corners are normalized when saved.",
+    "tooltip": "Set the other X boundary of the platform. The larger X coordinate becomes the east edge.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -54,7 +54,7 @@
   {
     "id": "endY",
     "label": "End Y",
-    "tooltip": "Set the north corner coordinate. Enter a signed integer. Opposite corners are normalized when saved.",
+    "tooltip": "Set the other Y boundary of the platform. The larger Y coordinate becomes the north edge.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -66,7 +66,7 @@
   {
     "id": "z",
     "label": "Elevation",
-    "tooltip": "Set the height of this flat platform. Enter a signed integer. Opposite corners are normalized when saved.",
+    "tooltip": "Set the elevation of the platform surface.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -85,16 +85,21 @@
   {
     "id": "teleportable",
     "label": "Teleportable",
-    "tooltip": "Whether list travel and item teleports may land on this platform.",
+    "tooltip": "Allow players and item teleporters to choose destinations on this platform.",
     "valueType": "boolean",
     "default": true
   },
   {
     "id": "travelTimeMs",
     "label": "Travel time per square (ms)",
-    "tooltip": "Set walking time per square from 100 to 1000 milliseconds. Lower values make travel faster. The default is 200 milliseconds.",
+    "tooltip": "Set how long walking one square takes. Lower values make walking faster.",
     "valueType": "number",
-    "range": { "min": 100, "max": 1000, "step": 1, "anchor": 0 },
+    "range": {
+      "min": 100,
+      "max": 1000,
+      "step": 1,
+      "anchor": 0
+    },
     "default": 200,
     "maxLength": 4
   },

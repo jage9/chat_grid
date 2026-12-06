@@ -4,8 +4,8 @@ import { incomingMessageSchema, type OutgoingMessage } from '../network/protocol
 
 it('drives live controls from the grid, previews only on request and ignores late replies', () => {
   const send = vi.fn<(p: Extract<OutgoingMessage, { type: 'effect_editor' }>) => void>();
-  const preview = vi.fn(), stopPreview = vi.fn(), status = vi.fn(), close = vi.fn();
-  const editor = createEffectEditor({ enter: vi.fn(), active: () => true, send, status, blip: vi.fn(),
+  const preview = vi.fn(), stopPreview = vi.fn(), status = vi.fn(), close = vi.fn(), blip = vi.fn();
+  const editor = createEffectEditor({ enter: vi.fn(), active: () => true, send, status, blip, cancel: vi.fn(),
     voice: () => [], applyVoice: vi.fn(), updatePreview: vi.fn(), preview, stopPreview });
   editor.open('item', 'speaker', close);
   const receive = (page: string, rows: unknown[], revision: string) => {
@@ -23,18 +23,25 @@ it('drives live controls from the grid, previews only on request and ignores lat
   editor.key('ArrowRight', '', false);
   expect(send.mock.lastCall![0]).toMatchObject({ action: 'value:next', page: '0', revision: '1' });
   expect(status).toHaveBeenLastCalledWith('Adjust the delay. Type: number. Editable.');
+  expect(blip).not.toHaveBeenCalled();
   receive('0', [{ id: 'value', label: 'Base delay, 20.01 milliseconds', tooltip: '', valueType: 'number', displayValue: '20.01 milliseconds', pageUp: 'value:pageUp', pageDown: 'value:pageDown' }], '2');
   expect(status).toHaveBeenLastCalledWith('20.01 milliseconds');
+  expect(blip).toHaveBeenCalledOnce();
   const feedbackCount = status.mock.calls.length;
+  receive('0', [{ id: 'value', label: 'Base delay, 20.01 milliseconds', tooltip: '', valueType: 'number', displayValue: '20.01 milliseconds' }], '2');
+  expect(status).toHaveBeenCalledTimes(feedbackCount);
+  expect(blip).toHaveBeenCalledOnce();
   editor.key('PageUp', '', false);
   expect(send.mock.lastCall![0]).toMatchObject({ action: 'value:pageUp', revision: '2' });
   expect(status).toHaveBeenCalledTimes(feedbackCount);
   receive('0', [{ id: 'value', label: 'Base delay, 20.11 milliseconds', tooltip: '', valueType: 'number', displayValue: '20.11 milliseconds', pageDown: 'value:pageDown' }], '3');
   expect(status.mock.calls.slice(feedbackCount)).toEqual([['20.11 milliseconds']]);
+  expect(blip).toHaveBeenCalledTimes(2);
   editor.key('PageDown', '', false);
   expect(send.mock.lastCall![0]).toMatchObject({ action: 'value:pageDown', revision: '3' });
   receive('0', [{ id: 'value', label: 'Base delay, 20.01 milliseconds', tooltip: '', valueType: 'number', displayValue: '20.01 milliseconds' }], '4');
   expect(status).toHaveBeenLastCalledWith('20.01 milliseconds');
+  expect(blip).toHaveBeenCalledTimes(3);
   expect(preview).not.toHaveBeenCalled();
   editor.key('Enter', '', true);
   expect(preview).toHaveBeenCalledWith('item', 'speaker', []);
@@ -44,12 +51,34 @@ it('drives live controls from the grid, previews only on request and ignores lat
   const count = status.mock.calls.length;
   receive('chain', [], '3');
   expect(status).toHaveBeenCalledTimes(count);
+  expect(blip).toHaveBeenCalledTimes(3);
+});
+
+it('does not give an adjustment cue for a rejected or duplicate reply', () => {
+  const send = vi.fn<(p: Extract<OutgoingMessage, { type: 'effect_editor' }>) => void>();
+  const status = vi.fn(), blip = vi.fn(), close = vi.fn(), cancel = vi.fn();
+  const editor = createEffectEditor({ enter: vi.fn(), active: () => true, send, status, blip, cancel,
+    voice: () => [], applyVoice: vi.fn(), updatePreview: vi.fn(), preview: vi.fn(), stopPreview: vi.fn() });
+  editor.open('item', 'speaker', close);
+  const row = { id: 'value', label: 'Amount, 50 percent', valueType: 'number', displayValue: '50 percent', right: 'value:next', tooltip: '' };
+  const initial = incomingMessageSchema.parse({ type: 'effect_editor_result', requestId: send.mock.lastCall![0].requestId,
+    page: '0', rows: [row], revision: '1', chain: [], ok: true, title: 'Reverb', message: '' });
+  if (initial.type !== 'effect_editor_result') throw new Error('Unexpected packet');
+  editor.receive(initial);
+  editor.key('ArrowRight', '', false);
+  const denied = { ...initial, requestId: send.mock.lastCall![0].requestId, ok: false, message: 'This item changed. Open its properties again.' };
+  editor.receive(denied);
+  editor.receive(denied);
+  expect(status.mock.calls).toEqual([['Reverb, Amount, 50 percent'], ['This item changed. Open its properties again.']]);
+  expect(close).toHaveBeenCalledOnce();
+  expect(blip).not.toHaveBeenCalled();
+  expect(cancel).toHaveBeenCalledOnce();
 });
 
 it('uses the shared numeric text entry and submits the precise value without optimistic feedback', () => {
   const send = vi.fn<(p: Extract<OutgoingMessage, { type: 'effect_editor' }>) => void>();
-  const status = vi.fn(), state = { nicknameInput: '', cursorPos: 0 }, editText = vi.fn();
-  const editor = createEffectEditor({ enter: vi.fn(), active: () => true, send, status, blip: vi.fn(),
+  const status = vi.fn(), state = { nicknameInput: '', cursorPos: 0 }, editText = vi.fn(), blip = vi.fn(), cancel = vi.fn();
+  const editor = createEffectEditor({ enter: vi.fn(), active: () => true, send, status, blip, cancel,
     voice: () => [], applyVoice: vi.fn(), updatePreview: vi.fn(), preview: vi.fn(), stopPreview: vi.fn(),
     text: { state, setReplaceTextOnNextType: vi.fn(), applyTextInputEdit: editText } });
   editor.open('item', 'speaker', vi.fn());
@@ -65,18 +94,24 @@ it('uses the shared numeric text entry and submits the precise value without opt
   expect(editor.getTextEntry()).toMatchObject({ label: 'Base delay (ms)', value: '20', inputMode: 'decimal' });
   editor.key('KeyA', 'a', false, true);
   expect(editText).toHaveBeenCalledWith('KeyA', 'a', 20, true, true);
+  state.nicknameInput = '1000';
+  editor.key('ArrowUp', '', false);
+  expect(state.nicknameInput).toBe('1000');
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(blip).not.toHaveBeenCalled();
   state.nicknameInput = '0.01';
   editor.key('Enter', '', false);
   expect(send.mock.lastCall![0]).toMatchObject({ action: 'value:set', value: 0.01, revision: '1' });
   const count = status.mock.calls.length;
   receive('0.01 milliseconds');
   expect(status.mock.calls.slice(count)).toEqual([['0.01 milliseconds']]);
+  expect(blip).toHaveBeenCalledOnce();
   expect(editor.getTextEntry()).toBeNull();
 });
 
 it('returns to the selected chain stage and reads its accepted values', () => {
   const send = vi.fn<(p: Extract<OutgoingMessage, { type: 'effect_editor' }>) => void>(), status = vi.fn();
-  const editor = createEffectEditor({ enter: vi.fn(), active: () => true, send, status, blip: vi.fn(),
+  const editor = createEffectEditor({ enter: vi.fn(), active: () => true, send, status, blip: vi.fn(), cancel: vi.fn(),
     voice: () => [], applyVoice: vi.fn(), updatePreview: vi.fn(), preview: vi.fn(), stopPreview: vi.fn() });
   const chainRows = [0, 1, 2].map(i => ({ id: 'open:' + i, label: (i + 1) + '. Reverb, Amount, 50 percent', tooltip: 'Open this effect.' }));
   const receive = (page: string, rows: unknown[]) => {
@@ -101,7 +136,7 @@ it('queues microphone shortcuts against accepted voice state and reads only each
   const send = vi.fn<(p: Extract<OutgoingMessage, { type: 'effect_editor' }>) => void>(), status = vi.fn();
   let voice = [{ effect: 'delay' as const, value: 0.001, amount: 0.1, bypass: false }];
   const editor = createEffectEditor({ enter: vi.fn(), active: () => false, quickActive: () => true,
-    send, status, blip: vi.fn(), voice: () => voice,
+    send, status, blip: vi.fn(), cancel: vi.fn(), voice: () => voice,
     applyVoice: chain => { voice = chain as typeof voice; },
     updatePreview: vi.fn(), preview: vi.fn(), stopPreview: vi.fn() });
   editor.adjustVoice(0, 'next');

@@ -64,6 +64,7 @@ def new_draft(x: int, y: int, z: int) -> Incline:
                 Decimal(str(rows["heightChange"]["default"])) * 10
             ),
             travelTimeMs=rows["travelTimeMs"]["default"],
+            entryEnds=rows["entryEnds"]["default"],
         )
     )
 
@@ -137,6 +138,12 @@ def set_field(
         if not isinstance(value, str) or value not in CARDINAL_VECTORS:
             raise InclineError("Choose a direction from the start.")
         values["direction"] = value
+    elif field == "entryEnds":
+        if not isinstance(value, str) or value not in {
+            option["id"] for option in row["options"]
+        }:
+            raise InclineError("Choose which ends allow entry.")
+        values["entryEnds"] = value
     else:
         values[str(field)] = value
     return candidate(values)
@@ -174,7 +181,9 @@ def authored_kind(
         ),
         guard=guard,
         creation_notice=lambda incline: (
-            "Landing platform missing. See World issues."
+            "Endpoint elevation is fractional. See World issues."
+            if incline.endZ is None
+            else "Landing platform missing. See World issues."
             if service.unsupported_endpoints(incline)
             else ""
         ),

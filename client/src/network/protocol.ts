@@ -169,6 +169,7 @@ export const inclineSchema = z.object({
   stepLengthTenths: z.number().int().min(0).max(100).optional(),
   heightChangeTenths: z.number().int().min(-1000).max(1000).refine((value) => value !== 0),
   travelTimeMs: z.number().int().min(100).max(1000).default(200),
+  entryEnds: z.enum(['both', 'start', 'end', 'none']).optional(),
   sortKey: z.string().optional(),
   listEntry: actionMetadataSchema.nullish(),
 });

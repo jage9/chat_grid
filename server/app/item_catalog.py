@@ -180,7 +180,7 @@ GLOBAL_ITEM_PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "emitSound": {
         "valueType": "sound",
-        "tooltip": "Looping sound emitted from this item on the grid.",
+        "tooltip": "Audio played from this item while its emitter is enabled.",
         "maxLength": 2048,
     },
     "useCooldownMs": {
@@ -197,12 +197,12 @@ GLOBAL_ITEM_PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "emitSoundSpeed": {
         "valueType": "number",
-        "tooltip": "Global emitted sound speed/pitch percent. 50 is normal.",
+        "tooltip": "Change playback speed and pitch together. Lower values slow and lower the sound, higher values speed and raise it. 50 keeps the original speed.",
         "range": {"min": 0, "max": 100, "step": 0.1},
     },
     "emitSoundTempo": {
         "valueType": "number",
-        "tooltip": "Global emitted sound tempo percent. 50 is normal.",
+        "tooltip": "Change playback speed while preserving pitch when sound speed is unchanged. 50 keeps the original tempo.",
         "range": {"min": 0, "max": 100, "step": 0.1},
     },
     "emitInitialDelay": {
@@ -212,7 +212,7 @@ GLOBAL_ITEM_PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "emitLoopDelay": {
         "valueType": "number",
-        "tooltip": "Delay in seconds between each emitted playback.",
+        "tooltip": "Pause after each recording finishes before it plays again.",
         "range": {"min": 0, "max": 300, "step": 0.1},
     },
 }
