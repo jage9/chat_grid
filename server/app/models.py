@@ -15,6 +15,9 @@ from pydantic import (
     model_validator,
 )
 from .door_policy import PIN_MAX_LENGTH
+from . import wire_metadata as metadata
+from .wire_validation import entity_rows
+from pydantic import ValidateAs, BeforeValidator
 from .sound_library import SoundLibraryRequest
 
 from .names import (
@@ -22,6 +25,73 @@ from .names import (
     CHAT_MESSAGE_MAX_LENGTH,
     ROLE_NAME_MAX_LENGTH,
 )
+
+ItemEditorValue: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.ItemEditorValue, lambda value: value)
+]
+
+WorldConfig: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.WorldConfig, lambda value: value)
+]
+ServerInfo: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.ServerInfo, lambda value: value)
+]
+SessionAuth: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.SessionAuth, lambda value: value)
+]
+UiDefinitions: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.UiDefinitions, lambda value: value)
+]
+EffectRow: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.EffectRow, lambda value: value)
+]
+PublicSound: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.PublicSound, lambda value: value)
+]
+Action: TypeAlias = Annotated[dict, ValidateAs(metadata.Action, lambda value: value)]
+MenuAction: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.MenuAction, lambda value: value)
+]
+BuilderField: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.BuilderField, lambda value: value)
+]
+PlacementField: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.PlacementField, lambda value: value)
+]
+CheckpointUi: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.CheckpointUi, lambda value: value)
+]
+AuthPolicy: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.AuthPolicy, lambda value: value)
+]
+DoorTarget: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.DoorTarget, lambda value: value)
+]
+Position: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.Position, lambda value: value)
+]
+Offset: TypeAlias = Annotated[dict, ValidateAs(metadata.Offset, lambda value: value)]
+EditorValue: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.EditorValue, lambda value: value)
+]
+InspectValue: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.InspectValue, lambda value: value)
+]
+ElevatorControls: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.ElevatorControls, lambda value: value)
+]
+PinPolicy: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.PinPolicy, lambda value: value)
+]
+PlatformDraft: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.PlatformDraft, lambda value: value)
+]
+TravelatorDraft: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.TravelatorDraft, lambda value: value)
+]
+InclineDraft: TypeAlias = Annotated[
+    dict, ValidateAs(metadata.InclineDraft, lambda value: value)
+]
 
 COORDINATE_LIMIT = 1_000_000
 CHECKPOINT_LABEL_MAX_LENGTH = 100
@@ -277,6 +347,20 @@ class EffectEditorPacket(BasePacket):
     value: FiniteFloat | None = None
     revision: str = Field(default="", max_length=128)
     voice: list[EffectStage] = Field(default_factory=list, max_length=12)
+
+
+class EffectEditorResultPacket(BasePacket):
+    """Current authorized effect chain and ordered actions, including denial replies."""
+
+    type: Literal["effect_editor_result"] = "effect_editor_result"
+    requestId: str
+    ok: bool
+    message: str
+    page: str
+    title: str
+    revision: str
+    chain: list[EffectStage]
+    rows: list[EffectRow]
 
 
 class WorldReadoutPacket(BasePacket):
@@ -964,9 +1048,9 @@ class BuilderAuthoringResultPacket(BasePacket):
     targetId: str | None = None
     parentId: str | None = None
     entity: dict | None = None
-    fields: list[dict] | None = None
+    fields: list[BuilderField] | None = None
     revision: str | None = None
-    placement: dict | None = None
+    placement: PlacementField | None = None
 
 
 class CommandMenuRequestPacket(BasePacket):
@@ -1028,7 +1112,7 @@ class CommandMenuResultPacket(BasePacket):
 
     type: Literal["command_menu_result"] = "command_menu_result"
     requestId: str
-    actions: list[dict]
+    actions: list[MenuAction]
 
 
 class GridSettingsPacket(BasePacket):
@@ -1051,7 +1135,7 @@ class GridSettingsResultPacket(BasePacket):
     ok: bool
     message: str
     revision: int | None = None
-    fields: list[dict] = Field(default_factory=list)
+    fields: list[BuilderField] = Field(default_factory=list)
     values: dict[str, str] = Field(default_factory=dict)
 
 
@@ -1154,21 +1238,84 @@ class WelcomePacket(BasePacket):
 
     type: Literal["welcome"]
     preflight: bool = False
-    doorActions: list[dict] | None = None
+    doorActions: list[DoorTarget] | None = None
     id: str
     player: RemoteUser
     users: list[RemoteUser]
-    items: list[dict] | None = None
-    structures: list[dict] | None = None
-    ambiances: list[dict] | None = None
-    regions: list[dict] | None = None
-    travelators: list[dict] | None = None
-    inclines: list[dict] | None = None
-    platforms: list[dict] | None = None
-    worldConfig: dict | None = None
-    uiDefinitions: dict | None = None
-    serverInfo: dict | None = None
-    auth: dict | None = None
+    items: (
+        Annotated[
+            list[dict],
+            BeforeValidator(
+                lambda rows: entity_rows(lambda: WorldItem, rows),
+                json_schema_input_type=list["WorldItem"],
+            ),
+        ]
+        | None
+    ) = None
+    structures: (
+        Annotated[
+            list[dict],
+            BeforeValidator(
+                lambda rows: entity_rows(lambda: WallStructure, rows),
+                json_schema_input_type=list["WallStructure"],
+            ),
+        ]
+        | None
+    ) = None
+    ambiances: (
+        Annotated[
+            list[dict],
+            BeforeValidator(
+                lambda rows: entity_rows(lambda: AmbianceRegion, rows),
+                json_schema_input_type=list["AmbianceRegion"],
+            ),
+        ]
+        | None
+    ) = None
+    regions: (
+        Annotated[
+            list[dict],
+            BeforeValidator(
+                lambda rows: entity_rows(lambda: NamedRegion, rows),
+                json_schema_input_type=list["NamedRegion"],
+            ),
+        ]
+        | None
+    ) = None
+    travelators: (
+        Annotated[
+            list[dict],
+            BeforeValidator(
+                lambda rows: entity_rows(lambda: Travelator, rows),
+                json_schema_input_type=list["Travelator"],
+            ),
+        ]
+        | None
+    ) = None
+    inclines: (
+        Annotated[
+            list[dict],
+            BeforeValidator(
+                lambda rows: entity_rows(lambda: Incline, rows),
+                json_schema_input_type=list["Incline"],
+            ),
+        ]
+        | None
+    ) = None
+    platforms: (
+        Annotated[
+            list[dict],
+            BeforeValidator(
+                lambda rows: entity_rows(lambda: Platform, rows),
+                json_schema_input_type=list["Platform"],
+            ),
+        ]
+        | None
+    ) = None
+    worldConfig: WorldConfig | None = None
+    uiDefinitions: UiDefinitions | None = None
+    serverInfo: ServerInfo | None = None
+    auth: SessionAuth | None = None
 
 
 class GridBrandingPacket(BasePacket):
@@ -1182,7 +1329,7 @@ class GridBrandingPacket(BasePacket):
 class AuthRequiredPacket(BasePacket):
     type: Literal["auth_required"]
     message: str
-    authPolicy: dict | None = None
+    authPolicy: AuthPolicy | None = None
     gridName: str | None = None
     welcomeMessage: str | None = None
     serverVersion: str | None = None
@@ -1199,9 +1346,9 @@ class AuthResultPacket(BasePacket):
     username: str | None = None
     role: str | None = None
     voiceSendAllowed: bool | None = None
-    adminMenuActions: list[dict[str, str]] | None = None
+    adminMenuActions: list[Action] | None = None
     nickname: str | None = None
-    authPolicy: dict | None = None
+    authPolicy: AuthPolicy | None = None
 
 
 class SessionReplacedPacket(BasePacket):
@@ -1216,10 +1363,10 @@ class AuthPermissionsPacket(BasePacket):
     role: str
     voiceSendAllowed: bool
     commandAccess: CommandAccess | None = None
-    builderMenu: list[dict[str, str]] | None = None
-    checkpointUi: dict | None = None
-    userActions: list[dict[str, str]] | None = None
-    adminMenuActions: list[dict[str, str]] | None = None
+    builderMenu: list[BuilderField] | None = None
+    checkpointUi: CheckpointUi | None = None
+    userActions: list[Action] | None = None
+    adminMenuActions: list[Action] | None = None
 
 
 class UserLeftPacket(BasePacket):
@@ -1231,9 +1378,9 @@ class MovementPolicyPacket(BasePacket):
     """Publish the grid's current walking and climbing cadence for one player."""
 
     type: Literal["movement_policy"] = "movement_policy"
-    walkMs: int
-    climbUpMs: int
-    climbDownMs: int
+    walkMs: TravelTimeMs
+    climbUpMs: TravelTimeMs
+    climbDownMs: TravelTimeMs
 
 
 class BroadcastPositionPacket(BasePacket):
@@ -1263,7 +1410,7 @@ class TeleportTransitionPacket(BasePacket):
     durationMs: int = Field(gt=0)
     style: Literal["fade", "travel"] = "fade"
     message: str | None = None
-    origin: dict[str, int] | None = None
+    origin: Position | None = None
 
 
 class BroadcastTeleportCompletePacket(BasePacket):
@@ -1405,13 +1552,13 @@ class WorldItem(BaseModel):
     display: dict[str, str] | None = None
     elevatorAcousticPhase: ElevatorAcousticPhase | None = None
     elevatorTravelZ: int | None = None
-    editorFields: list[dict] | None = None
-    inspectFields: list[dict] | None = None
-    pianoPitchMap: list[int] | None = None
-    elevatorControls: dict | None = None
-    occupiedOffsets: list[dict[str, int]] = Field(
-        default_factory=lambda: [{"x": 0, "y": 0}]
+    editorFields: list[ItemEditorValue] | None = None
+    inspectFields: list[InspectValue] | None = None
+    pianoPitchMap: list[Annotated[int, Field(ge=0, le=127)]] | None = Field(
+        default=None, min_length=128, max_length=128
     )
+    elevatorControls: ElevatorControls | None = None
+    occupiedOffsets: list[Offset] = Field(default_factory=lambda: [{"x": 0, "y": 0}])
 
 
 class PersistedWorldItem(BaseModel):
@@ -1461,7 +1608,7 @@ class WallDoor(BaseModel):
     unlockDeadlineMs: StrictInt | None = None
     hasPin: bool = False
     revision: StrictInt = Field(default=0, ge=0)
-    listEntry: dict[str, str] | None = None
+    listEntry: Action | None = None
 
 
 class FootstepSet(BaseModel):
@@ -1476,7 +1623,7 @@ class BuilderProjection(BaseModel):
     """Current server-owned editor fields and an opaque entity revision."""
 
     revision: str
-    fields: list[dict]
+    fields: list[BuilderField]
 
 
 class Platform(BaseModel):
@@ -1499,7 +1646,7 @@ class Platform(BaseModel):
     travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
     editor: BuilderProjection | None = None
     sortKey: str | None = None
-    listEntry: dict[str, str] | None = None
+    listEntry: Action | None = None
 
     def contains(self, x: int, y: int, z: int) -> bool:
         """Return whether the cell lies on this platform, including its edges."""
@@ -1532,8 +1679,8 @@ class PlatformActionResultPacket(BasePacket):
     ok: bool
     message: str
     platformId: str | None = None
-    draft: dict | None = None
-    fields: list[dict] | None = None
+    draft: PlatformDraft | None = None
+    fields: list[BuilderField] | None = None
 
 
 class WallStructure(BaseModel):
@@ -1554,8 +1701,8 @@ class WallStructure(BaseModel):
     contactSound: str = "/sounds/wall.ogg"
     doors: list[WallDoor] = Field(default_factory=list)
     sortKey: str | None = None
-    listEntry: dict[str, str] | None = None
-    doorActions: list[dict[str, str]] | None = None
+    listEntry: Action | None = None
+    doorActions: list[Action] | None = None
 
 
 class AmbianceRegion(BaseModel):
@@ -1573,7 +1720,7 @@ class AmbianceRegion(BaseModel):
     fadeDistance: FiniteFloat = Field(default=5.0, ge=0.0, le=100.0)
     effects: list[EffectStage] = Field(default_factory=list, max_length=12)
     sortKey: str | None = None
-    listEntry: dict[str, str] | None = None
+    listEntry: Action | None = None
 
 
 class NamedRegion(BaseModel):
@@ -1588,7 +1735,7 @@ class NamedRegion(BaseModel):
     endY: WorldCoordinate
     editor: BuilderProjection | None = None
     sortKey: str | None = None
-    listEntry: dict[str, str] | None = None
+    listEntry: Action | None = None
 
 
 class Travelator(BaseModel):
@@ -1603,7 +1750,7 @@ class Travelator(BaseModel):
     endY: WorldCoordinate
     secondsPerSquare: TravelatorSecondsPerSquare = DEFAULT_TRAVELATOR_SECONDS_PER_SQUARE
     sortKey: str | None = None
-    listEntry: dict[str, str] | None = None
+    listEntry: Action | None = None
 
     def contains(self, x: int, y: int, z: int) -> bool:
         """Return whether a world cell belongs to the inclusive belt."""
@@ -1646,7 +1793,7 @@ class Incline(BaseModel):
     heightChangeTenths: StrictInt = Field(ge=-1000, le=1000)
     travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
     sortKey: str | None = None
-    listEntry: dict[str, str] | None = None
+    listEntry: Action | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -1866,7 +2013,7 @@ class DoorActionsPacket(BasePacket):
     """Publish immediately applicable door choices for the receiving listener."""
 
     type: Literal["door_actions"] = "door_actions"
-    targets: list[dict]
+    targets: list[DoorTarget]
 
 
 class DoorActionResultPacket(BasePacket):
@@ -1874,7 +2021,20 @@ class DoorActionResultPacket(BasePacket):
 
     type: Literal["door_action_result"]
     ok: bool
-    action: str
+    action: Literal[
+        "add",
+        "update",
+        "remove",
+        "interact",
+        "open",
+        "close",
+        "lock",
+        "unlock",
+        "keypad_begin",
+        "keypad_digit",
+        "keypad_submit",
+        "keypad_cancel",
+    ]
     message: str
     structureId: str
     doorId: str | None = None
@@ -1882,7 +2042,7 @@ class DoorActionResultPacket(BasePacket):
     keypadSessionId: str | None = None
     keypadActive: bool = False
     keypadAction: Literal["lock", "unlock"] | None = None
-    keypadPolicy: dict | None = None
+    keypadPolicy: PinPolicy | None = None
     keypadDeadlineMs: int | None = None
 
 
@@ -1924,7 +2084,7 @@ class AmbianceActionResultPacket(BasePacket):
 
 class ItemActionResultPacket(BasePacket):
     type: Literal["item_action_result"]
-    acceptedField: dict | None = None
+    acceptedField: EditorValue | None = None
     ok: bool
     action: Literal[
         "add",
@@ -2007,19 +2167,19 @@ class ItemPianoNoteBroadcastPacket(BasePacket):
     itemId: str
     senderId: str
     keyId: str
-    midi: int
+    midi: int = Field(ge=0, le=127)
     on: bool
     instrument: str
-    voiceMode: str
-    octave: int
-    attack: int
-    decay: int
-    release: int
-    brightness: int
+    voiceMode: Literal["mono", "poly"]
+    octave: int = Field(ge=-2, le=2)
+    attack: int = Field(ge=0, le=100)
+    decay: int = Field(ge=0, le=100)
+    release: int = Field(ge=0, le=100)
+    brightness: int = Field(ge=0, le=100)
     x: int
     y: int
     z: int
-    emitRange: int
+    emitRange: int = Field(ge=1)
 
 
 class ItemPianoStatusPacket(BasePacket):
@@ -2221,8 +2381,8 @@ class TravelatorAuthoringResultPacket(BasePacket):
     ok: bool
     message: str = ""
     travelatorId: str | None = None
-    draft: dict[str, object] | None = None
-    fields: list[dict] | None = None
+    draft: TravelatorDraft | None = None
+    fields: list[BuilderField] | None = None
     revision: str | None = None
 
 
@@ -2249,8 +2409,8 @@ class InclineAuthoringResultPacket(BasePacket):
     ok: bool
     message: str = ""
     inclineId: str | None = None
-    draft: dict[str, object] | None = None
-    fields: list[dict] | None = None
+    draft: InclineDraft | None = None
+    fields: list[BuilderField] | None = None
     revision: str | None = None
 
 
@@ -2319,18 +2479,60 @@ class CheckpointResultPacket(BasePacket):
     page: int | None = None
     hasNext: bool | None = None
     preview: CheckpointPreview | None = None
-    checkpointUi: dict | None = None
+    checkpointUi: CheckpointUi | None = None
 
 
 class WorldRestoredPacket(BasePacket):
     """Replace the client's authored world following a successful restore."""
 
     type: Literal["world_restored"]
-    items: list[dict]
-    structures: list[dict]
-    regions: list[dict]
-    ambiances: list[dict]
-    platforms: list[dict] = Field(default_factory=list)
-    travelators: list[dict] = Field(default_factory=list)
-    inclines: list[dict] = Field(default_factory=list)
-    soundLibrary: list[dict] = Field(default_factory=list)
+    items: Annotated[
+        list[dict],
+        BeforeValidator(
+            lambda rows: entity_rows(lambda: WorldItem, rows),
+            json_schema_input_type=list["WorldItem"],
+        ),
+    ]
+    structures: Annotated[
+        list[dict],
+        BeforeValidator(
+            lambda rows: entity_rows(lambda: WallStructure, rows),
+            json_schema_input_type=list["WallStructure"],
+        ),
+    ]
+    regions: Annotated[
+        list[dict],
+        BeforeValidator(
+            lambda rows: entity_rows(lambda: NamedRegion, rows),
+            json_schema_input_type=list["NamedRegion"],
+        ),
+    ]
+    ambiances: Annotated[
+        list[dict],
+        BeforeValidator(
+            lambda rows: entity_rows(lambda: AmbianceRegion, rows),
+            json_schema_input_type=list["AmbianceRegion"],
+        ),
+    ]
+    platforms: Annotated[
+        list[dict],
+        BeforeValidator(
+            lambda rows: entity_rows(lambda: Platform, rows),
+            json_schema_input_type=list["Platform"],
+        ),
+    ] = Field(default_factory=list)
+    travelators: Annotated[
+        list[dict],
+        BeforeValidator(
+            lambda rows: entity_rows(lambda: Travelator, rows),
+            json_schema_input_type=list["Travelator"],
+        ),
+    ] = Field(default_factory=list)
+    inclines: Annotated[
+        list[dict],
+        BeforeValidator(
+            lambda rows: entity_rows(lambda: Incline, rows),
+            json_schema_input_type=list["Incline"],
+        ),
+    ] = Field(default_factory=list)
+    soundLibrary: list[PublicSound] = Field(default_factory=list)

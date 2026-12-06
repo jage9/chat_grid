@@ -743,7 +743,7 @@ class PianoRuntime:
                 midi=max(0, min(127, int(midi))),
                 on=on,
                 instrument=instrument,
-                voiceMode=voice_mode,
+                voiceMode="mono" if voice_mode == "mono" else "poly",
                 octave=max(-2, min(2, octave)),
                 attack=max(0, min(100, attack)),
                 decay=max(0, min(100, decay)),

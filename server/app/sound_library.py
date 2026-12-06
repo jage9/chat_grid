@@ -19,6 +19,9 @@ from uuid import uuid4
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
+from .wire_metadata import PublicSound as PublicSoundContract
+from typing import Annotated, TypeAlias
+from pydantic import ValidateAs
 
 from .sound_sources import (
     MAX_PLAYLIST_BYTES,
@@ -34,6 +37,10 @@ from .sound_sources import (
     public_sound_url,
 )
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
+
+PublicSound: TypeAlias = Annotated[
+    dict, ValidateAs(PublicSoundContract, lambda value: value)
+]
 
 LINK_PERMISSION = "world.sound.link"
 UPLOAD_PERMISSION = "world.sound.upload"
@@ -185,7 +192,7 @@ class SoundLibraryResult(BaseModel):
     requestId: str
     ok: bool = True
     message: str = ""
-    sounds: list[dict] | None = None
+    sounds: list[PublicSound] | None = None
     canAddLink: bool | None = None
     canUpload: bool | None = None
     maxUploadBytes: int | None = None
@@ -198,7 +205,7 @@ class SoundLibraryUpdate(BaseModel):
     """Replace the playback catalog from one canonical server snapshot."""
 
     type: Literal["sound_library_update"] = "sound_library_update"
-    sounds: list[dict]
+    sounds: list[PublicSound]
 
 
 @dataclass

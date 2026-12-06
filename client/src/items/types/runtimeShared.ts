@@ -26,7 +26,8 @@ export type ItemBehaviorDeps = {
     sfxUiBlip: () => void;
     sfxUiCancel: () => void;
   };
-  signalingSend: (message: OutgoingMessage) => void;
+  /** Validate against the installed server packet registry before sending. */
+  signalingSend: (message: OutgoingMessage) => boolean;
   requestPropertyChange: (change: ItemPropertyChange) => void;
   updateStatus: (message: string) => void;
   openHelpViewer: (lines: string[], returnMode: GameMode) => void;

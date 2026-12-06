@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { builderFieldSchema, builderFieldsSchema, builderProjectionSchema } from '../state/builderCatalog';
-import { soundLibraryResultSchema, soundLibraryUpdateSchema, soundResourceSchema, type SoundLibraryRequest } from './soundLibraryProtocol';
+import { soundLibraryResultSchema, soundLibraryUpdateSchema, soundResourceSchema } from './soundLibraryProtocol';
 import { pinPolicySchema } from '../state/pinPolicy';
 import { doorActionTargetSchema } from '../state/doorActions';
 
@@ -992,11 +992,7 @@ export const builderAuthoringResultSchema = z.object({
   fields: builderFieldsSchema.nullish(),
   placement: builderFieldSchema.extend({ value: z.number(), displayValue: z.string() }).nullish(),
 });
-export type BuilderAuthoring = {
-  type: 'builder_authoring'; requestId: string; kind: 'wall' | 'door' | 'ambiance';
-  action: 'inspect' | 'set' | 'create'; targetId?: string; parentId?: string;
-  expectedRevision?: string; field?: string; value?: string | number | boolean; operation?: RelativePropertyOperation; pin?: string;
-};
+export type { BuilderAuthoringPacket as BuilderAuthoring } from './generated/requests';
 
 export const incomingMessageSchema = z.discriminatedUnion('type', [
   voiceAcousticsSchema,
@@ -1079,95 +1075,14 @@ export const incomingMessageSchema = z.discriminatedUnion('type', [
 
 export type IncomingMessage = z.infer<typeof incomingMessageSchema>;
 
-export type DoorAction = {
-  type: 'door_action'; structureId: string; action: 'interact' | 'remove' | 'keypad_digit' | 'keypad_submit' | 'keypad_cancel';
-  doorId?: string; revision?: number; offset?: number; title?: string; pin?: string; digit?: string;
-  manualLock?: boolean; requestId?: string; keypadSessionId?: string; interactionRequestId?: string;
-  unlockMode?: 'none' | 'keypad'; keypadSides?: 'negative' | 'positive' | 'both';
-  pinRequiredFor?: 'lock' | 'unlock' | 'both'; unlockTimeoutSeconds?: number;
-};
+export type { DoorActionPacket as DoorAction } from './generated/requests';
+
 /** Fields shared by every draft-entity authoring request; the kind adds its packet type and target id. */
 export type DraftAuthoringRequest<Draft> = {
   action: 'new' | 'inspect' | 'set' | 'create'; requestId: string; draft?: Draft; field?: string;
   value?: string | number | boolean; operation?: RelativePropertyOperation; expectedRevision?: string;
 };
-type DraftAuthoring<Kind extends string, IdKey extends string, Draft> = { type: `${Kind}_authoring` } & DraftAuthoringRequest<Draft> & Partial<Record<IdKey, string>>;
-type DraftDelete<Kind extends string, IdKey extends string> = { type: `${Kind}_delete`; expectedRevision: string; requestId?: string } & Record<IdKey, string>;
-
-export type OutgoingMessage =
-  | { type: 'effect_editor'; requestId: string; target: 'voice' | 'item' | 'ambiance'; targetId: string; action: string; page: string; revision: string; value?: number; voice?: z.infer<typeof effectStageSchema>[] }
-  | SoundLibraryRequest
-  | { type: 'grid_settings'; action: 'inspect' | 'set'; requestId: string; field?: string; value?: string; expectedRevision?: number }
-  | { type: 'command_menu'; requestId: string; supportedIds: string[]; localFacts: Record<string, boolean> }
-  | { type: 'command_text_request'; requestId: string; commandId: TextCommand; targetId?: string }
-  | BuilderAuthoring
-  | { type: 'item_interaction'; itemId: string; requestId: string; action: ItemInteractionAction; value?: string; sessionId?: string }
-  | { type: 'item_playback_action'; itemId: string; action: ItemPlaybackAction; expectedRevision: number }
-  | { type: 'item_session_exit'; itemId: string; sessionId: string }
-  | { type: 'elevator_select_floor'; itemId: string; z: number }
-  | DoorAction
-  | { type: 'checkpoint_action'; action: 'capture' | 'list' | 'preview' | 'restore'; requestId?: string; label?: string; checkpointId?: string; page?: number; worldRevision?: string }
-  | { type: 'auth_register'; username: string; password: string; email?: string }
-  | { type: 'auth_login'; username: string; password: string }
-  | { type: 'auth_resume'; sessionToken: string }
-  | { type: 'auth_reconnect'; reconnectToken: string }
-  | { type: 'auth_logout' }
-  | { type: 'welcome_ready' }
-  | { type: 'livekit_token_request' }
-  | { type: 'admin_roles_list'; requestId?: string; userId?: string }
-  | { type: 'admin_role_create'; requestId?: string; name: string }
-  | { type: 'admin_role_update_permissions'; requestId?: string; roleId: number; permission: string; expectedEnabled: boolean }
-  | { type: 'admin_role_delete'; requestId?: string; roleId: number; replacementRoleId: number }
-  | { type: 'admin_users_list'; action?: 'set_role' | 'ban' | 'unban' | 'delete_account'; requestId?: string }
-  | { type: 'admin_user_set_role'; requestId?: string; userId: string; roleId: number }
-  | { type: 'admin_user_ban'; requestId?: string; userId: string }
-  | { type: 'admin_user_unban'; requestId?: string; userId: string }
-  | { type: 'admin_user_delete'; requestId?: string; userId: string }
-  | { type: 'world_readout'; requestId: string; kind: 'location' | 'users' | 'items' | 'people' | 'held' | 'worldIssues' }
-  | { type: 'move'; dx: -1 | 0 | 1; dy: -1 | 0 | 1; relativeToFacing?: boolean }
-  | { type: 'climb'; direction: 'up' | 'down' }
-  | { type: 'turn'; direction: 'left' | 'right' }
-  | { type: 'teleport_to'; targetKind: 'user' | 'item'; targetId: string; requestId?: string }
-  | { type: 'update_nickname'; nickname: string }
-  | { type: 'chat_submit'; requestId: string; message: string; privateOnly?: boolean; targetId?: string }
-  | { type: 'locate'; kind: 'user' | 'item' }
-  | { type: 'ping'; clientSentAt: number }
-  | { type: 'item_add'; itemType: string }
-  | { type: 'item_pickup'; itemId: string }
-  | { type: 'item_actions'; requestId: string; itemId?: string; nearby?: boolean; position?: [number, number, number] }
-  | { type: 'item_drop'; itemId: string }
-  | { type: 'item_delete'; itemId: string }
-  | { type: 'item_duplicate'; itemId: string }
-  | { type: 'item_transfer_targets'; itemId: string }
-  | { type: 'item_transfer'; itemId: string; targetUserId: string }
-  | { type: 'item_hand_targets'; itemId: string }
-  | { type: 'item_hand'; itemId: string; targetUserId: string }
-  | { type: 'item_use'; itemId: string }
-  | { type: 'item_secondary_use'; itemId: string }
-  | DraftAuthoring<'travelator', 'travelatorId', TravelatorDraft>
-  | DraftDelete<'travelator', 'travelatorId'>
-  | DraftAuthoring<'incline', 'inclineId', InclineDraft>
-  | DraftDelete<'incline', 'inclineId'>
-  | { type: 'travelator_add'; name: string; startX: number; startY: number; endX: number; endY: number; floorZ: number; secondsPerSquare?: number; requestId?: string }
-  | { type: 'region_add'; requestId?: string }
-  | { type: 'platform_new'; requestId: string }
-  | { type: 'platform_add'; requestId?: string; name: string; startX: number; startY: number; endX: number; endY: number; z: number; footstepSet?: string; teleportable?: boolean; travelTimeMs?: number }
-  | { type: 'platform_update'; platformId: string; field: string; value?: string | number | boolean; operation?: RelativePropertyOperation; expectedRevision: string; requestId?: string }
-  | { type: 'platform_delete'; platformId: string; expectedRevision: string; requestId?: string }
-  | { type: 'region_update'; regionId: string; field: string; value?: string | number | boolean; operation?: RelativePropertyOperation; expectedRevision: string; requestId?: string }
-  | { type: 'region_delete'; regionId: string; expectedRevision: string; requestId?: string }
-  | { type: 'ambiance_add'; requestId?: string }
-  | { type: 'ambiance_delete'; ambianceId: string; expectedRevision: string; requestId?: string }
-  | { type: 'structure_add_wall'; preset: string; direction: 'north' | 'south' | 'east' | 'west'; requestId?: string }
-  | { type: 'structure_delete'; structureId: string; expectedRevision: string; requestId?: string }
-  | { type: 'item_piano_note'; itemId: string; sessionId: string; keyId: string; midi: number; on: boolean }
-  | { type: 'item_piano_recording'; itemId: string; sessionId: string; action: 'toggle_record' | 'playback' | 'stop_playback' | 'stop_record' | 'demo' | 'stop_demo' | 'controls' }
-  | {
-      type: 'item_update';
-      itemId: string;
-      requestId?: string;
-      fieldEdit: {field: string; operation: 'set' | RelativePropertyOperation; value?: string | number | boolean; expectedVersion?: number};
-    };
+export type { OutgoingMessage } from './generated/requests';
 
 export type RemoteUser = {
   id: string;

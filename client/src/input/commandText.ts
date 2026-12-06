@@ -25,7 +25,7 @@ export function createCommandText(
       if (!pending || pending.requestId !== message.requestId || pending.commandId !== message.commandId) return;
       const { targetId } = pending;
       pending = null;
-      if (message.ok && message.prompt) present(message.commandId, message.prompt, targetId);
+      if (message.ok && message.prompt) present(message.commandId, message.prompt, targetId ?? undefined);
       else denied(message.message ?? 'This command is unavailable on this grid.');
     },
   };
