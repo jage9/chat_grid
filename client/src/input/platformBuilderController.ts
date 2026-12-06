@@ -1,15 +1,14 @@
 import { createMenuCursor } from './menuCursor';
-import { parseFieldInput } from './fieldRegistry';
+import { createFieldEditorSession } from './fieldEditorSession';
 import { createAuthoringRequests } from './authoringRequests';
 import { builderCategoryPresent, builderField, builderRows, builderListEntry } from './builderDefinitions';
 import type { Platform } from '../state/platformGeometry';
 import type { RelativePropertyOperation } from '../network/protocol';
 import type { WorldBuilderDeps } from './worldBuilderController';
-import { getEditSessionAction } from './editSession';
 import type { BuilderField } from '../state/builderCatalog';
 import { compareBuilderSortKeys } from './builderSort';
 import type { MobileTextEntry } from './mobileController';
-import { adjustPropertyValue, announcePropertyValue, applyNumericPropertyKey, describePropertyHelp, formatPropertyRow, formatPropertyValue, getPropertyOptions, propertyOperation } from './propertyControls';
+import { adjustPropertyValue, announcePropertyValue, describePropertyHelp, formatPropertyRow, formatPropertyValue, getPropertyOptions, propertyOperation } from './propertyControls';
 
 type PlatformDraft = Omit<Platform, 'id' | 'editor' | 'sortKey' | 'listEntry'>;
 type Property = keyof PlatformDraft;
@@ -20,10 +19,11 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
   let selectedId: string | null = null;
   let draft: PlatformDraft | null = null;
   let draftFields: BuilderField[] = [];
-  let editing: Property = 'name';
-  let editingRevision: string | undefined;
   const requests = createAuthoringRequests<Property>('platform');
   let platforms: Platform[] = [];
+  const fieldEditor = createFieldEditorSession({ state: deps.state, status: deps.updateStatus,
+    cue: ok => ok ? deps.blip() : deps.cancel(), setReplace: deps.setReplaceTextOnNextType,
+    text: deps.applyTextInputEdit, enter: () => { deps.state.mode = 'worldBuilderPlatformEdit'; } });
   const metadata = (property: Property) => editRows().find((row) => row.id === property)!;
   const editRows = () => selectedId ? deps.state.platforms.get(selectedId)?.editor?.fields ?? [] : draftFields.length ? draftFields : builderRows(deps.state.builderCatalog, 'platform', 'draft');
   function propertyAtIndex(): Property | undefined {
@@ -32,14 +32,10 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     const row = rows[navigation.index];
     return row && !row.context ? row.id as Property : undefined;
   }
-  function editingMaxLength(): number {
-    const row = metadata(editing);
-    if (row.maxLength) return row.maxLength;
-    return Math.max(String(row.range?.min).length, String(row.range?.max).length);
-  }
 
   function reset(): void {
     requests.reset();
+    fieldEditor.reset();
     draft = null;
     draftFields = [];
     selectedId = null;
@@ -54,6 +50,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
 
   function allowed(): boolean {
     if (builderCategoryPresent(deps.state.builderCatalog, 'platform')) return true;
+    fieldEditor.reset();
     deps.state.mode = 'normal';
     deps.updateStatus('Platform editing permission required.');
     deps.cancel();
@@ -141,16 +138,17 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     }
   }
 
-  function setProperty(property: Property, value: string | number | boolean, expectedRevision = selectedId ? deps.state.platforms.get(selectedId)?.editor?.revision : undefined): void {
+  function setProperty(property: Property, value: string | number | boolean, expectedRevision = selectedId ? deps.state.platforms.get(selectedId)?.editor?.revision : undefined): boolean {
     if (draft) {
       draft = { ...draft, [property]: value };
       announcePropertyValue(deps.updateStatus, value, metadata(property));
       deps.blip();
-      return;
+      return true;
     }
-    if (!selectedId || !expectedRevision || requests.pending) return;
+    if (!selectedId || !expectedRevision || requests.pending) return false;
     const requestId = beginRequest('update', property);
     deps.send({ type: 'platform_update', platformId: selectedId, requestId, field: property, value, expectedRevision });
+    return true;
   }
 
   function setOperation(property: Property, operation: RelativePropertyOperation): void {
@@ -224,31 +222,37 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
           return;
         }
         if (getPropertyOptions(metadata(property)).length) {
-          const selectorSession = requests.session;
+          const objectId = selectedId;
           const revision = selectedId ? deps.state.platforms.get(selectedId)?.editor?.revision : undefined;
-          deps.openOptionSelector({
-            title: metadata(property).label,
-            options: getPropertyOptions(metadata(property)),
-            selectedId: String(propertyValue(platform, property)),
-            propertyHelp: () => describePropertyHelp(metadata(property).label, metadata(property), true),
-            onSelect: (value) => {
-              if (selectorSession !== requests.session || !allowed()) return;
-              deps.state.mode = 'worldBuilderPlatformActions';
-              setProperty(property, value, revision);
+          fieldEditor.delegate<string>({ active: () => objectId === selectedId && allowed(),
+            open: (onSelect, onCancel) => {
+              const request = { title: metadata(property).label, options: getPropertyOptions(metadata(property)),
+                selectedId: String(propertyValue(platform, property)),
+                propertyHelp: () => describePropertyHelp(metadata(property).label, metadata(property), true), onSelect, onCancel };
+              deps.openOptionSelector(request);
+              return () => { deps.closeOptionSelector?.(request); };
             },
-            onCancel: () => {
-              if (selectorSession === requests.session) openActions();
+            select: value => {
+              if (!current()) { openList(); deps.updateStatus('Platform no longer exists.'); deps.cancel(); return; }
+              deps.state.mode = 'worldBuilderPlatformActions';
+              fieldEditor.submitChoice({ id: property, value, revision, active: () => objectId === selectedId && allowed(),
+                submit: () => setProperty(property, value, revision) });
+              if (draft) fieldEditor.accepted();
+            },
+            cancel: () => {
+              if (!current()) { openList(); deps.updateStatus('Platform no longer exists.'); deps.cancel(); return; }
+              openActions();
             },
           });
           return;
         }
-        editing = property;
-        editingRevision = selectedId ? deps.state.platforms.get(selectedId)?.editor?.revision : undefined;
-        deps.state.nicknameInput = String(propertyValue(platform, property));
-        deps.state.cursorPos = deps.state.nicknameInput.length;
-        deps.setReplaceTextOnNextType(true);
-        deps.state.mode = 'worldBuilderPlatformEdit';
-        deps.updateStatus(`Edit ${editRows()[navigation.index].label}: ${deps.state.nicknameInput}`);
+        fieldEditor.open({ id: property, label: metadata(property).label, value: propertyValue(platform, property),
+          revision: selectedId ? deps.state.platforms.get(selectedId)?.editor?.revision : undefined,
+          metadata: () => metadata(property), active: () => allowed() && !!current(),
+          submit: (value, revision) => setProperty(property, value, revision),
+          submitted: () => { deps.state.mode = 'worldBuilderPlatformActions'; if (draft) fieldEditor.accepted(); },
+          cancel: () => { deps.state.mode = 'worldBuilderPlatformActions'; navigation.reconcile(entries()); deps.updateStatus(entries()[navigation.index]?.label ?? 'No properties available.'); },
+        });
       } else if (draft) {
         const requestId = beginRequest('add');
         deps.send({ type: 'platform_add', ...draft, requestId });
@@ -275,42 +279,14 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
 
   function handleEdit(code: string, key: string, ctrlKey = false): void {
     if (!allowed()) return;
-    const platform = current();
-    if (!platform) { openList(); return; }
-    if (!editRows().some(row => row.id === editing)) {
-      deps.setReplaceTextOnNextType(false); openActions(); deps.updateStatus('This property is no longer editable.'); deps.cancel(); return;
-    }
-    if (metadata(editing).valueType === 'number' && applyNumericPropertyKey(code, deps.state, metadata(editing), {
-      setReplaceTextOnNextType: deps.setReplaceTextOnNextType, updateStatus: deps.updateStatus,
-      cue: (success) => success ? deps.blip() : deps.cancel(),
-    }, platform[editing])) return;
-    const action = getEditSessionAction(code);
-    if (action === 'cancel') {
-      deps.setReplaceTextOnNextType(false);
-      deps.state.mode = 'worldBuilderPlatformActions';
-      deps.updateStatus(entries()[navigation.index].label);
-      deps.cancel();
-    } else if (action === 'submit') {
-      const raw = deps.state.nicknameInput.trim();
-      const row = metadata(editing);
-      const parsed = parseFieldInput(row.label, raw, row);
-      if (!parsed.ok) { deps.updateStatus(parsed.message); deps.cancel(); return; }
-      setProperty(editing, parsed.value, editingRevision);
-      deps.setReplaceTextOnNextType(false);
-      deps.state.mode = 'worldBuilderPlatformActions';
-    } else deps.applyTextInputEdit(code, key, editingMaxLength(), ctrlKey, true);
+    if (!current()) { openList(); return; }
+    fieldEditor.handle(code, key, ctrlKey);
   }
 
   return {
     openList, handleList, handleActions, handleEdit, reset, reconcileWorld,
-    getEditingMaxLength: editingMaxLength,
-    getTextEntry: (): MobileTextEntry => ({
-      label: metadata(editing).label,
-      value: deps.state.nicknameInput,
-      maxLength: editingMaxLength(),
-      inputMode: 'text',
-      submitLabel: 'Save',
-    }),
+    getEditingMaxLength: () => fieldEditor.maxLength(),
+    getTextEntry: (): MobileTextEntry => fieldEditor.getTextEntry()!,
     handleActionResult(message: { ok: boolean; message: string; platformId?: string; requestId?: string; draft?: PlatformDraft | null; fields?: BuilderField[] | null }) {
       const operation = requests.takeResult(message.requestId);
       if (!operation) return;
@@ -320,8 +296,11 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
       if (!message.ok) {
         if (operation.kind === 'update') requests.discardProperty(operation.property);
         else requests.clearSteps();
-        deps.updateStatus(message.message);
-        deps.cancel();
+        const property = fieldEditor.field as Property | undefined;
+        const row = property ? metadata(property) : undefined;
+        if (!fieldEditor.reject(message.message, selectedId ? deps.state.platforms.get(selectedId)?.editor?.revision : undefined, row?.value)) {
+          deps.updateStatus(message.message); deps.cancel();
+        }
         sendQueuedStep();
         return;
       }
@@ -337,10 +316,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
         if (operation.objectId !== selectedId) { requests.clearSteps(); return; }
         const platform = operation.objectId ? deps.state.platforms.get(operation.objectId) : undefined;
         const value = platform?.[operation.property];
-        if (value !== undefined && platform && propertyAtIndex() === operation.property) {
-          announcePropertyValue(deps.updateStatus, message.message, metadata(operation.property));
-        }
-        deps.blip();
+        fieldEditor.confirm(message.message, value !== undefined && !!platform && propertyAtIndex() === operation.property);
         sendQueuedStep();
       } else if (operation?.kind === 'add' && message.platformId) {
         selectedId = message.platformId;

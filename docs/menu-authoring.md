@@ -23,8 +23,8 @@ shared regression coverage before removing their former paths.
 `coordinateEditor.ts` consumes MenuSession ownership and FieldRegistry axis parsing. Complete-tuple entry and individual axes edit one local draft; the domain callback commits only on Save. Metadata supplies coordinate limits and complete-entry length. The captured object version/settings revision is checked by the existing server handlers; rejected drafts remain available for explicit retry. Disconnect, restore, deletion and access revocation retire ownership so old completions cannot close newer interactions.
 
 
-The field-session migration uses `fieldEditorSession.ts` for ambiance and the
-incline/travelator controller family. It owns ordinary text/numeric entry,
+The field-session migration uses `fieldEditorSession.ts` for ambiance, platform,
+region and incline/travelator controllers. It owns ordinary text/numeric entry,
 metadata-directed parsing, captured revisions, rejected draft review, accepted
 feedback and delegated picker return/cleanup. Actual request correlation and
 serialized relative-step queues remain in `authoringRequests.ts` and
@@ -39,3 +39,9 @@ return an owner-safe release handle, so teardown cannot stop another interaction
 preview. Stale text or choice rejection announces current accepted state and the
 submitted draft; explicit retry uses the reviewed revision. Unrelated later
 failures never resurrect an already accepted text draft.
+
+Platform drafts retain their local geometry until Create; saved platforms and
+regions retain the shared request tracker and queued relative updates. Cancel
+returns to the selected field. Their mobile labels, signed entry and text limits
+come from the same active field session as keyboard entry. Ambiance mobile entry
+also consumes its session directly, including metadata limits and signed fields.

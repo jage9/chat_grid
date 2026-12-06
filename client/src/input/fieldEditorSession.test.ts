@@ -3,20 +3,25 @@ import { createFieldEditorSession } from './fieldEditorSession';
 import type { PropertyControlMetadata } from './propertyControls';
 
 // Shared field interaction contract used by ambiance and both authoritative draft kinds.
-describe.each(['ambiance', 'incline', 'travelator'] as const)('%s field session contract', domain => {
+describe.each(['ambiance', 'incline', 'travelator', 'platform', 'region'] as const)('%s field session contract', domain => {
   function setup() {
     const state = { nicknameInput: '', cursorPos: 0 }; const status = vi.fn(); const cue = vi.fn();
     const enter = vi.fn(), submit = vi.fn(() => true), cancel = vi.fn();
     let metadata: PropertyControlMetadata | undefined = { valueType: 'number', maxLength: 20, range: { min: 0.05, max: 1, step: 0.01 } };
     const editor = createFieldEditorSession({ state, status, cue, enter, setReplace: vi.fn(), text: vi.fn() });
     editor.open({ id: 'speed', label: 'Speed', value: 0.2, metadata: () => metadata, revision: 'shown', active: () => true,
-      numericAuthority: domain === 'ambiance' ? undefined : 'server', submit, cancel, submitted: vi.fn() });
+      numericAuthority: domain === 'incline' || domain === 'travelator' ? 'server' : undefined, submit, cancel, submitted: vi.fn() });
     return { editor, state, status, cue, enter, submit, cancel, project: (next?: PropertyControlMetadata) => { metadata = next; } };
   }
   it('shares signed mobile entry, held key feedback and server normalization policy', () => {
     const t = setup(); expect(t.editor.getTextEntry()).toMatchObject({ label: 'Speed', maxLength: 20 });
+    t.status.mockClear(); t.cue.mockClear();
+    t.editor.handle('ArrowUp', 'ArrowUp'); t.editor.handle('ArrowUp', 'ArrowUp');
+    expect(t.status.mock.calls).toEqual([['0.21'], ['0.22']]); expect(t.cue.mock.calls).toEqual([[true], [true]]);
+    t.project({ valueType: 'number', maxLength: 20, range: { min: -1, max: 1, step: 0.01 } });
+    expect(t.editor.getTextEntry()?.inputMode).toBe('text');
     t.state.nicknameInput = '0.123'; t.editor.handle('Enter', 'Enter');
-    expect(t.submit).toHaveBeenLastCalledWith(domain === 'ambiance' ? 0.12 : 0.123, 'shown');
+    expect(t.submit).toHaveBeenLastCalledWith(domain === 'incline' || domain === 'travelator' ? 0.123 : 0.12, 'shown');
     t.status.mockClear(); t.cue.mockClear(); t.editor.confirm(0.12);
     expect(t.status.mock.calls).toEqual([['0.12']]); expect(t.cue.mock.calls).toEqual([[true]]);
   });
@@ -28,7 +33,10 @@ describe.each(['ambiance', 'incline', 'travelator'] as const)('%s field session 
     t.editor.handle('Enter', 'Enter'); expect(t.submit).toHaveBeenLastCalledWith(0.3, 'new');
   });
   it('retires deleted fields and delegated callbacks after reset or replacement', () => {
-    const t = setup(); const select = vi.fn(), close = vi.fn(); let saved: ((value: string) => void) | undefined;
+    const t = setup(); t.project(); t.editor.handle('Enter', 'Enter');
+    expect(t.submit).not.toHaveBeenCalled(); expect(t.cancel).toHaveBeenCalledOnce();
+    expect(t.status).toHaveBeenLastCalledWith('This property is no longer editable.');
+    const select = vi.fn(), close = vi.fn(); let saved: ((value: string) => void) | undefined;
     t.editor.delegate<string>({ active: () => true, open: done => { saved = done; return close; }, select, cancel: vi.fn() });
     t.editor.reset(); saved!('old'); expect(close).toHaveBeenCalledOnce(); expect(select).not.toHaveBeenCalled();
   });

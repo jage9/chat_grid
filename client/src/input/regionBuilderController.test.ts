@@ -297,3 +297,39 @@ it('reconciles removed region properties before interpreting an adjustment', () 
   test.controller.handleRegionActions('ArrowRight', 'ArrowRight');
   expect(test.send.mock.lastCall![0]).toMatchObject({ field: 'startX', operation: 'next' });
 });
+
+it('keeps a stale region draft for informed retry against the current revision', () => {
+  const t = setup(); t.state.regions.set('room', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  editFirstRegion(t.controller); t.controller.handleRegionActions('Enter', 'Enter');
+  t.state.nicknameInput = 'My draft'; t.controller.handleRegionEdit('Enter', 'Enter');
+  const requestId = t.send.mock.lastCall![0].requestId;
+  t.state.regions.set('room', { ...t.state.regions.get('room')!, name: 'Current server name' });
+  t.controller.handleRegionActionResult({ ok: false, action: 'update', requestId, message: 'Changed.' });
+  expect(t.state.mode).toBe('worldBuilderRegionEdit'); expect(t.state.nicknameInput).toBe('My draft');
+  expect(t.updateStatus).toHaveBeenLastCalledWith('Changed. Current value: Current server name. Your draft: My draft.');
+  t.controller.handleRegionEdit('Enter', 'Enter');
+  expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'name', value: 'My draft', expectedRevision: t.state.regions.get('room')!.editor!.revision });
+});
+
+it('uses projected mobile constraints and preserves region field focus on cancel', () => {
+  const t = setup(); t.state.regions.set('room', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  editFirstRegion(t.controller); t.controller.handleRegionActions('ArrowDown', 'ArrowDown'); t.controller.handleRegionActions('Enter', 'Enter');
+  expect(t.controller.getRegionTextEntry()).toMatchObject({ label: 'Start X', inputMode: 'text', maxLength: 64 });
+  t.controller.handleRegionEdit('Escape', 'Escape'); expect(t.updateStatus).toHaveBeenLastCalledWith('Start X: 1');
+  t.controller.handleRegionActions('Enter', 'Enter');
+  const fields = t.state.regions.get('room')!.editor!.fields;
+  fields.splice(fields.findIndex(row => row.id === 'startX'), 1);
+  t.controller.handleRegionEdit('Enter', 'Enter');
+  expect(t.send).not.toHaveBeenCalled(); expect(t.state.mode).toBe('worldBuilderRegionActions');
+  expect(t.updateStatus).toHaveBeenLastCalledWith('This property is no longer editable.');
+});
+
+it('rechecks changed region field limits and permission through the open editor', () => {
+  const t = setup(); t.state.regions.set('room', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  editFirstRegion(t.controller); t.controller.handleRegionActions('Enter', 'Enter'); t.state.nicknameInput = 'Long draft';
+  t.state.regions.get('room')!.editor!.fields.find(row => row.id === 'name')!.maxLength = 3;
+  t.controller.handleRegionEdit('Enter', 'Enter');
+  expect(t.updateStatus).toHaveBeenLastCalledWith('Name must contain 1 to 3 characters.'); expect(t.send).not.toHaveBeenCalled();
+  t.state.builderCatalog.root = []; t.controller.handleRegionEdit('Enter', 'Enter');
+  expect(t.state.mode).toBe('normal'); expect(t.send).not.toHaveBeenCalled();
+});

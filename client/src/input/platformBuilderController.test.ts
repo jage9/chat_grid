@@ -27,11 +27,12 @@ function setup() {
   const back = vi.fn();
   const openConfirmation = vi.fn();
   const openOptionSelector = vi.fn();
+  const closeOptionSelector = vi.fn(() => true);
   const cancel = vi.fn();
   const controller = createPlatformBuilderController({
     state, send, updateStatus, announceMenuEntry: vi.fn(),
     blip: vi.fn(), confirm: vi.fn(), cancel, applyTextInputEdit: vi.fn(),
-    setReplaceTextOnNextType: vi.fn(), openOptionSelector, openConfirmation,
+    setReplaceTextOnNextType: vi.fn(), openOptionSelector, closeOptionSelector, openConfirmation,
   }, back);
   function replyDraft() {
     expect(send.mock.lastCall![0].type).toBe('platform_new');
@@ -40,7 +41,7 @@ function setup() {
     controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, message: '', draft, fields });
     send.mockClear();
   }
-  return { controller, state, send, updateStatus, back, openConfirmation, openOptionSelector, cancel, replyDraft };
+  return { controller, state, send, updateStatus, back, openConfirmation, openOptionSelector, closeOptionSelector, cancel, replyDraft };
 }
 
 describe('platform coordinate editing', () => {
@@ -116,7 +117,7 @@ describe('platform coordinate editing', () => {
     replyDraft();
     controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('Enter', 'Enter');
-    expect(controller.getTextEntry()).toMatchObject({ label: 'Start X', inputMode: 'text', maxLength: 8 });
+    expect(controller.getTextEntry()).toMatchObject({ label: 'Start X', inputMode: 'text', maxLength: 64 });
     state.nicknameInput = '-100';
     controller.handleEdit('Enter', 'Enter');
     expect(state.mode).toBe('worldBuilderPlatformActions');
@@ -452,4 +453,47 @@ it('reconciles a removed selected property before interpreting adjustment input'
   fields.splice(fields.findIndex(row => row.id === 'name'), 1);
   test.controller.handleActions('ArrowRight', 'ArrowRight');
   expect(test.send.mock.lastCall![0]).toMatchObject({ field: 'startX', operation: 'next' });
+});
+
+it('keeps a stale platform draft for informed retry against the current revision', () => {
+  const t = setup(); t.controller.openList(); t.controller.handleList('ArrowDown', 'ArrowDown'); t.controller.handleList('Enter', 'Enter');
+  t.controller.handleActions('Enter', 'Enter'); t.state.nicknameInput = 'My draft'; t.controller.handleEdit('Enter', 'Enter');
+  const requestId = t.send.mock.lastCall![0].requestId;
+  t.state.platforms.set('ground', { ...t.state.platforms.get('ground')!, name: 'Current server name' });
+  t.controller.handleActionResult({ ok: false, requestId, message: 'Changed.' });
+  expect(t.state.mode).toBe('worldBuilderPlatformEdit'); expect(t.state.nicknameInput).toBe('My draft');
+  expect(t.updateStatus).toHaveBeenLastCalledWith('Changed. Current value: Current server name. Your draft: My draft.');
+  t.controller.handleEdit('Enter', 'Enter');
+  expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'name', value: 'My draft', expectedRevision: t.state.platforms.get('ground')!.editor!.revision });
+});
+
+it('returns to the same platform property and retires edits whose projected field disappears', () => {
+  const t = setup(); t.controller.openList(); t.controller.handleList('ArrowDown', 'ArrowDown'); t.controller.handleList('Enter', 'Enter');
+  t.controller.handleActions('ArrowDown', 'ArrowDown'); t.controller.handleActions('Enter', 'Enter');
+  t.controller.handleEdit('Escape', 'Escape'); expect(t.updateStatus).toHaveBeenLastCalledWith('Start X: 0');
+  t.controller.handleActions('Enter', 'Enter');
+  const fields = t.state.platforms.get('ground')!.editor!.fields;
+  fields.splice(fields.findIndex(row => row.id === 'startX'), 1);
+  t.controller.handleEdit('Enter', 'Enter');
+  expect(t.send).not.toHaveBeenCalled(); expect(t.state.mode).toBe('worldBuilderPlatformActions');
+  expect(t.updateStatus).toHaveBeenLastCalledWith('This property is no longer editable.');
+});
+
+it('retires a platform delegated choice on reset and does not accept its late callback', () => {
+  const t = setup(); t.controller.openList(); t.controller.handleList('ArrowDown', 'ArrowDown'); t.controller.handleList('Enter', 'Enter');
+  for (let i = 0; i < 6; i++) t.controller.handleActions('ArrowDown', 'ArrowDown');
+  t.controller.handleActions('Enter', 'Enter');
+  const request = t.openOptionSelector.mock.lastCall![0];
+  t.controller.reset(); request.onSelect('wood');
+  expect(t.closeOptionSelector).toHaveBeenCalledExactlyOnceWith(request); expect(t.send).not.toHaveBeenCalled();
+});
+
+it('rechecks changed platform field limits and permission through the open editor', () => {
+  const t = setup(); t.controller.openList(); t.controller.handleList('ArrowDown', 'ArrowDown'); t.controller.handleList('Enter', 'Enter');
+  t.controller.handleActions('Enter', 'Enter'); t.state.nicknameInput = 'Long draft';
+  t.state.platforms.get('ground')!.editor!.fields.find(row => row.id === 'name')!.maxLength = 3;
+  t.controller.handleEdit('Enter', 'Enter');
+  expect(t.updateStatus).toHaveBeenLastCalledWith('Name must contain 1 to 3 characters.'); expect(t.send).not.toHaveBeenCalled();
+  t.state.builderCatalog.root = []; t.controller.handleEdit('Enter', 'Enter');
+  expect(t.state.mode).toBe('normal'); expect(t.send).not.toHaveBeenCalled();
 });

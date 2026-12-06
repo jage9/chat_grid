@@ -24,7 +24,11 @@ export function createFieldEditorSession(deps: {
   let submitted = false;
   let pendingField: { id: string; revision?: string; draft: string; text: boolean; active: () => boolean } | null = null;
   let releaseDelegate: (() => void) | undefined;
-  function limit(): number { return edit?.metadata()?.maxLength ?? 100; }
+  function limit(): number {
+    const metadata = edit?.metadata();
+    if (metadata?.maxLength !== undefined) return metadata.maxLength;
+    return metadata?.range ? 64 : 100;
+  }
   function reset() { releaseDelegate?.(); releaseDelegate = undefined; edit = null; submitted = false; pendingField = null; epoch += 1; deps.setReplace(false); }
   return {
     get field() { return pendingField?.id ?? edit?.id; },

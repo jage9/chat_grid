@@ -561,11 +561,15 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     getPlatformTextEntry: platformBuilderController.getTextEntry,
     handleRegionActions: regionBuilderController.handleActions,
     handleRegionEdit: regionBuilderController.handleEdit,
+    getRegionTextEntry: regionBuilderController.getTextEntry,
+    getEditingRegionMaxLength: regionBuilderController.getEditingMaxLength,
     handleRegionActionResult: regionBuilderController.handleActionResult,
     handleAmbianceList: ambianceBuilderController.handleList,
     handleAmbianceActions: ambianceBuilderController.handleActions,
     handleAmbianceEdit: ambianceBuilderController.handleEdit,
     getEditingAmbiancePropertyLabel: ambianceBuilderController.getEditingPropertyLabel,
+    getAmbianceTextEntry: ambianceBuilderController.getTextEntry,
+    getEditingAmbianceMaxLength: ambianceBuilderController.getEditingMaxLength,
     handleActionResult(message: {
       ok: boolean;
       action: 'add' | 'resize' | 'slide' | 'rotate' | 'update' | 'delete';

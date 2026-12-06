@@ -386,6 +386,8 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
   }
 
   return {
+    getTextEntry: () => fieldEditor.getTextEntry(),
+    getEditingMaxLength: () => fieldEditor.maxLength(),
     setTypes(_next: AmbianceType[]) {
       fieldEditor.reset(); fields.reset();
       ambianceRequests.reset();

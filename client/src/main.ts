@@ -1396,7 +1396,8 @@ function textInputMaxLengthForMode(mode: typeof state.mode): number | null {
   if (draftEditor) return draftEditor.getEditingMaxLength();
   if (mode === 'worldBuilderPlatformEdit') return worldBuilderController.getEditingPlatformMaxLength();
   if (mode === 'worldBuilderPropertyEdit') return 200;
-  if (mode === 'worldBuilderAmbianceEdit' || mode === 'worldBuilderRegionEdit') return 100;
+  if (mode === 'worldBuilderAmbianceEdit') return worldBuilderController.getEditingAmbianceMaxLength();
+  if (mode === 'worldBuilderRegionEdit') return worldBuilderController.getEditingRegionMaxLength();
   return null;
 }
 
@@ -3186,7 +3187,7 @@ function getMobileTextEntry(): MobileTextEntry | null {
     return { label: field?.label ?? '', value: state.nicknameInput, maxLength, inputMode: 'text', submitLabel: state.checkpointUi?.pages.home.find(row => row.id === 'save')?.label ?? '' };
   }
   if (state.mode === 'worldBuilderRegionEdit') {
-    return { label: 'Region name', value: state.nicknameInput, maxLength, inputMode: 'text', submitLabel: 'Save' };
+    return worldBuilderController.getRegionTextEntry();
   }
   const draftEditor = worldBuilderController.draftTextEditor(state.mode);
   if (draftEditor) return draftEditor.getTextEntry();
@@ -3194,8 +3195,7 @@ function getMobileTextEntry(): MobileTextEntry | null {
     return worldBuilderController.getPlatformTextEntry();
   }
   if (state.mode === 'worldBuilderAmbianceEdit') {
-    const label = worldBuilderController.getEditingAmbiancePropertyLabel();
-    return { label, value: state.nicknameInput, maxLength, inputMode: label === 'Name' ? 'text' : 'decimal', submitLabel: 'Save' };
+    return worldBuilderController.getAmbianceTextEntry();
   }
   if (state.mode === 'worldBuilderPropertyEdit') {
     const label = worldBuilderController.getEditingPropertyLabel();
