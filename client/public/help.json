@@ -172,7 +172,7 @@
         },
         {
           "keys": "Shift+E",
-          "description": "Select voice effect"
+          "description": "Edit the ordered voice effects chain"
         },
         {
           "keys": "Underscore or Plus",

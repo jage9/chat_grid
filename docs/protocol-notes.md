@@ -15,6 +15,8 @@ Admin user and role list requests can carry a `requestId`. The grid echoes it on
 
 `item_actions` accepts a correlated `requestId`, an optional `itemId`, and `nearby` to select held items and items on the caller's square. The grid replies with `item_actions_result`, containing an `items` map from item ID to ordered action rows with stable `id`, `label` and `tooltip` values. A missing item produces an empty map. A present item with no applicable actions has an empty list.
 
+Playlist item rows use `playback_next`, `playback_previous`, `playback_repeat`, and `playback_shuffle`. The client sends `item_playback_action` with the item ID, operation, and `expectedRevision` from the selected action row. The grid rechecks eligibility and the current action revision before applying it. The resulting item snapshot broadcasts `soundPlayback`. Its playback sequence changes when the source restarts. Repeat and shuffle change the action revision while playback continues. The grid advances finite tracks using a duration declared by the playlist or measured by a bounded source check.
+
 The browser client requests this projection for item menus and keyboard selection, then refreshes the selected item's eligibility when an action is activated. Remote edit, duplication and transfer follow the current grants. Pickup requires proximity. Delete is omitted for a moving elevator or one occupied by any player. Inspection remains available locally. Existing mutation packets validate the live state again when executed, including after a confirmation or target-selection screen.
 Normal-mode chat, private chat and nickname commands use `command_text_request` with a request ID and semantic command ID. Choosing a private recipient from the users list also sends the connection's `targetId`. The grid checks the grant and recipient and returns `command_text_result` with a denial or a prompt containing the title, field label, initial value, maximum length in Unicode code points and submit-button label. The browser client correlates the reply with the current command. Submissions use `chat_submit` or `update_nickname`, which recheck permission at submission.
 
@@ -223,7 +225,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - Maintainer note: the current server-owned command/menu metadata definitions live in `server/app/ui_metadata.py`.
 - Client item UI requires this metadata from the server; there is no fallback item definition map.
 - Client property help/type rendering is metadata-driven; it does not infer fallback types/tooltips from hardcoded key heuristics.
-- `visibleWhen` supports equality checks and string negation via `!` prefix (example: `{"mediaEffect": "!off"}`).
+- `visibleWhen` supports equality checks and string negation. For example, `{"emitSound": "!"}` offers the field when an emitted sound is set.
 
 ## Validation Boundaries
 
@@ -277,6 +279,9 @@ This is a behavior guide for packet semantics beyond raw schemas.
 
 - `welcome.ambiances` contains server-owned inclusive rectangles: `id`, `name`, `soundId`, `floorZ`, `startX`, `startY`, `endX`, `endY`, `volume`, `fadeDistance`.
 - `welcome.worldConfig.ambianceTypes` contains the server-discovered `{id, title, url}` sound catalog.
+- `welcome.worldConfig.soundLibrary`, `world_restored.soundLibrary`, and `sound_library_update.sounds` carry the grid's public resource catalog. Client playback resolves a `sound:<id>` reference through that catalog. Direct existing sound URLs still play through their usual path. A removed or missing asset resolves silently and its assigned field appears in World issues.
+- `sound_library` requests one ordered list for a picker or applies one source management action. A matching `sound_library_result` contains effective link and upload capabilities and any source-specific controls. The grid checks the current role again when applying the action. `replace_all` checks the replacement against every affected sound field before applying changes.
+- `begin_upload` returns an upload ID and permitted chunk size. Send each base64 `upload_chunk` using that ID and wait for its acknowledgement before the next chunk. `finish_upload` verifies the audio or playlist and publishes a resource. A client may abandon staged bytes with `cancel_upload`. Bytes have a configurable 25 MB default limit and uploaded recordings use immutable media URLs with HTTP range support.
 - `ambiance_add` creates a default one-square region at the caller's position; its name is Ambiance, the first configured sound is selected, volume is 25, and Fade distance is 5.
 - `builder_authoring` with `kind: "ambiance"` accepts the selected field and its observed revision. The grid resolves sound, volume, fade, name and rectangle edits. `ambiance_delete` takes the ID and revision shown at confirmation.
 - Every mutation requires `world.structure.edit`. Bounds, minimum area, sound selection, and numeric/name validation are server-owned. Overlap is allowed.
@@ -548,3 +553,7 @@ ramp square and the floor square with the same coordinates is a new arrival. Inc
 Elevator sound uses `welcome.worldConfig.elevatorAcoustics`, with `soundTransmission: 0.25` and `occlusionLowpassHz: 800` while the cabin is closed. The browser applies the wall barrier gain and cutoff curves as door phases open and close. Each distinct cabin contributes one barrier.
 
 `elevator_position` carries `itemId` and integer `z` for a moving cabin. This transient height drives cabin ambience spatial position and range, including an empty car passing a listener. Welcome and item snapshots include optional `elevatorTravelZ` for a car in transit, so a joining client starts at the current height. Arrival uses the normal item upsert to clear it. Riders and carried items retain the existing authoritative progressive position updates. Intermediate heights are excluded from saved item state and checkpoints.
+
+### Effect editing
+
+`effect_editor` requests the ordered menu for an item, ambiance, or local microphone chain. `effect_editor_result` supplies the current revision, stage list, labels, help and applicable operations. Send the offered operation with the revision that produced it. The grid rechecks item or builder access and refreshes a stale menu before another edit. World edits publish the usual item or ambiance update. Microphone settings stay per device. Existing single effects on saved items load as one-stage chains. Each listener renders the same authored chain with their own source distance for speaker delay.

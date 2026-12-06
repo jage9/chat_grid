@@ -6,9 +6,8 @@ import motionAudio from '../../server/app/motion_audio.json';
 import { PeerTravelatorAudio } from './audio/peerTravelatorAudio';
 import { AudioEngine, type SpatialAudioPosition } from './audio/audioEngine';
 import { resolveWorldItemSourcePosition } from './audio/worldItemPosition';
-import {
-  EFFECT_SEQUENCE,
-} from './audio/effects';
+import { createEffectEditor } from './input/effectEditor';
+import { EffectPreview } from './audio/effectPreview';
 import {
   RadioStationRuntime,
 } from './audio/radioStationRuntime';
@@ -52,6 +51,8 @@ import {
 } from './input/mobileController';
 import { getEditSessionAction } from './input/editSession';
 import { createOptionSelector } from './input/optionSelector';
+import { createSoundLibraryController } from './input/soundLibraryController';
+import { createSoundCatalog } from './state/soundCatalog';
 import { createElevatorControls } from './items/types/elevator/controls';
 import { createConfirmationController } from './input/confirmationController';
 import { formatSteppedNumber, snapNumberToStep } from './input/numeric';
@@ -93,7 +94,7 @@ import { createItemPropertyPresentation } from './items/itemPropertyPresentation
 import { ItemBehaviorRegistry } from './items/types/behaviorRegistry';
 import { SettingsStore } from './settings/settingsStore';
 import { VoiceMutePreferences } from './settings/voiceMutePreferences';
-import { getItemActions } from './input/itemActions';
+import { getItemActions, playlistAction } from './input/itemActions';
 import { createItemActionRequests } from './items/itemActionRequests';
 import { createWorldReadouts, presentArrival } from './input/worldReadouts';
 import { getUserActions } from './input/userActions';
@@ -303,6 +304,7 @@ dom.appVersion.textContent = APP_VERSION
   ? `Another AI experiment with Jage. Version ${APP_VERSION}`
   : 'Another AI experiment with Jage. Version unknown';
 const DEFAULT_GRID_NAME = 'Chat Grid';
+const soundCatalog = createSoundCatalog();
 const SYSTEM_SOUND_URLS = {
   logon: withBase('sounds/logon.ogg'),
   logout: withBase('sounds/logout.ogg'),
@@ -380,7 +382,17 @@ function itemAcousticMix(item: WorldItem) {
   }, listener);
 }
 
-const ambianceRuntime = new AmbianceRuntime(audio, resolveWorldAcousticMix);
+const ambianceRuntime = new AmbianceRuntime(audio, resolveWorldAcousticMix, (reference) => {
+  const sound = soundCatalog.find(reference);
+  if (!sound?.url || sound.kind === 'playlist') return undefined;
+  return { id: sound.id, title: sound.name, url: resolveIncomingSoundUrl(reference), kind: sound.kind };
+});
+
+function reportLocalPlaybackFailure(itemId: string): void {
+  const item = state.items.get(itemId);
+  if (item) updateStatus(`Couldn't play ${item.title}. Use Retry audio in Item actions.`);
+}
+
 const radioRuntime = new RadioStationRuntime(
   audio,
   getItemSpatialConfig,
@@ -390,6 +402,8 @@ const radioRuntime = new RadioStationRuntime(
     worldItemAcousticZoneId(item, state),
     state.items,
   ),
+  resolveIncomingSoundUrl,
+  reportLocalPlaybackFailure,
 );
 const itemEmitRuntime = new ItemEmitRuntime(
   audio,
@@ -401,6 +415,8 @@ const itemEmitRuntime = new ItemEmitRuntime(
     worldItemAcousticZoneId(item, state),
     state.items,
   ),
+  undefined,
+  reportLocalPlaybackFailure,
 );
 const elevatorAudioRuntime = new ElevatorAudioRuntime(
   audio,
@@ -632,7 +648,7 @@ const itemBehaviorRegistry = new ItemBehaviorRegistry({
 audio.setOutputMode(outputMode);
 audio.setSpatialMode(settings.loadSpatialMode());
 
-loadEffectLevels();
+audio.setVoiceEffects(settings.loadVoiceEffects());
 loadAudioLayerState();
 loadMicInputGain();
 loadMasterVolume();
@@ -726,12 +742,43 @@ const gridSettingsController = createGridSettingsController({
   focusGrid: () => dom.canvas.focus({ preventScroll: true }),
   setReplaceTextOnNextType: value => { replaceTextOnNextType = value; },
 });
+const effectPreview = new EffectPreview(audio, updateStatus);
+let previewingMicrophone = false;
+const effectEditor = createEffectEditor({
+  enter: () => { state.mode = 'effectSelect'; }, active: () => state.mode === 'effectSelect',
+  send: packet => signaling.send(packet), status: updateStatus, blip: () => audio.sfxUiBlip(),
+  voice: () => audio.getVoiceEffects(),
+  applyVoice: (chain, index) => { audio.setVoiceEffects(chain, index); settings.saveVoiceEffects(chain); },
+  preview: (target, id, chain) => {
+    if (target === 'voice') {
+      if (previewingMicrophone) { audio.setLoopbackEnabled(false); previewingMicrophone = false; updateStatus('Preview stopped.'); }
+      else if (audio.isLoopbackEnabled()) updateStatus('Microphone monitor is already on.');
+      else if (mediaSession.getOutboundStream()) { audio.setLoopbackEnabled(true); previewingMicrophone = true; updateStatus('Microphone preview on.'); }
+      else updateStatus('Enable the microphone to preview voice effects.');
+      return;
+    }
+    const item = state.items.get(id);
+    const ambiance = state.ambiances.get(id);
+    const url = target === 'item'
+      ? resolveIncomingSoundUrl(String(item?.soundPlayback?.url ?? item?.params.emitSound ?? item?.emitSound ?? ''))
+      : ambianceRuntime.soundType(ambiance?.soundId ?? '')?.url;
+    void effectPreview.toggle(url ?? '', chain);
+  },
+  updatePreview: chain => effectPreview.update(chain),
+  stopPreview: () => { effectPreview.stop(); if (previewingMicrophone) audio.setLoopbackEnabled(false); previewingMicrophone = false; },
+});
 const optionSelector = createOptionSelector({
   state,
   announceMenuEntry,
   updateStatus,
   blip: () => audio.sfxUiBlip(),
   cancel: () => audio.sfxUiCancel(),
+});
+const soundLibrary = createSoundLibraryController({
+  send: message => signaling.send(message),
+  url: resolveIncomingSoundUrl,
+  blip: () => audio.sfxUiBlip(),
+  previewVolume: () => audio.getMasterVolume() / 100,
 });
 const elevatorControls = createElevatorControls({
   state,
@@ -768,6 +815,7 @@ const doorControls = createDoorControls({
   keypadSound: (name) => audio.playSample(resolveIncomingSoundUrl(`/sounds/${name}.ogg`), 1, 0, true),
 });
 const worldBuilderController = createWorldBuilderController({
+  openEffects: (id, back) => effectEditor.open('ambiance', id, back),
   editDoors: doorControls.edit,
   state,
   send: (message) => signaling.send(message),
@@ -781,6 +829,11 @@ const worldBuilderController = createWorldBuilderController({
     replaceTextOnNextType = value;
   },
   openOptionSelector: (request) => optionSelector.open(request),
+  openSoundPicker: (request) => {
+    soundLibrary.open(request);
+    return true;
+  },
+  closeSoundPicker: (request) => soundLibrary.close(request),
   openConfirmation: (request) => confirmationController.open(request),
   closeOptionSelector: (request) => optionSelector.close(request),
   closeConfirmation: (request) => confirmationController.close(request),
@@ -969,17 +1022,6 @@ function updateConnectAvailability(): void {
 }
 
 /** Restores persisted outbound effect levels from local storage. */
-function loadEffectLevels(): void {
-  const parsed = settings.loadEffectLevels();
-  if (!parsed) return;
-  audio.setEffectLevels(parsed);
-}
-
-/** Persists current outbound effect levels to local storage. */
-function persistEffectLevels(): void {
-  settings.saveEffectLevels(audio.getEffectLevels());
-}
-
 /** Restores local audio-layer toggles and applies initial voice-layer state. */
 function loadAudioLayerState(): void {
   audioLayers = settings.loadAudioLayers();
@@ -1198,7 +1240,7 @@ function classifySystemMessageSound(message: string): keyof typeof SYSTEM_SOUND_
 
 /** Resolves incoming sound references to playable URLs, including proxy routing when needed. */
 function resolveIncomingSoundUrl(url: string): string {
-  const raw = String(url || '').trim();
+  const raw = soundCatalog.url(String(url || '').trim());
   if (!raw) return '';
   const lowered = raw.toLowerCase();
   if (lowered === 'none' || lowered === 'off') return '';
@@ -1212,6 +1254,7 @@ function resolveIncomingSoundUrl(url: string): string {
   if (raw.startsWith('sounds/')) {
     return withBase(raw);
   }
+  if (raw.startsWith('/auth/session/sounds/')) return withBase(raw.slice(1));
   return raw;
 }
 
@@ -1634,6 +1677,7 @@ function handleAuthPermissions(message: Extract<IncomingMessage, { type: 'auth_p
   const hadVoiceSend = authController.getVoiceSendAllowed();
   authController.handleAuthPermissions(message);
   worldBuilderController.reconcileAccess();
+  soundLibrary.reconcileAccess();
   if (itemPropertyEditor.ownsCurrentScreen()) itemInteractionController.reconcileAccess();
   microphoneCapture.onVoicePermissionChange(hadVoiceSend, authController.getVoiceSendAllowed());
   if (hadVoiceSend && !authController.getVoiceSendAllowed()) {
@@ -1747,6 +1791,8 @@ function cancelReconnect(): void {
 
 /** Tears down active session state, media, peers, and UI back to pre-connect mode. */
 function disconnect(terminalReason?: string): void {
+  soundLibrary.close();
+  soundCatalog.clear();
   state.commandAccess = undefined;
   state.serverCapabilities = [];
   mainCommandMenu.cancel();
@@ -1755,6 +1801,7 @@ function disconnect(terminalReason?: string): void {
   mainCommandRows = [];
   chatSubmission.reset();
   itemActionRequests.reset();
+  effectEditor.reset();
   worldReadouts.reset();
   privateChatTarget = null;
   privateNicknameCompose = false;
@@ -1792,6 +1839,8 @@ async function connectLiveKit(url: string, token: string): Promise<void> {
 }
 
 const onAppMessage = createOnMessageHandler({
+  handleSoundLibraryResult: soundLibrary.result,
+  setSoundLibrary: soundCatalog.replace,
   handleMovementLanding: () => {
     travelatorPresentation.observe(audioLayers.world);
     void refreshAudioSubscriptions(true);
@@ -1907,6 +1956,7 @@ const onAppMessage = createOnMessageHandler({
   handleElevatorStatus: (message) => elevatorControls.handleStatus(message),
   handlePeerTeleport: () => {},
   handleWorldRestored: () => {
+    soundLibrary.close();
     commandText.cancel();
     activeCommandPrompt = null;
     travelatorPresentation.cleanup();
@@ -1951,6 +2001,7 @@ const onAppMessage = createOnMessageHandler({
 
 /** Handles signaling packets with heartbeat/restart metadata before app-level dispatch. */
 async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => void): Promise<void> {
+  if (message.type === 'effect_editor_result') { effectEditor.receive(message); return; }
   if (message.type === 'grid_branding') {
     applyGridName(message.gridName);
     return;
@@ -1967,6 +2018,7 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
     if (!acceptWelcome(message, refreshClientIfVersionDiffers, () => signaling.send({ type: 'welcome_ready' }))) return;
     adminController.resetPendingLists();
     gridSettingsController.reset();
+    effectEditor.reset();
     itemPropertyEditor.reset();
     chatSubmission.setPolicy(message.worldConfig?.chatDeliveryPolicy ?? null);
     applyGridName(message.serverInfo?.gridName);
@@ -2081,17 +2133,13 @@ function adjustMasterVolumeCommand(step: number): void {
 }
 
 function openEffectSelectCommand(): void {
-  const currentEffect = audio.getCurrentEffect();
-  const currentIndex = EFFECT_SEQUENCE.findIndex((effect) => effect.id === currentEffect.id);
-  state.effectSelectIndex = currentIndex >= 0 ? currentIndex : 0;
-  state.mode = 'effectSelect';
-  announceMenuEntry('Effects', EFFECT_SEQUENCE[state.effectSelectIndex].label);
+  effectEditor.open('voice', '', () => { state.mode = 'normal'; updateStatus('Grid.'); });
 }
 
 function adjustEffectValueCommand(step: number): void {
   const adjusted = audio.adjustCurrentEffectLevel(step);
   if (!adjusted) return;
-  persistEffectLevels();
+  settings.saveVoiceEffects(audio.getVoiceEffects());
   audio.sfxEffectLevel(adjusted.value === adjusted.defaultValue);
   updateStatus(`${adjusted.label} ${adjusted.value}`);
 }
@@ -2405,7 +2453,13 @@ const mainModeCommandHandlers: Record<MainModeCommand, () => void> = {
 };
 
 function itemContextActions(itemId: string) {
-  return getItemActions(itemActionRequests.get(itemId), (action) => {
+  const offered = itemActionRequests.get(itemId);
+  const actions = getItemActions(offered, (action) => {
+    const packet = playlistAction(action, itemId, offered.find(entry => entry.id === action)?.expectedRevision);
+    if (packet) {
+      signaling.send(packet);
+      return;
+    }
     itemActionRequests.request(itemId, false, () => {
       if (!itemActionRequests.get(itemId).some((entry) => entry.id === action)) {
         updateStatus('This item action is no longer available.'); audio.sfxUiCancel(); return;
@@ -2422,6 +2476,15 @@ function itemContextActions(itemId: string) {
       }
     });
   });
+  const runtime = state.items.get(itemId)?.type === 'radio_station' ? radioRuntime : itemEmitRuntime;
+  if (runtime.canRetry(itemId)) actions.push({
+    id: 'retry_audio', label: 'Retry audio', shortcut: '', section: 'Item actions',
+    tooltip: 'Retry playback on this device.', run: () => {
+      runtime.retry(itemId);
+      updateStatus('Retrying audio.');
+    },
+  });
+  return actions;
 }
 
 function openItemContext(itemId: string): void {
@@ -2703,31 +2766,6 @@ function handleMicGainEditModeInput(code: string, key: string, ctrlKey: boolean)
 }
 
 /** Handles effect menu list navigation and selection. */
-function handleEffectSelectModeInput(code: string, key: string): void {
-  const control = handleListControlKey(code, key, EFFECT_SEQUENCE, state.effectSelectIndex, (effect) => effect.label);
-  if (control.type === 'move') {
-    state.effectSelectIndex = control.index;
-    updateStatus(EFFECT_SEQUENCE[state.effectSelectIndex].label);
-    audio.sfxUiBlip();
-    return;
-  }
-
-  if (control.type === 'select') {
-    const selected = EFFECT_SEQUENCE[state.effectSelectIndex];
-    const effect = audio.setOutboundEffect(selected.id);
-    state.mode = 'normal';
-    updateStatus(effect.label);
-    audio.sfxUiBlip();
-    return;
-  }
-
-  if (control.type === 'cancel') {
-    state.mode = 'normal';
-    updateStatus('Cancelled.');
-    audio.sfxUiCancel();
-  }
-}
-
 function travelToListTarget(targetKind: 'user' | 'item', targetId: string | undefined): void {
   if (!targetId) return;
   state.mode = 'normal';
@@ -2909,6 +2947,7 @@ function handleAdminRoleNameEditModeInput(code: string, key: string, ctrlKey: bo
 }
 
 const itemPropertyEditor = createItemPropertyEditor({
+  openEffects: (id, back) => effectEditor.open('item', id, back),
   state,
   signalingSend: (message) => signaling.send(message as OutgoingMessage),
   getItemPropertyValue,
@@ -2916,6 +2955,12 @@ const itemPropertyEditor = createItemPropertyEditor({
   isItemPropertyEditable,
   getItemPropertyOptionValues,
   openOptionSelector: (request) => optionSelector.open(request),
+  openSoundPicker: (request) => {
+    if (!state.serverCapabilities.includes('sound_library')) return false;
+    soundLibrary.open(request);
+    return true;
+  },
+  closeSoundPicker: (request) => soundLibrary.close(request),
   describeItemPropertyHelp,
   closeOptionSelector: (request) => optionSelector.close(request),
   isOptionSelectorActive: (request) => optionSelector.isActive(request),
@@ -2984,7 +3029,7 @@ function handleModeInput(input: ModeInput): void {
       micGainEdit: ({ code: currentCode, key: currentKey, ctrlKey: currentCtrlKey }) =>
         handleMicGainEditModeInput(currentCode, currentKey, currentCtrlKey),
       commandPalette: ({ code: currentCode, key: currentKey }) => handleCommandPaletteModeInput(currentCode, currentKey),
-      effectSelect: ({ code: currentCode, key: currentKey }) => handleEffectSelectModeInput(currentCode, currentKey),
+      effectSelect: ({ code, key, shiftKey }) => effectEditor.key(code, key, shiftKey),
       helpView: ({ code: currentCode }) => handleHelpViewModeInput(currentCode),
       listUsers: ({ code: currentCode, key: currentKey }) => handleListModeInput(currentCode, currentKey),
       listItems: ({ code: currentCode, key: currentKey }) => handleListItemsModeInput(currentCode, currentKey),

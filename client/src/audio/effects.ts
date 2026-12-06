@@ -1,6 +1,6 @@
-import presets from './effect-presets.json';
+import presets from '../../../server/app/effect_presets.json';
 
-export type EffectId = 'reverb' | 'echo' | 'flanger' | 'high_pass' | 'low_pass' | 'off';
+export type EffectId = 'reverb' | 'echo' | 'flanger' | 'high_pass' | 'low_pass' | 'distortion' | 'tremolo' | 'ring_modulation' | 'wah' | 'delay' | 'off';
 
 export type EffectPreset = { id: EffectId; label: string; defaultValue: number };
 
@@ -10,8 +10,8 @@ export const EFFECT_IDS = new Set<EffectId>(EFFECT_SEQUENCE.map((effect) => effe
 
 export type EffectRuntime = {
   nodes: AudioNode[];
-  flangerLfo: OscillatorNode | null;
-  flangerLfoGain: GainNode | null;
+  oscillators: OscillatorNode[];
+  delays: { node: DelayNode; base: number; perSquare: number; seconds?: number }[];
 };
 
 const reverbImpulseCache = new WeakMap<AudioContext, Map<string, AudioBuffer>>();
@@ -26,11 +26,10 @@ export function disconnectEffectRuntime(runtime: EffectRuntime | null): void {
   for (const node of runtime.nodes) {
     node.disconnect();
   }
-  if (runtime.flangerLfo) {
-    runtime.flangerLfo.stop();
-    runtime.flangerLfo.disconnect();
+  for (const oscillator of runtime.oscillators) {
+    oscillator.stop();
+    oscillator.disconnect();
   }
-  runtime.flangerLfoGain?.disconnect();
 }
 
 export function connectEffectChain(
@@ -39,16 +38,73 @@ export function connectEffectChain(
   destination: AudioNode,
   effect: EffectId,
   effectValue: number,
+  amount = 50,
 ): EffectRuntime {
   const runtime: EffectRuntime = {
     nodes: [],
-    flangerLfo: null,
-    flangerLfoGain: null,
+    oscillators: [], delays: [],
   };
   const effectMix = clampEffectLevel(effectValue) / 100;
 
   if (effect === 'off') {
     input.connect(destination);
+    return runtime;
+  }
+
+  if (effect === 'delay') {
+    const node = audioCtx.createDelay(5);
+    const base = effectMix;
+    node.delayTime.value = base;
+    input.connect(node);
+    node.connect(destination);
+    runtime.nodes.push(node);
+    runtime.delays.push({ node, base, perSquare: clampEffectLevel(amount) / 10000 });
+    return runtime;
+  }
+
+  if (effect === 'distortion' || effect === 'ring_modulation' || effect === 'tremolo' || effect === 'wah') {
+    const depth = clampEffectLevel(amount) / 100;
+    if (effect === 'distortion') {
+      const shaper = audioCtx.createWaveShaper();
+      const drive = 1 + 40 * effectMix;
+      const curve = new Float32Array(2049);
+      for (let i = 0; i < curve.length; i++) {
+        const x = 2 * i / (curve.length - 1) - 1;
+        curve[i] = x * (1 - depth) + depth * Math.tanh(drive * x) / Math.tanh(drive);
+      }
+      shaper.curve = curve;
+      input.connect(shaper);
+      shaper.connect(destination);
+      runtime.nodes.push(shaper);
+      return runtime;
+    }
+    const oscillator = audioCtx.createOscillator();
+    const modulation = audioCtx.createGain();
+    oscillator.frequency.value = effect === 'ring_modulation' ? 20 * 2 ** (6 * effectMix) : 0.25 * 2 ** (6 * effectMix);
+    oscillator.connect(modulation);
+    if (effect === 'wah') {
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 1.5;
+      filter.frequency.value = 1000;
+      modulation.gain.value = depth * 850;
+      modulation.connect(filter.frequency);
+      input.connect(filter);
+      filter.connect(destination);
+      runtime.nodes.push(filter);
+    } else {
+      const gain = audioCtx.createGain();
+      const swing = effect === 'tremolo' ? depth / 2 : depth;
+      gain.gain.value = 1 - swing;
+      modulation.gain.value = swing;
+      modulation.connect(gain.gain);
+      input.connect(gain);
+      gain.connect(destination);
+      runtime.nodes.push(gain);
+    }
+    oscillator.start();
+    runtime.nodes.push(modulation);
+    runtime.oscillators.push(oscillator);
     return runtime;
   }
 
@@ -136,10 +192,50 @@ export function connectEffectChain(
   delay.connect(feedback);
   feedback.connect(delay);
 
-  runtime.flangerLfo = lfo;
-  runtime.flangerLfoGain = lfoGain;
+  runtime.oscillators.push(lfo);
   runtime.nodes.push(delay, feedback, wetGain, lfoGain, dryGain);
   return runtime;
+}
+
+export type EffectStage = { effect: Exclude<EffectId, 'off'>; value: number; amount: number; bypass: boolean };
+
+export function resolveEffectChain(raw: unknown, legacyEffect?: unknown, legacyValue?: unknown): EffectStage[] {
+  const stages = Array.isArray(raw) ? raw : [{ effect: legacyEffect, value: legacyValue }];
+  return stages.slice(0, 12).flatMap(stage => {
+    if (!stage || !EFFECT_IDS.has(stage.effect) || stage.effect === 'off') return [];
+    const level = (n: unknown) => typeof n === 'number' && Number.isFinite(n) ? clampEffectLevel(n) : 50;
+    return [{ effect: stage.effect, value: level(stage.value), amount: level(stage.amount), bypass: stage.bypass === true }];
+  });
+}
+
+/** Connect ordered stages. The caller owns and disconnects its input on rebuild. */
+export function connectEffectStages(ctx: AudioContext, input: AudioNode, destination: AudioNode, stages: readonly EffectStage[]): EffectRuntime {
+  const active = stages.filter(stage => !stage.bypass);
+  const runtime: EffectRuntime = { nodes: [], oscillators: [], delays: [] };
+  let source = input;
+  if (!active.length) input.connect(destination);
+  active.forEach((stage, index) => {
+    const next = index === active.length - 1 ? destination : ctx.createGain();
+    const connected = connectEffectChain(ctx, source, next, stage.effect, stage.value, stage.amount);
+    runtime.nodes.push(...connected.nodes);
+    runtime.oscillators.push(...connected.oscillators);
+    runtime.delays.push(...connected.delays);
+    if (next !== destination) runtime.nodes.push(next);
+    source = next;
+  });
+  return runtime;
+}
+
+/** Delay each listener's copy using the same 3D distance used for positioning. */
+export function setEffectDistance(runtime: EffectRuntime | null, distance: number): void {
+  for (const delay of runtime?.delays ?? []) {
+    const { node, base, perSquare } = delay;
+    const seconds = Math.min(5, base + Math.max(0, distance) * perSquare);
+    if (delay.seconds === seconds) continue;
+    if (delay.seconds === undefined) node.delayTime.setValueAtTime(seconds, node.context.currentTime);
+    else node.delayTime.setTargetAtTime(seconds, node.context.currentTime, 0.02);
+    delay.seconds = seconds;
+  }
 }
 
 /** Returns a cached impulse response for a reverb amount bucket and sample rate. */

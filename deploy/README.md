@@ -125,6 +125,8 @@ ProxyPassReverse /listen/8000/  http://127.0.0.1:8000/
 
 ## 8) PHP Media Proxy
 
+The World Builder sound library uses the same proxy for external audio. Keep the configured allowlist consistent with the audio hosts builders use, including redirect hosts for Dropbox. Use **Test source** to check upstream availability and **Preview** to check playback through your deployment. The server stores uploads in a `sound-files` directory beside the authored world data, and serves them through the existing `auth/session/` proxy location. Set `sounds.max_upload_bytes` in the grid's TOML file to change the default 25 MB upload limit. Include `sound-files` in grid backups along with the authored data.
+
 `deploy/php/media_proxy.php` is copied into your publish directory by `deploy_client.sh`.
 
 When `server/.env` contains `CHGRID_HOST_ORIGIN`, `deploy_client.sh` also generates `media_proxy.config.php` in the publish directory so the proxy can enforce the same origin and validate authenticated sessions without extra Apache-specific config. The generated file derives the local auth-check URL from the selected server config file (default `server/config.toml`), so custom signaling ports and secondary grid configs continue to work, and the proxy reuses `CHGRID_HOST_ORIGIN` for its internal auth check.

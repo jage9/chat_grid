@@ -121,7 +121,11 @@ async def reconcile_world_restore(
             ) != prior or client.id in previous_riders:
                 corrected.append(client)
         await server.delivery.broadcast(
-            WorldRestoredPacket(type="world_restored", **public_world(server))
+            WorldRestoredPacket(
+                type="world_restored",
+                soundLibrary=server.sound_library.catalog(),
+                **public_world(server),
+            )
         )
         for client in corrected:
             await server.delivery.broadcast(client_position_packet(client))

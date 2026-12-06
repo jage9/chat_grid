@@ -13,8 +13,8 @@ def test_radio_accepts_ogg_file_urls(world, stream_url) -> None:
     """Ogg file playback uses the same media reference rules as other audio."""
     client = world.connect("tester", client_id="u1")
     item = ItemService().default_item(client, "radio_station")
-    validated = validate_update(item, {**item.params, "streamUrl": stream_url})
-    assert validated["streamUrl"] == stream_url
+    validated = validate_update(item, {**item.params, "emitSound": stream_url})
+    assert validated["emitSound"] == stream_url.removeprefix("/")
 
 
 def test_radio_validator_preserves_readonly_metadata_fields(tmp_path, world) -> None:
@@ -28,10 +28,10 @@ def test_radio_validator_preserves_readonly_metadata_fields(tmp_path, world) -> 
         **item.params,
         "stationName": "Injected",
         "nowPlaying": "Injected Song",
-        "mediaVolume": 60,
+        "emitVolume": 60,
     }
     validated = validate_update(item, next_params)
 
-    assert validated["mediaVolume"] == 60
+    assert validated["emitVolume"] == 60
     assert validated["stationName"] == "Original Station"
     assert validated["nowPlaying"] == "Original Song"

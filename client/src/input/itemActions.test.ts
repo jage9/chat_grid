@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { getItemActions } from './itemActions';
+import { getItemActions, playlistAction } from './itemActions';
 
 describe('item context actions', () => {
   it('uses server order, labels and help without reconstructing permissions', () => {
@@ -15,5 +15,14 @@ describe('item context actions', () => {
     actions[1].run();
     expect(run).toHaveBeenCalledWith('edit');
     expect(getItemActions([], run)).toEqual([]);
+  });
+
+  it('sends the operator action for the selection shown when the menu opened', () => {
+    const send = vi.fn();
+    const rows = [{ id: 'playback_next', label: 'Next station or track', tooltip: 'Select the next entry for everyone.' }];
+    const result = getItemActions(rows, (action) => send(playlistAction(action, 'radio', 7)));
+    result[0].run();
+    expect(send).toHaveBeenCalledWith({ type: 'item_playback_action', itemId: 'radio', action: 'next', expectedRevision: 7 });
+    expect(playlistAction('playback_previous', 'radio')).toBeUndefined();
   });
 });

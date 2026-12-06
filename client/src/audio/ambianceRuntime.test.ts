@@ -226,7 +226,8 @@ describe('AmbianceRuntime', () => {
     expect(mediaInstall.media).toHaveLength(1);
     expect(mediaInstall.media[0].play).toHaveBeenCalledOnce();
     expect(context.panners).toHaveLength(2);
-    expect(context.gains.map((gain) => (gain as unknown as { gain: FakeParam }).gain.value)).toEqual([0.2, 0.2]);
+    const outputGains = context.gains.filter((gain) => (gain as unknown as { gain: FakeParam }).gain.setTargetAtTime.mock.calls.length);
+    expect(outputGains.map((gain) => (gain as unknown as { gain: FakeParam }).gain.value)).toEqual([0.2, 0.2]);
 
     runtime.update([first, second], listener({ x: 6, y: 3 }), true);
     expect(mediaInstall.media[0].play).toHaveBeenCalledOnce();

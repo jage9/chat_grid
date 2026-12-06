@@ -47,13 +47,13 @@ The grid chooses inspection rows, editable fields and available actions for each
 
 ## Shared emitted sound controls
 
-Items with shared emitter controls support an editable emitted sound through the property editor. Radio stations use their own playback controls. Signs and whiteboards have no emitter. The clock retains its ticking sound by default, and teleporters emit `/sounds/whirr.ogg`; other eligible types start with no emitted sound. Empty text, `none`, or `off` disables the emitter.
+Items with sound playback use the **Emitted sound** field. Signs and whiteboards have no emitter. The clock retains its ticking sound by default, and teleporters emit `/sounds/whirr.ogg`. Other eligible items start with no emitted sound. Choose **No sound** to disable the emitter.
 
 Emitted sound appears first in the audio settings, followed by its volume, range, speed/pitch, tempo, delays, effect, and direction settings.
 
-Volume, range, speed/pitch, tempo, initial delay, loop delay, effect, and directional controls appear only when an emitted sound is set. Facing additionally requires directional audio; effect amount requires an effect other than `off`. Existing type-specific ranges remain in place, including the piano's `5..20` range shared with its notes, which remains visible even without an emitted sound. Emitted audio uses the Items layer and follows the item's location, including while carried. Hearing range includes height at the same scale as horizontal distance. Directional emitters aim along a horizontal compass bearing.
+Volume, range, speed/pitch, tempo, initial delay, loop delay, effect, and directional controls appear only when an emitted sound is set. Facing additionally requires directional audio; the Effects submenu lists the controls for each stage. Existing type-specific ranges remain in place, including the piano's `5..20` range shared with its notes, which remains visible even without an emitted sound. Emitted audio uses the Items layer and follows the item's location, including while carried. Hearing range includes height at the same scale as horizontal distance. Directional emitters aim along a horizontal compass bearing.
 
-Radio retains its stream, volume, effects, range, and facing controls; it has no separate emitted sound or emitted-sound effects.
+Radios use the same sound library and effects as other emitters. Their own playback controls include on/off, channel selection, and now playing.
 
 ## `teleporter`
 
@@ -71,12 +71,11 @@ Radio retains its stream, volume, effects, range, and facing controls; it has no
 ### Defaults
 - Title: `radio`
 - Params:
-  - `streamUrl=""`
+  - `emitSound=""`
   - `enabled=true`
   - `mediaChannel="stereo"`
-  - `mediaVolume=50`
-  - `mediaEffect="off"`
-  - `mediaEffectValue=50`
+  - `emitVolume=50`
+  - `emitEffects=[]`
   - `stationName=""` (server-managed, read-only)
   - `nowPlaying=""` (server-managed, read-only)
   - `facing=0`
@@ -91,13 +90,12 @@ Radio retains its stream, volume, effects, range, and facing controls; it has no
 ### Use
 - `use` toggles `enabled` on/off and broadcasts chat status.
 - `secondary use` reports now-playing metadata (`Playing <song> from <station>`), or `<title> is off` when disabled.
+- A radio with a playlist offers Next station or track, Previous station or track, Repeat, and Shuffle in its item actions. These are shared controls for anyone who can operate the radio. Other radios can use the same playlist with their own selections.
 
 ### Validation
 - `mediaChannel`: `stereo | mono | left | right`
-- `mediaVolume`: integer `0..100`
-- `mediaEffect`: `reverb | echo | flanger | high_pass | low_pass | off`
-- `mediaEffectValue`: number `0..100` with `0.1` precision
-  - Visible only when `mediaEffect != off` (`visibleWhen: {"mediaEffect": "!off"}`)
+- `emitVolume`: integer `0..100`
+- `emitEffects`: ordered effects applied to the emitted audio.
 - `facing`: number `0..360` with step `1`
 - `emitRange`: integer `5..20`
 - `stationName` / `nowPlaying`: server-fetched metadata fields; not editable by clients.
@@ -194,8 +192,7 @@ Radio retains its stream, volume, effects, range, and facing controls; it has no
   - `emitSoundTempo=50`
   - `emitInitialDelay=0`
   - `emitLoopDelay=0`
-  - `emitEffect="off"`
-  - `emitEffectValue=50`
+  - `emitEffects=[]`
   - `useSound=""`
   - `emitSound=""`
 - Global:
@@ -222,12 +219,11 @@ Radio retains its stream, volume, effects, range, and facing controls; it has no
 - `emitSoundTempo`: integer `0..100` (`0=0.5x`, `50=1.0x`, `100=2.0x`) for tempo
 - `emitInitialDelay`: number `0..300` with `0.1` step/precision; delay in seconds before emitted audio starts after enable
 - `emitLoopDelay`: number `0..300` with `0.1` step/precision; delay in seconds between each emitted loop playback
-- `emitEffect`: `reverb | echo | flanger | high_pass | low_pass | off`
-- `emitEffectValue`: number `0..100` with `0.1` precision
+- **Effects** edits an ordered chain on the emitted sound. The chain applies to each emission, including a single play.
 - `useSound`: empty, filename (assumed under `sounds/`), or full URL
 - `emitSound`: empty, filename (assumed under `sounds/`), or full URL
 
-Ogg files work in both sound fields. Put server-hosted files under `client/public/sounds/` and enter the filename, or provide a public audio URL. Radio stream URLs also accept Ogg file URLs.
+Choose a sound from the grid library in either field. Use sound accepts recordings. Emitted sound also accepts live streams and playlists. Existing direct sound references keep their current source until you choose a replacement.
 
 ## `piano`
 

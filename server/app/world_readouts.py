@@ -14,6 +14,7 @@ from .item_catalog import ITEM_TYPE_LABELS
 from .incline_service import Place
 from .locate import distance_squared, locatable_items, locatable_users
 from .item_targets import nearby_items
+from .sound_library_actions import resource_issues
 from .items.types.teleporter.validator import format_destination, parse_destination
 from .models import (
     BroadcastPositionPacket,
@@ -185,7 +186,7 @@ def _world_issues(server: SignalingServer) -> list[str]:
             issues.append(
                 f"{device.title}, teleporter destination at {format_destination(landing)} needs a platform."
             )
-    return issues
+    return [*issues, *resource_issues(server)]
 
 
 def readout(
@@ -198,7 +199,7 @@ def readout(
             row["id"] == "worldIssues"
             for row in builder_menu(actor.permissions or set())
         ):
-            result.text = "Viewing World issues requires permission to edit structures or platforms."
+            result.text = "Viewing World issues requires permission to edit structures, platforms, or sounds."
             return result
         result.issues = _world_issues(server)
         if not result.issues:

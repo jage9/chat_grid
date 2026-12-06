@@ -14,6 +14,7 @@ from pydantic import (
     field_validator,
 )
 from .door_policy import PIN_MAX_LENGTH
+from .sound_library import SoundLibraryRequest
 
 from .names import (
     CHAT_COMPOSE_MAX_LENGTH,
@@ -242,6 +243,40 @@ class LocatedTarget(BaseModel):
     description: str = ""
 
 
+class EffectStage(BaseModel):
+    """One ordered effect, with normalized controls and a reversible bypass."""
+
+    model_config = ConfigDict(extra="forbid")
+    effect: Literal[
+        "echo",
+        "reverb",
+        "flanger",
+        "low_pass",
+        "high_pass",
+        "distortion",
+        "tremolo",
+        "ring_modulation",
+        "wah",
+        "delay",
+    ]
+    value: FiniteFloat = Field(default=50.0, ge=0, le=100)
+    amount: FiniteFloat = Field(default=50.0, ge=0, le=100)
+    bypass: bool = False
+
+
+class EffectEditorPacket(BasePacket):
+    """Inspect a chain or operate on a row from its current revision."""
+
+    type: Literal["effect_editor"]
+    requestId: str = Field(max_length=100)
+    target: Literal["item", "ambiance", "voice"]
+    targetId: str = Field(default="", max_length=128)
+    page: str = Field(default="chain", max_length=20)
+    action: str = Field(default="", max_length=40)
+    revision: str = Field(default="", max_length=128)
+    voice: list[EffectStage] = Field(default_factory=list, max_length=12)
+
+
 class WorldReadoutPacket(BasePacket):
     """Request a current canonical description or list when its UI is opened."""
 
@@ -339,11 +374,12 @@ class ItemActionsPacket(BasePacket):
 
 
 class ItemActionDescriptor(BaseModel):
-    """One stable action presented by both client implementations."""
+    """One stable action and an optional optimistic concurrency revision."""
 
     id: str
     label: str
     tooltip: str
+    expectedRevision: int | None = None
 
 
 class ItemActionsResultPacket(BasePacket):
@@ -493,6 +529,15 @@ class ElevatorSelectFloorPacket(BasePacket):
     type: Literal["elevator_select_floor"]
     itemId: str
     z: WorldCoordinate
+
+
+class ItemPlaybackActionPacket(BasePacket):
+    """Request one action on the current shared playback selection."""
+
+    type: Literal["item_playback_action"]
+    itemId: str = Field(max_length=80)
+    action: Literal["next", "previous", "repeat", "shuffle"]
+    expectedRevision: StrictInt = Field(ge=1)
 
 
 class ItemSecondaryUsePacket(BasePacket):
@@ -1009,7 +1054,8 @@ class GridSettingsResultPacket(BasePacket):
 
 
 ClientPacket = (
-    CommandMenuRequestPacket
+    SoundLibraryRequest
+    | CommandMenuRequestPacket
     | CommandTextRequestPacket
     | GridSettingsPacket
     | BuilderAuthoringPacket
@@ -1037,6 +1083,7 @@ ClientPacket = (
     | AdminUserDeletePacket
     | LocatePacket
     | WorldReadoutPacket
+    | EffectEditorPacket
     | PingPacket
     | ItemAddPacket
     | ItemDuplicatePacket
@@ -1052,6 +1099,7 @@ ClientPacket = (
     | ItemInteractionPacket
     | ItemSessionExitPacket
     | ItemSecondaryUsePacket
+    | ItemPlaybackActionPacket
     | ElevatorSelectFloorPacket
     | ItemPianoNotePacket
     | ItemPianoRecordingPacket
@@ -1287,6 +1335,21 @@ class ElevatorAcousticPhase(BaseModel):
     durationMs: float = Field(gt=0)
 
 
+class ItemSoundPlayback(BaseModel):
+    """Current server-selected source and timing for a placed item."""
+
+    kind: Literal["recording", "stream", "playlist"]
+    url: str | None = None
+    entryKind: Literal["recording", "stream"] | None = None
+    sequence: int | None = None
+    actionRevision: int | None = None
+    elapsedMs: int = 0
+    duration: float | None = None
+    entryName: str | None = None
+    repeat: Literal["off", "one", "all"] | None = None
+    shuffle: bool | None = None
+
+
 class WorldItem(BaseModel):
     id: str
     type: str = Field(min_length=1)
@@ -1307,6 +1370,7 @@ class WorldItem(BaseModel):
     capabilities: list[str]
     useSound: str | None = None
     emitSound: str | None = None
+    soundPlayback: ItemSoundPlayback | None = None
     params: dict
     carrierId: str | None = None
     display: dict[str, str] | None = None
@@ -1478,6 +1542,7 @@ class AmbianceRegion(BaseModel):
     endY: WorldCoordinate
     volume: StrictInt = Field(default=25, ge=0, le=100)
     fadeDistance: FiniteFloat = Field(default=5.0, ge=0.0, le=100.0)
+    effects: list[EffectStage] = Field(default_factory=list, max_length=12)
     sortKey: str | None = None
     listEntry: dict[str, str] | None = None
 
@@ -1759,6 +1824,7 @@ class ItemActionResultPacket(BasePacket):
         "hand",
         "use",
         "secondary_use",
+        "playback",
         "update",
     ]
     message: str
@@ -2155,3 +2221,4 @@ class WorldRestoredPacket(BasePacket):
     platforms: list[dict] = Field(default_factory=list)
     travelators: list[dict] = Field(default_factory=list)
     inclines: list[dict] = Field(default_factory=list)
+    soundLibrary: list[dict] = Field(default_factory=list)

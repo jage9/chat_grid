@@ -1,6 +1,6 @@
 import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
 
-export type ItemAction = { id: string; label: string; tooltip: string };
+export type ItemAction = { id: string; label: string; tooltip: string; expectedRevision?: number | null };
 type Actions = Record<string, ItemAction[]>;
 
 /** Correlate action queries and discard replies after navigation or disconnect. */

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 import json
 import logging
 from pathlib import Path
@@ -131,6 +131,7 @@ class AmbianceService:
             sound_type.id: sound_type for sound_type in self.ambiance_types
         }
         self.ambiances: dict[str, AmbianceRegion] = {}
+        self.validate_library_sound: Callable[[str], None] | None = None
         self.load_state()
 
     def ambiance_type_snapshot(self) -> list[dict[str, str]]:
@@ -366,7 +367,12 @@ class AmbianceService:
         ):
             raise AmbianceError("Ambiance would extend outside the world.")
         if require_known_sound and region.soundId not in self._types_by_id:
-            raise AmbianceError("Unknown ambiance sound.")
+            if (
+                not region.soundId.startswith("sound:")
+                or self.validate_library_sound is None
+            ):
+                raise AmbianceError("Unknown ambiance sound.")
+            self.validate_library_sound(region.soundId)
 
     @staticmethod
     def _validation_message(exc: ValidationError) -> str:

@@ -20,7 +20,7 @@ from .item_geometry import (
 from .elevator_geometry import parse_stops, validate_shaft_support
 from .items.types.elevator.validator import validate_update as validate_elevator_update
 from .items.types.teleporter.validator import format_destination, parse_destination
-from .models import PersistedWorldItem, WorldItem
+from .models import EffectStage, PersistedWorldItem, WorldItem
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
@@ -198,10 +198,31 @@ class ItemService:
                     for offset_x, offset_y in item_def.occupied_offsets
                 ],
             )
+            if "emitEffects" in item_def.default_params:
+                key = "mediaEffect" if item.type == "radio_station" else "emitEffect"
+                old = item.params.pop(key, "off")
+                amount = item.params.pop(key + "Value", 50)
+                stages = persisted.params.get(
+                    "emitEffects",
+                    [] if old == "off" else [{"effect": old, "value": amount}],
+                )
+                if not isinstance(stages, list) or len(stages) > 12:
+                    raise ValueError("Invalid emitted effect chain.")
+                item.params["emitEffects"] = [
+                    EffectStage.model_validate(s).model_dump() for s in stages
+                ]
             if item.type == "teleporter":
                 item.params["destination"] = format_destination(
                     parse_destination(item.params["destination"])
                 )
+            if item.type == "radio_station":
+                for old_key, new_key in (
+                    ("streamUrl", "emitSound"),
+                    ("mediaVolume", "emitVolume"),
+                ):
+                    if old_key in item.params and new_key not in persisted.params:
+                        item.params[new_key] = item.params[old_key]
+                    item.params.pop(old_key, None)
             if item.type == "elevator":
                 item.params = validate_elevator_update(item, item.params)
                 floor_zs = parse_stops(item.params["floorZs"])

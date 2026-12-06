@@ -84,9 +84,11 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
 
 it('preloads the grid chosen footstep recordings only once the world snapshot arrives', async () => {
   const preloadFootsteps = vi.fn();
+  const setSoundLibrary = vi.fn();
   const element = { classList: { add: vi.fn(), remove: vi.fn() }, focus: vi.fn() };
   const { handler } = setupRemoteMovement({
     preloadFootsteps,
+    setSoundLibrary,
     getWorldGridSize: () => 41,
     dom: {
       connectButton: element, disconnectButton: element, focusGridButton: element,
@@ -101,6 +103,7 @@ it('preloads the grid chosen footstep recordings only once the world snapshot ar
     worldConfig: {
       gridSize: 41,
       floors: [{ id: 'ground', name: 'Ground floor', z: 0 }],
+      soundLibrary: [{ id: 'rain', name: 'Rain', source: 'builtin', kind: 'recording', url: '/sounds/rain.ogg' }],
       footstepSets: [
         { id: 'default', title: 'Default', urls: ['/sounds/steps/default/step-1.ogg'] },
         { id: 'bridge', title: 'Bridge', urls: ['/sounds/steps/bridge/step-1.ogg'] },
@@ -109,11 +112,13 @@ it('preloads the grid chosen footstep recordings only once the world snapshot ar
   };
   await handler(incomingMessageSchema.parse({ ...welcome, preflight: true }));
   expect(preloadFootsteps).not.toHaveBeenCalled();
+  expect(setSoundLibrary).not.toHaveBeenCalled();
   await handler(incomingMessageSchema.parse(welcome));
   expect(preloadFootsteps).toHaveBeenCalledExactlyOnceWith([
     '/sounds/steps/default/step-1.ogg',
     '/sounds/steps/bridge/step-1.ogg',
   ]);
+  expect(setSoundLibrary).toHaveBeenCalledExactlyOnceWith(welcome.worldConfig.soundLibrary);
 });
 
 it.each([readouts.crossElevationItems[0], { id: 'radio', x: 0, y: 0, z: 0, description: readouts.westAndBelow }])(

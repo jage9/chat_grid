@@ -7,10 +7,10 @@ import type { ProjectedBuilderField } from './builderFieldSession';
 import access from './builderAccess.fixture.json';
 import presentation from './builderPresentation.fixture.json';
 
-function setup() {
+function setup(openSoundPicker?: Parameters<typeof createWorldBuilderController>[0]['openSoundPicker']) {
   const state = createInitialState();
   state.builderCatalog.root = access.structure;
-  state.serverCapabilities = ['builder_action_ids', 'builder_authoring'];
+  state.serverCapabilities = ['builder_action_ids', 'builder_authoring', ...(openSoundPicker ? ['sound_library'] : [])];
   state.builderCatalog.ambiance = JSON.parse(readFileSync(new URL('../../../server/app/builder_fields/ambiance.json', import.meta.url), 'utf8'));
   state.builderCatalog.ambiance.find((row) => row.id === 'type')!.options = [{ id: 'rain', label: 'Rain' }, { id: 'wind', label: 'Wind' }];
   const area: AmbianceRegion = { id: 'area', name: 'Courtyard', soundId: 'rain', floorZ: 40,
@@ -21,7 +21,7 @@ function setup() {
   const status = vi.fn(); const announce = vi.fn(); const choose = vi.fn(); const confirm = vi.fn();
   const controller = createWorldBuilderController({ state, send,
     updateStatus: status, announceMenuEntry: announce, blip: vi.fn(), confirm: vi.fn(), cancel: vi.fn(),
-    applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(), openOptionSelector: choose, openConfirmation: confirm });
+    applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(), openOptionSelector: choose, openConfirmation: confirm, openSoundPicker });
   controller.setAmbianceTypes([{ id: 'rain', title: 'Rain', url: '' }, { id: 'wind', title: 'Wind', url: '' }]);
   let revision = 0;
   function reply(ok = true, message = '', overrides: Partial<Extract<IncomingMessage, { type: 'builder_authoring_result' }>> = {}) {
@@ -101,8 +101,12 @@ describe('ambiance field projections', () => {
 
   it('edits elevation through the ambiance property menu', () => {
     const test = setup();
-    test.controller.handleAmbianceActions('ArrowUp', 'ArrowUp');
-    test.controller.handleAmbianceActions('ArrowUp', 'ArrowUp');
+    const elevationIndex = test.state.builderCatalog.ambiance
+      .filter(row => row.context !== 'list' && row.context !== 'draft')
+      .findIndex(row => row.id === 'floorZ');
+    for (let index = 0; index < elevationIndex; index += 1) {
+      test.controller.handleAmbianceActions('ArrowDown', 'ArrowDown');
+    }
     expect(test.status).toHaveBeenLastCalledWith('Elevation: 40');
     test.controller.handleAmbianceActions('Space', ' ');
     expect(test.status).toHaveBeenLastCalledWith(expect.stringContaining('Set the height of this ambiance. Enter a signed integer.'));
@@ -125,6 +129,19 @@ describe('ambiance field projections', () => {
     expect(test.status).toHaveBeenLastCalledWith('This object changed. Review its current values and try again.');
     test.controller.handleAmbianceActions('Enter', 'Enter');
     expect(test.state.nicknameInput).toBe('-20');
+  });
+
+  it('assigns the resource selected from the library against the inspected ambiance revision', () => {
+    const openSoundPicker = vi.fn<NonNullable<Parameters<typeof createWorldBuilderController>[0]['openSoundPicker']>>(() => true);
+    const test = setup(openSoundPicker);
+    test.controller.handleAmbianceActions('Enter', 'Enter');
+    const picker = openSoundPicker.mock.lastCall![0];
+    expect(picker).toMatchObject({ purpose: 'ambiance', current: 'rain' });
+    expect(test.choose).not.toHaveBeenCalled();
+    picker.onSelect?.('sound:airport');
+    expect(test.send.mock.lastCall![0]).toMatchObject({
+      type: 'builder_authoring', kind: 'ambiance', action: 'set', field: 'type', value: 'sound:airport', expectedRevision: '1',
+    });
   });
 
   it('handles deleted selections and confirms deletion through the existing flow', () => {

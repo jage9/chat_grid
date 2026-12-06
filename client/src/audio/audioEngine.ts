@@ -3,9 +3,10 @@ import VOICE_PRESENTATION from './voicePresentation.json';
 import {
   EFFECT_SEQUENCE,
   clampEffectLevel,
-  connectEffectChain,
+  connectEffectStages,
+  type EffectStage,
   disconnectEffectRuntime,
-  type EffectId,
+
   type EffectRuntime,
 } from './effects';
 import {
@@ -99,15 +100,8 @@ export class AudioEngine {
   private facingDeg = 0;
   private masterVolume = 50;
   private voiceLayerEnabled = true;
-  private effectIndex = EFFECT_SEQUENCE.findIndex((effect) => effect.id === 'off');
-  private readonly effectValues: Record<EffectId, number> = {
-    reverb: 50,
-    echo: 50,
-    flanger: 50,
-    high_pass: 50,
-    low_pass: 50,
-    off: 0,
-  };
+  private voiceEffects: EffectStage[] = [];
+  private activeStage = 0;
 
   async ensureContext(): Promise<void> {
     if (!this.audioCtx) {
@@ -211,59 +205,24 @@ export class AudioEngine {
     return this.outboundDestination.stream;
   }
 
-  cycleOutboundEffect(): { id: EffectId; label: string } {
-    this.effectIndex = (this.effectIndex + 1) % EFFECT_SEQUENCE.length;
-    this.rebuildOutboundEffectGraph();
-    return EFFECT_SEQUENCE[this.effectIndex];
+  getVoiceEffects(): EffectStage[] {
+    return this.voiceEffects.map(stage => ({ ...stage }));
   }
 
-  setOutboundEffect(effectId: EffectId): { id: EffectId; label: string } {
-    const nextIndex = EFFECT_SEQUENCE.findIndex((effect) => effect.id === effectId);
-    this.effectIndex = nextIndex >= 0 ? nextIndex : this.effectIndex;
-    this.rebuildOutboundEffectGraph();
-    return EFFECT_SEQUENCE[this.effectIndex];
-  }
-
-  getCurrentEffect(): { id: EffectId; label: string; value: number; defaultValue: number } {
-    const effect = EFFECT_SEQUENCE[this.effectIndex];
-    return {
-      id: effect.id,
-      label: effect.label,
-      value: this.effectValues[effect.id],
-      defaultValue: effect.defaultValue,
-    };
-  }
-
-  adjustCurrentEffectLevel(step: number): { id: EffectId; label: string; value: number; defaultValue: number } | null {
-    const effect = EFFECT_SEQUENCE[this.effectIndex];
-    if (effect.id === 'off') {
-      return null;
-    }
-
-    const next = this.clampLevel(this.effectValues[effect.id] + step);
-    this.effectValues[effect.id] = next;
-    this.rebuildOutboundEffectGraph();
-
-    return {
-      id: effect.id,
-      label: effect.label,
-      value: next,
-      defaultValue: effect.defaultValue,
-    };
-  }
-
-  setEffectLevels(levels: Partial<Record<EffectId, number>>): void {
-    for (const effect of EFFECT_SEQUENCE) {
-      if (effect.id === 'off') continue;
-      const value = levels[effect.id];
-      if (typeof value !== 'number') continue;
-      this.effectValues[effect.id] = this.clampLevel(value);
-    }
+  setVoiceEffects(stages: EffectStage[], selected = this.activeStage): void {
+    this.activeStage = Math.max(0, Math.min(selected, stages.length - 1));
+    if (JSON.stringify(this.voiceEffects) === JSON.stringify(stages)) return;
+    this.voiceEffects = stages.map(stage => ({ ...stage }));
     this.rebuildOutboundEffectGraph();
   }
 
-  getEffectLevels(): Record<EffectId, number> {
-    return { ...this.effectValues };
+  adjustCurrentEffectLevel(step: number) {
+    const stage = this.voiceEffects[this.activeStage];
+    if (!stage) return null;
+    stage.value = clampEffectLevel(stage.value + step);
+    this.rebuildOutboundEffectGraph();
+    const preset = EFFECT_SEQUENCE.find(p => p.id === stage.effect)!;
+    return { ...preset, value: stage.value };
   }
 
   setOutputMode(mode: OutputMode): void {
@@ -727,18 +686,17 @@ export class AudioEngine {
     this.outboundEffectRuntime = null;
     this.outboundInputGain.disconnect();
 
-    const effect = EFFECT_SEQUENCE[this.effectIndex].id;
-    this.outboundEffectRuntime = connectEffectChain(
+
+    this.outboundEffectRuntime = connectEffectStages(
       this.audioCtx,
       this.outboundInputGain,
       this.outboundDestination,
-      effect,
-      this.effectValues[effect],
+      this.voiceEffects,
     );
-    this.rebuildLoopbackGraph(effect, this.effectValues[effect]);
+    this.rebuildLoopbackGraph();
   }
 
-  private rebuildLoopbackGraph(effect: EffectId, effectValue: number): void {
+  private rebuildLoopbackGraph(): void {
     if (!this.audioCtx || !this.outboundInputGain) {
       return;
     }
@@ -747,17 +705,12 @@ export class AudioEngine {
     if (!this.loopbackEnabled) {
       return;
     }
-    this.loopbackRuntime = connectEffectChain(
+    this.loopbackRuntime = connectEffectStages(
       this.audioCtx,
       this.outboundInputGain,
       this.masterGainNode ?? this.audioCtx.destination,
-      effect,
-      effectValue,
+      this.voiceEffects,
     );
-  }
-
-  private clampLevel(value: number): number {
-    return clampEffectLevel(value);
   }
 
   private playSound(spec: SoundSpec): void {

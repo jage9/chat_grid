@@ -108,6 +108,8 @@ type MessageHandlerDeps = {
   handleAdminUsersList: (message: Extract<IncomingMessage, { type: 'admin_users_list' }>) => void;
   handleAdminActionResult: (message: Extract<IncomingMessage, { type: 'admin_action_result' }>) => void;
   handleGridSettingsResult?: (message: Extract<IncomingMessage, { type: 'grid_settings_result' }>) => void;
+  handleSoundLibraryResult?: (message: Extract<IncomingMessage, { type: 'sound_library_result' }>) => void;
+  setSoundLibrary?: (sounds: Extract<IncomingMessage, { type: 'sound_library_update' }>['sounds']) => void;
   handleItemTransferTargets: (message: Extract<IncomingMessage, { type: 'item_transfer_targets' }>) => void;
   handleItemHandTargets: (message: Extract<IncomingMessage, { type: 'item_hand_targets' }>) => void;
   handleItemActions?: (message: Extract<IncomingMessage, { type: 'item_actions_result' }>) => void;
@@ -150,6 +152,12 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
 
   return async function onMessage(message: IncomingMessage): Promise<void> {
     switch (message.type) {
+      case 'sound_library_result':
+        deps.handleSoundLibraryResult?.(message);
+        break;
+      case 'sound_library_update':
+        deps.setSoundLibrary?.(message.sounds);
+        break;
       case 'door_actions':
         deps.state.doorActions = message.targets;
         break;
@@ -221,8 +229,11 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         break;
       case 'world_restored':
         deps.handleWorldRestored?.();
+        if (message.soundLibrary) deps.setSoundLibrary?.(message.soundLibrary);
         if (message.platforms) deps.state.platforms = new Map(message.platforms.map((p) => [p.id, p]));
-        deps.state.items = new Map(message.items.map((item) => [item.id, item]));
+        deps.state.items = new Map(message.items.map((item) => [
+          item.id, { ...item, soundPlaybackReceivedAt: performance.now() },
+        ]));
         deps.state.structures = new Map(message.structures.map((wall) => [wall.id, wall]));
         deps.state.ambiances = new Map(message.ambiances.map((ambiance) => [ambiance.id, ambiance]));
         deps.state.regions = new Map(message.regions.map((region) => [region.id, region]));
@@ -315,6 +326,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
 
       case 'welcome':
         if (message.preflight) break;
+        deps.setSoundLibrary?.(message.worldConfig?.soundLibrary ?? []);
         deps.preloadFootsteps?.((message.worldConfig?.footstepSets ?? []).flatMap(set => set.urls));
         deps.state.facingLabels = message.uiDefinitions?.facingLabels;
         deps.state.commandAccess = message.uiDefinitions?.commandAccess;
@@ -369,6 +381,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         for (const item of message.items || []) {
           deps.state.items.set(item.id, {
             ...item,
+            soundPlaybackReceivedAt: performance.now(),
             carrierId: item.carrierId ?? null,
           });
         }
@@ -566,6 +579,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         const previousItem = deps.state.items.get(message.item.id);
         deps.state.items.set(message.item.id, {
           ...message.item,
+          soundPlaybackReceivedAt: performance.now(),
           carrierId: message.item.carrierId ?? null,
         });
         deps.refreshAcousticModel();

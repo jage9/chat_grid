@@ -241,8 +241,9 @@ def test_elevator_timing_and_emitter_are_editable_but_runtime_state_is_not(
             "emitSoundTempo": 62.5,
             "emitInitialDelay": 1.2,
             "emitLoopDelay": 3.4,
-            "emitEffect": "echo",
-            "emitEffectValue": 44.4,
+            "emitEffects": [
+                {"effect": "echo", "value": 44.4, "amount": 50, "bypass": False}
+            ],
             "emitSound": "elevator_motor.ogg",
             "state": "moving",
         },
@@ -261,8 +262,7 @@ def test_elevator_timing_and_emitter_are_editable_but_runtime_state_is_not(
             "emitSoundTempo",
             "emitInitialDelay",
             "emitLoopDelay",
-            "emitEffect",
-            "emitEffectValue",
+            "emitEffects",
             "emitSound",
         )
     } == {
@@ -276,8 +276,9 @@ def test_elevator_timing_and_emitter_are_editable_but_runtime_state_is_not(
         "emitSoundTempo": 62.5,
         "emitInitialDelay": 1.2,
         "emitLoopDelay": 3.4,
-        "emitEffect": "echo",
-        "emitEffectValue": 44.4,
+        "emitEffects": [
+            {"effect": "echo", "value": 44.4, "amount": 50, "bypass": False}
+        ],
         "emitSound": "sounds/elevator_motor.ogg",
     }
     assert params["state"] == "idle"

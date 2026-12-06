@@ -24,6 +24,7 @@ from .item_catalog import (
     is_known_item_type,
 )
 from .item_service import ItemService
+from .item_playback import ItemPlayback, emit_reference
 from .item_sessions import ItemSessions
 from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
 from .item_targets import items_at_position, nearby_items
@@ -38,6 +39,7 @@ from .item_geometry import (
 from .elevator_geometry import parse_stops, validate_shaft_support
 from .platform_service import PlatformService
 from .incline_service import InclineService
+from .sound_library import SoundLibrary
 from .item_type_handlers import get_item_type_handler
 from .items.types.clock.runtime import ClockRuntime
 from .items.types.elevator.runtime import ElevatorRuntime, ElevatorRuntimeCallbacks
@@ -65,6 +67,8 @@ from .models import (
     ItemPianoNotePacket,
     ItemPianoRecordingPacket,
     ItemPickupPacket,
+    ItemPlaybackActionPacket,
+    ItemSoundPlayback,
     ItemRemovePacket,
     ElevatorSelectFloorPacket,
     ItemSecondaryUsePacket,
@@ -106,6 +110,7 @@ class ItemRuntimeHost(Protocol):
     max_items_per_user: int
     platform_service: PlatformService
     incline_service: InclineService
+    sound_library: SoundLibrary
 
     def _client_has_permission(self, client: ClientConnection, key: str) -> bool: ...
 
@@ -150,6 +155,7 @@ class ItemRuntime:
         self.item_last_use_ms: dict[str, int] = {}
         self.piano = PianoRuntime(self)
         self.item_sessions = ItemSessions(self)
+        self.playback = ItemPlayback(host.sound_library)
         self.radio = RadioRuntime(self)
         self.clock = ClockRuntime(self)
         self.teleport = TeleportRuntime(
@@ -227,6 +233,7 @@ class ItemRuntime:
 
         self.running = False
         self.item_last_use_ms.clear()
+        self.playback.clear()
         await asyncio.gather(
             self.teleport.shutdown(),
             self.piano.shutdown(),
@@ -449,6 +456,9 @@ class ItemRuntime:
         if isinstance(packet, ItemSecondaryUsePacket):
             await self._handle_secondary_use(client, packet)
             return True
+        if isinstance(packet, ItemPlaybackActionPacket):
+            await self._handle_playback_action(client, packet)
+            return True
         if isinstance(packet, ElevatorSelectFloorPacket):
             item = self.items.get(packet.itemId)
             if not self.client_has_permission(client, "item.use"):
@@ -504,6 +514,38 @@ class ItemRuntime:
             add("use")
             if get_item_interaction_metadata(item.type).get("secondaryUse"):
                 add("secondary_use")
+            playback = self.sound_playback(item)
+            if playback is not None and playback.kind == "playlist":
+                actions.extend(
+                    ItemActionDescriptor(
+                        id=identifier,
+                        label=label,
+                        tooltip=tooltip,
+                        expectedRevision=playback.actionRevision,
+                    )
+                    for identifier, label, tooltip in (
+                        (
+                            "playback_next",
+                            "Next station or track",
+                            "Select the next entry for everyone.",
+                        ),
+                        (
+                            "playback_previous",
+                            "Previous station or track",
+                            "Select the previous entry for everyone.",
+                        ),
+                        (
+                            "playback_repeat",
+                            f"Repeat, {playback.repeat}",
+                            "Cycle repeat between Off, One and All.",
+                        ),
+                        (
+                            "playback_shuffle",
+                            f"Shuffle, {'on' if playback.shuffle else 'off'}",
+                            "Toggle the shared shuffle order.",
+                        ),
+                    )
+                )
         if "editable" in item.capabilities and self._item_permission(
             client, item, "edit"
         ):
@@ -935,6 +977,7 @@ class ItemRuntime:
         )
         self.piano.remove_item(delete_item)
         self.item_service.remove_item(delete_item.id)
+        self.playback.remove(delete_item.id)
         await self.elevator.cancel(delete_item.id)
         self.item_last_use_ms.pop(delete_item.id, None)
         await self.delivery.broadcast(
@@ -1490,14 +1533,52 @@ class ItemRuntime:
                 secondary_item.id,
             )
             return
+        source = self.sound_playback(secondary_item)
+        if (
+            secondary_item.type == "radio_station"
+            and secondary_item.params.get("enabled") is not False
+            and source is not None
+            and source.kind == "playlist"
+            and source.url is None
+        ):
+            await self.send_result(
+                client,
+                True,
+                "secondary_use",
+                "No playlist entry is playing.",
+                secondary_item.id,
+            )
+            return
+        if (
+            secondary_item.type == "radio_station"
+            and source is not None
+            and source.entryName
+            and secondary_item.params.get("enabled") is not False
+            and not (
+                secondary_item.params.get("stationName")
+                or secondary_item.params.get("nowPlaying")
+            )
+        ):
+            await self.send_result(
+                client,
+                True,
+                "secondary_use",
+                f"Selected {source.entryName}.",
+                secondary_item.id,
+            )
+            return
         if secondary_item.type == "radio_station" and not (
             str(secondary_item.params.get("stationName", "")).strip()
             or str(secondary_item.params.get("nowPlaying", "")).strip()
         ):
-            stream_url = str(secondary_item.params.get("streamUrl", "")).strip()
+            stream_url = self.radio.source_url(secondary_item)
             if stream_url:
                 metadata = await self.radio.fetch_metadata_safely(stream_url)
-                await self.radio.apply_metadata([secondary_item], metadata)
+                await self.radio.apply_metadata(
+                    [(secondary_item, source.sequence if source else None)],
+                    metadata,
+                    stream_url,
+                )
         try:
             secondary_result = handler.secondary_use(
                 secondary_item,
@@ -1656,6 +1737,47 @@ class ItemRuntime:
         await self.piano.handle_recording_action(client, packet)
         return
 
+    async def _handle_playback_action(
+        self, client: ClientConnection, packet: ItemPlaybackActionPacket
+    ) -> None:
+        """Apply a radio operation using current proximity and the current playhead."""
+
+        item = self.items.get(packet.itemId)
+        if item is None or not any(
+            action.id == f"playback_{packet.action}"
+            for action in self.available_actions(client, item)
+        ):
+            await self.send_result(
+                client,
+                False,
+                "playback",
+                "This playlist action is no longer available.",
+                packet.itemId,
+            )
+            return
+        if self.is_teleporting(client) or not self.consume_rate_limit(
+            client, "item_updates"
+        ):
+            await self.send_result(
+                client,
+                False,
+                "playback",
+                "Wait a moment before changing playback.",
+                item.id,
+            )
+            return
+        try:
+            message = self.playback.operate(
+                item, packet.action, packet.expectedRevision, self.item_service.now_ms()
+            )
+        except ValueError as exc:
+            await self.send_result(client, False, "playback", str(exc), item.id)
+            return
+        if packet.action in ("next", "previous"):
+            self.clear_playing_metadata(item)
+        await self.broadcast_item(item)
+        await self.send_result(client, True, "playback", message, item.id)
+
     async def _handle_update(
         self, client: ClientConnection, packet: ItemUpdatePacket
     ) -> None:
@@ -1736,6 +1858,20 @@ class ItemRuntime:
             next_params = {**update_item.params, **incoming_params}
             handler = get_item_type_handler(update_item.type)
             try:
+                if key in ("useSound", "emitSound"):
+                    reference = str(value or "").strip()
+                    if reference.startswith("sound:"):
+                        self.host.sound_library.validate_reference(
+                            reference, continuous=key == "emitSound"
+                        )
+                    elif reference.lower() not in (
+                        "",
+                        "none",
+                        "off",
+                    ) and reference != current_item.params.get(
+                        key, getattr(current_item, key)
+                    ):
+                        raise ValueError("Choose this sound from the sound library.")
                 next_params = handler.validate_update(update_item, next_params)
                 if (
                     update_item.type == "elevator"
@@ -1765,6 +1901,9 @@ class ItemRuntime:
                 return
             update_item.params = next_params
         current_item.title = update_item.title
+        if emit_reference(current_item) != emit_reference(update_item):
+            self.playback.remove(current_item.id)
+            self.clear_playing_metadata(update_item)
         current_item.params = update_item.params
         if current_item.type == "elevator":
             current_item.z = update_item.z
@@ -1827,7 +1966,8 @@ class ItemRuntime:
     async def _play_item_use_sound(self, item: WorldItem) -> None:
         """Play the configured one-shot sound from the item's current location."""
 
-        sound = self._resolve_item_use_sound(item)
+        reference = self._resolve_item_use_sound(item)
+        sound = self.host.sound_library.resolve(reference) if reference else None
         if sound:
             x, y, z, zone = self.get_sound_source(item)
             await self.delivery.broadcast(
@@ -1857,8 +1997,7 @@ class ItemRuntime:
             return item.useSound.strip()
         return None
 
-    @staticmethod
-    def _format_display_sound_name(value: object) -> str:
+    def _format_display_sound_name(self, value: object) -> str:
         """Return display-friendly sound token (file name only) for item property menus."""
 
         raw = str(value or "").strip()
@@ -1866,6 +2005,9 @@ class ItemRuntime:
             return "none"
         if raw.lower() == "none":
             return "none"
+        if raw.startswith("sound:"):
+            resource = self.host.sound_library.find(raw.removeprefix("sound:"))
+            return resource.name if resource else "missing sound"
         without_query = raw.split("?", 1)[0].split("#", 1)[0]
         segments = [segment for segment in without_query.split("/") if segment]
         return segments[-1] if segments else raw
@@ -1926,6 +2068,7 @@ class ItemRuntime:
         return item.model_copy(
             update={
                 "display": display,
+                "soundPlayback": self.sound_playback(item),
                 "elevatorTravelZ": self.elevator.travel_position(item),
                 "elevatorAcousticPhase": self.elevator.acoustic_phase(item)
                 if item.type == "elevator"
@@ -2022,26 +2165,81 @@ class ItemRuntime:
             return definition.emit_range
         return 15
 
+    def sound_playback(self, item: WorldItem) -> ItemSoundPlayback | None:
+        """Project the current selected source, including the server playhead."""
+
+        return self.playback.source(item, self.item_service.now_ms())
+
+    async def refresh_sound_resources(self) -> None:
+        """Publish playback and field labels after a library edit."""
+
+        for item in list(self.items.values()):
+            if emit_reference(item).startswith("sound:") or str(
+                item.params.get("useSound", "")
+            ).startswith("sound:"):
+                if self.items.get(item.id) is item:
+                    await self.broadcast_item(item)
+
+    @staticmethod
+    def clear_playing_metadata(item: WorldItem) -> None:
+        """Clear mutable station metadata as the active source changes."""
+
+        if item.type == "radio_station":
+            item.params.update(stationName="", nowPlaying="")
+
+    async def playback_tick(self) -> None:
+        """Advance scheduled finite playlist tracks independently of listeners."""
+
+        for item in list(self.items.values()):
+            if self.items.get(item.id) is item and self.playback.advance_if_due(
+                item, self.item_service.now_ms()
+            ):
+                self.clear_playing_metadata(item)
+                await self.broadcast_item(item)
+
+    async def playback_source_failed(self, item: WorldItem, sequence: int) -> None:
+        """Advance a shared playlist only after a confirmed grid-side failure."""
+
+        if self.items.get(item.id) is item and self.playback.report_failure(
+            item, sequence, self.item_service.now_ms()
+        ):
+            self.clear_playing_metadata(item)
+            await self.broadcast_item(item)
+
+    async def playback_duration_verified(
+        self, item: WorldItem, sequence: int, duration: float
+    ) -> None:
+        """Install a verified duration on the active selection without restarting it."""
+
+        now = self.item_service.now_ms()
+        if self.items.get(item.id) is item and self.playback.verify_duration(
+            item, sequence, duration, now
+        ):
+            if self.playback.advance_if_due(item, now):
+                self.clear_playing_metadata(item)
+            await self.broadcast_item(item)
+
     def has_listener_in_range(self, item: WorldItem) -> bool:
         """Return whether any connected user is currently inside item hear range."""
 
-        emit_range = self.get_emit_range(item)
+        return any(
+            self.is_listener_in_range(client, item) for client in self.clients.values()
+        )
+
+    def is_listener_in_range(self, client: ClientConnection, item: WorldItem) -> bool:
+        """Check whether this listener occupies a position reached by the source."""
+
+        if not client.world_ready:
+            return False
         source_x, source_y, source_z, source_zone_id = self.get_sound_source(item)
-        source_open = self._sound_zone_open(source_zone_id)
-        for client in self.clients.values():
-            listener_zone_id = client_acoustic_zone_id(client)
-            if source_zone_id != listener_zone_id and not (
-                source_open and self._sound_zone_open(listener_zone_id)
-            ):
-                continue
-            if (
-                math.dist(
-                    (client.x, client.y, client.z), (source_x, source_y, source_z)
-                )
-                <= emit_range
-            ):
-                return True
-        return False
+        listener_zone_id = client_acoustic_zone_id(client)
+        audible_zone = source_zone_id == listener_zone_id or (
+            self._sound_zone_open(source_zone_id)
+            and self._sound_zone_open(listener_zone_id)
+        )
+        return audible_zone and math.dist(
+            (client.x, client.y, client.z), (source_x, source_y, source_z)
+        ) <= self.get_emit_range(item)
 
     def _sound_zone_open(self, zone_id: str) -> bool:
         """Return whether the zone admits sound to and from the surrounding world."""
@@ -2128,6 +2326,7 @@ class ItemRuntime:
             "hand",
             "use",
             "secondary_use",
+            "playback",
             "update",
         ],
         message: str,

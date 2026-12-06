@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from ....item_geometry import ITEM_SPAN_LIMIT
-from ...emit_validation import EMIT_EFFECT_OPTIONS
 
 LABEL = "widget"
 TOOLTIP = "A basic item. Make it a beacon or whatever you want."
@@ -21,8 +20,7 @@ EDITABLE_PROPERTIES: tuple[str, ...] = (
     "emitSoundTempo",
     "emitInitialDelay",
     "emitLoopDelay",
-    "emitEffect",
-    "emitEffectValue",
+    "emitEffects",
     "useSound",
     "emitSound",
 )
@@ -43,8 +41,7 @@ DEFAULT_PARAMS: dict = {
     "emitSoundTempo": 50,
     "emitInitialDelay": 0,
     "emitLoopDelay": 0,
-    "emitEffect": "off",
-    "emitEffectValue": 50,
+    "emitEffects": [],
     "useSound": "",
     "emitSound": "",
 }
@@ -58,12 +55,10 @@ PARAM_KEYS: tuple[str, ...] = (
     "emitSoundTempo",
     "emitInitialDelay",
     "emitLoopDelay",
-    "emitEffect",
-    "emitEffectValue",
+    "emitEffects",
     "useSound",
     "emitSound",
 )
-EFFECT_OPTIONS = EMIT_EFFECT_OPTIONS
 
 PROPERTY_METADATA: dict[str, dict[str, object]] = {
     **{
@@ -126,15 +121,11 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "tooltip": "Delay in seconds between each playing of this audio.",
         "range": {"min": 0, "max": 300, "step": 0.1},
     },
-    "emitEffect": {
-        "valueType": "list",
-        "tooltip": "Effect applied to emitted sound.",
-        "options": list(EFFECT_OPTIONS),
-    },
-    "emitEffectValue": {
-        "valueType": "number",
-        "tooltip": "Amount for emit effect.",
-        "range": {"min": 0, "max": 100, "step": 0.1},
+    "emitEffects": {
+        "valueType": "effects",
+        "label": "Effects",
+        "tooltip": "Open the ordered effects applied to this emitted sound.",
+        "visibleWhen": {"emitSound": "!"},
     },
     "useSound": {
         "valueType": "sound",

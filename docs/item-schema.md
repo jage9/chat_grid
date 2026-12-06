@@ -37,7 +37,8 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 ```
 
 - `useSound`: optional one-shot sound defined by the item type. Ordinary items play it on successful use. Whiteboards play it when someone adds or replaces a message.
-- Top-level `emitSound` is the type default. Types with shared emitter controls support an editable, persisted `params.emitSound` override. Empty text, `none`, and `off` disable playback.
+- Top-level `emitSound` is the type default. An editable `params.emitSound` stores the assigned `sound:<id>` from the grid's library. An empty value disables playback. Existing stored paths and URLs resolve directly.
+- `soundPlayback` is a server projection of the current resolved sound. For a playlist it carries the selected URL, entry type and name, elapsed milliseconds, sequence, repeat, and shuffle. Playlist playheads are runtime state.
 - `capabilities`, `useSound`, and `emitSound` are derived from global item-type definitions at runtime (not stored per-instance in persisted state).
 - `carrierId`: carrying connection ID or `null` when on the grid. Several items may reference one carrier, up to the server’s `items.max_carried_items` limit (default `2`). Carrying is separate from ownership and is cleared on disconnect/restart.
 - Handing an item updates `carrierId`, position, update audit fields, and version without changing ownership. The server checks range, floor, online status, carrying capacity, and pickup permissions both when listing recipients and when handing it over. Ownership transfer applies to ground items anywhere in the world and items held by the sender. It leaves position and carrier unchanged. The recipient’s ownership quota applies independently of how many items they carry or where they are.
@@ -89,11 +90,11 @@ Signs store their text in `params.text`, initially an empty string, with a 1,000
 
 ### Shared emitter params (all types except `radio_station`, `sign`, and `whiteboard`)
 
-The server composes these defaults and controls into eligible plugins: `emitSound` (type default: clock ticking, teleporter whirr, or empty), `emitVolume=100`, `emitRange` (type default), `emitSoundSpeed=50`, `emitSoundTempo=50`, `emitInitialDelay=0`, `emitLoopDelay=0`, `emitEffect="off"`, `emitEffectValue=50`, `directional` (type default), and `facing=0`. Authored type defaults take precedence. Loading saved items fills missing parameters from the current type defaults; explicit saved values, including empty sounds and zero volume, take precedence. Changing volume does not clear the sound.
+The server composes these defaults and controls into eligible plugins: `emitSound` (type default: clock ticking, teleporter whirr, or empty), `emitVolume=100`, `emitRange` (type default), `emitSoundSpeed=50`, `emitSoundTempo=50`, `emitInitialDelay=0`, `emitLoopDelay=0`, `emitEffects=[]`, `directional` (type default), and `facing=0`. Authored type defaults take precedence. Loading saved items fills missing parameters from the current type defaults; explicit saved values, including empty sounds and zero volume, take precedence. Changing volume does not clear the sound.
 
-Standard validation uses range `1..20`, volume `0..100`, speed/tempo `0..100` (50 normal), delays `0..300` seconds, effect amount `0..100`, and effects `reverb | echo | flanger | high_pass | low_pass | off`. Existing type restrictions still apply, such as piano range `5..20`. Sound references accept filenames under `sounds/` or full URLs.
+Standard validation uses range `1..20`, volume `0..100`, speed/tempo `0..100` (50 normal), delays `0..300` seconds, and up to 12 ordered effect stages. Existing type restrictions still apply, such as piano range `5..20`. Sound references accept filenames under `sounds/` or full URLs.
 
-Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing also requires `directional=true`; effect amount also requires `emitEffect != off`. Disabling a sound preserves its stored settings. Piano range remains visible without an emitted sound because it also controls notes. Widget range remains visible because it applies to use sounds as well as emitted sounds. Radio keeps only its existing stream controls.
+Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing also requires `directional=true`. Disabling a sound preserves its stored settings. Piano range remains visible without an emitted sound because it also controls notes. Widget range remains visible because it applies to use sounds as well as emitted sounds. Radio shares the emitted sound and effect chain and retains its channel and transport controls.
 
 ### `teleporter`
 
@@ -113,12 +114,11 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
 
 ```json
 {
-  "streamUrl": "",
+  "emitSound": "",
   "enabled": true,
   "mediaChannel": "stereo",
-  "mediaVolume": 50,
-  "mediaEffect": "off",
-  "mediaEffectValue": 50,
+  "emitVolume": 50,
+  "emitEffects": [],
   "stationName": "",
   "nowPlaying": "",
   "facing": 0,
@@ -126,14 +126,12 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
 }
 ```
 
-- `streamUrl`: string, empty allowed until configured.
+- `emitSound`: choose a recording, stream, or playlist from the sound library.
 - `enabled`: boolean on/off flag.
   - UI behavior: in property menu, `Enter` toggles on/off directly.
-- `mediaVolume`: integer, range `0-100`, default `50`.
+- `emitVolume`: integer, range `0-100`, default `50`.
 - `mediaChannel`: one of `stereo | mono | left | right`, default `stereo`.
-- `mediaEffect`: one of `reverb | echo | flanger | high_pass | low_pass | off`, default `off`.
-- `mediaEffectValue`: number, range `0-100`, precision `0.1`.
-- UI visibility: `mediaEffectValue` is shown only when `mediaEffect != off` (`visibleWhen: {"mediaEffect": "!off"}`).
+- `emitEffects`: the same ordered effect stages as other emitter types.
 - `stationName`: server-managed station label derived from ICY metadata when available.
 - `nowPlaying`: server-managed stream title derived from ICY metadata when available.
 - `facing`: number, range `0-360`, step `1` (used when `directional=true`).
@@ -206,8 +204,7 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
   "emitSoundTempo": 50,
   "emitInitialDelay": 0,
   "emitLoopDelay": 0,
-  "emitEffect": "off",
-  "emitEffectValue": 50,
+  "emitEffects": [],
   "useSound": "",
   "emitSound": ""
 }
@@ -223,10 +220,8 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
 - `emitSoundTempo`: integer, range `0-100`, default `50`; controls emitted sound tempo (`0=0.5x`, `50=1.0x`, `100=2.0x`).
 - `emitInitialDelay`: number, range `0-300`, precision `0.1`, default `0`; delay in seconds before emitted audio starts after enable.
 - `emitLoopDelay`: number, range `0-300`, precision `0.1`, default `0`; delay in seconds between each emitted playback.
-- `emitEffect`: one of `reverb | echo | flanger | high_pass | low_pass | off`, default `off`.
-- `emitEffectValue`: number, range `0-100`, precision `0.1`, default `50`.
-- `useSound`: empty, filename (assumed under `sounds/`), or full URL.
-- `emitSound`: empty, filename (assumed under `sounds/`), or full URL.
+- `emitEffects` holds up to 12 ordered stages and defaults to an empty list.
+- `useSound` and `emitSound` store the chosen library reference. Existing filenames and URLs also play.
 
 ### `piano`
 
@@ -281,8 +276,7 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
   "emitSoundTempo": 50,
   "emitInitialDelay": 0,
   "emitLoopDelay": 0,
-  "emitEffect": "off",
-  "emitEffectValue": 50,
+  "emitEffects": [],
   "emitSound": ""
 }
 ```

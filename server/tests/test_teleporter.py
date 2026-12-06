@@ -33,7 +33,7 @@ def test_teleporter_defaults_and_destination_metadata(world) -> None:
     assert item.params["emitSound"] == "/sounds/whirr.ogg"
     assert item.params["emitRange"] == 5
     assert item.params["emitVolume"] == 100
-    assert item.params["emitEffect"] == "off"
+    assert item.params["emitEffects"] == []
     assert teleporter["capabilities"] == list(CAPABILITIES)
     assert destination_metadata["valueType"] == "text"
     assert destination_metadata["label"] == "Destination"
