@@ -35,12 +35,12 @@ from app.models import (
 # A 20-square flight rising 2 per square from the ground floor to the second floor.
 FLIGHT = dict(
     name="Grand stairs",
-    lowerX=5,
-    lowerY=10,
-    lowerZ=0,
+    startX=5,
+    startY=10,
+    startZ=0,
     direction="east",
     length=20,
-    riseTenths=20,
+    heightChangeTenths=20,
     travelTimeMs=200,
 )
 PRESETS = {
@@ -159,7 +159,9 @@ class Grid:
     async def ramp(self):
         """Add a 0.1 ramp from (5,2,0) east to a mezzanine at (15,2,1), over the floor."""
         self.platform(1, name="Mezzanine")
-        created = await self.create(name="Ramp", lowerY=2, length=10, riseTenths=1)
+        created = await self.create(
+            name="Ramp", startY=2, length=10, heightChangeTenths=1
+        )
         assert created.ok
         return created
 
@@ -307,7 +309,7 @@ async def test_ramp_heights_are_derived_from_progress_in_both_directions(
 ):
     grid.platform(heights[-1], name="Mezzanine")
     created = await grid.create(
-        name="Ramp", lowerY=2, length=10, riseTenths=rise_tenths
+        name="Ramp", startY=2, length=10, heightChangeTenths=rise_tenths
     )
     assert created.ok, created.message
     walker = grid.join("Walker", 5, 2)
@@ -356,7 +358,7 @@ async def test_flights_are_walked_from_both_ends_in_every_direction(
         )
 
     created = await grid.create(
-        name="Flight", lowerX=lower[0], lowerY=lower[1], direction=direction
+        name="Flight", startX=lower[0], startY=lower[1], direction=direction
     )
     assert created.ok
     walker = grid.join("Walker", *square(-2))
@@ -436,7 +438,7 @@ async def test_entrances_are_announced_once_per_arrival(grid):
     # A wide staircase of parallel inclines reads its entrance once along its foot.
     for y in (20, 21, 22):
         assert (
-            await grid.create(name="Stairs", lowerX=30, lowerY=y, direction="west")
+            await grid.create(name="Stairs", startX=30, startY=y, direction="west")
         ).ok
     strider = grid.join("Strider", 30, 18)
     assert (await grid.walk(strider, 0, 1, 5))[1] == [["Stairs, up west"]]
@@ -450,7 +452,7 @@ async def test_page_keys_climb_and_descend_from_landings_and_along_inclines(
     assert (await grid.create(name="West stairs")).ok
     grid.platform(50, name="Roof", startX=20, endX=30, startY=15, endY=25)
     roof_stairs = dict(
-        lowerX=25, lowerZ=40, direction="north", length=10, riseTenths=10
+        startX=25, startZ=40, direction="north", length=10, heightChangeTenths=10
     )
     assert (await grid.create(name="Roof stairs", **roof_stairs)).ok
     walker = grid.join("Walker", 4, 10)
@@ -558,7 +560,9 @@ async def test_one_square_steps_apply_walls_and_doors_from_both_landings(grid):
         ("Shared step", 16),
         ("Step", 18),
     ):
-        created = await grid.create(name=name, lowerY=y, length=1, riseTenths=30)
+        created = await grid.create(
+            name=name, startY=y, length=1, heightChangeTenths=30
+        )
         assert created.ok
     grid.wall("brick", 5, 10, 0, "east")  # On the ground floor.
     grid.wall("brick", 6, 12, 3, "west")  # On the dais floor.
@@ -634,7 +638,9 @@ async def test_door_offers_follow_a_step_created_and_removed_beside_a_player(gri
             for packet in grid.transport.packets_of_type(stander, DoorActionsPacket)
         ]
 
-    created = await grid.create(name="Late step", lowerY=18, length=1, riseTenths=30)
+    created = await grid.create(
+        name="Late step", startY=18, length=1, heightChangeTenths=30
+    )
     assert created.ok
     assert offers() == [[("door", "west")]]
     assert (await grid.delete(created.inclineId, created.revision)).ok
@@ -646,7 +652,7 @@ async def test_endpoint_edge_walls_block_sound_and_read_on_their_floor(grid):
         id="lobby", name="Lobby", floorZ=0, startX=0, startY=0, endX=20, endY=20
     )
     for name, y in (("Grand stairs", 10), ("Back stairs", 12), ("Side stairs", 14)):
-        assert (await grid.create(name=name, lowerY=y)).ok
+        assert (await grid.create(name=name, startY=y)).ok
     # Grand stairs: bricks at both endpoint edges.
     grid.wall("brick", 5, 10, 0, "east")
     grid.wall("brick", 24, 10, 40, "east")
@@ -714,7 +720,9 @@ async def test_endpoint_edge_walls_block_sound_and_read_on_their_floor(grid):
 
 async def test_endpoint_edge_doors_are_found_opened_and_heard_from_the_incline(grid):
     grid.platform(10, name="Mezzanine")
-    assert (await grid.create(name="Ramp", lowerY=2, length=10, riseTenths=10)).ok
+    assert (
+        await grid.create(name="Ramp", startY=2, length=10, heightChangeTenths=10)
+    ).ok
     bottom = grid.wall("brick", 5, 2, 0, "east", door="Bottom")
     top = grid.wall("brick", 15, 2, 10, "west", door="Top", isOpen=True)
     rider = grid.join("Rider", 16, 2, 10)
@@ -895,7 +903,7 @@ async def test_people_share_a_place_only_on_the_same_surface(grid):
     # Different surfaces at the same square and exact height read "same square".
     assert (await grid.create(name="East flight")).ok
     assert (
-        await grid.create(name="North flight", lowerX=15, lowerY=0, direction="north")
+        await grid.create(name="North flight", startX=15, startY=0, direction="north")
     ).ok
     ann = grid.join("Ann", 5, 10)
     bea = grid.join("Bea", 15, 0)
@@ -935,17 +943,12 @@ async def test_list_teleports_to_and_from_incline_riders(grid):
     assert position(rider) == (6, 3, 0)
 
 
-async def test_creation_requires_whole_supported_unique_endpoints(grid):
+async def test_creation_requires_whole_unique_endpoints(grid):
     duplicate = "Grand stairs already starts at that endpoint in the same direction."
-    unsupported = await grid.create(lowerZ=5)
-    assert (unsupported.ok, unsupported.message) == (
-        False,
-        "Both incline endpoints need a platform at their elevations.",
-    )
-    fractional = await grid.create(length=3, riseTenths=5)
+    fractional = await grid.create(length=3, heightChangeTenths=5)
     assert (fractional.ok, fractional.message) == (
         False,
-        "The upper endpoint must reach a whole elevation.",
+        "The end point must reach a whole elevation.",
     )
     assert (await grid.create()).ok
     # A second flight from the same entry, and one arriving from below whose upper
@@ -953,13 +956,14 @@ async def test_creation_requires_whole_supported_unique_endpoints(grid):
     grid.platform(-10, startX=15, endX=15, startY=10, endY=10)
     for values in (
         dict(name="Second flight"),
+        dict(startX=25, startZ=40, direction="west", heightChangeTenths=-20),
         dict(
             name="Basement stairs",
-            lowerX=15,
-            lowerZ=-10,
+            startX=15,
+            startZ=-10,
             direction="west",
             length=10,
-            riseTenths=10,
+            heightChangeTenths=10,
         ),  # fmt: skip
     ):
         result = await grid.create(**values)
@@ -967,8 +971,70 @@ async def test_creation_requires_whole_supported_unique_endpoints(grid):
     assert len(grid.server.incline_service.inclines) == 1
 
 
-async def test_platform_edits_keep_endpoint_support_and_ignore_interior_riders(grid):
-    assert (await grid.create()).ok
+async def test_descending_draft_walks_both_ways_and_keeps_authoring_start(grid):
+    grid.builder.x, grid.builder.y, grid.builder.z = (25, 10, 40)
+    draft = await grid.reply(
+        grid.builder,
+        InclineAuthoringResultPacket,
+        type="incline_authoring",
+        action="new",
+        requestId="req",
+    )
+    assert (draft.draft["startX"], draft.draft["startY"], draft.draft["startZ"]) == (
+        25,
+        10,
+        40,
+    )
+    for field, value in (
+        ("name", "Grand stairs"),
+        ("direction", "west"),
+        ("length", 20),
+        ("heightChange", -2),
+    ):
+        draft = await grid.reply(
+            grid.builder,
+            InclineAuthoringResultPacket,
+            type="incline_authoring",
+            action="set",
+            requestId="req",
+            draft=draft.draft,
+            field=field,
+            value=value,
+        )
+        assert draft.ok, draft.message
+    assert (
+        next(row for row in draft.fields if row["id"] == "endPoint")["displayValue"]
+        == "5, 10, 0"
+    )
+    created = await grid.reply(
+        grid.builder,
+        InclineAuthoringResultPacket,
+        type="incline_authoring",
+        action="create",
+        requestId="req",
+        draft=draft.draft,
+    )
+    assert created.ok
+    walker = grid.join("Walker", 25, 10, 40)
+    heights, said = await grid.flight(walker, "down", 20)
+    assert heights == list(range(38, -1, -2))
+    assert said[-1] == ["Ground floor"]
+    assert position(walker) == (5, 10, 0) and walker.incline_id is None
+    heights, _ = await grid.flight(walker, "up", 20)
+    assert heights == list(range(2, 41, 2))
+    assert position(walker) == (25, 10, 40) and walker.incline_id is None
+    service = grid.server.incline_service
+    assert [e.label for e in service.entrances_at(5, 10, 0)] == [
+        "Grand stairs, up east",
+    ]
+    assert [e.label for e in service.entrances_at(25, 10, 40)] == [
+        "Grand stairs, down west",
+    ]
+
+
+async def test_platform_edits_allow_unfinished_inclines_and_safe_retreat(grid):
+    created = await grid.create()
+    assert created.ok
     gantry = grid.platform(8, name="Gantry", startX=8, endX=10, startY=9, endY=11)
     walker = grid.join("Walker", 5, 10)
     await grid.flight(walker, "up", 4)
@@ -978,14 +1044,10 @@ async def test_platform_edits_keep_endpoint_support_and_ignore_interior_riders(g
         return await grid.reply(grid.builder, PlatformActionResultPacket, **values)
 
     second = grid.server.platform_service.platforms["second-floor"]
-    denied = await platform_packet(
+    removed = await platform_packet(
         type="platform_delete", platformId=second.id, expectedRevision=revision(second)
     )
-    assert (denied.ok, denied.message) == (
-        False,
-        "Grand stairs needs platform support.",
-    )
-    assert "second-floor" in grid.server.platform_service.platforms
+    assert removed.ok and "second-floor" not in grid.server.platform_service.platforms
     # Adding, shrinking and deleting a platform at the rider's height all succeed
     # and leave the rider on the incline.
     for values in (
@@ -1009,8 +1071,50 @@ async def test_platform_edits_keep_endpoint_support_and_ignore_interior_riders(g
         assert result.ok, result.message
         assert position(walker) == (9, 10, 8) and walker.incline_id is not None
     assert gantry.id not in grid.server.platform_service.platforms
+    heights, _, refused = await grid.climb(walker, "up", 16)
+    assert heights[-3:] == [36, 38, 38]
+    assert refused == ["Grand stairs has no landing platform in that direction."]
+    assert position(walker) == (24, 10, 38)
+    service = grid.server.incline_service
+    assert service.nearest_endpoint(walker) == (5, 10, 0)
+    service.restore_state(service.dump_state())
+    incline = service.inclines[created.inclineId]
+    assert service.unsupported_endpoints(incline) == [("end", (25, 10, 40))]
+    await grid.flight(walker, "down", 19)
+    assert position(walker) == (5, 10, 0) and walker.incline_id is None
     await grid.page(walker, "up")
-    assert position(walker) == (10, 10, 10)
+    assert position(walker) == (6, 10, 2) and walker.incline_id is not None
+
+
+async def test_removing_last_supported_endpoint_recovers_rider_at_spawn(grid):
+    deck = grid.platform(60, startX=5, startY=8, endX=5, endY=8)
+    created = await grid.create(startY=8, startZ=60)
+    assert created.ok
+    walker = grid.join("Walker", 5, 8, 60)
+    await grid.page(walker, "up")
+    assert position(walker) == (6, 8, 62) and walker.incline_id is not None
+    result = await grid.reply(
+        grid.builder,
+        PlatformActionResultPacket,
+        type="platform_delete",
+        platformId=deck.id,
+        expectedRevision=revision(deck),
+    )
+    assert result.ok
+    assert position(walker) == grid.server.platform_service.spawn()
+    assert walker.incline_id is None
+
+
+async def test_one_square_incline_waits_for_a_landing_platform(grid):
+    created = await grid.create(length=1, heightChangeTenths=30)
+    assert created.ok
+    rider = grid.join("Walker", 5, 10)
+    heights, _, refused = await grid.climb(rider, "up")
+    assert heights == [0] and position(rider) == (5, 10, 0)
+    assert refused == ["Grand stairs has no landing platform in that direction."]
+    grid.platform(3, startX=6, endX=6, startY=10, endY=10)
+    await grid.page(rider, "up")
+    assert position(rider) == (6, 10, 3) and rider.incline_id is None
 
 
 async def test_occupied_incline_allows_rename_and_timing_but_not_geometry_or_deletion(
@@ -1020,7 +1124,7 @@ async def test_occupied_incline_allows_rename_and_timing_but_not_geometry_or_del
     incline_id = created.inclineId
     walker = grid.join("Alex", 5, 10)
     await grid.page(walker, "up")
-    moved = await grid.edit(incline_id, created.revision, "lowerY", 11)
+    moved = await grid.edit(incline_id, created.revision, "startY", 11)
     assert (moved.ok, moved.message) == (False, "Alex is on Grand stairs.")
     deleted = await grid.delete(incline_id, created.revision)
     assert (deleted.ok, deleted.message) == (False, "Alex is on Grand stairs.")
@@ -1031,8 +1135,8 @@ async def test_occupied_incline_allows_rename_and_timing_but_not_geometry_or_del
     assert position(walker) == (6, 10, 2)
 
     await grid.page(walker, "down")
-    slid = await grid.edit(incline_id, retimed.revision, "lowerY", 11)
-    assert slid.ok and slid.draft["lowerY"] == 11
+    slid = await grid.edit(incline_id, retimed.revision, "startY", 11)
+    assert slid.ok and slid.draft["startY"] == 11
     deleted = await grid.delete(incline_id, slid.revision)
     assert (deleted.ok, deleted.message, deleted.requestId) == (
         True,
@@ -1051,7 +1155,7 @@ def test_endpoint_index_follows_update_and_remove(grid):
     incline = service.add(FLIGHT)
     assert ends(5, 10, 0) == [(incline.id, "lower")]
     assert ends(25, 10, 40) == [(incline.id, "upper")]
-    service.update(incline.id, {"lowerY": 12})
+    service.update(incline.id, {"startY": 12})
     assert ends(5, 10, 0) == ends(25, 10, 40) == []
     assert ends(5, 12, 0) == [(incline.id, "lower")]
     assert ends(25, 12, 40) == [(incline.id, "upper")]
@@ -1084,7 +1188,7 @@ async def test_checkpoint_restore_returns_the_incline_and_lands_riders(grid):
     grid.server.incline_service.remove(created.inclineId)
     preview = await grid.checkpoint("preview", checkpointId=checkpoint_id)
     assert preview.preview.changes["inclines"].added == 1
-    grid.server.incline_service.add(FLIGHT | {"name": "Other", "lowerY": 12})
+    grid.server.incline_service.add(FLIGHT | {"name": "Other", "startY": 12})
     walker = grid.join("Walker", 5, 12)
     await grid.flight(walker, "up", 12)
     assert position(walker) == (17, 12, 24)
@@ -1100,8 +1204,9 @@ async def test_checkpoint_restore_returns_the_incline_and_lands_riders(grid):
     assert position(walker) == (25, 10, 40)
 
 
-async def test_checkpoint_support_is_validated_and_older_checkpoints_restore(grid):
-    assert (await grid.create()).ok
+async def test_checkpoint_restores_missing_support_and_still_validates_geometry(grid):
+    created = await grid.create()
+    assert created.ok
     checkpoint_id = (await grid.checkpoint("capture", label="Old")).checkpoints[0].id
     directory = grid.state_dir / "world-checkpoints" / checkpoint_id
     manifest_path = directory / "manifest.json"
@@ -1116,6 +1221,28 @@ async def test_checkpoint_support_is_validated_and_older_checkpoints_restore(gri
 
     # A checkpoint whose incline has lost the second floor under its upper end.
     rewrite("platforms", lambda value: [p for p in value if p["z"] != 40])
+    assert (await grid.restore(checkpoint_id)).ok
+    service = grid.server.incline_service
+    assert service.unsupported_endpoints(service.inclines[created.inclineId]) == [
+        ("end", (25, 10, 40)),
+    ]
+
+    # Old incline geometry does not match the signed schema.
+    rewrite(
+        "inclines",
+        lambda value: [
+            {
+                "id": value[0]["id"],
+                "name": "Old stairs",
+                "lowerX": 5,
+                "lowerY": 10,
+                "lowerZ": 0,
+                "direction": "east",
+                "length": 20,
+                "riseTenths": 20,
+            },
+        ],
+    )
     before = grid.server.world_store.fingerprint()
     rejected = await grid.checkpoint(
         "restore", checkpointId=checkpoint_id, worldRevision=before
@@ -1132,8 +1259,8 @@ async def test_checkpoint_support_is_validated_and_older_checkpoints_restore(gri
     del manifest["checksums"]["inclines"], manifest["counts"]["inclines"]
     manifest_path.write_text(json.dumps(manifest))
     listed = await grid.checkpoint("list")
-    assert [entry.id for entry in listed.checkpoints] == [checkpoint_id]
-    assert "inclines" not in listed.checkpoints[0].counts
+    previous = next(entry for entry in listed.checkpoints if entry.id == checkpoint_id)
+    assert "inclines" not in previous.counts
     preview = await grid.checkpoint("preview", checkpointId=checkpoint_id)
     assert preview.preview.changes["inclines"].model_dump() == dict(
         added=0, removed=1, modified=0

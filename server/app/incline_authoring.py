@@ -1,7 +1,7 @@
 """Server-owned incline field projections and stateless authoring previews.
 
-Rise is stored as whole tenths (`riseTenths`) and presented as a decimal
-`rise` row, so previews and edits never accumulate floating-point drift.
+Height change is stored as signed whole tenths and presented as a decimal,
+so previews and edits never accumulate floating-point drift.
 """
 
 from collections.abc import Callable
@@ -42,22 +42,26 @@ def candidate(values: Mapping[str, object]) -> Incline:
     try:
         return Incline.model_validate({**values, "id": "draft"})
     except ValidationError as exc:
-        raise InclineError(str(exc.errors()[0]["msg"])) from exc
+        raise InclineError(
+            exc.errors()[0]["msg"].removeprefix("Value error, ")
+        ) from exc
 
 
 def new_draft(x: int, y: int, z: int) -> Incline:
-    """Seed an eastbound draft whose lower endpoint is the builder's square."""
+    """Seed a draft whose starting endpoint is the builder's square."""
     rows = {row["id"]: row for row in builder_catalog([])["incline"]}
     length = rows["length"]["default"]
     return candidate(
         dict(
             name=rows["name"]["default"],
-            lowerX=x,
-            lowerY=y,
-            lowerZ=z,
+            startX=x,
+            startY=y,
+            startZ=z,
             direction="east" if x + length <= COORDINATE_LIMIT else "west",
             length=length,
-            riseTenths=round(Decimal(str(rows["rise"]["default"])) * 10),
+            heightChangeTenths=round(
+                Decimal(str(rows["heightChange"]["default"])) * 10
+            ),
             travelTimeMs=rows["travelTimeMs"]["default"],
         )
     )
@@ -67,7 +71,7 @@ def project(incline: Incline, *, existing: bool) -> list[dict]:
     """Return ordered generic fields with authoritative values and labels."""
     values: dict[str, object] = {
         **draft_values(incline),
-        "rise": _tenths(incline.riseTenths),
+        "heightChange": _tenths(incline.heightChangeTenths),
     }
     context = "existing" if existing else "draft"
     result = []
@@ -77,10 +81,9 @@ def project(incline: Incline, *, existing: bool) -> list[dict]:
         field = row["id"]
         if field in values:
             row["value"] = values[field]
-        if field == "upperEndpoint":
+        if field == "endPoint":
             row["displayValue"] = (
-                f"{incline.upperX}, {incline.upperY}, "
-                f"{_tenths(incline.tenths_at(incline.length))}"
+                f"{incline.endX}, {incline.endY}, {_tenths(incline.end_tenths)}"
             )
         elif field == "delete":
             row["confirmation"] = f"Delete {incline.name}?"
@@ -106,6 +109,8 @@ def set_field(
             value = resolve_adjustment(row["value"], row, operation)
         except ValueError as exc:
             raise InclineError(str(exc)) from exc
+        if field == "heightChange" and value == 0:
+            value = -0.1 if operation in {"previous", "pageDown"} else 0.1
     values = draft_values(incline)
     if row["valueType"] == "number":
         if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -115,15 +120,18 @@ def set_field(
             raise InclineError(
                 f"Keep {row['label'].lower()} from {limits['min']} to {limits['max']}."
             )
-        if field == "rise":
-            values["riseTenths"] = int(Decimal(str(stepped_number(value, limits))) * 10)
+        if field == "heightChange":
+            tenths = int(Decimal(str(stepped_number(value, limits))) * 10)
+            if tenths == 0:
+                raise InclineError("Height change per square cannot be zero.")
+            values["heightChangeTenths"] = tenths
         elif value != int(value):
             raise InclineError("Enter a whole number.")
         else:
             values[str(field)] = int(value)
     elif field == "direction":
         if not isinstance(value, str) or value not in CARDINAL_VECTORS:
-            raise InclineError("Choose an uphill direction.")
+            raise InclineError("Choose a direction from the start.")
         values["direction"] = value
     else:
         values[str(field)] = value
@@ -161,4 +169,9 @@ def authored_kind(
             type="incline_action_result", inclineId=entity_id, **values
         ),
         guard=guard,
+        creation_notice=lambda incline: (
+            "Landing platform missing. See World issues."
+            if service.unsupported_endpoints(incline)
+            else ""
+        ),
     )

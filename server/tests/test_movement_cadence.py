@@ -43,12 +43,12 @@ async def test_single_step_incline_uses_its_cadence_from_either_landing(
     server.incline_service.add(
         dict(
             name="Short stairs",
-            lowerX=5,
-            lowerY=5,
-            lowerZ=0,
+            startX=5,
+            startY=5,
+            startZ=0,
             direction="east",
             length=1,
-            riseTenths=400,
+            heightChangeTenths=400,
             travelTimeMs=1000,
         )
     )
@@ -126,12 +126,12 @@ async def test_slow_incline_landing_suppresses_the_first_held_repeat(
     server.incline_service.add(
         dict(
             name="Short stairs",
-            lowerX=5,
-            lowerY=5,
-            lowerZ=0,
+            startX=5,
+            startY=5,
+            startZ=0,
             direction="east",
             length=1,
-            riseTenths=400,
+            heightChangeTenths=400,
             travelTimeMs=1000,
         )
     )
@@ -161,12 +161,12 @@ async def test_rotation_refreshes_the_selected_climb_timing(world, direction):
         server.incline_service.add(
             dict(
                 name=heading,
-                lowerX=x,
-                lowerY=y,
-                lowerZ=0,
+                startX=x,
+                startY=y,
+                startZ=0,
                 direction=heading,
                 length=2,
-                riseTenths=200,
+                heightChangeTenths=200,
                 travelTimeMs=interval,
             )
         )

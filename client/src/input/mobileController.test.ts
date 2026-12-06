@@ -132,12 +132,14 @@ function setupHarness(privateMessageAction = false, requestCommands?: (apply: (c
     toggleMute: () => {
       muted = !muted;
     },
-    getTextEntry: (): MobileTextEntry | null =>
-      mode === 'doorSettingsEdit' ? customTextEntry : mode === 'chat'
-        ? { label: 'Chat message', value: textValue, maxLength: 500, inputMode: 'text', submitLabel: 'Send' }
-        : null,
+    getTextEntry: (): MobileTextEntry | null => {
+      if (mode === 'doorSettingsEdit' || mode === 'worldBuilderInclineEdit') return customTextEntry;
+      if (mode === 'chat') return { label: 'Chat message', value: textValue, maxLength: 500, inputMode: 'text', submitLabel: 'Send' };
+      return null;
+    },
     setTextEntry: (value) => {
       textValue = value;
+      if (customTextEntry) customTextEntry = { ...customTextEntry, value };
     },
     loadEnabled: () => true,
     saveEnabled: (value) => savedEnabled.push(value),
@@ -222,6 +224,24 @@ describe('mobile controls', () => {
     harness.controller.sync();
     expect(input.value).toBe('');
     expect(element('textForm').classList.contains('hidden')).toBe(true);
+  });
+
+  it('preserves a leading minus in the native incline height editor and submits it', () => {
+    const harness = setupHarness();
+    harness.setMode('worldBuilderInclineEdit');
+    harness.setCustomTextEntry({ label: 'Height change per square', value: '0.5', maxLength: 6, inputMode: 'text', submitLabel: 'Save' });
+    harness.controller.sync();
+    const input = element<HTMLInputElement>('textInput');
+    expect(input.inputMode).toBe('text');
+
+    input.value = '-';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(harness.getTextValue()).toBe('-');
+    expect(input.value).toBe('-');
+    input.value = '-0.5';
+    element<HTMLFormElement>('textForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    expect(harness.getTextValue()).toBe('-0.5');
+    expect(harness.dispatched).toContain('Enter');
   });
 
   it('routes directional menu input and keeps command states contextual', () => {

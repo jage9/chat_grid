@@ -67,13 +67,11 @@ class InclineEntrance:
     @property
     def label(self) -> str:
         """Describe the entrance as "<name>, up <uphill>" or "<name>, down <downhill>"."""
-        if self.end == "lower":
-            return f"{self.incline.name}, up {self.incline.direction}"
-        dx, dy = self.incline.vector
-        downhill = next(
-            name for name, vector in CARDINAL_VECTORS.items() if vector == (-dx, -dy)
+        direction = next(
+            name for name, vector in CARDINAL_VECTORS.items() if vector == self.step
         )
-        return f"{self.incline.name}, down {downhill}"
+        climb = "up" if self.end == "lower" else "down"
+        return f"{self.incline.name}, {climb} {direction}"
 
 
 @dataclass(frozen=True)
@@ -90,7 +88,7 @@ class InclineStep:
 
 
 class InclineService:
-    """Own straight inclines whose two endpoints rest on platforms."""
+    """Own straight inclines and resolve standing support at their endpoints."""
 
     def __init__(self, *, state_file: Path | None, geometry: PlatformService) -> None:
         """Load inclines against the active standing-platform geometry."""
@@ -175,30 +173,30 @@ class InclineService:
         if self.state_file is not None:
             write_json_atomic(self.state_file, self.dump_state())
 
-    @staticmethod
-    def supported(incline: Incline, geometry: PlatformService) -> bool:
-        """Return whether both endpoints meet a platform at their elevations."""
-        return (
-            incline.upperZ is not None
-            and geometry.contains(incline.lowerX, incline.lowerY, incline.lowerZ)
-            and geometry.contains(incline.upperX, incline.upperY, incline.upperZ)
-        )
+    def unsupported_endpoints(
+        self, incline: Incline
+    ) -> list[tuple[Literal["start", "end"], tuple[int, int, int]]]:
+        """Report missing platform support in the saved incline's authoring order."""
+        endpoints: list[tuple[Literal["start", "end"], tuple[int, int, int]]] = [
+            ("start", (incline.startX, incline.startY, incline.startZ)),
+        ]
+        if incline.endZ is not None:
+            endpoints.append(("end", (incline.endX, incline.endY, incline.endZ)))
+        return [
+            (label, point)
+            for label, point in endpoints
+            if not self.geometry.contains(*point)
+        ]
 
     def validate(
         self, incline: Incline, *, others: Mapping[str, Incline] | None = None
     ) -> None:
-        """Require a whole upper elevation, supported endpoints and unique entries."""
-        upper_z = incline.upperZ
-        if upper_z is None:
-            raise InclineError("The upper endpoint must reach a whole elevation.")
-        if max(abs(incline.upperX), abs(incline.upperY), abs(upper_z)) > (
-            COORDINATE_LIMIT
-        ):
-            raise InclineError("Keep the upper endpoint within the coordinate range.")
-        if not self.supported(incline, self.geometry):
-            raise InclineError(
-                "Both incline endpoints need a platform at their elevations."
-            )
+        """Require a whole end elevation, bounded coordinates and unique entries."""
+        end_z = incline.endZ
+        if end_z is None:
+            raise InclineError("The end point must reach a whole elevation.")
+        if max(abs(incline.endX), abs(incline.endY), abs(end_z)) > (COORDINATE_LIMIT):
+            raise InclineError("Keep the end point within the coordinate range.")
         entries = set(incline.entries())
         for other in (self.inclines if others is None else others).values():
             if other.id != incline.id and entries.intersection(other.entries()):
@@ -263,9 +261,18 @@ class InclineService:
         ]
 
     def nearest_endpoint(self, client: ClientConnection) -> tuple[int, int, int] | None:
-        """Return the closer endpoint of the incline a rider is on, else None."""
+        """Return the closest supported landing for a rider, if any."""
         riding = self.position(client)
-        return riding[0].nearest_endpoint(riding[1]) if riding is not None else None
+        if riding is None:
+            return None
+        incline, progress = riding
+        nearest = incline.nearest_endpoint(progress)
+        if self.geometry.contains(*nearest):
+            return nearest
+        opposite = incline.nearest_endpoint(
+            incline.length if nearest[2] == incline.lowerZ else 0
+        )
+        return opposite if self.geometry.contains(*opposite) else None
 
     def riders(
         self, incline_id: str, clients: Iterable[ClientConnection]
@@ -291,18 +298,38 @@ class InclineService:
             incline, progress = riding
             vx, vy = incline.vector
             if (dx, dy) == (vx, vy):
-                return InclineStep(incline, progress, progress + 1)
-            if (dx, dy) == (-vx, -vy):
-                return InclineStep(incline, progress, progress - 1)
-            return InclineStep(incline, progress, None)
+                target = progress + 1
+            elif (dx, dy) == (-vx, -vy):
+                target = progress - 1
+            else:
+                return InclineStep(incline, progress, None)
+            if not self._has_standing_cell(
+                incline, target, client.x + dx, client.y + dy
+            ):
+                return InclineStep(incline, progress, None)
+            return InclineStep(incline, progress, target)
         for entrance in self.entrances_at(client.x, client.y, client.z):
             if entrance.step != (dx, dy):
                 continue
             incline = entrance.incline
-            if entrance.end == "lower":
-                return InclineStep(incline, 0, 1)
-            return InclineStep(incline, incline.length, incline.length - 1)
+            origin, target = (
+                (0, 1)
+                if entrance.end == "lower"
+                else (incline.length, incline.length - 1)
+            )
+            if not self.geometry.contains(
+                client.x, client.y, client.z
+            ) or not self._has_standing_cell(
+                incline, target, client.x + dx, client.y + dy
+            ):
+                return InclineStep(incline, origin, None)
+            return InclineStep(incline, origin, target)
         return None
+
+    def _has_standing_cell(self, incline: Incline, target: int, x: int, y: int) -> bool:
+        return 0 < target < incline.length or self.geometry.contains(
+            x, y, incline.z_at(target)
+        )
 
     def climb_step(
         self, client: ClientConnection, direction: Literal["up", "down"]
@@ -316,8 +343,17 @@ class InclineService:
         """
         riding = self.position(client)
         if riding is not None:
-            dx, dy = riding[0].vector
-            return (dx, dy) if direction == "up" else (-dx, -dy)
+            incline, progress = riding
+            dx, dy = incline.vector
+            step = 1 if direction == "up" else -1
+            dx, dy = step * dx, step * dy
+            if not self._has_standing_cell(
+                incline, progress + step, client.x + dx, client.y + dy
+            ):
+                raise InclineError(
+                    f"{incline.name} has no landing platform in that direction."
+                )
+            return dx, dy
         end = "lower" if direction == "up" else "upper"
         entrances = [
             entrance
@@ -329,14 +365,21 @@ class InclineService:
         if len(entrances) > 1:
             facing = COMPASS_STEPS[client.facing_deg // 45]
             selected = [entrance for entrance in entrances if entrance.step == facing]
-            if len(selected) == 1:
-                return selected[0].step
-            choices = "; ".join(entrance.label for entrance in entrances)
+            if len(selected) != 1:
+                choices = "; ".join(entrance.label for entrance in entrances)
+                raise InclineError(
+                    f"More than one incline goes {direction} from here. {choices}. "
+                    "Use Q or E to face the incline, then press Page Up or Page Down."
+                )
+            entrances = selected
+        entrance = entrances[0]
+        dx, dy = entrance.step
+        planned = self.plan_step(client, dx, dy)
+        if planned is not None and planned.target is None:
             raise InclineError(
-                f"More than one incline goes {direction} from here. {choices}. "
-                "Use Q or E to face the incline, then press Page Up or Page Down."
+                f"{entrance.incline.name} has no landing platform in that direction."
             )
-        return entrances[0].step
+        return dx, dy
 
     def _get(self, incline_id: str) -> Incline:
         incline = self.inclines.get(incline_id)

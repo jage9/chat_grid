@@ -14,11 +14,17 @@ describe('canvas item selection', () => {
 
 describe('incline rendering', () => {
   it.each([
-    ['east', 1055, 2000, 1050, 2000, 10, 1],
-    ['west', 945, 2000, 941, 2000, 10, 1],
-    ['north', 1000, 2055, 1000, 2050, 1, 10],
-    ['south', 1000, 1945, 1000, 1941, 1, 10],
-  ] as const)('draws the %s incline slice and keeps a distant rider in the viewport', (direction, x, y, startX, startY, width, depth) => {
+    ['east', 1, 5, 1055, 2000, 1050, 2000, 10, 1],
+    ['west', 1, 5, 945, 2000, 941, 2000, 10, 1],
+    ['north', 1, 5, 1000, 2055, 1000, 2050, 1, 10],
+    ['south', 1, 5, 1000, 1945, 1000, 1941, 1, 10],
+    ['east', -1, -1, 1005, 2000, 1001, 2000, 10, 1],
+    ['west', -1, -1, 995, 2000, 990, 2000, 10, 1],
+    ['north', -1, -1, 1000, 2005, 1000, 2001, 1, 10],
+    ['south', -1, -1, 1000, 1995, 1000, 1990, 1, 10],
+    ['east', -1, 0, 1000, 2000, 1000, 2000, 1, 1],
+    ['east', -3, -1, 1002, 2000, 1001, 2000, 3, 1],
+  ] as const)('draws the %s incline at %i tenths per square on floor %i and keeps the rider in the viewport', (direction, heightChangeTenths, z, x, y, startX, startY, width, depth) => {
     const painted: Array<{ color: string; box: number[] }> = [];
     const context = {
       fillStyle: '', clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(),
@@ -29,9 +35,9 @@ describe('incline rendering', () => {
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 410, height: 410 }) } as unknown as HTMLCanvasElement;
     const state = createInitialState();
     state.platforms.clear();
-    state.player = { ...state.player, x, y, z: 5 };
-    state.inclines.set('ramp', { id: 'ramp', name: 'Long ramp', lowerX: 1000, lowerY: 2000, lowerZ: 0,
-      direction, length: 1000, riseTenths: 1, travelTimeMs: 200 });
+    state.player = { ...state.player, x, y, z };
+    state.inclines.set('ramp', { id: 'ramp', name: 'Long ramp', startX: 1000, startY: 2000, startZ: 0,
+      direction, length: 1000, heightChangeTenths, travelTimeMs: 200 });
     const renderer = new CanvasRenderer(canvas);
     renderer.draw(state);
     expect(painted.filter(entry => entry.color === '#a16207')).toEqual([

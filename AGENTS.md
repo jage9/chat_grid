@@ -33,6 +33,7 @@
 - Backward compatibility: not required during current development phase; prefer simpler clean-cut changes over compatibility shims/migrations unless the user asks otherwise.
 - Python docstrings: for `server/app` changes, include module docstring, class docstring, and docstrings for public functions/methods where behavior/contracts matter.
 - Shared logic first: when behavior is reused across modes/features, implement it in shared helpers/modules rather than duplicating branch-specific logic.
+- World Builder should allow valid work in progress. Surface fixable dependencies such as a missing landing in **World issues** and check them again when a player uses the object. Keep malformed geometry, conflicting entrances and permission failures as validation errors.
 - For new settings, follow [the controls reference](docs/controls.md#property-editors) and reuse `listController.ts` and `propertyControls.ts` in `client/src/input/`. Verify what the new screen announces through navigation, adjustment, any server confirmation, and Space help.
 - Check keyboard focus on entry and return, held-key timing, Space help, and that adjustments announce the value once, including when the server confirms it. Reserve audible speech and playback checks for an explicitly requested listening session.
 - Keep `main.ts` as orchestration glue. Move reusable feature logic to focused modules; ask before large/structural refactors.

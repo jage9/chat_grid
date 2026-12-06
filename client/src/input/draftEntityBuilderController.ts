@@ -182,11 +182,12 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     if (cue) deps.cancel();
   }
 
-  function openActions(): void {
+  function openActions(notice = ''): void {
     const entity = current();
     if (!entity) { openList(); return; }
     deps.state.mode = modes.actions;
-    deps.announceMenuEntry(draft ? `New ${spec.singular}` : entity.name, entries()[index].label);
+    const label = entries()[index].label;
+    deps.announceMenuEntry(draft ? `New ${spec.singular}` : entity.name, notice ? `${notice} ${label}` : label);
   }
 
   function sortedEntities(): Entity[] {
@@ -420,7 +421,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
       selectedId = createdId;
       draft = null;
       index = 0;
-      openActions();
+      openActions(message.message);
       deps.confirm();
     } else if (operation.kind === 'delete') { openList(); deps.confirm(); }
   }
@@ -454,12 +455,11 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     /** Whether this builder owns the given input mode's text buffer. */
     ownsTextEntry: (mode: GameMode) => mode === modes.edit,
     getEditingMaxLength: () => textLimit(),
-    getTextEntry: (): MobileTextEntry => ({
-      label: propertyLabel(editing),
-      value: deps.state.nicknameInput,
-      maxLength: textLimit(),
-      inputMode: (metadata(editing).range?.step ?? 1) < 1 ? 'decimal' : 'text',
-      submitLabel: 'Save',
-    }),
+    getTextEntry: (): MobileTextEntry => {
+      const range = metadata(editing).range;
+      // Some mobile decimal keyboards omit the minus key.
+      const inputMode = range && range.min >= 0 && (range.step ?? 1) < 1 ? 'decimal' : 'text';
+      return { label: propertyLabel(editing), value: deps.state.nicknameInput, maxLength: textLimit(), inputMode, submitLabel: 'Save' };
+    },
   };
 }

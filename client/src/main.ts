@@ -1794,7 +1794,10 @@ const onAppMessage = createOnMessageHandler({
     travelatorPresentation.observe(audioLayers.world);
     void refreshAudioSubscriptions(true);
   },
-  handleWorldReadout: worldReadouts.handle,
+  handleWorldReadout: message => {
+    if (message.kind === 'worldIssues') worldBuilderController.handleIssuesResult(message);
+    else worldReadouts.handle(message);
+  },
   handleLocationArrival: message => {
     audio.sfxTileDiscoveryPing({ hasItem: message.hasItem, hasDoor: message.hasDoor });
     if (message.hasUser) audio.sfxTileUserPing();
@@ -3006,6 +3009,7 @@ function handleModeInput(input: ModeInput): void {
       worldBuilderPreset: ({ code: currentCode, key: currentKey }) => worldBuilderController.handlePreset(currentCode, currentKey),
       worldBuilderDirection: ({ code: currentCode, key: currentKey }) => worldBuilderController.handleDirection(currentCode, currentKey),
       worldBuilderWallList: ({ code: currentCode, key: currentKey }) => worldBuilderController.handleWallList(currentCode, currentKey),
+      worldBuilderIssues: ({ code, key }) => worldBuilderController.handleIssues(code, key),
       worldBuilderWallActions: ({ code: currentCode, key: currentKey }) => worldBuilderController.handleWallActions(currentCode, currentKey),
       worldBuilderPropertyList: ({ code: currentCode, key: currentKey }) => worldBuilderController.handlePropertyList(currentCode, currentKey),
       worldBuilderRegionList: ({ code, key }) => worldBuilderController.handleRegionList(code, key),

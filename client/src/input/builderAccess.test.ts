@@ -11,11 +11,13 @@ function setup() {
     { id: 'name', label: 'Name', tooltip: '', valueType: 'text', maxLength: 40 },
   ];
   state.mode = 'normal';
+  const send = vi.fn();
+  const announceMenuEntry = vi.fn();
   const controller = createWorldBuilderController({
     state,
-    send: vi.fn(),
+    send,
     updateStatus: vi.fn(),
-    announceMenuEntry: vi.fn(),
+    announceMenuEntry,
     blip: vi.fn(),
     confirm: vi.fn(),
     cancel: vi.fn(),
@@ -24,10 +26,29 @@ function setup() {
     openOptionSelector: vi.fn(),
     openConfirmation: vi.fn(),
   });
-  return { state, controller };
+  return { state, controller, send, announceMenuEntry };
 }
 
 describe('projected builder access', () => {
+  it('opens the current issues report and restores focus on Escape', () => {
+    const { controller, state, send, announceMenuEntry } = setup();
+    controller.open();
+    controller.handleRoot('ArrowDown', 'ArrowDown');
+    controller.handleRoot('Enter', 'Enter');
+    const request = send.mock.lastCall![0];
+    expect(request).toMatchObject({ type: 'world_readout', kind: 'worldIssues' });
+    const report = { ...request, type: 'world_readout_result', issues: ['West ramp, end at 1, 2, 38 needs a platform.'], entries: [], text: '', hasStructures: false };
+    controller.handleIssuesResult(report);
+    expect(announceMenuEntry).toHaveBeenLastCalledWith('World issues', report.issues[0]);
+    controller.handleIssues('Escape', 'Escape');
+    expect(announceMenuEntry).toHaveBeenLastCalledWith('World Builder', 'World issues');
+    controller.handleRoot('Enter', 'Enter');
+    state.builderCatalog.root = access.revoked;
+    controller.reconcileAccess();
+    controller.handleIssuesResult({ ...report, requestId: send.mock.lastCall![0].requestId });
+    expect(state.mode).toBe('normal');
+    expect(announceMenuEntry).toHaveBeenLastCalledWith('World Builder', 'World issues');
+  });
   it('routes from the projected root independently of raw permissions', () => {
     const { state, controller } = setup();
     controller.open();

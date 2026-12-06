@@ -49,6 +49,22 @@ describe('item target protocol messages', () => {
 
     expect(result).toMatchObject({ type: 'item_action_result', action: 'hand' });
   });
+
+  it('decodes a wall authoring projection with doors as a navigation action', () => {
+    const packet = {
+      type: 'builder_authoring_result', requestId: 'builder-field-1', kind: 'wall', action: 'inspect',
+      ok: true, message: '', targetId: 'wall-1', revision: 'revision-1', entity: { id: 'wall-1' },
+      fields: [
+        { id: 'doors', label: 'Doors', tooltip: 'Manage doors along this wall.' },
+        { id: 'soundTransmission', label: 'Sound transmission', tooltip: 'Set transmission.', valueType: 'number', value: 0.5 },
+      ],
+    };
+    expect(incomingMessageSchema.parse(packet)).toMatchObject(packet);
+    expect(incomingMessageSchema.safeParse({
+      ...packet,
+      fields: [{ ...packet.fields[0], value: [{ id: 'door-1', pin: '1234' }] }, packet.fields[1]],
+    }).success).toBe(false);
+  });
 });
 
 describe('player facing protocol messages', () => {

@@ -45,12 +45,12 @@ def authored(make_world, tmp_path):
         "incline": server.incline_service.add(
             dict(
                 name="Stairs",
-                lowerX=10,
-                lowerY=12,
-                lowerZ=0,
+                startX=10,
+                startY=12,
+                startZ=0,
                 direction="north",
                 length=20,
-                riseTenths=20,
+                heightChangeTenths=20,
             )
         ),
         "platform": server.platform_service.mutate(

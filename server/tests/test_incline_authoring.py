@@ -11,8 +11,8 @@ from app.entity_authoring import draft_values
 from app.models import InclineAuthoringResultPacket, InclineUpsertPacket
 
 STAIRS = dict(
-    name="Stairs", lowerX=5, lowerY=10, lowerZ=0, direction="east",
-    length=20, riseTenths=20,
+    name="Stairs", startX=5, startY=10, startZ=0, direction="east",
+    length=20, heightChangeTenths=20,
 )  # fmt: skip
 
 
@@ -37,30 +37,30 @@ async def test_new_draft_starts_at_the_builder_and_previews_every_field(world):
     assert draft.ok and draft.inclineId is None and draft.revision is None
     assert draft.draft == dict(
         name="Incline",
-        lowerX=5,
-        lowerY=5,
-        lowerZ=0,
+        startX=5,
+        startY=5,
+        startZ=0,
         direction="east",
         length=10,
-        riseTenths=10,
+        heightChangeTenths=10,
         travelTimeMs=200,
     )
     assert [row["id"] for row in draft.fields] == [
-        "name", "lowerX", "lowerY", "lowerZ", "direction", "length", "rise",
-        "travelTimeMs", "upperEndpoint", "create",
+        "name", "startX", "startY", "startZ", "direction", "length", "heightChange",
+        "travelTimeMs", "endPoint", "create",
     ]  # fmt: skip
-    assert rows(draft)["upperEndpoint"]["displayValue"] == "15, 5, 10"
+    assert rows(draft)["endPoint"]["displayValue"] == "15, 5, 10"
     assert not world.server.incline_service.inclines
 
     for field, value, key, stored in (
         ("name", "  West stairs  ", "name", "West stairs"),
-        ("lowerX", 6, "lowerX", 6),
-        ("lowerY", 7.0, "lowerY", 7),
-        ("lowerZ", 1, "lowerZ", 1),
+        ("startX", 6, "startX", 6),
+        ("startY", 7.0, "startY", 7),
+        ("startZ", 1, "startZ", 1),
         ("direction", "north", "direction", "north"),
         ("length", 3, "length", 3),
-        ("rise", 0.25, "riseTenths", 3),
-        ("rise", 0.5, "riseTenths", 5),
+        ("heightChange", 0.25, "heightChangeTenths", 3),
+        ("heightChange", 0.5, "heightChangeTenths", 5),
         ("travelTimeMs", 1000, "travelTimeMs", 1000),
     ):
         draft = await request(
@@ -69,27 +69,75 @@ async def test_new_draft_starts_at_the_builder_and_previews_every_field(world):
         assert draft.ok, (field, draft.message)
         assert draft.draft[key] == stored
     # Unsupported, fractional drafts stay editable; only creation validates them.
-    assert rows(draft)["rise"]["value"] == 0.5
-    assert rows(draft)["upperEndpoint"]["displayValue"] == "6, 10, 2.5"
+    assert rows(draft)["heightChange"]["value"] == 0.5
+    assert rows(draft)["endPoint"]["displayValue"] == "6, 10, 2.5"
     failed = await request(world, actor, "create", draft=draft.draft)
     assert (failed.ok, failed.message) == (
         False,
-        "The upper endpoint must reach a whole elevation.",
+        "The end point must reach a whole elevation.",
     )
 
 
-async def test_rise_steps_in_exact_tenths(world):
+async def test_height_change_steps_in_exact_tenths_skipping_zero(world):
     actor = world.join("Builder")
-    draft = (await request(world, actor, "new")).draft | {"riseTenths": 1}
+    draft = (await request(world, actor, "new")).draft | {"heightChangeTenths": 1}
     seen = []
-    for operation in ["next"] * 9 + ["pageUp", "previous"]:
+    for operation in ["previous", "previous", "next", "next", "pageDown", "pageUp"]:
         result = await request(
-            world, actor, "set", draft=draft, field="rise", operation=operation
+            world, actor, "set", draft=draft, field="heightChange", operation=operation
         )
+        assert result.ok, result.message
         draft = result.draft
-        seen.append(rows(result)["rise"]["value"])
-    assert seen == [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 2, 1.9]
-    assert draft["riseTenths"] == 19
+        seen.append(rows(result)["heightChange"]["value"])
+    assert seen == [-0.1, -0.2, -0.1, 0.1, -0.9, 0.1]
+    assert draft["heightChangeTenths"] == 1
+
+
+async def test_stale_height_change_recovers_and_preserves_start_when_accepted(world):
+    actor = world.join("Builder", x=0, y=0, z=0)
+    service = world.server.incline_service
+    positive = STAIRS | dict(startX=0, startY=0, length=10, heightChangeTenths=5)
+    for z in (-5, 5):
+        service.geometry.mutate(
+            None, dict(name=f"Landing {z}", startX=10, endX=10, startY=0, endY=0, z=z)
+        )
+    opened = await request(world, actor, "create", draft=positive)
+    assert opened.ok
+    assert rows(opened)["endPoint"]["displayValue"] == "10, 0, 5"
+
+    async def edit(previous, field, value):
+        return await request(
+            world,
+            actor,
+            "set",
+            inclineId=opened.inclineId,
+            expectedRevision=previous.revision,
+            field=field,
+            value=value,
+        )
+
+    retimed = await edit(opened, "travelTimeMs", 300)
+    assert retimed.ok and retimed.revision != opened.revision
+    stale = await edit(opened, "heightChange", -0.5)
+    assert not stale.ok
+    assert (
+        stale.message
+        == "This incline changed. Review its current values and try again."
+    )
+    assert (stale.draft, stale.fields, stale.revision) == (
+        retimed.draft,
+        retimed.fields,
+        retimed.revision,
+    )
+    assert rows(stale)["heightChange"]["value"] == 0.5
+    accepted = await edit(stale, "heightChange", -0.5)
+    assert accepted.ok
+    assert accepted.draft == positive | dict(heightChangeTenths=-5, travelTimeMs=300)
+    assert rows(accepted)["heightChange"]["value"] == -0.5
+    assert rows(accepted)["endPoint"]["displayValue"] == "10, 0, -5"
+    service.restore_state(service.dump_state())
+    persisted = await request(world, actor, "inspect", inclineId=opened.inclineId)
+    assert (persisted.draft, persisted.fields) == (accepted.draft, accepted.fields)
 
 
 async def test_incline_travel_time_is_versioned_and_survives_dataset_reload(world):
@@ -133,11 +181,16 @@ def test_restore_rejects_unannouncable_incline_names(world):
 @pytest.mark.parametrize(
     "field, change, message",
     [
-        ("rise", dict(value=0), "Keep rise per square from 0.1 to 100."),
-        ("rise", dict(value=100.1), "Keep rise per square from 0.1 to 100."),
-        ("rise", dict(value="1"), "Enter a number for this property."),
-        ("rise", dict(value=True), "Enter a number for this property."),
-        ("rise", dict(operation="previous"), "End of range."),
+        ("heightChange", dict(value=0), "Height change per square cannot be zero."),
+        ("heightChange", dict(value=-0.01), "Height change per square cannot be zero."),
+        (
+            "heightChange",
+            dict(value=100.1),
+            "Keep height change per square from -100 to 100.",
+        ),
+        ("heightChange", dict(value="1"), "Enter a number for this property."),
+        ("heightChange", dict(value=True), "Enter a number for this property."),
+        ("heightChange", dict(operation="next"), "End of range."),
         ("length", dict(value=2.5), "Enter a whole number."),
         (
             "travelTimeMs",
@@ -151,11 +204,11 @@ def test_restore_rejects_unannouncable_incline_names(world):
         ),
         ("travelTimeMs", dict(value=200.5), "Enter a whole number."),
         (
-            "upperEndpoint",
+            "endPoint",
             dict(value="1, 2, 3"),
-            "Upper endpoint is calculated and cannot be set.",
+            "End point is calculated and cannot be set.",
         ),
-        ("riseTenths", dict(value=1), "Unknown incline property."),
+        ("heightChangeTenths", dict(value=1), "Unknown incline property."),
         ("id", dict(value=1), "Unknown incline property."),
         ("create", dict(value=1), "Unknown incline property."),
     ],
@@ -164,7 +217,7 @@ async def test_invalid_draft_edits_are_rejected_unchanged(
     world, field, change, message
 ):
     actor = world.join("Builder")
-    draft = (await request(world, actor, "new")).draft | {"riseTenths": 1}
+    draft = (await request(world, actor, "new")).draft | {"heightChangeTenths": 1000}
     rejected = await request(world, actor, "set", draft=draft, field=field, **change)
     assert (rejected.ok, rejected.message, rejected.draft) == (False, message, draft)
 
@@ -192,21 +245,24 @@ async def test_live_edits_are_revision_bound_and_broadcast(world):
             **change,
         )
 
-    slid = await edit(created.revision, "lowerY", operation="next")
-    assert slid.ok and slid.draft["lowerY"] == 11 and slid.revision != created.revision
+    slid = await edit(created.revision, "startY", operation="next")
+    assert slid.ok and slid.draft["startY"] == 11 and slid.revision != created.revision
     stale = await edit(created.revision, "name", value="Late")
     assert (stale.ok, stale.message) == (
         False,
         "This incline changed. Review its current values and try again.",
     )
     assert (stale.draft, stale.revision) == (slid.draft, slid.revision)
-    unsupported = await edit(slid.revision, "lowerZ", value=1)
-    assert (unsupported.ok, unsupported.message) == (
-        False,
-        "Both incline endpoints need a platform at their elevations.",
-    )
+    shifted = await edit(slid.revision, "startZ", value=1)
+    assert shifted.ok and shifted.draft["startZ"] == 1
+    service = world.server.incline_service
+    incline = service.inclines[created.inclineId]
+    assert service.unsupported_endpoints(incline) == [
+        ("start", (5, 11, 1)),
+        ("end", (25, 11, 41)),
+    ]
     inspected = await request(world, actor, "inspect", inclineId=created.inclineId)
-    assert (inspected.draft, inspected.revision) == (slid.draft, slid.revision)
+    assert (inspected.draft, inspected.revision) == (shifted.draft, shifted.revision)
 
 
 async def test_permission_is_required_and_denials_leak_no_projection(world):
@@ -232,11 +288,11 @@ def test_client_projection_fixture_tracks_server_contract():
     )
     fixture = json.loads(path.read_text(encoding="utf-8-sig"))
     projected = authoring.candidate(
-        STAIRS | dict(lowerX=0, lowerY=0, length=10, riseTenths=5)
+        STAIRS | dict(startX=0, startY=0, length=10, heightChangeTenths=5)
     )
     assert fixture == dict(
         draft=draft_values(projected),
         fields=authoring.project(projected, existing=True),
     )
-    upper = next(row for row in fixture["fields"] if row["id"] == "upperEndpoint")
+    upper = next(row for row in fixture["fields"] if row["id"] == "endPoint")
     assert upper["displayValue"] == "10, 0, 5"

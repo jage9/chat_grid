@@ -55,8 +55,8 @@ def with_sort_key(entity: Entity) -> Entity:
     name = entity.title if isinstance(entity, WallStructure) else entity.name
     if isinstance(entity, Incline):
         label = (
-            f"{name}, {entity.lowerX}, {entity.lowerY} to "
-            f"{entity.upperX}, {entity.upperY}, elevation {floor} to {entity.upperZ}"
+            f"{name}, {entity.startX}, {entity.startY} to "
+            f"{entity.endX}, {entity.endY}, elevation {entity.startZ} to {entity.endZ}"
         )
         kind = "incline"
     elif isinstance(entity, WallStructure):

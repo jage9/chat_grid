@@ -59,6 +59,7 @@ class AuthoredKind(Generic[Entity]):
     result: Callable[..., BasePacket]
     action_result: Callable[..., BasePacket]
     guard: Callable[[Entity, Entity | None], None] = lambda current, edited: None
+    creation_notice: Callable[[Entity], str] = lambda entity: ""
 
     @property
     def plural(self) -> str:
@@ -140,6 +141,8 @@ async def handle(
         if entity is None:
             ok = False
             message = f"{title} no longer exists."
+        elif ok and packet.action == "create":
+            message = kind.creation_notice(entity)
     await server.delivery.send(
         client,
         kind.result(

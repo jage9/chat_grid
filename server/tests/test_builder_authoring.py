@@ -45,6 +45,7 @@ async def test_door_list_and_wall_sections_follow_canonical_authoring_state(auth
     world, actor, wall_id, _ = authoring
     first = await request(world, actor, kind="wall", targetId=wall_id)
     assert [row["id"] for row in first.entity["doorActions"]] == ["add"]
+    assert "value" not in field(first, "doors")
     assert field(first, "soundTransmission")["section"] == "properties"
     assert "section" not in field(first, "setStart")
     wall = world.server.structure_service.structures[wall_id]
@@ -61,6 +62,10 @@ async def test_door_list_and_wall_sections_follow_canonical_authoring_state(auth
     current = await request(world, actor, kind="wall", targetId=wall_id)
     assert [row["id"] for row in current.entity["doorActions"]] == [created.targetId]
     assert current.entity["doorActions"][0]["label"].endswith("edge 1")
+    # The ``doors`` field is a navigation action. Its descriptor must not
+    # receive the wall's raw door models, which also carry private PIN data.
+    assert "value" not in field(current, "doors")
+    assert "pin" not in current.entity["doorActions"][0]
     assert (
         field(current, "delete")["confirmation"]
         == f"Delete {wall.title} and its 1 attached doors?"
