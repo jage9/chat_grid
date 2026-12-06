@@ -25,6 +25,10 @@ class InclineError(ValueError):
     """Describe rejected incline geometry or a missing authored incline."""
 
 
+class NoInclineInDirection(InclineError):
+    """Indicate that no incline is available in a requested direction."""
+
+
 @dataclass(frozen=True)
 class Place:
     """Where a person stands: their square and, on an incline, which one.
@@ -69,6 +73,12 @@ class InclineEntrance:
         """Return the facing that selects this entrance among shared climbs."""
         dx, dy = self.incline.entry_vector
         return (dx, dy) if self.end == "lower" else (-dx, -dy)
+
+    @property
+    def enabled(self) -> bool:
+        """Return whether this authored endpoint accepts new riders."""
+        progress = 0 if self.end == "lower" else self.incline.travelSteps
+        return self.incline.allows_entry_at(progress)
 
     @property
     def label(self) -> str:
@@ -317,14 +327,14 @@ class InclineService:
             and riding[0].id == incline_id
         ]
 
-    def entrances_at(self, x: int, y: int, z: int) -> list[InclineEntrance]:
-        """Return the incline entrances at one endpoint square, ordered by name."""
+    def entrances_at(
+        self, x: int, y: int, z: int, *, include_closed: bool = False
+    ) -> list[InclineEntrance]:
+        """Return the authored incline ends at a square, ordered by name."""
         return [
             entry
             for entry in self._entrances.get((x, y, z), ())
-            if entry.incline.allows_entry_at(
-                0 if entry.end == "lower" else entry.incline.travelSteps
-            )
+            if include_closed or entry.enabled
         ]
 
     def climb_plan(
@@ -352,7 +362,15 @@ class InclineService:
             if entrance.end == end
         ]
         if not entrances:
-            raise InclineError(f"No incline goes {direction} from here.")
+            closed = [
+                entrance
+                for entrance in self._entrances.get((client.x, client.y, client.z), ())
+                if entrance.end == end
+            ]
+            if closed:
+                names = ", ".join(entrance.incline.name for entrance in closed)
+                raise InclineError(f"{names} is closed to entry from this end.")
+            raise NoInclineInDirection(f"No incline goes {direction} from here.")
         if len(entrances) > 1:
             facing = COMPASS_STEPS[client.facing_deg // 45]
             selected = [

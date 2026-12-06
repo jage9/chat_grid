@@ -83,11 +83,18 @@ async def test_only_enabled_authored_ends_offer_and_accept_boarding(
         navigation(world, actor)
         actor.x = 5
         announced = navigation(world, actor)
-        said = any(
-            entry.label.startswith(("Ladder,", "Fire pole,"))
+        matching = [
+            entry
             for entry in (announced.entries if announced is not None else [])
-        )
-        assert said == enabled
+            if entry.label.startswith(("Ladder,", "Fire pole,"))
+        ]
+        assert len(matching) == 1
+        if enabled:
+            assert "closed" not in matching[0].label
+            assert matching[0].navigation is not None
+        else:
+            assert "closed" in matching[0].label
+            assert matching[0].navigation is not None
         await send(actor, type="climb", direction="down" if height else "up")
         assert actor.z == (height + (-1 if height else 1) if enabled else height)
         assert (
@@ -110,6 +117,23 @@ async def test_fire_pole_descends_from_authored_start_and_refuses_reversal(climb
     assert actor.incline_id is None
     await send(actor, type="climb", direction="up")
     assert actor.z == 0
+
+
+async def test_closed_incline_end_is_actionable_but_missing_direction_is_silent(
+    climb_world,
+):
+    world, send = climb_world
+    add_ladder(world, "start")
+    actor = world.join("Climber", x=5, y=5, z=4)
+    await send(actor, type="climb", direction="down")
+    refusals = world.transport.packets_of_type(actor, ClimbRefusedPacket)
+    assert [packet.message for packet in refusals] == [
+        "Ladder is closed to entry from this end."
+    ]
+
+    world.transport.clear()
+    await send(actor, type="climb", direction="up")
+    assert world.transport.packets_of_type(actor, ClimbRefusedPacket) == []
 
 
 async def test_disabling_entrances_keeps_a_riders_safe_way_out(climb_world):
@@ -142,6 +166,26 @@ async def test_limited_ladder_cannot_be_entered_from_an_intermediate_platform(
     assert reachable_incline_entries(world.server, actor) == []
     await send(actor, type="move", dx=-1, dy=0)
     assert (actor.x, actor.y, actor.z, actor.incline_id) == (6, 5, 2, None)
+
+
+async def test_closed_end_remains_visible_as_closed(climb_world):
+    world, _send = climb_world
+    add_ladder(world, "start")
+    actor = world.join("Climber", x=5, y=5, z=4)
+    navigation(world, actor)
+    actor.x = 4
+    navigation(world, actor)
+    actor.x = 5
+    announced = navigation(world, actor)
+    assert announced is not None
+    assert [entry.label for entry in announced.entries] == [
+        "Ladder, down, face west, closed to entry"
+    ]
+    assert announced.entries[0].navigation.model_dump() == {
+        "dx": -1,
+        "dy": 0,
+        "dz": -1,
+    }
 
 
 async def test_disabling_entry_during_timed_departure_cancels_boarding(

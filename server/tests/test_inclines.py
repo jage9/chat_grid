@@ -375,7 +375,17 @@ async def test_flights_are_walked_from_both_ends_in_every_direction(
     assert position(walker) == (*square(0, 1), 0)
     assert await grid.step(walker, -side[0], -side[1]) == up
 
-    assert await grid.page(walker, "up") == [["Flight"]]
+    listener = grid.join("Listener", *square(-2))
+    grid.transport.clear()
+    assert await grid.page(walker, "up") == []
+    for recipient in (walker, listener):
+        step_sounds = [
+            packet
+            for packet in grid.transport.packets_of_type(recipient, WorldSoundPacket)
+            if "/steps/" in packet.sound
+        ]
+        assert len(step_sounds) == 1
+    grid.transport.clear()
     assert await grid.flight(walker, "up", 9) == (list(range(4, 21, 2)), [])
     # Reversing midway announces nothing; side and diagonal steps meet the edge.
     assert await grid.page(walker, "down") == []
@@ -388,7 +398,7 @@ async def test_flights_are_walked_from_both_ends_in_every_direction(
         assert grid.sounds(walker) == [("/sounds/wall.ogg", 20, "floor:20")]
 
     assert await grid.flight(walker, "up", 9) == (list(range(22, 39, 2)), [])
-    assert await grid.page(walker, "up") == [["Second floor"]]
+    assert await grid.page(walker, "up") == []
     assert position(walker) == (*square(20), 40) and walker.incline_id is None
     # Arrival leaves the traveler free to walk in any direction.
     for move, expected in (
@@ -403,10 +413,10 @@ async def test_flights_are_walked_from_both_ends_in_every_direction(
 
     assert await grid.step(walker, -dx, -dy) == down
     # Page Down enters the flight from the landing.
-    assert await grid.page(walker, "down") == [["Flight"]]
+    assert await grid.page(walker, "down") == []
     assert position(walker) == (*square(19), 38)
     assert await grid.flight(walker, "down", 18) == (list(range(36, 0, -2)), [])
-    assert await grid.page(walker, "down") == [["Ground floor"]]
+    assert await grid.page(walker, "down") == []
     assert position(walker) == (*square(0), 0) and walker.incline_id is None
     await grid.step(walker, -dx, -dy)
     assert position(walker) == (*square(-1), 0)
@@ -433,19 +443,13 @@ async def test_entrances_are_announced_once_per_arrival(grid):
     assert await grid.step(walker, 1) == both
     # Arriving from the stairs names only the landing, not their own entrance.
     walker.facing_deg = 90
-    assert (await grid.flight(walker, "up", 20))[1] == [
-        ["West stairs"],
-        ["Second floor"],
-    ]
+    assert (await grid.flight(walker, "up", 20))[1] == []
     assert await grid.step(walker, 1) == []
     assert await grid.step(walker, -1) == [["West stairs, down west"]]
     arrival = grid.transport.last_packet_of_type(walker, LocationArrivalPacket)
     assert arrival.entries[0].navigation.model_dump() == {"dx": -1, "dy": 0, "dz": -1}
     # Another incline's entrance at the landing still follows the landing.
-    assert (await grid.flight(walker, "down", 20))[1] == [
-        ["West stairs"],
-        ["Ground floor", "North ramp, up north"],
-    ]
+    assert (await grid.flight(walker, "down", 20))[1] == [["North ramp, up north"]]
 
     # A wide staircase of parallel inclines reads its entrance once along its foot.
     for y in (20, 21, 22):
@@ -470,21 +474,12 @@ async def test_page_keys_climb_and_descend_from_landings_and_along_inclines(
     walker = grid.join("Walker", 4, 10)
     await grid.step(walker, 1)
     walker.facing_deg = 270  # Climbing follows the incline, not the player's heading.
-    assert await grid.climb(walker, "down") == (
-        [0],
-        [],
-        ["No incline goes down from here."],
-    )
+    assert await grid.climb(walker, "down") == ([0], [], [])
     # Holding Page Up climbs both flights through their shared landing, then
     # stops quietly at the top; a fresh press says why.
     assert await grid.climb(walker, "up", 33) == (
         list(range(2, 41, 2)) + list(range(41, 51)) + [50] * 3,
-        [
-            ["West stairs"],
-            ["Second floor", "Roof stairs, up north"],
-            ["Roof stairs"],
-            ["Roof"],
-        ],
+        [["Roof stairs, up north"]],
         [],
     )
     assert position(walker) == (25, 20, 50)
@@ -492,22 +487,18 @@ async def test_page_keys_climb_and_descend_from_landings_and_along_inclines(
     assert await grid.climb(walker, "up", 3) == (
         [50] * 3,
         [],
-        ["No incline goes up from here."],
+        [],
     )
     # At the shared landing, Page Down takes the lower flight down.
     assert (await grid.climb(walker, "down", 13))[:2] == (
         [49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 38, 36, 34],
-        [
-            ["Roof stairs"],
-            ["Second floor", "West stairs, down west"],
-            ["West stairs"],
-        ],
+        [["West stairs, down west"]],
     )
     # Page Up reverses along the incline.
     assert (await grid.climb(walker, "up"))[0] == [36]
     assert await grid.climb(walker, "down", 19) == (
         list(range(34, -1, -2)) + [0],
-        [["Ground floor"]],
+        [],
         [],
     )
     assert position(walker) == (5, 10, 0) and walker.facing_deg == 270
@@ -584,15 +575,15 @@ async def test_one_square_steps_apply_walls_and_doors_from_both_landings(grid):
     grid.wall("brick", 6, 16, 3, "west")
     walker = grid.join("Walker", 3, 18)
 
-    # A plain step has no interior; each landing is still announced.
+    # A plain step has no interior; its landings do not repeat surface names.
     assert await grid.step(walker, 1) == []
     for direction, dx, said, landed in (
         (None, 1, [["Step, up east"]], (5, 18, 0)),
-        ("up", 0, [["Dais"]], (6, 18, 3)),
+        ("up", 0, [], (6, 18, 3)),
         (None, 1, [], (7, 18, 3)),
         (None, -1, [["Step, down west"]], (6, 18, 3)),
-        ("down", 0, [["Ground floor"]], (5, 18, 0)),
-        ("up", 0, [["Dais"]], (6, 18, 3)),
+        ("down", 0, [], (5, 18, 0)),
+        ("up", 0, [], (6, 18, 3)),
     ):
         assert (
             await grid.page(walker, direction)
@@ -741,7 +732,7 @@ async def test_endpoint_edge_doors_are_found_opened_and_heard_from_the_incline(g
     keeper = grid.join("Keeper", 17, 2, 10)
 
     assert await grid.step(rider, -1) == []
-    assert await grid.page(rider, "down") == [["Ramp"]]
+    assert await grid.page(rider, "down") == []
     assert (await grid.flight(rider, "down", 7))[1] == []
     assert await grid.page(rider, "down") == [["Door west (Bottom)"]]
     assert position(rider) == (6, 2, 1)
@@ -763,19 +754,19 @@ async def test_endpoint_edge_doors_are_found_opened_and_heard_from_the_incline(g
         [("/sounds/door_open.ogg", 6, 2, 1, "floor:1", "vertical")],
         [("/sounds/door_open.ogg", 6, 2, 0, "floor:0", "vertical")],
     ]
-    assert await grid.page(rider, "down") == [["Ground floor"]]
+    assert await grid.page(rider, "down") == []
 
     # Someone on the landing closes the top door behind the rider.
     keeper.x = 15
     assert (await grid.use_door(keeper, top)).ok and not top.doors[0].isOpen
     keeper.x = 17
-    assert await grid.page(rider, "up") == [["Ramp"]]
+    assert await grid.page(rider, "up") == []
     assert (await grid.flight(rider, "up", 7))[1] == []
     assert await grid.page(rider, "up") == [["Door east (Top)"]]
     assert await grid.page(rider, "up") == []
     assert position(rider) == (14, 2, 9)
     assert (await grid.use_door(rider, top)).ok
-    assert await grid.page(rider, "up") == [["Mezzanine"]]
+    assert await grid.page(rider, "up") == []
     assert position(rider) == (15, 2, 10)
 
 
@@ -795,7 +786,7 @@ async def test_the_floor_below_a_shallow_ramp_is_out_of_reach(grid):
     granted = command_access(grid.server, rider)
     assert granted["addItem"] is True
     await grid.step(rider, 1)
-    assert (await grid.flight(rider, "up", 3))[1] == [["Ramp"]]
+    assert (await grid.flight(rider, "up", 3))[1] == []
     assert position(rider) == (8, 2, 0) and rider.incline_id is not None
     # Grants do not change on an incline; placement is refused when applied.
     assert command_access(grid.server, rider) == granted
@@ -939,7 +930,7 @@ async def test_list_teleports_to_and_from_incline_riders(grid):
     assert position(climber) == (17, 10, 24)
     assert await grid.step(rider, 1) == []
     # Over the floor walker and their widget, the rider hears only the ramp.
-    assert await grid.page(rider, "up") == [["Ramp"]]
+    assert await grid.page(rider, "up") == []
     assert position(rider) == (6, 2, 0) and rider.incline_id is not None
 
     # Teleporting to a rider lands at their incline's nearest endpoint.
@@ -1025,7 +1016,7 @@ async def test_descending_draft_walks_both_ways_and_keeps_authoring_start(grid):
     walker = grid.join("Walker", 25, 10, 40)
     heights, said = await grid.flight(walker, "down", 20)
     assert heights == list(range(38, -1, -2))
-    assert said[-1] == ["Ground floor"]
+    assert said == []
     assert position(walker) == (5, 10, 0) and walker.incline_id is None
     heights, _ = await grid.flight(walker, "up", 20)
     assert heights == list(range(2, 41, 2))
@@ -1145,7 +1136,7 @@ async def test_fractional_steps_advance_exact_progress_in_the_same_grid_square(g
         assert (await grid.location(walker)).startswith(
             f"5.{step}, 10, 0.{step}, Small stairs"
         )
-    assert await grid.page(walker, "up") == [["Landing"]]
+    assert await grid.page(walker, "up") == []
     assert position(walker) == (6, 10, 1) and walker.incline_id is None
     for step in range(9, 0, -1):
         await grid.page(walker, "down")
@@ -1533,7 +1524,7 @@ async def test_incline_rider_ignores_belts_and_platform_footsteps_below(grid):
     await grid.page(walker, "up")
     assert position(walker) == (6, 10, 2) and walker.incline_id is not None
     sounds = [p.sound for p in grid.transport.packets_of_type(walker, WorldSoundPacket)]
-    assert len(sounds) == 2
+    assert len(sounds) == 1
     assert all(sound.startswith("/sounds/steps/default/") for sound in sounds)
     runtime = grid.server.travelator_runtime
     await runtime.tick()
@@ -1582,7 +1573,7 @@ async def test_stepping_off_a_belt_onto_an_incline_and_back(grid):
         await runtime.tick()
     assert position(walker) == (6, 10, 2) and walker.incline_id is not None
 
-    assert await grid.page(walker, "down") == [["Ground floor"]]
+    assert await grid.page(walker, "down") == []
     assert position(walker) == (5, 10, 0) and walker.riding_travelator_id == belt.id
     assert "/sounds/travelator_start.ogg" in [
         packet.sound
