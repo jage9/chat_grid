@@ -49,6 +49,14 @@ describe('playback-owned world acoustic leases', () => {
     expect(leases.sendInterest).toHaveBeenLastCalledWith('one', 'release');
   });
 
+  it('preserves item routing metadata while using authoritative plan coordinates', async () => {
+    const { audio, router } = setup();
+    await router.playSequence(['/item.ogg'], { ...source(), itemId: 'item-owner', x: 99, gain: 0.4, range: 6 });
+    expect(audio.playOwnedSpatialSample).toHaveBeenCalledWith('/item.ogg', expect.objectContaining({
+      itemId: 'item-owner', x: 2, y: 0, z: 0, acousticAnchorId: 'sound:one',
+    }), listener, 0.4, 6, expect.any(AbortSignal));
+  });
+
   it('cancels pending playback on layer or session cleanup and releases only once', async () => {
     const { audio, leases, router } = setup();
     let finish!: (value: boolean) => void;

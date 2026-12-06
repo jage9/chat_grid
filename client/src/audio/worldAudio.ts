@@ -43,7 +43,7 @@ export class WorldAudioRouter {
     }
     const controller = new AbortController();
     this.active.set(id, controller);
-    const position = { ...source.acousticPlan, acousticAnchorId: source.acousticPlan.id };
+    const position = { ...source, ...source.acousticPlan, acousticAnchorId: source.acousticPlan.id };
     try {
       this.leases.applyPlans({ type: 'world_acoustics', reset: false, upserts: [source.acousticPlan], removedIds: [] });
       // Send immediately, before either context initialization or asset decoding starts.
