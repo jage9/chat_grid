@@ -180,16 +180,12 @@ def open_validated_public_url(
     headers: dict[str, str] | None = None,
     timeout: float = 6.0,
     max_redirects: int = 5,
-    allow_http: bool = True,
 ) -> Iterator[tuple[str, HTTPResponse]]:
     """Open one public media URL while revalidating each redirect target."""
 
     current_url = url.strip()
     request_headers = headers or {}
     for redirect_count in range(max_redirects + 1):
-        parts = urlsplit(current_url)
-        if not allow_http and parts.scheme.lower() != "https":
-            raise ValueError("Sound links and their redirects must use HTTPS.")
         current_url, address = _public_media_target(current_url, "Media URL")
         parts = urlsplit(current_url)
         host = parts.hostname or ""
