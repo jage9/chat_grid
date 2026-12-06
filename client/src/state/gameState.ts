@@ -148,6 +148,7 @@ export type GameMode =
   | 'worldBuilderPreset'
   | 'worldBuilderDirection'
   | 'worldBuilderWallList'
+  | 'worldBuilderIssues'
   | 'worldBuilderWallActions'
   | 'worldBuilderPropertyList'
   | 'worldBuilderPropertyEdit'

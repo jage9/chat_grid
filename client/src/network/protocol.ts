@@ -123,16 +123,16 @@ export const travelatorSchema = namedRegionSchema.extend({
 export const travelatorDraftSchema = travelatorSchema.omit({ id: true, sortKey: true });
 export type TravelatorDraft = z.infer<typeof travelatorDraftSchema>;
 
-/** A straight walkable flight from a lower platform cell toward its uphill direction. */
+/** A straight walkable flight that rises or falls in the direction from its start. */
 export const inclineSchema = z.object({
   id: z.string(),
   name: z.string().min(1),
-  lowerX: z.number().int(),
-  lowerY: z.number().int(),
-  lowerZ: z.number().int(),
+  startX: z.number().int(),
+  startY: z.number().int(),
+  startZ: z.number().int(),
   direction: z.enum(['north', 'east', 'south', 'west']),
   length: z.number().int().positive(),
-  riseTenths: z.number().int().positive(),
+  heightChangeTenths: z.number().int().min(-1000).max(1000).refine((value) => value !== 0),
   travelTimeMs: z.number().int().min(100).max(1000).default(200),
   sortKey: z.string().optional(),
   listEntry: actionMetadataSchema.nullish(),
@@ -493,7 +493,8 @@ export const worldReadoutEntrySchema = z.object({
 });
 export const worldReadoutResultSchema = z.object({
   type: z.literal('world_readout_result'), requestId: z.string(),
-  kind: z.enum(['location', 'users', 'items', 'people', 'held']), entries: z.array(worldReadoutEntrySchema),
+  kind: z.enum(['location', 'users', 'items', 'people', 'held', 'worldIssues']), entries: z.array(worldReadoutEntrySchema),
+  issues: z.array(z.string()).nullish(),
   text: z.string(), hasStructures: z.boolean(),
 });
 export const climbRefusedSchema = z.object({ type: z.literal('climb_refused'), message: z.string() });
@@ -1049,7 +1050,7 @@ export type OutgoingMessage =
   | { type: 'admin_user_ban'; requestId?: string; userId: string }
   | { type: 'admin_user_unban'; requestId?: string; userId: string }
   | { type: 'admin_user_delete'; requestId?: string; userId: string }
-  | { type: 'world_readout'; requestId: string; kind: 'location' | 'users' | 'items' | 'people' | 'held' }
+  | { type: 'world_readout'; requestId: string; kind: 'location' | 'users' | 'items' | 'people' | 'held' | 'worldIssues' }
   | { type: 'move'; dx: -1 | 0 | 1; dy: -1 | 0 | 1; relativeToFacing?: boolean }
   | { type: 'climb'; direction: 'up' | 'down' }
   | { type: 'turn'; direction: 'left' | 'right' }

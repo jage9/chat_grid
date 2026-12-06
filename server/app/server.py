@@ -1444,6 +1444,8 @@ class SignalingServer:
                 await self.delivery.send(client, ClimbRefusedPacket(message=str(exc)))
             return
         await self._apply_position(client, dx, dy, climbing=True)
+        if self.incline_service.position(client) is not None:
+            return
         try:
             self.incline_service.climb_step(client, direction)
         except InclineError as exc:
@@ -2842,9 +2844,6 @@ class SignalingServer:
                 belt.floorZ,
             ):
                 raise PlatformError(f"{belt.name} needs platform support.")
-        for incline in self.incline_service.inclines.values():
-            if not InclineService.supported(incline, geometry):
-                raise PlatformError(f"{incline.name} needs platform support.")
         for region in self.region_service.regions.values():
             if region.floorZ not in geometry.elevations:
                 raise PlatformError(
@@ -2992,6 +2991,18 @@ class SignalingServer:
                         )
                     ):
                         occupant.x, occupant.y, occupant.z = destination
+                        self._persist_client_position(occupant, force=True)
+                        relocated.append(occupant)
+            if removed_support:
+                for occupant in self.clients.values():
+                    if (
+                        self.incline_service.position(occupant) is not None
+                        and self.incline_service.nearest_endpoint(occupant) is None
+                    ):
+                        occupant.x, occupant.y, occupant.z = (
+                            self.platform_service.spawn()
+                        )
+                        occupant.incline_id = None
                         self._persist_client_position(occupant, force=True)
                         relocated.append(occupant)
             self._request_state_save()

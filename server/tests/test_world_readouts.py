@@ -5,6 +5,7 @@ from pathlib import Path
 
 from app.models import (
     BroadcastPositionPacket,
+    InclineAuthoringResultPacket,
     ItemActionsResultPacket,
     LocationArrivalPacket,
     ItemUpsertPacket,
@@ -68,6 +69,43 @@ async def test_location_and_lists_use_canonical_regions_identity_and_order(make_
     # A builder rename is reflected by the next request, without recomputing every player's list.
     world.server.region_service.regions["closet"].name = "Booth"
     assert "Booth, Studio" in (await query(world, actor, "location")).text
+
+
+async def test_builder_issues_follow_current_platforms_and_permissions(world):
+    actor = world.join("Designer", permissions={"world.platform.edit"})
+    builder = world.join("Builder")
+    await world.server._handle_message(
+        builder,
+        json.dumps(
+            {
+                "type": "incline_authoring",
+                "action": "create",
+                "requestId": "ramp",
+                "draft": dict(
+                    name="West ramp",
+                    startX=3,
+                    startY=2,
+                    startZ=40,
+                    direction="west",
+                    length=2,
+                    heightChangeTenths=-10,
+                ),
+            }
+        ),
+    )
+    saved = world.transport.last_packet_of_type(builder, InclineAuthoringResultPacket)
+    assert saved.ok and saved.message == "Landing platform missing. See World issues."
+    assert (await query(world, actor, "worldIssues")).issues == [
+        "West ramp, end at 1, 2, 38 needs a platform."
+    ]
+    world.server.platform_service.mutate(
+        None, dict(name="Landing", startX=1, startY=2, endX=1, endY=2, z=38)
+    )
+    report = await query(world, actor, "worldIssues")
+    assert report.issues == [] and report.text == "No world issues found."
+    actor.permissions = set()
+    report = await query(world, actor, "worldIssues")
+    assert report.issues is None and "permission" in report.text
 
 
 async def test_lists_include_users_and_ground_items_on_other_elevations(world):

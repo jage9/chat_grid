@@ -6,6 +6,7 @@ import math
 from typing import TYPE_CHECKING
 
 from .acoustic_zones import client_acoustic_zone_id
+from .builder_catalog import builder_menu
 from .movement import COMPASS_NAMES
 from .client import ClientConnection
 from .door_actions import available_actions
@@ -163,6 +164,24 @@ def readout(
 ) -> WorldReadoutResultPacket:
     """Compute one requested snapshot, never every player's list on each step."""
     result = WorldReadoutResultPacket(requestId=packet.requestId, kind=packet.kind)
+    if packet.kind == "worldIssues":
+        if not any(
+            row["id"] == "worldIssues"
+            for row in builder_menu(actor.permissions or set())
+        ):
+            result.text = "Viewing World issues requires permission to edit structures or platforms."
+            return result
+        inclines = server.incline_service
+        result.issues = [
+            f"{incline.name}, {end} at {x}, {y}, {z} needs a platform."
+            for incline in sorted(
+                inclines.inclines.values(), key=lambda i: (i.name.casefold(), i.id)
+            )
+            for end, (x, y, z) in inclines.unsupported_endpoints(incline)
+        ]
+        if not result.issues:
+            result.text = "No world issues found."
+        return result
     people = locatable_users(actor, server.clients.values())
     if packet.kind == "users":
         result.entries = [

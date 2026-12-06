@@ -1,4 +1,5 @@
 import { createAuthoringRequests } from './authoringRequests';
+import { createWorldReadouts } from './worldReadouts';
 import { compareBuilderSortKeys } from './builderSort';
 import { createBuilderFieldSession } from './builderFieldSession';
 import type { IncomingMessage } from '../network/protocol';
@@ -46,7 +47,7 @@ export type WorldBuilderDeps = {
   closeBuilderDoorSettings?: () => void;
 };
 
-const supportedRoots = new Set(['wall', 'ambiance', 'region', 'checkpoints', 'travelator', 'incline', 'platform']);
+const supportedRoots = new Set(['wall', 'ambiance', 'region', 'checkpoints', 'travelator', 'incline', 'platform', 'worldIssues']);
 type WallAction = 'type' | 'orientation' | 'setStart' | 'setEnd' | 'slide' | 'properties' | 'doors' | 'delete';
 type PropertyId = 'soundTransmission' | 'occlusionLowpassHz' | 'contactSound';
 
@@ -65,6 +66,8 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
   function propertyMetadata(property: PropertyId): PropertyControlMetadata { return definition(property); }
 
   let index = 0;
+  let issueLines: string[] = [];
+  const issueReadout = createWorldReadouts({ send: deps.send, context: () => `${deps.state.mode}:${deps.state.player.id}` });
   let selectedPreset: { id: string; label: string } | null = null;
   let wallRows: MenuEntry[] = [];
   let selectedWallId: string | null = null;
@@ -243,6 +246,16 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     index = Math.min(index, Math.max(0, rootActions().length - 1));
     handleList(code, key, rootActions(), (entry) => {
       activeCategory = entry;
+      if (entry === 'worldIssues') {
+        issueLines = [];
+        index = 0;
+        deps.state.mode = 'worldBuilderIssues';
+        issueReadout.request('worldIssues', result => {
+          issueLines = result.issues?.length ? result.issues : [result.text];
+          deps.announceMenuEntry(rootActions().find(row => row.id === entry)!.label, issueLines[0]);
+        });
+        return;
+      }
       if (entry === 'checkpoints') { checkpointController.open(); return; }
       if (entry === 'travelator') { travelators.openList(); return; }
       if (entry === 'incline') { inclines.openList(); return; }
@@ -473,6 +486,22 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     reconcileAccess,
     hasActions: () => rootActions().length > 0,
     handleRoot,
+    handleIssuesResult: issueReadout.handle,
+    handleIssues(code: string, key: string) {
+      if (code === 'Escape') {
+        issueReadout.reset();
+        activeCategory = null;
+        deps.state.mode = 'worldBuilder';
+        index = Math.max(0, rootActions().findIndex(row => row.id === 'worldIssues'));
+        deps.announceMenuEntry('World Builder', rootActions()[index].label);
+        deps.cancel();
+        return;
+      }
+      const control = handleMenuRowKey(code, key, issueLines, index, {
+        label: line => line, tooltip: line => line, updateStatus: deps.updateStatus, blip: deps.blip,
+      });
+      if (control.type === 'move') index = control.index;
+    },
     handleCheckpointInput: checkpointController.handleInput,
     handleCheckpointResult: checkpointController.result,
     resetCheckpoints: checkpointController.reset,

@@ -92,7 +92,7 @@ Door PINs are 1–12 digits. Leading zeroes count, so 007 and 7 are different PI
 
 ### World Builder
 
-Open **World Builder** with Shift+W or through Commands. When available, **World checkpoints** is the last menu item. It refreshes when your permissions change, including while you are looking at a preview.
+Open **World Builder** with Shift+W or through Commands. Choose **World issues** to list missing incline landings by name, end and coordinates. Up/Down reads each warning, Escape returns to the menu, and reopening checks the current world. When available, **World checkpoints** is the last menu item. It refreshes when your permissions change, including while you are looking at a preview.
 
 - **Save checkpoint** takes an optional label. Press Enter or touch Save checkpoint. The server confirms after writing the checkpoint.
 - **Browse checkpoints** lists the newest first, 25 per page. Enter or Select previews a checkpoint with the changes it would make to the current world. Space reads help. Back returns to the selected row.
@@ -265,10 +265,9 @@ Focus loss releases held notes while retaining the active piano mode.
 
 ### Inclines (World Builder)
 
-- In World Builder, choose **Inclines**, then **Add incline** or an existing incline. A new draft starts at your square as its lower endpoint. Use the shared property controls for **Name**, **Lower X**, **Lower Y**, **Lower elevation**, **Uphill direction**, **Length (squares)** and **Rise per square** and **Travel time per square (ms)**. Space reads help for the selected row.
-- **Rise per square** ranges from 0.1 to 100. When you type extra precision, the grid rounds to the nearest tenth and the editor reads the accepted value once. Left/Right adjusts by 0.1 and the page keys by 1, or press Enter to type a value such as 0.5.
-- **Upper endpoint** shows the calculated `x, y, z` and is not editable. Enter and the adjustment keys say “Upper endpoint is not editable.” and play the cancel cue. Space reads help.
-- Choose **Create incline** to save a draft. Both endpoints need platforms at their elevations, and the upper elevation must be whole. Edits to existing inclines save as the server accepts them. **Delete incline** asks for confirmation. Geometry changes and deletion are rejected while someone is on the incline; editing its name or travel time is allowed.
+- In World Builder, choose **Inclines**, then **Add incline**. Start at either landing. **Start X**, **Start Y** and **Start elevation** default to your square. Choose the compass **Direction from start** toward the other landing and set **Length (squares)**.
+- **Height change per square** is positive going up and negative going down. From elevation 10, a length of 20 and a change of -0.5 ends at elevation 0. Enter a nonzero change from -100 to 100 in tenths. Left/Right adjusts by 0.1, the page keys by 1, and Enter lets you type. Space reads help.
+- **End point** shows the calculated coordinates. Choose **Create incline** when the end elevation is a whole number. You can add the landing platforms later. Saved inclines keep their chosen start and direction when reopened. You can edit **Name** and **Travel time per square (ms)** while someone is on the incline. Geometry changes and deletion require it to be unoccupied.
 - During play, press `PageUp` to climb and `PageDown` to descend. At a landing they step onto the incline that goes up or down from that square, as announced by its entrance; on the incline they step uphill or downhill whichever way you face. Arrows and WASD walk across the landing in any supported direction. On the incline itself, use the page keys to move. Entering announces the incline name and arriving announces the landing platform. Stepping onto either end of an incline announces it as an entrance, for example “West stairs, up east” at the bottom or “West stairs, down west” at the top. Arriving at an end from the incline itself announces only the landing, followed by any other incline that starts there. A door where the incline meets a landing is announced and can be opened from the incline square next to it; other doors, and items on the floor below, cannot be reached from an incline. Drop and place items after stepping off.
 
 ### Ambiance editor (World Builder)

@@ -8,6 +8,7 @@ import type { OutgoingMessage } from '../network/protocol';
 import type { BuilderField } from '../state/builderCatalog';
 import { createOptionSelector } from './optionSelector';
 import { createConfirmationController } from './confirmationController';
+import { applyTextInput, mapTextInputKey, shouldReplaceCurrentText } from './textInput';
 import access from './builderAccess.fixture.json';
 
 type Kind = 'travelator' | 'incline';
@@ -40,8 +41,20 @@ function setup(kind: Kind, extraEntities = 0) {
   const shared = { state, announceMenuEntry, updateStatus, blip: vi.fn(), cancel };
   const selector = createOptionSelector(shared);
   const confirmation = createConfirmationController(shared);
-  const controller = createDraftEntityBuilderController({ ...shared, send, confirm, applyTextInputEdit: vi.fn(),
-    setReplaceTextOnNextType: vi.fn(), openOptionSelector: selector.open, openConfirmation: confirmation.open,
+  let replaceText = false;
+  const controller = createDraftEntityBuilderController({ ...shared, send, confirm,
+    applyTextInputEdit: (code, key, maxLength, _ctrlKey, allowReplace) => {
+      const decision = shouldReplaceCurrentText(code, key, replaceText);
+      replaceText = decision.replaceTextOnNextType;
+      const mapped = mapTextInputKey(code, key);
+      const result = allowReplace && decision.shouldReplace
+        ? { newString: key, newCursorPos: key.length }
+        : applyTextInput(mapped, state.nicknameInput, state.cursorPos, maxLength);
+      state.nicknameInput = result.newString;
+      state.cursorPos = result.newCursorPos;
+    },
+    setReplaceTextOnNextType: (replace) => { replaceText = replace; },
+    openOptionSelector: selector.open, openConfirmation: confirmation.open,
   }, vi.fn(), spec as typeof travelatorBuilder);
   const createRow = catalog.find((row) => row.id === 'create')!;
 
@@ -113,7 +126,7 @@ describe('shared draft entity builder', () => {
 
   it.each([
     ['travelator', 'Direction'],
-    ['incline', 'Uphill direction'],
+    ['incline', 'Direction from start'],
   ] as const)('chooses a %s direction from the server options after backing out once', (kind, title) => {
     const t = setup(kind);
     t.open(4); t.key('Enter');
@@ -131,8 +144,8 @@ describe('shared draft entity builder', () => {
   it.each([
     ['travelator', 6, 'Edit Speed (seconds per square): 0.1', 'decimal', '0.123', 'secondsPerSquare', 0.12],
     ['incline', 5, 'Edit Length (squares): 10', 'text', '12', 'length', 12],
-    ['incline', 6, 'Edit Rise per square: 0.5', 'decimal', '2.5', 'rise', 2.5],
-    ['incline', 6, 'Edit Rise per square: 0.5', 'decimal', '0.25', 'rise', 0.3],
+    ['incline', 6, 'Edit Height change per square: 0.5', 'text', '2.5', 'heightChange', 2.5],
+    ['incline', 6, 'Edit Height change per square: 0.5', 'text', '-0.25', 'heightChange', -0.3],
     ['incline', 7, 'Edit Travel time per square (ms): 200', 'text', '201', 'travelTimeMs', 201],
   ] as const)('submits the typed %s value on row %i and announces the grid’s accepted value once', (kind, row, prompt, inputMode, typed, field, value) => {
     const t = setup(kind);
@@ -217,30 +230,62 @@ describe('travelator builder', () => {
 });
 
 describe('incline builder', () => {
-  it('previews a draft rise on the grid without touching the saved incline', () => {
+  it('previews a draft height change on the grid without touching the saved incline', () => {
     const t = setup('incline');
     t.open(5, false); t.down(1);
-    expect(t.updateStatus).toHaveBeenLastCalledWith('Rise per square: 0.5');
+    expect(t.updateStatus).toHaveBeenLastCalledWith('Height change per square: 0.5');
     t.key('ArrowRight');
-    expect(t.packets()).toEqual([{ type: 'incline_authoring', action: 'set', requestId: 'incline-2', field: 'rise', operation: 'next', draft: inclineFixture.draft }]);
-    t.reply({ fields: { rise: { value: 0.6 }, upperEndpoint: { displayValue: '10, 0, 6' } }, draft: { riseTenths: 6 } });
+    expect(t.packets()).toEqual([{ type: 'incline_authoring', action: 'set', requestId: 'incline-2', field: 'heightChange', operation: 'next', draft: inclineFixture.draft }]);
+    t.reply({ fields: { heightChange: { value: 0.6 }, endPoint: { displayValue: '10, 0, 6' } }, draft: { heightChangeTenths: 6 } });
     expect(t.updateStatus).toHaveBeenLastCalledWith('0.6');
-    expect(t.world.get('stairs')!.riseTenths).toBe(5);
+    expect(t.world.get('stairs')!.heightChangeTenths).toBe(5);
     t.down(2);
-    expect(t.updateStatus).toHaveBeenLastCalledWith('Upper endpoint: 10, 0, 6');
+    expect(t.updateStatus).toHaveBeenLastCalledWith('End point: 10, 0, 6');
   });
 
-  it('reads the calculated upper endpoint without ever sending a change', () => {
+  it('keeps a typed descent through a stale revision and announces the accepted change once', () => {
+    const t = setup('incline');
+    t.open(6);
+    t.key('Space', ' ');
+    expect(t.updateStatus.mock.lastCall![0]).toContain('Range: -100 to 100 step 0.1.');
+    t.key('Enter');
+    expect(t.state.mode).toBe('worldBuilderInclineEdit');
+    expect(t.controller.getTextEntry()).toMatchObject({ value: '0.5', inputMode: 'text' });
+    t.controller.handleEdit('Minus', '-');
+    expect(t.state.nicknameInput).toBe('-');
+    for (const [code, key] of [['Digit0', '0'], ['Period', '.'], ['Digit5', '5']]) t.controller.handleEdit(code, key);
+    t.controller.handleEdit('Enter', 'Enter');
+    const change = { field: 'heightChange', value: -0.5 };
+    expect(t.packets()).toEqual([savedSet('incline', 'incline-2', change)]);
+
+    const staleMessage = 'This incline changed. Review its current values and try again.';
+    t.reply({ ok: false, message: staleMessage, revision: 'revision-2',
+      draft: { travelTimeMs: 300 }, fields: { travelTimeMs: { value: 300 } } });
+    expect(t.updateStatus).toHaveBeenLastCalledWith(staleMessage);
+    expect(t.state.mode).toBe('worldBuilderInclineEdit');
+    expect(t.state.nicknameInput).toBe('-0.5');
+    t.controller.handleEdit('Enter', 'Enter');
+    expect(t.packets()[1]).toEqual({ ...savedSet('incline', 'incline-3', change), expectedRevision: 'revision-2' });
+    expect(t.state.mode).toBe('worldBuilderInclineActions');
+    t.updateStatus.mockClear();
+    t.reply({ revision: 'revision-3', draft: { travelTimeMs: 300, heightChangeTenths: -5 },
+      fields: { travelTimeMs: { value: 300 }, heightChange: { value: -0.5 }, endPoint: { displayValue: '10, 0, -5' } } });
+    expect(t.updateStatus.mock.calls).toEqual([['-0.5']]);
+    t.down(2);
+    expect(t.updateStatus).toHaveBeenLastCalledWith('End point: 10, 0, -5');
+  });
+
+  it('reads the calculated end point without ever sending a change', () => {
     const t = setup('incline');
     t.open(6); t.down(2);
-    expect(t.updateStatus).toHaveBeenLastCalledWith('Upper endpoint: 10, 0, 5');
-    const tooltip = t.state.builderCatalog.incline.find((row) => row.id === 'upperEndpoint')!.tooltip;
+    expect(t.updateStatus).toHaveBeenLastCalledWith('End point: 10, 0, 5');
+    const tooltip = t.state.builderCatalog.incline.find((row) => row.id === 'endPoint')!.tooltip;
     t.key('Space', ' ');
     expect(t.updateStatus).toHaveBeenLastCalledWith(`${tooltip} Read only.`);
     for (const code of ['Enter', 'ArrowRight', 'ArrowLeft', 'PageUp', 'PageDown']) {
       t.cancel.mockClear();
       t.key(code);
-      expect(t.updateStatus).toHaveBeenLastCalledWith('Upper endpoint is not editable.');
+      expect(t.updateStatus).toHaveBeenLastCalledWith('End point is not editable.');
       expect(t.cancel).toHaveBeenCalledOnce();
     }
     expect(t.send).not.toHaveBeenCalled();
@@ -251,13 +296,13 @@ describe('incline builder', () => {
     t.open(9, false);
     t.key('Enter');
     expect(t.packets()).toEqual([{ type: 'incline_authoring', action: 'create', requestId: 'incline-2', draft: inclineFixture.draft }]);
-    t.reply();
+    t.reply({ message: 'Landing platform missing. See World issues.' });
     expect(t.confirm).toHaveBeenCalledOnce();
-    expect(t.announceMenuEntry).toHaveBeenLastCalledWith('Stairs', 'Name: Stairs');
+    expect(t.announceMenuEntry).toHaveBeenLastCalledWith('Stairs', 'Landing platform missing. See World issues. Name: Stairs');
     t.key('ArrowRight');
     t.down(2); t.key('ArrowRight');
     expect(t.packets()).toHaveLength(2);
-    expect(t.send.mock.lastCall![0]).toEqual(savedSet('incline', 'incline-3', { field: 'lowerY', operation: 'next' }));
+    expect(t.send.mock.lastCall![0]).toEqual(savedSet('incline', 'incline-3', { field: 'startY', operation: 'next' }));
   });
 
   it('confirms its own deletion when the removal broadcast arrives before the result', () => {
@@ -310,8 +355,8 @@ describe('incline builder', () => {
     t.reply(); t.reply();
     expect(t.packets()).toEqual([
       inspect('incline-2'),
-      savedSet('incline', 'incline-3', { field: 'lowerX', operation: 'next' }),
-      savedSet('incline', 'incline-4', { field: 'lowerY', operation: 'next' }),
+      savedSet('incline', 'incline-3', { field: 'startX', operation: 'next' }),
+      savedSet('incline', 'incline-4', { field: 'startY', operation: 'next' }),
     ]);
   });
 
@@ -321,7 +366,7 @@ describe('incline builder', () => {
     ['a cancelled text edit', 5, { length: 12 }, (t) => t.controller.handleEdit('Escape', 'Escape'),
       'updateStatus', [], [['Length (squares): 12']]],
     ['a cancelled text edit after focus moved', 5, { length: 12 }, (t) => { t.controller.handleEdit('Escape', 'Escape'); t.key('ArrowUp'); },
-      'updateStatus', [['Uphill direction: East']], []],
+      'updateStatus', [['Direction from start: East']], []],
   ])('reads the row after %s only once the hidden edit is refreshed', (_case, row, change, close, spy, beforeReply, afterReply) => {
     const t = setup('incline');
     t.open(row); t.key('Enter');

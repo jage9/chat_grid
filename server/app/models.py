@@ -11,6 +11,7 @@ from pydantic import (
     FiniteFloat,
     StrictInt,
     StringConstraints,
+    field_validator,
 )
 from .door_policy import PIN_MAX_LENGTH
 
@@ -246,7 +247,7 @@ class WorldReadoutPacket(BasePacket):
 
     type: Literal["world_readout"]
     requestId: str = Field(min_length=1, max_length=128)
-    kind: Literal["location", "users", "items", "people", "held"]
+    kind: Literal["location", "users", "items", "people", "held", "worldIssues"]
 
 
 class WorldReadoutEntry(BaseModel):
@@ -269,7 +270,8 @@ class WorldReadoutResultPacket(BasePacket):
 
     type: Literal["world_readout_result"] = "world_readout_result"
     requestId: str
-    kind: Literal["location", "users", "items", "people", "held"]
+    kind: Literal["location", "users", "items", "people", "held", "worldIssues"]
+    issues: list[str] | None = None
     entries: list[WorldReadoutEntry] = Field(default_factory=list)
     text: str = ""
     hasStructures: bool = False
@@ -1515,6 +1517,8 @@ class Travelator(BaseModel):
 class Incline(BaseModel):
     """Straight walkable slope joining two platforms in one cardinal direction.
 
+    Builders specify a starting endpoint and a signed change in height. Walking
+    uses the physical lower and upper endpoints regardless of authoring direction.
     Progress `d` counts whole squares from the lower endpoint (`0`) to the
     upper endpoint (`length`). Heights are always derived from `d` in integer
     tenths, so walking back and forth never accumulates rounding.
@@ -1524,34 +1528,80 @@ class Incline(BaseModel):
     name: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
     ]
-    lowerX: WorldCoordinate
-    lowerY: WorldCoordinate
-    lowerZ: WorldCoordinate
+    startX: WorldCoordinate
+    startY: WorldCoordinate
+    startZ: WorldCoordinate
     direction: CardinalDirection
     length: StrictInt = Field(ge=1, le=1000)
-    riseTenths: StrictInt = Field(ge=1, le=1000)
+    heightChangeTenths: StrictInt = Field(ge=-1000, le=1000)
     travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
     sortKey: str | None = None
     listEntry: dict[str, str] | None = None
 
+    @field_validator("heightChangeTenths")
+    @classmethod
+    def require_height_change(cls, value: int) -> int:
+        """Require an incline to gain or lose elevation."""
+        if value == 0:
+            raise ValueError("Height change per square cannot be zero.")
+        return value
+
+    @property
+    def endX(self) -> int:
+        """Return the end point's x coordinate in authoring order."""
+        return self.startX + CARDINAL_VECTORS[self.direction][0] * self.length
+
+    @property
+    def endY(self) -> int:
+        """Return the end point's y coordinate in authoring order."""
+        return self.startY + CARDINAL_VECTORS[self.direction][1] * self.length
+
+    @property
+    def end_tenths(self) -> int:
+        """Return the exact elevation of the end point in authoring order."""
+        return 10 * self.startZ + self.length * self.heightChangeTenths
+
+    @property
+    def endZ(self) -> int | None:
+        """Return the end point's whole elevation if it has one."""
+        return self.end_tenths // 10 if self.end_tenths % 10 == 0 else None
+
+    @property
+    def lowerX(self) -> int:
+        """Return the lower endpoint's x coordinate."""
+        return self.startX if self.heightChangeTenths > 0 else self.endX
+
+    @property
+    def lowerY(self) -> int:
+        """Return the lower endpoint's y coordinate."""
+        return self.startY if self.heightChangeTenths > 0 else self.endY
+
+    @property
+    def lowerZ(self) -> int:
+        """Return the lower endpoint's integer world elevation."""
+        return self.z_at(0)
+
     @property
     def vector(self) -> tuple[int, int]:
         """Return the uphill unit step."""
-        return CARDINAL_VECTORS[self.direction]
+        dx, dy = CARDINAL_VECTORS[self.direction]
+        return (dx, dy) if self.heightChangeTenths > 0 else (-dx, -dy)
 
     @property
     def upperX(self) -> int:
         """Return the upper endpoint's x coordinate."""
-        return self.lowerX + self.vector[0] * self.length
+        return self.endX if self.heightChangeTenths > 0 else self.startX
 
     @property
     def upperY(self) -> int:
         """Return the upper endpoint's y coordinate."""
-        return self.lowerY + self.vector[1] * self.length
+        return self.endY if self.heightChangeTenths > 0 else self.startY
 
     def tenths_at(self, progress: int) -> int:
         """Return the exact elevation in tenths after `progress` squares."""
-        return 10 * self.lowerZ + progress * self.riseTenths
+        rise = abs(self.heightChangeTenths)
+        lower_tenths = min(10 * self.startZ, self.end_tenths)
+        return lower_tenths + progress * rise
 
     def z_at(self, progress: int) -> int:
         """Return the integer world elevation (floored) after `progress` squares."""
@@ -1560,8 +1610,7 @@ class Incline(BaseModel):
     @property
     def upperZ(self) -> int | None:
         """Return the upper endpoint elevation, or None when it is fractional."""
-        tenths = self.tenths_at(self.length)
-        return tenths // 10 if tenths % 10 == 0 else None
+        return self.endZ if self.heightChangeTenths > 0 else self.startZ
 
     def progress_at(self, x: int, y: int) -> int | None:
         """Return squares from the lower endpoint when (x, y) lies on this incline."""
@@ -1586,7 +1635,7 @@ class Incline(BaseModel):
         ]
 
     def nearest_endpoint(self, progress: int) -> tuple[int, int, int]:
-        """Return the closer supported endpoint, preferring the lower one on ties."""
+        """Return the closer endpoint, preferring the lower one on ties."""
         if 2 * progress <= self.length or self.upperZ is None:
             return (self.lowerX, self.lowerY, self.lowerZ)
         return (self.upperX, self.upperY, self.upperZ)

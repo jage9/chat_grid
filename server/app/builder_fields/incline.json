@@ -2,7 +2,7 @@
   {
     "id": "add",
     "label": "Add incline",
-    "tooltip": "Start a new incline at your position. Set its direction, length and rise, then create it.",
+    "tooltip": "Start a new incline at your position. Set its direction, length and height change, then create it.",
     "context": "list"
   },
   {
@@ -15,9 +15,9 @@
     "default": "Incline"
   },
   {
-    "id": "lowerX",
-    "label": "Lower X",
-    "tooltip": "Set the x coordinate of the lower endpoint. It needs a platform at the lower elevation.",
+    "id": "startX",
+    "label": "Start X",
+    "tooltip": "Set the x coordinate of the starting endpoint.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -28,9 +28,9 @@
     "maxLength": 8
   },
   {
-    "id": "lowerY",
-    "label": "Lower Y",
-    "tooltip": "Set the y coordinate of the lower endpoint. It needs a platform at the lower elevation.",
+    "id": "startY",
+    "label": "Start Y",
+    "tooltip": "Set the y coordinate of the starting endpoint.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -41,9 +41,9 @@
     "maxLength": 8
   },
   {
-    "id": "lowerZ",
-    "label": "Lower elevation",
-    "tooltip": "Set the elevation of the lower endpoint. A platform must be at this elevation.",
+    "id": "startZ",
+    "label": "Start elevation",
+    "tooltip": "Set the elevation of the starting endpoint.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -55,8 +55,8 @@
   },
   {
     "id": "direction",
-    "label": "Uphill direction",
-    "tooltip": "Choose the direction you walk from the lower endpoint to go up.",
+    "label": "Direction from start",
+    "tooltip": "Choose the direction you walk from the start toward the other endpoint.",
     "valueType": "list",
     "options": [
       {
@@ -80,7 +80,7 @@
   {
     "id": "length",
     "label": "Length (squares)",
-    "tooltip": "Set the number of squares from the lower endpoint to the upper endpoint, from 1 to 1000.",
+    "tooltip": "Set the number of squares from start to end, from 1 to 1000.",
     "valueType": "number",
     "range": {
       "min": 1,
@@ -92,18 +92,18 @@
     "maxLength": 4
   },
   {
-    "id": "rise",
-    "label": "Rise per square",
-    "tooltip": "Set how much the elevation rises on each square, in tenths from 0.1 to 100. For example, 10 squares at 0.1 rise one elevation.",
+    "id": "heightChange",
+    "label": "Height change per square",
+    "tooltip": "Use a positive value to go up from the start or a negative value to go down. Set a change in tenths from negative 100 to 100, excluding zero.",
     "valueType": "number",
     "range": {
-      "min": 0.1,
+      "min": -100,
       "max": 100,
       "step": 0.1,
       "anchor": 0
     },
     "default": 1,
-    "maxLength": 5
+    "maxLength": 6
   },
   {
     "id": "travelTimeMs",
@@ -115,15 +115,15 @@
     "maxLength": 4
   },
   {
-    "id": "upperEndpoint",
-    "label": "Upper endpoint",
-    "tooltip": "Calculated from the lower endpoint, direction, length and rise. It must meet a platform at a whole elevation.",
+    "id": "endPoint",
+    "label": "End point",
+    "tooltip": "Calculated from the start, direction, length and height change. It must reach a whole elevation.",
     "valueType": "readonly"
   },
   {
     "id": "create",
     "label": "Create incline",
-    "tooltip": "Check that both endpoints meet platforms and add the incline.",
+    "tooltip": "Add the incline. Each endpoint needs a platform for players to step on or off there.",
     "context": "draft"
   },
   {

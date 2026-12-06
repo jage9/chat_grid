@@ -86,12 +86,12 @@ def change_everything(world: World) -> None:
     server.incline_service.add(
         {
             "name": "Stairs",
-            "lowerX": builder.x,
-            "lowerY": builder.y,
-            "lowerZ": builder.z,
+            "startX": builder.x,
+            "startY": builder.y,
+            "startZ": builder.z,
             "direction": "north",
             "length": 20,
-            "riseTenths": 20,
+            "heightChangeTenths": 20,
         }
     )
     server.item_service.piano_songs[f"song-{uuid.uuid4().hex}"] = {"notes": []}
