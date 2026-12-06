@@ -43,7 +43,6 @@ from .items.types.clock.runtime import ClockRuntime
 from .items.types.elevator.runtime import ElevatorRuntime, ElevatorRuntimeCallbacks
 from .items.types.piano.runtime import PianoRuntime
 from .items.types.radio_station.runtime import RadioRuntime
-from .items.types.teleporter.validator import parse_destination
 from .teleport_runtime import (
     TeleportDestination,
     TeleportRuntime,
@@ -156,7 +155,6 @@ class ItemRuntime:
         self.teleport = TeleportRuntime(
             TeleportRuntimeCallbacks(
                 delivery=self.delivery,
-                is_in_bounds=self.host._is_in_bounds,
                 landing_error=lambda x, y, z: (
                     self.host.platform_service.teleport_landing_error(x, y, z)
                 ),
@@ -576,10 +574,6 @@ class ItemRuntime:
             await self.send_result(client, False, "add", "Unknown item type.")
             return
         item = self.item_service.default_item(client, packet.itemType)
-        if item.type == "teleporter" and self.teleport_destination_error(
-            parse_destination(item.params.get("destination"))
-        ):
-            item.params["destination"] = f"{client.x}, {client.y}, {client.z}"
         if item.type == "elevator":
             stops = sorted({*item.params["floorZs"], client.z})
             item.params["floorZs"] = stops
@@ -672,12 +666,6 @@ class ItemRuntime:
             item.params = get_item_type_handler(item.type).validate_update(
                 item, deepcopy(item.params)
             )
-            if item.type == "teleporter":
-                error = self.teleport_destination_error(
-                    parse_destination(item.params.get("destination"))
-                )
-                if error:
-                    raise ValueError(error)
         except ValueError as exc:
             await self.send_result(client, False, "duplicate", str(exc))
             return
@@ -1772,12 +1760,6 @@ class ItemRuntime:
                     update_item.params = next_params
                     update_item.z = min(next_params["floorZs"])
                     validate_shaft_support(update_item, self.host.platform_service)
-                if update_item.type == "teleporter":
-                    error = self.teleport_destination_error(
-                        parse_destination(next_params.get("destination"))
-                    )
-                    if error:
-                        raise ValueError(error)
             except ValueError as exc:
                 await send_result(client, False, "update", str(exc), update_item.id)
                 return

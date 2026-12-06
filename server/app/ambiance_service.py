@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 import json
 import logging
 from pathlib import Path
@@ -25,7 +25,6 @@ LOGGER = logging.getLogger("chgrid.server.ambiances")
 SUPPORTED_AUDIO_EXTENSIONS = frozenset(
     {".aac", ".flac", ".m4a", ".mp3", ".ogg", ".wav", ".webm"}
 )
-DEFAULT_FLOOR_ELEVATIONS = (0, 40)
 
 
 class AmbianceError(ValueError):
@@ -115,14 +114,12 @@ class AmbianceService:
         state_file: Path | None,
         grid_size: int,
         sounds_dir: Path | None = None,
-        floor_elevations: Iterable[int] = DEFAULT_FLOOR_ELEVATIONS,
         geometry: PlatformService | None = None,
     ) -> None:
         """Load persisted regions and discover the startup ambiance catalog."""
 
         self.state_file = state_file
         self.grid_size = max(1, int(grid_size))
-        self.floor_elevations = frozenset(int(value) for value in floor_elevations)
         self.geometry = geometry
         self.sounds_dir = (
             Path(sounds_dir)
@@ -142,12 +139,8 @@ class AmbianceService:
         return [sound_type.model_dump() for sound_type in self.ambiance_types]
 
     def add_ambiance(self, client: ClientConnection) -> AmbianceRegion:
-        """Create a one-cell region at the caller's position and floor."""
+        """Create a one-cell region at the caller's position and elevation."""
 
-        if client.z not in (
-            self.geometry.elevations if self.geometry else self.floor_elevations
-        ):
-            raise AmbianceError("Ambiances can only be added on a valid floor.")
         first_type = self.ambiance_types[0] if self.ambiance_types else None
         if first_type is None:
             raise AmbianceError("No ambiance sounds are available.")
@@ -161,7 +154,7 @@ class AmbianceService:
             endX=client.x,
             endY=client.y,
         )
-        self._validate_region(region, require_known_sound=True, require_floor=True)
+        self._validate_region(region, require_known_sound=True)
         self.ambiances[region.id] = region
         return region
 
@@ -173,11 +166,14 @@ class AmbianceService:
         sound_id: str | None = None,
         volume: int | None = None,
         fade_distance: float | None = None,
+        floor_z: int | None = None,
     ) -> AmbianceRegion:
-        """Replace supplied editable properties while preserving all geometry."""
+        """Replace supplied editable properties while preserving horizontal bounds."""
 
         current = self._get(ambiance_id)
-        if all(value is None for value in (name, sound_id, volume, fade_distance)):
+        if all(
+            value is None for value in (name, sound_id, volume, fade_distance, floor_z)
+        ):
             raise AmbianceError("No ambiance property was supplied.")
         values = current.model_dump()
         if name is not None:
@@ -188,6 +184,8 @@ class AmbianceService:
             values["volume"] = volume
         if fade_distance is not None:
             values["fadeDistance"] = fade_distance
+        if floor_z is not None:
+            values["floorZ"] = floor_z
         updated = self._validated_replacement(
             values,
             require_known_sound=sound_id is not None,
@@ -355,9 +353,8 @@ class AmbianceService:
         region: AmbianceRegion,
         *,
         require_known_sound: bool = False,
-        require_floor: bool = False,
     ) -> None:
-        """Validate bounds, positive area, floor selection, and sound selection."""
+        """Validate bounds, positive area, and sound selection."""
 
         if region.startX > region.endX or region.startY > region.endY:
             raise AmbianceError("Ambiance must have a positive area.")
@@ -368,11 +365,6 @@ class AmbianceService:
             and 0 <= region.endY < self.grid_size
         ):
             raise AmbianceError("Ambiance would extend outside the world.")
-        elevations = (
-            self.geometry.elevations if self.geometry else self.floor_elevations
-        )
-        if require_floor and region.floorZ not in elevations:
-            raise AmbianceError("Ambiances can only be added on a valid floor.")
         if require_known_sound and region.soundId not in self._types_by_id:
             raise AmbianceError("Unknown ambiance sound.")
 

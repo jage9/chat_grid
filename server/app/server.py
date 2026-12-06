@@ -70,7 +70,6 @@ from .models import (
 )
 from .platform_service import PlatformError, PlatformService
 from .elevator_geometry import validate_shaft_support
-from .items.types.teleporter.validator import parse_destination
 from .models import (
     PlatformAddPacket,
     PlatformNewPacket,
@@ -420,7 +419,6 @@ class SignalingServer:
             state_file=ambiance_state_file,
             grid_size=self.grid_size,
             sounds_dir=ambiance_sounds_dir,
-            floor_elevations=FLOOR_ELEVATIONS,
             geometry=self.platform_service,
         )
         self.travelator_service = TravelatorService(
@@ -2822,12 +2820,6 @@ class SignalingServer:
                 item.x, item.y, item.x + width - 1, item.y + depth - 1, item.z
             ):
                 raise PlatformError(f"{item.title} needs platform support.")
-            if item.type == "teleporter":
-                destination = parse_destination(
-                    item.params.get("destination", "0, 0, 0")
-                )
-                if not geometry.contains(*destination):
-                    raise PlatformError(f"{item.title}'s destination needs a platform.")
         staged = StructureService(
             state_file=None,
             grid_size=self.grid_size,
@@ -2844,16 +2836,6 @@ class SignalingServer:
                 belt.floorZ,
             ):
                 raise PlatformError(f"{belt.name} needs platform support.")
-        for region in self.region_service.regions.values():
-            if region.floorZ not in geometry.elevations:
-                raise PlatformError(
-                    f"{region.name} needs an elevation with a platform."
-                )
-        for ambiance in self.ambiance_service.ambiances.values():
-            if ambiance.floorZ not in geometry.elevations:
-                raise PlatformError(
-                    f"{ambiance.name} needs an elevation with a platform."
-                )
         if self.item_runtime.teleport.active_client_ids:
             raise PlatformError(
                 "Wait for active teleports to finish before editing platforms."

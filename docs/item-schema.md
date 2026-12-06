@@ -105,7 +105,7 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
 }
 ```
 
-- `destination`: text containing exactly three integers, normalized to `x, y, z`; maximum 100 characters. When editing the destination and before use, the server checks that its platform permits teleport arrivals.
+- `destination`: text containing exactly three integers, normalized to `x, y, z`; maximum 100 characters. Each coordinate must be within the grid coordinate limits. A destination can be saved before its platform exists. The server checks for a platform that accepts teleport arrivals on use and again before moving the player.
 - The normal `title` field provides its editable name. Its own `x`, `y`, and `z` locate the device; they are separate from its destination.
 - Capabilities: `editable`, `deletable`, `usable`. Cooldown: 1000 ms. No persistent per-item runtime state or custom client behavior is required.
 

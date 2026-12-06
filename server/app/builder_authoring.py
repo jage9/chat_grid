@@ -302,6 +302,7 @@ def _set_ambiance(
         sound_id=cast(str, value) if key == "type" else None,
         volume=int(cast(int, value)) if key == "volume" else None,
         fade_distance=cast(float, value) if key == "fadeDistance" else None,
+        floor_z=int(cast(int, value)) if key == "floorZ" else None,
     )
 
 

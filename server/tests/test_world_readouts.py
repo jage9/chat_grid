@@ -4,15 +4,18 @@ import json
 from pathlib import Path
 
 from app.models import (
+    AmbianceRegion,
     BroadcastPositionPacket,
     InclineAuthoringResultPacket,
     ItemActionsResultPacket,
     LocationArrivalPacket,
     ItemUpsertPacket,
     NamedRegion,
+    PlatformActionResultPacket,
     WallDoor,
     WorldReadoutResultPacket,
 )
+from app.builder_authoring import revision
 from app.world_readouts import project_arrival
 
 FIXTURE = json.loads(
@@ -106,6 +109,56 @@ async def test_builder_issues_follow_current_platforms_and_permissions(world):
     actor.permissions = set()
     report = await query(world, actor, "worldIssues")
     assert report.issues is None and "permission" in report.text
+
+
+async def test_unfinished_destinations_and_regions_survive_platform_deletion_and_restore(
+    make_world, tmp_path
+):
+    world = make_world(state_file=tmp_path / "items.json")
+    server = world.server
+    actor = world.join("Builder")
+    platform = server.platform_service.mutate(
+        None, dict(name="Landing", startX=4, startY=4, endX=4, endY=4, z=15)
+    )
+    bounds = dict(startX=4, startY=4, endX=4, endY=4, floorZ=15)
+    region = NamedRegion(id="roof", name="Roof", **bounds)
+    server.region_service.regions[region.id] = region
+    ambiance = AmbianceRegion(id="wind", name="Wind", soundId="city", **bounds)
+    server.ambiance_service.ambiances[ambiance.id] = ambiance
+    device = server.item_service.default_item(actor, "teleporter")
+    device.title = "Lift"
+    device.params["destination"] = "4, 4, 15"
+    server.item_service.add_item(device)
+
+    await server._handle_message(
+        actor,
+        json.dumps(
+            dict(
+                type="platform_delete",
+                platformId=platform.id,
+                expectedRevision=revision(platform),
+            )
+        ),
+    )
+    assert world.transport.last_packet_of_type(actor, PlatformActionResultPacket).ok
+    warnings = [
+        "Roof, named region: no platform at elevation 15.",
+        "Lift, teleporter destination at 4, 4, 15 needs a platform.",
+    ]
+    assert (await query(world, actor, "worldIssues")).issues == warnings
+    checkpoint = server.world_store.capture("Unfinished roof", actor.id)
+    server.platform_service.mutate(
+        None, dict(name="Other platform", startX=7, startY=4, endX=7, endY=4, z=15)
+    )
+    assert (await query(world, actor, "worldIssues")).issues == [warnings[1]]
+    server.platform_service.mutate(
+        None, dict(name="Restored landing", startX=4, startY=4, endX=4, endY=4, z=15)
+    )
+    assert (await query(world, actor, "worldIssues")).issues == []
+    preview = server.world_store.preview(checkpoint["id"])
+    server.world_store.restore(checkpoint["id"], preview["worldRevision"], actor.id)
+    assert (await query(world, actor, "worldIssues")).issues == warnings
+    assert server.ambiance_service.ambiances[ambiance.id].floorZ == 15
 
 
 async def test_lists_include_users_and_ground_items_on_other_elevations(world):

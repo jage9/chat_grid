@@ -87,6 +87,18 @@
     }
   },
   {
+    "id": "floorZ",
+    "label": "Elevation",
+    "tooltip": "Set the height of this region. Enter a signed integer.",
+    "valueType": "number",
+    "range": {
+      "min": -1000000,
+      "max": 1000000,
+      "step": 1,
+      "anchor": 0
+    }
+  },
+  {
     "id": "delete",
     "label": "Delete region",
     "tooltip": "Delete this named region after confirmation.",

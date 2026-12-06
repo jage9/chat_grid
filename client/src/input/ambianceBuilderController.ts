@@ -20,7 +20,7 @@ import type { AmbianceRegion, AmbianceType } from '../state/gameState';
 import type { WorldBuilderDeps } from './worldBuilderController';
 
 type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: string };
-type AmbianceProperty = 'name' | 'volume' | 'fadeDistance';
+type AmbianceProperty = 'name' | 'volume' | 'fadeDistance' | 'floorZ';
 type AmbianceUpdateProperty = AmbianceProperty | 'soundId';
 type AmbianceEdgeAction = 'startX' | 'startY' | 'endX' | 'endY';
 type AmbianceSlideAction = 'slideX' | 'slideY';
@@ -283,7 +283,7 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
         });
         return;
       }
-      if (action === 'name' || action === 'volume' || action === 'fadeDistance') {
+      if (action === 'name' || action === 'volume' || action === 'fadeDistance' || action === 'floorZ') {
         editingProperty = action;
         editingRevision = fields.revision();
         deps.state.nicknameInput = String(definition(action).value ?? '');
@@ -326,7 +326,7 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
       if (entry.id === 'type') return describePropertyHelp(definition('type').label, typeMetadata(), true);
       if (isAmbianceEdgeAction(entry.id)) return describePropertyHelp(entry.label, definition(entry.id), true);
       if (isAmbianceSlideAction(entry.id)) return describePropertyHelp(entry.label, definition(entry.id), true);
-      if (entry.id === 'name' || entry.id === 'volume' || entry.id === 'fadeDistance')
+      if (entry.id === 'name' || entry.id === 'volume' || entry.id === 'fadeDistance' || entry.id === 'floorZ')
         return describePropertyHelp(editingPropertyLabel(entry.id), propertyMetadata(entry.id), true);
       return entry.tooltip;
     });

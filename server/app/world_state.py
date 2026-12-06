@@ -215,7 +215,6 @@ class WorldStateStore:
             state_file=None,
             grid_size=ambiances.grid_size,
             sounds_dir=ambiances.sounds_dir,
-            floor_elevations=ambiances.floor_elevations,
             geometry=platform_copy,
         )
         region_copy = RegionService(
@@ -386,22 +385,6 @@ class WorldStateStore:
                         item["x"], item["y"], end_x, end_y, item["z"]
                     ):
                         raise ValueError("Checkpoint item has no platform support.")
-                    if item["type"] == "teleporter":
-                        from .items.types.teleporter.validator import parse_destination
-
-                        if not geometry.contains(
-                            *parse_destination(
-                                item.get("params", {}).get("destination", "0, 0, 0")
-                            )
-                        ):
-                            raise ValueError(
-                                "Checkpoint teleporter destination has no platform."
-                            )
-                for ambiance in cast(list[dict], normalized.get("ambiances", [])):
-                    if ambiance["floorZ"] not in geometry.elevations:
-                        raise ValueError(
-                            "Checkpoint ambiance has no platform elevation."
-                        )
             return normalized
         except (ValueError, TypeError, KeyError) as exc:
             raise CheckpointError("Checkpoint contains invalid world data.") from exc

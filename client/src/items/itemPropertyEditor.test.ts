@@ -30,6 +30,11 @@ function setup() {
           tooltip: `Size in squares, expanding ${direction} from the current square.`,
         }])),
       },
+      {
+        type: 'teleporter',
+        editableProperties: ['destination'],
+        propertyMetadata: { destination: { label: 'Destination', valueType: 'text', maxLength: 100 } },
+      },
     ],
   });
   const presentation = createItemPropertyPresentation();
@@ -75,6 +80,28 @@ function setup() {
 }
 
 describe('accepted item property feedback', () => {
+  it('submits a teleporter draft and announces the accepted coordinates once', () => {
+    const { editor, state, item, signalingSend, updateStatus } = setup();
+    item.type = 'teleporter';
+    item.params = { destination: '0, 0, 0' };
+    item.editorFields = [{ id: 'destination', value: '0, 0, 0', displayValue: '0, 0, 0' }];
+    state.itemPropertyKeys = ['destination'];
+    editor.handleItemPropertiesModeInput('Enter', 'Enter');
+    state.nicknameInput = '+041, 6, 40';
+    updateStatus.mockClear();
+    editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
+    const request = signalingSend.mock.lastCall![0];
+    expect(request.fieldEdit).toEqual({ field: 'destination', operation: 'set', value: '+041, 6, 40', expectedVersion: 1 });
+    expect(updateStatus).not.toHaveBeenCalled();
+    editor.handleActionResult({
+      type: 'item_action_result', action: 'update', ok: true, message: 'Updated.',
+      itemId: item.id, requestId: request.requestId,
+      acceptedField: { id: 'destination', value: '41, 6, 40', displayValue: '41, 6, 40' },
+    });
+    expect(state.mode).toBe('itemProperties');
+    expect(updateStatus.mock.calls).toEqual([['41, 6, 40']]);
+  });
+
   it('restores rejected text and only retries against the reviewed version', () => {
     const { editor, state, item, reply, signalingSend, updateStatus } = setup();
     state.itemPropertyKeys = ['title'];

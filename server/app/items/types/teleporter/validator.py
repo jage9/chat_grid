@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from ....models import WorldItem
+from ....models import COORDINATE_LIMIT, WorldItem
 from ...helpers import keep_only_known_params
 from .definition import DEFAULT_DESTINATION, MAX_DESTINATION_LENGTH, PARAM_KEYS
 
@@ -14,7 +14,7 @@ _DESTINATION_PATTERN = re.compile(
 
 
 def parse_destination(value: object) -> tuple[int, int, int]:
-    """Parse one destination string containing exactly three integer coordinates."""
+    """Parse three integer coordinates within the authored world limits."""
 
     if not isinstance(value, str):
         raise ValueError("destination must contain exactly three integers: x, y, z.")
@@ -26,6 +26,10 @@ def parse_destination(value: object) -> tuple[int, int, int]:
     if match is None:
         raise ValueError("destination must contain exactly three integers: x, y, z.")
     x, y, z = (int(coordinate) for coordinate in match.groups())
+    if any(abs(coordinate) > COORDINATE_LIMIT for coordinate in (x, y, z)):
+        raise ValueError(
+            f"Coordinates must be between {-COORDINATE_LIMIT} and {COORDINATE_LIMIT}."
+        )
     return x, y, z
 
 
@@ -36,7 +40,7 @@ def format_destination(destination: tuple[int, int, int]) -> str:
 
 
 def validate_update(item: WorldItem, next_params: dict) -> dict:
-    """Validate teleporter destination syntax without applying world bounds."""
+    """Validate a draft destination independently of current platform geometry."""
 
     raw_destination = next_params.get(
         "destination", item.params.get("destination", DEFAULT_DESTINATION)

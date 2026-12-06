@@ -38,7 +38,7 @@ A successful password login, registration or manual claim returns `auth_result.r
 
 Send item_duplicate with itemId to duplicate a ground item anywhere in the world or an item held by the caller. The server broadcasts item_upsert for the independent caller-owned copy at the caller's position and replies with item_action_result, action duplicate, and the new itemId on success. The client announces the duplication result once and returns to normal play. Failures create neither an item nor a saved song. Duplication uses the same creation rate budget as item_add and the ordinary ownership quota.
 
-Named regions use `region_add`, `region_update` for a projected name, edge or slide field, and `region_delete`. Updates and deletions carry the observed revision. The server gates mutations with `world.structure.edit`, publishes `region_upsert`/`region_remove`, then sends `region_action_result`. Each region contains `id`, `name`, `floorZ`, `startX`, `startY`, `endX` and `endY`. Bounds are inclusive, and overlapping rectangles are valid. Welcome includes the complete `regions` collection.
+Named regions use `region_add`, `region_update` for a projected name, elevation, edge or slide field, and `region_delete`. Updates and deletions carry the observed revision. The server gates mutations with `world.structure.edit`, publishes `region_upsert`/`region_remove`, then sends `region_action_result`. Each region contains `id`, `name`, `floorZ`, `startX`, `startY`, `endX` and `endY`. Bounds are inclusive, and overlapping rectangles are valid. Welcome includes the complete `regions` collection.
 
 This is a behavior guide for packet semantics beyond raw schemas.
 
@@ -522,7 +522,7 @@ lock/unlock action. Clients use those choices for their action menus and command
 availability. Actual door operations still recheck adjacency, state and revision.
 Read-only world descriptions are requested when their UI opens using
 `world_readout` with a correlated request ID and kind `location`, `users`, `items`,
-`people`, `held` or `worldIssues`. The grid checks Builder access when the issues report opens and returns current warning strings in `issues`, or an empty-state or permission message in `text`. Other results contain canonical text or ordered identity/position
+`people`, `held` or `worldIssues`. The grid checks Builder access when the issues report opens and returns current incline landing, teleporter destination and named-region elevation warnings in `issues`, or an empty-state or permission message in `text`. Other results contain canonical text or ordered identity/position
 entries with location, relative direction and carrying descriptions. Region
 names are ordered by area, then case-folded name and stable ID, before the
 platform name. `locate_result.target.description` uses the same formatter.

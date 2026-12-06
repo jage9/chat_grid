@@ -35,7 +35,6 @@ def make_service(tmp_path: Path) -> AmbianceService:
         state_file=tmp_path / "ambiances.json",
         grid_size=5,
         sounds_dir=sounds_dir,
-        floor_elevations=(0, 40),
     )
 
 
@@ -76,21 +75,9 @@ def test_catalog_skips_one_asset_with_invalid_display_metadata(tmp_path: Path) -
         state_file=None,
         grid_size=5,
         sounds_dir=sounds_dir,
-        floor_elevations=(0, 40),
     )
 
     assert [sound_type.id for sound_type in service.ambiance_types] == ["valid"]
-
-
-def test_add_rejects_invalid_floor(tmp_path: Path) -> None:
-    """A region may only be added on one of the server's configured floors."""
-
-    service = make_service(tmp_path)
-
-    with pytest.raises(AmbianceError, match="valid floor"):
-        service.add_ambiance(builder(z=1))
-
-    assert service.ambiances == {}
 
 
 def test_add_rejects_empty_catalog(tmp_path: Path) -> None:
@@ -102,7 +89,6 @@ def test_add_rejects_empty_catalog(tmp_path: Path) -> None:
         state_file=None,
         grid_size=5,
         sounds_dir=sounds_dir,
-        floor_elevations=(0, 40),
     )
 
     with pytest.raises(AmbianceError, match="No ambiance sounds"):
@@ -173,7 +159,7 @@ def test_regions_validate_geometry_and_persist_missing_assets(tmp_path: Path) ->
     """Relative edits remain atomic and a removed asset does not drop a region."""
 
     service = make_service(tmp_path)
-    region = service.add_ambiance(builder(x=1, y=1, z=40))
+    region = service.add_ambiance(builder(x=1, y=1, z=15))
     assert region.name == "Ambiance"
     assert region.fadeDistance == 5
     updated = service.resize_ambiance(region.id, edge="east", delta=1)
@@ -183,6 +169,7 @@ def test_regions_validate_geometry_and_persist_missing_assets(tmp_path: Path) ->
         name="Rainy",
         volume=0,
         fade_distance=100,
+        floor_z=-25,
     )
     service.save_state()
 
@@ -191,9 +178,9 @@ def test_regions_validate_geometry_and_persist_missing_assets(tmp_path: Path) ->
         state_file=tmp_path / "ambiances.json",
         grid_size=5,
         sounds_dir=tmp_path / "ambiances",
-        floor_elevations=(0, 40),
     )
     assert reloaded.ambiances[region.id] == updated
+    assert reloaded.ambiances[region.id].floorZ == -25
 
     with pytest.raises(AmbianceError, match="Unknown ambiance sound"):
         reloaded.update_ambiance(region.id, sound_id="missing")
@@ -241,7 +228,7 @@ async def test_packet_mutations_require_permission_and_publish_before_result(
         "editor",
         x=2,
         y=2,
-        z=40,
+        z=15,
         permissions={"world.structure.edit"},
         client_id="editor",
     )
@@ -257,6 +244,8 @@ async def test_packet_mutations_require_permission_and_publish_before_result(
     editor_packets = transport.packets_to(editor)
     assert editor_packets.index(upsert) < editor_packets.index(result)
     assert result.ok is True
+    assert upsert.ambiance.floorZ == 15
+    assert 15 not in server.platform_service.elevations
     region_id = upsert.ambiance.id
 
     await server._send_welcome(denied)
@@ -270,6 +259,7 @@ async def test_packet_mutations_require_permission_and_publish_before_result(
         ("endX", 3),
         ("slideY", 3),
         ("volume", 50),
+        ("floorZ", -25),
     ]:
         transport.clear()
         entity = server.ambiance_service.ambiances[region_id]
@@ -295,6 +285,29 @@ async def test_packet_mutations_require_permission_and_publish_before_result(
         assert transport.packets_of_type(denied, AmbianceUpsertPacket)
     entity = server.ambiance_service.ambiances[region_id]
     assert (entity.startY, entity.endY) == (3, 3)
+    assert entity.floorZ == -25
+
+    await server._handle_message(
+        editor,
+        json.dumps(
+            dict(
+                type="builder_authoring",
+                kind="ambiance",
+                action="set",
+                targetId=region_id,
+                requestId="stale-elevation",
+                field="floorZ",
+                operation="next",
+                expectedRevision=revision(upsert.ambiance),
+            )
+        ),
+    )
+    stale = transport.last_packet_of_type(editor, BuilderAuthoringResultPacket)
+    assert not stale.ok and stale.requestId == "stale-elevation"
+    assert stale.fields is not None
+    assert next(row["value"] for row in stale.fields if row["id"] == "floorZ") == -25
+    assert server.ambiance_service.ambiances[region_id] == entity
+
     transport.clear()
     await server._handle_message(
         editor,

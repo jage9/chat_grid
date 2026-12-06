@@ -45,12 +45,8 @@ class RegionService:
         self.load_state()
 
     def add_region(self, client: ClientConnection) -> NamedRegion:
-        """Create a one-cell region at the caller's position and floor."""
+        """Create a one-cell region at the caller's position and elevation."""
 
-        if client.z not in (
-            self.geometry.elevations if self.geometry else self.floor_elevations
-        ):
-            raise RegionError("Regions can only be added on a valid floor.")
         region = NamedRegion(
             id=str(uuid.uuid4()),
             name="Region",
@@ -91,6 +87,7 @@ class RegionService:
             "startY",
             "endX",
             "endY",
+            "floorZ",
         }:
             raise RegionError("Unknown region property.")
         updated = self._validated_replacement({**current.model_dump(), **values})
@@ -227,23 +224,17 @@ class RegionService:
         self,
         region: NamedRegion,
     ) -> None:
-        """Validate inclusive bounds and floor membership."""
+        """Validate inclusive rectangle bounds."""
 
         if region.startX > region.endX or region.startY > region.endY:
             raise RegionError("Region must have a positive area.")
-        if self.geometry is not None:
-            if region.floorZ not in self.geometry.elevations:
-                raise RegionError("Regions need an elevation with a platform.")
-            return
-        if not (
+        if self.geometry is None and not (
             0 <= region.startX < self.grid_size
             and 0 <= region.endX < self.grid_size
             and 0 <= region.startY < self.grid_size
             and 0 <= region.endY < self.grid_size
         ):
             raise RegionError("Region would extend outside the world.")
-        if region.floorZ not in self.floor_elevations:
-            raise RegionError("Regions can only be added on a valid floor.")
 
     @staticmethod
     def _validation_message(exc: ValidationError) -> str:
