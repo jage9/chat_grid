@@ -284,6 +284,21 @@ class ClimbRefusedPacket(BasePacket):
     message: str
 
 
+class NavigationDirection(BaseModel):
+    """World-relative unit direction for a navigation cue, or zero when here."""
+
+    dx: int = 0
+    dy: int = 0
+    dz: int = 0
+
+
+class LocationArrivalEntry(BaseModel):
+    """One fresh discovery, optionally associated with a navigation cue."""
+
+    label: str
+    navigation: NavigationDirection | None = None
+
+
 class LocationArrivalPacket(BasePacket):
     """Describe newly discovered features for the moving player only."""
 
@@ -292,9 +307,8 @@ class LocationArrivalPacket(BasePacket):
     y: int
     z: int
     acousticZoneId: str
-    labels: list[str]
+    entries: list[LocationArrivalEntry]
     hasItem: bool = False
-    hasDoor: bool = False
     hasUser: bool = False
 
 

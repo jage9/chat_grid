@@ -377,5 +377,4 @@ every movement packet.
 Arrival discovery is projected only for the player whose canonical placement
 changed, after the position packet. Its server-maintained feature IDs prevent
 repeated item announcements while crossing a multisquare widget and permit a
-fresh announcement after leaving and returning. Item and door flags can both
-be true, preserving their combined audio cues.
+fresh announcement after leaving and returning. The server includes navigation directions in ordered arrival entries. The browser's Navigation layer controls their automatic speech and shared spatial tone. Item and user entries still play their own cues.

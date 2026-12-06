@@ -1,6 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import fixture from '../state/fixtures/worldReadouts.json';
-import { createWorldReadouts } from './worldReadouts';
+import { createWorldReadouts, presentArrival } from './worldReadouts';
+import { locationArrivalSchema } from '../network/protocol';
+
+it('toggles only navigation labels and their directional sound on a mixed arrival', () => {
+  const arrival = locationArrivalSchema.parse(fixture.arrival);
+  expect(presentArrival(arrival, true)).toEqual({
+    text: arrival.entries.map(entry => entry.label).join(', '),
+    directions: [{ dx: 0, dy: 0, dz: 0 }, { dx: 0, dy: 1, dz: 0 }],
+  });
+  expect(presentArrival(arrival, false)).toEqual({ text: 'Cabinet (widget)', directions: [] });
+  const nested = { ...arrival, entries: [arrival.entries[0], { ...arrival.entries[0], label: 'Studio' }] };
+  expect(presentArrival(nested, true)).toEqual({ text: 'Closet, Studio', directions: [{ dx: 0, dy: 0, dz: 0 }] });
+});
 
 describe('canonical opening-time readouts', () => {
   it('presents the server item snapshot across elevations without filtering its targets', () => {

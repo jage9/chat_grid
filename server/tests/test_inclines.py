@@ -97,7 +97,7 @@ class Grid:
 
     def labels(self, client):
         packets = self.transport.packets_of_type(client, LocationArrivalPacket)
-        return [packet.labels for packet in packets]
+        return [[entry.label for entry in packet.entries] for packet in packets]
 
     def sounds(self, client):
         """Return (sound, z, zone) for each non-footstep sound the client received."""
@@ -414,6 +414,11 @@ async def test_entrances_are_announced_once_per_arrival(grid):
     both = [["North ramp, up north", "West stairs, up east"]]
     assert await grid.step(walker, 1) == []
     assert await grid.step(walker, 1) == both
+    arrival = grid.transport.last_packet_of_type(walker, LocationArrivalPacket)
+    assert [entry.navigation.model_dump() for entry in arrival.entries] == [
+        {"dx": 0, "dy": 1, "dz": 1},
+        {"dx": 1, "dy": 0, "dz": 1},
+    ]
     # Turning, or standing still, does not repeat them; walking off and back does.
     for turn in ("left", "right"):
         grid.transport.clear()
@@ -429,6 +434,8 @@ async def test_entrances_are_announced_once_per_arrival(grid):
     ]
     assert await grid.step(walker, 1) == []
     assert await grid.step(walker, -1) == [["West stairs, down west"]]
+    arrival = grid.transport.last_packet_of_type(walker, LocationArrivalPacket)
+    assert arrival.entries[0].navigation.model_dump() == {"dx": -1, "dy": 0, "dz": -1}
     # Another incline's entrance at the landing still follows the landing.
     assert (await grid.flight(walker, "down", 20))[1] == [
         ["West stairs"],
@@ -707,7 +714,7 @@ async def test_endpoint_edge_walls_block_sound_and_read_on_their_floor(grid):
     )
     await grid.page(walker, "up")
     assert sounds() == heard("brick", 38, 40) and position(walker) == (24, 12, 38)
-    await grid.flight(walker, "down", 19)
+    await grid.flight(walker, "down", 20)
     assert (await grid.location(walker)) == (
         "5, 12, 0, Lobby, Ground floor. Structures: Curtain east."
     )
@@ -850,11 +857,11 @@ async def test_locate_and_users_describe_riders_across_elevations(grid):
     assert result.target.id == upper.id and result.target.z == 6
     assert (
         result.target.description
-        == "Upper, 2 squares directly east, uphill, 8, 10, 6, Grand stairs"
+        == "Upper, 4 squares east and uphill, 8, 10, 6, Grand stairs"
     )
     assert (await grid.users(upper))[
         "Lower"
-    ] == "Lower, 2 squares directly west, downhill, 6, 10, 2, Grand stairs"
+    ] == "Lower, 4 squares west and downhill, 6, 10, 2, Grand stairs"
     upper.revoked = True
     grid.builder.revoked = True
     assert grid.commands(lower, "locateNearestUser") == []
@@ -1072,15 +1079,15 @@ async def test_platform_edits_allow_unfinished_inclines_and_safe_retreat(grid):
         assert position(walker) == (9, 10, 8) and walker.incline_id is not None
     assert gantry.id not in grid.server.platform_service.platforms
     heights, _, refused = await grid.climb(walker, "up", 16)
-    assert heights[-3:] == [36, 38, 38]
-    assert refused == ["Grand stairs has no landing platform in that direction."]
-    assert position(walker) == (24, 10, 38)
+    assert heights[-3:] == [36, 38, 40]
+    assert refused == []
+    assert position(walker) == (25, 10, 40)
     service = grid.server.incline_service
     assert service.nearest_endpoint(walker) == (5, 10, 0)
     service.restore_state(service.dump_state())
     incline = service.inclines[created.inclineId]
     assert service.unsupported_endpoints(incline) == [("end", (25, 10, 40))]
-    await grid.flight(walker, "down", 19)
+    await grid.flight(walker, "down", 20)
     assert position(walker) == (5, 10, 0) and walker.incline_id is None
     await grid.page(walker, "up")
     assert position(walker) == (6, 10, 2) and walker.incline_id is not None
@@ -1105,16 +1112,48 @@ async def test_removing_last_supported_endpoint_recovers_rider_at_spawn(grid):
     assert walker.incline_id is None
 
 
-async def test_one_square_incline_waits_for_a_landing_platform(grid):
+async def test_one_square_incline_reaches_an_unsupported_landing(grid):
     created = await grid.create(length=1, heightChangeTenths=30)
     assert created.ok
     rider = grid.join("Walker", 5, 10)
     heights, _, refused = await grid.climb(rider, "up")
-    assert heights == [0] and position(rider) == (5, 10, 0)
-    assert refused == ["Grand stairs has no landing platform in that direction."]
-    grid.platform(3, startX=6, endX=6, startY=10, endY=10)
-    await grid.page(rider, "up")
-    assert position(rider) == (6, 10, 3) and rider.incline_id is None
+    assert heights == [3] and position(rider) == (6, 10, 3)
+    assert refused == [] and rider.incline_id == created.inclineId
+    # The unsupported endpoint is a stair position, but it cannot be left by
+    # ordinary movement until a floor is authored there.
+    grid.platform(3, startX=7, endX=7, startY=10, endY=10)
+    await grid.step(rider, 1)
+    assert position(rider) == (6, 10, 3)
+
+
+async def test_descend_to_last_stair_then_reverse_or_finish_the_landing(grid):
+    grid.platform(1000, startX=5, startY=10, endX=5, endY=10)
+    created = await grid.create(startZ=1000, length=29, heightChangeTenths=-200)
+    assert created.ok
+    walker = grid.join("Walker", 5, 10, 1000)
+    heights, _, refused = await grid.climb(walker, "down", 29)
+    assert heights == list(range(980, 419, -20))
+    assert refused == [] and walker.incline_id == created.inclineId
+    assert grid.server.incline_service.nearest_endpoint(walker) == (5, 10, 1000)
+    assert (await grid.climb(walker, "down"))[2]
+    await grid.page(walker, "up")
+    assert walker.z == 440
+    await grid.page(walker, "down")
+    assert position(walker) == (34, 10, 420)
+    result = await grid.reply(
+        grid.builder,
+        PlatformActionResultPacket,
+        type="platform_add",
+        name="Landing",
+        startX=34,
+        endX=35,
+        startY=10,
+        endY=10,
+        z=420,
+    )
+    assert result.ok and walker.incline_id is None
+    await grid.step(walker, 1)
+    assert position(walker) == (35, 10, 420)
 
 
 async def test_occupied_incline_allows_rename_and_timing_but_not_geometry_or_deletion(

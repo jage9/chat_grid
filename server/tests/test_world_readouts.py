@@ -174,18 +174,26 @@ async def test_lists_include_users_and_ground_items_on_other_elevations(world):
     ] == FIXTURE["crossElevationItems"]
     peer.x += 1
     assert (await query(world, peer, "users")).entries[0].direction == (
-        "1 square directly west, 40 squares below"
+        "40 squares west and below"
     )
-    lower = world.server.item_service.default_item(actor, "widget")
+    lower = world.server.item_service.default_item(actor, "radio_station")
     lower.x, lower.y = 30, 1
     world.server.item_service.add_item(lower)
     assert [row.id for row in (await query(world, actor, "items")).entries] == [
         lower.id,
         item.id,
     ]
+    actor.x, actor.y, actor.z = 88, 0, 420
+    lower.title, lower.x, lower.y, lower.z = "Old Timey Radio", 0, 0, 0
+    row = next(
+        row
+        for row in (await query(world, actor, "items")).entries
+        if row.id == lower.id
+    )
+    assert row.description == FIXTURE["westAndBelow"]
 
 
-async def test_arrival_combines_item_and_door_once_and_suppresses_same_widget(
+async def test_arrival_combines_region_item_and_directional_door_once(
     make_world,
 ):
     world, actor = setup_world(make_world)
@@ -193,23 +201,40 @@ async def test_arrival_combines_item_and_door_once_and_suppresses_same_widget(
         actor, preset_id="brick", direction="north"
     )
     wall.doors.append(WallDoor(id="door", title="Studio", offset=0))
-    actor.discovery_position = (0, 1, 0, "floor:0", None)
+    actor.x, actor.y = 0, 2
     packet = BroadcastPositionPacket(
         type="update_position",
         id=actor.id,
-        x=1,
-        y=1,
+        x=actor.x,
+        y=actor.y,
         z=0,
         facingDeg=0,
         acousticZoneId="floor:0",
     )
+    assert project_arrival(world.server, actor, packet) is None
+    actor.x, actor.y = 1, 1
+    packet = packet.model_copy(update={"x": actor.x, "y": actor.y})
     arrival = project_arrival(world.server, actor, packet)
-    assert arrival.model_dump() == FIXTURE["arrival"]
+    assert arrival is not None
+    assert arrival.model_dump(exclude_none=True) == FIXTURE["arrival"]
     assert project_arrival(world.server, actor, packet) is None
     actor.x = 2
     packet = packet.model_copy(update={"x": 2})
     moved = project_arrival(world.server, actor, packet)
-    assert moved is not None and moved.labels == ["Alex"] and moved.hasUser
+    assert moved is not None and [row.label for row in moved.entries] == ["Alex"]
+    assert moved.hasUser
+    assert project_arrival(world.server, actor, packet) is None
+    actor.x = 1
+    packet = packet.model_copy(update={"x": actor.x})
+    returned = project_arrival(world.server, actor, packet)
+    assert returned is not None
+    assert returned.model_dump(exclude_none=True) == {
+        **FIXTURE["arrival"],
+        "hasItem": False,
+        "entries": [
+            entry for entry in FIXTURE["arrival"]["entries"] if "navigation" in entry
+        ],
+    }
 
 
 async def test_nearby_targets_prioritize_held_items_and_keep_other_cabins_private(
@@ -252,7 +277,9 @@ async def test_nearby_targets_prioritize_held_items_and_keep_other_cabins_privat
             acousticZoneId="elevator:car",
         ),
     )
-    assert arrival is None or outsider.nickname not in arrival.labels
+    assert arrival is None or outsider.nickname not in [
+        row.label for row in arrival.entries
+    ]
 
 
 async def test_delivery_targets_arrival_to_actor_and_keeps_other_motion_cheap(
@@ -282,6 +309,7 @@ async def test_item_upsert_updates_identity_without_reannouncing_inside_widget(
 ):
     world, actor = setup_world(make_world)
     actor.discovery_position = (1, 1, 0, "floor:0", None)
+    actor.discovery_features = frozenset({"region/studio", "region/closet"})
     item = world.server.items["box"]
     await world.server.delivery.broadcast(
         ItemUpsertPacket(type="item_upsert", item=item)
@@ -298,4 +326,4 @@ async def test_item_upsert_updates_identity_without_reannouncing_inside_widget(
         acousticZoneId="floor:0",
     )
     arrival = project_arrival(world.server, actor, packet)
-    assert arrival is not None and arrival.labels == ["Alex"]
+    assert arrival is not None and [row.label for row in arrival.entries] == ["Alex"]

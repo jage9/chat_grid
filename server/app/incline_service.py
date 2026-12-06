@@ -205,21 +205,12 @@ class InclineService:
                 )
 
     def position(self, client: ClientConnection) -> tuple[Incline, int] | None:
-        """Return the incline and progress of a rider on an interior square.
-
-        Endpoints are ordinary platform cells, so they never count. A stale
-        identity left behind by a forced relocation is ignored because the
-        rider's coordinates must still match the incline's derived height.
-        """
+        """Return a rider's place on a flight, including its unfinished endpoints."""
         incline = self.inclines.get(client.incline_id or "")
         if incline is None or client.elevator_id is not None:
             return None
         progress = incline.progress_at(client.x, client.y)
-        if (
-            progress is None
-            or not 0 < progress < incline.length
-            or client.z != incline.z_at(progress)
-        ):
+        if progress is None or client.z != incline.z_at(progress):
             return None
         return incline, progress
 
@@ -249,6 +240,7 @@ class InclineService:
             return [
                 (step * dx, step * dy, floor)
                 for step in (-1, 1)
+                if 0 <= progress + step <= incline.length
                 for floor in incline.edge_floors(progress, progress + step)
             ]
         own = own_floor_edges(client)
@@ -277,7 +269,7 @@ class InclineService:
     def riders(
         self, incline_id: str, clients: Iterable[ClientConnection]
     ) -> list[ClientConnection]:
-        """Return the given clients currently on this incline's interior."""
+        """Return the given clients currently standing on this incline."""
         return [
             client
             for client in clients
@@ -303,9 +295,7 @@ class InclineService:
                 target = progress - 1
             else:
                 return InclineStep(incline, progress, None)
-            if not self._has_standing_cell(
-                incline, target, client.x + dx, client.y + dy
-            ):
+            if not 0 <= target <= incline.length:
                 return InclineStep(incline, progress, None)
             return InclineStep(incline, progress, target)
         for entrance in self.entrances_at(client.x, client.y, client.z):
@@ -317,19 +307,10 @@ class InclineService:
                 if entrance.end == "lower"
                 else (incline.length, incline.length - 1)
             )
-            if not self.geometry.contains(
-                client.x, client.y, client.z
-            ) or not self._has_standing_cell(
-                incline, target, client.x + dx, client.y + dy
-            ):
+            if not self.geometry.contains(client.x, client.y, client.z):
                 return InclineStep(incline, origin, None)
             return InclineStep(incline, origin, target)
         return None
-
-    def _has_standing_cell(self, incline: Incline, target: int, x: int, y: int) -> bool:
-        return 0 < target < incline.length or self.geometry.contains(
-            x, y, incline.z_at(target)
-        )
 
     def climb_step(
         self, client: ClientConnection, direction: Literal["up", "down"]
@@ -347,9 +328,7 @@ class InclineService:
             dx, dy = incline.vector
             step = 1 if direction == "up" else -1
             dx, dy = step * dx, step * dy
-            if not self._has_standing_cell(
-                incline, progress + step, client.x + dx, client.y + dy
-            ):
+            if not 0 <= progress + step <= incline.length:
                 raise InclineError(
                     f"{incline.name} has no landing platform in that direction."
                 )

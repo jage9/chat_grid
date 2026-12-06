@@ -11,6 +11,7 @@
   "toggleMediaLayer",
   "toggleHrtf",
   "toggleWorldLayer",
+  "toggleNavigationLayer",
   "masterVolumeUp",
   "masterVolumeDown",
   "openEffectSelect",

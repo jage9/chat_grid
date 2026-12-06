@@ -500,8 +500,12 @@ export const worldReadoutResultSchema = z.object({
 export const climbRefusedSchema = z.object({ type: z.literal('climb_refused'), message: z.string() });
 export const locationArrivalSchema = z.object({
   type: z.literal('location_arrival'), x: z.number().int(), y: z.number().int(), z: z.number().int(),
-  acousticZoneId: z.string(), labels: z.array(z.string()),
-  hasItem: z.boolean(), hasDoor: z.boolean(), hasUser: z.boolean(),
+  acousticZoneId: z.string(),
+  entries: z.array(z.object({
+    label: z.string(),
+    navigation: z.object({ dx: z.number(), dy: z.number(), dz: z.number() }).optional(),
+  })),
+  hasItem: z.boolean(), hasUser: z.boolean(),
 });
 
 export const teleportCompleteSchema = z.object({

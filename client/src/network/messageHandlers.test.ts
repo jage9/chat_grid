@@ -81,16 +81,16 @@ function setupRemoteMovement() {
   };
 }
 
-it('speaks the located item across elevations using the grid result even without a cached item', async () => {
-  const { deps, updateStatus, audioUiCancel } = setupRemoteMovement();
-  const playLocateToneAt = vi.fn();
-  const handler = createOnMessageHandler({ ...deps, playLocateToneAt, updateStatus, audioUiCancel });
-  const { id, x, y, z, description } = readouts.crossElevationItems[0];
-  await handler(incomingMessageSchema.parse({ type: 'locate_result', kind: 'item', target: { id, x, y, z, description } }));
-  expect(playLocateToneAt).toHaveBeenCalledWith(x, y, z);
-  expect(updateStatus).toHaveBeenCalledWith(description);
-  expect(audioUiCancel).not.toHaveBeenCalled();
-});
+it.each([readouts.crossElevationItems[0], { id: 'radio', x: 0, y: 0, z: 0, description: readouts.westAndBelow }])(
+  'speaks the located item across elevations using the grid result even without a cached item', async ({ id, x, y, z, description }) => {
+    const { deps, updateStatus, audioUiCancel } = setupRemoteMovement();
+    const playLocateToneAt = vi.fn();
+    const handler = createOnMessageHandler({ ...deps, playLocateToneAt, updateStatus, audioUiCancel });
+    await handler(incomingMessageSchema.parse({ type: 'locate_result', kind: 'item', target: { id, x, y, z, description } }));
+    expect(playLocateToneAt).toHaveBeenCalledWith(x, y, z);
+    expect(updateStatus).toHaveBeenCalledWith(description);
+    expect(audioUiCancel).not.toHaveBeenCalled();
+  });
 
 it('leaves gameplay and world state untouched by version preflight', async () => {
   const { handler, state, peerManager } = setupRemoteMovement();
@@ -206,7 +206,7 @@ describe('travelator position audio', () => {
     await handler(incomingMessageSchema.parse(readouts.arrival));
     await handler(incomingMessageSchema.parse(position));
     expect(handleMovementLanding).toHaveBeenCalledExactlyOnceWith('walk');
-    expect(handleLocationArrival).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ hasItem: true, hasDoor: true }));
+    expect(handleLocationArrival).toHaveBeenCalledExactlyOnceWith(readouts.arrival);
   });
 
   it('presents the canonical arrival only at its matching position and cabin', async () => {

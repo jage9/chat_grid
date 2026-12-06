@@ -16,6 +16,7 @@ import {
   resolveSpatialMix,
   updateSpatialPanner,
   type SpatialMode,
+  type SpatialMixResult,
 } from './spatial';
 import { applyAcousticLowpass, normalizeAcousticMix, type AcousticMix } from './acoustics';
 
@@ -39,7 +40,7 @@ type SoundSpec = {
   duration: number;
   type?: OscillatorType;
   gain?: number;
-  sourcePosition?: { x: number; y: number; z: number };
+  spatialMix?: SpatialMixResult;
   delay?: number;
 };
 
@@ -451,7 +452,8 @@ export class AudioEngine {
   }
 
   sfxLocate(peer: { x: number; y: number; z: number }): void {
-    this.playSound({ freq: 880, duration: 0.2, type: 'sine', gain: 0.5, sourcePosition: peer });
+    const spatialMix = resolveSpatialMix({ dx: peer.x, dy: peer.y, dz: peer.z, range: hearingRadius, baseGain: 0.5 });
+    if (spatialMix) this.playSound({ freq: 880, duration: 0.2, type: 'sine', spatialMix });
   }
 
   sfxUiConfirm(): void {
@@ -470,10 +472,14 @@ export class AudioEngine {
     this.playSound({ freq: isDefault ? 659.25 : 440, duration: 0.1, type: 'sine', gain: 0.35 });
   }
 
-  sfxTileDiscoveryPing({ hasItem, hasDoor }: { hasItem: boolean; hasDoor: boolean }): void {
+  sfxTileDiscoveryPing(hasItem: boolean, directions: { dx: number; dy: number; dz: number }[]): void {
     const duration = 0.12;
     if (hasItem) this.playSound({ freq: 1320, duration, type: 'sine', gain: 0.45 });
-    if (hasDoor) this.playSound({ freq: 1760, duration, type: 'sine', gain: 0.45, delay: hasItem ? duration : 0 });
+    directions.forEach(({ dx, dy, dz }, index) => {
+      const horizontal = Math.hypot(dx, dy);
+      const spatialMix = { dx, dy, dz, distance: Math.hypot(horizontal, dz), pan: horizontal ? dx / horizontal : 0, gain: 0.45 };
+      this.playSound({ freq: 1760, duration, type: 'sine', spatialMix, delay: (Number(hasItem) + index) * duration });
+    });
   }
 
   sfxTileUserPing(): void {
@@ -749,18 +755,7 @@ export class AudioEngine {
     const { audioCtx, sfxGainNode } = this;
     if (!audioCtx || !sfxGainNode) return;
 
-    const baseGain = spec.gain ?? 1;
-    const resolved = spec.sourcePosition
-      ? resolveSpatialMix({
-          dx: spec.sourcePosition.x,
-          dy: spec.sourcePosition.y,
-          dz: spec.sourcePosition.z,
-          range: hearingRadius,
-          baseGain,
-        })
-      : { gain: baseGain, distance: 0, pan: 0, dx: 0, dy: 0, dz: 0 };
-    if (!resolved) return;
-    const finalGain = resolved.gain;
+    const finalGain = spec.spatialMix?.gain ?? spec.gain ?? 1;
 
     if (finalGain <= 0) return;
 
@@ -775,9 +770,9 @@ export class AudioEngine {
 
     oscillator.connect(gainNode);
     let panner: PannerNode | null = null;
-    if (spec.sourcePosition) {
+    if (spec.spatialMix) {
       panner = createSpatialPanner(audioCtx);
-      updateSpatialPanner(panner, resolved);
+      updateSpatialPanner(panner, spec.spatialMix, true);
       gainNode.connect(panner).connect(this.worldGainNode ?? sfxGainNode);
     } else {
       gainNode.connect(sfxGainNode);

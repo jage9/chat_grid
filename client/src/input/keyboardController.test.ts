@@ -168,16 +168,17 @@ describe('audio shortcut key repeat', () => {
       document.dispatchEvent(new KeyboardEvent(type, { code, key: code === 'Digit4' ? '$' : code, shiftKey, repeat }));
     };
     try {
-      for (const code of ['Digit1', 'Digit2', 'Digit3', 'Digit4']) {
+      for (const code of ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5']) {
+        const shiftKey = code !== 'Digit5';
         handleModeInput.mockClear();
-        key('keydown', code, true);
-        key('keydown', code, true, true);
-        key('keydown', code, true);
+        key('keydown', code, shiftKey);
+        key('keydown', code, shiftKey, true);
+        key('keydown', code, shiftKey);
         expect(handleModeInput).toHaveBeenCalledTimes(1);
-        key('keyup', code, true);
-        key('keydown', code, true);
+        key('keyup', code, shiftKey);
+        key('keydown', code, shiftKey);
         expect(handleModeInput).toHaveBeenCalledTimes(2);
-        key('keyup', code, true);
+        key('keyup', code, shiftKey);
       }
       handleModeInput.mockClear();
       key('keydown', 'ArrowUp');
@@ -195,8 +196,8 @@ describe('audio shortcut key repeat', () => {
       key('keyup', 'Quote');
       handleModeInput.mockClear();
       state.mode = 'chat';
-      key('keydown', 'Digit4');
-      key('keydown', 'Digit4', false, true);
+      key('keydown', 'Digit5');
+      key('keydown', 'Digit5', false, true);
       expect(handleModeInput).toHaveBeenCalledTimes(2);
     } finally {
       for (const [type, listener, options] of listeners.mock.calls) {
