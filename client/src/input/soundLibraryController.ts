@@ -243,8 +243,8 @@ export function createSoundLibraryController(deps: Dependencies) {
   function addLink(resource?: SoundResource): void {
     let name = resource?.name ?? '';
     let link = resource?.sourceUrl ?? resource?.url ?? '';
-    const urlPrompt = () => prompt('Public HTTPS URL', link, 2048, url => {
-      if (!url.trim()) { deps.status('Enter a public HTTPS URL.'); return; }
+    const urlPrompt = () => prompt('Public audio URL', link, 2048, url => {
+      if (!url.trim()) { deps.status('Enter a public HTTP or HTTPS audio URL.'); return; }
       link = url.trim();
       const allowed: SoundKind[] = picker?.purpose === 'one-shot' ? ['recording'] : picker?.purpose === 'ambiance' ? ['recording', 'stream'] : ['recording', 'stream', 'playlist'];
       view = 'actions';

@@ -309,7 +309,7 @@ class SoundLibrary:
                 raise SoundSourceError("Sound resource IDs must be unique.")
             if resource.source == "link":
                 if not resource.url:
-                    raise SoundSourceError("A linked sound needs an HTTPS URL.")
+                    raise SoundSourceError("A linked sound needs a public URL.")
                 public_sound_url(resource.url)
             if (
                 resource.source == "upload"

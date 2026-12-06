@@ -104,10 +104,10 @@ describe('sound picker', () => {
     key('ArrowDown'); key('Enter'); key('Enter');
     expect(controller.getTextEntry()?.label).toBe('Name');
     enterText('River feed');
-    expect(controller.getTextEntry()?.label).toBe('Public HTTPS URL');
-    enterText('https://example.com/river');
+    expect(controller.getTextEntry()?.label).toBe('Public audio URL');
+    enterText('http://example.com:8000/river');
     key('ArrowDown'); key('Enter');
-    expect(send.mock.lastCall![0]).toMatchObject({ action: 'add_link', name: 'River feed', url: 'https://example.com/river', kind: 'stream' });
+    expect(send.mock.lastCall![0]).toMatchObject({ action: 'add_link', name: 'River feed', url: 'http://example.com:8000/river', kind: 'stream' });
     reply({ soundId: 'river' }); await Promise.resolve();
     expect(onSelect).toHaveBeenCalledWith('sound:river');
     expect(controller.getTextEntry()).toBeNull();
@@ -163,6 +163,6 @@ describe('sound picker', () => {
     reply({ ok: false, message: 'This link opens a web page.' }); await Promise.resolve();
     expect(status.mock.lastCall).toEqual(['This link opens a web page.']);
     key('Escape');
-    expect(controller.getTextEntry()).toMatchObject({ label: 'Public HTTPS URL', value: 'https://example.com/river' });
+    expect(controller.getTextEntry()).toMatchObject({ label: 'Public audio URL', value: 'https://example.com/river' });
   });
 });
