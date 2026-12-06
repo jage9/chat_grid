@@ -46,6 +46,23 @@ function setup() {
 }
 
 describe('sound picker', () => {
+  it.each([
+    ['sound:station', 'Links, Airport'],
+    ['https://example.com/airport', 'Links, Airport'],
+    ['sound:door', 'Sounds, Door open, Built-in'],
+    ['/sounds/door.ogg', 'Sounds, Door open, Built-in'],
+  ])('opens on the assigned resource for %s and lets the builder arrow from it', async (current, label) => {
+    const { controller, reply, status, key } = setup();
+    controller.open({ title: 'Select sound', purpose: 'continuous', current, onCancel: vi.fn() });
+    reply({ sounds, canAddLink: true, canUpload: true });
+    await Promise.resolve();
+    expect(status.mock.calls).toEqual([[label]]);
+    key('ArrowUp');
+    expect(status.mock.lastCall).toEqual(['Add']);
+    key('Escape');
+    expect(status.mock.lastCall).toEqual([`Select sound, ${label.startsWith('Links') ? 'Link' : 'Sound'}`]);
+  });
+
   it('offers Sound then Link with Add first and uses the regular list and return focus', async () => {
     const { open, key, status, controller, grid } = setup();
     const { onSelect } = await open();
