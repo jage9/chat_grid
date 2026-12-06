@@ -197,7 +197,7 @@ async def test_link_failures_and_upload_playlist_source_kinds(
     playlist = await upload(
         world,
         editor,
-        b"#EXTM3U\n#EXTINF:4,First\nhttps://example.com/first.mp3\nhttps://example.com/station\n",
+        b"#EXTM3U\n#EXTINF:4,First\nhttps://example.com/first.mp3\nhttp://example.com:8000/station\n",
         filename="mix.m3u",
     )
     resource = world.server.sound_library.find(playlist.soundId)
@@ -208,7 +208,7 @@ async def test_link_failures_and_upload_playlist_source_kinds(
     pls = await upload(
         world,
         editor,
-        b"[playlist]\nFile1=https://example.com/radio.mp3\nTitle1=Radio\nLength1=-1\n",
+        b"[playlist]\nFile1=http://example.com:8000/radio.mp3\nTitle1=Radio\nLength1=-1\n",
         filename="mix.pls",
     )
     assert world.server.sound_library.find(pls.soundId).entries[0].title == "Radio"
@@ -221,6 +221,39 @@ async def test_link_failures_and_upload_playlist_source_kinds(
     assert {sound["kind"] for sound in one_shot.sounds} == {"recording"}
     ambiance = await request(world, editor, "list", purpose="ambiance")
     assert {sound["kind"] for sound in ambiance.sounds} == {"recording", "stream"}
+
+
+async def test_new_and_replaced_http_station_uses_the_same_library_validation(
+    world, monkeypatch
+):
+    editor = world.join("Editor", permissions={LINK_PERMISSION})
+    checked = []
+
+    def probe(url, kind):
+        checked.append(url)
+        return url, []
+
+    monkeypatch.setattr("app.sound_library.probe_sound", probe)
+    url = "http://bestmidi.com:8000"
+    added = await request(
+        world, editor, "add_link", name="Station", url=url, kind="stream"
+    )
+    assert added.ok
+    reference = f"sound:{added.soundId}"
+    assert world.server.sound_library.resolve(reference) == url
+    updated_url = f"{url}/live?channel=2"
+    replaced = await request(
+        world, editor, "replace_link", soundId=added.soundId, url=updated_url
+    )
+    assert replaced.ok
+    assert (await request(world, editor, "test", soundId=added.soundId)).ok
+    assert checked == [url, updated_url, updated_url]
+    for invalid_url in ("file:///tmp/radio.mp3", "http://127.0.0.1/audio"):
+        rejected = await request(
+            world, editor, "replace_link", soundId=added.soundId, url=invalid_url
+        )
+        assert not rejected.ok
+    assert world.server.sound_library.resolve(reference) == updated_url
 
 
 async def test_retry_and_replacement_recheck_live_sound_state(

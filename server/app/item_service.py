@@ -220,7 +220,12 @@ class ItemService:
                     ("streamUrl", "emitSound"),
                     ("mediaVolume", "emitVolume"),
                 ):
-                    if old_key in item.params and new_key not in persisted.params:
+                    unset = new_key not in persisted.params or (
+                        new_key == "emitSound"
+                        and str(persisted.params[new_key] or "").strip().lower()
+                        in {"", "none", "off"}
+                    )
+                    if old_key in item.params and unset:
                         item.params[new_key] = item.params[old_key]
                     item.params.pop(old_key, None)
             if item.type == "elevator":
