@@ -51,7 +51,7 @@ describe('platform coordinate editing', () => {
     test.controller.handleList('Enter', 'Enter');
     for (let i = 0; i < 8; i++) test.controller.handleActions('ArrowDown', 'ArrowDown');
     test.controller.handleActions('Space', ' ');
-    expect(test.updateStatus.mock.lastCall?.[0]).toContain('100 to 1000 milliseconds');
+    expect(test.updateStatus.mock.lastCall?.[0]).toContain('Range: 100 to 1000 step 1.');
     test.updateStatus.mockClear();
     test.controller.handleActions('ArrowRight', 'ArrowRight');
     expect(test.send.mock.lastCall?.[0]).toMatchObject({ type: 'platform_update', field: 'travelTimeMs', operation: 'next', expectedRevision: expect.any(String) });
@@ -163,7 +163,7 @@ describe('platform coordinate editing', () => {
     for (let i = 0; i < 7; i++) controller.handleActions('ArrowDown', 'ArrowDown');
     expect(updateStatus).toHaveBeenLastCalledWith('Teleportable: on');
     controller.handleActions('Space', ' ');
-    expect(updateStatus.mock.lastCall?.[0]).toContain('Whether list travel and item teleports may land on this platform.');
+    expect(updateStatus.mock.lastCall?.[0]).toContain('Allow players and item teleporters to choose destinations on this platform.');
     updateStatus.mockClear();
     controller.handleActions('Enter', 'Enter');
     expect(send.mock.lastCall?.[0]).toMatchObject({ type: 'platform_update', platformId: 'ground', field: 'teleportable', operation: 'next', expectedRevision: expect.any(String) });

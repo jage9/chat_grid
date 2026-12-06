@@ -118,7 +118,7 @@ def reachable_incline_entries(
         if difference < 0 or difference % rise:
             continue
         progress = difference // rise
-        if progress > incline.travelSteps:
+        if progress > incline.travelSteps or not incline.allows_entry_at(progress):
             continue
         x, y = incline.horizontal_tenths_at(progress)
         if x % 10 or y % 10:

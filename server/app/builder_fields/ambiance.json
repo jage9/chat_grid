@@ -8,14 +8,14 @@
   {
     "id": "type",
     "label": "Type",
-    "tooltip": "Choose the looping sound used by this ambiance.",
+    "tooltip": "Choose the recording or live stream heard in this region.",
     "valueType": "list"
   },
   {
     "id": "name",
     "minLength": 1,
     "label": "Name",
-    "tooltip": "Set the name announced for this ambiance.",
+    "tooltip": "Name this sound region in World Builder and World issues.",
     "valueType": "text",
     "maxLength": 100,
     "default": "Ambiance"
@@ -23,7 +23,7 @@
   {
     "id": "startX",
     "label": "Start X",
-    "tooltip": "Move the west edge by one square with Left or Right.",
+    "tooltip": "Move the west boundary while keeping the east boundary fixed.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -35,7 +35,7 @@
   {
     "id": "startY",
     "label": "Start Y",
-    "tooltip": "Move the south edge by one square with Left or Right.",
+    "tooltip": "Move the south boundary while keeping the north boundary fixed.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -47,7 +47,7 @@
   {
     "id": "endX",
     "label": "End X",
-    "tooltip": "Move the east edge by one square with Left or Right.",
+    "tooltip": "Move the east boundary while keeping the west boundary fixed.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -59,7 +59,7 @@
   {
     "id": "endY",
     "label": "End Y",
-    "tooltip": "Move the north edge by one square with Left or Right.",
+    "tooltip": "Move the north boundary while keeping the south boundary fixed.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -71,19 +71,19 @@
   {
     "id": "slideX",
     "label": "Slide X",
-    "tooltip": "Move the whole rectangle along X by one square with Left or Right.",
+    "tooltip": "Move the whole ambiance east or west while preserving its size.",
     "valueType": "number"
   },
   {
     "id": "slideY",
     "label": "Slide Y",
-    "tooltip": "Move the whole rectangle along Y by one square with Left or Right.",
+    "tooltip": "Move the whole ambiance north or south while preserving its size.",
     "valueType": "number"
   },
   {
     "id": "volume",
     "label": "Volume",
-    "tooltip": "Set the ambiance volume from silent to full volume.",
+    "tooltip": "Set the loudness heard inside the ambiance region.",
     "valueType": "number",
     "range": {
       "min": 0,
@@ -95,7 +95,7 @@
   {
     "id": "fadeDistance",
     "label": "Fade distance",
-    "tooltip": "Set how far the ambiance fades outside its rectangle.",
+    "tooltip": "Set how far outside the region its sound remains audible as it fades away.",
     "valueType": "number",
     "range": {
       "min": 0,
@@ -107,7 +107,7 @@
   {
     "id": "floorZ",
     "label": "Elevation",
-    "tooltip": "Set the height of this ambiance. Enter a signed integer.",
+    "tooltip": "Set the elevation where this ambiance is placed.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -119,7 +119,7 @@
   {
     "id": "effects",
     "label": "Effects",
-    "tooltip": "Open this ambiance's ordered effect chain.",
+    "tooltip": "Shape this ambiance sound with an ordered chain of effects.",
     "context": "existing"
   },
   {

@@ -1616,6 +1616,7 @@ class Incline(BaseModel):
     direction: CardinalDirection
     length: StrictInt = Field(ge=1, le=1000)
     stepLengthTenths: StrictInt = Field(default=10, ge=0, le=100)
+    entryEnds: Literal["both", "start", "end", "none"] = "both"
     heightChangeTenths: StrictInt = Field(ge=-1000, le=1000)
     travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
     sortKey: str | None = None
@@ -1794,13 +1795,24 @@ class Incline(BaseModel):
             return (self.lowerX, self.lowerY, self.lowerZ)
         return (self.upperX, self.upperY, self.upperZ)
 
+    def allows_entry_at(self, progress: int) -> bool:
+        """Allow boarding at the configured authored ends, or along an unrestricted flight."""
+        if self.entryEnds == "both":
+            return True
+        if self.entryEnds == "none":
+            return False
+        from_lower = (self.entryEnds == "start") == (self.heightChangeTenths > 0)
+        return progress == (0 if from_lower else self.travelSteps)
+
     def entries(self) -> tuple[tuple[int, int, int, int, int], ...]:
-        """Return (x, y, z, dx, dy) for the uphill and downhill entry steps."""
+        """Return (x, y, z, dx, dy) for enabled endpoint entrances."""
         dx, dy = self.entry_vector
-        lower = (self.lowerX, self.lowerY, self.lowerZ, dx, dy)
-        if self.upperZ is None:
-            return (lower,)
-        return (lower, (self.upperX, self.upperY, self.upperZ, -dx, -dy))
+        entries = []
+        if self.allows_entry_at(0):
+            entries.append((self.lowerX, self.lowerY, self.lowerZ, dx, dy))
+        if self.upperZ is not None and self.allows_entry_at(self.travelSteps):
+            entries.append((self.upperX, self.upperY, self.upperZ, -dx, -dy))
+        return tuple(entries)
 
 
 class AmbianceType(BaseModel):

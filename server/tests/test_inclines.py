@@ -41,6 +41,7 @@ FLIGHT = dict(
     direction="east",
     length=20,
     stepLengthTenths=10,
+    entryEnds="both",
     heightChangeTenths=20,
     travelTimeMs=200,
 )

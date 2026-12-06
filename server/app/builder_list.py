@@ -84,7 +84,14 @@ def with_sort_key(entity: Entity) -> Entity:
         "listEntry": {
             "id": entity.id,
             "label": label,
-            "tooltip": f"Press Enter to edit this {kind}.",
+            "tooltip": {
+                "incline": "Edit the climbing route, step timing and allowed entry ends.",
+                "wall": "Edit this wall run, its sound blocking and its doors.",
+                "platform": "Edit the platform boundaries, elevation and walking surface.",
+                "region": "Edit the name and boundaries announced for this area.",
+                "ambiance": "Edit this region's sound, boundaries, volume and effects.",
+                "travelator": "Edit the moving sidewalk's route, direction and speed.",
+            }[kind],
         },
     }
     if isinstance(entity, WallStructure):
@@ -94,7 +101,7 @@ def with_sort_key(entity: Entity) -> Entity:
                     "listEntry": {
                         "id": door.id,
                         "label": f"{door.title}, edge {door.offset + 1}",
-                        "tooltip": "Press Enter to edit this door.",
+                        "tooltip": "Edit this door's name, keypad protection and relocking time.",
                     }
                 }
             )

@@ -224,7 +224,7 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
             if (latest) openActions(latest);
           },
         });
-      } else deps.updateStatus('Use Left or Right to adjust by one square.');
+      }
     }, () => openList(selectedId), (entry) => {
       if (entry.id === 'delete') return entry.tooltip;
       return describePropertyHelp(definition(entry.id).label, definition(entry.id), true);

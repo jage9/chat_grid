@@ -156,7 +156,7 @@ describe('wall field projections', () => {
     test.controller.handleWallActions('ArrowDown', 'ArrowDown');
     test.controller.handleWallActions('ArrowDown', 'ArrowDown');
     test.controller.handleWallActions('Space', ' ');
-    expect(test.status).toHaveBeenLastCalledWith(expect.stringContaining('first occupied edge'));
+    expect(test.status).toHaveBeenLastCalledWith(expect.stringContaining('first occupied wall edge'));
     test.controller.handleWallActions('ArrowDown', 'ArrowDown');
     expect(test.status).toHaveBeenLastCalledWith('Set end edge: 5, 5, 40');
     expect(test.send).not.toHaveBeenCalled();

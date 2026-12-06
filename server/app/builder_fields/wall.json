@@ -19,18 +19,20 @@
     "options": [
       {
         "id": "horizontal",
-        "label": "Horizontal"
+        "label": "Horizontal",
+        "tooltip": "Run the wall east to west, keeping its starting coordinate fixed."
       },
       {
         "id": "vertical",
-        "label": "Vertical"
+        "label": "Vertical",
+        "tooltip": "Run the wall north to south, keeping its starting coordinate fixed."
       }
     ]
   },
   {
     "id": "setStart",
     "label": "Set start edge",
-    "tooltip": "Use Left or Right to decrease or increase the first occupied edge coordinate by one square.",
+    "tooltip": "Move the first occupied wall edge along the run while keeping the last edge fixed.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -42,7 +44,7 @@
   {
     "id": "setEnd",
     "label": "Set end edge",
-    "tooltip": "Use Left or Right to decrease or increase the last occupied edge coordinate by one square.",
+    "tooltip": "Move the last occupied wall edge along the run while keeping the first edge fixed.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -54,7 +56,7 @@
   {
     "id": "slide",
     "label": "Slide",
-    "tooltip": "Use Left or Right to move the complete wall perpendicular to its run by one square.",
+    "tooltip": "Move the complete wall sideways while preserving its length and direction.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -88,19 +90,23 @@
     "options": [
       {
         "id": "north",
-        "label": "North"
+        "label": "North",
+        "tooltip": "Place the wall on the north edge of your current square."
       },
       {
         "id": "south",
-        "label": "South"
+        "label": "South",
+        "tooltip": "Place the wall on the south edge of your current square."
       },
       {
         "id": "east",
-        "label": "East"
+        "label": "East",
+        "tooltip": "Place the wall on the east edge of your current square."
       },
       {
         "id": "west",
-        "label": "West"
+        "label": "West",
+        "tooltip": "Place the wall on the west edge of your current square."
       }
     ]
   },
@@ -121,7 +127,7 @@
     "id": "occlusionLowpassHz",
     "section": "properties",
     "label": "Occlusion low-pass",
-    "tooltip": "Set the highest frequency that passes through the wall.",
+    "tooltip": "Muffle sound heard through the wall. Lower frequencies sound duller; higher frequencies preserve more detail.",
     "valueType": "number",
     "range": {
       "min": 20,

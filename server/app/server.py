@@ -1551,6 +1551,25 @@ class SignalingServer:
                     client.x, client.y, client.z
                 ):
                     return
+                direction: Literal["up", "down"] = (
+                    "up" if step.target > step.origin else "down"
+                )
+                if current.entryEnds != step.incline.entryEnds:
+                    try:
+                        accepted = self.incline_service.climb_plan(client, direction)
+                    except InclineError as exc:
+                        await self.delivery.send(
+                            client, ClimbRefusedPacket(message=str(exc))
+                        )
+                        return
+                    if accepted.incline.id != current.id:
+                        await self.delivery.send(
+                            client,
+                            ClimbRefusedPacket(
+                                message="This incline entrance has changed."
+                            ),
+                        )
+                        return
                 x, y = step.incline.xy_at(step.target)
                 await self._apply_position(
                     client,
@@ -1558,9 +1577,6 @@ class SignalingServer:
                     y - client.y,
                     incline_step=InclineStep(current, step.origin, step.target),
                     arriving=True,
-                )
-                direction: Literal["up", "down"] = (
-                    "up" if step.target > step.origin else "down"
                 )
                 if client.incline_id is None:
                     try:

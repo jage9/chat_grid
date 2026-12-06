@@ -261,7 +261,7 @@ class InclineService:
             if riding
             else [
                 entry.incline
-                for entry in self.entrances_at(client.x, client.y, client.z)
+                for entry in self._entrances.get((client.x, client.y, client.z), ())
             ]
         )
         for flight in flights:
@@ -299,7 +299,13 @@ class InclineService:
 
     def entrances_at(self, x: int, y: int, z: int) -> list[InclineEntrance]:
         """Return the incline entrances at one endpoint square, ordered by name."""
-        return list(self._entrances.get((x, y, z), ()))
+        return [
+            entry
+            for entry in self._entrances.get((x, y, z), ())
+            if entry.incline.allows_entry_at(
+                0 if entry.end == "lower" else entry.incline.travelSteps
+            )
+        ]
 
     def climb_plan(
         self, client: ClientConnection, direction: Literal["up", "down"]
@@ -309,6 +315,11 @@ class InclineService:
         if riding is not None:
             incline, progress = riding
             step = 1 if direction == "up" else -1
+            if incline.entryEnds != "none" and not incline.allows_entry_at(
+                0 if step > 0 else incline.travelSteps
+            ):
+                allowed = "down" if step > 0 else "up"
+                raise InclineError(f"{incline.name} only goes {allowed}.")
             if not 0 <= progress + step <= incline.travelSteps:
                 raise InclineError(
                     f"{incline.name} has no landing platform in that direction."

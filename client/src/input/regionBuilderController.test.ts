@@ -51,13 +51,13 @@ describe('named region builder', () => {
     editFirstRegion(controller);
     controller.handleRegionActions('Space', ' ');
     expect(updateStatus).toHaveBeenLastCalledWith(
-      'Set the name announced when someone checks their region. Type: text. Max length: 100 characters. Editable.',
+      'Name the area announced by Navigation when entered and included in location readouts. Type: text. Max length: 100 characters. Editable.',
     );
     controller.handleRegionActions('ArrowDown', 'ArrowDown');
     expect(updateStatus).toHaveBeenLastCalledWith('Start X: 1');
     controller.handleRegionActions('Space', ' ');
     expect(updateStatus).toHaveBeenLastCalledWith(
-      'Move the west edge by one square with Left or Right. Type: number. Range: -1000000 to 2 step 1. Editable.',
+      'Move the west boundary while keeping the east boundary fixed. Type: number. Range: -1000000 to 2 step 1. Editable.',
     );
     controller.handleRegionActions('KeyD', 'd');
     controller.handleRegionActions('Space', ' ');
@@ -123,7 +123,7 @@ describe('named region builder', () => {
     controller.handleRegionActions('ArrowUp', 'ArrowUp');
     expect(updateStatus).toHaveBeenLastCalledWith('Elevation: 15');
     controller.handleRegionActions('Space', ' ');
-    expect(updateStatus).toHaveBeenLastCalledWith(expect.stringContaining('Set the height of this region. Enter a signed integer.'));
+    expect(updateStatus).toHaveBeenLastCalledWith(expect.stringContaining('Set the elevation where this region is announced.'));
     controller.handleRegionActions('Enter', 'Enter');
     expect(state.mode).toBe('worldBuilderRegionEdit');
     expect(state.nicknameInput).toBe('15');

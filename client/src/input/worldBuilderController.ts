@@ -64,7 +64,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
   function propertyRows(): (BuilderField & { id: PropertyId })[] {
     return fields.fields().filter((row) => row.section === 'properties') as (BuilderField & { id: PropertyId })[];
   }
-  function directions(): MenuEntry<'north' | 'south' | 'east' | 'west'>[] { return getPropertyOptions(definition('direction')).map((option) => ({ ...option, id: option.id as 'north' | 'south' | 'east' | 'west', tooltip: definition('direction').tooltip })); }
+  function directions(): MenuEntry<'north' | 'south' | 'east' | 'west'>[] { return getPropertyOptions(definition('direction')).map((option) => ({ ...option, id: option.id as 'north' | 'south' | 'east' | 'west', tooltip: option.tooltip ?? definition('direction').tooltip })); }
   function typeMetadata(): PropertyControlMetadata { return definition('type'); }
   function orientationMetadata(): PropertyControlMetadata { return definition('orientation'); }
   function propertyMetadata(property: PropertyId): PropertyControlMetadata { return definition(property); }

@@ -28,14 +28,14 @@ FIELDS: tuple[dict, ...] = (
     {
         "id": "motd",
         "label": "Message of the day",
-        "tooltip": "Message shown after login. Leave blank to clear it.",
+        "tooltip": "Message shown after login and available through /motd. Leave blank to clear it.",
         "maxLength": 2000,
         "minLength": 0,
     },
     {
         "id": "startSquare",
         "label": "Start square",
-        "tooltip": "Enter x, y, z as three integers on a platform. New accounts and players without a supported saved position start here.",
+        "tooltip": "Choose the x, y, z coordinates of a supported platform square. New accounts and players without a supported saved position start here.",
         "maxLength": MAX_DESTINATION_LENGTH,
         "minLength": 1,
     },
