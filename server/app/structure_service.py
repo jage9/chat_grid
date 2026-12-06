@@ -544,7 +544,9 @@ class StructureService:
             if self._edges.get(edge) == wall.id:
                 del self._edges[edge]
 
-    def _wall_at(self, edge: tuple[int, str, int, int]) -> WallStructure | None:
+    def _wall_at(
+        self, edge: tuple[int, str, int, int], *, acoustic: bool = False
+    ) -> WallStructure | None:
         """Resolve a canonical edge key to its wall, if present."""
 
         structure_id = self._edges.get(edge)
@@ -559,6 +561,8 @@ class StructureService:
         door = next((door for door in wall.doors if door.offset == offset), None)
         if door is None:
             return wall
+        if acoustic:
+            return None if door.isOpen else wall
         return wall.model_copy(
             update={
                 "movementBlocked": not door.isOpen,
@@ -570,6 +574,14 @@ class StructureService:
                 else wall.occlusionLowpassHz,
             }
         )
+
+    def acoustic_wall_at(
+        self, floor_z: float, orientation: str, x: int, y: int
+    ) -> WallStructure | None:
+        """Resolve an acoustic edge through the same index and door rules as movement."""
+        if not float(floor_z).is_integer():
+            return None
+        return self._wall_at((int(floor_z), orientation, x, y), acoustic=True)
 
     def validate_doors(self, wall: WallStructure) -> None:
         """Validate a complete wall after an atomic door edit."""

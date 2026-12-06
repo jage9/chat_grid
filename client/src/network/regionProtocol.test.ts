@@ -12,7 +12,7 @@ describe('named region synchronization', () => {
     const handleRegionActionResult = vi.fn();
     const provided = {
       state, handleRegionActionResult, getWorldGridSize: () => 41,
-      peerManager: { setListenerPosition: vi.fn() },
+      peerManager: {},
       dom: { connectButton: element, disconnectButton: element, focusGridButton: element, canvas: element, instructions: element },
     };
     const deps = new Proxy(provided, {

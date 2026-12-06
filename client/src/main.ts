@@ -586,14 +586,9 @@ const teleportTransition = new TeleportTransitionController({
   },
 });
 
-/** Synchronizes voice subscriptions with the server-authoritative acoustic zones. */
+/** Refresh local presentation state for world sounds. Voice uses grid projections. */
 function refreshAcousticModel(): void {
   acousticZoneRuntime.sync(state.items.values());
-  peerManager.setSubscriptionResolver((peer) => acousticZoneRuntime.canTransmit(
-    state.player.acousticZoneId,
-    peer.acousticZoneId,
-    state.items,
-  ));
 }
 const mediaSession = new MediaSession({
   isVoiceSendAllowed: () => authController.getVoiceSendAllowed(),
@@ -1514,13 +1509,9 @@ function gameLoop(): void {
   handleMovement();
   void refreshAudioSubscriptions();
   const listenerPosition = currentListener();
-  peerManager.setListenerPosition(listenerPosition.x, listenerPosition.y, listenerPosition.z);
   acousticZoneRuntime.sync(state.items.values());
   peerTravelatorAudio.update(state.peers.values(), listenerPosition, audioLayers.world);
-  for (const peer of peerManager.getPeers()) {
-    const acoustic = resolveWorldAcousticMix(peer, listenerPosition);
-    peerManager.setPeerAcousticMix(peer.id, acoustic.gain, acoustic.lowpassHz);
-  }
+  peerManager.updateVoiceAcoustics();
   audio.setListenerFacing(state.player.facingDeg);
   ambianceRuntime.update(state.ambiances.values(), listenerPosition, audioLayers.world);
   audio.updateSpatialAudio(peerManager.getPeers(), listenerPosition);
@@ -1898,6 +1889,7 @@ const onAppMessage = createOnMessageHandler({
     movementTickMs = Math.max(1, value);
   },
   setMovementPolicy: value => { movementPolicy = value; },
+  setVoiceAcoustics: message => peerManager.setVoiceAcoustics(message.sources, message.allowedListenerIds),
   setConnecting: (value) => {
     mediaSession.setConnecting(value);
     updateConnectAvailability();

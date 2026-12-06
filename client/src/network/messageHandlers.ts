@@ -29,6 +29,7 @@ type MessageHandlerDeps = {
   setElevatorAcoustics?: (barrier: { soundTransmission: number; occlusionLowpassHz: number }) => void;
   setMovementTickMs: (value: number) => void;
   setMovementPolicy?: (policy: MovementPolicy) => void;
+  setVoiceAcoustics?: (message: Extract<IncomingMessage, { type: 'voice_acoustics' }>) => void;
   setConnecting: (value: boolean) => void;
   rendererSetGridSize: (size: number) => void;
   applyServerItemUiDefinitions: (defs: unknown) => boolean;
@@ -68,7 +69,6 @@ type MessageHandlerDeps = {
   peerManager: {
     ensurePeer: (id: string, user: { id: string; userId?: string | null; nickname: string; x: number; y: number; z: number; facingDeg: number; acousticZoneId: string }) => unknown;
     setPeerPosition: (id: string, x: number, y: number, z: number, acousticZoneId: string) => void;
-    setListenerPosition: (x: number, y: number, z: number) => void;
     setPeerNickname: (id: string, nickname: string) => void;
     removePeer: (id: string) => void;
   };
@@ -152,6 +152,9 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
 
   return async function onMessage(message: IncomingMessage): Promise<void> {
     switch (message.type) {
+      case 'voice_acoustics':
+        deps.setVoiceAcoustics?.(message);
+        break;
       case 'sound_library_result':
         deps.handleSoundLibraryResult?.(message);
         break;
@@ -364,7 +367,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.state.player.facingDeg = message.player.facingDeg;
         deps.state.player.acousticZoneId = message.player.acousticZoneId;
         deps.state.player.ridingTravelatorId = message.player.ridingTravelatorId ?? null;
-        deps.peerManager.setListenerPosition(message.player.x, message.player.y, message.player.z);
         deps.dom.connectButton.classList.add('hidden');
         deps.dom.disconnectButton.classList.remove('hidden');
         deps.dom.focusGridButton.classList.remove('hidden');
@@ -430,7 +432,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
           const zoneChanged = deps.state.player.acousticZoneId !== message.acousticZoneId;
           deps.state.player.acousticZoneId = message.acousticZoneId;
           deps.state.player.ridingTravelatorId = message.ridingTravelatorId ?? null;
-          deps.peerManager.setListenerPosition(message.x, message.y, message.z);
           if (floorChanged || zoneChanged) {
             deps.refreshAcousticModel();
             await deps.refreshAudioSubscriptions(true);
