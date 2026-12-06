@@ -144,7 +144,7 @@ async def test_destination_validation_precedes_cooldown_and_transition_start(
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=6, client_id="u1")
     teleporter = server.item_service.default_item(client, "teleporter")
-    teleporter.params["destination"] = "41, 6, 40"
+    teleporter.params["destination"] = "1000001, 6, 40"
     server.item_service.add_item(teleporter)
 
     await server._handle_message(
@@ -153,17 +153,19 @@ async def test_destination_validation_precedes_cooldown_and_transition_start(
 
     action = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert action.ok is False
-    assert "out of bounds" in action.message.lower()
+    assert "must be between" in action.message
     assert teleporter.id not in server.item_runtime.item_last_use_ms
     assert not server.item_runtime.is_teleporting(client)
     assert not transport.packets_of_type(client, TeleportTransitionPacket)
 
-    teleporter.params["destination"] = "7, 8, 13"
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-    )
-    action = transport.last_packet_of_type(client, ItemActionResultPacket)
-    assert not action.ok and action.message == "Teleport destination needs a platform."
+    for destination in ("41, 6, 40", "7, 8, 13"):
+        teleporter.params["destination"] = destination
+        await server._handle_message(
+            client, json.dumps({"type": "item_use", "itemId": teleporter.id})
+        )
+        action = transport.last_packet_of_type(client, ItemActionResultPacket)
+        assert not action.ok
+        assert action.message == "Teleport destination needs a platform."
 
     teleporter.params["destination"] = "7, 8, 40"
     await server._handle_message(
@@ -171,6 +173,31 @@ async def test_destination_validation_precedes_cooldown_and_transition_start(
     )
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
     await server.item_runtime.teleport.shutdown()
+
+
+async def test_item_teleport_cancels_if_landing_is_removed_in_flight(world) -> None:
+    """Losing a landing during travel cancels the move at arrival."""
+
+    server, transport = world.server, world.transport
+    actor = world.join("tester", x=5, y=6)
+    item = server.item_service.default_item(actor, "teleporter")
+    item.params["destination"] = "10, 11, 40"
+    server.item_service.add_item(item)
+    sleep = ControlledSleep()
+    server.item_runtime.teleport._sleep = sleep
+
+    await server._handle_message(
+        actor, json.dumps(dict(type="item_use", itemId=item.id))
+    )
+    assert transport.last_packet_of_type(actor, ItemActionResultPacket).ok
+    del server.platform_service.platforms["second-floor"]
+    await _drain_transition_half(sleep, 1)
+    await _wait_for_transition_end(server, actor)
+
+    phases = transport.packets_of_type(actor, TeleportTransitionPacket)
+    assert [packet.phase for packet in phases] == ["start", "cancel"]
+    assert phases[-1].message == "Teleport destination needs a platform."
+    assert (actor.x, actor.y, actor.z) == (5, 6, 0)
 
 
 @pytest.mark.asyncio

@@ -114,6 +114,38 @@ describe('named region builder', () => {
     expect(send.mock.lastCall![0]).toMatchObject({ type: 'region_update', field: 'startX', value: 0, expectedRevision: expect.any(String) });
   });
 
+  it('edits elevation through the region property menu', () => {
+    const { acknowledge, controller, state, send, updateStatus } = setup();
+    const region = { id: 'region', name: 'Den', floorZ: 15, startX: 1, startY: 1, endX: 2, endY: 2 };
+    state.regions.set(region.id, region);
+    editFirstRegion(controller);
+    controller.handleRegionActions('ArrowUp', 'ArrowUp');
+    controller.handleRegionActions('ArrowUp', 'ArrowUp');
+    expect(updateStatus).toHaveBeenLastCalledWith('Elevation: 15');
+    controller.handleRegionActions('Space', ' ');
+    expect(updateStatus).toHaveBeenLastCalledWith(expect.stringContaining('Set the height of this region. Enter a signed integer.'));
+    controller.handleRegionActions('Enter', 'Enter');
+    expect(state.mode).toBe('worldBuilderRegionEdit');
+    expect(state.nicknameInput).toBe('15');
+    state.nicknameInput = '-25';
+    updateStatus.mockClear();
+    controller.handleRegionEdit('Enter', 'Enter');
+    expect(send.mock.lastCall![0]).toMatchObject({ type: 'region_update', field: 'floorZ', value: -25, expectedRevision: expect.any(String) });
+    expect(state.mode).toBe('worldBuilderRegionActions');
+    state.regions.set(region.id, { ...region, floorZ: -25 });
+    acknowledge({ ok: true, action: 'update', regionId: region.id, message: '-25' });
+    expect(updateStatus.mock.calls).toEqual([['-25']]);
+    controller.handleRegionActions('ArrowRight', 'ArrowRight');
+    expect(send.mock.lastCall![0]).toMatchObject({ type: 'region_update', field: 'floorZ', operation: 'next' });
+    const previousRevision = state.regions.get(region.id)!.editor!.revision;
+    state.regions.set(region.id, { ...region, floorZ: -20 });
+    acknowledge({ ok: false, action: 'update', message: 'This object changed. Review its current values and try again.' });
+    expect(send.mock.lastCall![0]).toMatchObject({ expectedRevision: previousRevision });
+    expect(updateStatus).toHaveBeenLastCalledWith('This object changed. Review its current values and try again.');
+    controller.handleRegionActions('Enter', 'Enter');
+    expect(state.nicknameInput).toBe('-20');
+  });
+
   it('sends a relative operation at the live region edge bound', () => {
     const { controller, state, send } = setup();
     state.regions.set('region', { id: 'region', name: 'Den', floorZ: 0, startX: 2, startY: 1, endX: 2, endY: 2 });

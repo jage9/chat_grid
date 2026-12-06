@@ -39,7 +39,6 @@ class TeleportRuntimeCallbacks:
     """Server operations required by the generic teleport runtime."""
 
     delivery: Delivery
-    is_in_bounds: Callable[[int, int], bool]
     landing_error: Callable[[int, int, int], str | None]
     persist_client_position: Callable[[ClientConnection], None]
     sync_carried_items: Callable[[ClientConnection], Awaitable[None]]
@@ -99,10 +98,7 @@ class TeleportRuntime:
             return "Teleport destination must contain x, y, and z coordinates."
         if any(type(coordinate) is not int for coordinate in destination):
             return "Teleport destination coordinates must be integers."
-        x, y, z = destination
-        if not self.callbacks.is_in_bounds(x, y):
-            return "Teleport destination is out of bounds."
-        return self.callbacks.landing_error(x, y, z)
+        return self.callbacks.landing_error(*destination)
 
     async def begin(
         self,
@@ -190,8 +186,8 @@ class TeleportRuntime:
                 await self._send_cancel(state, target_error)
                 return
 
-            # A platform may have been made non-teleportable while the
-            # transition was in flight. Re-check at arrival, before moving.
+            # The landing may have been removed or disabled during travel.
+            # Re-check at arrival, before moving.
             destination_error = self.destination_error(destination)
             if destination_error is not None:
                 await self._send_cancel(state, destination_error)

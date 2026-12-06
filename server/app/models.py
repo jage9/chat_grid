@@ -1457,7 +1457,7 @@ class AmbianceRegion(BaseModel):
     id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=100)
     soundId: str = Field(min_length=1, max_length=128)
-    floorZ: StrictInt
+    floorZ: WorldCoordinate
     startX: WorldCoordinate
     startY: WorldCoordinate
     endX: WorldCoordinate
@@ -1473,7 +1473,7 @@ class NamedRegion(BaseModel):
 
     id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=100)
-    floorZ: StrictInt
+    floorZ: WorldCoordinate
     startX: WorldCoordinate
     startY: WorldCoordinate
     endX: WorldCoordinate

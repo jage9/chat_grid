@@ -19,6 +19,7 @@ from .item_geometry import (
 )
 from .elevator_geometry import parse_stops, validate_shaft_support
 from .items.types.elevator.validator import validate_update as validate_elevator_update
+from .items.types.teleporter.validator import format_destination, parse_destination
 from .models import PersistedWorldItem, WorldItem
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
@@ -197,6 +198,10 @@ class ItemService:
                     for offset_x, offset_y in item_def.occupied_offsets
                 ],
             )
+            if item.type == "teleporter":
+                item.params["destination"] = format_destination(
+                    parse_destination(item.params["destination"])
+                )
             if item.type == "elevator":
                 item.params = validate_elevator_update(item, item.params)
                 floor_zs = parse_stops(item.params["floorZs"])

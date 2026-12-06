@@ -14,6 +14,7 @@ from .item_catalog import ITEM_TYPE_LABELS
 from .incline_service import Place
 from .locate import distance_squared, locatable_items, locatable_users
 from .item_targets import nearby_items
+from .items.types.teleporter.validator import format_destination, parse_destination
 from .models import (
     BroadcastPositionPacket,
     ItemRemovePacket,
@@ -159,6 +160,34 @@ def entry(
     )
 
 
+def _world_issues(server: SignalingServer) -> list[str]:
+    geometry = server.platform_service
+    inclines = server.incline_service
+    issues = [
+        f"{incline.name}, {end} at {x}, {y}, {z} needs a platform."
+        for incline in sorted(
+            inclines.inclines.values(), key=lambda i: (i.name.casefold(), i.id)
+        )
+        for end, (x, y, z) in inclines.unsupported_endpoints(incline)
+    ]
+    elevations = geometry.elevations
+    for region in sorted(
+        server.region_service.regions.values(), key=lambda r: (r.name.casefold(), r.id)
+    ):
+        if region.floorZ not in elevations:
+            issues.append(
+                f"{region.name}, named region: no platform at elevation {region.floorZ}."
+            )
+    devices = (item for item in server.items.values() if item.type == "teleporter")
+    for device in sorted(devices, key=lambda i: (i.title.casefold(), i.id)):
+        landing = parse_destination(device.params["destination"])
+        if not geometry.contains(*landing):
+            issues.append(
+                f"{device.title}, teleporter destination at {format_destination(landing)} needs a platform."
+            )
+    return issues
+
+
 def readout(
     server: SignalingServer, actor: ClientConnection, packet: WorldReadoutPacket
 ) -> WorldReadoutResultPacket:
@@ -171,14 +200,7 @@ def readout(
         ):
             result.text = "Viewing World issues requires permission to edit structures or platforms."
             return result
-        inclines = server.incline_service
-        result.issues = [
-            f"{incline.name}, {end} at {x}, {y}, {z} needs a platform."
-            for incline in sorted(
-                inclines.inclines.values(), key=lambda i: (i.name.casefold(), i.id)
-            )
-            for end, (x, y, z) in inclines.unsupported_endpoints(incline)
-        ]
+        result.issues = _world_issues(server)
         if not result.issues:
             result.text = "No world issues found."
         return result

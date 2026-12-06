@@ -64,7 +64,7 @@ Radio retains its stream, volume, effects, range, and facing controls; it has no
 - Use from its square to teleport to a platform with **Teleportable** turned on. Walls along the route do not affect teleportation.
 - The transition lasts two seconds: current location audio fades out for one second, the server switches position, then destination audio fades in for one second. The existing teleport start and arrival sounds play.
 - Facing and held items follow the user. Ordinary item use permissions apply. Movement and further item use are blocked during the transition; elevator riders must leave the elevator before using it.
-- The destination must allow teleporting when edited and when used. Turning off **Teleportable** preserves the device's saved destination. Turning it back on allows the device to work again. Editing or deleting the device after activation does not change the captured destination.
+- You can set the destination before building its landing. **World issues** lists its coordinates until a platform covers that square. Using the device requires a landing that allows teleporting. Turning off **Teleportable** preserves the device's saved destination. Turning it back on allows the device to work again. Editing or deleting the device after activation does not change the captured destination.
 
 ## `radio_station`
 

@@ -92,7 +92,7 @@ Door PINs are 1–12 digits. Leading zeroes count, so 007 and 7 are different PI
 
 ### World Builder
 
-Open **World Builder** with Shift+W or through Commands. Choose **World issues** to list missing incline landings by name, end and coordinates. Up/Down reads each warning, Escape returns to the menu, and reopening checks the current world. When available, **World checkpoints** is the last menu item. It refreshes when your permissions change, including while you are looking at a preview.
+Open **World Builder** with Shift+W or through Commands. Choose **World issues** to find missing incline landings, teleporter destinations without a platform, and named region elevations without any platform. Up/Down reads each warning, Escape returns to the menu, and reopening checks the current world. When available, **World checkpoints** is the last menu item. It refreshes when your permissions change, including while you are looking at a preview.
 
 - **Save checkpoint** takes an optional label. Press Enter or touch Save checkpoint. The server confirms after writing the checkpoint.
 - **Browse checkpoints** lists the newest first, 25 per page. Enter or Select previews a checkpoint with the changes it would make to the current world. Space reads help. Back returns to the selected row.
@@ -113,7 +113,7 @@ Open **World Builder** with Shift+W or through Commands. Choose **World issues**
 - When a door has a PIN, its **Clear PIN** row asks for confirmation before clearing it.
 - Selecting a door opens its settings. The grid includes the removal action and its confirmation with the other available settings. Door settings uses the World Builder controls. Up/Down selects a property, Left/Right adjusts an option or timeout, Enter edits a value or opens its option list, and Escape goes back. Choosing Keypad and confirming its PIN arms the lock. An open door stays open and requires the PIN on its protected side after it closes. Keypad mode adds a PIN you enter and confirm, keypad side(s), Require PIN for (Unlock by default, Lock, or Both), and an unlock timeout of 0 to 300 seconds. A newly configured keypad defaults to 10 seconds. Zero keeps the door unlocked until manually locked. Expiry arms the lock even if the door is open; passage remains possible until it closes.
 - Walls are edited live. Other connected clients receive and render changes immediately.
-- In **Regions**, **Add region** creates a one-square region at your current tile. Edit its name with Enter, adjust Start X/Y and End X/Y with Left/Right, or slide its complete rectangle with Slide X/Y. Deletion uses the default-No confirmation. Regions may overlap and have no audio settings.
+- In **Regions**, **Add region** creates a one-square region at your current tile. Edit its name with Enter, adjust Start X/Y and End X/Y with Left/Right, or slide its complete rectangle with Slide X/Y. Set **Elevation** with Left/Right or press Enter to type a signed whole number. Deletion uses the default-No confirmation. Regions may overlap and have no audio settings.
 - `C` reads coordinates first, then every containing named region from smallest inclusive area to largest, then the platform name. For example, inside a closet within a studio on the Main floor it reads `x, y, z, Closet, Studio, Main floor`. On an incline the elevation includes tenths when needed, the incline name replaces the platform name and regions come from the incline's lower floor. The only walls on an incline are at the edges where it meets its two landings, so `C` reports a wall or door only on the square next to a landing. Adjacent wall information follows the location when present. Other location readouts use the same coordinates, regions, then platform order.
 - Wall deletion uses the same default-No confirmation flow as item deletion; confirmation choices do not have tooltips.
 - Brick, glass, and fence walls block movement. Curtains may be crossed; wall impacts and curtain crossings play the structure's contact sound locally and spatially for nearby users.
@@ -272,8 +272,8 @@ Focus loss releases held notes while retaining the active piano mode.
 
 ### Ambiance editor (World Builder)
 
-- In **Ambiances**, choose **Add ambiance** to create one at your current square or select an existing ambiance at any elevation. Both open the same editor, with Type first.
-- `Up` / `Down`: Browse Type, Name, start/end X and Y, horizontal/vertical slide, Volume, Fade distance, and Delete.
+- In **Ambiances**, choose **Add ambiance** to create one at your current square or select an existing ambiance at any elevation. Both open the same editor, with Type first. Set **Elevation** to place the sound above or below a platform, including in open air.
+- `Up` / `Down`: Browse Type, Name, start/end X and Y, horizontal/vertical slide, Volume, Fade distance, Elevation, and Delete.
 - `Left` / `Right`: Adjust the selected edge, slide, type, or numeric property. `Enter` opens a type selector or name/numeric entry; `Space` reads its tooltip and controls.
 - `Escape`: Cancel text/selection or return to the previous menu. Deletion uses the shared confirmation dialog.
 - World audio layer (`4`): Includes ambiance loops. `Shift+4` changes HRTF as usual.

@@ -10,7 +10,7 @@ import type { NamedRegion } from '../state/gameState';
 import type { RelativePropertyOperation } from '../network/protocol';
 import type { WorldBuilderDeps } from './worldBuilderController';
 
-type Action = 'name' | 'startX' | 'startY' | 'endX' | 'endY' | 'slideX' | 'slideY' | 'delete';
+type Action = 'name' | 'startX' | 'startY' | 'endX' | 'endY' | 'slideX' | 'slideY' | 'floorZ' | 'delete';
 
 
 /** Build the existing accessible menu and text flows for named rectangles. */

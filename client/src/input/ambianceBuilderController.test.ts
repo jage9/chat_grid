@@ -99,6 +99,34 @@ describe('ambiance field projections', () => {
     expect(test.area.name).toBe('Courtyard');
   });
 
+  it('edits elevation through the ambiance property menu', () => {
+    const test = setup();
+    test.controller.handleAmbianceActions('ArrowUp', 'ArrowUp');
+    test.controller.handleAmbianceActions('ArrowUp', 'ArrowUp');
+    expect(test.status).toHaveBeenLastCalledWith('Elevation: 40');
+    test.controller.handleAmbianceActions('Space', ' ');
+    expect(test.status).toHaveBeenLastCalledWith(expect.stringContaining('Set the height of this ambiance. Enter a signed integer.'));
+    test.controller.handleAmbianceActions('Enter', 'Enter');
+    expect(test.state.mode).toBe('worldBuilderAmbianceEdit');
+    expect(test.state.nicknameInput).toBe('40');
+    test.state.nicknameInput = '-25';
+    test.status.mockClear();
+    test.controller.handleAmbianceEdit('Enter', 'Enter');
+    expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'builder_authoring', kind: 'ambiance', action: 'set',
+      field: 'floorZ', value: -25, expectedRevision: '1' });
+    expect(test.state.mode).toBe('worldBuilderAmbianceActions');
+    test.area.floorZ = -25;
+    test.reply();
+    expect(test.status.mock.calls).toEqual([['-25']]);
+    test.controller.handleAmbianceActions('ArrowRight', 'ArrowRight');
+    expect(test.send.mock.lastCall![0]).toMatchObject({ field: 'floorZ', operation: 'next', expectedRevision: '2' });
+    test.area.floorZ = -20;
+    test.reply(false, 'This object changed. Review its current values and try again.');
+    expect(test.status).toHaveBeenLastCalledWith('This object changed. Review its current values and try again.');
+    test.controller.handleAmbianceActions('Enter', 'Enter');
+    expect(test.state.nicknameInput).toBe('-20');
+  });
+
   it('handles deleted selections and confirms deletion through the existing flow', () => {
     const test = setup();
     test.controller.handleAmbianceActions('KeyD', 'd');
