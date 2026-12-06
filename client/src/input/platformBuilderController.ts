@@ -1,22 +1,22 @@
+import { createMenuCursor } from './menuCursor';
+import { parseFieldInput } from './fieldRegistry';
 import { createAuthoringRequests } from './authoringRequests';
 import { builderCategoryPresent, builderField, builderRows, builderListEntry } from './builderDefinitions';
 import type { Platform } from '../state/platformGeometry';
 import type { RelativePropertyOperation } from '../network/protocol';
 import type { WorldBuilderDeps } from './worldBuilderController';
-import { handleMenuRowKey } from './listController';
 import { getEditSessionAction } from './editSession';
 import type { BuilderField } from '../state/builderCatalog';
-import { parseCoordinate } from './coordinateControls';
 import { compareBuilderSortKeys } from './builderSort';
 import type { MobileTextEntry } from './mobileController';
-import { adjustPropertyValue, announcePropertyValue, applyNumericPropertyKey, describePropertyHelp, formatPropertyRow, formatPropertyValue, getPropertyOptions, propertyOperation, validateNumericPropertyInput, validateTextPropertyInput } from './propertyControls';
+import { adjustPropertyValue, announcePropertyValue, applyNumericPropertyKey, describePropertyHelp, formatPropertyRow, formatPropertyValue, getPropertyOptions, propertyOperation } from './propertyControls';
 
 type PlatformDraft = Omit<Platform, 'id' | 'editor' | 'sortKey' | 'listEntry'>;
 type Property = keyof PlatformDraft;
 
 /** Edit flat platforms through the shared property, text, menu and confirmation controls. */
 export function createPlatformBuilderController(deps: WorldBuilderDeps, back: () => void) {
-  let index = 0;
+  const navigation = createMenuCursor();
   let selectedId: string | null = null;
   let draft: PlatformDraft | null = null;
   let draftFields: BuilderField[] = [];
@@ -27,7 +27,9 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
   const metadata = (property: Property) => editRows().find((row) => row.id === property)!;
   const editRows = () => selectedId ? deps.state.platforms.get(selectedId)?.editor?.fields ?? [] : draftFields.length ? draftFields : builderRows(deps.state.builderCatalog, 'platform', 'draft');
   function propertyAtIndex(): Property | undefined {
-    const row = editRows()[index];
+    const rows = editRows();
+    navigation.reconcile(rows);
+    const row = rows[navigation.index];
     return row && !row.context ? row.id as Property : undefined;
   }
   function editingMaxLength(): number {
@@ -42,7 +44,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     draftFields = [];
     selectedId = null;
     platforms = [];
-    index = 0;
+    navigation.reset();
     deps.setReplaceTextOnNextType(false);
   }
 
@@ -79,8 +81,9 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
   function openActions(): void {
     const platform = current();
     if (!platform) { openList(); return; }
+    navigation.reconcile(entries());
     deps.state.mode = 'worldBuilderPlatformActions';
-    deps.announceMenuEntry(draft ? 'New platform' : platform.name, entries()[index].label);
+    deps.announceMenuEntry(draft ? 'New platform' : platform.name, entries()[navigation.index].label);
   }
 
   function openList(): void {
@@ -92,7 +95,8 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
       return;
     }
     platforms = [...deps.state.platforms.values()].sort((a, b) => compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
-    index = 0;
+    navigation.reset();
+    navigation.open(listEntries());
     deps.state.mode = 'worldBuilderPlatformList';
     deps.announceMenuEntry('Platforms', listEntries()[0].label);
   }
@@ -106,10 +110,8 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
 
   function reconcileWorld(): void {
     if (deps.state.mode === 'worldBuilderPlatformList') {
-      const selectedRow = listEntries()[index]?.id;
       platforms = [...deps.state.platforms.values()].sort((a, b) => compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
-      const nextIndex = listEntries().findIndex((entry) => entry.id === selectedRow);
-      index = nextIndex >= 0 ? nextIndex : Math.min(index, platforms.length);
+      navigation.reconcile(listEntries());
     } else if ((deps.state.mode === 'worldBuilderPlatformActions' || deps.state.mode === 'worldBuilderPlatformEdit')
       && selectedId && !deps.state.platforms.has(selectedId)) {
       openList();
@@ -122,19 +124,19 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     if (!allowed()) return;
     reconcileWorld();
     const rows = listEntries();
-    const control = handleMenuRowKey(code, key, rows, index, { label: (row) => row.label, tooltip: (row) => row.tooltip, updateStatus: deps.updateStatus, blip: deps.blip });
-    if (control.type === 'move') index = control.index;
+    const control = navigation.handle(code, key, rows, { label: (row) => row.label, tooltip: (row) => row.tooltip, updateStatus: deps.updateStatus, blip: deps.blip });
+    if (control.type === 'move') return;
     else if (control.type === 'cancel') { reset(); back(); deps.cancel(); }
     else if (control.type === 'select') {
       if (requests.pending) return;
-      if (rows[index].id === 'add') {
+      if (rows[navigation.index].id === 'add') {
         deps.send({ type: 'platform_new', requestId: beginRequest('add') });
         return;
       } else {
-        selectedId = rows[index].id;
+        selectedId = rows[navigation.index].id;
         if (!editRows().length) { deps.updateStatus('Platform editor unavailable. Reconnect to update this grid.'); return; }
       }
-      index = 0;
+      navigation.reset();
       openActions();
     }
   }
@@ -165,7 +167,9 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
       const { property, code } = requests.nextStep()!;
       const platform = current();
       if (!platform) return;
-      const operation = propertyOperation(code, metadata(property));
+      const projected = editRows().find(row => row.id === property);
+      if (!projected) { requests.discardProperty(property); continue; }
+      const operation = propertyOperation(code, projected);
       if (!operation) {
         if (propertyAtIndex() === property) deps.cancel();
         continue;
@@ -187,6 +191,8 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     const platform = current();
     if (!platform) { openList(); deps.updateStatus('Platform no longer exists.'); return; }
     const rows = entries();
+    navigation.reconcile(rows);
+    if (!rows.length) { openList(); return; }
     const property = propertyAtIndex();
     if (property) {
       const operation = propertyOperation(code, metadata(property));
@@ -201,12 +207,12 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
         return;
       }
     }
-    const control = handleMenuRowKey(code, key, rows, index, {
-      label: (row) => row.label, tooltip: (row) => property && row.id === property ? describePropertyHelp(editRows()[index].label, metadata(property), true) : row.tooltip,
+    const control = navigation.handle(code, key, rows, {
+      label: (row) => row.label, tooltip: (row) => property && row.id === property ? describePropertyHelp(editRows()[navigation.index].label, metadata(property), true) : row.tooltip,
       updateStatus: deps.updateStatus, blip: deps.blip,
     });
     if (control.type === 'move') {
-      index = control.index;
+      return;
     }
     else if (control.type === 'cancel') { openList(); deps.cancel(); }
     else if (control.type === 'select') {
@@ -242,7 +248,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
         deps.state.cursorPos = deps.state.nicknameInput.length;
         deps.setReplaceTextOnNextType(true);
         deps.state.mode = 'worldBuilderPlatformEdit';
-        deps.updateStatus(`Edit ${editRows()[index].label}: ${deps.state.nicknameInput}`);
+        deps.updateStatus(`Edit ${editRows()[navigation.index].label}: ${deps.state.nicknameInput}`);
       } else if (draft) {
         const requestId = beginRequest('add');
         deps.send({ type: 'platform_add', ...draft, requestId });
@@ -251,7 +257,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
         const revision = deps.state.platforms.get(id)?.editor?.revision;
         if (!revision) return;
         const confirmationSession = requests.session;
-        deps.openConfirmation({ prompt: editRows()[index].confirmation ?? editRows()[index].label, onConfirm: () => {
+        deps.openConfirmation({ prompt: editRows()[navigation.index].confirmation ?? editRows()[navigation.index].label, onConfirm: () => {
           if (confirmationSession !== requests.session || !allowed() || requests.pending) return;
           if (!deps.state.platforms.has(id)) {
             openList();
@@ -271,6 +277,9 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     if (!allowed()) return;
     const platform = current();
     if (!platform) { openList(); return; }
+    if (!editRows().some(row => row.id === editing)) {
+      deps.setReplaceTextOnNextType(false); openActions(); deps.updateStatus('This property is no longer editable.'); deps.cancel(); return;
+    }
     if (metadata(editing).valueType === 'number' && applyNumericPropertyKey(code, deps.state, metadata(editing), {
       setReplaceTextOnNextType: deps.setReplaceTextOnNextType, updateStatus: deps.updateStatus,
       cue: (success) => success ? deps.blip() : deps.cancel(),
@@ -279,14 +288,12 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     if (action === 'cancel') {
       deps.setReplaceTextOnNextType(false);
       deps.state.mode = 'worldBuilderPlatformActions';
-      deps.updateStatus(entries()[index].label);
+      deps.updateStatus(entries()[navigation.index].label);
       deps.cancel();
     } else if (action === 'submit') {
       const raw = deps.state.nicknameInput.trim();
       const row = metadata(editing);
-      const parsed = row.valueType === 'number'
-        ? (row.range?.step ?? 1) >= 1 ? parseCoordinate(row.label, raw, row) : validateNumericPropertyInput(row.label, raw, row, false)
-        : validateTextPropertyInput(row.label, raw, row);
+      const parsed = parseFieldInput(row.label, raw, row);
       if (!parsed.ok) { deps.updateStatus(parsed.message); deps.cancel(); return; }
       setProperty(editing, parsed.value, editingRevision);
       deps.setReplaceTextOnNextType(false);
@@ -322,7 +329,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
         draft = message.draft;
         draftFields = message.fields;
         selectedId = null;
-        index = 0;
+        navigation.reset();
         openActions();
         return;
       }
@@ -338,7 +345,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
       } else if (operation?.kind === 'add' && message.platformId) {
         selectedId = message.platformId;
         draft = null;
-        index = 0;
+        navigation.reset();
         openActions();
         deps.confirm();
       } else if (operation?.kind === 'delete') { openList(); deps.confirm(); }

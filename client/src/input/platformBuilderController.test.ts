@@ -71,6 +71,8 @@ describe('platform coordinate editing', () => {
       { id: 'futureToggle', label: 'Future toggle', tooltip: '', valueType: 'boolean', value: true },
       { id: 'caption', label: 'Caption', tooltip: '', valueType: 'text', maxLength: 50, value: 'Old caption' },
     );
+    test.controller.handleActions('ArrowUp', 'ArrowUp');
+    test.controller.handleActions('ArrowUp', 'ArrowUp');
     test.controller.handleActions('Enter', 'Enter');
     expect(test.send.mock.lastCall![0]).toMatchObject({ field: 'futureToggle', operation: 'next' });
     test.controller.handleActionResult({ ok: true, requestId: test.send.mock.lastCall![0].requestId, message: '', platformId: 'ground' });
@@ -429,4 +431,25 @@ describe('platform coordinate editing', () => {
     expect(state.platforms.get('ground')!.name).toBe('Another builder');
   });
 
+});
+
+it('keeps the selected platform identity after an in-place sort change before Enter', () => {
+  const test = setup(); test.controller.openList();
+  test.controller.handleList('ArrowDown', 'ArrowDown');
+  const ground = test.state.platforms.get('ground')!;
+  ground.sortKey = 'z';
+  test.state.platforms.set('other', { ...ground, id: 'other', name: 'Other', sortKey: 'a' });
+  test.controller.reconcileWorld();
+  test.controller.handleList('Enter', 'Enter');
+  test.controller.handleActions('Enter', 'Enter');
+  expect(test.state.nicknameInput).toBe('Ground');
+});
+
+it('reconciles a removed selected property before interpreting adjustment input', () => {
+  const test = setup(); test.controller.openList();
+  test.controller.handleList('ArrowDown', 'ArrowDown'); test.controller.handleList('Enter', 'Enter');
+  const fields = test.state.platforms.get('ground')!.editor!.fields;
+  fields.splice(fields.findIndex(row => row.id === 'name'), 1);
+  test.controller.handleActions('ArrowRight', 'ArrowRight');
+  expect(test.send.mock.lastCall![0]).toMatchObject({ field: 'startX', operation: 'next' });
 });

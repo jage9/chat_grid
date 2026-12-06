@@ -277,3 +277,23 @@ describe('region authoring sessions', () => {
     expect(state.regions.get('region')!.name).toBe('Lounge');
   });
 });
+
+it('keeps region identity across an in-place sorted list change before Enter', () => {
+  const test = setup();
+  test.state.regions.set('room', { id: 'room', name: 'Room', sortKey: 'a', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  openRegionList(test.controller); test.controller.handleRegionList('ArrowDown', 'ArrowDown');
+  test.state.regions.get('room')!.sortKey = 'z';
+  test.state.regions.set('other', { ...test.state.regions.get('room')!, id: 'other', name: 'Other', sortKey: 'a' });
+  test.controller.handleRegionList('Enter', 'Enter');
+  expect(test.announceMenuEntry.mock.lastCall![0]).toBe('Room');
+});
+
+it('reconciles removed region properties before interpreting an adjustment', () => {
+  const test = setup();
+  test.state.regions.set('room', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  editFirstRegion(test.controller);
+  const fields = test.state.regions.get('room')!.editor!.fields;
+  fields.splice(fields.findIndex(row => row.id === 'name'), 1);
+  test.controller.handleRegionActions('ArrowRight', 'ArrowRight');
+  expect(test.send.mock.lastCall![0]).toMatchObject({ field: 'startX', operation: 'next' });
+});
