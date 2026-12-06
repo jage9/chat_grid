@@ -50,3 +50,33 @@ describe('moving spatial sample loops', () => {
     expect(transmission).not.toHaveBeenCalled();
   });
 });
+
+it('keeps overlapping buffer instances independent and completes only the matching playback', async () => {
+  const param = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn() });
+  const node = () => ({ get context() { return context; }, connect: vi.fn((target: unknown) => target), disconnect: vi.fn() });
+  const sources: Array<{ onended: null | (() => void); start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }> = [];
+  const context = {
+    currentTime: 0,
+    createBufferSource: () => {
+      const source = { ...node(), buffer: null, loop: false, onended: null as null | (() => void), start: vi.fn(), stop: vi.fn(() => source.onended?.()) };
+      sources.push(source); return source;
+    },
+    createGain: () => ({ ...node(), gain: param() }),
+    createBiquadFilter: () => ({ ...node(), frequency: param() }),
+    createPanner: () => ({ ...node(), positionX: param(), positionY: param(), positionZ: param() }),
+  };
+  const audio = new AudioEngine(); vi.spyOn(audio, 'ensureContext').mockResolvedValue();
+  const internals = audio as unknown as { audioCtx: unknown; sfxGainNode: unknown; getSampleBuffer: (url: string) => Promise<AudioBuffer> };
+  internals.audioCtx = context; internals.sfxGainNode = node();
+  vi.spyOn(internals, 'getSampleBuffer').mockResolvedValue({} as AudioBuffer);
+  const listener = { x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' };
+  const loop = await audio.startLoopingSpatialSample('/same.ogg', listener, listener);
+  let completed = false;
+  const oneShot = audio.playSpatialSampleAndWait('/same.ogg', listener, listener).then(() => { completed = true; });
+  await Promise.resolve(); await Promise.resolve();
+  expect(sources).toHaveLength(2); expect(completed).toBe(false);
+  sources[1].onended?.(); await oneShot;
+  expect(completed).toBe(true); expect(sources[0].stop).not.toHaveBeenCalled();
+  loop!.stop(); loop!.stop();
+  expect(sources[0].stop).toHaveBeenCalledOnce();
+});

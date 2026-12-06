@@ -1,12 +1,13 @@
+import { createMediaAdapter, type MediaAdapter } from './mediaAdapter';
+import { updateSourceEffects, disconnectSourceEffects } from './sourceEffects';
+import { audioDiagnostics } from './diagnostics';
+import { ownSourceRenderer, renderSource, sourceRendererInput, createSourceRenderer, disconnectSourceRenderer, } from './sourceRenderer';
 import { hearingRadius, type AmbianceRegion, type AmbianceType } from '../state/gameState';
-import { applyAcousticLowpass, normalizeAcousticMix, OPEN_AIR_LOWPASS_HZ, type AcousticMix } from './acoustics';
+import { normalizeAcousticMix, type AcousticMix } from './acoustics';
 import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime } from './effects';
 import { freshRadioPlaybackUrl } from './mediaUrl';
 import { AudioEngine, type SpatialAudioPosition } from './audioEngine';
 import {
-  applySpatialMixToNodes,
-  createSpatialPanner,
-  disconnectSpatialPanner,
   resolveSpatialMix,
   SPATIAL_TIME_CONSTANT_SECONDS,
 } from './spatial';
@@ -112,6 +113,7 @@ export function isAmbianceOnListenerFloor(region: AmbianceRegion, listener: Spat
 }
 
 type SharedMediaSource = {
+  adapter: MediaAdapter;
   url: string;
   element: HTMLAudioElement;
   source: MediaElementAudioSourceNode;
@@ -229,6 +231,7 @@ export class AmbianceRuntime {
         if (!created) continue;
         output = created;
         this.outputs.set(region.id, created);
+      ownSourceRenderer(this.outputs.get(region.id)!, () => this.cleanupOutput(region.id));
       }
       output.silentUntil = undefined;
       this.applyOutputMix(output, region, listener);
@@ -273,11 +276,8 @@ export class AmbianceRuntime {
     }
     output.media.references -= 1;
     if (output.media.references <= 0) this.releaseMediaSource(output.media.url);
-    output.effectInput.disconnect();
-    disconnectEffectRuntime(output.effectRuntime);
-    output.gain.disconnect();
-    output.occlusionFilter.disconnect();
-    disconnectSpatialPanner(output.panner);
+    disconnectSourceEffects(output);
+    disconnectSourceRenderer(output);
   }
 
   private releaseMediaSource(url: string): void {
@@ -286,18 +286,7 @@ export class AmbianceRuntime {
     this.mediaSources.delete(url);
     media.playPending = false;
     media.started = false;
-    media.element.pause();
-    try {
-      media.element.removeAttribute('src');
-      media.element.load();
-    } catch {
-      // Ignore reset failures in browser and test media implementations.
-    }
-    try {
-      media.source.disconnect();
-    } catch {
-      // Ignore stale graph disconnects.
-    }
+    media.adapter.dispose();
   }
 
   private canAttemptPlay(url: string): boolean {
@@ -326,31 +315,22 @@ export class AmbianceRuntime {
     let panner: PannerNode | null = null;
     let media: SharedMediaSource | undefined;
     try {
-      gain = context.createGain();
-      gain.gain.value = 0;
-      occlusionFilter = context.createBiquadFilter();
-      occlusionFilter.type = 'lowpass';
-      occlusionFilter.frequency.value = OPEN_AIR_LOWPASS_HZ;
-      panner = createSpatialPanner(context, 'ambiance');
-      gain.connect(occlusionFilter);
-      occlusionFilter.connect(panner);
-      panner.connect(this.audio.getOutputDestinationNode() ?? context.destination);
+      ({ gain, occlusionFilter, panner } = createSourceRenderer(
+        context, this.audio.getOutputDestinationNode() ?? context.destination, 'ambiance',
+        { id: `ambiance:${region.id}`, ownerId: region.id, assetId: type.url, timelineId: type.url, layer: 'world' },
+      ));
 
       media = this.mediaSources.get(type.url);
       if (!media) {
-        const element = new Audio();
-        element.loop = type.kind !== 'stream';
-        element.preload = 'auto';
-        element.crossOrigin = 'anonymous';
-        element.src = type.kind === 'stream' ? freshRadioPlaybackUrl(type.url) : type.url;
-        const source = context.createMediaElementSource(element);
-        media = { url: type.url, element, source, references: 0, playPending: false, started: false };
+        const adapter = createMediaAdapter(context, type.kind === 'stream' ? freshRadioPlaybackUrl(type.url) : type.url, { loop: type.kind !== 'stream', reset: true });
+        const { element, source } = adapter;
+        media = { adapter, url: type.url, element, source, references: 0, playPending: false, started: false };
         this.mediaSources.set(type.url, media);
       }
       effectInput = context.createGain();
       media.source.connect(effectInput);
       const stages = resolveEffectChain(region.effects);
-      effectRuntime = connectEffectStages(context, effectInput, gain, stages);
+      effectRuntime = connectEffectStages(context, effectInput, sourceRendererInput(gain), stages);
       media.references += 1;
       return {
         soundId: region.soundId, url: type.url, gain, occlusionFilter, panner, media,
@@ -360,9 +340,7 @@ export class AmbianceRuntime {
       if (media && media.references <= 0) this.releaseMediaSource(media.url);
       effectInput?.disconnect();
       disconnectEffectRuntime(effectRuntime);
-      if (gain) gain.disconnect();
-      if (occlusionFilter) occlusionFilter.disconnect();
-      if (panner) disconnectSpatialPanner(panner);
+      if (gain && occlusionFilter && panner) disconnectSourceRenderer({ gain, occlusionFilter, panner });
       this.notePlayFailure(type.url);
       return null;
     }
@@ -373,7 +351,7 @@ export class AmbianceRuntime {
     if (!this.canAttemptPlay(media.url)) return;
     media.playPending = true;
     try {
-      const result = media.element.play();
+      const result = media.adapter.play();
       if (result && typeof result.then === 'function') await result;
       if (this.layerEnabled && generation === this.generation && this.mediaSources.get(media.url) === media) {
         media.started = true;
@@ -381,6 +359,7 @@ export class AmbianceRuntime {
       }
     } catch {
       if (this.layerEnabled && generation === this.generation && this.mediaSources.get(media.url) === media) {
+        audioDiagnostics.report({ sourceId: `ambiance:${media.url}`, resource: media.url, kind: 'playback' });
         this.notePlayFailure(media.url);
       }
     } finally {
@@ -402,13 +381,7 @@ export class AmbianceRuntime {
     if (!audioCtx || !resolution || !isAmbianceOnListenerFloor(region, listener)) return;
 
     const stages = resolveEffectChain(region.effects);
-    const key = JSON.stringify(stages);
-    if (key !== output.effectKey) {
-      output.effectInput.disconnect();
-      disconnectEffectRuntime(output.effectRuntime);
-      output.effectRuntime = connectEffectStages(audioCtx, output.effectInput, output.gain, stages);
-      output.effectKey = key;
-    }
+    updateSourceEffects(output, audioCtx, stages);
     setEffectDistance(output.effectRuntime, resolution.distance);
     let acoustic: AcousticMix;
     try {
@@ -419,7 +392,7 @@ export class AmbianceRuntime {
       // Acoustic routing is fail-closed if world state changes during a frame.
       acoustic = { gain: 0, lowpassHz: 20 };
     }
-    applyAcousticLowpass(audioCtx, output.occlusionFilter, acoustic.lowpassHz);
+
 
     const fadeDistance = clampNumber(region.fadeDistance, 0, 100, DEFAULT_FADE_DISTANCE);
     const range = Math.max(1, hearingRadius, fadeDistance);
@@ -434,14 +407,8 @@ export class AmbianceRuntime {
     // Keep resolveSpatialMix's shared direction/pan, but replace its shaped
     // distance gain with the rectangle's squared falloff.
     const mix = baseMix
-      ? { ...baseMix, gain: resolution.volume * resolution.falloff * acoustic.gain }
+      ? { ...baseMix, gain: resolution.volume * resolution.falloff }
       : null;
-    applySpatialMixToNodes({
-      audioCtx,
-      gainNode: output.gain,
-      pannerNode: output.panner,
-      mix,
-      transition: 'target',
-    });
+    renderSource(output, audioCtx, mix, acoustic, undefined, resolution.source);
   }
 }

@@ -1,3 +1,4 @@
+import { sourceRegistry } from './sourceRegistry';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PianoSynth } from './pianoSynth';
 
@@ -64,6 +65,7 @@ function createContext(): AudioContext {
       frequency: param(),
       detune: param(),
       connect: (target: unknown) => target,
+      disconnect: vi.fn(),
       start: vi.fn(),
       stop: vi.fn(),
     }),
@@ -71,6 +73,7 @@ function createContext(): AudioContext {
       context,
       buffer: null,
       connect: (target: unknown) => target,
+      disconnect: vi.fn(),
       start: vi.fn(),
       stop: vi.fn(),
     }),
@@ -173,4 +176,18 @@ describe('PianoSynth spatial voices', () => {
     vi.advanceTimersByTime(5_000);
     expect(spatial.disconnectSpatialPanner).toHaveBeenCalledTimes(1);
   });
+});
+
+
+it('cancels held, releasing and drum resources when the source owner is released', () => {
+  const context = createContext(); const synth = new PianoSynth();
+  const play = (key: string, instrument: 'piano' | 'drum_kit') => synth.noteOn(key, 'owner', 60, instrument, 'poly', 1, 22, 12, 68,
+    { audioCtx: context, destination: context.destination }, { x: 1, y: 0, z: 0, range: 20 });
+  play('note', 'piano'); play('drum', 'drum_kit');
+  synth.noteOff('note');
+  expect(vi.getTimerCount()).toBeGreaterThan(0);
+  sourceRegistry(context).releaseOwner('owner');
+  expect(sourceRegistry(context).sources.size).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(spatial.disconnectSpatialPanner).toHaveBeenCalledTimes(2);
 });

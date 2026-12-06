@@ -1,14 +1,15 @@
+import { createMediaAdapter, type MediaAdapter } from '../../../audio/mediaAdapter';
 import { hearingRadius, type WorldItem } from '../../../state/gameState';
 import { AudioEngine } from '../../../audio/audioEngine';
+import { ownSourceRenderer, renderSource, createSourceRenderer, disconnectSourceRenderer, sourceRendererInput, } from '../../../audio/sourceRenderer';
+import { audioDiagnostics } from '../../../audio/diagnostics';
 import {
-  applySpatialMixToNodes,
-  createSpatialPanner,
-  disconnectSpatialPanner,
   resolveSpatialMix,
 } from '../../../audio/spatial';
-import { applyAcousticLowpass, normalizeAcousticMix, type AcousticMix } from '../../../audio/acoustics';
+import { normalizeAcousticMix, type AcousticMix } from '../../../audio/acoustics';
 
 type ElevatorOutput = {
+  adapter: MediaAdapter;
   element: HTMLAudioElement;
   source: MediaElementAudioSourceNode;
   gain: GainNode;
@@ -66,14 +67,10 @@ export class ElevatorAudioRuntime {
   cleanup(itemId: string): void {
     const output = this.outputs.get(itemId);
     if (!output) return;
-    output.element.pause();
     output.element.removeEventListener('loadedmetadata', output.onLoadedMetadata);
     output.element.removeEventListener('canplay', output.onCanPlay);
-    output.element.src = '';
-    output.source.disconnect();
-    output.gain.disconnect();
-    output.occlusionFilter.disconnect();
-    disconnectSpatialPanner(output.panner);
+    output.adapter.dispose();
+    disconnectSourceRenderer(output);
     this.outputs.delete(itemId);
   }
 
@@ -120,19 +117,14 @@ export class ElevatorAudioRuntime {
       }
       if (!audioCtx) continue;
 
-      const element = new Audio(this.resolveSoundUrl(CABIN_SOUND_PATH));
-      element.loop = true;
-      element.preload = 'metadata';
-      element.crossOrigin = 'anonymous';
-      const source = audioCtx.createMediaElementSource(element);
-      const gain = audioCtx.createGain();
-      const occlusionFilter = audioCtx.createBiquadFilter();
-      occlusionFilter.type = 'lowpass';
-      occlusionFilter.frequency.value = 20_000;
-      gain.gain.value = 0;
+      const adapter = createMediaAdapter(audioCtx, this.resolveSoundUrl(CABIN_SOUND_PATH), { loop: true, preload: 'metadata' });
+      const { element, source } = adapter;
       const destination = this.audio.getOutputDestinationNode() ?? audioCtx.destination;
-      const panner = createSpatialPanner(audioCtx, 'item');
-      source.connect(gain).connect(occlusionFilter).connect(panner).connect(destination);
+      const { gain, occlusionFilter, panner } = createSourceRenderer(audioCtx, destination, 'item', {
+        id: `elevator:${item.id}`, ownerId: item.id, assetId: CABIN_SOUND_PATH,
+        timelineId: `elevator:${item.id}`, layer: 'item',
+      });
+      source.connect(sourceRendererInput(gain));
       const startAtRandomOffset = (): boolean => {
         const startSeconds = resolveElevatorAmbienceStart(element.duration);
         if (startSeconds <= 0) return false;
@@ -143,7 +135,8 @@ export class ElevatorAudioRuntime {
         }
         const output = this.outputs.get(item.id);
         if (output) output.ready = true;
-        void element.play().catch(() => {
+        void adapter.play().catch(() => {
+          audioDiagnostics.report({ sourceId: `elevator:${item.id}`, resource: CABIN_SOUND_PATH, kind: 'playback' });
           // A later sync can retry after browser autoplay permission is available.
         });
         return true;
@@ -158,6 +151,7 @@ export class ElevatorAudioRuntime {
       };
       element.addEventListener('loadedmetadata', onLoadedMetadata, { once: true });
       this.outputs.set(item.id, {
+        adapter,
         element,
         source,
         gain,
@@ -167,6 +161,7 @@ export class ElevatorAudioRuntime {
         onCanPlay,
         ready: false,
       });
+      ownSourceRenderer(this.outputs.get(item.id)!, () => this.cleanup(item.id));
       element.load();
     }
 
@@ -211,22 +206,7 @@ export class ElevatorAudioRuntime {
             nearFieldCenterPan: true,
           });
       const acoustic = inside ? { gain: 1, lowpassHz: 20_000 } : normalizeAcousticMix(this.getDoorAcousticMix(item));
-      applyAcousticLowpass(audioCtx, output.occlusionFilter, acoustic.lowpassHz);
-      const transmittedMix = mix && !inside
-        ? { ...mix, gain: mix.gain * acoustic.gain }
-        : mix;
-      applySpatialMixToNodes({
-        audioCtx,
-        gainNode: output.gain,
-        pannerNode: output.panner,
-        mix: transmittedMix,
-        transition: 'target',
-      });
-      if (output.ready && output.element.paused) {
-        void output.element.play().catch(() => {
-          // Retry on a later animation frame after browser autoplay permission.
-        });
-      }
+      renderSource(output, audioCtx, mix, acoustic);
     }
   }
 

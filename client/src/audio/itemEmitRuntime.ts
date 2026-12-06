@@ -1,23 +1,25 @@
+import { createMediaAdapter, type MediaAdapter } from './mediaAdapter';
+import { updateSourceEffects, disconnectSourceEffects } from './sourceEffects';
+import { audioDiagnostics } from './diagnostics';
+import { ownSourceRenderer, renderSource, sourceRendererInput, createSourceRenderer, disconnectSourceRenderer, } from './sourceRenderer';
 import { resolveEmitRates as resolveRates } from './emitRates';
 import { hearingRadius, type WorldItem } from '../state/gameState';
 import { getItemTypeGlobalProperties } from '../items/itemRegistry';
 import { AudioEngine } from './audioEngine';
-import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime } from './effects';
+import { connectEffectStages, resolveEffectChain, setEffectDistance, type EffectRuntime } from './effects';
 import { playbackSourceKey, resolveItemEmitSound, seekToPlaylistPlayhead } from './itemSoundSource';
 import { freshRadioPlaybackUrl } from './mediaUrl';
 
 export { resolveItemEmitSound } from './itemSoundSource';
 import {
-  applySpatialMixToNodes,
-  createSpatialPanner,
-  disconnectSpatialPanner,
   resolveSpatialMix,
 } from './spatial';
 import { volumePercentToGain } from './volume';
-import { applyAcousticLowpass, normalizeAcousticMix, type AcousticMix } from './acoustics';
+import { normalizeAcousticMix, type AcousticMix } from './acoustics';
 import { itemInListenerRange, resolveWorldItemSourcePosition } from './worldItemPosition';
 
 type EmitOutput = {
+  adapter: MediaAdapter;
   soundUrl: string;
   sourceKey: string;
   element: HTMLAudioElement;
@@ -61,18 +63,6 @@ const UNSUBSCRIBE_HYSTERESIS_SQUARES = 8;
 const STREAM_PLAY_RETRY_MS = 5000;
 const STREAM_PLAY_MAX_RETRIES = 6;
 const STREAM_PLAY_RESET_COOLDOWN_MS = 60000;
-
-/** Sets browser-specific preserve-pitch flags when changing element playback rate. */
-function setElementPreservesPitch(element: HTMLAudioElement, enabled: boolean): void {
-  const target = element as HTMLAudioElement & {
-    preservesPitch?: boolean;
-    mozPreservesPitch?: boolean;
-    webkitPreservesPitch?: boolean;
-  };
-  if ('preservesPitch' in target) target.preservesPitch = enabled;
-  if ('mozPreservesPitch' in target) target.mozPreservesPitch = enabled;
-  if ('webkitPreservesPitch' in target) target.webkitPreservesPitch = enabled;
-}
 
 /** Resolves effective emit playback/pitch settings from item params with global fallbacks. */
 function resolveEmitRates(item: WorldItem): { playbackRate: number; preservePitch: boolean } {
@@ -133,16 +123,11 @@ export class ItemEmitRuntime {
       } else {
         this.resumeStateByItemId.delete(itemId);
       }
-      output.element.pause();
       output.element.removeEventListener('ended', output.onEnded);
       output.releasePlayhead();
-      output.element.src = '';
-      output.source.disconnect();
-      output.effectInput.disconnect();
-      disconnectEffectRuntime(output.effectRuntime);
-      output.gain.disconnect();
-      output.occlusionFilter.disconnect();
-      disconnectSpatialPanner(output.panner);
+      output.adapter.dispose();
+      disconnectSourceEffects(output);
+      disconnectSourceRenderer(output);
       this.outputs.delete(itemId);
     }
     this.pendingEmitStarts.delete(itemId);
@@ -246,25 +231,19 @@ export class ItemEmitRuntime {
       const playback = item.soundPlayback;
       const managed = playback?.sequence != null;
       const streaming = (playback?.entryKind ?? playback?.kind) === 'stream';
-      const element = new Audio();
-      element.loop = false;
-      element.preload = 'none';
-      element.crossOrigin = 'anonymous';
-      element.src = streaming ? freshRadioPlaybackUrl(soundUrl) : soundUrl;
+      const adapter = createMediaAdapter(audioCtx, streaming ? freshRadioPlaybackUrl(soundUrl) : soundUrl, { loop: false });
+      const { element, source } = adapter;
       const releasePlayhead = seekToPlaylistPlayhead(element, item);
-      const source = audioCtx.createMediaElementSource(element);
       const effectInput = audioCtx.createGain();
-      const gain = audioCtx.createGain();
-      const occlusionFilter = audioCtx.createBiquadFilter();
-      occlusionFilter.type = 'lowpass';
-      occlusionFilter.frequency.value = 20_000;
-      gain.gain.value = 0;
+      const { gain, occlusionFilter, panner } = createSourceRenderer(
+        audioCtx, this.audio.getOutputDestinationNode() ?? audioCtx.destination, 'item',
+        { id: `item:${item.id}:emit`, ownerId: item.id, assetId: soundUrl, timelineId: managed ? sourceKey : `emit:${item.id}`, layer: 'item' },
+      );
       source.connect(effectInput);
       const stages = resolveEffectChain(item.params.emitEffects, item.params.emitEffect, item.params.emitEffectValue);
-      const effectRuntime = connectEffectStages(audioCtx, effectInput, gain, stages);
+      const effectRuntime = connectEffectStages(audioCtx, effectInput, sourceRendererInput(gain), stages);
       const initialRates = resolveEmitRates(item);
-      setElementPreservesPitch(element, initialRates.preservePitch);
-      element.playbackRate = managed || streaming ? 1 : initialRates.playbackRate;
+      adapter.setRate(managed || streaming ? 1 : initialRates.playbackRate, initialRates.preservePitch);
       const initialDelaySeconds = resolveEmitInitialDelaySeconds(item);
       const loopDelaySeconds = resolveEmitLoopDelaySeconds(item);
       element.loop = !managed && !streaming && loopDelaySeconds <= 0;
@@ -361,10 +340,8 @@ export class ItemEmitRuntime {
           }
         }
       }
-      const destination = this.audio.getOutputDestinationNode() ?? audioCtx.destination;
-      const panner = createSpatialPanner(audioCtx, 'item');
-      gain.connect(occlusionFilter).connect(panner).connect(destination);
       this.outputs.set(item.id, {
+        adapter,
         soundUrl,
         sourceKey,
         element,
@@ -380,6 +357,7 @@ export class ItemEmitRuntime {
         occlusionFilter,
         panner,
       });
+      ownSourceRenderer(this.outputs.get(item.id)!, () => this.cleanup(item.id));
       if (!managed && !matchingResumeState && !this.nextEmitStartAtMs.has(item.id) && initialDelaySeconds > 0) {
         this.nextEmitStartAtMs.set(item.id, Date.now() + initialDelaySeconds * 1000);
       }
@@ -417,13 +395,7 @@ export class ItemEmitRuntime {
         continue;
       }
       const stages = resolveEffectChain(item.params.emitEffects, item.params.emitEffect, item.params.emitEffectValue);
-      const effectKey = JSON.stringify(stages);
-      if (output.effectKey !== effectKey) {
-        output.effectInput.disconnect();
-        disconnectEffectRuntime(output.effectRuntime);
-        output.effectRuntime = connectEffectStages(audioCtx, output.effectInput, output.gain, stages);
-        output.effectKey = effectKey;
-      }
+      updateSourceEffects(output, audioCtx, stages);
       const managed = item.soundPlayback?.sequence != null;
       const streaming = (item.soundPlayback?.entryKind ?? item.soundPlayback?.kind) === 'stream';
       const nextRates = resolveEmitRates(item);
@@ -439,15 +411,11 @@ export class ItemEmitRuntime {
           this.tryStartEmitPlayback(itemId, output.element);
         }
       }
-      setElementPreservesPitch(output.element, nextRates.preservePitch);
-      const nextPlaybackRate = managed || streaming ? 1 : nextRates.playbackRate;
-      if (Math.abs(output.element.playbackRate - nextPlaybackRate) > 0.001) {
-        output.element.playbackRate = nextPlaybackRate;
-      }
+      output.adapter.setRate(managed || streaming ? 1 : nextRates.playbackRate, nextRates.preservePitch);
       const spatialConfig = this.getSpatialConfig(item);
       const acoustic = normalizeAcousticMix(this.getAcousticMix(item));
       const acousticGain = acoustic.gain;
-      applyAcousticLowpass(audioCtx, output.occlusionFilter, acoustic.lowpassHz);
+
       const sourcePosition = resolveWorldItemSourcePosition(item, playerPosition.z, playerPosition.x, playerPosition.y);
       setEffectDistance(output.effectRuntime, Math.hypot(
         sourcePosition.x - playerPosition.x, sourcePosition.y - playerPosition.y, sourcePosition.z - playerPosition.z,
@@ -469,14 +437,8 @@ export class ItemEmitRuntime {
         },
       }) : null;
       const emitVolume = volumePercentToGain(item.params.emitVolume, 100);
-      const scaledMix = mix ? { ...mix, gain: mix.gain * emitVolume * acousticGain } : null;
-      applySpatialMixToNodes({
-        audioCtx,
-        gainNode: output.gain,
-        pannerNode: output.panner,
-        mix: scaledMix,
-        transition: 'target',
-      });
+      const scaledMix = mix ? { ...mix, gain: mix.gain * emitVolume } : null;
+      renderSource(output, audioCtx, scaledMix, acoustic, undefined, sourcePosition);
       if (!(managed && !streaming && output.element.ended)) this.tryStartEmitPlayback(itemId, output.element);
     }
   }
@@ -517,12 +479,14 @@ export class ItemEmitRuntime {
     }
     if (element.ended || (Number.isFinite(element.duration) && element.duration > 0 && element.currentTime >= element.duration - 0.01)) {
       try {
-        element.currentTime = 0;
+        this.outputs.get(itemId)?.adapter.seek(0);
       } catch {
         // Ignore reset failures for streams/seeking-restricted media.
       }
     }
-    void element
+    const adapter = this.outputs.get(itemId)?.adapter;
+    if (!adapter) { this.pendingEmitStarts.delete(itemId); return; }
+    void adapter
       .play()
       .then(() => {
         if (this.outputs.get(itemId)?.element !== element) return;
@@ -531,6 +495,7 @@ export class ItemEmitRuntime {
       })
       .catch(() => {
         if (this.outputs.get(itemId)?.element !== element) return;
+        audioDiagnostics.report({ sourceId: `item:${itemId}`, resource: element.src, kind: 'playback' });
         const failures = (this.emitStartFailureCount.get(itemId) ?? 0) + 1;
         if (failures === 1) this.reportFailure(itemId);
         if (failures >= STREAM_PLAY_MAX_RETRIES) {

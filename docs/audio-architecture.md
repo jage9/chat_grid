@@ -84,3 +84,31 @@ Radio stream startup appends a cache-busting query token on runtime creation to 
 The media element sets anonymous CORS mode before assigning its stream URL so direct HTTPS playback initializes consistently across browsers.
 If a browser leaves a stream-start request pending, the runtime resets that attempt after 15 seconds and resumes its bounded retry schedule.
 Re-entering the audible range clears a retained source's retry cooldown and starts a fresh attempt.
+
+## Shared source rendering and playback ownership
+
+`sourceRenderer.ts` owns the common gain, transmission filter and panner graph.
+`renderSource` applies transmission/filtering and gain smoothing after each
+source's intentional distance/shape policy. `sourceEffects.ts` shares effect-chain
+replacement and teardown. Voice, emitters, radio, ambiance, buffer playback,
+instruments, elevator loops and positional oscillators use this infrastructure;
+interface cues keep their lightweight nonspatial path. Existing acoustic callbacks
+remain authoritative for this change; server projection migration is separate.
+
+`mediaAdapter.ts` owns element creation, CORS-before-URL setup, play/pause, seek,
+rate/pitch controls and idempotent disposal. Emitters, radio and ambiance retain
+intentional scheduling/retry policies through this shared adapter. Equal-asset
+ordinary emitters keep independent playheads; radios and ambiance retain their
+existing compatible pools. URL equality alone does not imply compatible timing.
+`DecodedAssets` shares pending/completed decode work, while independent buffer
+instances share one construction/completion/stop path. Instrument envelopes and
+polyphony remain in the synthesizer.
+
+`SourceRegistry` separates spatial, owner, asset and timeline identities per
+AudioContext; listener positions are independent of connection records.
+`ownSourceRenderer` binds runtime/adapter cleanup to graph ownership: deleting an
+owner stops playback, callbacks and synth tail timers, not just its graph.
+Releasing one radio output retains its compatible timeline until its final user
+releases it. Rate-limited diagnostics distinguish missing resources and temporary
+playback failures. Regression tests cover overlapping completion, independent
+versus shared timelines, adapter/graph release, synth timers and CORS setup.
