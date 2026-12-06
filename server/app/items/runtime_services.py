@@ -1,0 +1,91 @@
+"""Explicit service capabilities exposed to item runtime packages."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Coroutine, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+from types import MappingProxyType
+from websockets.asyncio.server import ServerConnection
+from ..client import ClientConnection, RateLimitName
+from ..delivery import Delivery
+from ..item_service import ItemService
+from ..item_sessions import ItemSessions
+from ..models import ItemActionDescriptor, ItemSoundPlayback, WorldItem
+from ..platform_service import PlatformService
+
+if TYPE_CHECKING:
+    from ..item_runtime import ItemRuntime
+
+
+@dataclass(frozen=True)
+class RuntimeServices:
+    """Authorized operations and world services, without server/dispatcher access.
+
+    Package constructors continue to consume narrower Clock/Piano/Radio host
+    protocols. This bundle is the factory boundary, not a mutation dispatcher.
+    """
+
+    delivery: Delivery
+    item_service: ItemService
+    item_sessions: ItemSessions
+    clients: Mapping[ServerConnection, ClientConnection]
+    platform_service: PlatformService
+    client_has_permission: Callable[[ClientConnection, str], bool]
+    consume_rate_limit: Callable[[ClientConnection, RateLimitName], bool]
+    item_is_on_client_square: Callable[[WorldItem, ClientConnection], bool]
+    available_actions: Callable[
+        [ClientConnection, WorldItem], list[ItemActionDescriptor]
+    ]
+    request_state_save: Callable[[], None]
+    broadcast_item: Callable[[WorldItem], Coroutine[Any, Any, None]]
+    send_result: Callable[..., Coroutine[Any, Any, None]]
+    get_client_by_id: Callable[[str], ClientConnection | None]
+    iter_clients: Callable[[], Iterable[ClientConnection]]
+    get_sound_source: Callable[[WorldItem], tuple[int, int, int, str]]
+    get_emit_range: Callable[[WorldItem], int]
+    floor_name: Callable[[int, int, int], str]
+    persist_client_position: Callable[[ClientConnection], None]
+    has_listener_in_range: Callable[[WorldItem], bool]
+    sound_playback: Callable[[WorldItem], ItemSoundPlayback | None]
+    playback_tick: Callable[[], Coroutine[Any, Any, None]]
+    playback_source_failed: Callable[[WorldItem, int], Coroutine[Any, Any, None]]
+    playback_duration_verified: Callable[
+        [WorldItem, int, float], Coroutine[Any, Any, None]
+    ]
+
+    @property
+    def items(self) -> Mapping[str, WorldItem]:
+        """Read the current mapping after restoration, rather than retaining an old world."""
+        return MappingProxyType(self.item_service.items)
+
+
+def runtime_services(host: ItemRuntime) -> RuntimeServices:
+    """Bind the dispatcher once; packages receive only the explicit operations above."""
+    return RuntimeServices(
+        delivery=host.delivery,
+        item_service=host.item_service,
+        item_sessions=host.item_sessions,
+        clients=MappingProxyType(host.clients),
+        platform_service=host.host.platform_service,
+        client_has_permission=host.client_has_permission,
+        consume_rate_limit=host.consume_rate_limit,
+        item_is_on_client_square=host.item_is_on_client_square,
+        available_actions=host.available_actions,
+        request_state_save=host.request_state_save,
+        broadcast_item=host.broadcast_item,
+        send_result=host.send_result,
+        get_client_by_id=host.get_client_by_id,
+        iter_clients=host.iter_clients,
+        get_sound_source=host.get_sound_source,
+        get_emit_range=host.get_emit_range,
+        floor_name=host.floor_name,
+        persist_client_position=lambda client: host.host._persist_client_position(
+            client, force=True
+        ),
+        has_listener_in_range=host.has_listener_in_range,
+        sound_playback=host.sound_playback,
+        playback_tick=host.playback_tick,
+        playback_source_failed=host.playback_source_failed,
+        playback_duration_verified=host.playback_duration_verified,
+    )

@@ -11,7 +11,7 @@ from ....models import BroadcastChatMessagePacket, WorldItem
 from ....runtime_tasks import cancel_and_join
 
 if TYPE_CHECKING:
-    from ....item_runtime import ItemRuntime
+    from ...runtime_services import RuntimeServices
 
 
 class WheelRuntime:
@@ -19,7 +19,7 @@ class WheelRuntime:
 
     def __init__(
         self,
-        host: ItemRuntime,
+        host: RuntimeServices,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self.host = host
@@ -87,6 +87,6 @@ class WheelRuntime:
         return cancel_and_join(tasks)
 
 
-def create_runtime(host: ItemRuntime) -> WheelRuntime:
+def create_runtime(host: RuntimeServices) -> WheelRuntime:
     """Bind wheel behavior to authoritative shared item operations."""
     return WheelRuntime(host)

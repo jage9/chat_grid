@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ....item_runtime import ItemRuntime
+    from ...runtime_services import RuntimeServices
 
 import asyncio
 import logging
@@ -133,7 +133,7 @@ class ElevatorRuntime:
 
     def validate_update(
         self,
-        services: ItemRuntime,
+        services: RuntimeServices,
         current_item: WorldItem,
         update_item: WorldItem,
         next_params: dict,
@@ -158,9 +158,9 @@ class ElevatorRuntime:
             next_params["doorOpen"] = False
             update_item.params = next_params
             update_item.z = min(next_params["floorZs"])
-            validate_shaft_support(update_item, services.host.platform_service)
+            validate_shaft_support(update_item, services.platform_service)
 
-    def packet_handlers(self, services: ItemRuntime) -> dict:
+    def packet_handlers(self, services: RuntimeServices) -> dict:
         """Register floor selection while retaining authoritative permission checks."""
 
         async def select(
@@ -192,7 +192,7 @@ class ElevatorRuntime:
         await self.use(client, item)
 
     async def before_secondary_use(
-        self, services: ItemRuntime, client: ClientConnection, item: WorldItem
+        self, services: RuntimeServices, client: ClientConnection, item: WorldItem
     ) -> bool:
         """Expose elevator status through the shared secondary-action contract."""
         await services.send_result(
@@ -906,7 +906,7 @@ class ElevatorRuntime:
         return max(0, min(300, value))
 
 
-def create_runtime(host: ItemRuntime) -> ElevatorRuntime:
+def create_runtime(host: RuntimeServices) -> ElevatorRuntime:
     """Bind the elevator runtime to shared authoritative item services."""
     return ElevatorRuntime(
         ElevatorRuntimeCallbacks(
@@ -916,14 +916,12 @@ def create_runtime(host: ItemRuntime) -> ElevatorRuntime:
             broadcast_item=host.broadcast_item,
             send_item_result=host.send_result,
             request_state_save=host.request_state_save,
-            persist_client_position=lambda client: host.host._persist_client_position(
-                client, force=True
-            ),
+            persist_client_position=lambda client: host.persist_client_position(client),
             find_carried_items=host.item_service.find_carried_items,
             now_ms=host.item_service.now_ms,
             floor_name=host.floor_name,
-            landing_position=host.host.platform_service.landing_position,
-            fallback_spawn=host.host.platform_service.spawn,
+            landing_position=host.platform_service.landing_position,
+            fallback_spawn=host.platform_service.spawn,
             get_emit_range=host.get_emit_range,
             commit_item_position=lambda item: (
                 host.item_service.resting_positions.__setitem__(

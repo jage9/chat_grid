@@ -12,21 +12,15 @@ from ..item_types import ItemUseResult
 from ..models import WorldItem
 
 if TYPE_CHECKING:
-    from ..item_runtime import ItemRuntime
+    from .runtime_services import RuntimeServices
 
 
 class ItemRuntimePlugin(Protocol):
-    """Required lifecycle contract for a package-owned runtime.
+    """A required shutdown operation plus validated RuntimeHooks optional callbacks.
 
-    Optional hooks are discovered by name: start() -> None;
-    client_disconnected(client) and item_removed(item) -> Awaitable[None];
-    prepare_add(client, item), prepare_duplicate(client, item),
-    commit_duplicate(item) and validate_update(services, current, candidate,
-    params) -> None; placement_position(item) -> tuple[int, int, int];
-    project_item(item) -> dict; handle_use(client, item) -> Awaitable[None];
-    after_use(services, client, item) and before_secondary_use(services, client,
-    item) -> Awaitable[bool]; packet_handlers(services) -> a mapping of packet
-    model classes to async (client, packet) handlers. Services is ItemRuntime.
+    Factories construct idle objects. RuntimeHooks binds callable signatures at
+    registration; RuntimeServices supplies explicit operations without a reference
+    to the server or dispatcher. Package startup occurs only after registration.
     """
 
     def shutdown(self) -> Awaitable[None]:
@@ -130,7 +124,7 @@ ITEM_MODULES: dict[str, ItemModule] = {
 }
 
 
-def create_item_runtimes(host: ItemRuntime) -> dict[str, ItemRuntimePlugin]:
+def create_item_runtimes(host: RuntimeServices) -> dict[str, ItemRuntimePlugin]:
     """Create package-owned runtimes after catalog initialization, in type order."""
 
     runtimes: dict[str, ItemRuntimePlugin] = {}
@@ -143,5 +137,8 @@ def create_item_runtimes(host: ItemRuntime) -> dict[str, ItemRuntimePlugin]:
             runtime = factory(host)
             if not callable(getattr(runtime, "shutdown", None)):
                 raise RuntimeError(f"runtime {plugin.type} requires shutdown()")
+            from .runtime_contract import bind_runtime_hooks
+
+            bind_runtime_hooks(runtime)
             runtimes[plugin.type] = cast(ItemRuntimePlugin, runtime)
     return runtimes

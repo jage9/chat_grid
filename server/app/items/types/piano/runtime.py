@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ....item_runtime import ItemRuntime
+    from ...runtime_services import RuntimeServices
 
 import asyncio
 from copy import deepcopy
-from collections.abc import Awaitable
+from collections.abc import Mapping, Awaitable
 from collections.abc import Iterable
 import time
 import uuid
@@ -77,13 +77,14 @@ class PianoRecordingSession(TypedDict, total=False):
 class PianoRuntimeHost(Protocol):
     """Server operations required by the piano runtime."""
 
-    delivery: Delivery
+    @property
+    def delivery(self) -> Delivery: ...
 
     @property
     def item_service(self) -> ItemService: ...
 
     @property
-    def items(self) -> dict[str, WorldItem]: ...
+    def items(self) -> Mapping[str, WorldItem]: ...
 
     def get_client_by_id(self, client_id: str) -> ClientConnection | None: ...
 
@@ -251,7 +252,7 @@ class PianoRuntime:
         return actions
 
     @property
-    def items(self) -> dict[str, WorldItem]:
+    def items(self) -> Mapping[str, WorldItem]:
         """Return the current authoritative item mapping."""
 
         return self.host.items
@@ -1288,7 +1289,7 @@ class PianoRuntime:
             self.item_service.piano_songs.pop(item.params["songId"], None)
             raise ValueError("Could not save the copied recording. Please try again.")
 
-    def packet_handlers(self, services: ItemRuntime) -> dict:
+    def packet_handlers(self, services: RuntimeServices) -> dict:
         """Register piano packets with their existing authoritative handlers."""
         return {
             ItemPianoNotePacket: self.handle_note,
@@ -1300,7 +1301,7 @@ class PianoRuntime:
         return {"pianoPitchMap": self.pitch_map(item)}
 
     async def after_use(
-        self, services: ItemRuntime, client: ClientConnection, item: WorldItem
+        self, services: RuntimeServices, client: ClientConnection, item: WorldItem
     ) -> bool:
         """Open a fresh piano session and publish its accepted controls."""
         session_id = await services.item_sessions.open(
@@ -1400,6 +1401,6 @@ class PianoRuntime:
         return cancel_and_join(tasks)
 
 
-def create_runtime(host: ItemRuntime) -> PianoRuntime:
+def create_runtime(host: RuntimeServices) -> PianoRuntime:
     """Bind this package runtime to shared authoritative item services."""
     return PianoRuntime(host)

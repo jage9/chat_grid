@@ -5,10 +5,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ....item_runtime import ItemRuntime
+    from ...runtime_services import RuntimeServices
 
 import asyncio
-from collections.abc import Awaitable
+from collections.abc import Mapping, Awaitable
 from datetime import datetime
 from typing import Protocol
 from zoneinfo import ZoneInfo
@@ -26,10 +26,11 @@ CLOCK_ANNOUNCE_POLL_INTERVAL_S = 1.0
 class ClockRuntimeHost(Protocol):
     """Server operations required by clock announcements."""
 
-    delivery: Delivery
+    @property
+    def delivery(self) -> Delivery: ...
 
     @property
-    def items(self) -> dict[str, WorldItem]: ...
+    def items(self) -> Mapping[str, WorldItem]: ...
 
     def get_sound_source(self, item: WorldItem) -> tuple[int, int, int, str]: ...
 
@@ -49,13 +50,13 @@ class ClockRuntime:
         self._alarm_markers: dict[str, str] = {}
 
     @property
-    def items(self) -> dict[str, WorldItem]:
+    def items(self) -> Mapping[str, WorldItem]:
         """Return the current authoritative item mapping."""
 
         return self.host.items
 
     async def after_use(
-        self, services: ItemRuntime, client: ClientConnection, item: WorldItem
+        self, services: RuntimeServices, client: ClientConnection, item: WorldItem
     ) -> bool:
         """Announce this clock after the shared use action commits."""
         await self.broadcast_announcement(item, top_of_hour=False, alarm=False)
@@ -254,6 +255,6 @@ class ClockRuntime:
         return f"{hour_12}:{now.minute:02d} {'AM' if now.hour < 12 else 'PM'}"
 
 
-def create_runtime(host: ItemRuntime) -> ClockRuntime:
+def create_runtime(host: RuntimeServices) -> ClockRuntime:
     """Bind this package runtime to shared authoritative item services."""
     return ClockRuntime(host)

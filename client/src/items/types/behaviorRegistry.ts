@@ -10,12 +10,22 @@ const packages = import.meta.glob<{ itemBehaviorPlugin: ItemBehaviorPlugin }>('.
 /** Validate package ownership before constructing any runtime resources. */
 export function orderedBehaviorPlugins(plugins: readonly ItemBehaviorPlugin[]): ItemBehaviorPlugin[] {
   const ids = new Set<string>();
-  const modes = new Set<GameMode>();
+  const modes = new Set<GameMode>(['itemInteraction', 'itemInteractionText']);
+  const packets = new Set<IncomingMessage['type']>(['item_interaction_result', 'item_session_closed']);
+  const commands = new Set<string>();
   for (const plugin of plugins) {
     if (!plugin.id.trim() || ids.has(plugin.id) || !Number.isFinite(plugin.order)) {
       throw new Error(`Invalid or duplicate item behavior: ${plugin.id}`);
     }
     ids.add(plugin.id);
+    for (const packet of plugin.packets ?? []) {
+      if (packets.has(packet)) throw new Error(`Duplicate item packet owner: ${packet}`);
+      packets.add(packet);
+    }
+    for (const command of plugin.commands ?? []) {
+      if (commands.has(command)) throw new Error(`Duplicate item command owner: ${command}`);
+      commands.add(command);
+    }
     for (const mode of plugin.modes ?? []) {
       if (modes.has(mode)) throw new Error(`Duplicate item mode owner: ${mode}`);
       modes.add(mode);
@@ -26,25 +36,48 @@ export function orderedBehaviorPlugins(plugins: readonly ItemBehaviorPlugin[]): 
 
 /** Runtime registry that composes all per-item client behavior modules. */
 export class ItemBehaviorRegistry {
-  private readonly behaviors: ItemBehavior[];
+  private readonly behaviors: ItemBehavior[] = [];
+  private readonly commandOwners = new Map<string, ItemBehavior>();
+  private readonly packetOwners = new Map<IncomingMessage['type'], ItemBehavior>();
+  private ownsResources = true;
 
   constructor(deps: ItemBehaviorDeps, plugins: readonly ItemBehaviorPlugin[] = Object.values(packages).map((entry) => entry.itemBehaviorPlugin)) {
-    this.behaviors = orderedBehaviorPlugins(plugins).map((plugin) => plugin.create(deps));
-    this.behaviors.push(createInteractionBehavior(deps));
+    try {
+      for (const plugin of orderedBehaviorPlugins(plugins)) {
+        const behavior = plugin.create(deps);
+        this.behaviors.push(behavior);
+        if (plugin.packets?.length && !behavior.onIncomingMessage) throw new Error(`Missing packet handler: ${plugin.id}`);
+        if (plugin.commands?.length && !behavior.runModeCommand) throw new Error(`Missing command handler: ${plugin.id}`);
+        for (const packet of plugin.packets ?? []) this.packetOwners.set(packet, behavior);
+        for (const command of plugin.commands ?? []) this.commandOwners.set(command, behavior);
+      }
+      this.behaviors.push(createInteractionBehavior(deps));
+    } catch (error) {
+      try { this.cleanup(); } catch (cleanup) { throw new AggregateError([error, cleanup], 'Item construction failed'); }
+      throw error;
+    }
   }
 
   /** Runs per-item initialization hooks after app bootstrap. */
   async initialize(): Promise<void> {
-    for (const behavior of this.behaviors) {
-      await behavior.onInit?.();
+    this.ownsResources = true;
+    try {
+      for (const behavior of this.behaviors) await behavior.onInit?.();
+    } catch (error) {
+      this.cleanup();
+      throw new AggregateError([error], 'Item initialization failed');
     }
   }
 
   /** Runs all per-item teardown hooks during disconnect/reset flows. */
   cleanup(): void {
-    for (const behavior of this.behaviors) {
-      behavior.onCleanup?.();
+    if (!this.ownsResources) return;
+    this.ownsResources = false;
+    const errors: unknown[] = [];
+    for (const behavior of [...this.behaviors].reverse()) {
+      try { behavior.onCleanup?.(); } catch (error) { errors.push(error); }
     }
+    if (errors.length) console.error('Item cleanup failed', new AggregateError(errors, 'Item cleanup failed'));
   }
 
   /** Forwards incoming messages to behavior-specific use-result hooks. */
@@ -140,6 +173,11 @@ export class ItemBehaviorRegistry {
         commands.push(...next);
       }
     }
+    const ids = new Set<string>();
+    for (const command of commands) {
+      if (ids.has(command.id)) throw new Error(`Duplicate item command: ${command.id}`);
+      ids.add(command.id);
+    }
     return commands;
   }
 
@@ -154,6 +192,8 @@ export class ItemBehaviorRegistry {
 
   /** Runs an item-owned mode command by id, returning true when handled. */
   runModeCommand(mode: GameMode, commandId: string): boolean {
+    const owner = this.commandOwners.get(commandId);
+    if (owner) return owner.runModeCommand?.(mode, commandId) ?? false;
     for (const behavior of this.behaviors) {
       if (behavior.runModeCommand?.(mode, commandId)) {
         return true;
@@ -164,6 +204,8 @@ export class ItemBehaviorRegistry {
 
   /** Gives item behaviors a chance to consume custom incoming packets. */
   onIncomingMessage(message: IncomingMessage): boolean {
+    const owner = this.packetOwners.get(message.type);
+    if (owner) return owner.onIncomingMessage?.(message) ?? false;
     for (const behavior of this.behaviors) {
       if (behavior.onIncomingMessage?.(message)) {
         return true;

@@ -40,7 +40,10 @@ from .item_geometry import (
 from .platform_service import PlatformService
 from .incline_service import InclineService
 from .sound_library import SoundLibrary
+from .items.runtime_packets import RuntimePacketRegistry
+from .items.runtime_services import runtime_services
 from .items.registry import create_item_runtimes
+from .items.runtime_contract import RuntimeHooks, bind_runtime_hooks
 from .item_type_handlers import get_item_type_handler
 from .teleport_runtime import (
     TeleportDestination,
@@ -155,7 +158,9 @@ class ItemRuntime:
         self.item_last_use_ms: dict[str, int] = {}
         self.item_sessions = ItemSessions(self)
         self.playback = ItemPlayback(host.sound_library)
-        self.runtimes = create_item_runtimes(self)
+        self.runtime_services = runtime_services(self)
+        self.runtimes = create_item_runtimes(self.runtime_services)
+        self._runtime_hooks: dict[str, tuple[object, RuntimeHooks]] = {}
         self.piano = cast("PianoRuntime", self.runtimes["piano"])
         self.radio = cast("RadioRuntime", self.runtimes["radio_station"])
         self.clock = cast("ClockRuntime", self.runtimes["clock"])
@@ -163,10 +168,15 @@ class ItemRuntime:
         self.runtime_packet_handlers: dict[
             type, Callable[[ClientConnection, ClientPacket], Awaitable[None]]
         ] = {}
-        for runtime in self.runtimes.values():
-            register = getattr(runtime, "packet_handlers", None)
+        self.packet_schemas = RuntimePacketRegistry()
+        for kind in self.runtimes:
+            runtime = self._hooks(kind)
+            if runtime.custom_packets is not None:
+                for packet in runtime.custom_packets(self.runtime_services):
+                    self.packet_schemas.register(packet)
+            register = runtime.packet_handlers
             for packet_type, callback in (
-                register(self) if register is not None else {}
+                register(self.runtime_services) if register is not None else {}
             ).items():
                 if packet_type in self.runtime_packet_handlers:
                     raise ValueError(
@@ -199,6 +209,21 @@ class ItemRuntime:
 
         return self.host.auth_service
 
+    def _hooks(self, kind: str) -> RuntimeHooks:
+        """Resolve a validated callback record, including dynamically registered packages."""
+        runtime = self.runtimes.get(kind)
+        if runtime is None:
+            return RuntimeHooks(shutdown=self._no_runtime_shutdown)
+        cached = self._runtime_hooks.get(kind)
+        if cached is None or cached[0] is not runtime:
+            cached = (runtime, bind_runtime_hooks(runtime))
+            self._runtime_hooks[kind] = cached
+        return cached[1]
+
+    @staticmethod
+    async def _no_runtime_shutdown() -> None:
+        """Types without runtime behavior own no asynchronous resources."""
+
     @property
     def clients(self) -> dict[ServerConnection, ClientConnection]:
         """Return currently connected clients."""
@@ -221,8 +246,9 @@ class ItemRuntime:
         """Start all item background runtimes."""
 
         self.running = True
-        for runtime in self.runtimes.values():
-            start = getattr(runtime, "start", None)
+        for kind in self.runtimes:
+            runtime = self._hooks(kind)
+            start = runtime.start
             if start is not None:
                 start()
 
@@ -234,7 +260,7 @@ class ItemRuntime:
         self.playback.clear()
         await asyncio.gather(
             self.teleport.shutdown(),
-            *(runtime.shutdown() for runtime in self.runtimes.values()),
+            *(self._hooks(kind).shutdown() for kind in self.runtimes),
         )
 
     async def prepare_client_disconnect(self, client: ClientConnection) -> None:
@@ -242,8 +268,9 @@ class ItemRuntime:
 
         await self.item_sessions.close(client, notify=False)
         await self.teleport.client_disconnected(client)
-        for runtime in self.runtimes.values():
-            callback = getattr(runtime, "client_disconnected", None)
+        for kind in self.runtimes:
+            runtime = self._hooks(kind)
+            callback = runtime.client_disconnected
             if callback is not None:
                 await callback(client)
 
@@ -584,7 +611,7 @@ class ItemRuntime:
         )
 
     def _item_busy(self, item: WorldItem) -> bool:
-        query = getattr(self.runtimes.get(item.type), "is_busy", None)
+        query = self._hooks(item.type).is_busy
         return bool(query(item)) if query is not None else False
 
     async def _handle_add(
@@ -599,8 +626,8 @@ class ItemRuntime:
             await self.send_result(client, False, "add", "Unknown item type.")
             return
         item = self.item_service.default_item(client, packet.itemType)
-        runtime = self.runtimes.get(item.type)
-        prepare_add = getattr(runtime, "prepare_add", None)
+        runtime = self._hooks(item.type)
+        prepare_add = runtime.prepare_add
         if prepare_add is not None:
             prepare_add(client, item)
         if not self._item_footprint_in_bounds(item):
@@ -625,7 +652,7 @@ class ItemRuntime:
             item.z,
         )
         item_text = f"{item.title} ({self._item_type_label(item)})"
-        placement_position = getattr(runtime, "placement_position", None)
+        placement_position = runtime.placement_position
         placed_x, placed_y, placed_z = (
             placement_position(item)
             if placement_position is not None
@@ -679,9 +706,9 @@ class ItemRuntime:
             endpoint = getattr(source, field)
             if endpoint is not None:
                 setattr(item, field, endpoint + new - start)
-        runtime = self.runtimes.get(item.type)
+        runtime = self._hooks(item.type)
         try:
-            prepare_duplicate = getattr(runtime, "prepare_duplicate", None)
+            prepare_duplicate = runtime.prepare_duplicate
             if prepare_duplicate is not None:
                 prepare_duplicate(client, item)
             item.params = get_item_type_handler(item.type).validate_update(
@@ -699,7 +726,7 @@ class ItemRuntime:
             )
             return
         # All validation precedes any package-owned persistence or publication.
-        commit_duplicate = getattr(runtime, "commit_duplicate", None)
+        commit_duplicate = runtime.commit_duplicate
         if commit_duplicate is not None:
             try:
                 commit_duplicate(item)
@@ -945,8 +972,9 @@ class ItemRuntime:
             delete_item.type,
             delete_item.title,
         )
-        for runtime in self.runtimes.values():
-            callback = getattr(runtime, "item_removed", None)
+        for kind in self.runtimes:
+            runtime = self._hooks(kind)
+            callback = runtime.item_removed
             if callback is not None:
                 await callback(delete_item)
         self.item_service.remove_item(delete_item.id)
@@ -1304,8 +1332,8 @@ class ItemRuntime:
                 use_item.id,
             )
             return
-        runtime = self.runtimes.get(use_item.type)
-        handle_use = getattr(runtime, "handle_use", None)
+        runtime = self._hooks(use_item.type)
+        handle_use = runtime.handle_use
         if handle_use is not None:
             await handle_use(client, use_item)
             return
@@ -1393,8 +1421,10 @@ class ItemRuntime:
             )
         if use_result.play_use_sound:
             await self._play_item_use_sound(use_item)
-        after_use = getattr(runtime, "after_use", None)
-        if after_use is not None and not await after_use(self, client, use_item):
+        after_use = runtime.after_use
+        if after_use is not None and not await after_use(
+            self.runtime_services, client, use_item
+        ):
             return
         await self.send_result(
             client,
@@ -1404,7 +1434,7 @@ class ItemRuntime:
             use_item.id,
             interaction=use_result.interaction,
         )
-        schedule_result = getattr(runtime, "schedule_result", None)
+        schedule_result = runtime.schedule_result
         if schedule_result is not None:
             schedule_result(client, use_item, use_result)
         return
@@ -1451,11 +1481,9 @@ class ItemRuntime:
                 secondary_item.id,
             )
             return
-        secondary_hook = getattr(
-            self.runtimes.get(secondary_item.type), "before_secondary_use", None
-        )
+        secondary_hook = self._hooks(secondary_item.type).before_secondary_use
         if secondary_hook is not None and await secondary_hook(
-            self, client, secondary_item
+            self.runtime_services, client, secondary_item
         ):
             return
         handler = get_item_type_handler(secondary_item.type)
@@ -1739,11 +1767,11 @@ class ItemRuntime:
                     ):
                         raise ValueError("Choose this sound from the sound library.")
                 next_params = handler.validate_update(update_item, next_params)
-                validate_runtime = getattr(
-                    self.runtimes.get(update_item.type), "validate_update", None
-                )
+                validate_runtime = self._hooks(update_item.type).validate_update
                 if validate_runtime is not None:
-                    validate_runtime(self, current_item, update_item, next_params)
+                    validate_runtime(
+                        self.runtime_services, current_item, update_item, next_params
+                    )
             except ValueError as exc:
                 await send_result(client, False, "update", str(exc), update_item.id)
                 return
@@ -1752,7 +1780,7 @@ class ItemRuntime:
         if emit_reference(current_item) != emit_reference(update_item):
             self.playback.remove(current_item.id)
             self.clear_playing_metadata(update_item)
-        committed = getattr(self.runtimes.get(current_item.type), "commit_update", None)
+        committed = self._hooks(current_item.type).commit_update
         feedback = (
             committed(current_item, update_item) if committed is not None else None
         )
@@ -1897,7 +1925,7 @@ class ItemRuntime:
 
     def _runtime_projection(self, item: WorldItem) -> dict:
         """Ask the registered package to enrich its own outbound state."""
-        project = getattr(self.runtimes.get(item.type), "project_item", None)
+        project = self._hooks(item.type).project_item
         return project(item) if project is not None else {}
 
     def outbound_item(self, item: WorldItem) -> WorldItem:
@@ -2012,7 +2040,7 @@ class ItemRuntime:
 
     def clear_playing_metadata(self, item: WorldItem) -> None:
         """Ask the owning package to retire metadata for its previous playback source."""
-        clear = getattr(self.runtimes.get(item.type), "clear_playing_metadata", None)
+        clear = self._hooks(item.type).clear_playing_metadata
         if clear is not None:
             clear(item)
 
@@ -2122,7 +2150,7 @@ class ItemRuntime:
 
         try:
             validate_item_bounds(item)
-            validate = getattr(self.runtimes.get(item.type), "validate_placement", None)
+            validate = self._hooks(item.type).validate_placement
             if validate is not None:
                 validate(item, self.host.platform_service)
                 return True

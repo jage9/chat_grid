@@ -4245,6 +4245,65 @@ class SignalingServer:
             PACKET_LOGGER.warning("non-json packet from id=%s", client.id)
             return
 
+        custom = self.item_runtime.packet_schemas.find(
+            payload.get("type") if isinstance(payload, dict) else None
+        )
+        if custom is not None:
+            correlation = payload.get("requestId")
+            correlation = (
+                correlation
+                if isinstance(correlation, str) and 1 <= len(correlation) <= 128
+                else None
+            )
+            try:
+                custom_packet = custom.model.model_validate(payload)
+            except ValidationError as exc:
+                PACKET_LOGGER.warning(
+                    "invalid registered packet from id=%s: %s", client.id, exc
+                )
+                await self.item_runtime.send_result(
+                    client,
+                    False,
+                    "use",
+                    "Submit a valid item action.",
+                    request_id=correlation,
+                )
+                return
+            if not client.authenticated:
+                await self.delivery.send(
+                    client,
+                    AuthResultPacket(
+                        type="auth_result",
+                        ok=False,
+                        message="Authenticate before sending gameplay actions.",
+                    ),
+                )
+                return
+            if not client.world_ready:
+                return
+            async with self._world_gate.operation(exclusive=False):
+                if client.revoked or not client.authenticated or not client.world_ready:
+                    return
+                if not self._client_has_permission(client, custom.permission):
+                    await self.item_runtime.send_result(
+                        client,
+                        False,
+                        "use",
+                        "Not authorized to use this action.",
+                        request_id=correlation,
+                    )
+                elif not self._consume_rate_limit(client, custom.rate_limit):
+                    await self.item_runtime.send_result(
+                        client,
+                        False,
+                        "use",
+                        "You are using this action too quickly.",
+                        request_id=correlation,
+                    )
+                else:
+                    await custom.handler(client, custom_packet)
+            return
+
         try:
             packet = CLIENT_PACKET_ADAPTER.validate_python(payload)
         except ValidationError as exc:

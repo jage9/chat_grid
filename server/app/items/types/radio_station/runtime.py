@@ -5,10 +5,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ....item_runtime import ItemRuntime
+    from ...runtime_services import RuntimeServices
 
 import asyncio
-from collections.abc import Awaitable
+from collections.abc import Mapping, Awaitable
 from http.client import HTTPException, HTTPResponse
 from io import BytesIO
 import logging
@@ -57,7 +57,7 @@ class RadioRuntimeHost(Protocol):
     def item_service(self) -> ItemService: ...
 
     @property
-    def items(self) -> dict[str, WorldItem]: ...
+    def items(self) -> Mapping[str, WorldItem]: ...
 
     def has_listener_in_range(self, item: WorldItem) -> bool: ...
 
@@ -89,7 +89,7 @@ class RadioRuntime:
         self._confirmed_recordings: dict[str, int] = {}
 
     @property
-    def items(self) -> dict[str, WorldItem]:
+    def items(self) -> Mapping[str, WorldItem]:
         """Return the current authoritative item mapping."""
 
         return self.host.items
@@ -110,7 +110,7 @@ class RadioRuntime:
         item.params.update(stationName="", nowPlaying="")
 
     async def before_secondary_use(
-        self, services: ItemRuntime, client, secondary_item: WorldItem
+        self, services: RuntimeServices, client, secondary_item: WorldItem
     ) -> bool:
         """Resolve playlist selection and refresh radio metadata before inspection."""
         source = services.sound_playback(secondary_item)
@@ -433,6 +433,6 @@ class RadioRuntime:
             return
 
 
-def create_runtime(host: ItemRuntime) -> RadioRuntime:
+def create_runtime(host: RuntimeServices) -> RadioRuntime:
     """Bind this package runtime to shared authoritative item services."""
     return RadioRuntime(host)

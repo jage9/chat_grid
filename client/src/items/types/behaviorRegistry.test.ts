@@ -17,3 +17,72 @@ describe('item behavior package registration', () => {
     ])).toThrow('Duplicate item mode owner');
   });
 });
+import { vi } from 'vitest';
+import { ItemBehaviorRegistry } from './behaviorRegistry';
+import type { ItemBehaviorDeps } from './runtimeShared';
+
+vi.mock('./interactionBehavior', () => ({ createInteractionBehavior: () => ({}) }));
+
+it('rejects exclusive packet and command ownership conflicts', () => {
+  expect(() => orderedBehaviorPlugins([
+    { ...plugin('a', 1), packets: ['item_piano_note'] }, { ...plugin('b', 2), packets: ['item_piano_note'] },
+  ])).toThrow('Duplicate item packet owner');
+  expect(() => orderedBehaviorPlugins([
+    { ...plugin('a', 1), commands: ['custom'] }, { ...plugin('b', 2), commands: ['custom'] },
+  ])).toThrow('Duplicate item command owner');
+});
+
+it('rolls back all constructed resources when initialization fails, despite cleanup failure', async () => {
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const released: string[] = [];
+  const registry = new ItemBehaviorRegistry({} as ItemBehaviorDeps, [
+    { ...plugin('a', 1), create: () => ({ onCleanup: () => { released.push('a'); } }) },
+    { ...plugin('b', 2), create: () => ({ onInit: () => { throw new Error('init'); }, onCleanup: () => { released.push('b'); throw new Error('cleanup'); } }) },
+    { ...plugin('c', 3), create: () => ({ onCleanup: () => { released.push('c'); } }) },
+  ]);
+  await expect(registry.initialize()).rejects.toThrow('Item initialization failed');
+  expect(released).toEqual(['c', 'b', 'a']);
+  registry.cleanup();
+  expect(released).toHaveLength(3);
+  expect(report).toHaveBeenCalledOnce();
+  report.mockRestore();
+});
+
+it('routes exclusively owned packets only to their registered handler', () => {
+  const owner = vi.fn(() => true); const unrelated = vi.fn(() => true);
+  const registry = new ItemBehaviorRegistry({} as ItemBehaviorDeps, [
+    { ...plugin('a', 1), create: () => ({ onIncomingMessage: unrelated }) },
+    { ...plugin('b', 2), packets: ['pong'], create: () => ({ onIncomingMessage: owner }) },
+  ]);
+  const message = { type: 'pong' as const, clientSentAt: 1 };
+  expect(registry.onIncomingMessage(message)).toBe(true);
+  expect(owner).toHaveBeenCalledWith(message);
+  expect(unrelated).not.toHaveBeenCalled();
+});
+
+
+it('continues teardown after a failure and routes declared commands to their owner', () => {
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const released: string[] = [];
+  const unrelated = vi.fn(() => true); const owner = vi.fn(() => true);
+  const registry = new ItemBehaviorRegistry({} as ItemBehaviorDeps, [
+    { ...plugin('a', 1), create: () => ({ runModeCommand: unrelated, onCleanup: () => { released.push('a'); } }) },
+    { ...plugin('b', 2), commands: ['special'], create: () => ({ runModeCommand: owner, onCleanup: () => { released.push('b'); throw new Error('failure'); } }) },
+  ]);
+  expect(registry.runModeCommand('normal', 'special')).toBe(true);
+  expect(owner).toHaveBeenCalledWith('normal', 'special');
+  expect(unrelated).not.toHaveBeenCalled();
+  expect(() => registry.cleanup()).not.toThrow();
+  expect(released).toEqual(['b', 'a']);
+  expect(report).toHaveBeenCalledOnce();
+  report.mockRestore();
+});
+
+it('releases earlier packages when later construction fails', () => {
+  const cleanup = vi.fn();
+  expect(() => new ItemBehaviorRegistry({} as ItemBehaviorDeps, [
+    { ...plugin('a', 1), create: () => ({ onCleanup: cleanup }) },
+    { ...plugin('b', 2), create: () => { throw new Error('factory'); } },
+  ])).toThrow('factory');
+  expect(cleanup).toHaveBeenCalledOnce();
+});
