@@ -16,7 +16,7 @@ import { getProxyUrlForMedia, shouldProxyExternalMediaUrl } from './audio/mediaU
 import { withAppBase as withBase } from './appPath';
 import { ItemEmitRuntime } from './audio/itemEmitRuntime';
 import { AmbianceRuntime } from './audio/ambianceRuntime';
-import { TeleportTransitionController } from './audio/teleportTransition';
+import { TeleportTransitionController, travelPosition, type TeleportTravel } from './audio/teleportTransition';
 import { ElevatorAudioRuntime } from './items/types/elevator/runtime';
 import { AcousticZoneRuntime, elevatorAcousticZoneId, worldItemAcousticZoneId } from './audio/acousticZones';
 import { WorldAudioRouter, WORLD_FOOTSTEP_GAIN } from './audio/worldAudio';
@@ -372,10 +372,11 @@ function resolveWorldAcousticMix(source: SpatialAudioPosition, listener: Spatial
 }
 
 function itemAcousticMix(item: WorldItem) {
+  const listener = currentListener();
   return resolveWorldAcousticMix({
-    ...resolveWorldItemSourcePosition(item, state.player.z, state.player.x, state.player.y),
+    ...resolveWorldItemSourcePosition(item, listener.z, listener.x, listener.y),
     acousticZoneId: worldItemAcousticZoneId(item, state),
-  }, state.player);
+  }, listener);
 }
 
 const ambianceRuntime = new AmbianceRuntime(audio, resolveWorldAcousticMix);
@@ -407,16 +408,11 @@ const elevatorAudioRuntime = new ElevatorAudioRuntime(
   () => state.elevatorItemId,
   (item) => resolveWorldAcousticMix({
     x: item.x, y: item.y, z: item.elevatorTravelZ ?? Number(item.params.currentZ), acousticZoneId: elevatorAcousticZoneId(item.id),
-  }, state.player),
+  }, currentListener()),
 );
 const worldAudio = new WorldAudioRouter(
   audio,
-  () => ({
-    x: state.player.x,
-    y: state.player.y,
-    z: state.player.z,
-    acousticZoneId: state.player.acousticZoneId,
-  }),
+  currentListener,
   () => audioLayers.world,
   resolveWorldAcousticMix,
   (source, listener) => acousticZoneRuntime.canTransmit(
@@ -506,18 +502,7 @@ let subscriptionRefreshPending = false;
 let activeTeleportLoopStop: (() => void) | null = null;
 let activeTeleportLoopToken = 0;
 let mobileControls: MobileController | null = null;
-let activeTeleport:
-  | {
-      startX: number;
-      startY: number;
-      startZ: number;
-      targetX: number;
-      targetY: number;
-      targetZ: number;
-      startedAtMs: number;
-      durationMs: number;
-    }
-  | null = null;
+let activeTeleport: TeleportTravel | null = null;
 
 const signalingProtocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
 const signalingUrl = `${signalingProtocol}://${window.location.host}${withBase('ws')}`;
@@ -553,10 +538,8 @@ const teleportTransition = new TeleportTransitionController({
   onStart: (destination) => {
     travelatorPresentation.cleanup();
     activeTeleport = destination.style === 'travel' ? {
-      startX: destination.origin?.x ?? state.player.x,
-      startY: destination.origin?.y ?? state.player.y,
-      startZ: destination.origin?.z ?? state.player.z,
-      targetX: destination.x, targetY: destination.y, targetZ: destination.z,
+      origin: destination.origin ?? { x: state.player.x, y: state.player.y, z: state.player.z },
+      destination,
       durationMs: destination.durationMs, startedAtMs: performance.now(),
     } : null;
     stopTeleportLoopAudio();
@@ -999,7 +982,7 @@ function persistEffectLevels(): void {
 /** Restores local audio-layer toggles and applies initial voice-layer state. */
 function loadAudioLayerState(): void {
   audioLayers = settings.loadAudioLayers();
-  ambianceRuntime.update(state.ambiances.values(), state.player, audioLayers.world && state.running);
+  ambianceRuntime.update(state.ambiances.values(), currentListener(), audioLayers.world && state.running);
   audio.setVoiceLayerEnabled(audioLayers.voice);
 }
 
@@ -1073,36 +1056,27 @@ function applyConfiguredPeerListenGains(): void {
 
 /** Applies current layer toggles to peer voice, media streams, and item emitters. */
 async function applyAudioLayerState(): Promise<void> {
-  ambianceRuntime.update(state.ambiances.values(), state.player, audioLayers.world && state.running);
+  ambianceRuntime.update(state.ambiances.values(), currentListener(), audioLayers.world && state.running);
   audio.setVoiceLayerEnabled(audioLayers.voice);
   if (audioLayers.voice) {
     await peerManager.resumeRemoteAudio();
   } else {
     peerManager.suspendRemoteAudio();
   }
-  const listenerPosition = { x: state.player.x, y: state.player.y, z: state.player.z };
+  const listenerPosition = currentListener();
   await radioRuntime.setLayerEnabled(audioLayers.media, state.items.values(), listenerPosition);
   await itemEmitRuntime.setLayerEnabled(audioLayers.item, state.items.values(), listenerPosition);
   await elevatorAudioRuntime.setLayerEnabled(audioLayers.item, state.items.values(), listenerPosition);
 }
 
-/** Refreshes distance-gated radio/item stream subscriptions for a listener position. */
-async function refreshAudioSubscriptionsAt(listenerPosition: { x: number; y: number; z: number }, force = false): Promise<void> {
-  await refreshAudioSubscriptionsForListeners([listenerPosition], force);
-}
-
-/** Refreshes distance-gated radio/item stream subscriptions for one or more listener positions. */
-async function refreshAudioSubscriptionsForListeners(
-  listenerPositions: Array<{ x: number; y: number; z: number }>,
-  force = false,
-): Promise<void> {
+/** Refresh nearby audio sources as the listener walks or travels past them. */
+async function refreshAudioSubscriptions(force = false): Promise<void> {
   if (!state.running) return;
-  if (listenerPositions.length === 0) return;
   const now = Date.now();
-  const anchorListener = listenerPositions[listenerPositions.length - 1];
-  const tileX = Math.round(anchorListener.x);
-  const tileY = Math.round(anchorListener.y);
-  const tileZ = Math.round(anchorListener.z);
+  const listener = currentListener();
+  const tileX = Math.round(listener.x);
+  const tileY = Math.round(listener.y);
+  const tileZ = Math.round(listener.z);
   const moved = tileX !== lastSubscriptionRefreshTileX || tileY !== lastSubscriptionRefreshTileY || tileZ !== lastSubscriptionRefreshTileZ;
   if (!force && !moved && now - lastSubscriptionRefreshAt < AUDIO_SUBSCRIPTION_REFRESH_MS) {
     return;
@@ -1117,9 +1091,9 @@ async function refreshAudioSubscriptionsForListeners(
   lastSubscriptionRefreshTileY = tileY;
   lastSubscriptionRefreshTileZ = tileZ;
   try {
-    await radioRuntime.sync(state.items.values(), listenerPositions);
-    await itemEmitRuntime.sync(state.items.values(), listenerPositions);
-    await elevatorAudioRuntime.sync(state.items.values(), anchorListener);
+    await radioRuntime.sync(state.items.values(), listener);
+    await itemEmitRuntime.sync(state.items.values(), listener);
+    await elevatorAudioRuntime.sync(state.items.values(), listener);
   } finally {
     subscriptionRefreshInFlight = false;
     if (subscriptionRefreshPending) {
@@ -1129,20 +1103,6 @@ async function refreshAudioSubscriptionsForListeners(
   }
 }
 
-/** Refreshes distance-gated radio/item stream subscriptions on movement or timer cadence. */
-async function refreshAudioSubscriptions(force = false): Promise<void> {
-  if (activeTeleport) {
-    await refreshAudioSubscriptionsForListeners(
-      [
-        { x: activeTeleport.startX, y: activeTeleport.startY, z: activeTeleport.startZ },
-        { x: activeTeleport.targetX, y: activeTeleport.targetY, z: activeTeleport.targetZ },
-      ],
-      force,
-    );
-    return;
-  }
-  await refreshAudioSubscriptionsAt({ x: state.player.x, y: state.player.y, z: state.player.z }, force);
-}
 
 /** Toggles a single audio layer and applies the change immediately. */
 function toggleAudioLayer(layer: keyof AudioLayerState): void {
@@ -1476,12 +1436,11 @@ function stopTeleportLoopAudio(): void {
   activeTeleportLoopStop = null;
 }
 
-/** Animate server-timed list travel without publishing predicted coordinates. */
-function updateTeleport(): void {
-  if (!activeTeleport) return;
-  const progress = Math.max(0, Math.min(1, (performance.now() - activeTeleport.startedAtMs) / activeTeleport.durationMs));
-  state.player.x = activeTeleport.startX + (activeTeleport.targetX - activeTeleport.startX) * progress;
-  state.player.y = activeTeleport.startY + (activeTeleport.targetY - activeTeleport.startY) * progress;
+/** Use the moving listener for presentation while the server owns the player's square. */
+function currentListener(): SpatialAudioPosition {
+  return activeTeleport
+    ? { ...travelPosition(activeTeleport, performance.now()), acousticZoneId: state.player.acousticZoneId }
+    : state.player;
 }
 
 
@@ -1493,20 +1452,13 @@ function gameLoop(): void {
     peerTravelatorAudio.cleanup();
     return;
   }
-  updateTeleport();
+
   const canRideTravelator = !activeTeleport && !teleportTransition.isActive() && !state.elevatorItemId;
   if (!canRideTravelator) travelatorPresentation.cleanup();
   if (canRideTravelator) travelatorPresentation.observe(audioLayers.world);
   handleMovement();
-  if (!activeTeleport) {
-    void refreshAudioSubscriptions();
-  }
-  const listenerPosition = {
-    x: state.player.x,
-    y: state.player.y,
-    z: state.player.z,
-    acousticZoneId: state.player.acousticZoneId,
-  };
+  void refreshAudioSubscriptions();
+  const listenerPosition = currentListener();
   peerManager.setListenerPosition(listenerPosition.x, listenerPosition.y, listenerPosition.z);
   acousticZoneRuntime.sync(state.items.values());
   peerTravelatorAudio.update(state.peers.values(), listenerPosition, audioLayers.world);
@@ -1522,7 +1474,7 @@ function gameLoop(): void {
   itemEmitRuntime.updateSpatialAudio(state.items, listenerPosition);
   elevatorAudioRuntime.updateSpatialAudio(state.items, listenerPosition);
   state.cursorVisible = Math.floor(Date.now() / 500) % 2 === 0;
-  renderer.draw(state);
+  renderer.draw(activeTeleport ? { ...state, player: { ...state.player, ...listenerPosition } } : state);
   requestAnimationFrame(gameLoop);
 }
 
@@ -1849,7 +1801,7 @@ const onAppMessage = createOnMessageHandler({
     if (message.labels.length) updateStatus(message.labels.join(', '));
   },
   handleLocalPosition: (position) => {
-    if (!activeTeleport || (position.x === activeTeleport.startX && position.y === activeTeleport.startY && position.z === activeTeleport.startZ)) return;
+    if (!activeTeleport || (position.x === activeTeleport.origin.x && position.y === activeTeleport.origin.y && position.z === activeTeleport.origin.z)) return;
     activeTeleport = null;
     stopTeleportLoopAudio();
     activeTeleportLoopToken += 1;

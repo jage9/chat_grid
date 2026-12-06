@@ -2,6 +2,21 @@
 
 export type TeleportTransitionPhase = 'start' | 'arrive' | 'complete' | 'cancel';
 
+type Point = { x: number; y: number; z: number };
+export type TeleportTravel = { origin: Point; destination: Point; durationMs: number; startedAtMs: number };
+
+/** Sample the server-timed route for local spatial playback and rendering. */
+export function travelPosition(trip: TeleportTravel, nowMs: number): Point {
+  const progress = trip.durationMs > 0
+    ? Math.max(0, Math.min(1, (nowMs - trip.startedAtMs) / trip.durationMs))
+    : 1;
+  return {
+    x: trip.origin.x + (trip.destination.x - trip.origin.x) * progress,
+    y: trip.origin.y + (trip.destination.y - trip.origin.y) * progress,
+    z: trip.origin.z + (trip.destination.z - trip.origin.z) * progress,
+  };
+}
+
 /** Server event consumed by the teleport transition controller. */
 export type TeleportTransitionEvent = {
   phase: TeleportTransitionPhase;
