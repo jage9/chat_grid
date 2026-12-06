@@ -84,34 +84,26 @@ def incline_of(server: SignalingServer, person: ClientConnection) -> Incline | N
 
 
 def relative(actor: Place, target: Place) -> str:
-    """Describe the target's horizontal offset and change in height."""
-    same_incline = (
-        actor.incline_id is not None and actor.incline_id == target.incline_id
-    )
+    """Describe straight-line distance and bearing, including exact incline height."""
     dx, dy = target.x - actor.x, target.y - actor.y
-    dz = target.tenths - actor.tenths
-    vertical = ""
-    if dz:
-        height = f"{abs(dz) / 10:.1f}".removesuffix(".0")
-        unit = "square" if abs(dz) == 10 else "squares"
-        vertical = f"{height} {unit} {'above' if dz > 0 else 'below'}"
+    dz = (target.tenths - actor.tenths) / 10
+    vertical = "above" if dz > 0 else "below"
     if not dx and not dy:
-        if target == actor:
-            return "here"
-        return vertical or "same square"
-    if dx == 0:
-        direction = "directly north" if dy > 0 else "directly south"
-    elif dy == 0:
-        direction = "directly east" if dx > 0 else "directly west"
-    else:
-        direction = ""
+        if not dz:
+            return "here" if target == actor else "same square"
+        height = abs(dz)
+        value = f"{height:.1f}".removesuffix(".0")
+        return f"{value} {'square' if height == 1 else 'squares'} {vertical}"
+
     octant = math.floor(math.atan2(dx, dy) / (math.pi / 4) + 0.5) % 8
-    distance = math.floor(math.hypot(dx, dy) + 0.5)
-    direction = direction or COMPASS_NAMES[octant]
+    direction = COMPASS_NAMES[octant]
     if dz:
-        if same_incline:
+        if actor.incline_id is not None and actor.incline_id == target.incline_id:
             vertical = "uphill" if dz > 0 else "downhill"
-        direction += f", {vertical}"
+        direction = f"{direction} and {vertical}"
+    elif not dx or not dy:
+        direction = f"directly {direction}"
+    distance = math.floor(math.hypot(dx, dy, dz) + 0.5)
     return f"{distance} {'square' if distance == 1 else 'squares'} {direction}"
 
 

@@ -174,15 +174,23 @@ async def test_lists_include_users_and_ground_items_on_other_elevations(world):
     ] == FIXTURE["crossElevationItems"]
     peer.x += 1
     assert (await query(world, peer, "users")).entries[0].direction == (
-        "1 square directly west, 40 squares below"
+        "40 squares west and below"
     )
-    lower = world.server.item_service.default_item(actor, "widget")
+    lower = world.server.item_service.default_item(actor, "radio_station")
     lower.x, lower.y = 30, 1
     world.server.item_service.add_item(lower)
     assert [row.id for row in (await query(world, actor, "items")).entries] == [
         lower.id,
         item.id,
     ]
+    actor.x, actor.y, actor.z = 88, 0, 420
+    lower.title, lower.x, lower.y, lower.z = "Old Timey Radio", 0, 0, 0
+    row = next(
+        row
+        for row in (await query(world, actor, "items")).entries
+        if row.id == lower.id
+    )
+    assert row.description == FIXTURE["westAndBelow"]
 
 
 async def test_arrival_combines_region_item_and_directional_door_once(

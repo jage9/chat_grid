@@ -857,11 +857,11 @@ async def test_locate_and_users_describe_riders_across_elevations(grid):
     assert result.target.id == upper.id and result.target.z == 6
     assert (
         result.target.description
-        == "Upper, 2 squares directly east, uphill, 8, 10, 6, Grand stairs"
+        == "Upper, 4 squares east and uphill, 8, 10, 6, Grand stairs"
     )
     assert (await grid.users(upper))[
         "Lower"
-    ] == "Lower, 2 squares directly west, downhill, 6, 10, 2, Grand stairs"
+    ] == "Lower, 4 squares west and downhill, 6, 10, 2, Grand stairs"
     upper.revoked = True
     grid.builder.revoked = True
     assert grid.commands(lower, "locateNearestUser") == []
