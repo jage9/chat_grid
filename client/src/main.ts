@@ -391,7 +391,7 @@ const ambianceRuntime = new AmbianceRuntime(audio, resolveWorldAcousticMix, (ref
 
 function reportLocalPlaybackFailure(itemId: string): void {
   const item = state.items.get(itemId);
-  if (item) updateStatus(`Couldn't play ${item.title}. Use Retry audio in Item actions.`);
+  if (item) console.warn('Item audio playback failed', item.id, item.title);
 }
 
 const radioRuntime = new RadioStationRuntime(
