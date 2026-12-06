@@ -72,20 +72,16 @@ async def test_zero_run_authors_a_vertical_segment_and_restores_it(
     )
 
 
-def test_vertical_segment_keeps_whole_height_and_unique_entrance_checks(world):
+def test_vertical_segment_keeps_unique_entrance_checks(world):
     service = world.server.incline_service
     values = dict(
         name="Ladder", startX=5, startY=5, startZ=0, direction="east", length=0
     )
-    with pytest.raises(InclineError, match="whole elevation"):
-        service.add(dict(values, heightChangeTenths=15))
     ladder = service.add(dict(values, heightChangeTenths=100))
     with pytest.raises(InclineError, match="same direction"):
         service.add(dict(values, name="Other ladder", heightChangeTenths=200))
-    assert service.entrances_at(5, 5, 0)[0].label == "Ladder, up vertically, face east"
-    assert (
-        service.entrances_at(5, 5, 10)[0].label == "Ladder, down vertically, face west"
-    )
+    assert service.entrances_at(5, 5, 0)[0].label == "Ladder, up, face east"
+    assert service.entrances_at(5, 5, 10)[0].label == "Ladder, down, face west"
     assert ladder.progress_at(5, 5, 5) is None
 
 

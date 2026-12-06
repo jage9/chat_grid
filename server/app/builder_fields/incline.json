@@ -169,7 +169,7 @@
   {
     "id": "endPoint",
     "label": "End point",
-    "tooltip": "Read the endpoint calculated from the start, direction, steps, step length and height change. Creating it requires whole X, Y and elevation coordinates.",
+    "tooltip": "Read the endpoint calculated from the start, direction, steps, step length and height change. Fractional elevation is saved as unfinished work in World issues.",
     "valueType": "readonly"
   },
   {

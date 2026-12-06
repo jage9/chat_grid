@@ -181,7 +181,9 @@ def authored_kind(
         ),
         guard=guard,
         creation_notice=lambda incline: (
-            "Landing platform missing. See World issues."
+            "Endpoint elevation is fractional. See World issues."
+            if incline.endZ is None
+            else "Landing platform missing. See World issues."
             if service.unsupported_endpoints(incline)
             else ""
         ),

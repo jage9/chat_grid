@@ -13,7 +13,7 @@ describe('canvas item selection', () => {
 });
 
 describe('incline rendering', () => {
-  it('draws the vertical segment at its upper endpoint', () => {
+  it.each([[10, 10, 10], [-1, 1, -5]])('draws the vertical segment on occupied floor %i', (z, length, heightChangeTenths) => {
     const painted: Array<{ color: string; box: number[] }> = [];
     const context = {
       fillStyle: '', clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(),
@@ -23,9 +23,9 @@ describe('incline rendering', () => {
     const canvas = { width: 410, height: 410, getContext: () => context } as unknown as HTMLCanvasElement;
     const state = createInitialState();
     state.platforms.clear();
-    state.player.z = 10;
+    state.player.z = z;
     state.inclines.set('ladder', { id: 'ladder', name: 'Ladder', startX: 5, startY: 5, startZ: 0,
-      direction: 'east', length: 10, stepLengthTenths: 0, heightChangeTenths: 10, travelTimeMs: 1000 });
+      direction: 'east', length, stepLengthTenths: 0, heightChangeTenths, travelTimeMs: 1000 });
     new CanvasRenderer(canvas).draw(state);
     expect(painted.filter(entry => entry.color === '#a16207')).toEqual([
       { color: '#a16207', box: [50, 350, 10, 10] },

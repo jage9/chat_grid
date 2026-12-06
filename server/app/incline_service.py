@@ -80,7 +80,7 @@ class InclineEntrance:
             if vector == self.facing_step
         )
         if self.incline.stepLengthTenths == 0:
-            return f"{self.incline.name}, {climb} vertically, face {direction}"
+            return f"{self.incline.name}, {climb}, face {direction}"
         return f"{self.incline.name}, {climb} {direction}"
 
 
@@ -165,9 +165,10 @@ class InclineService:
             self.inclines.values(), key=lambda value: (value.name.casefold(), value.id)
         ):
             upper_z = incline.upperZ
-            entrances.setdefault(
-                (incline.lowerX, incline.lowerY, incline.lowerZ), []
-            ).append(InclineEntrance(incline, "lower"))
+            if incline.is_whole_step(0):
+                entrances.setdefault(
+                    (incline.lowerX, incline.lowerY, incline.lowerZ), []
+                ).append(InclineEntrance(incline, "lower"))
             if upper_z is not None:
                 entrances.setdefault(
                     (incline.upperX, incline.upperY, upper_z), []
@@ -181,29 +182,40 @@ class InclineService:
 
     def unsupported_endpoints(
         self, incline: Incline
-    ) -> list[tuple[Literal["start", "end"], tuple[int, int, int]]]:
+    ) -> list[tuple[Literal["start", "end"], tuple[int, int, int | float]]]:
         """Report missing platform support in the saved incline's authoring order."""
-        endpoints: list[tuple[Literal["start", "end"], tuple[int, int, int]]] = [
+        endpoints: list[
+            tuple[Literal["start", "end"], tuple[int, int, int | float]]
+        ] = [
             ("start", (incline.startX, incline.startY, incline.startZ)),
+            (
+                "end",
+                (
+                    incline.endX,
+                    incline.endY,
+                    incline.endZ
+                    if incline.endZ is not None
+                    else incline.end_tenths / 10,
+                ),
+            ),
         ]
-        if incline.endZ is not None:
-            endpoints.append(("end", (incline.endX, incline.endY, incline.endZ)))
         return [
             (label, point)
             for label, point in endpoints
-            if not self.geometry.contains(*point)
+            if isinstance(point[2], float)
+            or not self.geometry.contains(point[0], point[1], point[2])
         ]
 
     def validate(
         self, incline: Incline, *, others: Mapping[str, Incline] | None = None
     ) -> None:
-        """Require a whole end elevation, bounded coordinates and unique entries."""
+        """Require whole horizontal endpoints, bounded coordinates and unique entries."""
         if incline.endXTenths % 10 or incline.endYTenths % 10:
             raise InclineError("The end point must reach a whole square.")
-        end_z = incline.endZ
-        if end_z is None:
-            raise InclineError("The end point must reach a whole elevation.")
-        if max(abs(incline.endX), abs(incline.endY), abs(end_z)) > (COORDINATE_LIMIT):
+        if (
+            max(abs(incline.endX), abs(incline.endY), abs(incline.end_tenths) / 10)
+            > COORDINATE_LIMIT
+        ):
             raise InclineError("Keep the end point within the coordinate range.")
         entries = set(incline.entries())
         for other in (self.inclines if others is None else others).values():
@@ -278,13 +290,21 @@ class InclineService:
         if riding is None:
             return None
         incline, progress = riding
-        nearest = incline.nearest_endpoint(progress)
-        if self.geometry.contains(*nearest):
-            return nearest
-        opposite = incline.nearest_endpoint(
-            incline.travelSteps if nearest[2] == incline.lowerZ else 0
+        endpoints = sorted(
+            (0, incline.travelSteps), key=lambda step: abs(step - progress)
         )
-        return opposite if self.geometry.contains(*opposite) else None
+        for step in endpoints:
+            x, y = incline.xy_at(step)
+            z = incline.z_at(step)
+            if incline.is_whole_step(step) and self.geometry.contains(x, y, z):
+                return (x, y, z)
+        return None
+
+    def recovery_landing(self, client: ClientConnection) -> tuple[int, int, int] | None:
+        """Recover a rider to a supported whole endpoint or the grid start."""
+        if self.position(client) is None:
+            return None
+        return self.nearest_endpoint(client) or self.geometry.spawn()
 
     def riders(
         self, incline_id: str, clients: Iterable[ClientConnection]

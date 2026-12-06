@@ -65,7 +65,7 @@ def incline_landings(server: SignalingServer) -> dict[str, tuple[int, int, int]]
     return {
         client.id: landing
         for client in server.clients.values()
-        if (landing := server.incline_service.nearest_endpoint(client)) is not None
+        if (landing := server.incline_service.recovery_landing(client)) is not None
     }
 
 

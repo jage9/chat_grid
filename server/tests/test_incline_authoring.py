@@ -71,13 +71,13 @@ async def test_new_draft_starts_at_the_builder_and_previews_every_field(world):
         )
         assert draft.ok, (field, draft.message)
         assert draft.draft[key] == stored
-    # Unsupported, fractional drafts stay editable; only creation validates them.
+    # Unfinished fractional elevations can be saved and reported for later repair.
     assert rows(draft)["heightChange"]["value"] == 0.5
     assert rows(draft)["endPoint"]["displayValue"] == "6, 10, 2.5"
-    failed = await request(world, actor, "create", draft=draft.draft)
-    assert (failed.ok, failed.message) == (
-        False,
-        "The end point must reach a whole elevation.",
+    saved = await request(world, actor, "create", draft=draft.draft)
+    assert (saved.ok, saved.message) == (
+        True,
+        "Endpoint elevation is fractional. See World issues.",
     )
 
 

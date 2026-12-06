@@ -1,6 +1,7 @@
 import './styles.css';
 import { closeItemSessionUi } from './input/itemSessionLifecycle';
-import { CLIMBING_KEYS, MOVEMENT_KEYS, movementInterval, resolveMovementIntent, WALKING_LETTERS } from './input/movement';
+import { CLIMBING_KEYS, MOVEMENT_KEYS, WALKING_LETTERS } from './input/movement';
+import { createMovementController } from './input/movementController';
 import { TravelatorPresentation } from './input/travelatorMovement';
 import motionAudio from '../../server/app/motion_audio.json';
 import { PeerTravelatorAudio } from './audio/peerTravelatorAudio';
@@ -1532,16 +1533,21 @@ function gameLoop(): void {
   requestAnimationFrame(gameLoop);
 }
 
-/** Send held keys as walking or climbing intents; the grid resolves heading, inclines and placement. */
+const movementInput = createMovementController({
+  state,
+  blocked: () => !state.running || state.mode !== 'normal' || document.activeElement !== dom.canvas
+    || Boolean(activeTeleport || teleportTransition.isActive() || state.elevatorItemId),
+  policy: () => movementPolicy,
+  fallbackInterval: () => movementTickMs,
+  relativeToFacing: () => audio.getSpatialMode() === 'hrtf',
+  canClimb: direction => state.commandAccess?.[direction === 'up' ? 'climbUp' : 'climbDown'] === true,
+  send: intent => { signaling.send(intent); },
+  now: () => Date.now(),
+});
+
+/** Send device movement intents and leave their resolution to the grid. */
 function handleMovement(): void {
-  if (state.mode !== 'normal' || activeTeleport || teleportTransition.isActive() || state.elevatorItemId) return;
-  const now = Date.now();
-  const intent = resolveMovementIntent(state.keysPressed, audio.getSpatialMode() === 'hrtf');
-  if (!intent) return;
-  if (now - state.player.lastMoveTime < movementInterval(intent, movementPolicy, movementTickMs)) return;
-  if (intent.type === 'climb' && state.commandAccess?.[intent.direction === 'up' ? 'climbUp' : 'climbDown'] !== true) return;
-  state.player.lastMoveTime = now;
-  signaling.send(intent);
+  movementInput.update();
 }
 
 /** Checks microphone permission state when Permissions API support is available. */
@@ -1990,6 +1996,7 @@ const onAppMessage = createOnMessageHandler({
     state.mode = 'normal';
     state.editingPropertyKey = null;
     state.keysPressed = {};
+    movementInput.reset();
     state.elevatorItemId = null;
   },
   handleBuilderAuthoringResult: (message) => {
@@ -3251,7 +3258,8 @@ setupKeyboardInputHandlers({
       shiftKey,
     });
   },
-  onReleaseAllKeys: () => itemBehaviorRegistry.releaseHeldKeys(),
+  onReleaseAllKeys: () => { movementInput.clear(); itemBehaviorRegistry.releaseHeldKeys(); },
+  onClimbKeyDown: direction => movementInput.pressClimb(direction),
   pasteIntoActiveTextInput,
   updateStatus,
   setReplaceTextOnNextType: (value) => {

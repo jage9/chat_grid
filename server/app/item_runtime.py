@@ -291,7 +291,7 @@ class ItemRuntime:
         current = (
             (item.x, item.y, item.z)
             if client is None
-            else self.host.incline_service.nearest_endpoint(client)
+            else self.host.incline_service.recovery_landing(client)
             or (client.x, client.y, client.z)
         )
         for position in (current, previous):

@@ -1782,18 +1782,17 @@ class Incline(BaseModel):
     def landing_boundaries(self) -> list[tuple[int, int, int, int, int]]:
         """Return each landing's unit wall edge directed into the incline."""
         dx, dy = self.vector
-        if (dx, dy) == (0, 0) or self.upperZ is None:
+        if (dx, dy) == (0, 0):
             return []
         return [
-            (self.lowerX, self.lowerY, self.lowerX + dx, self.lowerY + dy, self.lowerZ),
-            (self.upperX, self.upperY, self.upperX - dx, self.upperY - dy, self.upperZ),
+            (x, y, x + edge_dx, y + edge_dy, self.z_at(progress))
+            for progress, edge_dx, edge_dy in (
+                (0, dx, dy),
+                (self.travelSteps, -dx, -dy),
+            )
+            if self.is_whole_step(progress)
+            for x, y in [self.xy_at(progress)]
         ]
-
-    def nearest_endpoint(self, progress: int) -> tuple[int, int, int]:
-        """Return the closer endpoint, preferring the lower one on ties."""
-        if 2 * progress <= self.travelSteps or self.upperZ is None:
-            return (self.lowerX, self.lowerY, self.lowerZ)
-        return (self.upperX, self.upperY, self.upperZ)
 
     def allows_entry_at(self, progress: int) -> bool:
         """Allow boarding at the configured authored ends, or along an unrestricted flight."""
@@ -1808,7 +1807,7 @@ class Incline(BaseModel):
         """Return (x, y, z, dx, dy) for enabled endpoint entrances."""
         dx, dy = self.entry_vector
         entries = []
-        if self.allows_entry_at(0):
+        if self.is_whole_step(0) and self.allows_entry_at(0):
             entries.append((self.lowerX, self.lowerY, self.lowerZ, dx, dy))
         if self.upperZ is not None and self.allows_entry_at(self.travelSteps):
             entries.append((self.upperX, self.upperY, self.upperZ, -dx, -dy))

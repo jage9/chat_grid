@@ -955,13 +955,8 @@ async def test_list_teleports_to_and_from_incline_riders(grid):
     assert position(rider) == (6, 3, 0)
 
 
-async def test_creation_requires_whole_unique_endpoints(grid):
+async def test_creation_requires_unique_enabled_endpoints(grid):
     duplicate = "Grand stairs already starts at that endpoint in the same direction."
-    fractional = await grid.create(length=3, heightChangeTenths=5)
-    assert (fractional.ok, fractional.message) == (
-        False,
-        "The end point must reach a whole elevation.",
-    )
     assert (await grid.create()).ok
     # A second flight from the same entry, and one arriving from below whose upper
     # end steps into the same entry, are both rejected.
@@ -1385,6 +1380,81 @@ async def test_recovery_position_is_the_nearest_endpoint(grid):
     assert saved() == (25, 10, 40)
     await grid.server._disconnect_client(walker)
     assert saved() == position(walker) == (25, 10, 40)
+
+
+@pytest.mark.parametrize("change", [5, -5])
+async def test_fractional_endpoint_saves_as_wip_without_using_the_floor_below(
+    grid, change
+):
+    from app.builder_list import with_sort_key
+
+    end_height = 3 * change / 10
+    occupied_floor = int(end_height // 1)
+    grid.platform(occupied_floor, startX=8, endX=9, startY=10, endY=10)
+    created = await grid.create(length=3, heightChangeTenths=change)
+    assert (
+        created.ok
+        and created.message == "Endpoint elevation is fractional. See World issues."
+    )
+    incline = grid.server.incline_service.inclines[created.inclineId]
+    assert incline.endZ is None
+    assert with_sort_key(incline).listEntry["label"].endswith(f"to {end_height}")
+    grid.server.incline_service.restore_state(grid.server.incline_service.dump_state())
+    issues = await grid.reply(
+        grid.builder,
+        WorldReadoutResultPacket,
+        type="world_readout",
+        requestId="issues",
+        kind="worldIssues",
+    )
+    assert any(
+        f"8, 10, {end_height} has a fractional elevation" in issue
+        for issue in issues.issues
+    )
+
+    walker = grid.join("Walker", 5, 10)
+    direction = "up" if change > 0 else "down"
+    await grid.flight(walker, direction, 3)
+    assert position(walker) == (8, 10, occupied_floor)
+    assert walker.incline_id == incline.id
+    assert (await grid.location(walker)).startswith(
+        f"8, 10, {end_height}, Grand stairs."
+    )
+    assert grid.server.incline_service.entrances_at(8, 10, occupied_floor) == []
+    await grid.step(walker, 1)
+    assert walker.incline_id == incline.id and position(walker) == (
+        8,
+        10,
+        occupied_floor,
+    )
+    assert grid.server.incline_service.nearest_endpoint(walker) == (5, 10, 0)
+    await grid.flight(walker, "down" if change > 0 else "up", 3)
+    assert position(walker) == (5, 10, 0) and walker.incline_id is None
+
+
+async def test_fractional_rider_recovers_to_start_when_neither_endpoint_has_support(
+    grid,
+):
+    from app.world_restore import incline_landings
+
+    created = await grid.create(startZ=80, length=3, heightChangeTenths=-5)
+    incline = grid.server.incline_service.inclines[created.inclineId]
+    rider = grid.join("Rider", 8, 10, 78, account=True)
+    rider.incline_id = incline.id
+    rider.incline_progress = 0
+    service = grid.server.incline_service
+    assert service.nearest_endpoint(rider) is None
+    start = grid.server.platform_service.spawn()
+    assert service.recovery_landing(rider) == start
+    assert incline_landings(grid.server)[rider.id] == start
+    box = grid.carry(rider)
+    grid.server._flush_state_save()
+    assert grid.saved(box.id) == (None, *start)
+    grid.server._persist_client_position(rider, force=True)
+    saved = grid.server.auth_service.get_user_by_id(rider.user_id)
+    assert (saved.last_x, saved.last_y, saved.last_z) == start
+    await grid.server._disconnect_client(rider)
+    assert position(rider) == start
 
 
 async def test_a_rider_disconnecting_mid_incline_lands_before_anything_else_runs(

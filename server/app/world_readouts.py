@@ -182,7 +182,11 @@ def _world_issues(server: SignalingServer) -> list[str]:
     geometry = server.platform_service
     inclines = server.incline_service
     issues = [
-        f"{incline.name}, {end} at {x}, {y}, {z} needs a platform."
+        (
+            f"{incline.name}, {end} at {x}, {y}, {z} has a fractional elevation. Adjust the steps or height change to meet a platform."
+            if isinstance(z, float)
+            else f"{incline.name}, {end} at {x}, {y}, {z} needs a platform."
+        )
         for incline in sorted(
             inclines.inclines.values(), key=lambda i: (i.name.casefold(), i.id)
         )
