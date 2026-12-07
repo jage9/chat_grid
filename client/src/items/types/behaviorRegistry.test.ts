@@ -35,7 +35,7 @@ import type { ItemBehaviorDeps } from './runtimeShared';
 
 vi.mock('./interactionBehavior', () => ({ createInteractionBehavior: () => ({}) }));
 
-it('routes the installed panel’s server packets, Escape and matching overlay closure to its owner', () => {
+it('routes the installed panel’s server packets, Escape and matching overlay closure to its owner', async () => {
   const opened = incomingMessageSchema.parse(panelFlow[0]);
   const closed = incomingMessageSchema.parse(panelFlow[1]);
   if (opened.type !== 'item_interaction_result' || closed.type !== 'item_session_closed') throw new Error('Invalid panel fixture');
@@ -47,22 +47,22 @@ it('routes the installed panel’s server packets, Escape and matching overlay c
     { ...plugin('other', 1), create: () => ({ onIncomingMessage: other, handleModeInput: other }) },
     panel,
   ]);
-  expect(registry.onIncomingMessage({ ...opened, sessionKind: 'uninstalled' })).toBe(false);
-  expect(registry.onIncomingMessage({ ...opened, itemId: 'other' })).toBe(false);
-  expect(registry.onIncomingMessage(opened)).toBe(true);
+  await expect(registry.onIncomingMessage({ ...opened, sessionKind: 'uninstalled' })).resolves.toBe(false);
+  await expect(registry.onIncomingMessage({ ...opened, itemId: 'other' })).resolves.toBe(false);
+  await expect(registry.onIncomingMessage(opened)).resolves.toBe(true);
   expect(state.ui.mode).toBe('item:display_panel/readout');
   expect(status).toHaveBeenLastCalledWith('Panel location: 3, 4, 0.');
   expect(registry.handleModeInput(state.ui.mode, { code: 'Escape', key: 'Escape', ctrlKey: false, shiftKey: false })).toBe(true);
   expect(send).toHaveBeenCalledWith({ type: 'item_session_exit', itemId: 'panel', sessionId: 'panel-session' });
   expect(state.ui.mode).toBe('normal');
-  expect(registry.onIncomingMessage(opened)).toBe(true);
+  await expect(registry.onIncomingMessage(opened)).resolves.toBe(true);
   const modes = registry.sessionModes(closed.kind);
   const routes = { mode: 'commandPalette' as const, commandPaletteReturnMode: state.ui.mode, helpViewerReturnMode: state.ui.mode };
   state.ui.mode = 'commandPalette';
   for (const stale of [{ ...closed, itemId: 'other' }, { ...closed, sessionId: 'old' }, { ...closed, kind: 'uninstalled' }]) {
-    expect(closeItemSessionUi(routes, modes, registry.onIncomingMessage(stale))).toEqual(routes);
+    expect(closeItemSessionUi(routes, modes, await registry.onIncomingMessage(stale))).toEqual(routes);
   }
-  expect(closeItemSessionUi(routes, modes, registry.onIncomingMessage(closed))).toEqual({
+  expect(closeItemSessionUi(routes, modes, await registry.onIncomingMessage(closed))).toEqual({
     mode: 'normal', commandPaletteReturnMode: 'normal', helpViewerReturnMode: 'normal',
   });
   expect(status).toHaveBeenLastCalledWith(closed.reason);
@@ -107,14 +107,14 @@ it('rolls back all constructed resources when initialization fails, despite clea
   report.mockRestore();
 });
 
-it('routes exclusively owned packets only to their registered handler', () => {
+it('routes exclusively owned packets only to their registered handler', async () => {
   const owner = vi.fn(() => true); const unrelated = vi.fn(() => true);
   const registry = new ItemBehaviorRegistry({} as ItemBehaviorDeps, [
     { ...plugin('a', 1), create: () => ({ onIncomingMessage: unrelated }) },
     { ...plugin('b', 2), packets: ['pong'], create: () => ({ onIncomingMessage: owner }) },
   ]);
   const message = { type: 'pong' as const, clientSentAt: 1 };
-  expect(registry.onIncomingMessage(message)).toBe(true);
+  await expect(registry.onIncomingMessage(message)).resolves.toBe(true);
   expect(owner).toHaveBeenCalledWith(message);
   expect(unrelated).not.toHaveBeenCalled();
 });
@@ -144,4 +144,20 @@ it('releases earlier packages when later construction fails', () => {
     { ...plugin('b', 2), create: () => { throw new Error('factory'); } },
   ])).toThrow('factory');
   expect(cleanup).toHaveBeenCalledOnce();
+});
+
+it('requires a registered runtime for types that reserve their own playback', () => {
+  expect(() => new ItemBehaviorRegistry({} as ItemBehaviorDeps, [
+    { ...plugin('custom', 1), ownsItemPlayback: true },
+  ])).toThrow('Missing item playback runtime: custom');
+});
+
+it('keeps an unrelated item packet from refreshing an open package palette', () => {
+  const registry = new ItemBehaviorRegistry({} as ItemBehaviorDeps, [
+    { ...plugin('piano', 1), packets: ['item_piano_status'],
+      create: () => ({ onIncomingMessage: () => true, canOpenModeCommandPalette: mode => mode === 'pianoUse' }) },
+    { ...plugin('elevator', 2), packets: ['elevator_position'], create: () => ({ onIncomingMessage: () => true }) },
+  ]);
+  expect(registry.shouldRefreshModeCommands('pianoUse', { type: 'elevator_position', itemId: 'car', z: 20 })).toBe(false);
+  expect(registry.shouldRefreshModeCommands('pianoUse', { type: 'item_piano_status', itemId: 'instrument', event: 'controls' })).toBe(true);
 });

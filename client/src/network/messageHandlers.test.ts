@@ -1,6 +1,6 @@
 import { ItemSelection } from '../items/itemSelection';
 import { createItemPropertyEditor } from '../items/itemPropertyEditor';
-import { incomingMessageSchema } from './protocol';
+import { incomingMessageSchema, type IncomingMessage } from './protocol';
 import readouts from '../state/fixtures/worldReadouts.json';
 import accessCases from '../input/commandAccess.fixture.json';
 import movementSounds from '../audio/movementSounds.fixture.json';
@@ -15,7 +15,10 @@ import { bindSessionMenuAccess } from '../input/sessionMenuAccess';
 import { createInteractionBehavior } from '../items/types/interactionBehavior';
 import { ItemBehaviorRegistry } from '../items/types/behaviorRegistry';
 import { itemBehaviorPlugin as elevatorPlugin } from '../items/types/elevator/plugin';
+import { itemBehaviorPlugin as pianoPlugin } from '../items/types/piano/plugin';
 import type { ItemBehaviorDeps } from '../items/types/runtimeShared';
+import { createOptionSelector } from '../input/optionSelector';
+import destinations from '../items/types/elevator/destinations.fixture.json';
 
 function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessageHandler>[0]> & Pick<Parameters<typeof createItemPropertyEditor>[0], 'formatItemPropertyEcho'> = {}) {
   const state = Object.assign(createInitialState(), { selection: new ItemSelection() });
@@ -36,6 +39,17 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
   const pushChatMessage = vi.fn();
   const audioUiConfirm = vi.fn();
   const audioUiCancel = vi.fn();
+  const announceMenuEntry = vi.fn();
+  const choices = createOptionSelector({ state: state.ui, announceMenuEntry, updateStatus,
+    blip: vi.fn(), cancel: audioUiCancel });
+  const refreshAudioSubscriptions = overrides.refreshAudioSubscriptions ?? vi.fn();
+  const registry = new ItemBehaviorRegistry({
+    state, updateStatus, pushChatMessage, choices, signalingSend: vi.fn(),
+    audio: { sfxUiBlip: audioUiConfirm, sfxUiCancel: audioUiCancel, registerSpatialUpdater: () => () => {} },
+    refreshItemAudio: () => refreshAudioSubscriptions(true),
+    updateWorldItem: (item: WorldItem) => state.world.upsert('items', item),
+    occupyElevator: (id: string | null) => state.player.occupyElevator(id),
+  } as unknown as ItemBehaviorDeps, [elevatorPlugin, pianoPlugin]);
   bindSessionMenuAccess(state.session, state.ui, reason => { updateStatus(reason); audioUiCancel(); });
   const handleLocalPosition = vi.fn();
   const handleMovementLanding = vi.fn();
@@ -66,7 +80,10 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
   const provided = {
     environmentProfiles: undefined,
     playLocalWorldSound: undefined,
-    refreshAudioSubscriptions: vi.fn(),
+    refreshAudioSubscriptions,
+    handleItemBehaviorIncomingMessage: (message: IncomingMessage) => registry.onIncomingMessage(message),
+    handleItemActionResultStatus: (message: Extract<IncomingMessage, { type: 'item_action_result' }>) =>
+      propertyEditor.handleActionResult(message) || registry.onActionResultStatus(message),
     handleLocalPosition,
     handleMovementLanding,
     handleLocationArrival,
@@ -80,9 +97,7 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
     pushChatMessage,
     audioUiConfirm,
     audioUiCancel,
-    getItemPropertyValue: (item: WorldItem, key: string) => key === 'title' ? item.title : String(item.params[key]),
-    propertyEditor, propertySend,
-    handleItemActionResultStatus: propertyEditor.handleActionResult,
+    getItemById: (id: string) => state.world.items.get(id),
     ...overrides,
   };
   const deps = new Proxy(provided, {
@@ -104,8 +119,10 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
     audioUiConfirm,
     audioUiCancel,
     propertyEditor, propertySend,
+    announceMenuEntry,
     state,
     peerManager,
+    registry,
   };
 }
 
@@ -823,4 +840,39 @@ it('applies a moving cabin height without boarding an outside listener', async (
   expect(state.world.items.get('car')!.params.currentZ).toBe(0);
   expect(state.player.elevatorItemId).toBeNull();
   expect(deps.refreshAudioSubscriptions).toHaveBeenCalledWith(true);
+});
+
+it('routes elevator boarding, cabin commands, and exit through the registered package', async () => {
+  const { handler, state, deps, registry, announceMenuEntry } = setupRemoteMovement();
+  state.world.upsert('items', {
+    id: 'car', type: 'elevator', title: 'Car', x: 4, y: 4, z: 0,
+    createdBy: 'self', updatedBy: 'self', createdAt: 1, updatedAt: 1, version: 1,
+    capabilities: [], occupiedOffsets: [{ x: 0, y: 0 }], params: { currentZ: 20 },
+    elevatorControls: destinations.parked,
+  });
+  await handler(incomingMessageSchema.parse({ type: 'item_elevator_status', itemId: 'car', event: 'entered', z: 20 }));
+  expect(state.player.elevatorItemId).toBe('car');
+  expect(state.ui.mode).toBe('optionSelect');
+  expect(announceMenuEntry).toHaveBeenCalledOnce();
+  expect(deps.refreshAudioSubscriptions).toHaveBeenCalledExactlyOnceWith(true);
+  await handler(incomingMessageSchema.parse({ type: 'item_elevator_status', itemId: 'car', event: 'exited', z: 20 }));
+  expect(state.player.elevatorItemId).toBeNull();
+  expect(state.ui.mode).toBe('normal');
+  expect(deps.refreshAudioSubscriptions).toHaveBeenCalledTimes(2);
+  expect(registry.runModeCommand('normal', 'chooseElevatorFloor')).toBe(true);
+  expect(announceMenuEntry).toHaveBeenCalledOnce();
+});
+
+it('lets the registered piano claim its use feedback before the generic locate cue', async () => {
+  const playLocateToneAt = vi.fn();
+  const { handler, state, audioUiConfirm, updateStatus } = setupRemoteMovement({ playLocateToneAt });
+  state.world.upsert('items', {
+    id: 'piano', type: 'piano', title: 'Piano', x: 4, y: 4, z: 0,
+    createdBy: 'self', updatedBy: 'self', createdAt: 1, updatedAt: 1, version: 1,
+    capabilities: [], occupiedOffsets: [{ x: 0, y: 0 }], params: {},
+  });
+  await handler({ type: 'item_action_result', itemId: 'piano', action: 'use', ok: true, message: 'Playing piano.' });
+  expect(updateStatus).toHaveBeenCalledExactlyOnceWith('Playing piano.');
+  expect(audioUiConfirm).toHaveBeenCalledOnce();
+  expect(playLocateToneAt).not.toHaveBeenCalled();
 });

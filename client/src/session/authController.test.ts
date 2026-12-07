@@ -131,7 +131,7 @@ it.each([false, true])('ends a replaced session once without clearing another ta
         signalingDisconnect,
         mediaStopLocalMedia: stopMedia,
         peerManagerCleanupAll: cleanupVoice,
-        radioCleanupAll: vi.fn(), emitCleanupAll: vi.fn(),
+        cleanupWorldAudio: vi.fn(),
         mediaSetConnecting: vi.fn(), updateConnectAvailability: vi.fn(),
         updateStatus: vi.fn(), playLogoutSound: vi.fn(),
       } as unknown as ConnectFlowDeps);
@@ -289,7 +289,7 @@ it.each([false, true])('tears down a pending auth connection and announces its t
     },
     signalingSendAuth: vi.fn(), signalingDisconnect,
     onMessage: async (message) => auth.handleAuthResult(message as Extract<IncomingMessage, { type: 'auth_result' }>),
-    peerManagerCleanupAll: vi.fn(), radioCleanupAll: vi.fn(), emitCleanupAll: vi.fn(), playLogoutSound: vi.fn(),
+    peerManagerCleanupAll: vi.fn(), cleanupWorldAudio: vi.fn(), playLogoutSound: vi.fn(),
   };
   const settings = new SettingsStore();
   settings.saveAuthUsername('remembered-user');

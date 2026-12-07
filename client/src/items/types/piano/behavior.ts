@@ -5,6 +5,7 @@ import { PianoController } from './runtime';
 export function createPianoBehavior(deps: ItemBehaviorDeps): ItemBehavior {
   const controller = new PianoController({
     state: deps.state,
+    listener: deps.listener,
     audio: deps.audio,
     signalingSend: deps.signalingSend,
     requestPropertyChange: deps.requestPropertyChange,
@@ -13,6 +14,7 @@ export function createPianoBehavior(deps: ItemBehaviorDeps): ItemBehavior {
   });
 
   return {
+    onSpatialAudio: listener => controller.updateSpatialAudio(listener),
     onInit: async () => {
       await controller.loadHelpFromUrl(deps.withBase('piano.json'));
     },
@@ -68,6 +70,7 @@ export function createPianoBehavior(deps: ItemBehaviorDeps): ItemBehavior {
         return controller.onSessionClosed(message);
       }
       if (message.type === 'item_piano_note') {
+        if (!deps.isItemAudioEnabled()) return true;
         if (message.on) {
           controller.playRemoteNote({
             itemId: message.itemId,

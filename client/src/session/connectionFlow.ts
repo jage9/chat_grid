@@ -24,8 +24,7 @@ export type ConnectFlowDeps = {
   signalingDisconnect: () => void;
   onMessage: (message: unknown, onWelcome: () => void) => Promise<void>;
   peerManagerCleanupAll: () => void;
-  radioCleanupAll: () => void;
-  emitCleanupAll: () => void;
+  cleanupWorldAudio: () => void;
   playLogoutSound: () => void;
 };
 
@@ -91,8 +90,7 @@ export function runDisconnectFlow(deps: ConnectFlowDeps, terminalReason?: string
   deps.signalingDisconnect();
   deps.mediaStopLocalMedia();
   deps.peerManagerCleanupAll();
-  deps.radioCleanupAll();
-  deps.emitCleanupAll();
+  deps.cleanupWorldAudio();
 
   deps.state.session.reset();
   deps.state.ui.resetNavigation();

@@ -51,6 +51,16 @@ describe('elevator floor controls', () => {
     expect(state.ui.mode).toBe('optionSelect');
   });
 
+  it('rechecks the projected destination when the displayed list is stale', () => {
+    const { controls, state, item, selector, send, updateStatus } = setup();
+    controls.open();
+    const projected = item.elevatorControls!;
+    state.world.upsert('items', { ...item, elevatorControls: { ...projected, options: projected.options.filter(option => option.id !== '0') } });
+    selector.handleInput('Enter', 'Enter');
+    expect(send).not.toHaveBeenCalled();
+    expect(updateStatus).toHaveBeenLastCalledWith('This elevator stop is no longer available.');
+  });
+
   it('does not open a two-stop selection automatically', () => {
     const { controls, item, announceMenuEntry } = setup([0, 40]);
     item.elevatorControls!.autoOpen = false;

@@ -54,16 +54,11 @@ function setup() {
   const item = createItem();
   const items = new Map([[item.id, item]]);
   const listener: SpatialAudioPosition = { x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' };
-  let updateSpatialAudio = () => {};
   const transmission: AcousticMix = { gain: 0.25, lowpassHz: 900 };
   const audio = {
     ensureContext: vi.fn(async () => undefined),
     context: {} as AudioContext,
     getOutputDestinationNode: vi.fn(() => ({} as AudioNode)),
-    registerSpatialUpdater: vi.fn((update: () => void) => {
-      updateSpatialAudio = update;
-      return vi.fn();
-    }),
     resolveSpatialTransmission: vi.fn((_source: SpatialAudioPosition, _listener: SpatialAudioPosition) => transmission),
     sfxUiBlip: vi.fn(),
     sfxUiCancel: vi.fn(),
@@ -78,13 +73,14 @@ function setup() {
   const updateStatus = vi.fn();
   const controller = new PianoController({
     state,
+    listener: () => listener,
     audio,
     signalingSend,
     requestPropertyChange,
     updateStatus,
     openHelpViewer: vi.fn(),
   });
-  return { updateStatus, state, audio, controller, item, items, listener, signalingSend, requestPropertyChange, transmission, updateSpatialAudio };
+  return { updateStatus, state, audio, controller, item, items, listener, signalingSend, requestPropertyChange, transmission };
 }
 
 function project(controller: PianoController, item: WorldItem, ids = controls.map(row => row.id)) {
@@ -135,7 +131,7 @@ describe('PianoController spatial audio', () => {
   });
 
   it('updates a remote voice after its item moves and mutes it when the item is deleted', () => {
-    const { controller, item, items, updateSpatialAudio } = setup();
+    const { controller, item, items } = setup();
     controller.playRemoteNote({
       itemId: item.id,
       senderId: 'remote',
@@ -156,12 +152,12 @@ describe('PianoController spatial audio', () => {
     const synth = piano.MockPianoSynth.instances[0]!;
     const spatial = synth.noteOn.mock.calls[0]?.[10] as PianoSpatialSource;
     item.x = 8;
-    updateSpatialAudio();
+    controller.updateSpatialAudio({ x: 3, y: 0, z: 10, acousticZoneId: 'floor:0' });
     expect(spatial.getPosition?.()).toMatchObject({ x: 8, y: item.y, z: item.z });
     items.delete(item.id);
     expect(spatial.getPosition?.()).toBeNull();
     expect(synth.updateSpatialAudio).toHaveBeenCalledWith(
-      expect.objectContaining({ x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' }),
+      { x: 3, y: 0, z: 10, acousticZoneId: 'floor:0' },
       expect.any(Function),
     );
   });

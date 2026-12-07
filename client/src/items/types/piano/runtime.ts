@@ -61,11 +61,11 @@ type PianoControllerDeps = {
       peers: ReadonlyMap<string, { acousticZoneId: string }> };
     player: { id: string | null; x: number; y: number; z: number; acousticZoneId: string };
   };
+  listener: () => SpatialAudioPosition;
   audio: {
     ensureContext: () => Promise<void>;
     context: AudioContext | null;
     getOutputDestinationNode: () => AudioNode | null;
-    registerSpatialUpdater: (update: () => void) => () => void;
     resolveSpatialTransmission: (source: SpatialAudioPosition, listener: SpatialAudioPosition) => AcousticMix;
     sfxUiBlip: () => void;
     sfxUiCancel: () => void;
@@ -99,7 +99,6 @@ export class PianoController {
 
   constructor(deps: PianoControllerDeps) {
     this.deps = deps;
-    this.deps.audio.registerSpatialUpdater(() => this.updateSpatialAudio());
   }
 
   /** Loads piano-mode help content and stores a flattened line view for `?` help while using piano. */
@@ -301,28 +300,23 @@ export class PianoController {
   }
 
   /** Updates held piano voices as the listener, source item, or acoustic route moves. */
-  updateSpatialAudio(): void {
+  updateSpatialAudio(listener: SpatialAudioPosition): void {
     this.pianoSynth.updateSpatialAudio(
-      this.getListenerPosition(),
+      listener,
       (source, listener) => this.deps.audio.resolveSpatialTransmission(source, listener),
     );
   }
 
   private getListenerPosition(): SpatialAudioPosition {
-    return {
-      x: this.deps.state.player.x,
-      y: this.deps.state.player.y,
-      z: this.deps.state.player.z,
-      acousticZoneId: this.deps.state.player.acousticZoneId,
-    };
+    return this.deps.listener();
   }
 
   private getItemSourcePosition(item: WorldItem, listener: SpatialAudioPosition): SpatialAudioPosition {
     if (item.carrierId && item.carrierId === this.deps.state.player.id) {
       return {
-        x: this.deps.state.player.x,
-        y: this.deps.state.player.y,
-        z: this.deps.state.player.z,
+        x: listener.x,
+        y: listener.y,
+        z: listener.z,
         acousticZoneId: listener.acousticZoneId,
         acousticAnchorId: itemAudioId(item.id, 'instrument'),
       };

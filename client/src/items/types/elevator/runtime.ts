@@ -1,7 +1,7 @@
 import { itemAudioId } from '../../../audio/worldAudioIdentity';
 import { createMediaAdapter, type MediaAdapter } from '../../../audio/mediaAdapter';
 import { hearingRadius, type WorldItem } from '../../../state/gameState';
-import { AudioEngine } from '../../../audio/audioEngine';
+import type { AudioEngine } from '../../../audio/audioEngine';
 import { ownSourceRenderer, renderSource, createSourceRenderer, disconnectSourceRenderer, sourceRendererInput, } from '../../../audio/sourceRenderer';
 import { audioDiagnostics } from '../../../audio/diagnostics';
 import { withAudioResources } from '../../../audio/audioResources';
@@ -61,7 +61,7 @@ export class ElevatorAudioRuntime {
   private generation = 0;
 
   constructor(
-    private readonly audio: AudioEngine,
+    private readonly audio: Pick<AudioEngine, 'context' | 'ensureContext' | 'getOutputDestinationNode'>,
     private readonly resolveSoundUrl: (soundPath: string) => string,
     private readonly getSpatialConfig: (item: WorldItem) => ElevatorSpatialConfig,
     private readonly getOccupiedElevatorId: () => string | null,
@@ -85,33 +85,24 @@ export class ElevatorAudioRuntime {
     }
   }
 
-  async setLayerEnabled(
-    enabled: boolean,
-    items: Iterable<WorldItem>,
-    listenerPosition: { x: number; y: number; z: number },
-  ): Promise<void> {
+  setLayerEnabled(enabled: boolean): void {
+    if (enabled === this.layerEnabled) return;
     this.layerEnabled = enabled;
-    if (!enabled) {
-      this.cleanupAll();
-      return;
-    }
-    await this.sync(items, listenerPosition);
+    if (!enabled) this.cleanupAll();
   }
 
   async sync(
     items: Iterable<WorldItem>,
-    listenerPosition: { x: number; y: number; z: number },
+    listener: { x: number; y: number; z: number },
+    isCurrentItem: (item: WorldItem) => boolean = () => true,
   ): Promise<void> {
-    if (!this.layerEnabled) {
-      this.cleanupAll();
-      return;
-    }
+    if (!this.layerEnabled) return;
     const validIds = new Set<string>();
     const generation = this.generation;
     let audioCtx = this.audio.context;
 
     for (const item of items) {
-      if (!this.shouldPlay(item, listenerPosition)) {
+      if (!this.shouldPlay(item, listener)) {
         this.cleanup(item.id);
         continue;
       }
@@ -122,7 +113,7 @@ export class ElevatorAudioRuntime {
         if (!this.layerEnabled || generation !== this.generation) return;
         audioCtx = this.audio.context;
       }
-      if (!audioCtx) continue;
+      if (!audioCtx || !isCurrentItem(item)) continue;
 
       this.createOutput(audioCtx, item);
     }

@@ -89,7 +89,7 @@ export class AudioEngine {
   private localPlaybackGeneration = 0;
   private readonly activeSpatialSamples = new Set<ActiveSpatialSampleRuntime>();
   private readonly peerAttachments = new WeakMap<SpatialPeerRuntime, () => void>();
-  private readonly spatialUpdaters = new Set<() => void>();
+  private readonly spatialUpdaters = new Set<(listener: SpatialAudioPosition) => void>();
   private spatialTransmissionResolver: SpatialTransmissionResolver = () => ({ gain: 1, lowpassHz: 20_000 });
 
   private outboundSource: MediaStreamAudioSourceNode | null = null;
@@ -265,7 +265,7 @@ export class AudioEngine {
     if (this.audioCtx) configureSpatialAudio(this.audioCtx, this.spatialMode, this.outputMode, this.facingDeg);
   }
 
-  registerSpatialUpdater(update: () => void): () => void {
+  registerSpatialUpdater(update: (listener: SpatialAudioPosition) => void): () => void {
     this.spatialUpdaters.add(update);
     return () => this.spatialUpdaters.delete(update);
   }
@@ -429,7 +429,7 @@ export class AudioEngine {
   updateSpatialSamples(playerPosition: SpatialAudioPosition): void {
     if (!this.audioCtx) return;
     sourceRegistry(this.audioCtx).listeners.set('local', playerPosition);
-    for (const update of this.spatialUpdaters) update();
+    for (const update of this.spatialUpdaters) update(playerPosition);
     for (const sample of Array.from(this.activeSpatialSamples)) {
       this.applySpatialSampleRuntime(sample, playerPosition);
     }
