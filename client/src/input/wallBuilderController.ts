@@ -16,7 +16,7 @@ type PropertyId = 'soundTransmission' | 'occlusionLowpassHz' | 'contactSound';
 
 /** Own wall authoring while the World Builder routes categories and shared prompts. */
 export function createWallBuilderController(deps: WorldBuilderDeps, back: () => void) {
-  function definition(id: string): BuilderField { return fields.field(id) ?? builderField(deps.state.builderCatalog, 'wall', id)!; }
+  function definition(id: string): BuilderField { return fields.field(id) ?? builderField(deps.state.session.builderCatalog, 'wall', id)!; }
   function wallActions(): (BuilderField & { id: WallAction })[] {
     return fields.fields().filter((row) => row.section !== 'properties') as (BuilderField & { id: WallAction })[];
   }
@@ -40,7 +40,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
   const fieldEditor = createFieldEditorSession({ state: deps.state.ui, status: deps.updateStatus,
     cue: ok => ok ? deps.confirm() : deps.cancel(), setReplace: deps.setReplaceTextOnNextType,
     text: deps.applyTextInputEdit, enter: () => { deps.state.ui.mode = 'worldBuilderPropertyEdit'; } });
-  function allowed(): boolean { return builderCategoryPresent(deps.state.builderCatalog, 'wall'); }
+  function allowed(): boolean { return builderCategoryPresent(deps.state.session.builderCatalog, 'wall'); }
   function ensureAccess(): boolean {
     if (allowed()) return true;
     reset(); deps.state.ui.mode = 'normal'; deps.updateStatus('World Builder permission required.'); deps.cancel(); return false;
@@ -51,7 +51,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
     fields.set(property, value, undefined, true, expectedRevision); return true;
   }
   function selectedWall(): WallStructure | null {
-    if (!selectedWallId || !deps.state.structures.has(selectedWallId)) return null;
+    if (!selectedWallId || !deps.state.world.structures.has(selectedWallId)) return null;
     return fields.entity() as WallStructure | null;
   }
 
@@ -79,7 +79,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
   }
 
   function refreshWallRows(selectedId = navigation.selectedId): void {
-    const walls = [...deps.state.structures.values()].sort((a, b) =>
+    const walls = [...deps.state.world.structures.values()].sort((a, b) =>
       compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
     wallRows = [
       definition('add'),
@@ -92,13 +92,13 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
     fieldEditor.reset();
     fields.reset();
     if (!keepRequests) wallRequests.reset();
-    if (!deps.state.serverCapabilities.includes('builder_action_ids')) {
+    if (!deps.state.session.serverCapabilities.includes('builder_action_ids')) {
       deps.updateStatus('Update this server to edit walls.');
       deps.state.ui.mode = 'normal';
       deps.cancel();
       return;
     }
-    if (!builderField(deps.state.builderCatalog, 'wall', 'add')) {
+    if (!builderField(deps.state.session.builderCatalog, 'wall', 'add')) {
       deps.updateStatus('Wall builder definitions are unavailable. Reconnect to update them.');
       deps.state.ui.mode = 'normal';
       deps.cancel();
@@ -113,7 +113,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
   function reconcileWalls(): void {
     if (deps.state.ui.mode === 'worldBuilderWallList') refreshWallRows();
     else if (['worldBuilderWallActions', 'worldBuilderPropertyList', 'worldBuilderPropertyEdit'].includes(deps.state.ui.mode)
-      && selectedWallId && !deps.state.structures.has(selectedWallId)) openWallList(selectedWallId);
+      && selectedWallId && !deps.state.world.structures.has(selectedWallId)) openWallList(selectedWallId);
     else if (selectedWallId) fields.refresh();
   }
 
@@ -176,7 +176,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
         deps.announceMenuEntry('Wall presets', getPropertyOptions(typeMetadata())[0].label);
         return;
       }
-      const wall = deps.state.structures.get(id);
+      const wall = deps.state.world.structures.get(id);
       if (wall) openWallActions(wall);
       else openWallList(id);
     }, 'Walls', back);
@@ -317,7 +317,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
       announcePropertyValue(deps.updateStatus, message.message);
       deps.confirm();
       if (message.action === 'add' && message.structureId) {
-        const wall = deps.state.structures.get(message.structureId);
+        const wall = deps.state.world.structures.get(message.structureId);
         if (wall) openWallActions(wall);
       }
     }

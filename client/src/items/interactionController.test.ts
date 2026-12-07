@@ -8,9 +8,9 @@ import { closeItemSessionUi } from '../input/itemSessionLifecycle';
 import { handleListControlKey } from '../input/listController';
 function setup(kind = 'whiteboard') {
   const state = createInitialState();
-  state.player.id = 'self';
+  state.player.identify('self');
   const item = { id: 'item', type: kind, title: 'Example', x: state.player.x, y: state.player.y, z: state.player.z, params: {}, version: 1, occupiedOffsets: [{ x: 0, y: 0 }] } as WorldItem;
-  state.items.set(item.id, item);
+  state.world.upsert('items', item);
   const status = vi.fn(), send = vi.fn(), applyTextInputEdit = vi.fn();
   const confirmation = createConfirmationController({ state: state.ui, announceMenuEntry: status, updateStatus: status, blip: vi.fn(), cancel: vi.fn() });
   const controller = createInteractionController({ state, send, status, confirm: confirmation.open, closeConfirmation: confirmation.close, blip: vi.fn(), cancel: vi.fn(), applyTextInputEdit, setReplaceTextOnNextType: vi.fn() });
@@ -101,7 +101,7 @@ describe('server-authored ordinary interactions', () => {
   it('closes the owned confirmation when access is lost', () => {
     const t = setup();
     t.show({ id: 'erase', kind: 'confirm', title: 'Erase?', submit: { id: 'erase' } });
-    t.state.items.delete('item');
+    t.state.world.remove('items', 'item');
     t.controller.reconcile();
     expect(t.state.ui.mode).toBe('confirmYesNo');
     t.controller.closed({ type: 'item_session_closed', kind: 'interaction', itemId: 'item', sessionId: 'session', reason: '' });
@@ -151,9 +151,9 @@ describe('authoritative interaction lifecycle', () => {
     const t = setup('widget');
     t.item.endX = t.item.x + 2;
     t.show(list);
-    t.state.player.x++; t.controller.reconcile();
+    t.state.player.applyPosition({ ...t.state.player.snapshot, x: t.state.player.x + 1 }); t.controller.reconcile();
     expect(t.state.ui.mode).toBe('itemInteraction');
-    t.state.player.x += 20; t.controller.reconcile();
+    t.state.player.applyPosition({ ...t.state.player.snapshot, x: t.state.player.x + 20 }); t.controller.reconcile();
     expect(t.state.ui.mode).toBe('itemInteraction');
     t.controller.closed({ type: 'item_session_closed', kind: 'interaction', itemId: 'item', sessionId: 'old', reason: '' });
     expect(t.state.ui.mode).toBe('itemInteraction');

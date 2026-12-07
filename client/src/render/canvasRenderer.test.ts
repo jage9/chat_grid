@@ -24,16 +24,16 @@ it('draws the elevator footprint only on its served stops alongside ordinary bou
     createdBy: 'owner', updatedBy: 'owner', createdAt: 0, updatedAt: 0, version: 1,
     capabilities: [], params: { floorZs: [0, 40] }, occupiedOffsets: [{ x: 0, y: 0 }],
   };
-  state.items.set(car.id, car);
-  state.items.set('widget', { ...car, id: 'widget', type: 'widget', x: 7, params: {} });
+  state.world.upsert('items', car);
+  state.world.upsert('items', { ...car, id: 'widget', type: 'widget', x: 7, params: {} });
   const renderer = new CanvasRenderer(canvas);
 
-  state.player.z = 20;
+  state.player.applyPosition({ ...state.player.snapshot, z: 20 });
   renderer.draw(state);
   expect(context.fillRect).not.toHaveBeenCalledWith(40, 330, 10, 10);
   expect(context.fillRect).toHaveBeenCalledWith(70, 330, 10, 10);
   context.fillRect.mockClear();
-  state.player.z = 40;
+  state.player.applyPosition({ ...state.player.snapshot, z: 40 });
   renderer.draw(state);
   expect(context.fillRect).toHaveBeenCalledWith(40, 330, 10, 10);
 });
@@ -48,9 +48,8 @@ describe('incline rendering', () => {
     };
     const canvas = { width: 410, height: 410, getContext: () => context } as unknown as HTMLCanvasElement;
     const state = createInitialState();
-    state.platforms.clear();
-    state.player.z = z;
-    state.inclines.set('ladder', { id: 'ladder', name: 'Ladder', startX: 5, startY: 5, startZ: 0,
+    state.player.applyPosition({ ...state.player.snapshot, z: z });
+    state.world.upsert('inclines', { id: 'ladder', name: 'Ladder', startX: 5, startY: 5, startZ: 0,
       direction: 'east', length, stepLengthTenths: 0, heightChangeTenths, travelTimeMs: 1000 });
     new CanvasRenderer(canvas).draw(state);
     expect(painted.filter(entry => entry.color === '#a16207')).toEqual([
@@ -79,9 +78,8 @@ describe('incline rendering', () => {
     const canvas = { width: 410, height: 410, getContext: () => context,
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 410, height: 410 }) } as unknown as HTMLCanvasElement;
     const state = createInitialState();
-    state.platforms.clear();
-    state.player = { ...state.player, x, y, z };
-    state.inclines.set('ramp', { id: 'ramp', name: 'Long ramp', startX: 1000, startY: 2000, startZ: 0,
+    state.player.applyPosition({ ...state.player.snapshot, x, y, z });
+    state.world.upsert('inclines', { id: 'ramp', name: 'Long ramp', startX: 1000, startY: 2000, startZ: 0,
       direction, length: 1000, heightChangeTenths, travelTimeMs: 200 });
     const renderer = new CanvasRenderer(canvas);
     renderer.draw(state);

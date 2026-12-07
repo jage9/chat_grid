@@ -110,8 +110,8 @@ it.each([false, true])('ends a replaced session once without clearing another ta
   const dom = createAuthDom();
   document.body.replaceChildren(...Object.values(dom));
   const state = createInitialState();
-  state.running = !connecting;
-  state.peers.set('old-peer', { id: 'old-peer', nickname: 'Peer', x: 0, y: 0, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' });
+  state.session.setConnected(!connecting);
+  state.world.upsert('peers', { id: 'old-peer', nickname: 'Peer', x: 0, y: 0, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' });
   const retry = new AbortController();
   const stopMedia = vi.fn();
   const cleanupVoice = vi.fn();
@@ -140,7 +140,7 @@ it.each([false, true])('ends a replaced session once without clearing another ta
     const auth = createAuthController({
       dom, authPolicyStorageKey: 'test', authSessionCookieSetUrl: '/session/set',
       authSessionCookieClearUrl: '/session/clear', authSessionCookieClientHeader: 'test',
-      initialAuthUsername: 'user', isRunning: () => state.running,
+      initialAuthUsername: 'user', isRunning: () => state.session.running,
       isConnecting: () => connecting && !retry.signal.aborted, setConnecting: vi.fn(),
       onVoiceGrant: vi.fn(), signalingSend, disconnect, saveAuthUsername,
       setConnectionStatus: connectionStatus, updateStatus: vi.fn(), pushChatMessage: vi.fn(),
@@ -158,8 +158,8 @@ it.each([false, true])('ends a replaced session once without clearing another ta
     expect(stopMedia).toHaveBeenCalledOnce();
     expect(cleanupVoice).toHaveBeenCalledOnce();
     expect(signalingDisconnect).toHaveBeenCalledOnce();
-    expect(state.running).toBe(false);
-    expect(state.peers.size).toBe(0);
+    expect(state.session.running).toBe(false);
+    expect(state.world.peers.size).toBe(0);
     expect(auth.getAuthUserId()).toBe('');
     expect(auth.getVoiceSendAllowed()).toBe(false);
     expect(dom.authPassword.value).toBe('');
@@ -296,7 +296,7 @@ it.each([false, true])('tears down a pending auth connection and announces its t
   auth = createAuthController({
     dom, authPolicyStorageKey: 'test', authSessionCookieSetUrl: '/session/set',
     authSessionCookieClearUrl: '/session/clear', authSessionCookieClientHeader: 'test',
-    initialAuthUsername: settings.loadAuthUsername(), isRunning: () => state.running,
+    initialAuthUsername: settings.loadAuthUsername(), isRunning: () => state.session.running,
     isConnecting: () => false, setConnecting: vi.fn(),
     onVoiceGrant: vi.fn(), signalingSend: vi.fn(), disconnect: (reason) => {
       abort.abort();

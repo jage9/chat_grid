@@ -34,14 +34,14 @@ describe('signed platform world coordinates', () => {
 
   it.each(['remove', 'shrink'] as const)('applies %s geometry before cancelling travel and applying the server relocation', async (change) => {
     const state = createInitialState();
-    state.player.id = 'self';
-    state.player.x = -5;
-    state.player.y = -4;
-    state.player.z = -40;
-    state.platforms.set('island', { id: 'island', name: 'Island', startX: -10, startY: -9, endX: -1, endY: -2, z: -40 });
+    state.player.identify('self');
+    state.player.applyPosition({ ...state.player.snapshot, x: -5 });
+    state.player.applyPosition({ ...state.player.snapshot, y: -4 });
+    state.player.applyPosition({ ...state.player.snapshot, z: -40 });
+    state.world.upsert('platforms', { id: 'island', name: 'Island', startX: -10, startY: -9, endX: -1, endY: -2, z: -40 });
     const handlePlatformGeometryChanged = vi.fn(() => {
-      if (change === 'remove') expect(state.platforms.has('island')).toBe(false);
-      else expect(state.platforms.get('island')?.startX).toBe(-3);
+      if (change === 'remove') expect(state.world.platforms.has('island')).toBe(false);
+      else expect(state.world.platforms.get('island')?.startX).toBe(-3);
     });
     const provided = { environmentProfiles: new EnvironmentProfiles(), state, handlePlatformGeometryChanged, peerManager: {} };
     const deps = new Proxy(provided, {
@@ -50,7 +50,7 @@ describe('signed platform world coordinates', () => {
     const handler = createOnMessageHandler(deps);
     await handler(incomingMessageSchema.parse(change === 'remove'
       ? { type: 'platform_remove', platformId: 'island' }
-      : { type: 'platform_upsert', platform: { ...state.platforms.get('island'), startX: -3 } }));
+      : { type: 'platform_upsert', platform: { ...state.world.platforms.get('island'), startX: -3 } }));
     expect(handlePlatformGeometryChanged).toHaveBeenCalledOnce();
     expect(state.player.x).toBe(-5);
     await handler(incomingMessageSchema.parse({

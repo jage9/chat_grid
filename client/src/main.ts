@@ -94,6 +94,7 @@ import {
   itemTypeLabel,
 } from './items/itemRegistry';
 import { createItemInteractionController } from './items/itemInteractionController';
+import { bindSessionMenuAccess } from './input/sessionMenuAccess';
 import { createItemPropertyEditor } from './items/itemPropertyEditor';
 import { createMenuCursor } from './input/menuCursor';
 import { createItemPropertyPresentation } from './items/itemPropertyPresentation';
@@ -383,7 +384,7 @@ const ambianceRuntime = new AmbianceRuntime(audio, resolveWorldAcousticMix, (ref
 });
 
 function reportLocalPlaybackFailure(itemId: string): void {
-  const item = state.items.get(itemId);
+  const item = state.world.items.get(itemId);
   if (item) console.warn('Item audio playback failed', item.id, item.title);
 }
 
@@ -408,7 +409,7 @@ const elevatorAudioRuntime = new ElevatorAudioRuntime(
   audio,
   resolveIncomingSoundUrl,
   getItemSpatialConfig,
-  () => state.elevatorItemId,
+  () => state.player.elevatorItemId,
   (item) => resolveWorldAcousticMix({
     ...elevatorCarPosition(item), acousticZoneId: elevatorAcousticZoneId(item.id), acousticAnchorId: itemAudioId(item.id, 'cabin'),
   }, currentListener()),
@@ -443,7 +444,7 @@ let commandPaletteItemId: string | undefined;
 let mainCommandRows: Array<CommandDescriptor<MainPaletteCommand>> = [];
 const mainCommandMenu = createMainCommandMenu(packet => signaling.send(packet));
 const commandText = createCommandText(packet => signaling.send(packet), (id, prompt, targetId) => {
-  if (!state.running || deviceSettings.isOpen() || ui.mode !== (targetId ? 'listUsers' : 'normal')) return;
+  if (!state.session.running || deviceSettings.isOpen() || ui.mode !== (targetId ? 'listUsers' : 'normal')) return;
   if (targetId && selectedReadoutId('users') !== targetId) return;
   commandCompose.open(id, prompt, targetId);
 }, reason => { updateStatus(reason); audio.sfxUiCancel(); });
@@ -456,7 +457,7 @@ function requestNormalCommands(ready: () => void): boolean {
     mainHelpAvailable: mainHelpViewerLines.length > 0,
     chatMessageCount: messageBuffer.length > 0,
   }, rows => {
-    if (!state.running || state.player.id !== owner || ui.mode !== mode) return;
+    if (!state.session.running || state.player.id !== owner || ui.mode !== mode) return;
     mainCommandRows = rows;
     ready();
   });
@@ -514,13 +515,13 @@ const commandCompose = createCommandComposeController({
 });
 const microphoneGain = createMicrophoneGainEditor({
   ...localTextEditor, metadata: MIC_GAIN_METADATA,
-  available: () => state.running && ui.mode === 'normal' && state.commandAccess?.openMicGainEdit === true && !deviceSettings.isOpen(),
+  available: () => state.session.running && ui.mode === 'normal' && state.session.commandAccess?.openMicGainEdit === true && !deviceSettings.isOpen(),
   active: () => ui.mode === 'micGainEdit',
   enter: () => { ui.mode = 'micGainEdit'; focusGrid(); },
   leave: () => { ui.mode = 'normal'; if (!deviceSettings.isOpen()) focusGrid(); },
   ensureCapture: () => microphoneCapture.ensureForLocalUse(),
   releaseUnusedCapture: () => {
-    if (!audio.isLoopbackEnabled() && !deviceSettings.isOpen() && !state.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
+    if (!audio.isLoopbackEnabled() && !deviceSettings.isOpen() && !state.session.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
   },
   getLoopback: () => audio.isLoopbackEnabled(),
   setLoopback: enabled => audio.setLoopbackEnabled(enabled),
@@ -533,13 +534,13 @@ const microphoneGain = createMicrophoneGainEditor({
 });
 
 const peerManager = new PeerManager(audio, updateStatus, {
-  isSessionRunning: () => state.running,
+  isSessionRunning: () => state.session.running,
   requestToken: () => {
-    if (state.serverCapabilities.includes('livekit_voice')) signaling.send({ type: 'livekit_token_request' });
+    if (state.session.serverCapabilities.includes('livekit_voice')) signaling.send({ type: 'livekit_token_request' });
   },
 });
 
-peerManager.setVoiceMuteResolver((peer) => voiceMutes.isMuted(state.peers.get(peer.id) ?? peer));
+peerManager.setVoiceMuteResolver((peer) => voiceMutes.isMuted(state.world.peers.get(peer.id) ?? peer));
 
 const teleportTransition = new TeleportTransitionController({
   setWorldTransitionGain: (gain, durationMs) => audio.setWorldTransitionGain(gain, durationMs),
@@ -578,7 +579,7 @@ const teleportTransition = new TeleportTransitionController({
 
 const mediaSession = new MediaSession({
   isVoiceSendAllowed: () => authController.getVoiceSendAllowed(),
-  isRunning: () => state.running,
+  isRunning: () => state.session.running,
   audio,
   peerManager,
   settings,
@@ -594,8 +595,8 @@ const mediaSession = new MediaSession({
   micInputGainStep: MIC_INPUT_GAIN_STEP,
 });
 const microphoneCapture = createMicrophoneCapture({
-  isRunning: () => state.running,
-  isVoiceConfigured: () => state.serverCapabilities.includes('livekit_voice'),
+  isRunning: () => state.session.running,
+  isVoiceConfigured: () => state.session.serverCapabilities.includes('livekit_voice'),
   isVoiceSendAllowed: () => authController.getVoiceSendAllowed(),
   hasCapture: () => mediaSession.getOutboundStream() !== null,
   preferredInputDeviceId: () => mediaSession.getPreferredInputDeviceId(),
@@ -664,8 +665,8 @@ const authController = createAuthController({
   authSessionCookieClearUrl: AUTH_SESSION_COOKIE_CLEAR_URL,
   authSessionCookieClientHeader: AUTH_SESSION_COOKIE_CLIENT_HEADER,
   initialAuthUsername: settings.loadAuthUsername(),
-  isRunning: () => state.running,
-  isVoiceConfigured: () => state.serverCapabilities.includes('livekit_voice'),
+  isRunning: () => state.session.running,
+  isVoiceConfigured: () => state.session.serverCapabilities.includes('livekit_voice'),
   isConnecting: () => mediaSession.isConnecting(),
   setConnecting: (value) => mediaSession.setConnecting(value),
   onVoiceGrant: () => mediaSession.applyMicrophonePolicy(),
@@ -737,8 +738,8 @@ const effectEditor = createEffectEditor({
       else updateStatus('Enable the microphone to preview voice effects.');
       return;
     }
-    const item = state.items.get(id);
-    const ambiance = state.ambiances.get(id);
+    const item = state.world.items.get(id);
+    const ambiance = state.world.ambiances.get(id);
     const url = target === 'platform' || target === 'region' ? resolveIncomingSoundUrl('/sounds/roll.ogg') : target === 'item'
       ? resolveIncomingSoundUrl(String(item?.soundPlayback?.url ?? item?.params.emitSound ?? item?.emitSound ?? ''))
       : ambianceRuntime.soundType(ambiance?.soundId ?? '')?.url;
@@ -782,14 +783,14 @@ const confirmationController = createConfirmationController({
 });
 const doorControls = createDoorControls({
   sendBuilder: (packet) => signaling.send(packet),
-  getFields: () => state.builderCatalog.door ?? [],
+  getFields: () => state.session.builderCatalog.door ?? [],
   blip: () => audio.sfxUiBlip(),
   textState: ui,
   applyTextInputEdit,
   setReplaceTextOnNextType,
   getMode: () => ui.mode,
   setMode: (mode) => { ui.mode = mode; },
-  getWall: (id) => state.structures.get(id),
+  getWall: (id) => state.world.structures.get(id),
   send: (message) => signaling.send(message),
   choose: (request): void => worldBuilderController.openOptionSelector(request),
   closeChoice: (request) => optionSelector.close(request),
@@ -830,7 +831,7 @@ const itemActionRequests = createItemActionRequests({
 });
 const worldReadouts = createWorldReadouts({
   send: (packet) => signaling.send(packet),
-  context: () => `${ui.mode}:${state.player.id}:${state.running}`,
+  context: () => `${ui.mode}:${state.player.id}:${state.session.running}`,
 });
 const itemPropertyNavigation = createMenuCursor();
 const itemInteractionController = createItemInteractionController({
@@ -970,7 +971,7 @@ async function loadChangelog(): Promise<void> {
 
 /** Announces status text via ARIA with brief de-duplication and auto-clear timing. */
 function updateStatus(message: string): void {
-  if (!state.running) {
+  if (!state.session.running) {
     return;
   }
   const normalized = String(message)
@@ -1067,7 +1068,7 @@ function setPeerListenGainForNickname(nickname: string, gain: number): void {
 
 /** Applies stored listen-gain preferences to currently known peer runtimes. */
 function applyConfiguredPeerListenGains(): void {
-  for (const [peerId, peerState] of state.peers.entries()) {
+  for (const [peerId, peerState] of state.world.peers.entries()) {
     peerManager.setPeerListenGain(peerId, getPeerListenGainForNickname(peerState.nickname));
   }
 }
@@ -1075,7 +1076,7 @@ function applyConfiguredPeerListenGains(): void {
 /** Applies current layer toggles to peer voice, media streams, and item emitters. */
 async function applyAudioLayerState(layers: Readonly<AudioLayerState>, isCurrent: () => boolean): Promise<void> {
   if (!layers.world) worldAudio.cleanup();
-  ambianceRuntime.update(state.ambiances.values(), currentListener(), layers.world && state.running);
+  ambianceRuntime.update(state.world.ambiances.values(), currentListener(), layers.world && state.session.running);
   audio.setVoiceLayerEnabled(layers.voice);
   if (layers.voice) {
     await peerManager.resumeRemoteAudio();
@@ -1083,16 +1084,16 @@ async function applyAudioLayerState(layers: Readonly<AudioLayerState>, isCurrent
     peerManager.suspendRemoteAudio();
   }
   if (!isCurrent()) return;
-  await radioRuntime.setLayerEnabled(layers.media, state.items.values(), currentListener());
+  await radioRuntime.setLayerEnabled(layers.media, state.world.items.values(), currentListener());
   if (!isCurrent()) return;
-  await itemEmitRuntime.setLayerEnabled(layers.item, state.items.values(), currentListener());
+  await itemEmitRuntime.setLayerEnabled(layers.item, state.world.items.values(), currentListener());
   if (!isCurrent()) return;
-  await elevatorAudioRuntime.setLayerEnabled(layers.item, state.items.values(), currentListener());
+  await elevatorAudioRuntime.setLayerEnabled(layers.item, state.world.items.values(), currentListener());
 }
 
 /** Refresh nearby audio sources as the listener walks or travels past them. */
 async function refreshAudioSubscriptions(force = false): Promise<void> {
-  if (!state.running) return;
+  if (!state.session.running) return;
   const now = Date.now();
   const listener = currentListener();
   const tileX = Math.round(listener.x);
@@ -1112,9 +1113,9 @@ async function refreshAudioSubscriptions(force = false): Promise<void> {
   lastSubscriptionRefreshTileY = tileY;
   lastSubscriptionRefreshTileZ = tileZ;
   try {
-    await radioRuntime.sync(state.items.values(), listener);
-    await itemEmitRuntime.sync(state.items.values(), listener);
-    await elevatorAudioRuntime.sync(state.items.values(), listener);
+    await radioRuntime.sync(state.world.items.values(), listener);
+    await itemEmitRuntime.sync(state.world.items.values(), listener);
+    await elevatorAudioRuntime.sync(state.world.items.values(), listener);
   } finally {
     subscriptionRefreshInFlight = false;
     if (subscriptionRefreshPending) {
@@ -1141,7 +1142,7 @@ function handleSignalingStatus(message: string): void {
   if (message === 'Connected.') {
     return;
   }
-  if (message === 'Disconnected.' && state.running && !reconnectInFlight) {
+  if (message === 'Disconnected.' && state.session.running && !reconnectInFlight) {
     reportConnectionStatus('Disconnected from server. Reconnecting...');
     void reconnectAfterSocketClose();
     return;
@@ -1306,7 +1307,7 @@ function openHelpViewer(lines: string[], returnMode: GameMode = 'normal'): void 
 
 /** Returns held items and items occupying the current square for action selection. */
 function getCurrentInteractionItems(): WorldItem[] {
-  return itemActionRequests.order().map(id => state.items.get(id)).filter((item): item is WorldItem => Boolean(item));
+  return itemActionRequests.order().map(id => state.world.items.get(id)).filter((item): item is WorldItem => Boolean(item));
 }
 
 /** Opens the shared item-selection flow for the provided context and items. */
@@ -1471,40 +1472,40 @@ function currentListener(): SpatialAudioPosition {
 /** Main animation/update loop for movement, spatial audio, and rendering. */
 function gameLoop(): void {
   mobileControls?.sync();
-  if (!state.running) {
+  if (!state.session.running) {
     travelatorPresentation.cleanup();
     peerTravelatorAudio.cleanup();
     return;
   }
 
-  const canRideTravelator = !activeTeleport && !teleportTransition.isActive() && !state.elevatorItemId;
+  const canRideTravelator = !activeTeleport && !teleportTransition.isActive() && !state.player.elevatorItemId;
   if (!canRideTravelator) travelatorPresentation.cleanup();
   if (canRideTravelator) travelatorPresentation.observe(audioLayerPreferences.isEnabled('world'));
   handleMovement();
   void refreshAudioSubscriptions();
   const listenerPosition = currentListener();
-  peerTravelatorAudio.update(state.peers.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
+  peerTravelatorAudio.update(state.world.peers.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
   peerManager.updateVoiceAcoustics();
   audio.setListenerFacing(state.player.facingDeg);
-  ambianceRuntime.update(state.ambiances.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
+  ambianceRuntime.update(state.world.ambiances.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
   audio.updateSpatialAudio(peerManager.getPeers(), listenerPosition);
   audio.updateSpatialSamples(listenerPosition);
-  radioRuntime.updateSpatialAudio(state.items, listenerPosition);
-  itemEmitRuntime.updateSpatialAudio(state.items, listenerPosition);
-  elevatorAudioRuntime.updateSpatialAudio(state.items, listenerPosition);
-  renderer.draw(activeTeleport ? { ...state, player: { ...state.player, ...listenerPosition } } : state);
+  radioRuntime.updateSpatialAudio(state.world.items, listenerPosition);
+  itemEmitRuntime.updateSpatialAudio(state.world.items, listenerPosition);
+  elevatorAudioRuntime.updateSpatialAudio(state.world.items, listenerPosition);
+  renderer.draw(state, activeTeleport ? { ...state.player.snapshot, ...listenerPosition } : state.player.snapshot);
   requestAnimationFrame(gameLoop);
 }
 
 const movementInput = createMovementController({
   state,
-  blocked: () => !state.running || ui.mode !== 'normal' || deviceSettings.isOpen()
-    || Boolean(activeTeleport || teleportTransition.isActive() || state.elevatorItemId),
+  blocked: () => !state.session.running || ui.mode !== 'normal' || deviceSettings.isOpen()
+    || Boolean(activeTeleport || teleportTransition.isActive() || state.player.elevatorItemId),
   hasMovementFocus: () => document.activeElement === dom.canvas,
   policy: () => movementPolicy,
   fallbackInterval: () => movementTickMs,
   relativeToFacing: () => audio.getSpatialMode() === 'hrtf',
-  canClimb: direction => state.commandAccess?.[climbCommand[direction]] === true,
+  canClimb: direction => state.session.commandAccess?.[climbCommand[direction]] === true,
   send: intent => { signaling.send(intent); },
   now: () => Date.now(),
 });
@@ -1527,7 +1528,7 @@ async function setupLocalMedia(audioDeviceId = ''): Promise<void> {
 /** Runs a short RMS sample to estimate and apply a usable microphone input gain. */
 async function calibrateMicInputGain(): Promise<void> {
   await mediaSession.calibrateMicInputGain(clampMicInputGain, persistMicInputGain);
-  if (!state.serverCapabilities.includes('livekit_voice') && !audio.isLoopbackEnabled()) stopLocalMedia();
+  if (!state.session.serverCapabilities.includes('livekit_voice') && !audio.isLoopbackEnabled()) stopLocalMedia();
 }
 
 /** Stops local capture tracks and clears outbound stream references. */
@@ -1563,7 +1564,7 @@ function startHeartbeat(): void {
   heartbeatAwaitingPong = false;
   sendHeartbeatPing();
   heartbeatTimerId = window.setInterval(() => {
-    if (!state.running) return;
+    if (!state.session.running) return;
     const heartbeat = nextHeartbeatState(heartbeatMissedPongs, !heartbeatAwaitingPong);
     heartbeatMissedPongs = heartbeat.missedPongs;
     if (heartbeat.stale) {
@@ -1586,7 +1587,7 @@ async function reconnectAfterSocketClose(): Promise<void> {
 
 /** Reconnects after disconnect with delay and bounded retry attempts. */
 async function reconnectWithRetry(reason: 'heartbeat' | 'socketClose'): Promise<void> {
-  if (reconnectInFlight || !state.running) return;
+  if (reconnectInFlight || !state.session.running) return;
   doorControls.close();
   // Tear down the interrupted session before starting a cancellable retry sequence.
   disconnect();
@@ -1614,7 +1615,7 @@ async function reconnectWithRetry(reason: 'heartbeat' | 'socketClose'): Promise<
     if (reconnectAbort === controller) {
       reconnectAbort = null;
       reconnectInFlight = false;
-      if (!state.running) dom.disconnectButton.classList.add('hidden');
+      if (!state.session.running) dom.disconnectButton.classList.add('hidden');
     }
   }
 }
@@ -1636,7 +1637,7 @@ async function handleAuthResult(message: Extract<IncomingMessage, { type: 'auth_
   if (message.nickname) {
     const resolved = message.nickname;
     if (resolved) {
-      state.player.nickname = resolved;
+      state.player.setNickname(resolved);
     }
   }
   await authController.handleAuthResult(message);
@@ -1689,7 +1690,7 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
     state,
     dom,
     updateStatus: (message) => {
-      if (!state.running) {
+      if (!state.session.running) {
         setConnectionStatus(message);
         return;
       }
@@ -1724,7 +1725,6 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
       activeTeleportLoopToken += 1;
       activeTeleport = null;
       ambianceRuntime.cleanup();
-      state.ambiances.clear();
       itemEmitRuntime.cleanupAll();
       elevatorAudioRuntime.cleanupAll();
     },
@@ -1736,7 +1736,7 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
 
 /** Performs end-to-end connect flow: validation, media setup, then signaling connection. */
 async function connect(): Promise<void> {
-  if (state.running) return;
+  if (state.session.running) return;
   void audio.ensureContext().catch(() => undefined);
   doorControls.close();
   cancelReconnect();
@@ -1767,8 +1767,7 @@ function disconnect(terminalReason?: string): void {
   voiceEnvironmentIds.clear();
   soundLibrary.close();
   soundCatalog.clear();
-  state.commandAccess = undefined;
-  state.serverCapabilities = [];
+  state.session.reset();
   mainCommandMenu.cancel();
   commandText.cancel();
   commandCompose.reset();
@@ -1808,11 +1807,13 @@ function disconnect(terminalReason?: string): void {
 async function connectLiveKit(url: string, token: string): Promise<void> {
   try {
     if (!await peerManager.connectToRoom(url, token)) return;
-    for (const peer of state.peers.values()) peerManager.ensurePeer(peer.id, peer);
+    for (const peer of state.world.peers.values()) peerManager.ensurePeer(peer.id, peer);
   } catch (error) {
     console.error('LiveKit connection failed:', error);
   }
 }
+
+bindSessionMenuAccess(state.session, ui, reason => { updateStatus(reason); audio.sfxUiCancel(); });
 
 const onAppMessage = createOnMessageHandler({
   handleSoundLibraryResult: soundLibrary.result,
@@ -1915,7 +1916,7 @@ const onAppMessage = createOnMessageHandler({
   audioUiCancel: () => audio.sfxUiCancel(),
   recomputeActiveItemPropertyKeys,
   getItemPropertyValue,
-  getItemById: (itemId) => state.items.get(itemId),
+  getItemById: (itemId) => state.world.items.get(itemId),
   shouldAnnounceItemPropertyEcho: (itemId) => itemPropertyEditor.shouldAnnounceEcho(itemId),
   formatItemPropertyEcho: (previous, item, field, value) => itemBehaviorRegistry.formatPropertyEcho(previous, item, field, value),
   getSelectedItemPropertyKey: () => itemPropertyNavigation.selectedId,
@@ -1971,7 +1972,7 @@ const onAppMessage = createOnMessageHandler({
     ui.resetNavigation();
     state.editingPropertyKey = null;
     movementInput.reset();
-    state.elevatorItemId = null;
+    state.player.occupyElevator(null);
   },
   handleBuilderAuthoringResult: (message) => {
     if (!doorControls.handleAuthoringResult(message)) worldBuilderController.handleAuthoringResult(message);
@@ -2071,7 +2072,7 @@ function toggleMute(): void {
 function getUsableInteractionItems(secondary = false): WorldItem[] {
   const defaultUseId = itemActionRequests.defaultUse();
   if (defaultUseId) {
-    const item = state.items.get(defaultUseId);
+    const item = state.world.items.get(defaultUseId);
     return item ? [item] : [];
   }
   return getCurrentInteractionItems().filter(item => itemActionRequests.get(item.id).some(action =>
@@ -2101,8 +2102,8 @@ function toggleLoopbackCommand(): void {
   if (!audio.isLoopbackEnabled() && !mediaSession.getOutboundStream()) {
     const mode = ui.mode;
     void microphoneCapture.ensureForLocalUse().then((ready) => {
-      if (!ready || ui.mode !== mode || !state.running) {
-        if (!state.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
+      if (!ready || ui.mode !== mode || !state.session.running) {
+        if (!state.session.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
         return;
       }
       const enabled = audio.toggleLoopback();
@@ -2114,7 +2115,7 @@ function toggleLoopbackCommand(): void {
   const enabled = audio.toggleLoopback();
   updateStatus(enabled ? 'Loopback on.' : 'Loopback off.');
   audio.sfxUiBlip();
-  if (!enabled && !state.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
+  if (!enabled && !state.session.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
 }
 
 function adjustMasterVolumeCommand(step: number): void {
@@ -2133,7 +2134,7 @@ function adjustEffectValueCommand(step: number): void {
 }
 
 function speakFacingCommand(): void {
-  const label = state.facingLabels?.[state.player.facingDeg];
+  const label = state.session.facingLabels?.[state.player.facingDeg];
   if (!label) return;
   updateStatus(`Facing ${label}.`);
   audio.sfxUiBlip();
@@ -2153,8 +2154,8 @@ function openMicGainEditCommand(): void {
 function calibrateMicrophoneCommand(): void {
   const mode = ui.mode;
   void microphoneCapture.ensureForLocalUse().then(async (ready) => {
-    if (!ready || !state.running || ui.mode !== mode) {
-      if (!state.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
+    if (!ready || !state.session.running || ui.mode !== mode) {
+      if (!state.session.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
       return;
     }
     await calibrateMicInputGain();
@@ -2170,7 +2171,7 @@ function openWorldBuilderCommand(): void {
 }
 
 function chooseDoorOrItem(secondary: boolean): boolean {
-  const doors = state.doorActions.filter(door => !secondary || door.secondaryLabel);
+  const doors = state.session.doorActions.filter(door => !secondary || door.secondaryLabel);
   if (!doors.length) return false;
   const items = getUsableInteractionItems(secondary);
   if (doors.length === 1 && items.length === 0) {
@@ -2270,7 +2271,7 @@ function selectActionItems(context: 'pickupDrop' | 'manage' | 'edit', ids: strin
   itemActionRequests.request(undefined, true, (projection) => {
     const items = itemActionRequests.order()
       .filter(id => projection[id]?.some(action => ids.includes(action.id)))
-      .map(id => state.items.get(id)).filter((item): item is WorldItem => Boolean(item));
+      .map(id => state.world.items.get(id)).filter((item): item is WorldItem => Boolean(item));
     if (!items.length) { updateStatus(empty); audio.sfxUiCancel(); return; }
     if (items.length === 1) perform(items[0]);
     else beginItemSelection(context, items);
@@ -2311,17 +2312,17 @@ function pingServerCommand(): void {
 
 function selectedUser(): PeerState | undefined {
   const id = selectedReadoutId('users');
-  return id ? state.peers.get(id) : undefined;
+  return id ? state.world.peers.get(id) : undefined;
 }
 
 function readoutRows(kind: 'users' | 'items') {
-  const entities = kind === 'users' ? state.peers : state.items;
+  const entities = kind === 'users' ? state.world.peers : state.world.items;
   return worldReadouts.rows(kind).filter(row => entities.has(row.id));
 }
 
 function selectedReadoutId(kind: 'users' | 'items'): string | undefined {
   const navigation = kind === 'users' ? userListNavigation : itemListNavigation;
-  const entities = kind === 'users' ? state.peers : state.items;
+  const entities = kind === 'users' ? state.world.peers : state.world.items;
   if (navigation.selectedId && entities.has(navigation.selectedId)) return navigation.selectedId;
   navigation.reconcile(readoutRows(kind));
   return navigation.selectedId;
@@ -2357,7 +2358,7 @@ function openPrivateChat(peer: PeerState): void {
 }
 
 function requestTextCommand(id: TextCommand, targetId?: string): void {
-  if (!state.serverCapabilities.includes('command_text_request')) {
+  if (!state.session.serverCapabilities.includes('command_text_request')) {
     updateStatus('This grid needs an update to support text commands.');
     audio.sfxUiCancel();
     return;
@@ -2427,7 +2428,7 @@ const mainModeCommandHandlers: Record<MainModeCommand, () => void> = {
 };
 
 function itemContextActions(itemId: string | undefined) {
-  if (!itemId || !state.items.has(itemId)) return [];
+  if (!itemId || !state.world.items.has(itemId)) return [];
   const offered = itemActionRequests.get(itemId);
   const actions = getItemActions(offered, (action) => {
     const packet = playlistAction(action, itemId, offered.find(entry => entry.id === action)?.expectedRevision);
@@ -2439,7 +2440,7 @@ function itemContextActions(itemId: string | undefined) {
       if (!itemActionRequests.get(itemId).some((entry) => entry.id === action)) {
         updateStatus('This item action is no longer available.'); audio.sfxUiCancel(); return;
       }
-      const item = state.items.get(itemId);
+      const item = state.world.items.get(itemId);
       if (!item) return;
       if (action === 'inspect') beginItemProperties(item, true);
       else if (action === 'edit') beginItemProperties(item);
@@ -2451,7 +2452,7 @@ function itemContextActions(itemId: string | undefined) {
       }
     });
   });
-  const runtime = state.items.get(itemId)?.type === 'radio_station' ? radioRuntime : itemEmitRuntime;
+  const runtime = state.world.items.get(itemId)?.type === 'radio_station' ? radioRuntime : itemEmitRuntime;
   if (runtime.canRetry(itemId)) actions.push({
     id: 'retry_audio', label: 'Retry audio', shortcut: '', section: 'Item actions',
     tooltip: 'Retry playback on this device.', run: () => {
@@ -2485,9 +2486,9 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = selec
   if (mode === 'listItems') return itemContextActions(selectedReadoutId('items'));
   if (mode === 'listUsers' && peerId) {
     return getUserActions(peerId, {
-      get actions() { return state.userActions ?? []; },
+      get actions() { return state.session.userActions ?? []; },
       teleport: (peer) => travelToListTarget('user', peer.id),
-      getPeer: (id) => state.peers.get(id),
+      getPeer: (id) => state.world.peers.get(id),
       isMuted: (peer) => voiceMutes.isMuted(peer),
       toggleMute: (peer) => {
         voiceMutes.toggleMute(peer);
@@ -2498,7 +2499,7 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = selec
     });
   }
   if (mode === 'normal') {
-    return mainCommandRows.filter(row => state.commandAccess?.[row.id] === true).map((descriptor) => ({
+    return mainCommandRows.filter(row => state.session.commandAccess?.[row.id] === true).map((descriptor) => ({
       ...descriptor,
       run: () => executeGridCommand(descriptor.id),
     }));
@@ -2585,7 +2586,7 @@ function executeCommandPaletteSelection(): void {
 /** Handles command-mode keybindings while in main gameplay mode. */
 function executeGridCommand(command: MainPaletteCommand): void {
   commandText.cancel();
-  runGridCommand(state.commandAccess, command,
+  runGridCommand(state.session.commandAccess, command,
     command === 'chooseElevatorFloor' ? elevatorControls.open : mainModeCommandHandlers[command],
     reason => { updateStatus(reason); audio.sfxUiCancel(); },
   );
@@ -2705,11 +2706,11 @@ function handleListModeInput(code: string, key: string): void {
   }
 
   const describe = (row: typeof rows[number]) => {
-    const peer = state.peers.get(row.id);
+    const peer = state.world.peers.get(row.id);
     return peer ? describeUserListRow(peer) : row.description;
   };
   const control = userListNavigation.handle(code, key, rows, {
-    label: describe, searchLabel: row => state.peers.get(row.id)?.nickname ?? row.label, tooltip: describe,
+    label: describe, searchLabel: row => state.world.peers.get(row.id)?.nickname ?? row.label, tooltip: describe,
     updateStatus, blip: reason => { if (reason === 'initial') audio.sfxUiBlip(); },
   });
 
@@ -2736,7 +2737,7 @@ function handleListItemsModeInput(code: string, key: string): void {
   const control = itemListNavigation.handle(code, key, rows, {
     label: row => row.description,
     searchLabel: row => {
-      const item = state.items.get(row.id);
+      const item = state.world.items.get(row.id);
       return item ? itemLabel(item) : row.label;
     },
     tooltip: row => row.description,
@@ -2853,7 +2854,7 @@ const itemPropertyEditor = createItemPropertyEditor({
   getItemPropertyOptionValues,
   openOptionSelector: (request) => optionSelector.open(request),
   openSoundPicker: (request) => {
-    if (!state.serverCapabilities.includes('sound_library')) return false;
+    if (!state.session.serverCapabilities.includes('sound_library')) return false;
     soundLibrary.open(request);
     return true;
   },
@@ -2960,11 +2961,11 @@ function handleModeInput(input: ModeInput): void {
 const deviceSettings = createDeviceSettingsDialog({
   dialog: dom.settingsModal,
   firstControl: dom.audioInputSelect,
-  fallbackFocus: () => state.running ? dom.canvas : dom.settingsButton,
-  ownsCapture: () => !mediaSession.getOutboundStream() && (!state.running || state.commandAccess?.toggleMute !== true),
-  canCapture: () => !state.running || authController.getVoiceSendAllowed(),
+  fallbackFocus: () => state.session.running ? dom.canvas : dom.settingsButton,
+  ownsCapture: () => !mediaSession.getOutboundStream() && (!state.session.running || state.session.commandAccess?.toggleMute !== true),
+  canCapture: () => !state.session.running || authController.getVoiceSendAllowed(),
   ensureCapture: () => microphoneCapture.ensureForLocalUse(),
-  canReleaseCapture: () => !audio.isLoopbackEnabled() && state.commandAccess?.toggleMute !== true,
+  canReleaseCapture: () => !audio.isLoopbackEnabled() && state.session.commandAccess?.toggleMute !== true,
   releaseCapture: stopLocalMedia,
   populateDevices: () => mediaSession.populateAudioDevices(),
 });
@@ -3006,7 +3007,7 @@ function getMobileTextEntry(): MobileTextEntry | null {
 }
 
 function pressMobileDirection(code: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'): void {
-  if (!state.running || ui.mode !== 'normal' || activeTeleport || teleportTransition.isActive()) return;
+  if (!state.session.running || ui.mode !== 'normal' || activeTeleport || teleportTransition.isActive()) return;
   ui.setKeyPressed(code, true);
 }
 
@@ -3033,7 +3034,7 @@ function requestMobileCommands(apply: (commands: MobileCommand[]) => void): void
     const itemId = selectedReadoutId('items');
     if (!itemId) { apply([]); return; }
     itemActionRequests.request(itemId, false, () => {
-      if (!state.running || ui.mode !== 'listItems' || selectedReadoutId('items') !== itemId) return;
+      if (!state.session.running || ui.mode !== 'listItems' || selectedReadoutId('items') !== itemId) return;
       apply(getMobileCommands());
     });
     return;
@@ -3043,7 +3044,7 @@ function requestMobileCommands(apply: (commands: MobileCommand[]) => void): void
 
 setupKeyboardInputHandlers({
   ui,
-  isRunning: () => state.running,
+  isRunning: () => state.session.running,
   dom: {
     settingsModal: dom.settingsModal,
     settingsButton: dom.settingsButton,
@@ -3097,7 +3098,7 @@ mobileControls = setupMobileControls({
     textSubmit: dom.mobileTextSubmit,
     textCancel: dom.mobileTextCancel,
   },
-  getRunning: () => state.running,
+  getRunning: () => state.session.running,
   getMode: () => ui.mode,
   getMuted: () => mediaSession.getMuted(),
   getCommands: getMobileCommands,
@@ -3169,14 +3170,14 @@ void loadGridBranding(withBase('auth/session/branding'), dom.connectionStatus, a
 
 // Pointer item actions use the same command palette and confirmation controls as keyboard actions.
 function openPointerItemMenu(event: MouseEvent): void {
-  if (state.running && ((ui.mode === 'effectSelect' && effectEditor.getTextEntry() === null)
+  if (state.session.running && ((ui.mode === 'effectSelect' && effectEditor.getTextEntry() === null)
     || (ui.mode === 'soundLibrary' && soundLibrary.getTextEntry() === null))) {
     event.preventDefault();
     dom.canvas.focus();
     openCommandPalette();
     return;
   }
-  if (!state.running || !['normal', 'listItems'].includes(ui.mode)) return;
+  if (!state.session.running || !['normal', 'listItems'].includes(ui.mode)) return;
   const cell = renderer.cellAtPointer(event.clientX, event.clientY);
   if (!cell) return;
   event.preventDefault();

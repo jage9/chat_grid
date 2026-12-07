@@ -41,7 +41,7 @@ export type DraftEntityKind<Draft, Entity extends DraftEntity, IdKey extends str
 export const travelatorBuilder: DraftEntityKind<TravelatorDraft, Travelator, 'travelatorId'> = {
   kind: 'travelator', capability: 'travelator_authoring', idKey: 'travelatorId', singular: 'travelator', plural: 'travelators',
   modes: { list: 'worldBuilderTravelatorList', actions: 'worldBuilderTravelatorActions', edit: 'worldBuilderTravelatorEdit' },
-  entities: (state) => state.travelators,
+  entities: (state) => state.world.travelators,
   authoring: (request, travelatorId) => ({ type: 'travelator_authoring', ...request, ...(travelatorId ? { travelatorId } : {}) }),
   remove: (travelatorId, expectedRevision, requestId) => ({ type: 'travelator_delete', travelatorId, expectedRevision, requestId }),
 };
@@ -49,7 +49,7 @@ export const travelatorBuilder: DraftEntityKind<TravelatorDraft, Travelator, 'tr
 export const inclineBuilder: DraftEntityKind<InclineDraft, Incline, 'inclineId'> = {
   kind: 'incline', capability: 'incline_authoring', idKey: 'inclineId', singular: 'incline', plural: 'inclines',
   modes: { list: 'worldBuilderInclineList', actions: 'worldBuilderInclineActions', edit: 'worldBuilderInclineEdit' },
-  entities: (state) => state.inclines,
+  entities: (state) => state.world.inclines,
   authoring: (request, inclineId) => ({ type: 'incline_authoring', ...request, ...(inclineId ? { inclineId } : {}) }),
   remove: (inclineId, expectedRevision, requestId) => ({ type: 'incline_delete', inclineId, expectedRevision, requestId }),
 };
@@ -108,7 +108,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   }
 
   function definition(id: string): BuilderField {
-    return builderField(deps.state.builderCatalog, spec.kind, id)!;
+    return builderField(deps.state.session.builderCatalog, spec.kind, id)!;
   }
 
   function sendAuthoring(request: Omit<DraftAuthoringRequest<Draft>, 'requestId'>, kind: 'add' | 'update', property?: string): void {
@@ -137,9 +137,9 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   }
 
   function allowed(): boolean {
-    if (!builderCategoryPresent(deps.state.builderCatalog, spec.kind)) return deny(`${Singular} editing permission required.`);
-    if (!deps.state.serverCapabilities.includes(spec.capability)) return deny(`Update this server to edit ${spec.plural}.`);
-    if (builderField(deps.state.builderCatalog, spec.kind, 'add') && builderField(deps.state.builderCatalog, spec.kind, 'name')) return true;
+    if (!builderCategoryPresent(deps.state.session.builderCatalog, spec.kind)) return deny(`${Singular} editing permission required.`);
+    if (!deps.state.session.serverCapabilities.includes(spec.capability)) return deny(`Update this server to edit ${spec.plural}.`);
+    if (builderField(deps.state.session.builderCatalog, spec.kind, 'add') && builderField(deps.state.session.builderCatalog, spec.kind, 'name')) return true;
     return deny(`${Singular} builder definitions are unavailable. Reconnect to update them.`);
   }
 
@@ -207,7 +207,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     navigation.reset();
     navigation.open(listEntries());
     deps.state.ui.mode = modes.list;
-    const title = deps.state.builderCatalog.root?.find((entry) => entry.id === spec.kind)?.label ?? capitalize(spec.plural);
+    const title = deps.state.session.builderCatalog.root?.find((entry) => entry.id === spec.kind)?.label ?? capitalize(spec.plural);
     deps.announceMenuEntry(title, listEntries()[0].label);
   }
 

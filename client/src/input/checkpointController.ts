@@ -22,8 +22,8 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
   const fieldEditor = createFieldEditorSession({ state: deps.state.ui, status: deps.updateStatus,
     cue: ok => ok ? deps.confirm() : deps.cancel(), text: deps.applyTextInputEdit, setReplace: deps.setReplaceTextOnNextType,
     enter: () => { deps.state.ui.mode = 'checkpointLabel'; } });
-  const rowsFor = (page: string): Row[] => deps.state.checkpointUi?.pages[page] ?? [];
-  const title = (page: string): string => deps.state.checkpointUi?.titles[page] ?? '';
+  const rowsFor = (page: string): Row[] => deps.state.session.checkpointUi?.pages[page] ?? [];
+  const title = (page: string): string => deps.state.session.checkpointUi?.titles[page] ?? '';
   function allowed(action: 'capture' | 'list' | 'preview' | 'restore'): boolean {
     if (action === 'capture') return rowsFor('home').some(row => row.id === 'save');
     if (action === 'restore') return rowsFor('preview').some(row => row.id === 'restore');
@@ -119,9 +119,9 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
     const row = rows[navigation().index];
     if (mode === 'checkpointMenu') {
       if (row.id === 'save') {
-        const metadata = deps.state.checkpointUi?.labelField;
+        const metadata = deps.state.session.checkpointUi?.labelField;
         if (!metadata || !allowed('capture')) { reconcileAccess(); return; }
-        fieldEditor.open({ id: metadata.id, label: metadata.label, value: '', metadata: () => deps.state.checkpointUi?.labelField,
+        fieldEditor.open({ id: metadata.id, label: metadata.label, value: '', metadata: () => deps.state.session.checkpointUi?.labelField,
           active: () => allowed('capture'), submit: value => request({ action: 'capture', label: String(value) }),
           submitted: () => { deps.state.ui.mode = 'checkpointMenu'; },
           cancel: () => { deps.state.ui.mode = 'checkpointMenu'; homeNavigation.reconcile(menuRows()); deps.announceMenuEntry(title('home'), menuRows()[homeNavigation.index]?.label ?? ''); return false; } });
@@ -156,7 +156,7 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
       return;
     }
     if (!pending || message.requestId !== pending.requestId || message.action !== pending.action) return;
-    if (message.checkpointUi) deps.state.checkpointUi = message.checkpointUi;
+    if (message.checkpointUi) deps.state.session.checkpointUi = message.checkpointUi;
     if (!allowed(pending.action)) {
       reset(); reconcileAccess();
       if (!message.ok) { deps.updateStatus(message.message); deps.cancel(); }

@@ -70,8 +70,7 @@ function setup() {
   };
   const state = {
     ui: new InterfaceState(),
-    peers: new Map(),
-    items,
+    world: { peers: new Map(), items },
     player: { id: 'listener', x: listener.x, y: listener.y, z: listener.z, acousticZoneId: listener.acousticZoneId },
   };
   const signalingSend = vi.fn();

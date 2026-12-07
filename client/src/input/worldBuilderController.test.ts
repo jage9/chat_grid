@@ -13,11 +13,11 @@ const brick: StructurePreset = { id: 'brick', title: 'Brick', movementBlocked: t
 
 function setup() {
   const state = createInitialState();
-  state.builderCatalog.root = access.structure;
-  state.serverCapabilities = ['builder_action_ids', 'builder_authoring'];
-  state.builderCatalog.wall = JSON.parse(readFileSync(new URL('../../../server/app/builder_fields/wall.json', import.meta.url), 'utf8'));
-  state.builderCatalog.wall.find((row) => row.id === 'type')!.options = [{ id: 'brick', label: 'Brick' }, { id: 'glass', label: 'Glass' }];
-  state.structures.set('wall', { ...brick, id: 'wall', preset: 'brick', floorZ: 40,
+  state.session.builderCatalog.root = access.structure;
+  state.session.serverCapabilities = ['builder_action_ids', 'builder_authoring'];
+  state.session.builderCatalog.wall = JSON.parse(readFileSync(new URL('../../../server/app/builder_fields/wall.json', import.meta.url), 'utf8'));
+  state.session.builderCatalog.wall.find((row) => row.id === 'type')!.options = [{ id: 'brick', label: 'Brick' }, { id: 'glass', label: 'Glass' }];
+  state.world.upsert('structures', { ...brick, id: 'wall', preset: 'brick', floorZ: 40,
     startX: 4, startY: 5, length: 2, orientation: 'horizontal',
     listEntry: presentation.find((entry) => entry.kind === 'wall')!.listEntry });
   const send = vi.fn<(packet: OutgoingMessage) => void>();
@@ -33,11 +33,11 @@ function setup() {
   let revision = 0;
   function reply(ok = true, message = '', overrides: Partial<IncomingMessage & { type: 'builder_authoring_result' }> = {}) {
     const packet = send.mock.lastCall![0] as BuilderAuthoring;
-    const wall = state.structures.get('wall')!;
+    const wall = state.world.structures.get('wall')!;
     const values: Record<string, string | number> = { type: wall.preset, orientation: wall.orientation,
       setStart: wall.startX, setEnd: wall.startX + wall.length - 1, slide: wall.startY,
       soundTransmission: wall.soundTransmission, occlusionLowpassHz: wall.occlusionLowpassHz, contactSound: wall.contactSound };
-    const fields: ProjectedBuilderField[] = state.builderCatalog.wall
+    const fields: ProjectedBuilderField[] = state.session.builderCatalog.wall
       .filter((row) => row.context !== 'list' && row.context !== 'draft')
       .map((row) => ({ ...row, value: values[row.id],
         ...(row.id === 'setEnd' ? { displayValue: '5, 5, 40' } : {}),
@@ -70,7 +70,7 @@ describe('wall field projections', () => {
     t.controller.handleWallActions('Enter', 'Enter'); t.controller.handlePropertyList('Enter', 'Enter');
     expect(t.controller.getWallTextEntry()).toMatchObject({ label: 'Sound transmission', maxLength: 64 });
     t.state.ui.nicknameInput = '0.35'; t.controller.handlePropertyEdit('Enter', 'Enter');
-    t.state.structures.get('wall')!.soundTransmission = 0.5; t.reply(false, 'Changed.');
+    t.state.world.upsert('structures', { ...t.state.world.structures.get('wall')!, soundTransmission: 0.5 }); t.reply(false, 'Changed.');
     expect(t.state.ui.mode).toBe('worldBuilderPropertyEdit'); expect(t.state.ui.nicknameInput).toBe('0.35');
     expect(t.status).toHaveBeenLastCalledWith('Changed. Current value: 0.5. Your draft: 0.35.');
     t.controller.handlePropertyEdit('Enter', 'Enter');
@@ -83,7 +83,7 @@ describe('wall field projections', () => {
     t.controller.handlePropertyList('Enter', 'Enter'); t.controller.handlePropertyEdit('Escape', 'Escape');
     expect(t.announce).toHaveBeenLastCalledWith('Wall properties', expect.stringContaining('Occlusion'));
     t.controller.handlePropertyList('Enter', 'Enter');
-    t.state.builderCatalog.wall = t.state.builderCatalog.wall.filter(row => row.id !== 'occlusionLowpassHz');
+    t.state.session.builderCatalog.wall = t.state.session.builderCatalog.wall.filter(row => row.id !== 'occlusionLowpassHz');
     t.controller.reconcileWalls(); t.reply(); t.send.mockClear(); t.controller.handlePropertyEdit('Enter', 'Enter');
     expect(t.status).toHaveBeenLastCalledWith('This property is no longer editable.');
     expect(t.state.ui.mode).toBe('worldBuilderPropertyList'); expect(t.send).not.toHaveBeenCalled();
@@ -91,8 +91,8 @@ describe('wall field projections', () => {
 
   it('preserves wall identity through an in-place sort change before normal Enter', () => {
     const t = setup(); t.controller.handleWallActions('Escape', 'Escape');
-    const wall = t.state.structures.get('wall')!; wall.sortKey = 'z';
-    t.state.structures.set('other', { ...wall, id: 'other', title: 'Other', sortKey: 'a' });
+    const wall = { ...t.state.world.structures.get('wall')!, sortKey: 'z' }; t.state.world.upsert('structures', wall);
+    t.state.world.upsert('structures', { ...wall, id: 'other', title: 'Other', sortKey: 'a' });
     t.controller.handleWallList('Enter', 'Enter');
     expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'inspect', targetId: 'wall' });
   });
@@ -123,7 +123,7 @@ describe('wall field projections', () => {
     const test = setup();
     test.controller.handleWallActions('Enter', 'Enter');
     expect(test.state.ui.mode).toBe('optionSelect');
-    test.state.builderCatalog.root = access.platformOnly;
+    test.state.session.builderCatalog.root = access.platformOnly;
     test.controller.reconcileAccess();
     expect(test.state.ui.mode).toBe('normal');
     test.selector.handleInput('Enter', 'Enter');
@@ -135,7 +135,7 @@ describe('wall field projections', () => {
     test.controller.handleWallActions('Enter', 'Enter');
     const selected = vi.fn();
     test.selector.open({ title: 'Audio device', options: [{id: 'headphones', label: 'Headphones'}], onSelect: selected, onCancel: vi.fn() });
-    test.state.builderCatalog.root = access.revoked;
+    test.state.session.builderCatalog.root = access.revoked;
     test.controller.reconcileAccess();
     expect(test.state.ui.mode).toBe('optionSelect');
     test.selector.handleInput('Enter', 'Enter');
@@ -148,7 +148,7 @@ describe('wall field projections', () => {
     test.controller.handleWallActions('Escape', 'Escape');
     test.controller.handleWallList('Enter', 'Enter');
     const pending = test.send.mock.lastCall![0] as BuilderAuthoring;
-    test.state.builderCatalog.root = [];
+    test.state.session.builderCatalog.root = [];
     test.controller.reconcileAccess();
     expect(test.state.ui.mode).toBe('normal');
     expect(test.controller.handleAuthoringResult({ type: 'builder_authoring_result', requestId: pending.requestId,
@@ -158,8 +158,8 @@ describe('wall field projections', () => {
 
   it('offers Inclines only when the grid projects the incline category', () => {
     const test = setup();
-    test.state.serverCapabilities.push('incline_authoring');
-    test.state.builderCatalog.incline = [
+    test.state.session.serverCapabilities = [...test.state.session.serverCapabilities, 'incline_authoring'];
+    test.state.session.builderCatalog.incline = [
       { id: 'add', label: 'Add incline', tooltip: 'Create stairs or a ramp.', context: 'list' },
       { id: 'name', label: 'Name', tooltip: 'Name this incline.', valueType: 'text', maxLength: 100 },
     ];
@@ -172,7 +172,7 @@ describe('wall field projections', () => {
     test.controller.inclines.handleList('Escape', 'Escape');
     expect(test.state.ui.mode).toBe('worldBuilder');
 
-    test.state.builderCatalog.root = access.structure.filter((entry) => entry.id !== 'incline');
+    test.state.session.builderCatalog.root = access.structure.filter((entry) => entry.id !== 'incline');
     test.controller.open();
     test.status.mockClear();
     test.controller.handleRoot('KeyI', 'i');
@@ -207,9 +207,9 @@ describe('wall field projections', () => {
     test.controller.handleWallActions('ArrowRight', 'ArrowRight');
     expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'builder_authoring', action: 'set',
       kind: 'wall', targetId: 'wall', expectedRevision: '1', field: 'type', operation: 'next' });
-    expect(test.state.structures.get('wall')!.preset).toBe('brick');
+    expect(test.state.world.structures.get('wall')!.preset).toBe('brick');
     expect(test.status).not.toHaveBeenCalled();
-    test.state.structures.get('wall')!.preset = 'glass';
+    test.state.world.upsert('structures', { ...test.state.world.structures.get('wall')!, preset: 'glass' });
     test.reply();
     expect(test.status.mock.calls).toEqual([['Glass']]);
     test.controller.handleWallActions('Enter', 'Enter');
@@ -226,12 +226,12 @@ describe('wall field projections', () => {
     test.controller.handlePropertyList('ArrowRight', 'ArrowRight');
     test.controller.handlePropertyList('ArrowRight', 'ArrowRight');
     expect(test.send).toHaveBeenCalledTimes(1);
-    test.state.structures.get('wall')!.soundTransmission = 0.05;
+    test.state.world.upsert('structures', { ...test.state.world.structures.get('wall')!, soundTransmission: 0.05 });
     test.reply();
     expect(test.send.mock.lastCall![0]).toMatchObject({ field: 'soundTransmission', operation: 'next', expectedRevision: '2' });
     test.reply(false, 'Wall changed.');
     expect(test.status).toHaveBeenLastCalledWith('Wall changed.');
-    expect(test.state.structures.get('wall')!.soundTransmission).toBe(0.05);
+    expect(test.state.world.structures.get('wall')!.soundTransmission).toBe(0.05);
   });
 
   it('ignores a field reply after leaving its editor and keeps deletion confirmation', () => {

@@ -5,8 +5,8 @@ import { createWorldBuilderController } from './worldBuilderController';
 
 function setup() {
   const state = createInitialState();
-  state.builderCatalog.root = access.platformOnly;
-  state.builderCatalog.platform = [
+  state.session.builderCatalog.root = access.platformOnly;
+  state.session.builderCatalog.platform = [
     { id: 'add', label: 'Add platform', tooltip: '', context: 'list' },
     { id: 'name', label: 'Name', tooltip: '', valueType: 'text', maxLength: 40 },
   ];
@@ -43,7 +43,7 @@ describe('projected builder access', () => {
     controller.handleIssues('Escape', 'Escape');
     expect(announceMenuEntry).toHaveBeenLastCalledWith('World Builder', 'World issues');
     controller.handleRoot('Enter', 'Enter');
-    state.builderCatalog.root = access.revoked;
+    state.session.builderCatalog.root = access.revoked;
     controller.reconcileAccess();
     controller.handleIssuesResult({ ...report, requestId: send.mock.lastCall![0].requestId });
     expect(state.ui.mode).toBe('normal');
@@ -61,7 +61,7 @@ describe('projected builder access', () => {
     const { state, controller } = setup();
     controller.open();
     controller.handleRoot('Enter', 'Enter');
-    state.builderCatalog.root = access.revoked;
+    state.session.builderCatalog.root = access.revoked;
     controller.reconcileAccess();
     expect(state.ui.mode).toBe('normal');
   });
@@ -69,7 +69,7 @@ describe('projected builder access', () => {
   it('keeps the root screen open when its projected category remains available', () => {
     const { state, controller } = setup();
     controller.open();
-    state.builderCatalog.root = access.platformOnly;
+    state.session.builderCatalog.root = access.platformOnly;
     controller.reconcileAccess();
     expect(state.ui.mode).toBe('worldBuilder');
   });

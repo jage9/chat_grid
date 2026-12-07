@@ -58,7 +58,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     closeOwnedPrompt = () => deps.closeConfirmation?.(request) ?? false;
   }
   function openSoundPicker(request: SoundPickerRequest): boolean {
-    if (!deps.openSoundPicker || !deps.state.serverCapabilities.includes('sound_library')) return false;
+    if (!deps.openSoundPicker || !deps.state.session.serverCapabilities.includes('sound_library')) return false;
     if (!deps.openSoundPicker(request)) return false;
     closeOwnedPrompt = () => deps.closeSoundPicker?.(request) ?? false;
     return true;
@@ -95,13 +95,13 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
   function issueEntries() { return issueLines.map((label, index) => ({ id: `${index}:${label}`, label })); }
 
   function rootActions() {
-    return (deps.state.builderCatalog.root ?? []).filter(entry => supportedRoots.has(entry.id));
+    return (deps.state.session.builderCatalog.root ?? []).filter(entry => supportedRoots.has(entry.id));
   }
 
   /** Close an editor immediately when a pushed builder projection revokes its category. */
   function reconcileAccess(): void {
     const mode = deps.state.ui.mode;
-    if (activeCategory && builderCategoryPresent(deps.state.builderCatalog, activeCategory)) {
+    if (activeCategory && builderCategoryPresent(deps.state.session.builderCatalog, activeCategory)) {
       if (activeCategory === 'checkpoints') checkpointController.reconcileAccess();
       if (activeCategory === 'platform') platformBuilderController.reconcileWorld();
       if (activeCategory === 'region') regionBuilderController.reconcileWorld();

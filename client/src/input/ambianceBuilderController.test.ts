@@ -9,14 +9,14 @@ import presentation from './builderPresentation.fixture.json';
 
 function setup(openSoundPicker?: Parameters<typeof createWorldBuilderController>[0]['openSoundPicker']) {
   const state = createInitialState();
-  state.builderCatalog.root = access.structure;
-  state.serverCapabilities = ['builder_action_ids', 'builder_authoring', ...(openSoundPicker ? ['sound_library'] : [])];
-  state.builderCatalog.ambiance = JSON.parse(readFileSync(new URL('../../../server/app/builder_fields/ambiance.json', import.meta.url), 'utf8'));
-  state.builderCatalog.ambiance.find((row) => row.id === 'type')!.options = [{ id: 'rain', label: 'Rain' }, { id: 'wind', label: 'Wind' }];
+  state.session.builderCatalog.root = access.structure;
+  state.session.serverCapabilities = ['builder_action_ids', 'builder_authoring', ...(openSoundPicker ? ['sound_library'] : [])];
+  state.session.builderCatalog.ambiance = JSON.parse(readFileSync(new URL('../../../server/app/builder_fields/ambiance.json', import.meta.url), 'utf8'));
+  state.session.builderCatalog.ambiance.find((row) => row.id === 'type')!.options = [{ id: 'rain', label: 'Rain' }, { id: 'wind', label: 'Wind' }];
   const area: AmbianceRegion = { id: 'area', name: 'Courtyard', soundId: 'rain', floorZ: 40,
     startX: 4, startY: 4, endX: 8, endY: 7, volume: 25, fadeDistance: 3,
     listEntry: presentation.find((entry) => entry.kind === 'ambiance')!.listEntry };
-  state.ambiances.set(area.id, area);
+  state.world.upsert('ambiances', area);
   const send = vi.fn<(packet: OutgoingMessage) => void>();
   const status = vi.fn(); const announce = vi.fn(); const choose = vi.fn(); const confirm = vi.fn();
   const controller = createWorldBuilderController({ state, send,
@@ -25,10 +25,11 @@ function setup(openSoundPicker?: Parameters<typeof createWorldBuilderController>
   controller.setAmbianceTypes([{ id: 'rain', title: 'Rain', url: '' }, { id: 'wind', title: 'Wind', url: '' }]);
   let revision = 0;
   function reply(ok = true, message = '', overrides: Partial<Extract<IncomingMessage, { type: 'builder_authoring_result' }>> = {}) {
+    state.world.upsert('ambiances', area);
     const packet = send.mock.lastCall![0] as BuilderAuthoring;
-    const current = state.ambiances.get('area')!;
+    const current = state.world.ambiances.get('area')!;
     const values = { ...current, type: current.soundId, slideX: current.startX, slideY: current.startY } as unknown as Record<string, string | number>;
-    const fields: ProjectedBuilderField[] = state.builderCatalog.ambiance
+    const fields: ProjectedBuilderField[] = state.session.builderCatalog.ambiance
       .filter((row) => row.context !== 'list' && row.context !== 'draft')
       .map((row) => ({ ...row, value: values[row.id],
         ...(row.id === 'slideX' ? { displayValue: '4 to 8', range: { min: -100, max: 96, step: 1 } } : {}),
@@ -101,7 +102,7 @@ describe('ambiance field projections', () => {
 
   it('edits elevation through the ambiance property menu', () => {
     const test = setup();
-    const elevationIndex = test.state.builderCatalog.ambiance
+    const elevationIndex = test.state.session.builderCatalog.ambiance
       .filter(row => row.context !== 'list' && row.context !== 'draft')
       .findIndex(row => row.id === 'floorZ');
     for (let index = 0; index < elevationIndex; index += 1) {
@@ -151,7 +152,7 @@ describe('ambiance field projections', () => {
     test.confirm.mock.lastCall![0].onConfirm();
     expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'ambiance_delete', ambianceId: 'area' });
     test.openArea();
-    test.state.ambiances.clear();
+    test.state.world.remove('ambiances', 'area');
     test.controller.handleAmbianceActions('Enter', 'Enter');
     expect(test.state.ui.mode).toBe('worldBuilderAmbianceList');
     expect(test.status).toHaveBeenLastCalledWith('Ambiance no longer exists.');

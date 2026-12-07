@@ -272,6 +272,29 @@ If saved platform geometry is corrupt, startup stops so the remaining files can 
 
 ## Runtime Components
 
+The browser's `WorldState` owns accepted items, peers and world geometry. Welcome,
+restore and disconnect replace its snapshot once; entity deltas go through
+`upsert`/`remove`, which publish typed changes containing the previous and current
+records. Consumers read the owner's maps without mutation methods. A restore
+retains peers and omitted platforms, while a new welcome clears omitted old-grid
+records. Restore cleanup runs against the previous world before the replacement.
+Item playback receipt timestamps are installed at ingestion and survive local
+presentation updates, including interpolated car height.
+
+`PlayerState` owns the accepted local identity, pose and occupied elevator. A
+position packet commits its complete pose in one operation and returns position,
+heading, floor and acoustic-zone change flags for presentation. Held keys and the
+movement cadence remain in the input controller. Disconnect clears the session
+identity and enclosure without discarding the locally chosen nickname.
+
+`SessionState` owns effective command offers, capabilities, authoring catalogs,
+text policy and other connection projections. It installs a welcome or permission
+refresh as one update and publishes a typed previous/current notification.
+Version preflight cannot install gameplay state. Disconnect and a new connection
+attempt clear the old grants and catalogs; they do not reset device preferences.
+Authentication credentials and media resources remain in their focused session
+controllers, rather than being copied into the world or interface state.
+
 - `Delivery`: routes typed packets to one client or the authenticated roster through a transport. Production uses the websocket transport; server tests use a recording transport so delivery and fanout assertions do not patch server internals. A websocket send that cannot finish within 5 seconds means the client stopped reading; the server aborts that connection so broadcasts, which wait for every recipient, keep flowing.
 - `PeerManager`: LiveKit room lifecycle and remote track attach.
 - `RadioStationRuntime`: shared stream sources + per-item output/effects/spatialization.

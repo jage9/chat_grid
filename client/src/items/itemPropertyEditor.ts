@@ -38,7 +38,7 @@ type EditorDeps = {
     selectedItemId: string | null;
     editingPropertyKey: string | null;
     itemPropertyKeys: string[];
-    items: Map<string, WorldItem>;
+    world: { items: ReadonlyMap<string, WorldItem> };
   };
   signalingSend: (message: unknown) => void;
   getItemPropertyValue: (item: WorldItem, key: string) => string;
@@ -102,7 +102,7 @@ export function createItemPropertyEditor(deps: EditorDeps): {
   }
   function returnToProperties(key?: string): void {
     child = null;
-    const item = deps.state.selectedItemId ? deps.state.items.get(deps.state.selectedItemId) : undefined;
+    const item = deps.state.selectedItemId ? deps.state.world.items.get(deps.state.selectedItemId) : undefined;
     if (!item) { reset(); deps.state.ui.mode = 'normal'; deps.state.editingPropertyKey = null; deps.updateStatus('Item no longer exists.'); return; }
     deps.state.ui.mode = 'itemProperties'; deps.state.editingPropertyKey = null; reconcileSelection();
     const selected = key ?? selectedPropertyKey();
@@ -119,7 +119,7 @@ export function createItemPropertyEditor(deps: EditorDeps): {
   function sendNext(): void {
     if (pending) return;
     while (queued.length) {
-      const change = queued.shift()!, item = deps.state.items.get(change.itemId);
+      const change = queued.shift()!, item = deps.state.world.items.get(change.itemId);
       if (!isCurrent(change)) continue;
       if (!item) { rejectChange(change, 'Item no longer exists.'); continue; }
       if (!deps.isItemPropertyEditable(item, change.key)) {
@@ -135,7 +135,7 @@ export function createItemPropertyEditor(deps: EditorDeps): {
   }
   function enqueue(change: LocalChange): boolean {
     if (!isCurrent(change)) return false;
-    const item = deps.state.items.get(change.itemId);
+    const item = deps.state.world.items.get(change.itemId);
     if (!item || !deps.isItemPropertyEditable(item, change.key)) {
       rejectChange(change, item ? `${deps.itemPropertyLabel(change.key)} is not editable.` : 'Item no longer exists.', item); return false;
     }
@@ -146,7 +146,7 @@ export function createItemPropertyEditor(deps: EditorDeps): {
     if (message.action !== 'update' || !message.requestId?.startsWith('item-property-')) return false;
     if (!pending || message.requestId !== pending.requestId) return true;
     const change = pending; pending = null;
-    const item = deps.state.items.get(change.itemId);
+    const item = deps.state.world.items.get(change.itemId);
     if (!isCurrent(change) || !item) { sendNext(); return true; }
     const ownsField = change.fieldGeneration !== undefined && change.fieldGeneration === fieldEditor.generation;
     if (!message.ok) {
@@ -168,7 +168,7 @@ export function createItemPropertyEditor(deps: EditorDeps): {
     sendNext(); return true;
   }
   function handleItemPropertiesModeInput(code: string, key: string): void {
-    const itemId = deps.state.selectedItemId, item = itemId ? deps.state.items.get(itemId) : undefined;
+    const itemId = deps.state.selectedItemId, item = itemId ? deps.state.world.items.get(itemId) : undefined;
     if (!itemId || !item) { reset(); deps.state.ui.mode = 'normal'; deps.state.editingPropertyKey = null; if (itemId) { deps.updateStatus('Item no longer exists.'); deps.sfxUiCancel(); } return; }
     const control = deps.propertyNavigation.handle(code, key, rows(), { label: row => formatPropertyRow(deps.itemPropertyLabel(row.id), deps.getItemPropertyValue(item, row.id)),
       searchLabel: row => row.id, tooltip: row => deps.describeItemPropertyHelp(item, row.id), updateStatus: deps.updateStatus, blip: deps.sfxUiBlip, helpBlip: deps.sfxUiBlip });
@@ -209,7 +209,7 @@ export function createItemPropertyEditor(deps: EditorDeps): {
           onSubmit: (value, complete) => enqueue({ itemId, key: selectedKey, value, expectedVersion: reviewedVersion, context: {
             isCurrent: () => fieldEditor.generation === generation && deps.state.selectedItemId === itemId && !!deps.isCoordinatesActive?.(request),
             onAccepted: (_item, accepted) => complete(true, accepted), onRejected: message => {
-              const current = deps.state.items.get(itemId), changed = current && current.version !== reviewedVersion;
+              const current = deps.state.world.items.get(itemId), changed = current && current.version !== reviewedVersion;
               const feedback = changed ? `${message} Current coordinates: ${deps.getItemPropertyValue(current, selectedKey)}. Your draft: ${value}.` : message;
               reviewedVersion = current?.version ?? reviewedVersion; complete(false, feedback);
             } } }), onClose };
@@ -231,9 +231,9 @@ export function createItemPropertyEditor(deps: EditorDeps): {
     }
     fieldEditor.open({ id: selectedKey, label: deps.itemPropertyLabel(selectedKey), value: item.editorFields?.find(row => row.id === selectedKey)?.value ?? item.params[selectedKey] as string | number | boolean ?? '',
       revision: String(expectedVersion), numericEntry: 'stepped', metadata: () => {
-        const current = deps.state.items.get(itemId); if (!current || !deps.isItemPropertyEditable(current, selectedKey)) return undefined;
+        const current = deps.state.world.items.get(itemId); if (!current || !deps.isItemPropertyEditable(current, selectedKey)) return undefined;
         const meta = metadata(current, selectedKey); return meta.valueType === 'sound' ? { ...meta, valueType: 'text' } : meta;
-      }, active: () => isEditing(itemId), onAdjust: value => { const current = deps.state.items.get(itemId); if (current) deps.onPreviewPropertyChange?.(current, selectedKey, value); },
+      }, active: () => isEditing(itemId), onAdjust: value => { const current = deps.state.world.items.get(itemId); if (current) deps.onPreviewPropertyChange?.(current, selectedKey, value); },
       submit: (value, revision) => {
         const version = Number(revision); if (!Number.isSafeInteger(version) || version < 0) { deps.updateStatus('Refresh this item before editing.'); deps.sfxUiCancel(); return false; }
         return enqueue({ itemId, key: selectedKey, value, expectedVersion: version, fieldGeneration: fieldEditor.generation });
@@ -244,11 +244,11 @@ export function createItemPropertyEditor(deps: EditorDeps): {
   function reconcile(): void {
     if (!ownsCurrentScreen()) return;
     const itemId = deps.state.selectedItemId;
-    if (itemId && !deps.state.items.has(itemId)) {
+    if (itemId && !deps.state.world.items.has(itemId)) {
       reset(); deps.state.ui.mode = 'normal'; deps.state.editingPropertyKey = null; deps.updateStatus('Item no longer exists.'); deps.sfxUiCancel();
     } else {
       reconcileSelection();
-      const item = itemId ? deps.state.items.get(itemId) : undefined;
+      const item = itemId ? deps.state.world.items.get(itemId) : undefined;
       if (child && item && !deps.isItemPropertyEditable(item, child.field)) {
         const label = deps.itemPropertyLabel(child.field); fieldEditor.reset(); child = null; returnToProperties();
         deps.updateStatus(`${label} is not editable.`); deps.sfxUiCancel();

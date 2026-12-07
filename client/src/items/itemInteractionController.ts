@@ -42,10 +42,9 @@ type ItemControllerDeps = {
     selectedItemId: string | null;
     itemPropertyKeys: string[];
     editingPropertyKey: string | null;
-    items: Map<string, WorldItem>;
-    peers: Map<string, unknown>;
+    world: { items: ReadonlyMap<string, WorldItem>;
+      peers: ReadonlyMap<string, unknown> };
     player: { id: string | null };
-    elevatorItemId: string | null;
   };
   signalingSend: (message: OutgoingMessage) => void;
   announceMenuEntry: (title: string, firstOption: string) => void;
@@ -96,7 +95,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   const managementRows = () => itemManagementOptions.map(option => ({ ...option, id: option.action }));
   const targetRows = () => itemManagementTransferTargets.map(target => ({ ...target, id: target.userId, label: transferTargetLabel(target) }));
   const selectionRows = () => deps.state.selectedItemIds.flatMap(id => {
-    const item = deps.state.items.get(id);
+    const item = deps.state.world.items.get(id);
     return item ? [{ id, label: deps.state.selectionContext ? selectionItemLabel(item, deps.state.selectionContext) : deps.itemLabel(item) }] : [];
   });
   function getManagementOptions(item: WorldItem): ItemManagementOption[] {
@@ -126,7 +125,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   }
 
   function getManagementActionItem(itemId: string, action: ItemManagementAction): WorldItem | undefined {
-    const item = deps.state.items.get(itemId);
+    const item = deps.state.world.items.get(itemId);
     if (item && getManagementOptions(item).some((option) => option.action === action)) return item;
     deps.updateStatus(item ? 'This item action is no longer available.' : 'Item no longer exists.');
     deps.sfxUiCancel();
@@ -282,7 +281,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     if (deps.state.selectedItemId !== itemId) {
       return;
     }
-    const item = deps.state.items.get(itemId);
+    const item = deps.state.world.items.get(itemId);
     if (!item) {
       return;
     }
@@ -348,11 +347,11 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     selectionNavigation.reconcile(rows);
     if (code === 'Enter' && previous && !rows.some(row => row.id === previous)) { deps.updateStatus('Item no longer exists.'); deps.sfxUiCancel(); return; }
     const control = selectionNavigation.handle(code, key, rows, { label: row => row.label, searchLabel: row => {
-      const item = deps.state.items.get(row.id); return item ? deps.itemLabel(item) : '';
+      const item = deps.state.world.items.get(row.id); return item ? deps.itemLabel(item) : '';
     }, tooltip: () => undefined, updateStatus: deps.updateStatus, blip: deps.sfxUiBlip });
     if (control.type === 'move') return;
     if (control.type === 'select') {
-      const selected = deps.state.items.get(selectionNavigation.selectedId ?? '');
+      const selected = deps.state.world.items.get(selectionNavigation.selectedId ?? '');
       if (!selected) {
         deps.state.ui.mode = 'normal';
         deps.state.selectionContext = null;
@@ -411,7 +410,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       resetItemManagementState();
       return;
     }
-    const item = deps.state.items.get(itemManagementSelectedItemId);
+    const item = deps.state.world.items.get(itemManagementSelectedItemId);
     if (!item) {
       deps.state.ui.mode = 'normal';
       resetItemManagementState();

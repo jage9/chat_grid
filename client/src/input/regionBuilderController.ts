@@ -35,14 +35,14 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
   }
 
   function definition(id: string): BuilderField {
-    return actionRows().find((row) => row.id === id) ?? builderField(deps.state.builderCatalog, 'region', id)!;
+    return actionRows().find((row) => row.id === id) ?? builderField(deps.state.session.builderCatalog, 'region', id)!;
   }
 
   function actionRows() {
-    return (selectedId ? deps.state.regions.get(selectedId)?.editor?.fields ?? [] : builderRows(deps.state.builderCatalog, 'region', 'existing')) as (BuilderField & { id: Action })[];
+    return (selectedId ? deps.state.world.regions.get(selectedId)?.editor?.fields ?? [] : builderRows(deps.state.session.builderCatalog, 'region', 'existing')) as (BuilderField & { id: Action })[];
   }
 
-  function setField(field: Exclude<Action, 'delete'>, value: string | number | boolean | undefined, expectedRevision = selectedId ? deps.state.regions.get(selectedId)?.editor?.revision : undefined, operation?: RelativePropertyOperation): boolean {
+  function setField(field: Exclude<Action, 'delete'>, value: string | number | boolean | undefined, expectedRevision = selectedId ? deps.state.world.regions.get(selectedId)?.editor?.revision : undefined, operation?: RelativePropertyOperation): boolean {
     if (!selectedId || !expectedRevision || regionRequests.pending) return false;
     const requestId = regionRequests.begin('update', selectedId, field);
     deps.send({ type: 'region_update', regionId: selectedId, requestId, field,
@@ -61,15 +61,15 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
   }
 
   function allowed(): boolean {
-    if (builderCategoryPresent(deps.state.builderCatalog, 'region')) {
-      if (!deps.state.serverCapabilities.includes('builder_action_ids')) {
+    if (builderCategoryPresent(deps.state.session.builderCatalog, 'region')) {
+      if (!deps.state.session.serverCapabilities.includes('builder_action_ids')) {
         fieldEditor.reset();
         deps.updateStatus('Update this server to edit regions.');
         deps.state.ui.mode = 'normal';
         deps.cancel();
         return false;
       }
-      if (builderField(deps.state.builderCatalog, 'region', 'add') && builderRows(deps.state.builderCatalog, 'region', 'existing').length) return true;
+      if (builderField(deps.state.session.builderCatalog, 'region', 'add') && builderRows(deps.state.session.builderCatalog, 'region', 'existing').length) return true;
       fieldEditor.reset();
       deps.state.ui.mode = 'normal';
       deps.updateStatus('Region builder definitions are unavailable. Reconnect to update them.');
@@ -84,7 +84,7 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
   }
 
   function current(): NamedRegion | null {
-    const region = selectedId ? deps.state.regions.get(selectedId) : undefined;
+    const region = selectedId ? deps.state.world.regions.get(selectedId) : undefined;
     if (region) return region;
     openList(selectedId);
     deps.updateStatus('Region no longer exists.');
@@ -112,7 +112,7 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
   }
 
   function refreshList(focusId = listNavigation.selectedId): void {
-    regions = [...deps.state.regions.values()].sort((left, right) => compareBuilderSortKeys(left.sortKey ?? left.id, right.sortKey ?? right.id));
+    regions = [...deps.state.world.regions.values()].sort((left, right) => compareBuilderSortKeys(left.sortKey ?? left.id, right.sortKey ?? right.id));
     listNavigation.reconcile(listEntries(), focusId);
   }
 
@@ -240,7 +240,7 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
         const property = entry.id;
         fieldEditor.open({ id: property, label: definition(property).label, value: entry.value ?? '',
           revision: region.editor?.revision, metadata: () => actionRows().find(row => row.id === property),
-          active: () => allowed() && !!selectedId && deps.state.regions.has(selectedId),
+          active: () => allowed() && !!selectedId && deps.state.world.regions.has(selectedId),
           submit: (value, revision) => setField(property, value, revision),
           submitted: () => { deps.state.ui.mode = 'worldBuilderRegionActions'; },
           cancel: () => { deps.state.ui.mode = 'worldBuilderRegionActions'; navigation.reconcile(actionEntries(region)); deps.updateStatus(actionEntries(region)[navigation.index]?.label ?? 'No properties available.'); },
@@ -305,13 +305,13 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
       }
       if (!message.ok) {
         regionRequests.clearSteps();
-        if (!fieldEditor.reject(message.message, selectedId ? deps.state.regions.get(selectedId)?.editor?.revision : undefined,
+        if (!fieldEditor.reject(message.message, selectedId ? deps.state.world.regions.get(selectedId)?.editor?.revision : undefined,
           fieldEditor.field ? definition(fieldEditor.field)?.value : undefined)) { deps.updateStatus(message.message); deps.cancel(); }
         return;
       }
       fieldEditor.confirm(message.message);
       if (openAdded && message.regionId) {
-        const region = deps.state.regions.get(message.regionId);
+        const region = deps.state.world.regions.get(message.regionId);
         if (region) openActions(region);
       }
       if (returnAfterDelete) openList(selectedId);

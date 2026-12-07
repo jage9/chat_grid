@@ -57,8 +57,8 @@ type HelpData = {
 type PianoControllerDeps = {
   state: {
     ui: Pick<InterfaceState, 'mode'>;
-    items: Map<string, WorldItem>;
-    peers: ReadonlyMap<string, { acousticZoneId: string }>;
+    world: { items: ReadonlyMap<string, WorldItem>;
+      peers: ReadonlyMap<string, { acousticZoneId: string }> };
     player: { id: string | null; x: number; y: number; z: number; acousticZoneId: string };
   };
   audio: {
@@ -121,7 +121,7 @@ export class PianoController {
 
   /** Starts local piano key mode for one used piano item. */
   async startUseMode(itemId: string, sessionId?: string | null): Promise<void> {
-    const item = this.deps.state.items.get(itemId);
+    const item = this.deps.state.world.items.get(itemId);
     if (!sessionId || !item || item.type !== 'piano') return;
     const session = ++this.useSession;
     this.activePianoItemId = itemId;
@@ -205,7 +205,7 @@ export class PianoController {
       this.deps.state.ui.mode = 'normal';
       return;
     }
-    const item = this.deps.state.items.get(itemId);
+    const item = this.deps.state.world.items.get(itemId);
     if (!item || item.type !== 'piano') {
       this.stopUseMode(false);
       return;
@@ -267,7 +267,7 @@ export class PianoController {
       }
       return;
     }
-    const item = this.deps.state.items.get(itemId);
+    const item = this.deps.state.world.items.get(itemId);
     if (!item || item.type !== 'piano') {
       this.pianoSynth.noteOff(code);
       if (this.activePianoMonophonicKey === code) {
@@ -356,7 +356,7 @@ export class PianoController {
       useTransmission,
       localFeedback: true,
       getPosition: () => {
-        const currentItem = this.deps.state.items.get(item.id);
+        const currentItem = this.deps.state.world.items.get(item.id);
         return currentItem ? this.getItemSourcePosition(currentItem, this.getListenerPosition()) : null;
       },
     };
@@ -383,7 +383,7 @@ export class PianoController {
       acousticGain: acoustic.gain,
       occlusionLowpassHz: acoustic.lowpassHz,
       getPosition: () => {
-        const currentItem = this.deps.state.items.get(note.itemId);
+        const currentItem = this.deps.state.world.items.get(note.itemId);
         if (!currentItem) return null;
         return this.getItemSourcePosition(currentItem, this.getListenerPosition());
       },
@@ -411,7 +411,7 @@ export class PianoController {
     const ctx = this.deps.audio.context;
     const destination = this.deps.audio.getOutputDestinationNode();
     if (!ctx || !destination) return;
-    const item = this.deps.state.items.get(note.itemId);
+    const item = this.deps.state.world.items.get(note.itemId);
     if (!item) return;
     const runtimeKey = `${note.senderId}:${note.itemId}:${note.keyId}`;
     if (this.activeRemotePianoKeys.has(runtimeKey)) return;
@@ -634,7 +634,7 @@ export class PianoController {
       this.stopUseMode(true);
       return true;
     }
-    const item = this.deps.state.items.get(itemId);
+    const item = this.deps.state.world.items.get(itemId);
     if (!item || item.type !== 'piano') {
       this.stopUseMode(false);
       return false;

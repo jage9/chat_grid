@@ -7,11 +7,11 @@ import access from './builderAccess.fixture.json';
 
 function setup() {
   const state = createInitialState();
-  state.builderCatalog.root = access.structure;
-  state.serverCapabilities = ['builder_action_ids'];
-  state.builderCatalog.region = JSON.parse(readFileSync(new URL('../../../server/app/builder_fields/region.json', import.meta.url), 'utf8'));
-  const set = state.regions.set.bind(state.regions);
-  state.regions.set = (id, value) => set(id, projectFixture(value, state.builderCatalog, 'region'));
+  state.session.builderCatalog.root = access.structure;
+  state.session.serverCapabilities = ['builder_action_ids'];
+  state.session.builderCatalog.region = JSON.parse(readFileSync(new URL('../../../server/app/builder_fields/region.json', import.meta.url), 'utf8'));
+  const put = state.world.upsert.bind(state.world);
+  vi.spyOn(state.world, 'upsert').mockImplementation((kind, value) => put(kind, kind === 'regions' ? projectFixture(value as import('../state/gameState').NamedRegion, state.session.builderCatalog, 'region') : value));
   const send = vi.fn();
   const updateStatus = vi.fn();
   const openConfirmation = vi.fn();
@@ -54,7 +54,7 @@ describe('named region builder', () => {
   it('reads the selected property help without changing the region', () => {
     const { controller, state, send, updateStatus } = setup();
     const region: NamedRegion = { id: 'new', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
-    state.regions.set(region.id, region);
+    state.world.upsert('regions', region);
     editFirstRegion(controller);
     controller.handleRegionActions('Space', ' ');
     expect(updateStatus).toHaveBeenLastCalledWith(
@@ -75,14 +75,14 @@ describe('named region builder', () => {
   it('announces only the canonical name once after saving a rename', () => {
     const { acknowledge, controller, state, updateStatus } = setup();
     const region: NamedRegion = { id: 'new', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
-    state.regions.set(region.id, region);
+    state.world.upsert('regions', region);
     editFirstRegion(controller);
     controller.handleRegionActions('Enter', '');
     state.ui.nicknameInput = 'Closet';
     updateStatus.mockClear();
     controller.handleRegionEdit('Enter', '');
     expect(updateStatus).not.toHaveBeenCalled();
-    state.regions.set(region.id, { ...region, name: 'Closet' });
+    state.world.upsert('regions', { ...region, name: 'Closet' });
     acknowledge({ ok: true, action: 'update', regionId: region.id, message: 'Closet' });
     expect(updateStatus.mock.calls).toEqual([['Closet']]);
   });
@@ -96,7 +96,7 @@ describe('named region builder', () => {
     controller.handleRegionList('Enter', 'Enter');
     expect(send).toHaveBeenLastCalledWith({ requestId: expect.any(String), type: 'region_add' });
     const region: NamedRegion = { id: 'new', name: 'Region', floorZ: 0, startX: 1, startY: 1, endX: 1, endY: 1 };
-    state.regions.set(region.id, region);
+    state.world.upsert('regions', region);
     acknowledge({ ok: true, action: 'add', regionId: region.id, message: 'Added Region.' });
     expect(state.ui.mode).toBe('worldBuilderRegionActions');
     controller.handleRegionActions('Enter', 'Enter');
@@ -107,12 +107,12 @@ describe('named region builder', () => {
     controller.handleRegionActions('ArrowDown', 'ArrowDown');
     controller.handleRegionActions('ArrowLeft', 'ArrowLeft');
     expect(send).toHaveBeenLastCalledWith({ requestId: expect.any(String), type: 'region_update', regionId: region.id, field: 'startX', operation: 'previous', expectedRevision: expect.any(String) });
-    expect(state.regions.get(region.id)).toEqual(region);
+    expect(state.world.regions.get(region.id)).toEqual(region);
   });
 
   it('uses the projected numeric controls for typed region coordinates', () => {
     const { controller, state, send } = setup();
-    state.regions.set('region', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+    state.world.upsert('regions', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
     editFirstRegion(controller);
     controller.handleRegionActions('ArrowDown', 'ArrowDown');
     controller.handleRegionActions('Enter', 'Enter');
@@ -124,7 +124,7 @@ describe('named region builder', () => {
   it('edits elevation through the region property menu', () => {
     const { acknowledge, controller, state, send, updateStatus } = setup();
     const region = { id: 'region', name: 'Den', floorZ: 15, startX: 1, startY: 1, endX: 2, endY: 2 };
-    state.regions.set(region.id, region);
+    state.world.upsert('regions', region);
     editFirstRegion(controller);
     for (let i = 0; i < 4; i++) controller.handleRegionActions('ArrowUp', 'ArrowUp');
     expect(updateStatus).toHaveBeenLastCalledWith('Elevation: 15');
@@ -138,13 +138,13 @@ describe('named region builder', () => {
     controller.handleRegionEdit('Enter', 'Enter');
     expect(send.mock.lastCall![0]).toMatchObject({ type: 'region_update', field: 'floorZ', value: -25, expectedRevision: expect.any(String) });
     expect(state.ui.mode).toBe('worldBuilderRegionActions');
-    state.regions.set(region.id, { ...region, floorZ: -25 });
+    state.world.upsert('regions', { ...region, floorZ: -25 });
     acknowledge({ ok: true, action: 'update', regionId: region.id, message: '-25' });
     expect(updateStatus.mock.calls).toEqual([['-25']]);
     controller.handleRegionActions('ArrowRight', 'ArrowRight');
     expect(send.mock.lastCall![0]).toMatchObject({ type: 'region_update', field: 'floorZ', operation: 'next' });
-    const previousRevision = state.regions.get(region.id)!.editor!.revision;
-    state.regions.set(region.id, { ...region, floorZ: -20 });
+    const previousRevision = state.world.regions.get(region.id)!.editor!.revision;
+    state.world.upsert('regions', { ...region, floorZ: -20 });
     acknowledge({ ok: false, action: 'update', message: 'This object changed. Review its current values and try again.' });
     expect(send.mock.lastCall![0]).toMatchObject({ expectedRevision: previousRevision });
     expect(updateStatus).toHaveBeenLastCalledWith('This object changed. Review its current values and try again.');
@@ -154,7 +154,7 @@ describe('named region builder', () => {
 
   it('sends a relative operation at the live region edge bound', () => {
     const { controller, state, send } = setup();
-    state.regions.set('region', { id: 'region', name: 'Den', floorZ: 0, startX: 2, startY: 1, endX: 2, endY: 2 });
+    state.world.upsert('regions', { id: 'region', name: 'Den', floorZ: 0, startX: 2, startY: 1, endX: 2, endY: 2 });
     editFirstRegion(controller);
     controller.handleRegionActions('ArrowDown', 'ArrowDown');
     controller.handleRegionActions('ArrowRight', 'ArrowRight');
@@ -165,13 +165,13 @@ describe('named region builder', () => {
   it('uses confirmation for removal and detects a stale selected region', () => {
     const { controller, state, send, openConfirmation } = setup();
     const region: NamedRegion = { id: 'new', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 1, endY: 1 };
-    state.regions.set(region.id, region);
+    state.world.upsert('regions', region);
     editFirstRegion(controller);
     controller.handleRegionActions('KeyD', 'd');
     controller.handleRegionActions('Enter', 'Enter');
     expect(openConfirmation).toHaveBeenCalledOnce();
     expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'region_delete' }));
-    state.regions.delete(region.id);
+    state.world.remove('regions', region.id);
     openConfirmation.mock.calls[0][0].onConfirm();
     expect(state.ui.mode).toBe('worldBuilderRegionList');
     expect(send).not.toHaveBeenCalled();
@@ -181,15 +181,15 @@ describe('named region builder', () => {
     const { announceMenuEntry, controller, state, updateStatus } = setup();
     const lower: NamedRegion = { id: 'lower', name: 'Studio', floorZ: -2, startX: 1, startY: 1, endX: 1, endY: 1 };
     const upper: NamedRegion = { ...lower, id: 'upper', name: 'Gallery', floorZ: 7 };
-    state.regions.set(upper.id, upper);
-    state.regions.set(lower.id, lower);
+    state.world.upsert('regions', upper);
+    state.world.upsert('regions', lower);
     openRegionList(controller);
     controller.handleRegionList('ArrowDown', 'ArrowDown');
     expect(updateStatus).toHaveBeenLastCalledWith('Studio, 1, 1 to 1, 1, elevation -2');
     controller.handleRegionList('ArrowDown', 'ArrowDown');
     expect(updateStatus).toHaveBeenLastCalledWith('Gallery, 1, 1 to 1, 1, elevation 7');
 
-    state.regions.set(upper.id, { ...upper, name: 'Atrium', floorZ: lower.floorZ });
+    state.world.upsert('regions', { ...upper, name: 'Atrium', floorZ: lower.floorZ });
     controller.reconcileRegions();
     controller.handleRegionList('Enter', 'Enter');
     expect(announceMenuEntry).toHaveBeenLastCalledWith('Atrium', 'Name: Atrium');
@@ -200,14 +200,14 @@ describe('named region builder', () => {
   it('returns to Add region after deleting the only region', () => {
     const { acknowledge, announceMenuEntry, controller, state, send, openConfirmation } = setup();
     const region: NamedRegion = { id: 'new', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 1, endY: 1 };
-    state.regions.set(region.id, region);
+    state.world.upsert('regions', region);
     editFirstRegion(controller);
     controller.handleRegionActions('KeyD', 'd');
     controller.handleRegionActions('Enter', 'Enter');
     openConfirmation.mock.calls[0][0].onConfirm();
     expect(send).toHaveBeenLastCalledWith({ requestId: expect.any(String), type: 'region_delete', regionId: region.id, expectedRevision: expect.any(String) });
 
-    state.regions.delete(region.id);
+    state.world.remove('regions', region.id);
     controller.reconcileRegions();
     acknowledge({ ok: true, action: 'delete', regionId: region.id, message: 'Deleted Studio.' });
     expect(state.ui.mode).toBe('worldBuilderRegionList');
@@ -218,9 +218,9 @@ describe('named region builder', () => {
 describe('server region descriptors', () => {
   it('uses server labels, help, and text limits through the global editor', () => {
     const { controller, state, announceMenuEntry, updateStatus, send } = setup();
-    const name = state.builderCatalog.region.find((field) => field.id === 'name')!;
+    const name = state.session.builderCatalog.region.find((field) => field.id === 'name')!;
     Object.assign(name, { label: 'Area title', tooltip: 'Provided by the grid.', maxLength: 3 });
-    state.regions.set('region', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+    state.world.upsert('regions', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
     editFirstRegion(controller);
     expect(announceMenuEntry).toHaveBeenLastCalledWith('Den', 'Area title: Den');
     controller.handleRegionActions('Space', ' ');
@@ -234,10 +234,10 @@ describe('server region descriptors', () => {
 
   it('navigates the server field order while preserving edge commands', () => {
     const { controller, state, announceMenuEntry, send } = setup();
-    const fields = state.builderCatalog.region;
+    const fields = state.session.builderCatalog.region;
     const edge = fields.splice(fields.findIndex((field) => field.id === 'endY'), 1)[0];
     fields.unshift(edge);
-    state.regions.set('region', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+    state.world.upsert('regions', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
     editFirstRegion(controller);
     expect(announceMenuEntry).toHaveBeenLastCalledWith('Den', 'End Y: 2');
     controller.handleRegionActions('ArrowRight', 'ArrowRight');
@@ -246,7 +246,7 @@ describe('server region descriptors', () => {
 
   it('reports unavailable definitions without opening an empty editor', () => {
     const { controller, state, updateStatus, send } = setup();
-    delete state.builderCatalog.region;
+    delete state.session.builderCatalog.region;
     openRegionList(controller);
     expect(state.ui.mode).toBe('normal');
     expect(updateStatus).toHaveBeenLastCalledWith('Region builder definitions are unavailable. Reconnect to update them.');
@@ -265,7 +265,7 @@ describe('region authoring sessions', () => {
     controller.handleRegionActionResult({ ok: true, action: 'add', requestId: add.requestId, regionId: 'region', message: 'Added' });
     expect(state.ui.mode).toBe('worldBuilder');
     expect(updateStatus).not.toHaveBeenCalled();
-    state.regions.set('region', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+    state.world.upsert('regions', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
     editFirstRegion(controller);
     controller.handleRegionActions('Enter', '');
     state.ui.nicknameInput = 'Studio';
@@ -275,55 +275,55 @@ describe('region authoring sessions', () => {
     state.ui.nicknameInput = 'Lounge';
     controller.handleRegionEdit('Enter', '');
     const second = send.mock.lastCall![0];
-    state.regions.set('region', { ...state.regions.get('region')!, name: 'Lounge' });
+    state.world.upsert('regions', { ...state.world.regions.get('region')!, name: 'Lounge' });
     controller.handleRegionActionResult({ ok: true, action: 'update', requestId: second.requestId, regionId: 'region', message: 'Lounge' });
     updateStatus.mockClear();
     controller.handleRegionActionResult({ ok: false, action: 'update', requestId: first.requestId, message: 'Old failure' });
     expect(updateStatus).not.toHaveBeenCalled();
-    expect(state.regions.get('region')!.name).toBe('Lounge');
+    expect(state.world.regions.get('region')!.name).toBe('Lounge');
   });
 });
 
 it('keeps region identity across an in-place sorted list change before Enter', () => {
   const test = setup();
-  test.state.regions.set('room', { id: 'room', name: 'Room', sortKey: 'a', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  test.state.world.upsert('regions', { id: 'room', name: 'Room', sortKey: 'a', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
   openRegionList(test.controller); test.controller.handleRegionList('ArrowDown', 'ArrowDown');
-  test.state.regions.get('room')!.sortKey = 'z';
-  test.state.regions.set('other', { ...test.state.regions.get('room')!, id: 'other', name: 'Other', sortKey: 'a' });
+  test.state.world.upsert('regions', { ...test.state.world.regions.get('room')!, sortKey: 'z' });
+  test.state.world.upsert('regions', { ...test.state.world.regions.get('room')!, id: 'other', name: 'Other', sortKey: 'a' });
   test.controller.handleRegionList('Enter', 'Enter');
   expect(test.announceMenuEntry.mock.lastCall![0]).toBe('Room');
 });
 
 it('reconciles removed region properties before interpreting an adjustment', () => {
   const test = setup();
-  test.state.regions.set('room', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  test.state.world.upsert('regions', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
   editFirstRegion(test.controller);
-  const fields = test.state.regions.get('room')!.editor!.fields;
+  const fields = test.state.world.regions.get('room')!.editor!.fields;
   fields.splice(fields.findIndex(row => row.id === 'name'), 1);
   test.controller.handleRegionActions('ArrowRight', 'ArrowRight');
   expect(test.send.mock.lastCall![0]).toMatchObject({ field: 'startX', operation: 'next' });
 });
 
 it('keeps a stale region draft for informed retry against the current revision', () => {
-  const t = setup(); t.state.regions.set('room', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  const t = setup(); t.state.world.upsert('regions', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
   editFirstRegion(t.controller); t.controller.handleRegionActions('Enter', 'Enter');
   t.state.ui.nicknameInput = 'My draft'; t.controller.handleRegionEdit('Enter', 'Enter');
   const requestId = t.send.mock.lastCall![0].requestId;
-  t.state.regions.set('room', { ...t.state.regions.get('room')!, name: 'Current server name' });
+  t.state.world.upsert('regions', { ...t.state.world.regions.get('room')!, name: 'Current server name' });
   t.controller.handleRegionActionResult({ ok: false, action: 'update', requestId, message: 'Changed.' });
   expect(t.state.ui.mode).toBe('worldBuilderRegionEdit'); expect(t.state.ui.nicknameInput).toBe('My draft');
   expect(t.updateStatus).toHaveBeenLastCalledWith('Changed. Current value: Current server name. Your draft: My draft.');
   t.controller.handleRegionEdit('Enter', 'Enter');
-  expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'name', value: 'My draft', expectedRevision: t.state.regions.get('room')!.editor!.revision });
+  expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'name', value: 'My draft', expectedRevision: t.state.world.regions.get('room')!.editor!.revision });
 });
 
 it('uses projected mobile constraints and preserves region field focus on cancel', () => {
-  const t = setup(); t.state.regions.set('room', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  const t = setup(); t.state.world.upsert('regions', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
   editFirstRegion(t.controller); t.controller.handleRegionActions('ArrowDown', 'ArrowDown'); t.controller.handleRegionActions('Enter', 'Enter');
   expect(t.controller.getRegionTextEntry()).toMatchObject({ label: 'Start X', inputMode: 'text', maxLength: 64 });
   t.controller.handleRegionEdit('Escape', 'Escape'); expect(t.updateStatus).toHaveBeenLastCalledWith('Start X: 1');
   t.controller.handleRegionActions('Enter', 'Enter');
-  const fields = t.state.regions.get('room')!.editor!.fields;
+  const fields = t.state.world.regions.get('room')!.editor!.fields;
   fields.splice(fields.findIndex(row => row.id === 'startX'), 1);
   t.controller.handleRegionEdit('Enter', 'Enter');
   expect(t.send).not.toHaveBeenCalled(); expect(t.state.ui.mode).toBe('worldBuilderRegionActions');
@@ -331,21 +331,21 @@ it('uses projected mobile constraints and preserves region field focus on cancel
 });
 
 it('rechecks changed region field limits and permission through the open editor', () => {
-  const t = setup(); t.state.regions.set('room', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  const t = setup(); t.state.world.upsert('regions', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
   editFirstRegion(t.controller); t.controller.handleRegionActions('Enter', 'Enter'); t.state.ui.nicknameInput = 'Long draft';
-  t.state.regions.get('room')!.editor!.fields.find(row => row.id === 'name')!.maxLength = 3;
+  t.state.world.regions.get('room')!.editor!.fields.find(row => row.id === 'name')!.maxLength = 3;
   t.controller.handleRegionEdit('Enter', 'Enter');
   expect(t.updateStatus).toHaveBeenLastCalledWith('Name must contain 1 to 3 characters.'); expect(t.send).not.toHaveBeenCalled();
-  t.state.builderCatalog.root = []; t.controller.handleRegionEdit('Enter', 'Enter');
+  t.state.session.builderCatalog.root = []; t.controller.handleRegionEdit('Enter', 'Enter');
   expect(t.state.ui.mode).toBe('normal'); expect(t.send).not.toHaveBeenCalled();
 });
 
 it('opens region environmental effects through the shared effect editor', () => {
   const test = setup();
   const region: NamedRegion = { id: 'effects-region', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
-  test.state.regions.set(region.id, region);
+  test.state.world.upsert('regions', region);
   editFirstRegion(test.controller);
-  const fields = test.state.regions.get(region.id)!.editor!.fields;
+  const fields = test.state.world.regions.get(region.id)!.editor!.fields;
   for (let i = 0; i < fields.findIndex(field => field.valueType === 'effects'); i++) test.controller.handleRegionActions('ArrowDown', 'ArrowDown');
   test.controller.handleRegionActions('Enter', 'Enter');
   expect(test.openEnvironmentEffects).toHaveBeenCalledWith('region', region.id, expect.any(Function));
@@ -359,13 +359,13 @@ it('opens region environmental effects through the shared effect editor', () => 
 
 it('closes only the owned region effects editor when builder access is revoked', () => {
   const t = setup();
-  t.state.regions.set('region', { id: 'region', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  t.state.world.upsert('regions', { id: 'region', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
   editFirstRegion(t.controller);
-  const fields = t.state.regions.get('region')!.editor!.fields;
+  const fields = t.state.world.regions.get('region')!.editor!.fields;
   for (let i = 0; i < fields.findIndex(field => field.valueType === 'effects'); i++) t.controller.handleRegionActions('ArrowDown', 'ArrowDown');
   t.controller.handleRegionActions('Enter', 'Enter');
   const [, , lateReturn] = t.openEnvironmentEffects.mock.lastCall!;
-  t.state.builderCatalog.root = [];
+  t.state.session.builderCatalog.root = [];
   t.controller.reconcileAccess();
   expect(t.stopEnvironmentEffects).toHaveBeenCalledOnce();
   expect(t.state.ui.mode).toBe('normal');
@@ -377,15 +377,15 @@ it('closes only the owned region effects editor when builder access is revoked',
 it('adjusts region environment priority using the accepted shared feedback', () => {
   const test = setup();
   const region: NamedRegion = { id: 'priority-region', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
-  test.state.regions.set(region.id, region);
+  test.state.world.upsert('regions', region);
   editFirstRegion(test.controller);
-  const fields = test.state.regions.get(region.id)!.editor!.fields;
+  const fields = test.state.world.regions.get(region.id)!.editor!.fields;
   for (let i = 0; i < fields.findIndex(field => field.id === 'environmentPriority'); i++) test.controller.handleRegionActions('ArrowDown', 'ArrowDown');
   test.updateStatus.mockClear();
   test.controller.handleRegionActions('ArrowRight', 'ArrowRight');
   expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'region_update', field: 'environmentPriority', operation: 'next', expectedRevision: expect.any(String) });
   expect(test.updateStatus).not.toHaveBeenCalled();
-  test.state.regions.set(region.id, { ...region, environmentPriority: 1 });
+  test.state.world.upsert('regions', { ...region, environmentPriority: 1 });
   test.acknowledge({ ok: true, action: 'update', regionId: region.id, message: '1' });
   expect(test.updateStatus.mock.calls).toEqual([['1']]);
 });

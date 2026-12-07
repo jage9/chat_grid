@@ -6,8 +6,9 @@ import type { MobileTextEntry } from '../input/mobileController';
 import type { IncomingMessage, OutgoingMessage, ItemInteractionView, ItemInteractionAction } from '../network/protocol';
 import { type GameState } from '../state/gameState';
 type Deps = {
-  state: Pick<GameState, 'items'> & {
+  state: {
     ui: Pick<GameState['ui'], 'mode' | 'nicknameInput' | 'cursorPos'>;
+    world: Pick<GameState['world'], 'items'>;
     player: Pick<GameState['player'], 'id' | 'x' | 'y' | 'z'>;
   };
   send: (message: OutgoingMessage) => void;
@@ -130,7 +131,7 @@ export function createInteractionController(deps: Deps) {
     const mayPresent = itemId === null || deps.state.ui.mode === 'itemInteraction' || deps.state.ui.mode === 'itemInteractionText' || (view?.kind === 'confirm' && deps.state.ui.mode === 'confirmYesNo');
     itemId = message.itemId;
     sessionId = message.sessionId ?? null;
-    version = deps.state.items.get(itemId)?.version;
+    version = deps.state.world.items.get(itemId)?.version;
     if (message.view) {
       if (mayPresent) present(message.view);
       else view = message.view;
@@ -141,7 +142,7 @@ export function createInteractionController(deps: Deps) {
   function reconcile(): void {
     if (!itemId)
       return;
-    const item = deps.state.items.get(itemId);
+    const item = deps.state.world.items.get(itemId);
     // Refresh only read-only lists. Text and confirmation retain their original
     // opaque conflict context, even if another visitor changes the item.
     if (deps.state.ui.mode === 'itemInteraction' && item && view?.kind === 'list' && view.refresh && !pending && item.version !== version) {

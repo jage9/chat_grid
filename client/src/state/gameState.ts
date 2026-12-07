@@ -1,8 +1,9 @@
 import { InterfaceState } from './interfaceState';
+import { SessionState } from './sessionState';
+import { PlayerState } from './playerState';
+import { WorldState } from './worldState';
 import defaultHearingRadius from '../../../server/app/default_hearing_radius.json';
 import type { BuilderProjection } from './builderCatalog';
-import type { DoorActionTarget } from './doorActions';
-import { type Platform } from './platformGeometry';
 
 export const GRID_SIZE = 41;
 
@@ -116,18 +117,6 @@ export type StructurePreset = Omit<WallStructure, 'id' | 'floorZ' | 'startX' | '
 
 export type SelectionContext = 'pickupDrop' | 'delete' | 'edit' | 'use' | 'secondaryUse' | 'inspect' | 'manage' | null;
 
-export type Player = {
-  id: string | null;
-  nickname: string;
-  x: number;
-  y: number;
-  z: number;
-  facingDeg: number;
-  acousticZoneId: string;
-  ridingTravelatorId?: string | null;
-  lastMoveTime: number;
-};
-
 export type PeerState = {
   id: string;
   userId?: string | null;
@@ -140,72 +129,28 @@ export type PeerState = {
   ridingTravelatorId?: string | null;
 };
 
-export type TextPolicy = {
-  nicknameMaxLength: number;
-  nicknameInputMaxLength: number;
-  messageMaxLength: number;
-  composeMaxLength: number;
-  lengthUnit: 'unicodeCodePoints';
-};
-
 export type GameState = {
-  textPolicy?: TextPolicy;
-  userActions?: import('../input/optionSelector').OptionSelectorEntry[];
-  serverCapabilities: string[];
-  facingLabels?: Record<string, string>;
-  commandAccess?: import('../network/protocol').CommandAccess;
-  builderCatalog: import('./builderCatalog').BuilderCatalog;
-  checkpointUi?: import('../network/protocol').CheckpointUi;
-  running: boolean;
   readonly ui: InterfaceState;
   selectedItemIds: string[];
   selectionContext: SelectionContext;
   selectedItemId: string | null;
   itemPropertyKeys: string[];
   editingPropertyKey: string | null;
-  player: Player;
-  peers: Map<string, PeerState>;
-  items: Map<string, WorldItem>;
-  structures: Map<string, WallStructure>;
-  doorActions: DoorActionTarget[];
-  platforms: Map<string, Platform>;
-  ambiances: Map<string, AmbianceRegion>;
-  regions: Map<string, NamedRegion>;
-  travelators: Map<string, Travelator>;
-  inclines: Map<string, Incline>;
-  elevatorItemId: string | null;
+  readonly player: PlayerState;
+  readonly world: WorldState;
+  readonly session: SessionState;
 };
 
 export function createInitialState(): GameState {
   return {
-    running: false,
     ui: new InterfaceState(),
     selectedItemIds: [],
     selectionContext: null,
     selectedItemId: null,
     itemPropertyKeys: [],
     editingPropertyKey: null,
-    player: {
-      id: null,
-      nickname: 'anon',
-      x: 20,
-      y: 20,
-      z: 0,
-      facingDeg: 0,
-      acousticZoneId: 'floor:0',
-      lastMoveTime: 0,
-    },
-    peers: new Map(),
-    items: new Map(),
-    structures: new Map(),
-    doorActions: [],
-    builderCatalog: {},
-    serverCapabilities: [],
-    platforms: new Map(),
-    ambiances: new Map(),
-    regions: new Map(),
-    travelators: new Map(),
-    inclines: new Map(),
-    elevatorItemId: null,
+    player: new PlayerState(),
+    world: new WorldState(),
+    session: new SessionState(),
   };
 }

@@ -12,8 +12,8 @@ import type { MobileTextEntry } from '../../input/mobileController';
 export type ItemBehaviorDeps = {
   state: {
     ui: Pick<InterfaceState, 'mode' | 'nicknameInput' | 'cursorPos'>;
-    items: Map<string, WorldItem>;
-    peers: ReadonlyMap<string, { acousticZoneId: string }>;
+    world: { items: ReadonlyMap<string, WorldItem>;
+      peers: ReadonlyMap<string, { acousticZoneId: string }> };
     player: { id: string | null; x: number; y: number; z: number; acousticZoneId: string };
   };
   audio: {
