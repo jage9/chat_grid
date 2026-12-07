@@ -842,8 +842,8 @@ it('applies a moving cabin height without boarding an outside listener', async (
   expect(deps.refreshAudioSubscriptions).toHaveBeenCalledWith(true);
 });
 
-it('routes elevator boarding, cabin commands, and exit through the registered package', async () => {
-  const { handler, state, deps, registry, announceMenuEntry } = setupRemoteMovement();
+it('routes elevator boarding, arrival, cabin commands, and exit through the registered package', async () => {
+  const { handler, state, deps, registry, announceMenuEntry, updateStatus } = setupRemoteMovement();
   state.world.upsert('items', {
     id: 'car', type: 'elevator', title: 'Car', x: 4, y: 4, z: 0,
     createdBy: 'self', updatedBy: 'self', createdAt: 1, updatedAt: 1, version: 1,
@@ -855,10 +855,20 @@ it('routes elevator boarding, cabin commands, and exit through the registered pa
   expect(state.ui.mode).toBe('optionSelect');
   expect(announceMenuEntry).toHaveBeenCalledOnce();
   expect(deps.refreshAudioSubscriptions).toHaveBeenCalledExactlyOnceWith(true);
+  const car = state.world.items.get('car')!;
+  await handler(incomingMessageSchema.parse({ type: 'item_upsert', item: { ...car, elevatorControls: destinations.arrived } }));
+  registry.onWorldUpdate();
+  expect(updateStatus).not.toHaveBeenCalled();
+  const arrival = 'Car arrives on open air, 40.';
+  await handler(incomingMessageSchema.parse({ type: 'item_elevator_status', itemId: 'car', event: 'arrived', z: 40, message: arrival }));
+  expect(updateStatus).toHaveBeenCalledExactlyOnceWith(arrival);
+  expect(announceMenuEntry).toHaveBeenCalledOnce();
+  expect(state.ui.mode).toBe('optionSelect');
+  vi.mocked(deps.refreshAudioSubscriptions).mockClear();
   await handler(incomingMessageSchema.parse({ type: 'item_elevator_status', itemId: 'car', event: 'exited', z: 20 }));
   expect(state.player.elevatorItemId).toBeNull();
   expect(state.ui.mode).toBe('normal');
-  expect(deps.refreshAudioSubscriptions).toHaveBeenCalledTimes(2);
+  expect(deps.refreshAudioSubscriptions).toHaveBeenCalledExactlyOnceWith(true);
   expect(registry.runModeCommand('normal', 'chooseElevatorFloor')).toBe(true);
   expect(announceMenuEntry).toHaveBeenCalledOnce();
 });

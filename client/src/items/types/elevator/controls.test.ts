@@ -68,13 +68,18 @@ describe('elevator floor controls', () => {
     expect(announceMenuEntry).not.toHaveBeenCalled();
   });
 
-  it('refreshes an open floor list at arrival using the new current stop', () => {
-    const { controls, item, announceMenuEntry, project } = setup();
+  it('refreshes the open floor list silently and reads the current options on demand', () => {
+    const { controls, item, selector, updateStatus, announceMenuEntry, project } = setup();
     controls.open();
     item.params.currentZ = 40;
     project('arrived');
     controls.handleStatus({ type: 'item_elevator_status', itemId: 'car', event: 'arrived', z: 40 });
-    expect(announceMenuEntry).toHaveBeenLastCalledWith('Choose floor, current stop open air, 40', 'Ground, 0, down');
+    expect(announceMenuEntry).toHaveBeenCalledExactlyOnceWith('Choose floor, current stop Studio, 20', 'Ground, 0, down');
+    expect(updateStatus).not.toHaveBeenCalled();
+    selector.handleInput('ArrowDown', 'ArrowDown');
+    expect(updateStatus).toHaveBeenCalledExactlyOnceWith('Studio, 20, down');
+    selector.handleInput('Space', ' ');
+    expect(updateStatus).toHaveBeenLastCalledWith('Request this elevator stop at height 20.');
   });
 
   it('describes travel height and lets a rider request the departure stop again', () => {
@@ -102,21 +107,19 @@ describe('elevator floor controls', () => {
 
     controls.reconcile();
 
-    expect(announceMenuEntry).toHaveBeenLastCalledWith('Choose floor, traveling to open air, 40', 'open air, 60, above destination');
-    const count = announceMenuEntry.mock.calls.length;
+    expect(announceMenuEntry).toHaveBeenCalledOnce();
     state.player.applyPosition({ ...state.player.snapshot, z: 25 });
     controls.handleStatus({ type: 'item_elevator_status', itemId: 'car', event: 'moving', z: 25 });
     controls.reconcile();
-    expect(announceMenuEntry).toHaveBeenCalledTimes(count);
+    expect(announceMenuEntry).toHaveBeenCalledOnce();
 
     item.params.state = 'arriving';
     item.params.currentZ = 40;
     project('arrived');
     item.params.targetZ = null;
     controls.reconcile();
-    expect(announceMenuEntry).toHaveBeenLastCalledWith('Choose floor, current stop open air, 40', 'open air, 60, up');
     controls.handleStatus({ type: 'item_elevator_status', itemId: 'car', event: 'arrived', z: 40 });
-    expect(announceMenuEntry).toHaveBeenCalledTimes(count + 1);
+    expect(announceMenuEntry).toHaveBeenCalledOnce();
     selector.handleInput('Enter', 'Enter');
     expect(send).toHaveBeenCalledWith({ type: 'elevator_select_floor', itemId: 'car', z: 60 });
   });

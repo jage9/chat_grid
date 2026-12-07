@@ -48,7 +48,7 @@ export function createOptionSelector(deps: OptionSelectorDeps) {
     return true;
   }
   function refresh(active: OptionSelectorRequest, next: OptionSelectorRequest): boolean {
-    return deps.state.mode === 'optionSelect' && next.options.length > 0 && session.refresh(active, next);
+    return deps.state.mode === 'optionSelect' && next.options.length > 0 && session.refresh(active, next, { announce: false });
   }
   return { open, handleInput, close, refresh, isActive: (active: OptionSelectorRequest) => session.request === active && deps.state.mode === 'optionSelect' };
 }
