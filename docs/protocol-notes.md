@@ -588,6 +588,9 @@ a late decoded buffer from starting after its lease has ended.
 Each active instance is a private `sound:<playbackId>` acoustic anchor. It uses
 the same listener/path/cabin indexes and `world_acoustics` deltas as continuous
 sources, including initially fully blocked paths and leaving/reentering range.
+Private source eligibility on movement uses the recipient's local audible
+footprints and previous subscriptions. Range exit withdraws the acoustic plan
+while the lease remains active through reentry.
 Coordinates never serve as playback identity. Actor-local movement feedback is
 nonspatial device playback and requires no world-spatial lease. Its existing
 layer preference behavior is retained.

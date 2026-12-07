@@ -429,16 +429,20 @@ without adding a catalogue type branch.
 Transient sound delivery runs one registered pre-write transform for all sound
 producers. `TransientAcoustics` issues recipient-scoped pending tickets with the
 initial plan; explicit begin transfers a ticket into a playback-owned private
-source. Release removes its subscriptions and indexed paths. Pending tickets
-alone expire; active audio cannot disappear because of elapsed time or overlap
+source. Each recipient indexes their active leases by audible footprint.
+Movement checks the prior subscription and the local index candidates.
+Moving out of range removes the plan while keeping the active lease available
+for reentry. Release removes its footprint, subscriptions and indexed paths.
+Pending tickets alone expire; active audio cannot disappear because of elapsed time or overlap
 counts. Failed writes and last-connection teardown have direct cleanup paths.
 Claim/release processing shares the world operation gate so checkpoint restore
 cannot interleave lease ownership with its reset.
 
 `server/tests/test_transient_acoustics.py` covers 140 simultaneous active sounds,
 six-minute playback, 4096-ticket admission, cross-connection claims, pending
-expiry, failed delivery, reconnect/restore, initially blocked paths and range
-reentry. `client/src/audio/audioEngine.ownedSample.test.ts` drives actual buffer
+expiry, failed delivery, reconnect/restore, initially blocked paths, range
+reentry and bounded movement candidates.
+`client/src/audio/audioEngine.ownedSample.test.ts` drives actual buffer
 startup at zero gain, reveals the same playback after a grid delta and exercises
 cancellation before and after decoding. Router tests check begin-before-decode,
 whole-sequence ownership, rejected claims and layer/session teardown. Retired
@@ -457,7 +461,9 @@ continuous emitter role to supply valid geometry for a one-shot or announcement.
 `ItemRuntime` delegates these queries instead of inferring elevator states.
 Radio metadata/resource polling uses this admission query. The clock scheduler
 already publishes its sequence directly; its recipient plans and whole-sequence
-lease use the same source placement and admission contract. The normal timed
+lease use the same source placement and admission contract. A carried clock
+samples its carrier's position at emission. Each word keeps that anchor and
+uses the listener's position when it plays. The normal timed
 clock, item-use intent and radio refresh regressions are in
 `server/tests/test_audio_producer_admission.py`, including a closed zero-gain
 door opened through its normal interaction while the announcement remains active.

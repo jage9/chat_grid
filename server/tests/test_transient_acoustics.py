@@ -11,14 +11,16 @@ from app.models import (
     StructureRemovePacket,
     WorldRestoredPacket,
     ItemUseSoundPacket,
+    ItemClockAnnouncePacket,
 )
+from app.world_audio_sources import WorldAudioSource
 
 
-async def issue(world, listener, **fields):
+async def issue(world, listener, *, x=2, **fields):
     packet = WorldSoundPacket(
         type="world_sound",
         sound="/sounds/test.ogg",
-        x=2,
+        x=x,
         y=0,
         z=0,
         acousticZoneId="floor:0",
@@ -135,6 +137,87 @@ async def test_active_private_source_reappears_after_listener_leaves_range(make_
         .id
         == f"sound:{event.playbackId}"
     )
+
+
+async def test_warm_movement_checks_only_local_and_previous_private_candidates(
+    make_world, monkeypatch
+):
+    world = make_world()
+    listener = world.join("Listener", x=0, y=0)
+    other = world.join("Other", x=1, y=0)
+    unrelated = await issue(world, other, range=4)
+    await interest(world, other, unrelated.playbackId)
+    anchors = []
+    for x in range(0, 320, 20):
+        listener.x = x
+        await world.server.delivery.broadcast(client_position_packet(listener))
+        event = await issue(world, listener, x=x + 2, range=4)
+        await interest(world, listener, event.playbackId)
+        anchors.append(f"sound:{event.playbackId}")
+
+    checked = []
+    original = WorldAudioSource.admission_point
+
+    def admission_point(source, point):
+        checked.append(source.id)
+        return original(source, point)
+
+    monkeypatch.setattr(WorldAudioSource, "admission_point", admission_point)
+    world.transport.clear()
+    listener.x = 1
+    await world.server.delivery.broadcast(client_position_packet(listener))
+    assert set(checked) == {anchors[0], anchors[-1]}
+    delta = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
+    assert [plan.id for plan in delta.upserts] == [anchors[0]]
+    assert delta.removedIds == [anchors[-1]]
+    assert not world.transport.packets_of_type(other, WorldAcousticsPacket)
+
+    await interest(world, listener, anchors[0].removeprefix("sound:"), "release")
+    checked.clear()
+    listener.x = 2
+    await world.server.delivery.broadcast(client_position_packet(listener))
+    assert not checked
+
+
+async def test_carried_clock_emits_at_current_position_and_keeps_its_emission_anchor(
+    make_world,
+):
+    world = make_world()
+    listener = world.join("Listener", x=0, y=0)
+    carrier = world.join("Carrier", x=1, y=0)
+    clock = world.server.item_service.default_item(carrier, "clock")
+    clock.carrierId = carrier.id
+    clock.params.update(emitRange=12, emitSound="")
+    world.server.item_service.add_item(clock)
+    carrier.x = 4
+    await world.server.delivery.broadcast(client_position_packet(carrier))
+
+    async def announce():
+        await world.server.item_runtime.clock.broadcast_announcement(
+            clock, top_of_hour=True, alarm=False
+        )
+        return world.transport.last_packet_of_type(listener, ItemClockAnnouncePacket)
+
+    first = await announce()
+    assert first.acousticAdmission == "accepted"
+    assert len(first.sounds) > 1
+    assert first.x == first.acousticPlan.x == 4
+    await interest(world, listener, first.playbackId)
+    carrier.x = 8
+    await world.server.delivery.broadcast(client_position_packet(carrier))
+    second = await announce()
+    assert second.acousticAdmission == "accepted"
+    assert second.x == second.acousticPlan.x == 8
+    assert second.playbackId != first.playbackId
+
+    listener.x = 40
+    await world.server.delivery.broadcast(client_position_packet(listener))
+    listener.x = 5
+    await world.server.delivery.broadcast(client_position_packet(listener))
+    delta = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
+    assert [(plan.id, plan.x) for plan in delta.upserts] == [
+        (f"sound:{first.playbackId}", 4)
+    ]
 
 
 async def test_failed_transport_and_last_session_teardown_release_resources(

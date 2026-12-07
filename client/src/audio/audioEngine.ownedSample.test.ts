@@ -4,16 +4,24 @@ import { AudioEngine } from './audioEngine';
 import { WorldAcousticStore } from './worldAcoustics';
 import { WorldAudioRouter } from './worldAudio';
 import { sourceRegistry } from './sourceRegistry';
+import { itemClockAnnounceSchema } from '../network/protocol';
 
 function setup() {
   const parameter = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn() });
   const node = () => ({ connect: vi.fn((target: unknown) => target), disconnect: vi.fn() });
-  const source = { ...node(), start: vi.fn(), stop: vi.fn(), loop: false, buffer: null, onended: null as (() => void) | null };
-  const gain = { ...node(), gain: parameter() };
-  const filter = { ...node(), frequency: parameter() };
-  const panner = { ...node(), positionX: parameter(), positionY: parameter(), positionZ: parameter(), context: {} };
-  const context = { currentTime: 0, createBufferSource: vi.fn(() => source), createGain: () => gain,
-    createBiquadFilter: () => filter, createPanner: () => panner };
+  const buffer = () => ({ ...node(), start: vi.fn(), stop: vi.fn(), loop: false, buffer: null, onended: null as (() => void) | null });
+  const gainNode = () => ({ ...node(), gain: parameter() });
+  const pannerNode = () => ({ ...node(), positionX: parameter(), positionY: parameter(), positionZ: parameter(), context: {} });
+  const source = buffer();
+  const gain = gainNode();
+  const panner = pannerNode();
+  const context = {
+    currentTime: 0,
+    createBufferSource: vi.fn(buffer).mockReturnValueOnce(source),
+    createGain: vi.fn(gainNode).mockReturnValueOnce(gain),
+    createBiquadFilter: () => ({ ...node(), frequency: parameter() }),
+    createPanner: vi.fn(() => ({ ...pannerNode(), context: panner.context })).mockReturnValueOnce(panner),
+  };
   panner.context = context;
   const audio = new AudioEngine();
   vi.spyOn(audio, 'ensureContext').mockResolvedValue();
@@ -87,4 +95,40 @@ it('preserves item ownership from a leased event and completes the lease when it
   expect(leases.sendInterest.mock.calls).toEqual([['one', 'begin'], ['one', 'release']]);
   router.cleanup();
   expect(source.stop).toHaveBeenCalledOnce();
+});
+
+it('renders each carried-clock word from the emission anchor against the current listener', async () => {
+  const { audio, source, context } = setup();
+  const store = new WorldAcousticStore(() => 0);
+  const leases = { sendInterest: vi.fn(() => true), applyPlans: (message: Parameters<WorldAcousticStore['apply']>[0]) => store.apply(message) };
+  let currentListener = listener;
+  const router = new WorldAudioRouter(audio, () => currentListener, () => true, point => store.mix(point.acousticAnchorId!), leases);
+  const packet = itemClockAnnounceSchema.parse({
+    ...initialEvent, type: 'item_clock_announce', itemId: 'clock', sounds: ['/hour.ogg', '/minute.ogg'],
+    range: 12, acousticPlan: { ...initialEvent.acousticPlan, gain: 1, lowpassHz: 20_000 },
+  });
+  const playback = router.playSequence(packet.sounds, packet);
+  await vi.waitFor(() => expect(source.start).toHaveBeenCalledOnce());
+  const first = context.createPanner.mock.results[0].value;
+  expect(first.positionX.setTargetAtTime.mock.lastCall![0]).toBeGreaterThan(0);
+
+  currentListener = { ...listener, x: 4 };
+  audio.updateSpatialSamples(currentListener);
+  expect(first.positionX.setTargetAtTime.mock.lastCall![0]).toBeLessThan(0);
+  source.onended!();
+
+  await vi.waitFor(() => expect(context.createBufferSource).toHaveBeenCalledTimes(2));
+  const secondSource = context.createBufferSource.mock.results[1].value;
+  expect(secondSource.start).toHaveBeenCalledOnce();
+  const second = context.createPanner.mock.results[1].value;
+  expect(second.positionX.setTargetAtTime.mock.lastCall![0]).toBeLessThan(0);
+  const registry = sourceRegistry(context as unknown as AudioContext);
+  expect([...registry.sources.values()]).toEqual([expect.objectContaining({
+    ownerId: 'clock', acousticAnchorId: 'sound:one', position: expect.objectContaining({ x: 2 }),
+  })]);
+  expect(leases.sendInterest.mock.calls).toEqual([['one', 'begin']]);
+  secondSource.onended!();
+  await playback;
+  expect(leases.sendInterest.mock.calls).toEqual([['one', 'begin'], ['one', 'release']]);
+  expect(registry.sources.size).toBe(0);
 });

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from .acoustics import AcousticEvaluator, AcousticPlan, AcousticPoint
@@ -107,6 +107,14 @@ class _Entry:
         )
 
 
+@dataclass
+class _PrivateSources:
+    """Active playback anchors and their audible footprints for one recipient."""
+
+    sources: dict[str, WorldAudioSource] = field(default_factory=dict)
+    volumes: SpatialVolumes[str] = field(default_factory=SpatialVolumes)
+
+
 class WorldAcoustics:
     """Index sources, listeners and subscribed paths; serialize only changed entries."""
 
@@ -134,7 +142,7 @@ class WorldAcoustics:
         self.listeners: dict[str, ClientConnection] = {}
         self.listener_index: SpatialVolumes[str] = SpatialVolumes()
         self.entries: dict[str, dict[str, _Entry]] = {}
-        self.private_sources: dict[str, dict[str, WorldAudioSource]] = {}
+        self.private_sources: dict[str, _PrivateSources] = {}
         self.subscribers: dict[str, set[str]] = {}
         self.paths: SpatialVolumes[tuple[str, str]] = SpatialVolumes()
         self.dirty: dict[str, set[str]] = {}
@@ -300,6 +308,16 @@ class WorldAcoustics:
             recipients.add(listener)
         return recipients
 
+    def _mark_listener_sources(self, listener: ClientConnection) -> None:
+        identities = self.dirty.setdefault(listener.id, set())
+        # Keep the old subscriptions in scope so movement can withdraw their plans.
+        identities.update(self.entries.get(listener.id, ()))
+        position = listener.x, listener.y, listener.z
+        identities.update(self.catalog.volumes.at(*position))
+        private = self.private_sources.get(listener.id)
+        if private is not None:
+            identities.update(private.volumes.at(*position))
+
     def _prepare(self, event: object) -> None:
         if self._event is event:
             return
@@ -325,15 +343,7 @@ class WorldAcoustics:
                     item = self.server.items.get(owner)
                     if item is not None:
                         self._replace(f"item:{owner}", self._item_sources(item))
-                self.dirty.setdefault(listener.id, set()).update(
-                    self.entries.get(listener.id, ())
-                )
-                self.dirty[listener.id].update(
-                    self.private_sources.get(listener.id, ())
-                )
-                self.dirty[listener.id].update(
-                    self.catalog.volumes.at(listener.x, listener.y, listener.z)
-                )
+                self._mark_listener_sources(listener)
         elif isinstance(event, ItemUpsertPacket):
             sources = self._item_sources(event.item)
             old_zones = {
@@ -432,18 +442,24 @@ class WorldAcoustics:
     def begin_private(
         self, listener: ClientConnection, source: WorldAudioSource
     ) -> None:
-        """Own a playback lease outside the global source candidate index."""
-        self.private_sources.setdefault(listener.id, {})[source.id] = source
+        """Index an active lease for the recipient that owns it."""
+        private = self.private_sources.get(listener.id)
+        if private is None:
+            private = _PrivateSources()
+            self.private_sources[listener.id] = private
+        private.volumes.upsert(source.id, expanded(source.bounds, source.radius))
+        private.sources[source.id] = source
         self.dirty.setdefault(listener.id, set()).add(source.id)
 
     def release_private(
         self, listener: ClientConnection, identity: str
     ) -> WorldAcousticsPacket:
         """End exactly one playback without evicting overlapping active sounds."""
-        sources = self.private_sources.get(listener.id)
-        if sources is not None:
-            sources.pop(identity, None)
-            if not sources:
+        private = self.private_sources.get(listener.id)
+        if private is not None:
+            private.volumes.remove(identity)
+            private.sources.pop(identity, None)
+            if not private.sources:
                 del self.private_sources[listener.id]
         self._remove_entry(listener.id, identity)
         self.dirty.get(listener.id, set()).discard(identity)
@@ -481,21 +497,14 @@ class WorldAcoustics:
             self._replace(f"peer:{listener.id}", self._peer_sources(listener))
         if isinstance(event, ItemElevatorStatusPacket):
             self._index_listener(listener)
-            self.dirty.setdefault(listener.id, set()).update(
-                entries_id for entries_id in self.entries.get(listener.id, ())
-            )
-            self.dirty[listener.id].update(
-                self.catalog.volumes.at(listener.x, listener.y, listener.z)
-            )
+        if reset or isinstance(event, ItemElevatorStatusPacket):
+            self._mark_listener_sources(listener)
         if not reset and listener.id not in self.dirty:
             return None
         entries = self.entries.setdefault(listener.id, {})
         identities = self.dirty.pop(listener.id, set())
-        if reset:
-            identities.update(entries)
-            identities.update(
-                self.catalog.volumes.at(listener.x, listener.y, listener.z)
-            )
+        private = self.private_sources.get(listener.id)
+        private_sources = private.sources if private is not None else {}
         upserts = []
         removed = []
         point = acoustic_point(listener)
@@ -506,9 +515,7 @@ class WorldAcoustics:
         )
         self._listener_environments[listener.id] = listener_environment
         for identity in sorted(identities):
-            source = self.private_sources.get(listener.id, {}).get(
-                identity
-            ) or self.catalog.sources.get(identity)
+            source = private_sources.get(identity) or self.catalog.sources.get(identity)
             position = source.admission_point(point) if source else None
             if position is None:
                 if identity in entries:
