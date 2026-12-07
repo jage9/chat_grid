@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 from typing import Literal, TypeAlias
-from ..names import ROLE_NAME_MAX_LENGTH
+from ..names import ROLE_NAME_MAX_LENGTH, ROLE_NAME_MIN_LENGTH
 from .common import BasePacket
 
 
@@ -33,7 +33,7 @@ class AdminRolesListPacket(AdminRequest):
 
 class AdminRoleCreatePacket(AdminRequest):
     type: Literal["admin_role_create"]
-    name: str = Field(min_length=1, max_length=ROLE_NAME_MAX_LENGTH)
+    name: str = Field(min_length=ROLE_NAME_MIN_LENGTH, max_length=ROLE_NAME_MAX_LENGTH)
 
 
 class AdminRoleUpdatePermissionsPacket(AdminRequest):
@@ -94,6 +94,7 @@ class AdminRoleNameField(AdminRoleMenuAction):
     """Role creation form label and grid-owned input limit."""
 
     fieldLabel: str
+    minLength: int = Field(ge=0)
     maxLength: int = Field(gt=0)
 
 

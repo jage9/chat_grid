@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { builderFieldsSchema } from '../state/builderCatalog';
 import type { SoundLibraryRequest } from './generated/requests';
 
 export const soundKindSchema = z.enum(['recording', 'stream', 'playlist']);
@@ -34,6 +35,7 @@ export const soundLibraryResultSchema = z.object({
   canAddLink: z.boolean().optional(),
   canUpload: z.boolean().optional(),
   maxUploadBytes: z.number().int().positive().optional(),
+  fields: builderFieldsSchema.optional(),
   uploadId: z.string().nullish(),
   chunkBytes: z.number().int().positive().optional(),
   soundId: z.string().nullish(),

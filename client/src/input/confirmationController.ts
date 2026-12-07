@@ -1,6 +1,6 @@
 import type { GameMode } from '../state/gameState';
 import { YES_NO_OPTIONS } from './yesNoMenu';
-import { handleMenuRowKey } from './listController';
+import { createMenuSession } from './menuSession';
 
 export type ConfirmationRequest = {
   prompt: string;
@@ -19,52 +19,31 @@ type ConfirmationDeps = {
 
 /** Create the shared No/Yes confirmation flow used across features. */
 export function createConfirmationController(deps: ConfirmationDeps) {
-  let request: ConfirmationRequest | null = null;
-  let index = 0;
-
+  const session = createMenuSession<ConfirmationRequest, { id: string; label: string; tooltip?: string }>({
+    rows: request => request.options ?? YES_NO_OPTIONS, title: request => request.prompt,
+    enter: () => { deps.state.mode = 'confirmYesNo'; },
+    announce: deps.announceMenuEntry, status: deps.updateStatus, blip: deps.blip,
+  });
   function open(next: ConfirmationRequest): void {
-    const options = next.options ?? YES_NO_OPTIONS;
-    if (options.length === 0) return;
-    request = next;
-    index = 0;
-    deps.state.mode = 'confirmYesNo';
-    deps.announceMenuEntry(next.prompt, options[index].label);
+    if ((next.options ?? YES_NO_OPTIONS).length) session.open(next);
   }
-
   function handleInput(code: string, key: string): void {
-    if (!request) {
-      deps.state.mode = 'normal';
-      return;
-    }
-    const options: readonly { id: string; label: string; tooltip?: string }[] = request.options ?? YES_NO_OPTIONS;
-    if (code === 'Space' && !options[index]?.tooltip) return;
-    const control = handleMenuRowKey(code, key, options, index, {
-      label: row => row.label, tooltip: row => row.tooltip,
-      updateStatus: deps.updateStatus, blip: deps.blip,
-    });
-    if (control.type === 'move') {
-      index = control.index;
-      return;
-    }
+    if (!session.request) { deps.state.mode = 'normal'; return; }
+    if (code === 'Space' && !session.selected()?.tooltip) return;
+    const control = session.handle(code, key);
     if (control.type === 'cancel' || control.type === 'select') {
-      const active = request;
-      const confirmed = control.type === 'select' && options[index].id === 'yes';
-      request = null;
-      if (confirmed) active.onConfirm();
-      else {
-        active.onCancel();
-        deps.cancel();
+      const confirmed = control.type === 'select' && session.selected()?.id === 'yes';
+      const active = session.take();
+      if (active) {
+        if (confirmed) active.onConfirm();
+        else { active.onCancel(); deps.cancel(); }
       }
     }
   }
-
-  /** Close an owned confirmation without dismissing another feature's request. */
   function close(active: ConfirmationRequest): boolean {
-    if (request !== active) return false;
-    request = null;
+    if (!session.close(active)) return false;
     if (deps.state.mode === 'confirmYesNo') deps.state.mode = 'normal';
     return true;
   }
-
   return { open, handleInput, close };
 }

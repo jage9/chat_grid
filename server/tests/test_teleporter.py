@@ -35,7 +35,7 @@ def test_teleporter_defaults_and_destination_metadata(world) -> None:
     assert item.params["emitVolume"] == 100
     assert item.params["emitEffects"] == []
     assert teleporter["capabilities"] == list(CAPABILITIES)
-    assert destination_metadata["valueType"] == "text"
+    assert destination_metadata["valueType"] == "coordinates"
     assert destination_metadata["label"] == "Destination"
     assert destination_metadata["maxLength"] == 100
 

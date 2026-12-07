@@ -32,6 +32,10 @@ Builder list rows carry the server's `listEntry` summary and help. An inspection
 
 Admin list and mutation requests carry a `requestId`, echoed on success and denial. Role assignment requests the catalog for the selected account's `userId`. Role changes target `roleId` and deletion also names `replacementRoleId`. Roster mutations use that stable ID so a reopened username cannot inherit an old confirmation. Each manageable role carries its permitted replacements and any edit restriction. Permission toggles send `expectedEnabled` and receive the current value if another editor changed it. A user row includes its display label. Eligible account deletion rows include their named confirmation and ordered choices.
 
+`admin_roles_list.roleActions.add` projects the role-name field label, `minLength`
+and `maxLength`. The browser uses these constraints through the shared field session;
+the grid rechecks the same name constraints and current grants when creating a role.
+
 ## Replaced login sessions
 
 `session_replaced` carries the grid's sign-out message. The browser client retires the old connection and clears its world, media and private history. A displaced browser tab leaves the shared HttpOnly cookie available to the winning tab. Pressing Connect can claim the account again using the device's separate reconnect credential.
@@ -479,6 +483,12 @@ Platform creation begins with a correlated `platform_new` request. Its
 existing one-square placement behavior.
 Public item snapshots carry ordered `inspectFields` and `editorFields` with current values and their display text. Editor snapshots supply current field visibility and values. The welcome catalog supplies control metadata. A write must select one projected field. To edit, send `item_update.fieldEdit` with a field and operation. Absolute `set` requests include the observed item version and a value. Relative `next`, `previous`, `pageUp`, and `pageDown` operations adjust the current authoritative value. The server checks edit permission, field visibility and validation again when applying the change.
 
+Item property metadata includes text `minLength` and `maxLength`, and sound fields
+declare `soundPurpose` (`one-shot` or `continuous`). Common defaults and plugin
+overrides merge per field before projection. Absolute scalar edits share metadata
+validation before existing domain and geometry rules; item numeric fields retain
+their step-normalization policy, while complete coordinate edits remain atomic.
+
 The browser client sends walking as `move` intents without predicting coordinates or
 rotating against a locally cached heading. Accepted presence updates include
 `movement: "walk" | "travelator"` only when the server actually changes placement
@@ -564,3 +574,6 @@ Elevator sound uses `welcome.worldConfig.elevatorAcoustics`, with `soundTransmis
 Each effect row includes server-ordered `contextActions`. Preview is a private device action. Stage controls and mutation actions carry their page and operation and submit with the menu revision. The browser presents these offers through the shared Commands menu.
 
 `effect_editor` requests the ordered menu for an item, ambiance, or local microphone chain. `effect_editor_result` supplies the current revision, stage list, labels, help and applicable operations. Numeric rows include a name, value, display value and range for the shared property controls and text field. Relative changes use the offered field operation. Direct entry sends the offered set action and a numeric `value`. Delay fields use milliseconds with a 0.01 ms step while their saved stage values retain the existing normalized representation. Send the offered operation with the revision that produced it. The grid rechecks item or builder access and refreshes a stale menu before another edit. World edits publish the usual item or ambiance update. Microphone settings stay per device. Existing single effects on saved items load as one-stage chains. Each listener renders the same authored chain with their own source distance for speaker delay.
+
+
+A sound-library list result includes `fields` for the editable `name` and `url`, using the shared field shape. The limits come from the same server constants as sound resources and request validation. The browser consumes these fields for direct entry and mobile limits, retains drafts on a rejected mutation, and leaves permissions and resource eligibility to the current server handler. Background catalog replies are correlated so an older list cannot replace a newer result.

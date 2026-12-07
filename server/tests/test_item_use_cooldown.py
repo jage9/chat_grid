@@ -126,7 +126,7 @@ async def test_radio_media_fields_update_validate(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Invalid item field value."
+    assert item_result.message == "Choose one of this property's available options."
 
     await server._handle_message(
         client,
@@ -163,7 +163,7 @@ async def test_radio_media_fields_update_validate(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Value is outside the field range."
+    assert item_result.message == "Keep the value within the current property limits."
 
     await server._handle_message(
         client,
@@ -236,7 +236,7 @@ async def test_radio_media_fields_update_validate(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Value is outside the field range."
+    assert item_result.message == "Keep the value within the current property limits."
 
 
 def test_item_validator_strips_unknown_params(world: World) -> None:
@@ -343,7 +343,7 @@ async def test_clock_timezone_update_validates(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Invalid item field value."
+    assert item_result.message == "Choose one of this property's available options."
 
     await server._handle_message(
         client,
@@ -511,7 +511,7 @@ async def test_widget_update_and_use(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Value is outside the field range."
+    assert item_result.message == "Keep the value within the current property limits."
 
     await server._handle_message(
         client,
@@ -530,7 +530,7 @@ async def test_widget_update_and_use(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Value is outside the field range."
+    assert item_result.message == "Keep the value within the current property limits."
 
     await server._handle_message(
         client,
@@ -549,7 +549,7 @@ async def test_widget_update_and_use(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Value is outside the field range."
+    assert item_result.message == "Keep the value within the current property limits."
 
 
 @pytest.mark.asyncio
@@ -676,7 +676,7 @@ async def test_piano_update_and_use(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Invalid item field value."
+    assert item_result.message == "Choose one of this property's available options."
 
     for field, value in [("voiceMode", "mono"), ("octave", -2)]:
         await server._handle_message(
@@ -716,7 +716,7 @@ async def test_piano_update_and_use(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Value is outside the field range."
+    assert item_result.message == "Keep the value within the current property limits."
 
 
 @pytest.mark.asyncio

@@ -114,6 +114,8 @@ export type StructurePreset = Omit<WallStructure, 'id' | 'floorZ' | 'startX' | '
 export type SelectionContext = 'pickupDrop' | 'delete' | 'edit' | 'use' | 'secondaryUse' | 'inspect' | 'manage' | null;
 
 export type GameMode =
+  | 'coordinateEditor'
+  | 'coordinateAxisEdit'
   | 'normal'
   | 'commandPalette'
   | 'helpView'
@@ -222,18 +224,11 @@ export type GameState = {
   nicknameInput: string;
   cursorPos: number;
   cursorVisible: boolean;
-  sortedPeerIds: string[];
-  listIndex: number;
-  sortedItemIds: string[];
-  itemListIndex: number;
   selectedItemIds: string[];
   selectionContext: SelectionContext;
-  selectedItemIndex: number;
   selectedItemId: string | null;
   itemPropertyKeys: string[];
-  itemPropertyIndex: number;
   editingPropertyKey: string | null;
-  addItemTypeIndex: number;
   isMuted: boolean;
   player: Player;
   peers: Map<string, PeerState>;
@@ -256,18 +251,11 @@ export function createInitialState(): GameState {
     nicknameInput: '',
     cursorPos: 0,
     cursorVisible: true,
-    sortedPeerIds: [],
-    listIndex: 0,
-    sortedItemIds: [],
-    itemListIndex: 0,
     selectedItemIds: [],
     selectionContext: null,
-    selectedItemIndex: 0,
     selectedItemId: null,
     itemPropertyKeys: [],
-    itemPropertyIndex: 0,
     editingPropertyKey: null,
-      addItemTypeIndex: 0,
     isMuted: false,
     player: {
       id: null,

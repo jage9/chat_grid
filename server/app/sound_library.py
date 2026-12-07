@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field
 from .protocol_models.library import (
     MAX_CHUNK_BYTES as MAX_CHUNK_BYTES,
+    MAX_SOUND_NAME_LENGTH,
     SoundLibraryRequest as SoundLibraryRequest,
     SoundLibraryResult as SoundLibraryResult,
     SoundLibraryUpdate as SoundLibraryUpdate,
@@ -80,7 +81,7 @@ class SoundResource(BaseModel):
     """A stable ID and its current playable source."""
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,95}$")
-    name: str = Field(min_length=1, max_length=120)
+    name: str = Field(min_length=1, max_length=MAX_SOUND_NAME_LENGTH)
     source: Literal["builtin", "link", "upload"]
     kind: SoundKind
     url: str | None = Field(default=None, max_length=MAX_URL_LENGTH)
@@ -127,7 +128,7 @@ def normalize_radio_sources(
                         original.get("params", {}).get("stationName")
                         or original.get("title")
                         or "Radio source"
-                    )[:120],
+                    )[:MAX_SOUND_NAME_LENGTH],
                     source="link",
                     kind="recording"
                     if urlsplit(url).path.lower().endswith(RECORDING_SUFFIXES)
@@ -397,6 +398,24 @@ class SoundLibrary:
                     can_upload and self.blob_dir is not None and self.chunk_bytes > 0
                 )
                 result.maxUploadBytes = self.max_upload_bytes
+                result.fields = [
+                    {
+                        "id": "name",
+                        "label": "Name",
+                        "tooltip": "Name this sound in the shared library.",
+                        "valueType": "text",
+                        "minLength": 1,
+                        "maxLength": MAX_SOUND_NAME_LENGTH,
+                    },
+                    {
+                        "id": "url",
+                        "label": "Public audio URL",
+                        "tooltip": "Use a public audio recording, stream or playlist URL.",
+                        "valueType": "text",
+                        "minLength": 1,
+                        "maxLength": MAX_URL_LENGTH,
+                    },
+                ]
                 return result, False
             if action == "cancel_upload":
                 self._abort_upload(request.uploadId, owner)

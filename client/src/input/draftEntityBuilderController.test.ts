@@ -96,6 +96,21 @@ const inspect = (requestId: string) => ({ type: 'incline_authoring', action: 'in
 
 describe('shared draft entity builder', () => {
   it.each([
+    ['travelator', 6, 'secondsPerSquare', 0.05, 1, '0.125'],
+    ['incline', inclineRow('heightChange'), 'heightChange', -1, 1, '-0.125'],
+  ] as const)('preserves complete fractional %s input through keyboard and mobile limits', (kind, row, field, min, max, typed) => {
+    const t = setup(kind); t.controller.openList(); t.controller.handleList('ArrowDown', 'ArrowDown'); t.controller.handleList('Enter', 'Enter');
+    t.reply({ fields: { [field]: { range: { min, max, step: 0.01 }, maxLength: undefined } } });
+    t.down(row); t.send.mockClear(); t.key('Enter');
+    expect(t.controller.getTextEntry().maxLength).toBe(64);
+    if (min < 0) expect(t.controller.getTextEntry().inputMode).toBe('text');
+    for (const character of typed) t.controller.handleEdit('', character);
+    expect(t.state.nicknameInput).toBe(typed); expect(t.controller.getTextEntry().value).toBe(typed);
+    t.controller.handleEdit('Enter', 'Enter');
+    expect(t.send.mock.lastCall![0]).toMatchObject({ field, value: Number(typed) });
+  });
+
+  it.each([
     ['travelator', 'worldBuilderTravelator', ['Travelators', 'Add travelator'], ['New travelator', 'Name: Belt']],
     ['incline', 'worldBuilderIncline', ['Inclines', 'Add incline'], ['New incline', 'Name: Stairs']],
   ] as const)('opens a new %s draft placed by the grid, ignoring row keys until it arrives', (kind, mode, list, opened) => {
@@ -247,7 +262,7 @@ describe('incline builder', () => {
     expect(t.packets()).toEqual([savedSet('incline', 'incline-2', { field: 'entryEnds', value: 'start' })]);
     t.reply({ ok: false, message: 'This incline changed. Review its current values and try again.', revision: 'revision-2',
       draft: { entryEnds: 'end' }, fields: { entryEnds: { value: 'end' } } });
-    expect(t.updateStatus).toHaveBeenLastCalledWith('This incline changed. Review its current values and try again.');
+    expect(t.updateStatus).toHaveBeenLastCalledWith('This incline changed. Review its current values and try again. Current value: end. Your draft: start.');
     t.key('Enter');
     expect(t.announceMenuEntry).toHaveBeenLastCalledWith('Entry ends', 'End only');
     t.selector.handleInput('ArrowDown', 'ArrowDown');
@@ -295,7 +310,7 @@ describe('incline builder', () => {
     const staleMessage = 'This incline changed. Review its current values and try again.';
     t.reply({ ok: false, message: staleMessage, revision: 'revision-2',
       draft: { travelTimeMs: 300 }, fields: { travelTimeMs: { value: 300 } } });
-    expect(t.updateStatus).toHaveBeenLastCalledWith(staleMessage);
+    expect(t.updateStatus).toHaveBeenLastCalledWith(`${staleMessage} Current value: 0.5. Your draft: -0.5.`);
     expect(t.state.mode).toBe('worldBuilderInclineEdit');
     expect(t.state.nicknameInput).toBe('-0.5');
     t.controller.handleEdit('Enter', 'Enter');

@@ -171,6 +171,7 @@ Sound fields first offer **Sound** and **Link**, then the corresponding list. **
 
 - `ArrowUp` / `ArrowDown`: Step value
 - `PageUp` / `PageDown`: Step by 10 increments
+- In **Microphone gain**, `Space` reads the range and describes what the gain changes.
 
 Stepping places the caret at the end; subsequent typing appends. Left/Right keep
 ordinary caret movement, and Escape cancels the draft.
@@ -186,6 +187,7 @@ Applies to effect select, user/item list modes, item selection, item property li
 - `Enter`: Confirm selection
 - `Escape`: Exit/cancel
 - `Space`: Read tooltip/help for current option (where metadata is available)
+- In the user and item lists, `Space` repeats the selected row's details.
 - First-letter navigation: jump to next matching entry
 
 ## Command Palette
@@ -319,3 +321,5 @@ The grid describes item interactions as lists, text entry, and default-No confir
 ### Platform and region editors
 
 Platform and region editors use the same [property editor controls](#property-editors). Up/Down browses fields; Left/Right and Page keys adjust values; Enter opens text or coordinate entry or an option list; Space reads field help. The grid validates each edit against current world state and returns the accepted value. If another builder changes the object while an editor or delete confirmation is open, review the refreshed values after a stale edit is rejected. Platform creation starts from a grid-provided draft; region creation starts at the current tile.
+
+Coordinate properties offer **Complete coordinates** and individual **X**, **Y**, **Z** rows followed by **Save coordinates**. Complete entry accepts exactly three signed integers separated by commas. Enter accepts direct entry into the same local draft used by axis adjustments. Left/Right and Page Up/Down adjust a selected axis using projected limits. In an axis text field, Up/Down steps the typed value. Switching entry methods preserves all three values. Save submits the complete tuple once. The grid checks current permissions, revision and destination rules. Escape from direct entry returns to its row. Escape from the menu cancels the entire draft. Touch uses signed text entry with the same parser.

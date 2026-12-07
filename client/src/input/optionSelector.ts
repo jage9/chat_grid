@@ -1,5 +1,5 @@
 import type { GameMode } from '../state/gameState';
-import { handleMenuRowKey } from './listController';
+import { createMenuSession } from './menuSession';
 
 export type OptionSelectorEntry = { id: string; label: string; tooltip?: string };
 
@@ -22,73 +22,33 @@ type OptionSelectorDeps = {
 
 /** Create the shared option-list interaction used by item and structure properties. */
 export function createOptionSelector(deps: OptionSelectorDeps) {
-  let request: OptionSelectorRequest | null = null;
-  let index = 0;
-
+  const session = createMenuSession<OptionSelectorRequest, OptionSelectorEntry>({
+    rows: request => request.options, title: request => request.title,
+    enter: () => { deps.state.mode = 'optionSelect'; },
+    announce: deps.announceMenuEntry, status: deps.updateStatus, blip: deps.blip,
+    tooltip: (row, request) => row.tooltip ?? request.propertyHelp?.(), pageKeys: true,
+  });
   function open(next: OptionSelectorRequest): void {
-    if (next.options.length === 0) return;
-    request = next;
-    const selectedIndex = next.options.findIndex((entry) => entry.id === next.selectedId);
-    index = selectedIndex >= 0 ? selectedIndex : 0;
-    deps.state.mode = 'optionSelect';
-    deps.announceMenuEntry(next.title, next.options[index].label);
+    if (next.options.length) session.open(next, next.selectedId);
   }
-
   function handleInput(code: string, key: string): void {
-    if (!request || request.options.length === 0) {
-      deps.state.mode = 'normal';
-      return;
-    }
-    if (code === 'PageUp' || code === 'PageDown') {
-      const jump = Math.min(10, Math.max(1, request.options.length - 1));
-      const delta = code === 'PageUp' ? -jump : jump;
-      index = (index + delta + request.options.length * 1000) % request.options.length;
-      deps.updateStatus(request.options[index].label);
-      deps.blip();
-      return;
-    }
-    const control = handleMenuRowKey(code, key, request.options, index, {
-      label: (entry) => entry.label,
-      tooltip: (entry) => entry.tooltip ?? request?.propertyHelp?.(),
-      updateStatus: deps.updateStatus,
-      blip: deps.blip,
-    });
-    if (control.type === 'move') {
-      index = control.index;
-      return;
-    }
+    if (!session.request) { deps.state.mode = 'normal'; return; }
+    const control = session.handle(code, key);
     if (control.type === 'select') {
-      const active = request;
-      request = null;
-      active.onSelect(active.options[index].id);
-      return;
-    }
-    if (control.type === 'cancel') {
-      const active = request;
-      request = null;
-      active.onCancel();
-      deps.cancel();
+      const selected = session.selected();
+      const active = session.take();
+      if (active && selected) active.onSelect(selected.id);
+    } else if (control.type === 'cancel') {
+      session.take()?.onCancel(); deps.cancel();
     }
   }
-
-  /** Close a selector owned by a feature without disturbing a newer menu. */
   function close(active: OptionSelectorRequest): boolean {
-    if (request !== active) return false;
-    request = null;
+    if (!session.close(active)) return false;
     if (deps.state.mode === 'optionSelect') deps.state.mode = 'normal';
     return true;
   }
-
-  /** Refresh an owned list while retaining its highlighted option when available. */
   function refresh(active: OptionSelectorRequest, next: OptionSelectorRequest): boolean {
-    if (request !== active || deps.state.mode !== 'optionSelect' || next.options.length === 0) return false;
-    const selectedId = request.options[index].id;
-    const nextIndex = next.options.findIndex((entry) => entry.id === selectedId);
-    index = nextIndex >= 0 ? nextIndex : Math.min(index, next.options.length - 1);
-    request = next;
-    deps.announceMenuEntry(next.title, next.options[index].label);
-    return true;
+    return deps.state.mode === 'optionSelect' && next.options.length > 0 && session.refresh(active, next);
   }
-
-  return { open, handleInput, close, refresh, isActive: (active: OptionSelectorRequest) => request === active && deps.state.mode === 'optionSelect' };
+  return { open, handleInput, close, refresh, isActive: (active: OptionSelectorRequest) => session.request === active && deps.state.mode === 'optionSelect' };
 }

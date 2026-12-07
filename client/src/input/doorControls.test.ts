@@ -58,6 +58,22 @@ afterEach(() => {
 });
 
 describe('door controls', () => {
+  it('keeps replacement door ownership when an older parent releases and retires its late callbacks', () => {
+    const choose = vi.fn<(request: OptionSelectorRequest) => void>(), closeChoice = vi.fn(() => true), sendBuilder = vi.fn();
+    const controls = createDoorControls({ sendBuilder, getFields: () => sharedDoorFields, send: vi.fn(), blip: vi.fn(),
+      textState: { nicknameInput: '', cursorPos: 0 }, applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(),
+      setMode: vi.fn(), getMode: () => 'normal', getWall: () => wall, choose, closeChoice, confirm: vi.fn(),
+      status: vi.fn(), normal: vi.fn(), focusGrid: vi.fn(), cue: vi.fn(), keypadSound: vi.fn().mockResolvedValue(undefined) });
+    const oldRelease = controls.edit(wall, vi.fn());
+    const currentRelease = controls.edit(wall, vi.fn()); oldRelease();
+    controls.handleAuthoringResult({ type: 'builder_authoring_result', requestId: sendBuilder.mock.lastCall![0].requestId,
+      kind: 'wall', action: 'inspect', ok: true, message: '', entity: { ...wall, doorActions: [{ id: 'add', label: 'Add' }] } });
+    const request = choose.mock.lastCall![0]; expect(request.title).toBe('Wall doors');
+    currentRelease(); expect(closeChoice).toHaveBeenCalledExactlyOnceWith(request);
+    const count = sendBuilder.mock.calls.length; request.onSelect('add');
+    expect(sendBuilder).toHaveBeenCalledTimes(count);
+  });
+
   it('uses grid placement choices and binds creation to the inspected wall revision', () => {
     const choose = vi.fn<(request: OptionSelectorRequest) => void>();
     const sendBuilder = vi.fn();

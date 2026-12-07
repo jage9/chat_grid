@@ -317,3 +317,40 @@ async def test_retry_and_replacement_recheck_live_sound_state(
     assert not rejected.ok and "changed while you were editing" in rejected.message
     assert library.find(source.soundId).name == "Current"
     assert library.find(source.soundId).url == "https://example.com/live"
+
+
+async def test_library_fields_and_stale_rename_use_current_permissions(
+    make_world, tmp_path
+):
+    world = make_world(state_file=tmp_path / "items.json")
+    editor = world.join("Editor", permissions={UPLOAD_PERMISSION})
+    completed = await upload(world, editor, audio_bytes())
+    view = await request(world, editor, "list", purpose="manage")
+    fields = {field["id"]: field for field in view.fields}
+    assert fields["name"] == {
+        "id": "name",
+        "label": "Name",
+        "tooltip": "Name this sound in the shared library.",
+        "valueType": "text",
+        "minLength": 1,
+        "maxLength": 120,
+    }
+    assert fields["url"]["label"] == "Public audio URL"
+    assert fields["url"]["maxLength"] == 2048
+    resource = world.server.sound_library.find(completed.soundId)
+    assert next(row for row in view.sounds if row["id"] == resource.id)["canEdit"]
+    editor.permissions.clear()
+    denied = await request(
+        world, editor, "rename", soundId=resource.id, name="Unsaved draft"
+    )
+    assert (
+        not denied.ok
+        and denied.message == "You do not have permission to change this sound."
+    )
+    assert world.server.sound_library.find(resource.id).name == "Rattle"
+    editor.permissions.add(UPLOAD_PERMISSION)
+    renamed = await request(
+        world, editor, "rename", soundId=resource.id, name="Accepted name"
+    )
+    assert renamed.ok and renamed.message == "Sound renamed."
+    assert world.server.sound_library.find(resource.id).name == "Accepted name"

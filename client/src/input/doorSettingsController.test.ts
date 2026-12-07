@@ -86,6 +86,32 @@ function setup(keypad = true, fields = sharedDoorFields) {
 }
 
 describe('native door settings', () => {
+  it('keeps a stale door name draft and retries with reviewed authoritative values', () => {
+    const t = setup(); t.key('Enter'); t.controller.setText('My draft', 8); t.key('Enter');
+    t.door.title = 'Current server name'; t.reply(false);
+    expect(t.mode()).toBe('doorSettingsEdit'); expect(t.controller.getTextEntry()?.value).toBe('My draft');
+    expect(t.status).toHaveBeenLastCalledWith('The door changed. Try again. Current value: Current server name. Your draft: My draft.');
+    t.key('Enter'); expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'title', value: 'My draft', expectedRevision: '2' });
+  });
+
+  it('rechecks changed field constraints and revoked settings access from an open editor', () => {
+    const fields = structuredClone(sharedDoorFields), t = setup(true, fields);
+    t.key('Enter'); fields.find(row => row.id === 'title')!.maxLength = 3; t.controller.reconcileWorld();
+    t.controller.setText('Long draft', 10); t.key('Enter');
+    expect(t.status).toHaveBeenLastCalledWith('Name must contain 1 to 3 characters.'); expect(t.send).not.toHaveBeenCalled();
+    fields.splice(0); t.key('Enter'); expect(t.back).toHaveBeenCalledOnce(); expect(t.send).not.toHaveBeenCalled();
+    expect(t.status).toHaveBeenLastCalledWith('Door settings access changed.');
+  });
+
+  it('cancels a selected timeout field to the same menu row and handles deletion while editing', () => {
+    const t = setup(); for (let i = 0; i < 6; i++) t.key('ArrowDown');
+    t.key('Enter'); t.key('Escape');
+    expect(t.status).toHaveBeenLastCalledWith(expect.stringContaining('Unlock timeout'));
+    t.key('Enter'); t.wall.doors = []; t.key('Enter');
+    expect(t.back).toHaveBeenCalledOnce(); expect(t.status).toHaveBeenLastCalledWith('This door is no longer available.');
+    expect(t.send).not.toHaveBeenCalled();
+  });
+
   it('uses the projected delete row and confirmation from the grid', () => {
     const fields = structuredClone(sharedDoorFields);
     fields.find((field) => field.id === 'delete')!.confirmation = 'Remove the Studio entrance?';

@@ -219,6 +219,7 @@ async def test_delegation_choices_and_mutations_share_current_grants(world):
             "label": "Add role",
             "tooltip": "Create a new role.",
             "fieldLabel": "Role name",
+            "minLength": 1,
             "maxLength": 32,
         },
         "replacement": {

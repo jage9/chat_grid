@@ -1,16 +1,21 @@
+import type { CoordinateEditorRequest } from '../input/coordinateEditor';
+import { createMenuCursor } from '../input/menuCursor';
+import { applyTextInput, mapTextInputKey, shouldReplaceCurrentText } from '../input/textInput';
+import type { SoundPickerRequest } from '../input/soundLibraryController';
 ﻿import { describe, expect, it, vi } from 'vitest';
 import { createItemPropertyEditor } from './itemPropertyEditor';
 import { createItemPropertyPresentation } from './itemPropertyPresentation';
 import { applyServerItemUiDefinitions, getItemPropertyMetadata, itemPropertyLabel } from './itemRegistry';
 import type { WorldItem } from '../state/gameState';
 
-function setup() {
+function setup(overrides: Partial<Parameters<typeof createItemPropertyEditor>[0]> = {}) {
   applyServerItemUiDefinitions({
     itemTypes: [
       {
         type: 'elevator',
         editableProperties: ['speed', 'enabled', 'doorOpenSeconds', 'title'],
         propertyMetadata: {
+          title: { valueType: 'text', minLength: 1, maxLength: 80 },
           enabled: { valueType: 'boolean' },
           speed: { valueType: 'number', range: { min: 0.1, max: 1000, step: 0.1 } },
           doorOpenSeconds: { valueType: 'number', range: { min: 0.1, max: 1000, step: 0.1 } },
@@ -51,21 +56,32 @@ function setup() {
   };
   const state = {
     mode: 'itemProperties', selectedItemId: item.id, editingPropertyKey: null as string | null,
-    itemPropertyKeys: ['speed', 'enabled', 'doorOpenSeconds'], itemPropertyIndex: 0, nicknameInput: '', cursorPos: 0,
+    itemPropertyKeys: ['speed', 'enabled', 'doorOpenSeconds'], nicknameInput: '', cursorPos: 0,
     items: new Map([[item.id, item]]),
   };
   const signalingSend = vi.fn();
   const updateStatus = vi.fn();
   const sfxUiCancel = vi.fn();
   const sfxUiBlip = vi.fn();
+  let coordinateRequest: CoordinateEditorRequest | null = null;
+  const openCoordinates = vi.fn((request: CoordinateEditorRequest) => { coordinateRequest = request; state.mode = 'coordinateEditor'; });
+  let replace = false;
   const editor = createItemPropertyEditor({
+    propertyNavigation: createMenuCursor(),
+    openCoordinates, closeCoordinates: () => { coordinateRequest = null; },
+    isCoordinatesActive: request => coordinateRequest === request,
     state, signalingSend, updateStatus, sfxUiCancel, sfxUiBlip,
     ...presentation,
     itemPropertyLabel,
     getItemPropertyOptionValues: () => undefined,
     openOptionSelector: vi.fn(),
     getItemPropertyMetadata,
-    applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(),
+    applyTextInputEdit: (code, key, limit) => {
+      const decision = shouldReplaceCurrentText(code, key, replace); replace = decision.replaceTextOnNextType;
+      const typed = decision.shouldReplace ? { newString: key, newCursorPos: key.length } : applyTextInput(mapTextInputKey(code, key), state.nicknameInput, state.cursorPos, limit);
+      state.nicknameInput = typed.newString; state.cursorPos = typed.newCursorPos;
+    }, setReplaceTextOnNextType: value => { replace = value; },
+    ...overrides,
   });
   function reply(ok = true, params: Record<string, unknown> = {}, message = 'Updated.') {
     Object.assign(item.params, params);
@@ -76,10 +92,73 @@ function setup() {
     const request = signalingSend.mock.lastCall![0];
     editor.handleActionResult({ type: 'item_action_result', action: 'update', ok, message, itemId: item.id, requestId: request.requestId });
   }
-  return { item, state, signalingSend, updateStatus, sfxUiCancel, sfxUiBlip, editor, reply };
+  return { item, state, signalingSend, updateStatus, sfxUiCancel, sfxUiBlip, editor, reply, openCoordinates };
 }
 
 describe('accepted item property feedback', () => {
+  it('uses projected sound purpose and the version observed when the picker opened', () => {
+    let request: SoundPickerRequest | undefined;
+    const t = setup({ openSoundPicker: value => { request = value; return true; }, isSoundPickerActive: value => value === request });
+    applyServerItemUiDefinitions({ itemTypes: [{ type: 'widget', editableProperties: ['useSound'], propertyMetadata: { useSound: { valueType: 'sound', soundPurpose: 'one-shot' } } }] });
+    t.item.type = 'widget'; t.item.params.useSound = 'old'; t.item.editorFields = [{ id: 'useSound', value: 'old', displayValue: 'old' }]; t.state.itemPropertyKeys = ['useSound'];
+    t.editor.handleItemPropertiesModeInput('Enter', 'Enter'); expect(request?.purpose).toBe('one-shot');
+    t.item.version = 2; request!.onSelect!('new');
+    expect(t.signalingSend.mock.lastCall![0].fieldEdit).toMatchObject({ field: 'useSound', value: 'new', expectedVersion: 1 });
+  });
+
+  it('releases only the owned effect lease and ignores its return callback after reset', () => {
+    let back: (() => void) | undefined, active = true; const release = vi.fn(() => { active = false; });
+    const lease = Object.assign(release, { isActive: () => active });
+    const t = setup({ openEffects: (_id, close) => { back = close; return lease; } });
+    applyServerItemUiDefinitions({ itemTypes: [{ type: 'widget', editableProperties: ['emitEffects'], propertyMetadata: { emitEffects: { valueType: 'effects' } } }] });
+    t.item.type = 'widget'; t.item.editorFields = [{ id: 'emitEffects', value: 0 }]; t.state.itemPropertyKeys = ['emitEffects'];
+    t.editor.handleItemPropertiesModeInput('Enter', 'Enter'); t.state.mode = 'effectSelect'; expect(t.editor.ownsCurrentScreen()).toBe(true);
+    t.editor.reset(); t.state.mode = 'normal'; t.updateStatus.mockClear(); back!();
+    expect(release).toHaveBeenCalledOnce(); expect(t.state.mode).toBe('normal'); expect(t.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('normalizes typed fractions through the shared item entry policy and reads the accepted result once', () => {
+    const t = setup(); t.item.type = 'widget'; t.item.params = { width: 1 };
+    t.item.editorFields = [{ id: 'width', value: 1, displayValue: '1' }]; t.state.itemPropertyKeys = ['width'];
+    t.editor.handleItemPropertiesModeInput('Enter', 'Enter');
+    for (const key of '6.5') t.editor.handleItemPropertyEditModeInput('', key, false);
+    expect(t.editor.getTextEntry()).toMatchObject({ value: '6.5', maxLength: 64 });
+    t.updateStatus.mockClear(); t.sfxUiBlip.mockClear(); t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
+    expect(t.signalingSend.mock.lastCall![0].fieldEdit).toMatchObject({ field: 'width', value: 7, expectedVersion: 1 });
+    expect(t.updateStatus).not.toHaveBeenCalled(); t.reply(true, { width: 7 });
+    expect(t.updateStatus.mock.calls).toEqual([['7']]); expect(t.sfxUiBlip).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a queued typed draft after an earlier relative acknowledgment and stale denial', () => {
+    const t = setup(); t.editor.handleItemPropertiesModeInput('ArrowRight', 'ArrowRight');
+    t.editor.handleItemPropertiesModeInput('Enter', 'Enter'); t.state.nicknameInput = '20.333'; t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
+    expect(t.signalingSend).toHaveBeenCalledOnce(); t.item.version = 2; t.reply(true, { speed: 10.1 });
+    expect(t.signalingSend.mock.lastCall![0].fieldEdit).toMatchObject({ field: 'speed', value: 20.3, expectedVersion: 1 });
+    t.reply(false, {}, 'Item changed.');
+    expect(t.state.mode).toBe('itemPropertyEdit'); expect(t.editor.getTextEntry()?.value).toBe('20.333');
+    expect(t.updateStatus).toHaveBeenLastCalledWith('Item changed. Current value: 10.1. Your draft: 20.333.');
+    t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
+    expect(t.signalingSend.mock.lastCall![0].fieldEdit.expectedVersion).toBe(2);
+  });
+
+  it('rechecks live scalar limits and field withdrawal without writing from the old editor', () => {
+    const t = setup(); t.editor.handleItemPropertiesModeInput('Enter', 'Enter');
+    getItemPropertyMetadata('elevator', 'speed')!.range!.max = 11; t.state.nicknameInput = '12';
+    t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
+    expect(t.signalingSend).not.toHaveBeenCalled(); expect(t.updateStatus).toHaveBeenLastCalledWith('speed must be between 0.1 and 11.');
+    t.item.editorFields = []; t.editor.reconcile();
+    expect(t.state.mode).toBe('itemProperties'); expect(t.editor.getTextEntry()).toBeNull();
+    expect(t.updateStatus).toHaveBeenLastCalledWith('This property is no longer editable.');
+  });
+
+  it('drops only the older rejected field session and preserves a newly queued absolute draft', () => {
+    const t = setup(); t.editor.handleItemPropertiesModeInput('Enter', 'Enter'); t.state.nicknameInput = '11'; t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
+    t.editor.handleItemPropertiesModeInput('Enter', 'Enter'); t.state.nicknameInput = '12'; t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
+    t.reply(false, {}, 'Old rejection.');
+    expect(t.signalingSend).toHaveBeenCalledTimes(2); expect(t.signalingSend.mock.lastCall![0].fieldEdit.value).toBe(12);
+    t.reply(false, {}, 'Current rejection.'); expect(t.editor.getTextEntry()?.value).toBe('12');
+    expect(t.updateStatus).toHaveBeenLastCalledWith('Current rejection.');
+  });
   it('submits a teleporter draft and announces the accepted coordinates once', () => {
     const { editor, state, item, signalingSend, updateStatus } = setup();
     item.type = 'teleporter';
@@ -109,11 +188,11 @@ describe('accepted item property feedback', () => {
     editor.handleItemPropertiesModeInput('Enter', 'Enter');
     state.nicknameInput = 'My draft';
     item.title = 'Another editor';
+    item.editorFields = [{ id: 'title', value: item.title, displayValue: item.title }];
     item.version++;
     editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(signalingSend.mock.lastCall![0].fieldEdit.expectedVersion).toBe(1);
     reply(false, {}, 'Item changed.');
-    editor.handleItemPropertiesModeInput('Enter', 'Enter');
     expect(state.nicknameInput).toBe('My draft');
     expect(updateStatus.mock.lastCall![0]).toContain('Another editor');
     expect(signalingSend).toHaveBeenCalledTimes(1);
@@ -147,8 +226,8 @@ describe('accepted item property feedback', () => {
   });
 
   it('waits for confirmation before speaking an Enter toggle and suppresses the upsert echo', () => {
-    const { state, editor, updateStatus, signalingSend, reply } = setup();
-    state.itemPropertyIndex = 1;
+    const { editor, updateStatus, signalingSend, reply } = setup();
+    editor.handleItemPropertiesModeInput('ArrowDown', 'ArrowDown'); updateStatus.mockClear();
     editor.handleItemPropertiesModeInput('Enter', 'Enter');
     expect(updateStatus).not.toHaveBeenCalled();
     expect(signalingSend.mock.lastCall![0].fieldEdit).toEqual({ field: 'enabled', operation: 'next' });
@@ -181,7 +260,7 @@ describe('accepted item property feedback', () => {
   });
 
   it('retains adjustments to another row without announcing the previous row on acknowledgement', () => {
-    const { editor, state, signalingSend, updateStatus, reply } = setup();
+    const { editor, signalingSend, updateStatus, reply } = setup();
     editor.handleItemPropertiesModeInput('ArrowRight', 'ArrowRight');
     editor.handleItemPropertiesModeInput('ArrowDown', 'ArrowDown');
     editor.handleItemPropertiesModeInput('Enter', 'Enter');
@@ -190,7 +269,7 @@ describe('accepted item property feedback', () => {
     expect(updateStatus).not.toHaveBeenCalled();
     expect(signalingSend.mock.lastCall![0].fieldEdit).toEqual({ field: 'enabled', operation: 'next' });
     reply(true, { enabled: false });
-    expect(state.itemPropertyIndex).toBe(1);
+    expect(editor.selectedPropertyKey()).toBe('enabled');
     expect(updateStatus.mock.calls).toEqual([['off']]);
   });
 
@@ -233,10 +312,10 @@ describe('accepted item property feedback', () => {
   });
 
   it('continues another property after a rejected adjustment', () => {
-    const { editor, state, signalingSend, updateStatus, reply } = setup();
+    const { editor, signalingSend, updateStatus, reply } = setup();
     editor.handleItemPropertiesModeInput('ArrowRight', 'ArrowRight');
     editor.handleItemPropertiesModeInput('ArrowRight', 'ArrowRight');
-    state.itemPropertyIndex = 2;
+    editor.handleItemPropertiesModeInput('ArrowDown', 'ArrowDown'); editor.handleItemPropertiesModeInput('ArrowDown', 'ArrowDown'); updateStatus.mockClear();
     editor.handleItemPropertiesModeInput('ArrowRight', 'ArrowRight');
     reply(false, {}, 'Speed rejected.');
     expect(signalingSend).toHaveBeenCalledTimes(2);
@@ -346,4 +425,54 @@ describe('contextual property shortcuts', () => {
     reply(true, { speed: 30 });
     expect(newAccepted).toHaveBeenCalledWith(item, '30');
   });
+});
+
+// Server counterpart: tests/test_item_field_edits.py::test_coordinate_editor_submission_rechecks_world_version_and_permission.
+it('uses axis entry for a coordinate property and rechecks the captured version at Save', () => {
+  const test = setup();
+  applyServerItemUiDefinitions({ itemTypes: [{ type: 'teleporter', editableProperties: ['destination'], propertyMetadata: { destination: { valueType: 'coordinates', label: 'Destination', maxLength: 100 } } }] });
+  test.item.type = 'teleporter'; test.item.params = { destination: '0, 0, 0' };
+  test.item.editorFields = [{ id: 'destination', value: '0, 0, 0' }];
+  test.state.itemPropertyKeys = ['destination'];
+  test.editor.handleItemPropertiesModeInput('Enter', 'Enter');
+  const request = test.openCoordinates.mock.lastCall![0]; const complete = vi.fn();
+  expect(request.value).toBe('0, 0, 0');
+  test.item.version = 2;
+  test.item.params.destination = '9, 8, 0';
+  test.item.editorFields = [{ id: 'destination', value: '9, 8, 0', displayValue: '9, 8, 0' }];
+  request.onSubmit('-3, 4, 40', complete);
+  expect(test.signalingSend.mock.lastCall?.[0].fieldEdit.expectedVersion).toBe(1);
+  test.reply(false, {}, 'Item changed.');
+  expect(complete).toHaveBeenCalledWith(false, 'Item changed. Current coordinates: 9, 8, 0. Your draft: -3, 4, 40.');
+  request.onSubmit('-3, 4, 40', complete);
+  expect(test.signalingSend.mock.lastCall?.[0].fieldEdit.expectedVersion).toBe(2);
+  test.reply(true, { destination: '-3, 4, 40' });
+  expect(complete).toHaveBeenLastCalledWith(true, '-3, 4, 40');
+});
+
+it('completes a coordinate draft rejection when its field offer disappears before Save', () => {
+  const test = setup();
+  applyServerItemUiDefinitions({ itemTypes: [{ type: 'teleporter', editableProperties: ['destination'], propertyMetadata: { destination: { valueType: 'coordinates', label: 'Destination', maxLength: 100 } } }] });
+  test.item.type = 'teleporter'; test.item.params = { destination: '0, 0, 0' };
+  test.item.editorFields = [{ id: 'destination', value: '0, 0, 0' }];
+  test.state.itemPropertyKeys = ['destination'];
+  test.editor.handleItemPropertiesModeInput('Enter', 'Enter');
+  const request = test.openCoordinates.mock.lastCall![0];
+  test.item.editorFields = [];
+  const complete = vi.fn();
+  request.onSubmit('1, 2, 0', complete);
+  expect(complete).toHaveBeenCalledWith(false, 'Destination is not editable.');
+  expect(test.signalingSend).not.toHaveBeenCalled();
+});
+
+it('closes an owned coordinate draft when its item is deleted and ignores its completion', () => {
+  const test = setup();
+  applyServerItemUiDefinitions({ itemTypes: [{ type: 'teleporter', editableProperties: ['destination'], propertyMetadata: { destination: { valueType: 'coordinates', label: 'Destination' } } }] });
+  test.item.type = 'teleporter'; test.item.params = { destination: '0, 0, 0' }; test.item.editorFields = [{ id: 'destination', value: '0, 0, 0' }]; test.state.itemPropertyKeys = ['destination'];
+  test.editor.handleItemPropertiesModeInput('Enter', 'Enter');
+  const owner = test.openCoordinates.mock.lastCall![0]; const complete = vi.fn(); owner.onSubmit('1, 2, 0', complete);
+  const request = test.signalingSend.mock.lastCall![0]; test.state.items.delete(test.item.id); test.editor.reconcile();
+  expect(test.state.mode).toBe('normal');
+  test.editor.handleActionResult({ type: 'item_action_result', action: 'update', ok: true, message: 'Old', itemId: test.item.id, requestId: request.requestId });
+  expect(complete).not.toHaveBeenCalled(); expect(test.editor.ownsCurrentScreen()).toBe(false);
 });

@@ -81,13 +81,14 @@ export function createBuilderFieldSession(deps: {
       if (!operation) return false;
       queued.push({ field: key, operation, announce: true }); next(); return true;
     },
-    result(reply: Result, onResult?: (reply: Result) => boolean): boolean {
+    result(reply: Result, onResult?: (reply: Result) => boolean, onRejected?: (reply: Result) => boolean): boolean {
       if (!pending || reply.requestId !== pending.id) return false;
       const completed = pending;
       pending = null;
       projection = reply;
       if (!reply.ok) {
         queued = [];
+        if (onRejected?.(reply)) return true;
         deps.status(reply.message); deps.cue(false); return true;
       }
       if (onResult?.(reply)) { queued = []; return true; }

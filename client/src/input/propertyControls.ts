@@ -14,6 +14,7 @@ export type PropertyControlMetadata = {
 const KEY_OPERATIONS: Record<string, RelativePropertyOperation> = {
   ArrowLeft: 'previous', ArrowRight: 'next', PageUp: 'pageUp', PageDown: 'pageDown',
 };
+const NUMERIC_FIELD_TYPES = new Set(['number', 'integer', 'coordinate', 'decimal']);
 
 export type PropertyAdjustment = {
   value: string | number | boolean;
@@ -25,7 +26,7 @@ export type PropertyAdjustment = {
 export function validateTextPropertyInput(label: string, value: string, metadata: PropertyControlMetadata) {
   const minimum = metadata.minLength ?? 0;
   const maximum = metadata.maxLength ?? Infinity;
-  if (value.trim().length < minimum || value.length > maximum) {
+  if (Array.from(value.trim()).length < minimum || Array.from(value).length > maximum) {
     return { ok: false as const, message: `${label} must contain ${minimum} to ${maximum} characters.` };
   }
   return { ok: true as const, value };
@@ -151,7 +152,7 @@ export function adjustPropertyValue(
     return { value, displayValue: formatPropertyValue(value), hitBoundary: false };
   }
 
-  if (metadata?.valueType !== 'number') return null;
+  if (!metadata || !NUMERIC_FIELD_TYPES.has(metadata.valueType ?? '')) return null;
   const decreaseKey = axis === 'horizontal' ? 'ArrowLeft' : 'ArrowDown';
   const increaseKey = axis === 'horizontal' ? 'ArrowRight' : 'ArrowUp';
   if (![decreaseKey, increaseKey, 'PageUp', 'PageDown'].includes(code)) return null;

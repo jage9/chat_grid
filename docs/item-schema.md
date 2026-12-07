@@ -400,3 +400,5 @@ limits and conflict checks remain server-owned even when a client bypasses UI.
 
 
 Elevator snapshots may carry `elevatorTravelZ`, the transient server height during travel. It is excluded from persisted item records and checkpoints. The saved `params.currentZ` continues to identify the last completed stop for recovery.
+
+Coordinate fields use the shared transactional editor for complete tuple entry and individual axes. Teleporter destination persistence remains the canonical x, y, z string; axis draft edits never mutate persisted state before Save.

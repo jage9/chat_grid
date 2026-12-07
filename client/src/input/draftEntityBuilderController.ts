@@ -1,16 +1,17 @@
+import { fieldRegistry } from './fieldRegistry';
+import { createFieldEditorSession } from './fieldEditorSession';
 import { createAuthoringRequests } from './authoringRequests';
 import { compareBuilderSortKeys } from './builderSort';
 import type { GameMode, GameState, Incline, Travelator } from '../state/gameState';
 import { builderCategoryPresent, builderField, builderListEntry } from './builderDefinitions';
 import type { BuilderField, BuilderListEntry } from '../state/builderCatalog';
 import type { WorldBuilderDeps } from './worldBuilderController';
-import { handleMenuRowKey } from './listController';
-import { getEditSessionAction } from './editSession';
+import { createMenuCursor } from './menuCursor';
 import type { DraftAuthoringRequest, InclineDraft, OutgoingMessage, TravelatorDraft } from '../network/protocol';
 import type { MobileTextEntry } from './mobileController';
 import {
-  applyNumericPropertyKey, describePropertyHelp, formatPropertyRow, formatPropertyValue, getPropertyOptions, isReadonlyProperty,
-  parsePropertyNumber, propertyOperation, validateTextPropertyInput, type PropertyControlMetadata,
+  describePropertyHelp, formatPropertyRow, formatPropertyValue, getPropertyOptions, isReadonlyProperty,
+  propertyOperation, type PropertyControlMetadata,
 } from './propertyControls';
 
 type ProjectedField = BuilderField & { value?: string | number | boolean; displayValue?: string };
@@ -68,20 +69,22 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   const { modes } = spec;
   const Singular = capitalize(spec.singular);
   const missingMessage = `${Singular} no longer exists.`;
-  let index = 0;
+  const navigation = createMenuCursor();
   let selectedId: string | null = null;
   let draft: Draft | null = null;
-  let editing = 'name';
   let fields: ProjectedField[] = [];
   let revision: string | undefined;
   let opening = false;
   let projected: Draft | null = null;
-  let submittedText = false;
   let deferredAnnouncement: { rowId: string | undefined; announce: () => void } | null = null;
   /** Canonical values last compared with the projection, so a stale cache cannot request the same refresh forever. */
   let comparedCanonical: string | undefined;
   const requests = createAuthoringRequests<string>(spec.kind);
   let entities: Entity[] = [];
+  const fieldEditor = createFieldEditorSession({ state: deps.state, status: deps.updateStatus,
+    cue: ok => ok ? deps.blip() : deps.cancel(), setReplace: deps.setReplaceTextOnNextType,
+    text: deps.applyTextInputEdit, enter: () => { deps.state.mode = modes.edit; } });
+
 
   function reset(): void {
     requests.reset();
@@ -90,12 +93,12 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     revision = undefined;
     opening = false;
     projected = null;
-    submittedText = false;
+    fieldEditor.reset();
     deferredAnnouncement = null;
     comparedCanonical = undefined;
     selectedId = null;
     entities = [];
-    index = 0;
+    navigation.reset();
     deps.setReplaceTextOnNextType(false);
   }
 
@@ -118,11 +121,12 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   }
 
   function propertyAtIndex(): string | undefined {
-    const entry = entries()[index];
+    const rows = entries(); navigation.reconcile(rows);
+    const entry = rows[navigation.index];
     return entry && !entry.context ? entry.id : undefined;
   }
 
-  function textLimit(): number { return metadata(editing).maxLength!; }
+  function textLimit(): number { return fieldEditor.maxLength(); }
 
   function deny(message: string): false {
     deps.state.mode = 'normal';
@@ -171,7 +175,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     deps.state.mode = modes.actions;
     const outcome = reconcile(cue);
     if (outcome === 'gone') return false;
-    if (outcome === 'refreshing') deferredAnnouncement = { rowId: entries()[index]?.id, announce };
+    if (outcome === 'refreshing') deferredAnnouncement = { rowId: entries()[navigation.index]?.id, announce };
     else announce();
     return true;
   }
@@ -186,7 +190,8 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     const entity = current();
     if (!entity) { openList(); return; }
     deps.state.mode = modes.actions;
-    const label = entries()[index].label;
+    const rows = entries(); navigation.reconcile(rows);
+    const label = rows[navigation.index]?.label ?? 'No properties available.';
     deps.announceMenuEntry(draft ? `New ${spec.singular}` : entity.name, notice ? `${notice} ${label}` : label);
   }
 
@@ -198,7 +203,8 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     if (!allowed()) return;
     reset();
     entities = sortedEntities();
-    index = 0;
+    navigation.reset();
+    navigation.open(listEntries());
     deps.state.mode = modes.list;
     const title = deps.state.builderCatalog.root?.find((entry) => entry.id === spec.kind)?.label ?? capitalize(spec.plural);
     deps.announceMenuEntry(title, listEntries()[0].label);
@@ -214,10 +220,8 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   function reconcile(cue: boolean): 'gone' | 'refreshing' | 'current' {
     const existing = spec.entities(deps.state);
     if (deps.state.mode === modes.list) {
-      const selectedRow = listEntries()[index]?.id;
       entities = sortedEntities();
-      const nextIndex = listEntries().findIndex((entry) => entry.id === selectedRow);
-      index = nextIndex >= 0 ? nextIndex : Math.min(index, entities.length);
+      navigation.reconcile(listEntries());
     } else if ((deps.state.mode === modes.actions || deps.state.mode === modes.edit) && selectedId && !existing.has(selectedId)
       && !(requests.pending?.kind === 'delete' && requests.pending.objectId === selectedId)) {
       // The grid broadcasts our own deletion before its result; only another builder's removal is a surprise.
@@ -245,13 +249,13 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     if (opening && code !== 'Escape') return;
     reconcileWorld();
     const rows = listEntries();
-    const control = handleMenuRowKey(code, key, rows, index, { label: (row) => row.label, tooltip: (row) => row.tooltip, updateStatus: deps.updateStatus, blip: deps.blip });
-    if (control.type === 'move') index = control.index;
+    const control = navigation.handle(code, key, rows, { label: (row) => row.label, tooltip: (row) => row.tooltip, updateStatus: deps.updateStatus, blip: deps.blip });
+    if (control.type === 'move') return;
     else if (control.type === 'cancel') { reset(); back(); deps.cancel(); }
     else if (control.type === 'select') {
       if (requests.pending) return;
-      selectedId = rows[index].id === 'add' ? null : rows[index].id;
-      index = 0;
+      selectedId = rows[navigation.index].id === 'add' ? null : rows[navigation.index].id;
+      navigation.reset();
       requestProjection(selectedId ? 'inspect' : 'new');
     }
   }
@@ -261,10 +265,10 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     return selectedId ? { expectedRevision: revision } : { draft: entity };
   }
 
-  function setProperty(property: string, value: string | number): boolean {
+  function setProperty(property: string, value: string | number | boolean, expectedRevision = revision): boolean {
     const entity = current();
     if (!entity || requests.pending) return false;
-    sendAuthoring({ action: 'set', field: property, value, ...target(entity) }, 'update', property);
+    sendAuthoring({ action: 'set', field: property, value, ...target(entity), ...(selectedId ? { expectedRevision } : {}) }, 'update', property);
     return true;
   }
 
@@ -281,7 +285,9 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     while (requests.hasSteps) {
       const { property, code } = requests.nextStep()!;
       if (!current()) return;
-      if (!propertyOperation(code, metadata(property))) {
+      const field = fields.find(row => row.id === property);
+      if (!field) { requests.discardProperty(property); continue; }
+      if (!propertyOperation(code, field)) {
         if (propertyAtIndex() === property) deps.cancel();
         continue;
       }
@@ -290,34 +296,34 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   }
 
   function openOptions(property: string): void {
-    const session = requests.session;
     const objectId = selectedId;
-    const help = () => describePropertyHelp(propertyLabel(property), metadata(property), true);
-    deps.openOptionSelector({
-      title: propertyLabel(property),
-      options: getPropertyOptions(metadata(property)),
-      selectedId: String(propertyValue(property)),
-      propertyHelp: help,
-      onSelect: (value) => {
-        if (session !== requests.session || objectId !== selectedId || !allowed()) return;
+    const expectedRevision = revision;
+    fieldEditor.delegate<string>({
+      active: () => objectId === selectedId && allowed(),
+      open: (onSelect, onCancel) => {
+        const request = { title: propertyLabel(property), options: getPropertyOptions(metadata(property)),
+          selectedId: String(propertyValue(property)), propertyHelp: () => describePropertyHelp(propertyLabel(property), metadata(property), true), onSelect, onCancel };
+        deps.openOptionSelector(request);
+        return () => { deps.closeOptionSelector?.(request); };
+      },
+      select: value => {
         if (selectedId && !spec.entities(deps.state).has(selectedId)) { reportMissing(true); return; }
         deps.state.mode = modes.actions;
-        setProperty(property, value);
+        fieldEditor.submitChoice({ id: property, value, revision: expectedRevision,
+          active: () => objectId === selectedId && allowed(), submit: () => setProperty(property, value, expectedRevision) });
       },
-      onCancel: () => {
-        if (session !== requests.session || objectId !== selectedId) return;
-        returnToActions(false, () => deps.updateStatus(entries()[index].label));
-      },
+      cancel: () => { returnToActions(false, () => deps.updateStatus(entries()[navigation.index].label)); },
     });
   }
 
   function openTextEditor(property: string): void {
-    editing = property;
-    deps.state.nicknameInput = String(propertyValue(property));
-    deps.state.cursorPos = deps.state.nicknameInput.length;
-    deps.setReplaceTextOnNextType(true);
-    deps.state.mode = modes.edit;
-    deps.updateStatus(`Edit ${propertyLabel(property)}: ${deps.state.nicknameInput}`);
+    fieldEditor.open({ id: property, label: propertyLabel(property), value: propertyValue(property),
+      revision, metadata: () => fields.find(field => field.id === property), numericAuthority: 'server',
+      active: () => allowed() && !!current() && (!selectedId || spec.entities(deps.state).has(selectedId)),
+      submit: (value, expectedRevision) => setProperty(property, value, expectedRevision),
+      cancel: () => returnToActions(true, () => deps.updateStatus(entries()[navigation.index].label)),
+      submitted: () => { deps.state.mode = modes.actions; },
+    });
   }
 
   function confirmDelete(): void {
@@ -325,7 +331,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     const expectedRevision = revision;
     if (!id || !expectedRevision) return;
     const confirmationSession = requests.session;
-    deps.openConfirmation({ prompt: entries()[index].confirmation ?? entries()[index].label, onConfirm: () => {
+    deps.openConfirmation({ prompt: entries()[navigation.index].confirmation ?? entries()[navigation.index].label, onConfirm: () => {
       if (confirmationSession !== requests.session || !allowed() || requests.pending) return;
       if (!spec.entities(deps.state).has(id)) { reportMissing(true); return; }
       deps.state.mode = modes.actions;
@@ -337,7 +343,8 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     if (!allowed()) return;
     const entity = current();
     if (!entity) { openList(); deps.updateStatus(missingMessage); return; }
-    const rows = entries();
+    const rows = entries(); navigation.reconcile(rows);
+    if (!rows.length) { deps.updateStatus('No properties are currently available.'); return; }
     const property = propertyAtIndex();
     if (property && isReadonlyProperty(metadata(property)) && (code === 'Enter' || ADJUSTMENT_KEYS.has(code))) {
       deps.updateStatus(`${propertyLabel(property)} is not editable.`);
@@ -353,16 +360,17 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
         return;
       }
     }
-    const control = handleMenuRowKey(code, key, rows, index, {
+    const control = navigation.handle(code, key, rows, {
       label: (row) => row.label, tooltip: (row) => property && row.id === property ? describePropertyHelp(propertyLabel(property), metadata(property), true) : row.tooltip,
       updateStatus: deps.updateStatus, blip: deps.blip,
     });
-    if (control.type === 'move') index = control.index;
+    if (control.type === 'move') return;
     else if (control.type === 'cancel') { openList(); deps.cancel(); }
     else if (control.type === 'select') {
       if (requests.pending) return;
       if (property) {
-        if (metadata(property).valueType === 'list') openOptions(property);
+        if (metadata(property).valueType === 'boolean') setOperation(property, 'ArrowRight');
+        else if (fieldRegistry.resolve(metadata(property)).editor === 'options') openOptions(property);
         else openTextEditor(property);
       } else if (draft) {
         sendAuthoring({ action: 'create', draft }, 'add');
@@ -373,26 +381,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   function handleEdit(code: string, key: string, ctrlKey = false): void {
     if (!allowed()) return;
     if (!current()) { openList(); return; }
-    const row = metadata(editing);
-    if (row.valueType === 'number' && applyNumericPropertyKey(code, deps.state, row, {
-      setReplaceTextOnNextType: deps.setReplaceTextOnNextType, updateStatus: deps.updateStatus,
-      cue: (success) => success ? deps.blip() : deps.cancel(),
-    }, propertyValue(editing))) return;
-    const action = getEditSessionAction(code);
-    if (action === 'cancel') {
-      deps.setReplaceTextOnNextType(false);
-      if (returnToActions(true, () => deps.updateStatus(entries()[index].label))) deps.cancel();
-    } else if (action === 'submit') {
-      const raw = deps.state.nicknameInput.trim();
-      const parsed = row.valueType === 'text'
-        ? validateTextPropertyInput(propertyLabel(editing), raw, row)
-        : parsePropertyNumber(propertyLabel(editing), raw);
-      if (!parsed.ok) { deps.updateStatus(parsed.message); deps.cancel(); return; }
-      if (!setProperty(editing, parsed.value)) return;
-      submittedText = true;
-      deps.setReplaceTextOnNextType(false);
-      deps.state.mode = modes.actions;
-    } else deps.applyTextInputEdit(code, key, textLimit(), ctrlKey, true);
+    fieldEditor.handle(code, key, ctrlKey);
   }
 
   function handleActionResult(message: DraftActionResult<IdKey>): void {
@@ -404,8 +393,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     if (operation.session !== requests.session || !inEditor) { requests.clearSteps(); return; }
     if (!message.ok) {
       requests.clearSteps();
-      deps.updateStatus(message.message);
-      deps.cancel();
+      if (!fieldEditor.reject(message.message, revision, operation.property ? propertyValue(operation.property) : undefined)) { deps.updateStatus(message.message); deps.cancel(); }
       return;
     }
     const ids: Partial<Record<IdKey, string>> = message;
@@ -413,14 +401,13 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     if (operation.kind === 'update') {
       if ((operation.objectId ?? null) !== selectedId) { requests.clearSteps(); return; }
       if (operation.property) {
-        if (current() && propertyAtIndex() === operation.property) deps.updateStatus(displayValue(operation.property));
-        deps.blip();
-      } else if (deferred && deps.state.mode === modes.actions && entries()[index]?.id === deferred.rowId) deferred.announce();
+        fieldEditor.confirm(displayValue(operation.property), !!current() && propertyAtIndex() === operation.property);
+      } else if (deferred && deps.state.mode === modes.actions && entries()[navigation.index]?.id === deferred.rowId) deferred.announce();
       sendQueuedStep();
     } else if (operation.kind === 'add' && createdId) {
       selectedId = createdId;
       draft = null;
-      index = 0;
+      navigation.reset();
       openActions(message.message);
       deps.confirm();
     } else if (operation.kind === 'delete') { openList(); deps.confirm(); }
@@ -438,15 +425,13 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     }
     if (wasOpening) {
       requests.takeResult(message.requestId);
-      index = 0;
+      navigation.reset();
       if (!message.ok || !message.draft || !message.fields) {
         deps.updateStatus(message.message); deps.cancel(); return;
       }
       openActions();
       return;
     }
-    if (!message.ok && submittedText) deps.state.mode = modes.edit;
-    submittedText = false;
     handleActionResult(message);
   }
 
@@ -455,11 +440,6 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     /** Whether this builder owns the given input mode's text buffer. */
     ownsTextEntry: (mode: GameMode) => mode === modes.edit,
     getEditingMaxLength: () => textLimit(),
-    getTextEntry: (): MobileTextEntry => {
-      const range = metadata(editing).range;
-      // Some mobile decimal keyboards omit the minus key.
-      const inputMode = range && range.min >= 0 && (range.step ?? 1) < 1 ? 'decimal' : 'text';
-      return { label: propertyLabel(editing), value: deps.state.nicknameInput, maxLength: textLimit(), inputMode, submitLabel: 'Save' };
-    },
+    getTextEntry: (): MobileTextEntry => fieldEditor.getTextEntry()!,
   };
 }

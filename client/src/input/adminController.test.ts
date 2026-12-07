@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameMode } from '../state/gameState';
 import { createAdminController } from './adminController';
+import { adminRolesListSchema } from '../network/protocol';
 
 function createDeps() {
   return {
@@ -26,6 +27,117 @@ function receiveRoles(controller: ReturnType<typeof createAdminController>, deps
   const request = deps.signalingSend.mock.calls.at(-1)?.[0] as { requestId?: string };
   controller.handleAdminRolesList({ ...roles, requestId: request.requestId });
 }
+
+function roleCatalog() {
+  return adminRolesListSchema.parse({ type: 'admin_roles_list', permissionKeys: ['build', 'chat'],
+    roles: [1, 2].map(id => ({ id, name: id === 1 ? 'builder' : 'target', isSystem: false, userCount: 0,
+      permissions: ['build'], replacementRoles: id === 1 ? ['target'] : [], deleteAction: { label: 'Delete role', tooltip: 'Delete this role.' } })),
+    roleActions: { add: { label: 'Add role', tooltip: 'Create a role.', fieldLabel: 'Role name', minLength: 1, maxLength: 12 },
+      replacement: { label: 'Replacement role', tooltip: 'Reassign users.' } } });
+}
+
+it('keeps the selected role and permission through in-place reordered projections', () => {
+  const deps = createDeps(), controller = createAdminController(deps), catalog = roleCatalog();
+  receiveRoles(controller, deps, catalog); catalog.roles.reverse(); controller.handleAdminRoleListModeInput('Enter', 'Enter');
+  controller.handleAdminRolePermissionListModeInput('ArrowDown', 'ArrowDown'); catalog.permissionKeys.reverse();
+  controller.handleAdminRolePermissionListModeInput('Enter', 'Enter');
+  expect(deps.signalingSend.mock.lastCall![0]).toMatchObject({ roleId: 1, permission: 'chat', expectedEnabled: false });
+});
+
+it('uses projected role-name limits, retains a denied draft, and announces accepted creation once', () => {
+  const deps = createDeps(), controller = createAdminController(deps), catalog = roleCatalog();
+  receiveRoles(controller, deps, catalog); catalog.roles.forEach(() => controller.handleAdminRoleListModeInput('ArrowDown', 'ArrowDown'));
+  controller.handleAdminRoleListModeInput('Enter', 'Enter');
+  expect(controller.getRoleNameTextEntry()).toMatchObject({ label: 'Role name', maxLength: 12 });
+  catalog.roleActions.add.minLength = 3; deps.state.nicknameInput = 'ab'; controller.handleAdminRoleNameEditModeInput('Enter', 'Enter', false);
+  expect(deps.updateStatus).toHaveBeenLastCalledWith('Role name must contain 3 to 12 characters.');
+  expect(deps.signalingSend.mock.lastCall![0].type).toBe('admin_roles_list');
+  deps.state.nicknameInput = 'stage'; controller.handleAdminRoleNameEditModeInput('Enter', 'Enter', false);
+  const requestId = deps.signalingSend.mock.lastCall![0].requestId;
+  controller.handleAdminActionResult({ type: 'admin_action_result', action: 'role_create', requestId, ok: false, message: 'Role exists.' });
+  expect(deps.state.mode).toBe('adminRoleNameEdit'); expect(controller.getRoleNameTextEntry()?.value).toBe('stage');
+  deps.state.nicknameInput = 'other'; controller.handleAdminRoleNameEditModeInput('Enter', 'Enter', false);
+  const retryId = deps.signalingSend.mock.lastCall![0].requestId; expect(retryId).not.toBe(requestId);
+  deps.updateStatus.mockClear(); controller.handleAdminActionResult({ type: 'admin_action_result', action: 'role_create', requestId: retryId, ok: true, message: 'Created role other.' });
+  expect(deps.updateStatus.mock.calls).toEqual([['Created role other.']]);
+  expect(deps.signalingSend.mock.lastCall![0].type).toBe('admin_roles_list');
+});
+
+it('retires role-name editing and its late mutation when the root grant is revoked', () => {
+  const deps = createDeps(), controller = createAdminController(deps), catalog = roleCatalog();
+  receiveRoles(controller, deps, catalog); catalog.roles.forEach(() => controller.handleAdminRoleListModeInput('ArrowDown', 'ArrowDown'));
+  controller.handleAdminRoleListModeInput('Enter', 'Enter'); deps.state.nicknameInput = 'stage'; controller.handleAdminRoleNameEditModeInput('Enter', 'Enter', false);
+  const requestId = deps.signalingSend.mock.lastCall![0].requestId; controller.setServerAdminMenuActions([]);
+  const sent = deps.signalingSend.mock.calls.length; controller.handleAdminRoleNameEditModeInput('Enter', 'Enter', false);
+  deps.updateStatus.mockClear(); controller.handleAdminActionResult({ type: 'admin_action_result', action: 'role_create', requestId, ok: true, message: 'Late role.' });
+  expect(controller.getRoleNameTextEntry()).toBeNull(); expect(deps.state.mode).toBe('normal');
+  expect(deps.signalingSend).toHaveBeenCalledTimes(sent); expect(deps.updateStatus).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('keeps the delete target stable on user reorder or removal (removed=%s)', removed => {
+  const deps = createDeps(), controller = createAdminController(deps);
+  controller.setServerAdminMenuActions([{ id: 'delete_account', label: 'Delete account' }]); controller.openAdminMenu(); controller.handleAdminMenuModeInput('Enter', 'Enter');
+  const users = ['first', 'second'].map(id => ({ id, username: id, role: 'builder', status: 'active' as const,
+    label: id, lastSeenAt: 0, online: false, deleteConfirmation: { title: 'Delete?', choices: [{ id: 'no', label: 'No' }, { id: 'yes', label: 'Yes' }] } }));
+  controller.handleAdminUsersList({ type: 'admin_users_list', requestId: deps.signalingSend.mock.lastCall![0].requestId, users });
+  controller.handleAdminUserListModeInput('Enter', 'Enter');
+  if (removed) users.shift(); else users.reverse();
+  controller.handleAdminUserDeleteConfirmModeInput('ArrowDown', 'ArrowDown'); controller.handleAdminUserDeleteConfirmModeInput('Enter', 'Enter');
+  if (removed) expect(deps.signalingSend.mock.calls.some(([packet]) => packet.type === 'admin_user_delete')).toBe(false);
+  else expect(deps.signalingSend.mock.lastCall![0]).toMatchObject({ type: 'admin_user_delete', userId: 'first' });
+});
+
+it('retains the current admin root offer through a reordered grant update', () => {
+  const deps = createDeps(), controller = createAdminController(deps);
+  const actions = [{ id: 'list_users', label: 'Users' }, { id: 'manage_roles', label: 'Roles' }];
+  controller.setServerAdminMenuActions(actions); controller.openAdminMenu(); controller.handleAdminMenuModeInput('ArrowDown', 'ArrowDown');
+  controller.setServerAdminMenuActions([...actions].reverse()); controller.handleAdminMenuModeInput('Enter', 'Enter');
+  expect(deps.signalingSend.mock.lastCall![0].type).toBe('admin_roles_list');
+});
+
+it.each([true, false])('announces one current permission value after reordering and uses the correct cue (accepted=%s)', ok => {
+  const deps = createDeps(), controller = createAdminController(deps), catalog = roleCatalog();
+  receiveRoles(controller, deps, catalog); controller.handleAdminRoleListModeInput('Enter', 'Enter');
+  controller.handleAdminRolePermissionListModeInput('Enter', 'Enter'); const requestId = deps.signalingSend.mock.lastCall![0].requestId;
+  catalog.permissionKeys.reverse(); deps.updateStatus.mockClear(); deps.sfxUiBlip.mockClear(); deps.sfxUiCancel.mockClear();
+  controller.handleAdminActionResult({ type: 'admin_action_result', action: 'role_update_permissions', requestId, ok,
+    message: ok ? '' : 'Changed.', permissionValue: { role: 'builder', permission: 'build', enabled: false } });
+  expect(deps.updateStatus.mock.calls).toEqual([[ok ? 'off' : 'Changed. Current value: off.']]);
+  expect(deps.sfxUiBlip).toHaveBeenCalledTimes(ok ? 1 : 0); expect(deps.sfxUiCancel).toHaveBeenCalledTimes(ok ? 0 : 1);
+});
+
+it('never restores an older role draft over a later field session', () => {
+  const deps = createDeps(), controller = createAdminController(deps), catalog = roleCatalog();
+  receiveRoles(controller, deps, catalog); catalog.roles.forEach(() => controller.handleAdminRoleListModeInput('ArrowDown', 'ArrowDown'));
+  controller.handleAdminRoleListModeInput('Enter', 'Enter'); deps.state.nicknameInput = 'first'; controller.handleAdminRoleNameEditModeInput('Enter', 'Enter', false);
+  const old = deps.signalingSend.mock.lastCall![0].requestId;
+  controller.handleAdminRoleListModeInput('Enter', 'Enter'); deps.state.nicknameInput = 'second'; controller.handleAdminRoleNameEditModeInput('Enter', 'Enter', false);
+  const current = deps.signalingSend.mock.lastCall![0].requestId; deps.updateStatus.mockClear();
+  controller.handleAdminActionResult({ type: 'admin_action_result', action: 'role_create', requestId: old, ok: false, message: 'Old rejection.' });
+  expect(deps.updateStatus).not.toHaveBeenCalled();
+  controller.handleAdminActionResult({ type: 'admin_action_result', action: 'role_create', requestId: current, ok: false, message: 'Current rejection.' });
+  expect(controller.getRoleNameTextEntry()?.value).toBe('second'); expect(deps.updateStatus).toHaveBeenLastCalledWith('Current rejection.');
+});
+
+it('preserves the role assignment choice by stable role ID through a reordered role list', () => {
+  const deps = createDeps(), controller = createAdminController(deps), catalog = roleCatalog();
+  controller.setServerAdminMenuActions([{ id: 'change_user_role', label: 'Assign role' }]); controller.openAdminMenu(); controller.handleAdminMenuModeInput('Enter', 'Enter');
+  controller.handleAdminUsersList({ type: 'admin_users_list', requestId: deps.signalingSend.mock.lastCall![0].requestId,
+    users: [{ id: 'person', username: 'Person', role: 'builder', status: 'active', label: 'Person', lastSeenAt: 0, online: false }] });
+  controller.handleAdminUserListModeInput('Enter', 'Enter'); controller.handleAdminRolesList({ ...catalog, requestId: deps.signalingSend.mock.lastCall![0].requestId });
+  controller.handleAdminUserRoleSelectModeInput('ArrowDown', 'ArrowDown'); catalog.roles.reverse(); controller.handleAdminUserRoleSelectModeInput('Enter', 'Enter');
+  expect(deps.signalingSend.mock.lastCall![0]).toMatchObject({ type: 'admin_user_set_role', userId: 'person', roleId: 2 });
+});
+
+it('preserves the delete replacement role through an in-place candidate reorder', () => {
+  const deps = createDeps(), controller = createAdminController(deps), catalog = roleCatalog();
+  catalog.roles.push({ ...catalog.roles[1], id: 3, name: 'third' }); catalog.roles[0].replacementRoles.push('third');
+  receiveRoles(controller, deps, catalog); controller.handleAdminRoleListModeInput('Enter', 'Enter');
+  catalog.permissionKeys.forEach(() => controller.handleAdminRolePermissionListModeInput('ArrowDown', 'ArrowDown'));
+  controller.handleAdminRolePermissionListModeInput('Enter', 'Enter'); catalog.roles[0].replacementRoles.reverse();
+  controller.handleAdminRoleDeleteReplacementModeInput('Enter', 'Enter');
+  expect(deps.signalingSend.mock.lastCall![0]).toMatchObject({ type: 'admin_role_delete', roleId: 1, replacementRoleId: 2 });
+});
 
 describe('admin controller registered-user list', () => {
   afterEach(() => { vi.useRealTimers(); });
@@ -132,7 +244,7 @@ describe('admin controller role mutations', () => {
       roles: [role(1, 'custom'), role(2, 'target'), role(3, 'not-offered')],
       permissionKeys: [],
       roleActions: {
-        add: { maxLength: 12, fieldLabel: 'Role name', label: 'New role from catalog', tooltip: 'Server create-role guidance.' },
+        add: { minLength: 1, maxLength: 12, fieldLabel: 'Role name', label: 'New role from catalog', tooltip: 'Server create-role guidance.' },
         replacement: { label: 'Choose successor', tooltip: 'Server replacement guidance.' },
       },
     };
@@ -162,7 +274,7 @@ describe('admin controller role mutations', () => {
       } }],
       permissionKeys: [],
       roleActions: {
-        add: { maxLength: 12, fieldLabel: 'Role name', label: 'Add role', tooltip: 'Create a new role.' },
+        add: { minLength: 1, maxLength: 12, fieldLabel: 'Role name', label: 'Add role', tooltip: 'Create a new role.' },
         replacement: { label: 'Replacement role', tooltip: 'Reassign affected users to this role.' },
       },
     });
@@ -185,7 +297,7 @@ describe('admin controller role mutations', () => {
       permissionKeys: ['build', 'chat'],
       permissionTooltips: { build: 'Create and edit world structures.' },
       roleActions: {
-        add: { maxLength: 12, fieldLabel: 'Role name', label: 'Add role', tooltip: 'Create a new role.' },
+        add: { minLength: 1, maxLength: 12, fieldLabel: 'Role name', label: 'Add role', tooltip: 'Create a new role.' },
         replacement: { label: 'Replacement role', tooltip: 'Reassign affected users to this role.' },
       },
     });

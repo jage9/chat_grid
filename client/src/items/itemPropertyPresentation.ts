@@ -5,19 +5,13 @@ import {
   getItemPropertyOptionValues,
   itemPropertyLabel,
 } from './itemRegistry';
-import { describePropertyHelp, validateNumericPropertyInput } from '../input/propertyControls';
+import { describePropertyHelp } from '../input/propertyControls';
 
 /** Builds shared item-property presentation/validation helpers used by item menus and message echoes. */
 export function createItemPropertyPresentation(): {
   getItemPropertyValue: (item: WorldItem, key: string) => string;
   isItemPropertyEditable: (item: WorldItem, key: string) => boolean;
   describeItemPropertyHelp: (item: WorldItem, key: string) => string;
-  validateNumericItemPropertyInput: (
-    item: WorldItem,
-    key: string,
-    rawValue: string,
-    requireInteger: boolean,
-  ) => { ok: true; value: number } | { ok: false; message: string };
 } {
   const getItemPropertyValue = (item: WorldItem, key: string): string => {
     const projected = item.editorFields?.find(row => row.id === key)?.displayValue
@@ -36,24 +30,9 @@ export function createItemPropertyPresentation(): {
     );
   };
 
-  const validateNumericItemPropertyInput = (
-    item: WorldItem,
-    key: string,
-    rawValue: string,
-    requireInteger: boolean,
-  ): { ok: true; value: number } | { ok: false; message: string } => {
-    return validateNumericPropertyInput(
-      itemPropertyLabel(key),
-      rawValue,
-      getItemPropertyMetadata(item.type, key),
-      requireInteger,
-    );
-  };
-
   return {
     getItemPropertyValue,
     isItemPropertyEditable,
     describeItemPropertyHelp,
-    validateNumericItemPropertyInput,
   };
 }

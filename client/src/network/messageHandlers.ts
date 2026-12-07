@@ -41,7 +41,6 @@ type MessageHandlerDeps = {
     userActions?: import('../state/gameState').GameState['userActions'];
     serverCapabilities?: string[];
     textPolicy?: import('../state/gameState').TextPolicy;
-    addItemTypeIndex: number;
     player: { id: string | null; nickname: string; x: number; y: number; z: number; facingDeg: number; acousticZoneId: string; ridingTravelatorId?: string | null };
     running: boolean;
     peers: Map<string, { id: string; userId?: string | null; nickname: string; x: number; y: number; z: number; facingDeg: number; acousticZoneId: string; ridingTravelatorId?: string | null }>;
@@ -56,7 +55,6 @@ type MessageHandlerDeps = {
     mode: string;
     selectedItemId: string | null;
     itemPropertyKeys: string[];
-    itemPropertyIndex: number;
     elevatorItemId: string | null;
   };
   dom: {
@@ -98,6 +96,7 @@ type MessageHandlerDeps = {
   getItemPropertyValue: (item: WorldItem, key: string) => string;
   getItemById: (itemId: string) => WorldItem | undefined;
   shouldAnnounceItemPropertyEcho: (itemId: string) => boolean;
+  getSelectedItemPropertyKey: () => string | undefined;
   playLocateToneAt: (x: number, y: number, z: number) => void;
   resolveIncomingSoundUrl: (url: string) => string;
   handleAuthRequired: (message: Extract<IncomingMessage, { type: 'auth_required' }>) => void;
@@ -245,7 +244,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.state.inclines = new Map((message.inclines ?? []).map((incline) => [incline.id, incline]));
         deps.state.selectedItemId = null;
         deps.state.itemPropertyKeys = [];
-        deps.state.itemPropertyIndex = 0;
         deps.state.elevatorItemId = null;
         deps.state.mode = 'normal';
         deps.refreshStructureGeometry();
@@ -357,7 +355,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         if (!schemaReady) {
           deps.updateStatus('Item schema missing from server. Item menus unavailable.');
         }
-        deps.state.addItemTypeIndex = 0;
         deps.state.player.id = message.id;
         deps.state.running = true;
         deps.setConnecting(false);
@@ -586,7 +583,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.refreshAcousticModel();
         deps.recomputeActiveItemPropertyKeys(message.item.id);
         if (deps.state.mode === 'itemProperties' && deps.state.selectedItemId === message.item.id) {
-          const key = deps.state.itemPropertyKeys[deps.state.itemPropertyIndex];
+          const key = deps.getSelectedItemPropertyKey();
           const value = key ? deps.getItemPropertyValue(message.item, key) : '';
           if (
             key && previousItem &&

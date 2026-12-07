@@ -1,9 +1,13 @@
-import { handleMenuRowKey } from '../input/listController';
-import { getEditSessionAction } from '../input/editSession';
+import type { CoordinateEditorRequest } from '../input/coordinateEditor';
+import { createFieldEditorSession } from '../input/fieldEditorSession';
+import type { MobileTextEntry } from '../input/mobileController';
+import type { EffectEditorLease } from '../input/effectEditor';
+import type { ItemPropertyMetadata } from './itemRegistry';
+import type { MenuCursor } from '../input/menuCursor';
 import { type WorldItem } from '../state/gameState';
 import type { OptionSelectorRequest } from '../input/optionSelector';
 import type { SoundPickerRequest } from '../input/soundLibraryController';
-import { applyNumericPropertyKey, announcePropertyValue, formatPropertyRow, getPropertyOptions, propertyOperation } from '../input/propertyControls';
+import { announcePropertyAdjustment, formatPropertyRow, getPropertyOptions, propertyOperation } from '../input/propertyControls';
 import type { IncomingMessage } from '../network/protocol';
 
 /** A property edit shared by the editor and contextual item shortcuts. */
@@ -16,6 +20,7 @@ export type ItemPropertyChange = {
   context?: {
     isCurrent: () => boolean;
     onAccepted: (item: WorldItem, value: string) => void;
+    onRejected?: (message: string) => void;
   };
 };
 
@@ -23,13 +28,16 @@ export type ItemPropertyChange = {
  * Dependencies required to drive item property inspect/edit flows.
  */
 type EditorDeps = {
-  openEffects?: (id: string, back: () => void) => void;
+  propertyNavigation: MenuCursor;
+  openCoordinates?: (request: CoordinateEditorRequest) => void;
+  closeCoordinates?: (request: CoordinateEditorRequest) => void;
+  isCoordinatesActive?: (request: CoordinateEditorRequest) => boolean;
+  openEffects?: (id: string, back: () => void) => EffectEditorLease;
   state: {
     mode: string;
     selectedItemId: string | null;
     editingPropertyKey: string | null;
     itemPropertyKeys: string[];
-    itemPropertyIndex: number;
     nicknameInput: string;
     cursorPos: number;
     items: Map<string, WorldItem>;
@@ -44,21 +52,9 @@ type EditorDeps = {
   isOptionSelectorActive?: (request: OptionSelectorRequest) => boolean;
   openSoundPicker?: (request: SoundPickerRequest) => boolean;
   closeSoundPicker?: (request: SoundPickerRequest) => boolean;
+  isSoundPickerActive?: (request: SoundPickerRequest) => boolean;
   describeItemPropertyHelp: (item: WorldItem, key: string) => string;
-  getItemPropertyMetadata: (
-    itemType: WorldItem['type'],
-    key: string,
-  ) => {
-    valueType?: string;
-    maxLength?: number;
-    range?: { min: number; max: number; step?: number };
-  } | undefined;
-  validateNumericItemPropertyInput: (
-    item: WorldItem,
-    key: string,
-    rawValue: string,
-    requireInteger: boolean,
-  ) => { ok: true; value: number } | { ok: false; message: string };
+  getItemPropertyMetadata: (itemType: WorldItem['type'], key: string) => ItemPropertyMetadata | undefined;
   applyTextInputEdit: (code: string, key: string, maxLength: number, ctrlKey?: boolean, allowReplaceOnNextType?: boolean) => void;
   setReplaceTextOnNextType: (value: boolean) => void;
   onPreviewPropertyChange?: (item: WorldItem, key: string, value: unknown) => void;
@@ -78,388 +74,191 @@ export function createItemPropertyEditor(deps: EditorDeps): {
   shouldAnnounceEcho: (itemId: string) => boolean;
   handleActionResult: (message: Extract<IncomingMessage, { type: 'item_action_result' }>) => boolean;
   ownsCurrentScreen: () => boolean;
+  reconcile: () => void;
+  getTextEntry: () => MobileTextEntry | null;
+  selectedPropertyKey: () => string | undefined;
 } {
   type Change = ItemPropertyChange;
-  type LocalChange = Change & { draftText?: string };
+  type LocalChange = Change & { fieldGeneration?: number };
   const queued: LocalChange[] = [];
-  const rejectedDrafts = new Map<string, { itemId: string; text: string }>();
-  let pending: (LocalChange & { requestId: string; previousStop: unknown }) | null = null;
+  let pending: (LocalChange & { requestId: string }) | null = null;
   let requestSequence = 0;
-  let session = 0;
-  let draftVersion: number | undefined;
-  let activeChoice: OptionSelectorRequest | null = null;
-  let activeSound: SoundPickerRequest | null = null;
+  let child: { field: string; active: () => boolean } | null = null;
+  const fieldEditor = createFieldEditorSession({ state: deps.state, status: deps.updateStatus,
+    cue: ok => ok ? deps.sfxUiBlip() : deps.sfxUiCancel(), text: deps.applyTextInputEdit,
+    setReplace: deps.setReplaceTextOnNextType, enter: () => {
+      deps.state.mode = 'itemPropertyEdit'; deps.state.editingPropertyKey = fieldEditor.field ?? null;
+    } });
 
-  function reset(): void {
-    if (activeChoice) deps.closeOptionSelector?.(activeChoice);
-    activeChoice = null;
-    if (activeSound) deps.closeSoundPicker?.(activeSound);
-    activeSound = null;
-    session += 1;
-    queued.length = 0;
-    pending = null;
-    draftVersion = undefined;
-    rejectedDrafts.clear();
+  function reset(): void { fieldEditor.reset(); child = null; deps.propertyNavigation.reset(); queued.length = 0; pending = null; }
+  function rows() { return deps.state.itemPropertyKeys.map(id => ({ id })); }
+  function reconcileSelection(): void { deps.propertyNavigation.reconcile(rows()); }
+  function selectedPropertyKey(): string | undefined { reconcileSelection(); return deps.propertyNavigation.selectedId; }
+  function ownsCurrentScreen(): boolean { return child?.active() || deps.state.mode === 'itemProperties' || deps.state.mode === 'itemPropertyEdit'; }
+  function isEditing(itemId: string): boolean { return deps.state.selectedItemId === itemId && ownsCurrentScreen(); }
+  function isCurrent(change: Change): boolean { return change.context ? change.context.isCurrent() : isEditing(change.itemId); }
+  function metadata(item: WorldItem, key: string) {
+    const projected = deps.getItemPropertyMetadata(item.type, key);
+    return { ...projected, options: deps.getItemPropertyOptionValues(item.type, key) ?? projected?.options,
+      ...(projected?.valueType === undefined || projected.valueType === 'text' ? { maxLength: projected?.maxLength ?? 500 } : {}) };
   }
-
-  function isEditing(itemId: string): boolean {
-    return deps.state.selectedItemId === itemId
-      && ownsCurrentScreen();
+  function returnToProperties(key?: string): void {
+    child = null;
+    const item = deps.state.selectedItemId ? deps.state.items.get(deps.state.selectedItemId) : undefined;
+    if (!item) { reset(); deps.state.mode = 'normal'; deps.state.editingPropertyKey = null; deps.updateStatus('Item no longer exists.'); return; }
+    deps.state.mode = 'itemProperties'; deps.state.editingPropertyKey = null; reconcileSelection();
+    const selected = key ?? selectedPropertyKey();
+    if (selected) deps.updateStatus(formatPropertyRow(deps.itemPropertyLabel(selected), deps.getItemPropertyValue(item, selected)));
   }
-
-  function ownsCurrentScreen(): boolean {
-    if (deps.state.mode === 'optionSelect') return Boolean(activeChoice && deps.isOptionSelectorActive?.(activeChoice));
-    return deps.state.mode === 'itemProperties' || deps.state.mode === 'itemPropertyEdit';
+  function rejectChange(change: LocalChange, message: string, item?: WorldItem): void {
+    if (change.context?.onRejected) { change.context.onRejected(message); deps.sfxUiCancel(); return; }
+    const ownsField = change.fieldGeneration !== undefined && change.fieldGeneration === fieldEditor.generation;
+    if (ownsField && item && deps.isItemPropertyEditable(item, change.key)
+      && fieldEditor.reject(message, String(item.version), deps.getItemPropertyValue(item, change.key))) return;
+    if (ownsField) { fieldEditor.reset(); deps.state.mode = 'itemProperties'; deps.state.editingPropertyKey = null; }
+    if (ownsField || change.fieldGeneration === undefined) { deps.updateStatus(message); deps.sfxUiCancel(); }
   }
-
-  function isCurrent(change: Change): boolean {
-    return change.context ? change.context.isCurrent() : isEditing(change.itemId);
-  }
-
   function sendNext(): void {
     if (pending) return;
-    while (queued.length > 0) {
-      const change = queued.shift()!;
-      const item = deps.state.items.get(change.itemId);
-      if (!item || !isCurrent(change)) continue;
+    while (queued.length) {
+      const change = queued.shift()!, item = deps.state.items.get(change.itemId);
+      if (!isCurrent(change)) continue;
+      if (!item) { rejectChange(change, 'Item no longer exists.'); continue; }
       if (!deps.isItemPropertyEditable(item, change.key)) {
-        deps.updateStatus(`${deps.itemPropertyLabel(change.key)} is not editable.`);
-        deps.sfxUiCancel();
-        continue;
+        rejectChange(change, `${deps.itemPropertyLabel(change.key)} is not editable.`, item); continue;
       }
-      const operation = change.code ? propertyOperation(change.code, {
-        ...deps.getItemPropertyMetadata(item.type, change.key),
-        options: deps.getItemPropertyOptionValues(item.type, change.key),
-      }) : 'set';
+      const operation = change.code ? propertyOperation(change.code, metadata(item, change.key)) : 'set';
       if (!operation) continue;
-      pending = { ...change, requestId: `item-property-${++requestSequence}`, previousStop: item.params.currentZ };
-      deps.signalingSend({
-        type: 'item_update', itemId: item.id, requestId: pending.requestId,
-        fieldEdit: { field: change.key, operation, ...(operation === 'set'
-          ? { value: change.value, expectedVersion: change.expectedVersion ?? item.version } : {}) },
-      });
+      pending = { ...change, requestId: `item-property-${++requestSequence}` };
+      deps.signalingSend({ type: 'item_update', itemId: item.id, requestId: pending.requestId,
+        fieldEdit: { field: change.key, operation, ...(operation === 'set' ? { value: change.value, expectedVersion: change.expectedVersion ?? item.version } : {}) } });
       return;
     }
   }
-
-  function enqueue(change: LocalChange): void {
-    if (pending && !isCurrent(pending)) {
-      pending = null;
+  function enqueue(change: LocalChange): boolean {
+    if (!isCurrent(change)) return false;
+    const item = deps.state.items.get(change.itemId);
+    if (!item || !deps.isItemPropertyEditable(item, change.key)) {
+      rejectChange(change, item ? `${deps.itemPropertyLabel(change.key)} is not editable.` : 'Item no longer exists.', item); return false;
     }
-    queued.push(change);
-    sendNext();
+    if (pending && !isCurrent(pending)) pending = null;
+    queued.push(change); sendNext(); return true;
   }
-
   function handleActionResult(message: Extract<IncomingMessage, { type: 'item_action_result' }>): boolean {
     if (message.action !== 'update' || !message.requestId?.startsWith('item-property-')) return false;
     if (!pending || message.requestId !== pending.requestId) return true;
-    const change = pending;
-    pending = null;
+    const change = pending; pending = null;
     const item = deps.state.items.get(change.itemId);
     if (!isCurrent(change) || !item) { sendNext(); return true; }
+    const ownsField = change.fieldGeneration !== undefined && change.fieldGeneration === fieldEditor.generation;
     if (!message.ok) {
-      if (change.draftText !== undefined) {
-        rejectedDrafts.set(change.key, { itemId: item.id, text: change.draftText });
+      for (let index = queued.length - 1; index >= 0; index--) {
+        const candidate = queued[index];
+        if (candidate.itemId === change.itemId && candidate.key === change.key && (candidate.code || candidate.fieldGeneration === change.fieldGeneration)) queued.splice(index, 1);
       }
-      for (let index = queued.length - 1; index >= 0; index -= 1) {
-        if (queued[index].itemId === change.itemId && queued[index].key === change.key) queued.splice(index, 1);
-      }
-      deps.updateStatus(message.message);
-      deps.sfxUiCancel();
-      sendNext();
-      return true;
+      rejectChange(change, message.message, item);
+      sendNext(); return true;
     }
     const accepted = message.acceptedField?.id === change.key ? message.acceptedField : undefined;
-    if (change.draftText !== undefined) rejectedDrafts.delete(change.key);
     const value = accepted?.displayValue ?? deps.getItemPropertyValue(item, change.key);
     deps.onPreviewPropertyChange?.(item, change.key, accepted?.value ?? item.params[change.key] ?? value);
-    const selectedKey = deps.state.itemPropertyKeys[deps.state.itemPropertyIndex];
-    if (change.context) {
-      change.context.onAccepted(item, value);
-      deps.sfxUiBlip();
-    } else if (deps.state.mode === 'itemProperties' && selectedKey === change.key) {
-      const parked = !accepted && item.type === 'elevator' && change.key === 'floorZs'
-        && item.params.currentZ !== change.previousStop;
-      const metadata = {
-        ...deps.getItemPropertyMetadata(item.type, change.key),
-        options: deps.getItemPropertyOptionValues(item.type, change.key),
-      };
-      announcePropertyValue(deps.updateStatus, parked ? `${value}. Car parked at height ${item.params.currentZ}.` : value, metadata);
-      deps.sfxUiBlip();
-    }
-    sendNext();
-    return true;
+    if (change.context) { change.context.onAccepted(item, value); deps.sfxUiBlip(); }
+    else if (deps.state.mode === 'itemProperties' && selectedPropertyKey() === change.key) {
+      if (ownsField) fieldEditor.confirm(value);
+      else announcePropertyAdjustment({ updateStatus: deps.updateStatus, cue: ok => ok ? deps.sfxUiBlip() : deps.sfxUiCancel() }, value);
+    } else if (ownsField) fieldEditor.accepted();
+    sendNext(); return true;
   }
-
   function handleItemPropertiesModeInput(code: string, key: string): void {
-    const itemId = deps.state.selectedItemId;
-    if (!itemId) {
-      reset();
-      deps.state.mode = 'normal';
-      deps.state.editingPropertyKey = null;
-      return;
-    }
-    const item = deps.state.items.get(itemId);
-    if (!item) {
-      reset();
-      deps.state.mode = 'normal';
-      deps.state.editingPropertyKey = null;
-      deps.updateStatus('Item no longer exists.');
-      deps.sfxUiCancel();
-      return;
-    }
-    const control = handleMenuRowKey(code, key, deps.state.itemPropertyKeys, deps.state.itemPropertyIndex, {
-      label: (propertyKey) => formatPropertyRow(
-        deps.itemPropertyLabel(propertyKey), deps.getItemPropertyValue(item, propertyKey),
-      ),
-      searchLabel: (propertyKey) => propertyKey,
-      tooltip: (propertyKey) => deps.describeItemPropertyHelp(item, propertyKey),
-      updateStatus: deps.updateStatus,
-      blip: deps.sfxUiBlip,
-      helpBlip: deps.sfxUiBlip,
-    });
-    if (control.type === 'move') {
-      deps.state.itemPropertyIndex = control.index;
-      return;
-    }
-    if (code === 'Space') return;
-    if (code === 'ArrowLeft' || code === 'ArrowRight' || code === 'PageUp' || code === 'PageDown') {
-      const selectedKey = deps.state.itemPropertyKeys[deps.state.itemPropertyIndex];
-      if (!deps.isItemPropertyEditable(item, selectedKey)) {
-        deps.updateStatus(`${deps.itemPropertyLabel(selectedKey)} is not editable.`);
-        deps.sfxUiCancel();
-        return;
-      }
-      enqueue({ itemId, key: selectedKey, code });
-      return;
-    }
-    if (control.type === 'select') {
-      const selectedKey = deps.state.itemPropertyKeys[deps.state.itemPropertyIndex];
-      if (!deps.isItemPropertyEditable(item, selectedKey)) {
-        deps.updateStatus(`${deps.itemPropertyLabel(selectedKey)} is not editable.`);
-        deps.sfxUiCancel();
-        return;
-      }
-      if (selectedKey === 'emitEffects') {
-        deps.openEffects?.(itemId, () => { deps.state.mode = 'itemProperties'; deps.updateStatus(deps.itemPropertyLabel(selectedKey)); });
-        return;
-      }
-      const metadata = deps.getItemPropertyMetadata(item.type, selectedKey);
-      if (selectedKey === 'useSound' || selectedKey === 'emitSound') {
-        const source = item.editorFields?.find(field => field.id === selectedKey)?.value ?? item[selectedKey] ?? '';
-        const selectorSession = session;
-        const request: SoundPickerRequest = {
-          title: `Select ${deps.itemPropertyLabel(selectedKey)}`,
-          purpose: selectedKey === 'useSound' ? 'one-shot' : 'continuous',
-          current: String(source),
-          allowNone: true,
-          onSelect: (value) => {
-            if (session !== selectorSession || deps.state.selectedItemId !== itemId) return;
-            activeSound = null;
-            enqueue({ itemId, key: selectedKey, value, expectedVersion: item.version });
-          },
-          onCancel: () => { activeSound = null; },
-        };
-        if (deps.openSoundPicker?.(request)) {
-          activeSound = request;
-          return;
-        }
-      }
-      if (metadata?.valueType === 'boolean') {
-        enqueue({ itemId, key: selectedKey, code: 'ArrowRight' });
-        return;
-      }
-      const options = getPropertyOptions({
-        ...metadata,
-        options: deps.getItemPropertyOptionValues(item.type, selectedKey),
-      });
-      if (options.length > 0) {
-        const selectorSession = session;
-        const expectedVersion = item.version;
-        deps.state.editingPropertyKey = selectedKey;
-        activeChoice = {
-          title: `Select ${deps.itemPropertyLabel(selectedKey)}`,
-          options,
-          selectedId: deps.getItemPropertyValue(item, selectedKey),
-          propertyHelp: () => deps.describeItemPropertyHelp(item, selectedKey),
-          onSelect: (selectedValue) => {
-            if (selectorSession !== session || deps.state.selectedItemId !== itemId || !deps.state.items.has(itemId)) return;
-            activeChoice = null;
-            deps.state.mode = 'itemProperties';
-            deps.state.editingPropertyKey = null;
-            enqueue({ itemId, key: selectedKey, value: selectedValue, expectedVersion });
-          },
-          onCancel: () => {
-            if (selectorSession !== session) return;
-            activeChoice = null;
-            deps.state.mode = 'itemProperties';
-            deps.state.editingPropertyKey = null;
-            deps.updateStatus('Cancelled.');
-          },
-        };
-        deps.openOptionSelector(activeChoice);
-        return;
-      }
-      deps.state.mode = 'itemPropertyEdit';
-      draftVersion = item.version;
-      deps.state.editingPropertyKey = selectedKey;
-      const selectedMetadata = deps.getItemPropertyMetadata(item.type, selectedKey);
-      deps.state.nicknameInput =
-        selectedKey === 'title'
-          ? item.title
-          : selectedMetadata?.valueType === 'boolean'
-            ? deps.getItemPropertyValue(item, selectedKey).toLowerCase() === 'on'
-              ? 'on'
-              : 'off'
-            : String(item.editorFields?.find(row => row.id === selectedKey)?.value ?? item.params[selectedKey] ?? deps.getItemPropertyValue(item, selectedKey));
-      deps.state.cursorPos = deps.state.nicknameInput.length;
-      const saved = rejectedDrafts.get(selectedKey);
-      if (saved?.itemId === itemId) {
-        const current = deps.state.nicknameInput;
-        deps.state.nicknameInput = saved.text;
-        deps.state.cursorPos = saved.text.length;
-        deps.setReplaceTextOnNextType(false);
-        deps.updateStatus(`Current value: ${current}. Your draft: ${saved.text}`);
-        deps.sfxUiBlip();
-        return;
-      }
-      deps.setReplaceTextOnNextType(true);
-      deps.updateStatus(`Edit ${deps.itemPropertyLabel(selectedKey)}: ${deps.state.nicknameInput}`);
-      deps.sfxUiBlip();
-      return;
-    }
+    const itemId = deps.state.selectedItemId, item = itemId ? deps.state.items.get(itemId) : undefined;
+    if (!itemId || !item) { reset(); deps.state.mode = 'normal'; deps.state.editingPropertyKey = null; if (itemId) { deps.updateStatus('Item no longer exists.'); deps.sfxUiCancel(); } return; }
+    const control = deps.propertyNavigation.handle(code, key, rows(), { label: row => formatPropertyRow(deps.itemPropertyLabel(row.id), deps.getItemPropertyValue(item, row.id)),
+      searchLabel: row => row.id, tooltip: row => deps.describeItemPropertyHelp(item, row.id), updateStatus: deps.updateStatus, blip: deps.sfxUiBlip, helpBlip: deps.sfxUiBlip });
+    if (control.type === 'move' || code === 'Space') return;
+    const selectedKey = selectedPropertyKey();
     if (control.type === 'cancel') {
-      reset();
-      deps.state.mode = 'normal';
-      deps.state.selectedItemId = null;
-      deps.state.itemPropertyKeys = [];
-      deps.state.itemPropertyIndex = 0;
-      deps.state.editingPropertyKey = null;
-      deps.updateStatus('Closed item properties.');
-      deps.sfxUiCancel();
+      reset(); deps.state.mode = 'normal'; deps.state.selectedItemId = null; deps.state.itemPropertyKeys = []; deps.state.editingPropertyKey = null;
+      deps.updateStatus('Closed item properties.'); deps.sfxUiCancel(); return;
     }
+    if (!selectedKey) return;
+    if (control.type !== 'select' && !['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'].includes(code)) return;
+    if (!deps.isItemPropertyEditable(item, selectedKey)) { deps.updateStatus(`${deps.itemPropertyLabel(selectedKey)} is not editable.`); deps.sfxUiCancel(); return; }
+    const field = metadata(item, selectedKey);
+    if (control.type !== 'select' || field.valueType === 'boolean') { enqueue({ itemId, key: selectedKey, code: control.type === 'select' ? 'ArrowRight' : code }); return; }
+    const expectedVersion = item.version;
+    if (field.valueType === 'effects' && deps.openEffects) {
+      fieldEditor.delegate<void>({ active: () => deps.state.selectedItemId === itemId,
+        open: (_select, onCancel) => { const lease = deps.openEffects!(itemId, onCancel); child = { field: selectedKey, active: lease.isActive }; return lease; },
+        select: () => {}, cancel: () => returnToProperties(selectedKey) }); return;
+    }
+    if (field.valueType === 'sound') {
+      let opened = false;
+      fieldEditor.delegate<string>({ active: () => deps.state.selectedItemId === itemId, open: (onSelect, onCancel) => {
+        const request: SoundPickerRequest = { title: `Select ${deps.itemPropertyLabel(selectedKey)}`, purpose: field.soundPurpose ?? 'continuous',
+          current: String(item.editorFields?.find(row => row.id === selectedKey)?.value ?? ''), allowNone: true, onSelect, onCancel };
+        opened = deps.openSoundPicker?.(request) ?? false;
+        if (opened) { child = { field: selectedKey, active: () => deps.isSoundPickerActive?.(request) ?? deps.state.mode === 'soundLibrary' }; return () => { deps.closeSoundPicker?.(request); child = null; }; }
+      }, select: value => { child = null; deps.state.mode = 'itemProperties'; fieldEditor.submitChoice({ id: selectedKey, value, revision: String(expectedVersion), active: () => isEditing(itemId),
+        submit: () => enqueue({ itemId, key: selectedKey, value, expectedVersion, fieldGeneration: fieldEditor.generation }) }); }, cancel: () => returnToProperties(selectedKey) });
+      if (opened) return;
+    }
+    if (field.valueType === 'coordinates' && deps.openCoordinates) {
+      let reviewedVersion = expectedVersion;
+      fieldEditor.delegate<boolean>({ active: () => deps.state.selectedItemId === itemId, open: onClose => {
+        const generation = fieldEditor.generation;
+        const request: CoordinateEditorRequest = { title: deps.itemPropertyLabel(selectedKey), metadata: field,
+          value: String(item.editorFields?.find(row => row.id === selectedKey)?.value ?? item.params[selectedKey] ?? ''),
+          onSubmit: (value, complete) => enqueue({ itemId, key: selectedKey, value, expectedVersion: reviewedVersion, context: {
+            isCurrent: () => fieldEditor.generation === generation && deps.state.selectedItemId === itemId && !!deps.isCoordinatesActive?.(request),
+            onAccepted: (_item, accepted) => complete(true, accepted), onRejected: message => {
+              const current = deps.state.items.get(itemId), changed = current && current.version !== reviewedVersion;
+              const feedback = changed ? `${message} Current coordinates: ${deps.getItemPropertyValue(current, selectedKey)}. Your draft: ${value}.` : message;
+              reviewedVersion = current?.version ?? reviewedVersion; complete(false, feedback);
+            } } }), onClose };
+        child = { field: selectedKey, active: () => deps.isCoordinatesActive?.(request) ?? false }; deps.openCoordinates!(request);
+        return () => { deps.closeCoordinates?.(request); child = null; };
+      }, select: saved => { child = null; deps.state.mode = 'itemProperties'; if (!saved) returnToProperties(selectedKey); }, cancel: () => returnToProperties(selectedKey) }); return;
+    }
+    const options = getPropertyOptions(field);
+    if (options.length) {
+      fieldEditor.delegate<string>({ active: () => deps.state.selectedItemId === itemId, open: (onSelect, onCancel) => {
+        const request: OptionSelectorRequest = { title: `Select ${deps.itemPropertyLabel(selectedKey)}`, options, selectedId: String(item.editorFields?.find(row => row.id === selectedKey)?.value ?? ''),
+          propertyHelp: () => deps.describeItemPropertyHelp(item, selectedKey), onSelect, onCancel };
+        child = { field: selectedKey, active: () => deps.isOptionSelectorActive?.(request) ?? deps.state.mode === 'optionSelect' }; deps.openOptionSelector(request);
+        return () => { deps.closeOptionSelector?.(request); child = null; };
+      }, select: value => { child = null; deps.state.mode = 'itemProperties'; deps.state.editingPropertyKey = null;
+        fieldEditor.submitChoice({ id: selectedKey, value, revision: String(expectedVersion), active: () => isEditing(itemId),
+          submit: () => enqueue({ itemId, key: selectedKey, value, expectedVersion, fieldGeneration: fieldEditor.generation }) });
+      }, cancel: () => returnToProperties(selectedKey) }); return;
+    }
+    fieldEditor.open({ id: selectedKey, label: deps.itemPropertyLabel(selectedKey), value: item.editorFields?.find(row => row.id === selectedKey)?.value ?? item.params[selectedKey] as string | number | boolean ?? '',
+      revision: String(expectedVersion), numericEntry: 'stepped', metadata: () => {
+        const current = deps.state.items.get(itemId); if (!current || !deps.isItemPropertyEditable(current, selectedKey)) return undefined;
+        const meta = metadata(current, selectedKey); return meta.valueType === 'sound' ? { ...meta, valueType: 'text' } : meta;
+      }, active: () => isEditing(itemId), onAdjust: value => { const current = deps.state.items.get(itemId); if (current) deps.onPreviewPropertyChange?.(current, selectedKey, value); },
+      submit: (value, revision) => {
+        const version = Number(revision); if (!Number.isSafeInteger(version) || version < 0) { deps.updateStatus('Refresh this item before editing.'); deps.sfxUiCancel(); return false; }
+        return enqueue({ itemId, key: selectedKey, value, expectedVersion: version, fieldGeneration: fieldEditor.generation });
+      }, submitted: () => { deps.state.mode = 'itemProperties'; deps.state.editingPropertyKey = null; },
+      cancel: () => { deps.state.mode = 'itemProperties'; deps.state.editingPropertyKey = null; deps.updateStatus('Cancelled.'); } });
+    deps.sfxUiBlip();
   }
-
-  function handleItemPropertyEditModeInput(code: string, key: string, ctrlKey: boolean): void {
+  function reconcile(): void {
+    if (!ownsCurrentScreen()) return;
     const itemId = deps.state.selectedItemId;
-    const propertyKey = deps.state.editingPropertyKey;
-    if (!itemId || !propertyKey) {
-      reset();
-      deps.state.mode = 'normal';
-      return;
+    if (itemId && !deps.state.items.has(itemId)) {
+      reset(); deps.state.mode = 'normal'; deps.state.editingPropertyKey = null; deps.updateStatus('Item no longer exists.'); deps.sfxUiCancel();
+    } else {
+      reconcileSelection();
+      const item = itemId ? deps.state.items.get(itemId) : undefined;
+      if (child && item && !deps.isItemPropertyEditable(item, child.field)) {
+        const label = deps.itemPropertyLabel(child.field); fieldEditor.reset(); child = null; returnToProperties();
+        deps.updateStatus(`${label} is not editable.`); deps.sfxUiCancel();
+      } else if (deps.state.mode === 'itemPropertyEdit') fieldEditor.reconcile();
     }
-    const item = deps.state.items.get(itemId);
-    if (!item) {
-      reset();
-      deps.state.mode = 'normal';
-      deps.state.editingPropertyKey = null;
-      deps.updateStatus('Item no longer exists.');
-      deps.sfxUiCancel();
-      return;
-    }
-    const numericAdjustment = applyNumericPropertyKey(
-      code, deps.state, deps.getItemPropertyMetadata(item.type, propertyKey),
-      {
-        setReplaceTextOnNextType: deps.setReplaceTextOnNextType,
-        updateStatus: deps.updateStatus,
-        cue: (success) => success ? deps.sfxUiBlip() : deps.sfxUiCancel(),
-      },
-      item.params[propertyKey],
-    );
-    if (numericAdjustment) {
-      deps.onPreviewPropertyChange?.(item, propertyKey, numericAdjustment.value);
-      return;
-    }
-    const editAction = getEditSessionAction(code);
-    if (editAction === 'submit') {
-      const value = deps.state.nicknameInput.trim();
-      const metadata = deps.getItemPropertyMetadata(item.type, propertyKey);
-      const valueType = metadata?.valueType;
-      const sendItemParams = (params: Record<string, unknown>): void => {
-        for (const [key, nextValue] of Object.entries(params)) {
-          enqueue({ itemId, key, value: nextValue as string | number | boolean, expectedVersion: draftVersion, draftText: deps.state.nicknameInput });
-        }
-      };
-      const parseToggleValue = (raw: string, field: string): { ok: true; value: boolean } | { ok: false } => {
-        const normalized = raw.toLowerCase();
-        if (!['on', 'off', 'true', 'false', '1', '0', 'yes', 'no'].includes(normalized)) {
-          deps.updateStatus(`${field} must be on or off.`);
-          deps.sfxUiCancel();
-          return { ok: false };
-        }
-        return { ok: true, value: ['on', 'true', '1', 'yes'].includes(normalized) };
-      };
-      const submitNumericParam = (targetKey: string): boolean => {
-        const parsed = deps.validateNumericItemPropertyInput(item, targetKey, value, false);
-        if (!parsed.ok) {
-          deps.updateStatus(parsed.message);
-          deps.sfxUiCancel();
-          return false;
-        }
-        sendItemParams({ [targetKey]: parsed.value });
-        return true;
-      };
-      if (propertyKey === 'title') {
-        if (!value) {
-          deps.updateStatus('Value is required.');
-          deps.sfxUiCancel();
-          return;
-        }
-        enqueue({ itemId, key: 'title', value, expectedVersion: draftVersion, draftText: deps.state.nicknameInput });
-      } else if (valueType === 'boolean') {
-        const toggle = parseToggleValue(value, propertyKey);
-        if (!toggle.ok) return;
-        sendItemParams({ [propertyKey]: toggle.value });
-      } else if (valueType === 'number') {
-        if (!submitNumericParam(propertyKey)) return;
-      } else if (valueType === 'list') {
-        const options = deps.getItemPropertyOptionValues(item.type, propertyKey) ?? [];
-        if (options.length === 0) {
-          deps.updateStatus(`${deps.itemPropertyLabel(propertyKey)} has no options.`);
-          deps.sfxUiCancel();
-          return;
-        }
-        const normalized = value.toLowerCase();
-        const matched = options.find((option) => option.toLowerCase() === normalized);
-        if (!matched) {
-          deps.updateStatus(`${deps.itemPropertyLabel(propertyKey)} must be one of: ${options.join(', ')}.`);
-          deps.sfxUiCancel();
-          return;
-        }
-        sendItemParams({ [propertyKey]: matched });
-      } else {
-        if (metadata?.maxLength !== undefined && value.length > metadata.maxLength) {
-          deps.updateStatus(`${deps.itemPropertyLabel(propertyKey)} must be ${metadata.maxLength} characters or less.`);
-          deps.sfxUiCancel();
-          return;
-        }
-        sendItemParams({ [propertyKey]: value });
-      }
-      deps.state.mode = 'itemProperties';
-      deps.state.editingPropertyKey = null;
-      deps.setReplaceTextOnNextType(false);
-      return;
-    }
-    if (editAction === 'cancel') {
-      rejectedDrafts.delete(propertyKey);
-      deps.state.mode = 'itemProperties';
-      deps.state.editingPropertyKey = null;
-      deps.setReplaceTextOnNextType(false);
-      deps.updateStatus('Cancelled.');
-      deps.sfxUiCancel();
-      return;
-    }
-    const maxLength = deps.getItemPropertyMetadata(item.type, propertyKey)?.maxLength ?? 500;
-    deps.applyTextInputEdit(code, key, maxLength, ctrlKey, true);
   }
-
-  return {
-    handleItemPropertiesModeInput,
-    handleItemPropertyEditModeInput,
-    reset,
-    requestPropertyChange: enqueue,
-    shouldAnnounceEcho: (itemId) => pending?.itemId !== itemId,
-    handleActionResult,
-    ownsCurrentScreen,
-  };
+  function handleItemPropertyEditModeInput(code: string, key: string, ctrlKey: boolean): void { reconcile(); if (deps.state.mode === 'itemPropertyEdit') fieldEditor.handle(code, key, ctrlKey); }
+  return { handleItemPropertiesModeInput, handleItemPropertyEditModeInput, reset, requestPropertyChange: enqueue,
+    shouldAnnounceEcho: itemId => pending?.itemId !== itemId, handleActionResult, ownsCurrentScreen, reconcile,
+    getTextEntry: () => deps.state.mode === 'itemPropertyEdit' ? fieldEditor.getTextEntry() : null, selectedPropertyKey };
 }

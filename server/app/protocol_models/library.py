@@ -2,9 +2,10 @@
 
 from typing import Literal
 from pydantic import Field
-from .common import BasePacket, PublicSound
+from .common import BasePacket, BuilderField, PublicSound
 from ..sound_sources import MAX_URL_LENGTH, SoundKind
 
+MAX_SOUND_NAME_LENGTH = 120
 MAX_CHUNK_BYTES = 192 * 1024
 
 
@@ -29,7 +30,7 @@ class SoundLibraryRequest(BasePacket):
     purpose: Literal["one-shot", "continuous", "ambiance", "manage"] = "manage"
     soundId: str | None = Field(default=None, max_length=96)
     replacementId: str | None = Field(default=None, max_length=96)
-    name: str | None = Field(default=None, max_length=120)
+    name: str | None = Field(default=None, max_length=MAX_SOUND_NAME_LENGTH)
     url: str | None = Field(default=None, max_length=MAX_URL_LENGTH)
     kind: SoundKind | None = None
     filename: str | None = Field(default=None, max_length=255)
@@ -48,6 +49,7 @@ class SoundLibraryResult(BasePacket):
     canAddLink: bool | None = None
     canUpload: bool | None = None
     maxUploadBytes: int | None = None
+    fields: list[BuilderField] | None = None
     soundId: str | None = None
     uploadId: str | None = None
     chunkBytes: int | None = None

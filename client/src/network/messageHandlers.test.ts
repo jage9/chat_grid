@@ -56,6 +56,7 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
     audioUiCancel,
     getItemPropertyValue: (item: WorldItem, key: string) => key === 'title' ? item.title : String(item.params[key]),
     shouldAnnounceItemPropertyEcho,
+    getSelectedItemPropertyKey: () => state.itemPropertyKeys[0],
     ...overrides,
   };
   const deps = new Proxy(provided, {
@@ -414,7 +415,6 @@ describe('item property update announcements', () => {
     state.selectedItemId = item.id;
     state.mode = 'itemProperties';
     state.itemPropertyKeys = ['floorZs'];
-    state.itemPropertyIndex = 0;
     await handler({ type: 'item_upsert', item: { ...item, params: { floorZs: [20, 40], currentZ: 20 } } });
     expect(updateStatus).toHaveBeenLastCalledWith('20,40. Car parked at height 20.');
   });
@@ -452,7 +452,6 @@ describe('item property update announcements', () => {
     state.selectedItemId = item.id;
     state.mode = 'itemProperties';
     state.itemPropertyKeys = ['volume'];
-    state.itemPropertyIndex = 0;
 
     await handler({ type: 'item_upsert', item: { ...item, title: 'Renamed radio', version: 2 } });
     expect(updateStatus).not.toHaveBeenCalled();
@@ -467,7 +466,6 @@ describe('item property update announcements', () => {
     state.selectedItemId = item.id;
     state.mode = 'itemProperties';
     state.itemPropertyKeys = ['volume'];
-    state.itemPropertyIndex = 0;
     shouldAnnounceItemPropertyEcho.mockReturnValue(false);
 
     await handler({ type: 'item_upsert', item: { ...item, version: 2, params: { volume: 55 } } });
