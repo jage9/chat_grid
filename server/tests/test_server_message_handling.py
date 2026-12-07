@@ -1937,9 +1937,14 @@ async def test_admin_user_delete_requires_permission(
     world: World,
 ) -> None:
     server, transport = world.server, world.transport
+    server.auth_service.create_role("test-operator")
+    server.auth_service.set_role_permission("test-operator", "user.ban_unban", True)
+    account = server.auth_service.register(
+        "tester", "password99", role="test-operator"
+    ).user
     client = world.join(
         "Tester",
-        user_id="1",
+        user_id=account.id,
         username="tester",
         permissions={"user.ban_unban"},
         client_id="u1",
@@ -1962,9 +1967,14 @@ async def test_user_list_permission_allows_read_only_registered_user_list(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     server, transport = world.server, world.transport
+    server.auth_service.create_role("test-operator")
+    server.auth_service.set_role_permission("test-operator", "user.list", True)
+    account = server.auth_service.register(
+        "tester", "password99", role="test-operator"
+    ).user
     client = world.join(
         "Tester",
-        user_id="1",
+        user_id=account.id,
         username="tester",
         permissions={"user.list"},
         client_id="u1",
@@ -1975,7 +1985,7 @@ async def test_user_list_permission_allows_read_only_registered_user_list(
         "list_users_for_admin",
         lambda: [
             {
-                "id": "1",
+                "id": account.id,
                 "username": "tester",
                 "role": "user",
                 "status": "active",
@@ -1999,9 +2009,14 @@ async def test_user_list_permission_does_not_allow_admin_target_lists(
     world: World,
 ) -> None:
     server, transport = world.server, world.transport
+    server.auth_service.create_role("test-operator")
+    server.auth_service.set_role_permission("test-operator", "user.list", True)
+    account = server.auth_service.register(
+        "tester", "password99", role="test-operator"
+    ).user
     client = world.join(
         "Tester",
-        user_id="1",
+        user_id=account.id,
         username="tester",
         permissions={"user.list"},
         client_id="u1",
@@ -2026,9 +2041,14 @@ async def test_admin_user_delete_calls_auth_service(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     server, transport = world.server, world.transport
+    server.auth_service.create_role("test-operator")
+    server.auth_service.set_role_permission("test-operator", "account.delete.any", True)
+    account = server.auth_service.register(
+        "tester", "password99", role="test-operator"
+    ).user
     client = world.join(
         "Tester",
-        user_id="1",
+        user_id=account.id,
         username="tester",
         permissions={"account.delete.any"},
         client_id="u1",
@@ -2039,7 +2059,7 @@ async def test_admin_user_delete_calls_auth_service(
     monkeypatch.setattr(
         server.auth_service,
         "get_user_by_id",
-        lambda _id: SimpleNamespace(username="alpha"),
+        lambda key: account if key == account.id else SimpleNamespace(username="alpha"),
     )
 
     def fake_delete_user(username: str, *, actor_user_id: str | None = None) -> str:
@@ -2052,7 +2072,7 @@ async def test_admin_user_delete_calls_auth_service(
         client, json.dumps({"type": "admin_user_delete", "userId": "2"})
     )
 
-    assert calls == [("alpha", "1")]
+    assert calls == [("alpha", account.id)]
     assert transport.packets_to(client)
     packet = transport.last_packet_of_type(client, AdminActionResultPacket)
     assert packet.ok is True

@@ -118,24 +118,8 @@ from .world_restore import incline_landings, public_world, reconcile_world_resto
 from .world_gate import WorldMutationGate
 from .packet_handlers import PacketHandlers
 from .domains.grid_settings import GridSettingsDomain, GridSettingsServices
+from .domains.administration import AdministrationDomain, AdministrationServices
 from . import travelator_authoring
-from .protocol_models.administration import (
-    AdminActionResultPacket,
-    RolePermissionValue,
-    AdminRoleCreatePacket,
-    AdminRoleDeletePacket,
-    AdminRoleSummary,
-    AdminRoleUpdatePermissionsPacket,
-    AdminRolesListPacket,
-    AdminRolesListResultPacket,
-    AdminUserBanPacket,
-    AdminUserDeletePacket,
-    AdminUserSetRolePacket,
-    AdminUserUnbanPacket,
-    AdminUserSummary,
-    AdminUsersListPacket,
-    AdminUsersListResultPacket,
-)
 from .protocol_models.audio import WorldSoundPacket
 from .protocol_models.builder import (
     RegionActionResultPacket,
@@ -245,12 +229,9 @@ from .protocol_models.items import ItemElevatorStatusPacket
 from .protocol_models.player import BroadcastTeleportCompletePacket
 from .protocol_models.spaces import WallDoor
 from .ui_metadata import (
-    ADMIN_ROLE_ACTIONS,
     ADMIN_MENU_ACTION_DEFINITIONS,
     ITEM_MANAGEMENT_ACTION_DEFINITIONS,
     user_actions,
-    presence_label,
-    account_deletion,
 )
 from .version import load_release_version
 from .grid_settings import GridSettings
@@ -301,17 +282,6 @@ WEBSOCKET_PATH = "ws"
 AUTH_SESSION_COOKIE_CLIENT_HEADER = "X-Chgrid-Auth-Client"
 AUTH_LOGIN_FAILURE_MESSAGE = "We couldn't log you in. Check your details and try again."
 AUTH_RESUME_FAILURE_MESSAGE = "We couldn't restore your session. Please log in again."
-
-AdminActionName: TypeAlias = Literal[
-    "role_create",
-    "role_update_permissions",
-    "role_delete",
-    "user_list",
-    "user_set_role",
-    "user_ban",
-    "user_unban",
-    "user_delete",
-]
 
 RegionActionName: TypeAlias = Literal["add", "update", "resize", "slide", "delete"]
 AmbianceActionName: TypeAlias = Literal["add", "update", "resize", "slide", "delete"]
@@ -549,6 +519,17 @@ class SignalingServer:
         self._world_handlers.register(
             GridSettingsPacket, settings_domain.handle, owner="grid_settings"
         )
+        AdministrationDomain(
+            AdministrationServices(
+                auth=self.auth_service,
+                delivery=self.delivery,
+                clients=lambda: self.clients.values(),
+                refresh_permissions=self._refresh_client_permissions,
+                has_permission=self._client_has_permission,
+                sync_permissions=self._sync_permissions_for_user_ids,
+                revoke_connections=self._revoke_user_connections,
+            )
+        ).register(self._world_handlers)
         self.livekit_url = (livekit_url or "").strip()
         self.livekit_api_key = (livekit_api_key or "").strip()
         self.livekit_api_secret = (livekit_api_secret or "").strip()
@@ -1229,37 +1210,6 @@ class SignalingServer:
             if not active.user_id or active.user_id not in wanted:
                 continue
             await self._send_auth_permissions(active)
-
-    def _online_user_ids(self) -> set[str]:
-        """Return accounts currently present on the grid."""
-        return {
-            client.user_id
-            for client in self.clients.values()
-            if client.world_ready and client.user_id
-        }
-
-    async def _announce_role_promotions(
-        self,
-        user_ids: list[str],
-        previous: AdminRoleSummary,
-        assigned: AdminRoleSummary,
-    ) -> None:
-        """Tell the grid when an online member gains a strictly more capable role."""
-        if not set(previous.permissions) < set(assigned.permissions):
-            return
-        for user_id in user_ids:
-            if user_id not in self._online_user_ids():
-                continue
-            user = self.auth_service.get_user_by_id(user_id)
-            if user is not None and user.role == assigned.name:
-                await self.delivery.broadcast(
-                    BroadcastChatMessagePacket(
-                        type="chat_message",
-                        system=True,
-                        sound="notify",
-                        message=f"{user.last_nickname or user.username} was promoted to {assigned.name}.",
-                    )
-                )
 
     def _flush_state_save(self) -> None:
         """Immediately flush pending item/structure state and clear debounce state."""
@@ -2773,30 +2723,6 @@ class SignalingServer:
             "adminMenu": {"actions": self._build_admin_menu_actions_for_client(client)},
         }
 
-    async def _send_admin_action_result(
-        self,
-        client: ClientConnection,
-        *,
-        ok: bool,
-        action: AdminActionName,
-        message: str,
-        permission_value: RolePermissionValue | None = None,
-        request_id: str | None = None,
-    ) -> None:
-        """Send one structured admin action result packet to caller."""
-
-        await self.delivery.send(
-            client,
-            AdminActionResultPacket(
-                type="admin_action_result",
-                ok=ok,
-                action=action,
-                message=message,
-                permissionValue=permission_value,
-                requestId=request_id,
-            ),
-        )
-
     async def _handle_structure_packet(
         self, client: ClientConnection, packet: ClientPacket
     ) -> bool:
@@ -3736,425 +3662,6 @@ class SignalingServer:
             rejection = "That person could not receive your private message."
         return rejection
 
-    async def _handle_admin_packet(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> bool:
-        """Handle role/user administration packets with permission checks."""
-
-        if not isinstance(
-            packet,
-            (
-                AdminRolesListPacket,
-                AdminRoleCreatePacket,
-                AdminRoleUpdatePermissionsPacket,
-                AdminRoleDeletePacket,
-                AdminUsersListPacket,
-                AdminUserSetRolePacket,
-                AdminUserBanPacket,
-                AdminUserUnbanPacket,
-                AdminUserDeletePacket,
-            ),
-        ):
-            return False
-
-        async def deny(action: AdminActionName, message: str) -> None:
-            await self._send_admin_action_result(
-                client,
-                ok=False,
-                action=action,
-                message=message,
-                request_id=getattr(packet, "requestId", None),
-            )
-
-        role_choices: dict[str, AdminRoleSummary] = {}
-        if isinstance(
-            packet,
-            (
-                AdminRolesListPacket,
-                AdminRoleUpdatePermissionsPacket,
-                AdminRoleDeletePacket,
-                AdminUserSetRolePacket,
-                AdminRoleCreatePacket,
-            ),
-        ) or (isinstance(packet, AdminUsersListPacket) and packet.action == "set_role"):
-            # Another administrator may have changed the actor's role while a
-            # menu was open. Read committed grants before offering or applying a choice.
-            self._refresh_client_permissions(client)
-            for record in self.auth_service.list_roles_with_counts():
-                summary = AdminRoleSummary.model_validate(record)
-                if client.role == "admin" or (
-                    summary.name != "admin"
-                    and set(summary.permissions).issubset(client.permissions or set())
-                ):
-                    role_choices[summary.name] = summary
-
-        roles_by_id = {role.id: role for role in role_choices.values()}
-
-        if isinstance(packet, AdminRolesListPacket):
-            if not (
-                self._client_has_permission(client, "role.manage")
-                or self._client_has_permission(client, "user.change_role")
-            ):
-                await deny("role_update_permissions", "Not authorized.")
-                return True
-            roles = list(role_choices.values())
-            if packet.userId is not None:
-                target = self.auth_service.get_user_by_id(packet.userId)
-                if (
-                    not self._client_has_permission(client, "user.change_role")
-                    or not target
-                    or target.role not in role_choices
-                ):
-                    await deny(
-                        "user_set_role", "That role assignment is outside your grants."
-                    )
-                    return True
-                if self.auth_service.is_last_active_admin(target.role, target.status):
-                    roles = [role for role in roles if role.name == "admin"]
-            elif self._client_has_permission(client, "role.manage"):
-                for choice in roles:
-                    if not choice.deleteAction.unavailableMessage:
-                        choice.replacementRoles = [
-                            name for name in role_choices if name != choice.name
-                        ]
-                        if not choice.replacementRoles:
-                            choice.deleteAction.unavailableMessage = (
-                                "No replacement role available."
-                            )
-            await self.delivery.send(
-                client,
-                AdminRolesListResultPacket(
-                    type="admin_roles_list",
-                    requestId=packet.requestId,
-                    roles=roles,
-                    permissionKeys=self._sorted_permissions(
-                        client.permissions or set()
-                    ),
-                    permissionTooltips=self.auth_service.list_all_permission_descriptions(),
-                    roleActions=ADMIN_ROLE_ACTIONS,
-                ),
-            )
-            return True
-
-        if isinstance(packet, AdminUsersListPacket):
-            action_permissions: dict[str | None, tuple[str, AdminActionName]] = {
-                None: ("user.list", "user_list"),
-                "set_role": ("user.change_role", "user_set_role"),
-                "ban": ("user.ban_unban", "user_ban"),
-                "unban": ("user.ban_unban", "user_unban"),
-                "delete_account": ("account.delete.any", "user_delete"),
-            }
-            required_permission, denied_action = action_permissions[packet.action]
-            if not self._client_has_permission(client, required_permission):
-                await deny(denied_action, "Not authorized.")
-                return True
-            users = self.auth_service.list_users_for_admin()
-            online_user_ids = self._online_user_ids()
-            for entry in users:
-                entry["online"] = str(entry["id"]) in online_user_ids
-            if packet.action == "ban":
-                users = [
-                    entry for entry in users if str(entry.get("status")) == "active"
-                ]
-            elif packet.action == "unban":
-                users = [
-                    entry for entry in users if str(entry.get("status")) == "disabled"
-                ]
-            elif packet.action == "set_role":
-                users = [entry for entry in users if entry.get("role") in role_choices]
-            if packet.action in {"ban", "delete_account"}:
-                users = [
-                    entry
-                    for entry in users
-                    if not self.auth_service.is_last_active_admin(
-                        str(entry["role"]), str(entry["status"])
-                    )
-                ]
-            now_ms = self.auth_service.now_ms()
-            user_summaries = []
-            for entry in users:
-                presence = presence_label(
-                    bool(entry["online"]), int(entry["lastSeenAt"]), now_ms
-                )
-                user_summaries.append(
-                    AdminUserSummary.model_validate(
-                        {
-                            **entry,
-                            "label": f"{entry['username']}, {entry['role']}, {entry['status']}, {presence}",
-                            "deleteConfirmation": account_deletion(
-                                str(entry["username"])
-                            )
-                            if packet.action == "delete_account"
-                            else None,
-                        }
-                    )
-                )
-            await self.delivery.send(
-                client,
-                AdminUsersListResultPacket(
-                    type="admin_users_list",
-                    users=user_summaries,
-                    requestId=packet.requestId,
-                ),
-            )
-            return True
-
-        if isinstance(packet, AdminRoleCreatePacket):
-            if not self._client_has_permission(client, "role.manage"):
-                await deny("role_create", "Not authorized.")
-                return True
-            try:
-                created = self.auth_service.create_role(packet.name)
-            except AuthError as exc:
-                await deny("role_create", str(exc))
-                return True
-            LOGGER.info(
-                "role created actor=%s role=%s", client.user_id, created["name"]
-            )
-            await self._send_admin_action_result(
-                client,
-                ok=True,
-                request_id=packet.requestId,
-                action="role_create",
-                message=f"Created role {created['name']}.",
-            )
-            return True
-
-        if isinstance(packet, AdminRoleUpdatePermissionsPacket):
-            if not self._client_has_permission(client, "role.manage"):
-                await deny("role_update_permissions", "Not authorized.")
-                return True
-            role = roles_by_id.get(packet.roleId)
-            if role is None or not self._client_has_permission(
-                client, packet.permission
-            ):
-                await deny(
-                    "role_update_permissions",
-                    "That permission or role is outside your grants.",
-                )
-                return True
-            enabled = packet.permission in role.permissions
-            if packet.expectedEnabled != enabled:
-                await self._send_admin_action_result(
-                    client,
-                    ok=False,
-                    action="role_update_permissions",
-                    message="This permission changed. Review its current value.",
-                    request_id=packet.requestId,
-                    permission_value=RolePermissionValue(
-                        role=role.name, permission=packet.permission, enabled=enabled
-                    ),
-                )
-                return True
-            enabled = not enabled
-            affected_user_ids = self.auth_service.list_connected_user_ids_for_role(
-                role.name
-            )
-            try:
-                self.auth_service.set_role_permission(
-                    role.name, packet.permission, enabled
-                )
-            except AuthError as exc:
-                await deny("role_update_permissions", str(exc))
-                return True
-            LOGGER.info(
-                "role permission updated actor=%s role=%s permission=%s enabled=%s",
-                client.user_id,
-                role.name,
-                packet.permission,
-                enabled,
-            )
-            await self._sync_permissions_for_user_ids(affected_user_ids)
-            await self._send_admin_action_result(
-                client,
-                ok=True,
-                request_id=packet.requestId,
-                action="role_update_permissions",
-                message=f"Updated permissions for {role.name}.",
-                permission_value=RolePermissionValue(
-                    role=role.name,
-                    permission=packet.permission,
-                    enabled=enabled,
-                ),
-            )
-            return True
-
-        if isinstance(packet, AdminRoleDeletePacket):
-            if not self._client_has_permission(client, "role.manage"):
-                await deny("role_delete", "Not authorized.")
-                return True
-            role = roles_by_id.get(packet.roleId)
-            replacement_role = roles_by_id.get(packet.replacementRoleId)
-            if role is None or replacement_role is None:
-                await deny(
-                    "role_delete", "That role or replacement is outside your grants."
-                )
-                return True
-            try:
-                affected_usernames, replacement = self.auth_service.delete_role(
-                    role.name, replacement_role.name
-                )
-            except AuthError as exc:
-                await deny("role_delete", str(exc))
-                return True
-            affected_ids = [
-                user_id
-                for username in affected_usernames
-                for user_id in [self.auth_service.get_user_id_by_username(username)]
-                if user_id is not None
-            ]
-            await self._sync_permissions_for_user_ids(affected_ids)
-            await self._announce_role_promotions(affected_ids, role, replacement_role)
-            LOGGER.info(
-                "role deleted actor=%s role=%s replacement=%s affected=%d",
-                client.user_id,
-                role.name,
-                replacement,
-                len(affected_usernames),
-            )
-            await self._send_admin_action_result(
-                client,
-                ok=True,
-                request_id=packet.requestId,
-                action="role_delete",
-                message=f"Deleted role {role.name}; reassigned {len(affected_usernames)} users to {replacement}.",
-            )
-            return True
-
-        if isinstance(packet, AdminUserSetRolePacket):
-            if not self._client_has_permission(client, "user.change_role"):
-                await deny("user_set_role", "Not authorized.")
-                return True
-            target_id = packet.userId
-            target = self.auth_service.get_user_by_id(target_id)
-            if target is None:
-                await deny("user_set_role", "This account is no longer available.")
-                return True
-            role = roles_by_id.get(packet.roleId)
-            if role is None or (target.role not in role_choices):
-                await deny(
-                    "user_set_role", "That role assignment is outside your grants."
-                )
-                return True
-            try:
-                username = self.auth_service.set_user_role(
-                    target.username, role.name, actor_user_id=client.user_id
-                )
-            except AuthError as exc:
-                await deny("user_set_role", str(exc))
-                return True
-            if target_id:
-                await self._sync_permissions_for_user_ids([target_id])
-                await self._announce_role_promotions(
-                    [target_id], role_choices[target.role], role
-                )
-            LOGGER.info(
-                "user role changed actor=%s target=%s role=%s",
-                client.user_id,
-                username,
-                role.name,
-            )
-            await self._send_admin_action_result(
-                client,
-                ok=True,
-                request_id=packet.requestId,
-                action="user_set_role",
-                message=f"Set role for {username} to {role.name}.",
-            )
-            return True
-
-        if isinstance(packet, AdminUserBanPacket):
-            if not self._client_has_permission(client, "user.ban_unban"):
-                await deny("user_ban", "Not authorized.")
-                return True
-            target_id = packet.userId
-            target = self.auth_service.get_user_by_id(target_id)
-            if target is None:
-                await deny("user_ban", "This account is no longer available.")
-                return True
-            if target.status != "active":
-                await deny("user_ban", "Account status changed. Refresh the user list.")
-                return True
-            try:
-                username = self.auth_service.set_user_status(
-                    target.username, "disabled"
-                )
-            except AuthError as exc:
-                await deny("user_ban", str(exc))
-                return True
-            if target_id:
-                await self._revoke_user_connections(target_id, "Account is disabled.")
-            LOGGER.info("user banned actor=%s target=%s", client.user_id, username)
-            await self._send_admin_action_result(
-                client,
-                ok=True,
-                request_id=packet.requestId,
-                action="user_ban",
-                message=f"Banned {username}.",
-            )
-            return True
-
-        if isinstance(packet, AdminUserUnbanPacket):
-            if not self._client_has_permission(client, "user.ban_unban"):
-                await deny("user_unban", "Not authorized.")
-                return True
-            target_id = packet.userId
-            target = self.auth_service.get_user_by_id(target_id)
-            if target is None:
-                await deny("user_unban", "This account is no longer available.")
-                return True
-            if target.status != "disabled":
-                await deny(
-                    "user_unban", "Account status changed. Refresh the user list."
-                )
-                return True
-            try:
-                username = self.auth_service.set_user_status(target.username, "active")
-            except AuthError as exc:
-                await deny("user_unban", str(exc))
-                return True
-            if target_id:
-                await self._sync_permissions_for_user_ids([target_id])
-            LOGGER.info("user unbanned actor=%s target=%s", client.user_id, username)
-            await self._send_admin_action_result(
-                client,
-                ok=True,
-                request_id=packet.requestId,
-                action="user_unban",
-                message=f"Unbanned {username}.",
-            )
-            return True
-
-        if isinstance(packet, AdminUserDeletePacket):
-            if not self._client_has_permission(client, "account.delete.any"):
-                await deny("user_delete", "Not authorized.")
-                return True
-            target_id = packet.userId
-            target = self.auth_service.get_user_by_id(target_id)
-            if target is None:
-                await deny("user_delete", "This account is no longer available.")
-                return True
-            try:
-                username = self.auth_service.delete_user(
-                    target.username, actor_user_id=client.user_id
-                )
-            except AuthError as exc:
-                await deny("user_delete", str(exc))
-                return True
-            if target_id:
-                await self._revoke_user_connections(target_id, "Account deleted.")
-            LOGGER.info("user deleted actor=%s target=%s", client.user_id, username)
-            await self._send_admin_action_result(
-                client,
-                ok=True,
-                request_id=packet.requestId,
-                action="user_delete",
-                message=f"Deleted account {username}.",
-            )
-            return True
-
-        return True
-
     def _can_manage_checkpoint(self, client: ClientConnection, action: str) -> bool:
         """Check both operation authority and required preview visibility."""
 
@@ -4640,9 +4147,6 @@ class SignalingServer:
             position_packet = client_position_packet(client)
             await self.delivery.send(client, position_packet)
             await self.delivery.broadcast(position_packet, exclude=client)
-            return
-
-        if await self._handle_admin_packet(client, packet):
             return
 
         if isinstance(packet, BuilderAuthoringPacket):

@@ -3,9 +3,21 @@
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
-from typing import Literal
+from typing import Literal, TypeAlias
 from ..names import ROLE_NAME_MAX_LENGTH
 from .common import BasePacket
+
+
+AdminActionName: TypeAlias = Literal[
+    "role_create",
+    "role_update_permissions",
+    "role_delete",
+    "user_list",
+    "user_set_role",
+    "user_ban",
+    "user_unban",
+    "user_delete",
+]
 
 
 class AdminRequest(BasePacket):
@@ -154,15 +166,6 @@ class AdminActionResultPacket(BasePacket):
     type: Literal["admin_action_result"]
     requestId: str | None = None
     ok: bool
-    action: Literal[
-        "role_create",
-        "role_update_permissions",
-        "role_delete",
-        "user_list",
-        "user_set_role",
-        "user_ban",
-        "user_unban",
-        "user_delete",
-    ]
+    action: AdminActionName
     message: str
     permissionValue: RolePermissionValue | None = None
