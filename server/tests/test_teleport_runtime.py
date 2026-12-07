@@ -60,13 +60,11 @@ async def _drain_transition_half(sleep: ControlledSleep, count: int) -> None:
 
 
 async def _wait_for_transition_end(server, client) -> None:
-    """Yield until the runtime removes the actor's active reservation."""
-
-    for _ in range(20):
-        if not server.item_runtime.is_teleporting(client):
-            return
-        await asyncio.sleep(0)
-    raise AssertionError("teleport transition did not finish")
+    """Wait for the owned transition task to finish its deliveries and release."""
+    task = server.item_runtime.teleport._tasks.get(client.id)
+    if task is not None:
+        await asyncio.wait_for(task, 2)
+    assert not server.item_runtime.is_teleporting(client)
 
 
 @pytest.mark.asyncio
