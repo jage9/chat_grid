@@ -84,6 +84,7 @@ class ClientConnection:
     )
     world_ready: bool = False
     elevator_id: str | None = None
+    acoustic_enclosure_zone_id: str | None = None
     trusted_proxy: bool = False
 
     def summary(self) -> dict[str, str | int]:

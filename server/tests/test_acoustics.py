@@ -2,6 +2,7 @@
 
 import itertools
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ import pytest
 from app.acoustics import AcousticEvaluator, AcousticMix, AcousticPoint
 from app.models import ElevatorAcousticPhase, WallDoor, WallStructure, WorldItem
 from app.structure_service import StructureService
+from app.world_audio_sources import WorldAudioCatalog, item_sources
 
 
 def evaluator_for(walls, items, elevator_phase=None):
@@ -16,7 +18,19 @@ def evaluator_for(walls, items, elevator_phase=None):
     structures = StructureService(state_file=None, grid_size=100, presets={})
     for wall in walls:
         structures._insert(wall)
-    return AcousticEvaluator(structures, items, elevator_phase)
+    enclosures = {}
+    for item in items.values():
+        for source in item_sources(item):
+            if source.zone_id is not None and source.enclosure is not None:
+                phase = (
+                    elevator_phase(item)
+                    if elevator_phase
+                    else item.elevatorAcousticPhase
+                )
+                enclosures[source.zone_id] = source.enclosure.sample(
+                    source.zone_id, phase
+                )
+    return AcousticEvaluator(structures, enclosures)
 
 
 def test_browser_wall_interpolation_fixture_matches_authoritative_paths():
@@ -184,6 +198,22 @@ def test_cabins_leak_sound_at_all_elevations_and_same_cabin_is_open_air():
     other.id = "other"
     evaluator = evaluator_for([], {item.id: item, other.id: other})
     assert evaluator.evaluate(cabin, point(0, 0, 10, "elevator:other")).gain == 0.0625
+
+
+def test_catalog_rejects_two_owners_of_one_enclosure_without_replacing_either():
+    catalog = WorldAudioCatalog()
+    (first,) = item_sources(elevator())
+    (second,) = item_sources(elevator().model_copy(update={"id": "other"}))
+    catalog.replace("first", (first,))
+    catalog.replace("second", (second,))
+
+    with pytest.raises(ValueError, match="already owns zone"):
+        catalog.replace("second", (replace(second, zone_id=first.zone_id),))
+    with pytest.raises(ValueError, match="already owns anchor"):
+        catalog.replace("second", (replace(second, id=first.id),))
+
+    assert catalog.enclosures == {first.zone_id: first, second.zone_id: second}
+    assert catalog.sources == {first.id: first, second.id: second}
 
 
 @pytest.mark.parametrize(

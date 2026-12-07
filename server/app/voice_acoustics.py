@@ -59,9 +59,6 @@ class VoiceAcoustics:
         self._indexed_radius: float | None = None
         self._roster_size = -1
         self._environment_recipients: set[str] = set()
-        self._elevator_ids = {
-            item.id for item in server.items.values() if item.type == "elevator"
-        }
 
     def _active(self, client: ClientConnection) -> bool:
         return (
@@ -111,6 +108,7 @@ class VoiceAcoustics:
         if self._event is not event:
             self._event = event
             self._update_candidates(event)
+            changed_zones = self.server.world_acoustics.changed_enclosure_zones(event)
             if isinstance(event, ENVIRONMENT_EVENTS):
                 self._environment_recipients = set().union(
                     *(
@@ -120,26 +118,18 @@ class VoiceAcoustics:
                         )
                     )
                 )
-            # Position updates change only paths touching the moved identity.
-            # World and cabin edits can change every path.
-            if isinstance(
+            # Position updates only change paths touching the moved identity.
+            # Enclosure material or wall changes expire the shared path sample.
+            if changed_zones or isinstance(
                 event,
                 (
                     StructureUpsertPacket,
                     StructureRemovePacket,
-                    ItemUpsertPacket,
-                    ItemRemovePacket,
-                    ItemElevatorStatusPacket,
                     WorldRestoredPacket,
                 ),
             ):
                 self._evaluator = None
                 self._paths.clear()
-                self._elevator_ids = {
-                    item.id
-                    for item in self.server.items.values()
-                    if item.type == "elevator"
-                }
             if isinstance(event, UserLeftPacket):
                 self._paths = {
                     ids: path
@@ -148,12 +138,12 @@ class VoiceAcoustics:
                 }
                 self._snapshots.pop(event.id, None)
         if self._evaluator is None:
-            self._evaluator = AcousticEvaluator(
-                self.server.structure_service,
-                self.server.items,
-                self.server.item_runtime.acoustic_phase,
+            self._sampled_at, enclosures = (
+                self.server.world_acoustics.sample_enclosures()
             )
-            self._sampled_at = self.server.item_service.now_ms()
+            self._evaluator = AcousticEvaluator(
+                self.server.structure_service, enclosures
+            )
         return self._evaluator
 
     def _path(
@@ -237,18 +227,12 @@ class VoiceAcoustics:
             self._prepare(event)
             if listener.id not in self._environment_recipients:
                 return None
-        if self._event is not event:
-            if (
-                isinstance(event, ItemUpsertPacket)
-                and event.item.type != "elevator"
-                and event.item.id not in self._elevator_ids
-            ):
-                return None
-            if (
-                isinstance(event, ItemRemovePacket)
-                and event.itemId not in self._elevator_ids
-            ):
-                return None
+        if (
+            self._event is not event
+            and isinstance(event, (ItemUpsertPacket, ItemRemovePacket))
+            and not self.server.world_acoustics.changed_enclosure_zones(event)
+        ):
+            return None
         packet = self.snapshot(listener, event)
         value = (
             tuple(packet.allowedListenerIds),

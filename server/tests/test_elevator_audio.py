@@ -114,3 +114,31 @@ async def test_welcome_projects_closed_cabin_material_in_its_resolved_plan(world
     )
     assert cabin.barriers[0].soundTransmission == 0.25
     assert cabin.barriers[0].occlusionLowpassHz == 800
+
+
+@pytest.mark.parametrize("previous_listener", [False, True])
+async def test_first_listener_welcomes_an_empty_car_at_its_live_height(
+    world, previous_listener
+):
+    from app.models import WorldAcousticsPacket
+
+    author = world.connect("Builder", x=10, y=10, z=0)
+    car = world.server.item_service.default_item(author, "elevator")
+    car.params.update(currentZ=0, targetZ=80, state="moving", floorZs=[0, 40, 80])
+    world.server.item_service.add_item(car)
+    if previous_listener:
+        previous = world.join("Previous", x=12, y=10)
+        await world.server._send_welcome(previous)
+        await world.server._disconnect_client(previous)
+    runtime = world.server.item_runtime.runtimes["elevator"]
+    await runtime._broadcast_travel_position(car, 40)
+    assert not world.server.world_acoustics.listeners
+    listener = world.join("Listener", x=12, y=10, z=40)
+    await world.server._send_welcome(listener)
+    packet = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
+    anchor = next(
+        source for source in packet.upserts if source.id == f"item:{car.id}:cabin"
+    )
+    assert anchor.z == 40
+    assert anchor.acousticZoneId == f"elevator:{car.id}"
+    assert car.params["currentZ"] == 0

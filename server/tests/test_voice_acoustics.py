@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.acoustic_zones import client_position_packet
+from app.items.types.elevator.runtime import set_elevator_membership
 from app.models import (
     ItemRemovePacket,
     ItemUpsertPacket,
@@ -223,7 +224,7 @@ async def test_removing_a_cabin_updates_every_recipient(voice_world):
     cabin = world.server.item_service.default_item(listener, "elevator")
     cabin.params["state"] = "moving"
     world.server.item_service.add_item(cabin)
-    listener.elevator_id = cabin.id
+    set_elevator_membership(listener, cabin.id)
     await world.server.delivery.broadcast(
         ItemUpsertPacket(type="item_upsert", item=cabin)
     )
@@ -245,7 +246,7 @@ async def test_cabin_timelines_survive_movement_and_same_cabin_has_no_barrier(
     cabin = world.server.item_service.default_item(listener, "elevator")
     cabin.params["state"] = "closing"
     world.server.item_service.add_item(cabin)
-    listener.elevator_id = cabin.id
+    set_elevator_membership(listener, cabin.id)
     phase = ElevatorAcousticPhase(
         id=1000, state="closing", elapsedMs=0, durationMs=1000
     )
@@ -262,10 +263,10 @@ async def test_cabin_timelines_survive_movement_and_same_cabin_has_no_barrier(
     await publish(world, source)
     # Position events do not republish an unchanged path just to advance its clock.
     assert latest(world, listener).sources[0].barriers[0].phase.elapsedMs == 0
-    source.elevator_id = cabin.id
+    set_elevator_membership(source, cabin.id)
     await publish(world, source)
     assert latest(world, listener).sources[0].barriers == []
-    listener.elevator_id = "missing"
+    set_elevator_membership(listener, "missing")
     await publish(world, listener)
     assert latest(world, listener).sources == []
 

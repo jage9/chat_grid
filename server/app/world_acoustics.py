@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
-from .acoustics import AcousticEvaluator, AcousticPlan, AcousticPoint
+from .acoustics import AcousticEvaluator, AcousticPlan, AcousticPoint, EnclosurePlan
 from .acoustic_environments import (
     EnvironmentIndex,
     ENVIRONMENT_EVENTS,
@@ -151,12 +152,12 @@ class WorldAcoustics:
         self.paths: SpatialVolumes[tuple[str, str]] = SpatialVolumes()
         self.dirty: dict[str, set[str]] = {}
         self.walls: dict[str, WallStructure] = {}
-        self.cabins: dict[str, WorldItem] = {}
         self._loaded = False
         self.zone_paths: dict[str, set[tuple[str, str]]] = {}
         self.entry_zones: dict[tuple[str, str], tuple[str, ...]] = {}
         self._event: object | None = None
-        self._evaluators: dict[tuple[str, str], AcousticEvaluator] = {}
+        self._evaluators: dict[tuple[str, str], tuple[AcousticEvaluator, int]] = {}
+        self._enclosure_changes: set[str] = set()
         self.plan_count = 0
         self.serialized_count = 0
         self.environment_bounds: tuple[Bounds, ...] = ()
@@ -173,7 +174,7 @@ class WorldAcoustics:
             ),
         )
 
-    def _load(self) -> None:
+    def _load(self, projected_items: Iterable[WorldItem] = ()) -> None:
         self.catalog = WorldAudioCatalog()
         self.entries.clear()
         self.private_sources.clear()
@@ -186,12 +187,10 @@ class WorldAcoustics:
         self.listener_index.clear()
         for listener in self.server.clients.values():
             self._index_listener(listener)
-        self.cabins.clear()
+        projected_by_id = {item.id: item for item in projected_items}
         for item in self.server.items.values():
-            sources = self._item_sources(item)
+            sources = self._item_sources(projected_by_id.get(item.id, item))
             self.catalog.replace(f"item:{item.id}", sources)
-            if any(source.provides_acoustic_zone for source in sources):
-                self.cabins[item.id] = item
         for region in self.server.ambiance_service.ambiances.values():
             self.catalog.replace(f"ambiance:{region.id}", (ambiance_source(region),))
         for listener in self.server.clients.values():
@@ -305,6 +304,17 @@ class WorldAcoustics:
         identities = self.catalog.replace(owner, sources)
         self._mark_sources(identities, old)
 
+    def _replace_item(
+        self, item_id: str, sources: tuple[WorldAudioSource, ...]
+    ) -> None:
+        owner = f"item:{item_id}"
+        zones = self.catalog.enclosure_zones(owner)
+        self._replace(owner, sources)
+        zones.update(self.catalog.enclosure_zones(owner))
+        self._enclosure_changes.update(zones)
+        for zone in zones:
+            self._invalidate_zone(zone)
+
     def _invalidate_bounds(self, bounds: Bounds) -> set[str]:
         recipients = set()
         for listener, identity in self.paths.intersecting(bounds):
@@ -327,11 +337,21 @@ class WorldAcoustics:
             return
         self._event = event
         self._evaluators.clear()
+        self._enclosure_changes.clear()
         self._environment_ids.clear()
         self.environment_bounds = ()
         self._environment_recipients.clear()
-        if not self._loaded or isinstance(event, WorldRestoredPacket):
-            self._load()
+        if (
+            not self._loaded
+            or isinstance(event, WorldRestoredPacket)
+            or (isinstance(event, WelcomePacket) and not self.listeners)
+        ):
+            projected = (
+                event.items
+                if isinstance(event, (WelcomePacket, WorldRestoredPacket))
+                else None
+            )
+            self._load(WorldItem.model_validate(row) for row in projected or ())
         if isinstance(
             event, (BroadcastPositionPacket, BroadcastTeleportCompletePacket)
         ):
@@ -349,32 +369,9 @@ class WorldAcoustics:
                         self._replace(f"item:{owner}", self._item_sources(item))
                 self._mark_listener_sources(listener)
         elif isinstance(event, ItemUpsertPacket):
-            sources = self._item_sources(event.item)
-            old_zones = {
-                source.zone_id
-                for identity in self.catalog.owners.get(f"item:{event.item.id}", ())
-                if (source := self.catalog.sources[identity]).provides_acoustic_zone
-            }
-            self._replace(f"item:{event.item.id}", sources)
-            self.cabins.pop(event.item.id, None)
-            if any(source.provides_acoustic_zone for source in sources):
-                self.cabins[event.item.id] = event.item
-            for zone in old_zones | {
-                source.zone_id for source in sources if source.provides_acoustic_zone
-            }:
-                if zone is not None:
-                    self._invalidate_zone(zone)
+            self._replace_item(event.item.id, self._item_sources(event.item))
         elif isinstance(event, ItemRemovePacket):
-            old_zones = {
-                source.zone_id
-                for identity in self.catalog.owners.get(f"item:{event.itemId}", ())
-                if (source := self.catalog.sources[identity]).provides_acoustic_zone
-            }
-            self._replace(f"item:{event.itemId}", ())
-            self.cabins.pop(event.itemId, None)
-            for zone in old_zones:
-                if zone is not None:
-                    self._invalidate_zone(zone)
+            self._replace_item(event.itemId, ())
         elif isinstance(event, ElevatorPositionPacket):
             item = self.server.items.get(event.itemId)
             if item is not None:
@@ -385,7 +382,11 @@ class WorldAcoustics:
                     ),
                 )
         elif isinstance(event, ItemElevatorStatusPacket):
-            self._invalidate_zone(f"elevator:{event.itemId}")
+            item = self.server.items.get(event.itemId)
+            if item is not None:
+                if event.event == "moving":
+                    item = item.model_copy(update={"elevatorTravelZ": event.z})
+                self._replace_item(item.id, self._item_sources(item))
         elif isinstance(event, AmbianceUpsertPacket):
             self._replace(
                 f"ambiance:{event.ambiance.id}", (ambiance_source(event.ambiance),)
@@ -575,6 +576,28 @@ class WorldAcoustics:
         self._prepare(event)
         return self.environment_bounds
 
+    def changed_enclosure_zones(self, event: object) -> frozenset[str]:
+        """Share the old and new enclosure zones touched by one committed event."""
+        self._prepare(event)
+        return frozenset(self._enclosure_changes)
+
+    def sample_enclosures(
+        self, zones: Iterable[str] | None = None
+    ) -> tuple[int, dict[str, EnclosurePlan]]:
+        """Sample indexed enclosures and attach the clock used for their phases."""
+        sampled_at = self.server.item_service.now_ms()
+        indexed = self.catalog.enclosures
+        selected = indexed if zones is None else zones
+        plans = {}
+        for zone in selected:
+            source = indexed.get(zone)
+            if source is None or source.enclosure is None:
+                continue
+            item = self.server.items.get(source.owner_id)
+            phase = self.server.item_runtime.acoustic_phase(item) if item else None
+            plans[zone] = source.enclosure.sample(zone, phase)
+        return sampled_at, plans
+
     def _resolve_entry(
         self,
         point: AcousticPoint,
@@ -594,29 +617,21 @@ class WorldAcoustics:
             min(point.acoustic_zone_id, position.acoustic_zone_id),
             max(point.acoustic_zone_id, position.acoustic_zone_id),
         )
-        evaluator = self._evaluators.get(zones_key)
-        if evaluator is None:
-            cabin_ids = {
-                zone.removeprefix("elevator:")
-                for zone in zones_key
-                if zone.startswith("elevator:")
-            }
-            evaluator = AcousticEvaluator(
-                self.server.structure_service,
-                {
-                    identity: self.cabins[identity]
-                    for identity in cabin_ids
-                    if identity in self.cabins
-                },
-                self.server.item_runtime.acoustic_phase,
+        cached = self._evaluators.get(zones_key)
+        if cached is None:
+            sampled_at, enclosures = self.sample_enclosures(set(zones_key))
+            cached = (
+                AcousticEvaluator(self.server.structure_service, enclosures),
+                sampled_at,
             )
-            self._evaluators[zones_key] = evaluator
+            self._evaluators[zones_key] = cached
+        evaluator, sampled_at = cached
         plan = evaluator.plan(point, position)
         self.plan_count += 1
         return _Entry(
             position,
             plan,
-            self.server.item_service.now_ms(),
+            sampled_at,
             point,
             self._environment_id(position),
             self._environment_id(point),

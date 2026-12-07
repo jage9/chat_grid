@@ -15,13 +15,13 @@ from math import ceil, hypot, isfinite
 from typing import Literal
 
 from .actions import describe_car
+from .audio_sources import elevator_acoustic_zone_id
 from ....item_geometry import move_item
 from ....elevator_geometry import parse_stops, validate_shaft_support
 from ....runtime_tasks import RuntimeTasks
 from ....item_mutations import record_runtime_mutation
 from ....acoustic_zones import (
     client_position_packet,
-    elevator_acoustic_zone_id,
     floor_acoustic_zone_id,
 )
 from ....client import ClientConnection
@@ -46,6 +46,14 @@ LOGGER = logging.getLogger("chgrid.server.elevator")
 ItemResultCallback = Callable[
     [ClientConnection, bool, Literal["use"], str, str | None], Awaitable[None]
 ]
+
+
+def set_elevator_membership(client: ClientConnection, item_id: str | None) -> None:
+    """Commit elevator occupancy and the corresponding acoustic zone together."""
+    client.elevator_id = item_id
+    client.acoustic_enclosure_zone_id = (
+        elevator_acoustic_zone_id(item_id) if item_id is not None else None
+    )
 
 
 @dataclass(frozen=True)
@@ -232,7 +240,7 @@ class ElevatorRuntime:
         position = self.recovery_position(client)
         if position is not None:
             client.x, client.y, client.z = position
-        client.elevator_id = None
+        set_elevator_membership(client, None)
 
     def prepare_disconnect(self, client: ClientConnection) -> None:
         """Settle this runtime's riders before shared disconnect placement runs."""
@@ -356,7 +364,7 @@ class ElevatorRuntime:
                 )
                 return
             landing_z = landing[2]
-            client.elevator_id = None
+            set_elevator_membership(client, None)
             client.x, client.y, client.z = item.x, item.y, landing_z
             client.last_position_update_ms = self.callbacks.now_ms()
             self.callbacks.persist_client_position(client)
@@ -430,7 +438,7 @@ class ElevatorRuntime:
             await self._send_result(client, "The elevator door is opening.", item.id)
             return
 
-        client.elevator_id = item.id
+        set_elevator_membership(client, item.id)
         client.incline_id = None
         client.incline_progress = None
         floors = self._floor_elevations(item)
@@ -812,7 +820,7 @@ class ElevatorRuntime:
             landing = self.callbacks.landing_position(item.x, item.y, landing_z)
             if landing is None or landing[2] != landing_z:
                 rider.x, rider.y, rider.z = landing or self.callbacks.fallback_spawn()
-                rider.elevator_id = None
+                set_elevator_membership(rider, None)
                 ejected.append(rider)
             else:
                 rider.x, rider.y, rider.z = item.x, item.y, landing_z
