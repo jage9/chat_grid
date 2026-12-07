@@ -295,6 +295,14 @@ attempt clear the old grants and catalogs; they do not reset device preferences.
 Authentication credentials and media resources remain in their focused session
 controllers, rather than being copied into the world or interface state.
 
+Item target and property selection belongs to `ItemInteractionController`'s
+`ItemSelection`, shared with its property editor. The field editor owns the
+active edit and its pending request; there is no duplicate active-field key on
+application state. Typed `WorldState` notifications reconcile item selection,
+retire removed-item drafts, and present changed selected values through the
+editor and package formatter. Networking only commits the accepted records; it
+does not inspect the current menu or selected property to decide feedback.
+
 - `Delivery`: routes typed packets to one client or the authenticated roster through a transport. Production uses the websocket transport; server tests use a recording transport so delivery and fanout assertions do not patch server internals. A websocket send that cannot finish within 5 seconds means the client stopped reading; the server aborts that connection so broadcasts, which wait for every recipient, keep flowing.
 - `PeerManager`: LiveKit room lifecycle and remote track attach.
 - `RadioStationRuntime`: shared stream sources + per-item output/effects/spatialization.

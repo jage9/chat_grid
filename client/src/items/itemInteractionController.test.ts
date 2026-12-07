@@ -1,9 +1,10 @@
+import type { SelectionContext } from './itemSelection';
+import type { ItemSelection } from './itemSelection';
 import { describe, expect, it, vi } from 'vitest';
 import { getItemActions } from '../input/itemActions';
-import type { SelectionContext, WorldItem } from '../state/gameState';
+import type { WorldItem } from '../state/gameState';
 import { InterfaceState, type GameMode } from '../state/interfaceState';
 import { createItemInteractionController } from './itemInteractionController';
-import { createMenuCursor } from '../input/menuCursor';
 import { createItemPropertyEditor } from './itemPropertyEditor';
 import type { ItemAction } from './itemActionRequests';
 
@@ -39,11 +40,7 @@ function createFixture() {
   ]);
   const state = {
     ui: new InterfaceState(),
-    selectionContext: null as SelectionContext,
-    selectedItemIds: [] as string[],
-    selectedItemId: null as string | null,
-    itemPropertyKeys: [] as string[],
-    editingPropertyKey: null as string | null,
+    get selection(): ItemSelection { return controller.selection; },
     world: { items, peers: new Map<string, unknown>() },
     player: { id: PLAYER_ID, x: 1, y: 1, z: 0 },
     elevatorItemId: null as string | null,
@@ -64,7 +61,6 @@ function createFixture() {
     ]],
   ]);
   const deps = {
-    propertyNavigation: createMenuCursor(),
     state,
     onBeginProperties: vi.fn(),
     signalingSend: vi.fn(),
@@ -116,7 +112,7 @@ describe('item interaction controller', () => {
     const t = createFixture(); let keys = ['title', 'other', 'third'];
     t.ground.params.other = 1; t.ground.params.third = 2;
     t.deps.getEditableItemPropertyKeys.mockImplementation(() => keys);
-    const editor = createItemPropertyEditor({ propertyNavigation: t.deps.propertyNavigation, state: t.deps.state,
+    const editor = createItemPropertyEditor({ selection: t.controller.selection, state: t.deps.state,
       signalingSend: t.deps.signalingSend, updateStatus: t.deps.updateStatus, sfxUiBlip: t.deps.sfxUiBlip, sfxUiCancel: t.deps.sfxUiCancel,
       itemPropertyLabel: key => key, getItemPropertyValue: (item, key) => String(item.params[key]),
       isItemPropertyEditable: (_item, key) => keys.includes(key), getItemPropertyOptionValues: () => undefined,
@@ -130,7 +126,7 @@ describe('item interaction controller', () => {
     expect(t.deps.signalingSend.mock.lastCall![0]).toMatchObject({ fieldEdit: { field: 'other', operation: 'next' } });
     keys = ['third', 'title']; t.controller.recomputeActiveItemPropertyKeys(t.ground.id);
     expect(editor.selectedPropertyKey()).toBe('title'); editor.handleItemPropertiesModeInput('Enter', 'Enter');
-    expect(t.deps.state.editingPropertyKey).toBe('title');
+    expect(editor.getTextEntry()).toMatchObject({ label: 'title' });
   });
   it('rechecks an open editor against the latest action projection after a role change', () => {
     const { controller, deps, ground, projections } = createFixture();
@@ -138,7 +134,7 @@ describe('item interaction controller', () => {
     projections.set(ground.id, []);
     controller.reconcileAccess();
     expect(deps.state.ui.mode).toBe('normal');
-    expect(deps.state.selectedItemId).toBeNull();
+    expect(deps.state.selection.selectedItemId).toBeNull();
     expect(deps.onBeginProperties).toHaveBeenCalledTimes(2);
     expect(deps.updateStatus).toHaveBeenLastCalledWith('This item action is no longer available.');
   });
@@ -162,7 +158,7 @@ describe('item interaction controller', () => {
     deps.updateStatus.mockClear();
     controller.handleItemManageOptionsModeInput('Enter', 'Enter');
     expect(deps.signalingSend).toHaveBeenCalledWith({ type: 'item_duplicate', itemId: ground.id });
-    expect(deps.state.selectedItemId).toBeNull();
+    expect(deps.state.selection.selectedItemId).toBeNull();
     expect(deps.state.ui.mode).toBe('normal');
     expect(deps.updateStatus).not.toHaveBeenCalled();
   });
@@ -227,7 +223,7 @@ describe('item interaction controller', () => {
     fixture.controller.beginItemSelection('inspect', candidates);
     fixture.controller.handleSelectItemModeInput('ArrowDown', 'ArrowDown');
     fixture.controller.handleSelectItemModeInput('Enter', 'Enter');
-    expect(fixture.deps.state.selectedItemId).toBe(secondHeld.id);
+    expect(fixture.deps.state.selection.selectedItemId).toBe(secondHeld.id);
   });
 
   it('offers ownership transfer for ground and locally held items alongside handoff', () => {

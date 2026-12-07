@@ -1,3 +1,5 @@
+import { ItemSelection } from '../items/itemSelection';
+import { createItemPropertyEditor } from '../items/itemPropertyEditor';
 import { incomingMessageSchema } from './protocol';
 import readouts from '../state/fixtures/worldReadouts.json';
 import accessCases from '../input/commandAccess.fixture.json';
@@ -15,8 +17,8 @@ import { ItemBehaviorRegistry } from '../items/types/behaviorRegistry';
 import { itemBehaviorPlugin as elevatorPlugin } from '../items/types/elevator/plugin';
 import type { ItemBehaviorDeps } from '../items/types/runtimeShared';
 
-function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessageHandler>[0]> = {}) {
-  const state = createInitialState();
+function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessageHandler>[0]> & Pick<Parameters<typeof createItemPropertyEditor>[0], 'formatItemPropertyEcho'> = {}) {
+  const state = Object.assign(createInitialState(), { selection: new ItemSelection() });
   state.player.identify('self');
   state.player.applyPosition({ ...state.player.snapshot, acousticZoneId: 'elevator:car-1' });
   state.world.upsert('peers', {
@@ -38,7 +40,24 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
   const handleLocalPosition = vi.fn();
   const handleMovementLanding = vi.fn();
   const handleLocationArrival = vi.fn();
-  const shouldAnnounceItemPropertyEcho = vi.fn(() => true);
+  const propertySend = vi.fn();
+  const propertyEditor = createItemPropertyEditor({
+    selection: state.selection, state, signalingSend: propertySend,
+    formatItemPropertyEcho: overrides.formatItemPropertyEcho,
+    getItemPropertyValue: (item, key) => key === 'title' ? item.title : String(item.params[key]),
+    itemPropertyLabel: key => key, isItemPropertyEditable: () => true,
+    getItemPropertyOptionValues: () => undefined, openOptionSelector: vi.fn(),
+    describeItemPropertyHelp: () => '', getItemPropertyMetadata: () => ({ valueType: 'number', range: { min: 0, max: 100, step: 5 } }),
+    applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(),
+    updateStatus, sfxUiCancel: audioUiCancel, sfxUiBlip: vi.fn(),
+  });
+  state.world.subscribe(change => {
+    if (change.kind === 'replace') { state.selection.reset(); propertyEditor.reset(); }
+    else if (change.collection === 'items') {
+      if (change.current) propertyEditor.handleItemChange(change.previous, change.current);
+      propertyEditor.reconcile();
+    }
+  });
   const peerManager = {
     ensurePeer: vi.fn(),
     setPeerPosition: vi.fn(),
@@ -62,8 +81,8 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
     audioUiConfirm,
     audioUiCancel,
     getItemPropertyValue: (item: WorldItem, key: string) => key === 'title' ? item.title : String(item.params[key]),
-    shouldAnnounceItemPropertyEcho,
-    getSelectedItemPropertyKey: () => state.itemPropertyKeys[0],
+    propertyEditor, propertySend,
+    handleItemActionResultStatus: propertyEditor.handleActionResult,
     ...overrides,
   };
   const deps = new Proxy(provided, {
@@ -84,7 +103,7 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
     pushChatMessage,
     audioUiConfirm,
     audioUiCancel,
-    shouldAnnounceItemPropertyEcho,
+    propertyEditor, propertySend,
     state,
     peerManager,
   };
@@ -458,9 +477,9 @@ describe('item property update announcements', () => {
       params: { floorZs: [0, 40], currentZ: 0 }, capabilities: [], occupiedOffsets: [{ x: 0, y: 0 }],
     };
     state.world.upsert('items', item);
-    state.selectedItemId = item.id;
+    state.selection.openProperties(item.id, []);
     state.ui.mode = 'itemProperties';
-    state.itemPropertyKeys = ['floorZs'];
+    state.selection.setPropertyKeys(['floorZs']);
     await handler({ type: 'item_upsert', item: { ...item, params: { floorZs: [20, 40], currentZ: 20 } } });
     expect(updateStatus).toHaveBeenLastCalledWith('20,40. Car parked at height 20.');
   });
@@ -468,14 +487,14 @@ describe('item property update announcements', () => {
   it('replaces the authored world after a restore and drops stale selection', async () => {
     const { handler, state } = setupRemoteMovement();
     state.ui.mode = 'itemProperties';
-    state.selectedItemId = 'gone';
-    state.itemPropertyKeys = ['title'];
+    state.selection.openProperties('gone', []);
+    state.selection.setPropertyKeys(['title']);
     state.player.occupyElevator('gone');
     state.world.upsert('regions', { id: 'gone', name: 'Removed', floorZ: 0, startX: 0, startY: 0, endX: 0, endY: 0 });
     await handler(incomingMessageSchema.parse({ type: 'world_restored', items: [], structures: [], ambiances: [], regions: [{ id: 'new', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 }] }));
     expect([...state.world.regions.keys()]).toEqual(['new']);
-    expect(state.selectedItemId).toBeNull();
-    expect(state.itemPropertyKeys).toEqual([]);
+    expect(state.selection.selectedItemId).toBeNull();
+    expect(state.selection.itemPropertyKeys).toEqual([]);
     expect(state.player.elevatorItemId).toBeNull();
     expect(state.ui.mode).toBe('normal');
     expect(state.world.peers.has('peer-1')).toBe(true);
@@ -495,9 +514,9 @@ describe('item property update announcements', () => {
     const { handler, updateStatus, state } = setupRemoteMovement();
     const item = selectedItem();
     state.world.upsert('items', item);
-    state.selectedItemId = item.id;
+    state.selection.openProperties(item.id, []);
     state.ui.mode = 'itemProperties';
-    state.itemPropertyKeys = ['volume'];
+    state.selection.setPropertyKeys(['volume']);
 
     await handler({ type: 'item_upsert', item: { ...item, title: 'Renamed radio', version: 2 } });
     expect(updateStatus).not.toHaveBeenCalled();
@@ -506,21 +525,46 @@ describe('item property update announcements', () => {
   });
 
   it('honors local arrow feedback suppression when the server confirms a changed value', async () => {
-    const { handler, updateStatus, state, shouldAnnounceItemPropertyEcho } = setupRemoteMovement();
+    const { handler, updateStatus, state, propertyEditor, propertySend } = setupRemoteMovement();
     const item = selectedItem();
     state.world.upsert('items', item);
-    state.selectedItemId = item.id;
+    state.selection.openProperties(item.id, []);
     state.ui.mode = 'itemProperties';
-    state.itemPropertyKeys = ['volume'];
-    shouldAnnounceItemPropertyEcho.mockReturnValue(false);
+    state.selection.setPropertyKeys(['volume']);
+    propertyEditor.handleItemPropertiesModeInput('ArrowRight', 'ArrowRight');
 
     await handler({ type: 'item_upsert', item: { ...item, version: 2, params: { volume: 55 } } });
     expect(updateStatus).not.toHaveBeenCalled();
     expect(state.world.items.get(item.id)?.params.volume).toBe(55);
+    await handler({ type: 'item_action_result', action: 'update', ok: true, message: 'Updated.', itemId: item.id, requestId: propertySend.mock.lastCall![0].requestId, acceptedField: { id: 'volume', value: 55, displayValue: '55' } });
+    expect(updateStatus.mock.calls).toEqual([['55']]);
   });
 });
 
 describe('item duplication results', () => {
+  it('silently retires an open choice on connection reset without duplicate denial feedback', () => {
+    const { state, updateStatus, audioUiCancel } = setupRemoteMovement();
+    state.session.setCommandAccess({ addItem: true }); state.ui.mode = 'addItem';
+    state.session.reset();
+    expect(state.ui.mode).toBe('normal'); expect(updateStatus).not.toHaveBeenCalled();
+    expect(audioUiCancel).not.toHaveBeenCalled();
+  });
+  it('retires a removed selected item before its old edit reply can restore feedback', async () => {
+    const { handler, state, propertyEditor, propertySend, updateStatus } = setupRemoteMovement();
+    const item: WorldItem = { id: 'radio', type: 'radio_station', title: 'Radio', x: 0, y: 0, z: 0,
+      createdBy: 'self', updatedBy: 'self', createdAt: 0, updatedAt: 0, version: 1,
+      capabilities: [], occupiedOffsets: [], params: { volume: 50 } };
+    state.world.upsert('items', item);
+    state.selection.openProperties(item.id, ['volume']); state.ui.mode = 'itemProperties';
+    propertyEditor.handleItemPropertiesModeInput('ArrowRight', 'ArrowRight');
+    const requestId = propertySend.mock.lastCall![0].requestId;
+    await handler({ type: 'item_remove', itemId: item.id });
+    expect(state.selection.selectedItemId).toBeNull(); expect(state.selection.itemPropertyKeys).toEqual([]);
+    expect(state.ui.mode).toBe('normal');
+    expect(updateStatus.mock.calls).toEqual([['Item no longer exists.']]);
+    await handler({ type: 'item_action_result', action: 'update', ok: true, itemId: item.id, requestId, message: 'Old reply.' });
+    expect(updateStatus.mock.calls).toEqual([['Item no longer exists.']]);
+  });
   it('announces success once through the usual message flow and stays in normal mode', async () => {
     const { handler, pushChatMessage, audioUiConfirm, audioUiCancel, state } = setupRemoteMovement();
     const message = 'You duplicated Piano (piano) here.';
@@ -532,7 +576,7 @@ describe('item duplication results', () => {
     expect(audioUiConfirm).toHaveBeenCalledOnce();
     expect(audioUiCancel).not.toHaveBeenCalled();
     expect(state.ui.mode).toBe('normal');
-    expect(state.selectedItemId).toBeNull();
+    expect(state.selection.selectedItemId).toBeNull();
   });
 
   it('announces duplication failure through the usual error flow', async () => {

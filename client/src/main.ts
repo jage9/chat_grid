@@ -833,9 +833,7 @@ const worldReadouts = createWorldReadouts({
   send: (packet) => signaling.send(packet),
   context: () => `${ui.mode}:${state.player.id}:${state.session.running}`,
 });
-const itemPropertyNavigation = createMenuCursor();
 const itemInteractionController = createItemInteractionController({
-  propertyNavigation: itemPropertyNavigation,
   onBeginProperties: () => itemPropertyEditor.reset(),
   state,
   signalingSend: (message) => signaling.send(message),
@@ -1326,11 +1324,6 @@ function beginItemManagement(item: WorldItem): void {
 /** Opens item property browsing/editing mode for one item. */
 function beginItemProperties(item: WorldItem, showAll = false): void {
   itemInteractionController.beginItemProperties(item, showAll);
-}
-
-/** Recomputes visible property rows for the active item-property view after item updates. */
-function recomputeActiveItemPropertyKeys(itemId: string): void {
-  itemInteractionController.recomputeActiveItemPropertyKeys(itemId);
 }
 
 /** Sends an item-use request for the selected item. */
@@ -1873,11 +1866,6 @@ const onAppMessage = createOnMessageHandler({
   dom,
   peerManager,
   refreshAudioSubscriptions,
-  cleanupItemAudio: (itemId) => {
-    radioRuntime.cleanup(itemId);
-    itemEmitRuntime.cleanup(itemId);
-    elevatorAudioRuntime.cleanup(itemId);
-  },
   applyAudioLayerState: audioLayerPreferences.apply,
   gameLoop,
   environmentProfiles,
@@ -1914,12 +1902,7 @@ const onAppMessage = createOnMessageHandler({
   audioUiBlip: () => audio.sfxUiBlip(),
   audioUiConfirm: () => audio.sfxUiConfirm(),
   audioUiCancel: () => audio.sfxUiCancel(),
-  recomputeActiveItemPropertyKeys,
-  getItemPropertyValue,
   getItemById: (itemId) => state.world.items.get(itemId),
-  shouldAnnounceItemPropertyEcho: (itemId) => itemPropertyEditor.shouldAnnounceEcho(itemId),
-  formatItemPropertyEcho: (previous, item, field, value) => itemBehaviorRegistry.formatPropertyEcho(previous, item, field, value),
-  getSelectedItemPropertyKey: () => itemPropertyNavigation.selectedId,
   playLocateToneAt: (x, y, z) => audio.sfxLocate({ x: x - state.player.x, y: y - state.player.y, z: z - state.player.z }),
   resolveIncomingSoundUrl,
   handleAuthRequired,
@@ -1970,7 +1953,6 @@ const onAppMessage = createOnMessageHandler({
     itemInteractionController.reset();
     itemBehaviorRegistry.cleanup();
     ui.resetNavigation();
-    state.editingPropertyKey = null;
     movementInput.reset();
     state.player.occupyElevator(null);
   },
@@ -2841,7 +2823,9 @@ function handleAdminRoleNameEditModeInput(code: string, key: string, ctrlKey: bo
 }
 
 const itemPropertyEditor = createItemPropertyEditor({
-  propertyNavigation: itemPropertyNavigation,
+  selection: itemInteractionController.selection,
+  formatItemPropertyEcho: (previous, item, field, value) => itemBehaviorRegistry.formatPropertyEcho(previous, item, field, value),
+
   openCoordinates: request => coordinateEditor.open(request),
   closeCoordinates: request => coordinateEditor.close(request),
   isCoordinatesActive: request => coordinateEditor.isActive(request),
@@ -2872,6 +2856,18 @@ const itemPropertyEditor = createItemPropertyEditor({
   updateStatus,
   sfxUiBlip: () => audio.sfxUiBlip(),
   sfxUiCancel: () => audio.sfxUiCancel(),
+});
+
+state.world.subscribe(change => {
+  if (change.kind === 'replace') { itemInteractionController.reset(); itemPropertyEditor.reset(); return; }
+  if (change.collection !== 'items') return;
+  if (change.kind === 'upsert' && change.current) {
+    itemInteractionController.recomputeActiveItemPropertyKeys(change.id);
+    itemPropertyEditor.handleItemChange(change.previous, change.current);
+  } else if (change.kind === 'remove') {
+    radioRuntime.cleanup(change.id); itemEmitRuntime.cleanup(change.id); elevatorAudioRuntime.cleanup(change.id);
+  }
+  itemPropertyEditor.reconcile();
 });
 
 function handleModeInput(input: ModeInput): void {
