@@ -454,6 +454,10 @@ fresh announcement after leaving and returning. The same reachable platform exit
 
 ### Item capability mutations and property drafts
 
+Item restoration runs package-owned hydration on staged item instances. Editor
+inspection reads each package's declared readout order, and location queries
+use its occupied elevations or its ordinary height extent.
+
 Delete offers and submitted delete intents both ask the package for its current
 denial. For an elevator this checks riders and travel state. A previously open
 menu receives the same package-authored reason if the item becomes unavailable.

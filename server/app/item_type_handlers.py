@@ -13,6 +13,11 @@ ITEM_TYPE_HANDLERS: dict[ItemType, ItemTypeHandler] = {
         project_display=getattr(module, "project_display", None),
         interact=getattr(module, "interact", None),
         secondary_use=getattr(module, "secondary_use_item", None),
+        hydrate=getattr(module, "hydrate", None),
+        hydrate_placement=getattr(module, "hydrate_placement", None),
+        occupied_elevations=getattr(module, "occupied_elevations", None),
+        variable_bounds=getattr(module, "VARIABLE_BOUNDS", False),
+        inspect_properties=getattr(module, "INSPECT_PROPERTIES", ()),
     )
     for item_type, module in ITEM_MODULES.items()
 }

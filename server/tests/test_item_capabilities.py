@@ -1,6 +1,7 @@
 """Concrete capability reuse, deterministic ownership and authored overrides."""
 
 from copy import deepcopy
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +15,9 @@ from app.items.text_capability import TextPolicy, text_capability
 from app.items.interaction_capability import interaction_capability
 from app.items.types.plugin_helpers import build_item_module
 from app.item_types import ItemInteractionResult
+from app.item_type_handlers import ITEM_TYPE_HANDLERS
+from app.item_editor import inspect_fields
+from app.item_geometry import item_on_elevation, list_item_point
 from app.models import ItemInteractionView
 
 
@@ -36,6 +40,83 @@ def unique_use(item, nickname):
 
 def own_params(item, values):
     return {"unique": values.get("unique", "value")}
+
+
+def test_hydration_is_ordered_and_failure_preserves_live_item_and_input(
+    world, monkeypatch
+):
+    service = world.server.item_service
+    item = service.default_item(world.join("Builder"), "sign")
+    service.add_item(item)
+    raw = service.dump_state()
+    raw[0]["params"]["nested"] = {"seen": []}
+    before = deepcopy(raw)
+    calls = []
+
+    def restore(capability):
+        def apply(candidate, saved, geometry):
+            assert geometry is service.geometry
+            calls.append(capability)
+            candidate.params["nested"]["seen"].append(capability)
+            assert saved["nested"] == {"seen": []}
+            with pytest.raises(TypeError):
+                saved["new"] = 0
+            if capability == "authored":
+                raise ValueError("invalid staged item")
+
+        return apply
+
+    module = build_item_module(
+        definition(),
+        validate_update=own_params,
+        use_item=unique_use,
+        capabilities=tuple(
+            ItemCapability(name, hydrate=restore(name)) for name in ("first", "second")
+        ),
+        hydrate=restore("authored"),
+    )
+    monkeypatch.setitem(
+        ITEM_TYPE_HANDLERS,
+        "sign",
+        replace(ITEM_TYPE_HANDLERS["sign"], hydrate=module.hydrate),
+    )
+    with pytest.raises(ValueError, match="invalid staged item"):
+        service.restore_state(raw)
+    assert calls == ["first", "second", "authored"] and raw == before
+    assert service.items[item.id] is item and "nested" not in item.params
+
+
+def test_declared_shape_and_inspection_work_for_another_package(world, monkeypatch):
+    item = world.server.item_service.default_item(world.join("Builder"), "sign")
+    item.endX = item.x + 2
+    item.params.update(firstReadout="first", lastReadout="last", floorZs=[999])
+    monkeypatch.setitem(
+        ITEM_TYPE_HANDLERS,
+        "sign",
+        replace(
+            ITEM_TYPE_HANDLERS["sign"],
+            variable_bounds=True,
+            occupied_elevations=lambda item: (0, 40),
+            inspect_properties=("lastReadout", "firstReadout"),
+        ),
+    )
+    assert item_on_elevation(item, 40) and not item_on_elevation(item, 999)
+    assert list_item_point(item, item.x + 4, item.y, 38) == (item.x + 2, item.y, 40)
+    rows = [row["id"] for row in inspect_fields(item, {})]
+    assert rows.index("lastReadout") < rows.index("firstReadout")
+
+
+def test_restored_shaft_placement_precedes_generic_carrier_recovery(world):
+    service = world.server.item_service
+    item = service.default_item(world.join("Builder"), "elevator")
+    service.add_item(item)
+    raw = service.dump_state()
+    raw[0]["carrierId"] = "legacy-carrier"
+    raw[0]["params"].update(floorZs=[-5, 0], state="moving", currentZ=4)
+    service.restore_state(raw)
+    restored = service.items[item.id]
+    assert restored.z == -5 and restored.params["currentZ"] == 0
+    assert restored.carrierId == "legacy-carrier" and restored.params["state"] == "idle"
 
 
 def test_existing_items_share_actual_switch_action_and_emitter_validation(world):

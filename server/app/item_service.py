@@ -10,17 +10,16 @@ from copy import deepcopy
 from collections.abc import Callable
 from pathlib import Path
 from .client import ClientConnection
-from .item_catalog import composes_capability, get_item_definition
+from types import MappingProxyType
+from .item_catalog import get_item_definition
 from .item_geometry import (
     item_bounds,
     move_item,
     nearest_item_cell,
     validate_item_bounds,
 )
-from .elevator_geometry import parse_stops, validate_shaft_support
 from .item_type_handlers import get_item_type_handler
-from .items.destination_capability import format_destination, parse_destination
-from .models import EffectStage, PersistedWorldItem, WorldItem
+from .models import PersistedWorldItem, WorldItem
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
@@ -191,63 +190,20 @@ class ItemService:
                 capabilities=list(item_def.capabilities),
                 useSound=item_def.use_sound,
                 emitSound=item_def.emit_sound,
-                params={**deepcopy(item_def.default_params), **persisted.params},
+                params=deepcopy({**item_def.default_params, **persisted.params}),
                 carrierId=persisted.carrierId,
                 occupiedOffsets=[
                     {"x": offset_x, "y": offset_y}
                     for offset_x, offset_y in item_def.occupied_offsets
                 ],
             )
-            if "emitEffects" in item_def.default_params:
-                key = "mediaEffect" if item.type == "radio_station" else "emitEffect"
-                old = item.params.pop(key, "off")
-                amount = item.params.pop(key + "Value", 50)
-                stages = persisted.params.get(
-                    "emitEffects",
-                    [] if old == "off" else [{"effect": old, "value": amount}],
+            handler = get_item_type_handler(item.type)
+            if handler.hydrate is not None:
+                handler.hydrate(
+                    item, MappingProxyType(deepcopy(persisted.params)), self.geometry
                 )
-                if not isinstance(stages, list) or len(stages) > 12:
-                    raise ValueError("Invalid emitted effect chain.")
-                item.params["emitEffects"] = [
-                    EffectStage.model_validate(s).model_dump() for s in stages
-                ]
-            if composes_capability(item.type, "destination"):
-                item.params["destination"] = format_destination(
-                    parse_destination(item.params["destination"])
-                )
-            if item.type == "radio_station":
-                for old_key, new_key in (
-                    ("streamUrl", "emitSound"),
-                    ("mediaVolume", "emitVolume"),
-                ):
-                    unset = new_key not in persisted.params or (
-                        new_key == "emitSound"
-                        and str(persisted.params[new_key] or "").strip().lower()
-                        in {"", "none", "off"}
-                    )
-                    if old_key in item.params and unset:
-                        item.params[new_key] = item.params[old_key]
-                    item.params.pop(old_key, None)
-            if item.type == "elevator":
-                item.params = get_item_type_handler(item.type).validate_update(
-                    item, item.params
-                )
-                floor_zs = parse_stops(item.params["floorZs"])
-                current_z = int(item.params.get("currentZ", 0))
-                if current_z not in floor_zs:
-                    current_z = min(floor_zs, key=lambda z: (abs(z - current_z), z))
-                item.z = min(floor_zs)
-                item.params.update(
-                    {
-                        "currentZ": current_z,
-                        "targetZ": None,
-                        "requestedZs": [],
-                        "state": "idle",
-                        "doorOpen": False,
-                    }
-                )
-                if self.geometry is not None:
-                    validate_shaft_support(item, self.geometry)
+            if handler.hydrate_placement is not None:
+                handler.hydrate_placement(item, self.geometry)
             elif item.carrierId is not None:
                 item.carrierId = None
                 geometry = self.geometry or PlatformService(state_file=None)

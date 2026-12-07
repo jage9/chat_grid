@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, fields
 from inspect import signature, iscoroutinefunction
 from typing import Any, TYPE_CHECKING
 
-from ..item_types import ItemUseResult, ItemInteractionResult
+from ..item_types import Hydrate, ItemUseResult, ItemInteractionResult
 from ..field_metadata import merge_property_metadata
 from ..models import WorldItem, ItemInteractionAction
 
 if TYPE_CHECKING:
+    from ..platform_service import PlatformService
     from .runtime_services import RuntimeServices
     from .runtime_contract import RuntimeHooks
 
@@ -48,6 +49,7 @@ class ItemCapability:
     metadata: Metadata = field(default_factory=dict)
     editable: tuple[str, ...] = ()
     validate: Validator | None = None
+    hydrate: Hydrate | None = None
     actions: CapabilityActions = field(default_factory=CapabilityActions)
     configure_metadata: Callable[[Metadata], Metadata] | None = None
     runtime_factory: Callable[[RuntimeServices, str, object], RuntimeHooks] | None = (
@@ -87,6 +89,7 @@ def compose_capabilities(
     metadata: Metadata = {}
     params = list(exports.get("PARAM_KEYS", ()))
     editable = list(exports.get("EDITABLE_PROPERTIES", ()))
+    hydrators: list[Hydrate] = []
     for capability in capabilities:
         if not isinstance(capability, ItemCapability):
             raise TypeError(
@@ -111,6 +114,9 @@ def compose_capabilities(
             owners[key] = capability.name
         if capability.validate is not None:
             _synchronous(capability.validate, 2, "capability validator")
+        if capability.hydrate is not None:
+            _synchronous(capability.hydrate, 3, "capability hydrator")
+            hydrators.append(capability.hydrate)
         if capability.configure_metadata is not None:
             _synchronous(
                 capability.configure_metadata, 1, "capability metadata adapter"
@@ -177,6 +183,25 @@ def compose_capabilities(
         if capability.runtime_factory is not None
     )
     authored_validate: Validator | None = exports["validate_update"]
+    if exports.get("hydrate") is not None:
+        _synchronous(exports["hydrate"], 3, "authored hydrator")
+        hydrators.append(exports["hydrate"])
+    if hydrators:
+
+        def hydrate(
+            item: WorldItem,
+            raw_params: Mapping[str, Any],
+            geometry: PlatformService | None,
+        ) -> None:
+            """Hydrate the staged item in declaration order before its placement is resolved."""
+            for restore in hydrators:
+                restore(item, raw_params, geometry)
+
+        exports["hydrate"] = hydrate
+    if exports.get("occupied_elevations") is not None:
+        _synchronous(exports["occupied_elevations"], 1, "occupied elevations")
+    if exports.get("hydrate_placement") is not None:
+        _synchronous(exports["hydrate_placement"], 2, "placement hydrator")
     if authored_validate is not None:
         _synchronous(authored_validate, 2, "authored validator")
     elif not any(capability.validate is not None for capability in capabilities):

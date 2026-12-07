@@ -78,5 +78,8 @@ def destination_capability() -> ItemCapability:
             }
         },
         validate=validate_update,
+        hydrate=lambda item, raw, geometry: item.params.update(
+            validate_update(item, item.params)
+        ),
         actions=CapabilityActions(use_item=use_destination),
     )

@@ -7,7 +7,8 @@ from .item_catalog import (
     ITEM_TYPE_PROPERTY_METADATA,
     get_item_global_properties,
 )
-from .item_geometry import ITEM_DIMENSIONS, item_bounds
+from .item_geometry import ITEM_DIMENSIONS, item_bounds, supports_dimensions
+from .item_type_handlers import get_item_type_handler
 from .models import ItemFieldEdit, WorldItem
 from .property_controls import resolve_adjustment, stepped_number
 
@@ -36,7 +37,7 @@ def editor_fields(item: WorldItem) -> list[dict]:
         **item.params,
         "title": item.title,
     }
-    if item.type == "widget":
+    if supports_dimensions(item):
         bounds = item_bounds(item)
         for (key, _, _), start, end in zip(ITEM_DIMENSIONS, bounds[:3], bounds[3:]):
             values[key] = end - start + 1
@@ -97,8 +98,7 @@ def inspect_fields(item: WorldItem, display: dict[str, str]) -> list[dict]:
             "emitSound",
         )
     )
-    if item.type == "radio_station":
-        keys.extend(("stationName", "nowPlaying"))
+    keys.extend(get_item_type_handler(item.type).inspect_properties)
     keys.extend(sorted(item.params))
     keys.extend(sorted(globals_))
     keys.extend(display)
