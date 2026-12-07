@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from .protocol_models.common import COORDINATE_LIMIT
+
 import json
 from pathlib import Path
 
-from .items.types.teleporter.definition import MAX_DESTINATION_LENGTH
-from .items.types.teleporter.validator import format_destination, parse_destination
+from .items.destination_capability import (
+    MAX_DESTINATION_LENGTH,
+    format_destination,
+    parse_destination,
+)
 from .platform_service import PlatformService
 from .state_files import read_state_text, write_json_atomic
 
@@ -90,6 +95,21 @@ class GridSettings:
                     ) from exc
 
     @property
+    def grid_name(self) -> str:
+        """Read the accepted title without keeping a second mutable live copy."""
+        return self._overrides.get("gridName", self._defaults["gridName"])
+
+    @property
+    def welcome_message(self) -> str:
+        """Read the accepted public description."""
+        return self._overrides.get("welcomeMessage", self._defaults["welcomeMessage"])
+
+    @property
+    def motd(self) -> str:
+        """Read the current message of the day."""
+        return self._overrides.get("motd", self._defaults["motd"])
+
+    @property
     def start_square(self) -> tuple[int, int, int] | None:
         """Return the configured start, including a live override when present."""
         value = self._overrides.get("startSquare")
@@ -107,14 +127,30 @@ class GridSettings:
 
     def fields(self) -> list[dict]:
         """Supply ordered text fields with the same limits enforced on submit."""
-        return [{**field, "valueType": "text", "editable": True} for field in FIELDS]
+        return [
+            {
+                **field,
+                "valueType": "coordinates" if field["id"] == "startSquare" else "text",
+                "editable": True,
+                **(
+                    {
+                        "range": {
+                            "min": -COORDINATE_LIMIT,
+                            "max": COORDINATE_LIMIT,
+                            "step": 1,
+                        }
+                    }
+                    if field["id"] == "startSquare"
+                    else {}
+                ),
+            }
+            for field in FIELDS
+        ]
 
     def set(self, field: str, value: object, expected_revision: int | None) -> str:
         """Validate and durably accept one edit against its displayed revision."""
         if expected_revision != self.revision:
-            raise ValueError(
-                "Grid settings changed. Review the current values and try again."
-            )
+            raise ValueError("Grid settings changed. Review and retry.")
         normalized = self._normalize(field, value, require_support=True)
         next_values = {**self._overrides, field: normalized}
         next_revision = self.revision + 1

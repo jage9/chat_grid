@@ -16,16 +16,12 @@ from pydantic import BaseModel
 from . import builder_list
 from .builder_authoring import revision
 from .client import ClientConnection
-from .models import (
-    BasePacket,
-    Incline,
-    InclineAuthoringPacket,
-    Travelator,
-    TravelatorAuthoringPacket,
-)
+from .protocol_models.builder import InclineAuthoringPacket, TravelatorAuthoringPacket
+from .protocol_models.common import BasePacket
+from .protocol_models.spaces import Incline, Travelator
 
 if TYPE_CHECKING:
-    from .server import SignalingServer
+    from .domains.builder_services import BuilderServices
 
 Entity = TypeVar("Entity", Travelator, Incline)
 AuthoringAction = Literal["new", "inspect", "set", "create"]
@@ -68,7 +64,7 @@ class AuthoredKind(Generic[Entity]):
 
 
 async def handle(
-    server: SignalingServer,
+    services: BuilderServices,
     client: ClientConnection,
     kind: AuthoredKind[Entity],
     packet: TravelatorAuthoringPacket | InclineAuthoringPacket,
@@ -82,7 +78,7 @@ async def handle(
     ok = False
     message = ""
     try:
-        if not server._client_has_permission(client, "world.structure.edit"):
+        if not services.can_edit(client, "world.structure.edit"):
             raise error(f"Not authorized to edit world {kind.plural}.")
         if entity_id is not None:
             entity = kind.entities().get(entity_id)
@@ -97,16 +93,14 @@ async def handle(
                 raise error(f"Choose {_article(noun)} {noun} to inspect.")
         elif packet.action == "set":
             if entity is not None and packet.expectedRevision != revision(entity):
-                raise error(
-                    f"This {noun} changed. Review its current values and try again."
-                )
+                raise error(f"{title} changed. Review and retry.")
             base = entity or kind.candidate(packet.draft or {})
             if entity is None:
                 entity = base
             edited = kind.set_field(base, packet.field, packet.value, packet.operation)
             if entity_id is not None:
                 kind.guard(base, edited)
-                if not server._consume_rate_limit(client, "item_updates"):
+                if not services.consume(client, "item_updates"):
                     raise error(
                         f"You are changing {kind.plural} too quickly. Please wait a moment."
                     )
@@ -119,15 +113,15 @@ async def handle(
                     f"Creating {_article(noun)} {noun} requires a draft, not an existing ID."
                 )
             edited = kind.candidate(packet.draft or {})
-            if not server._consume_rate_limit(client, "item_changes"):
+            if not services.consume(client, "item_changes"):
                 raise error(
                     f"You are changing {kind.plural} too quickly. Please wait a moment."
                 )
             entity = kind.add(draft_values(edited))
             existing = True
         if existing and packet.action in ("set", "create"):
-            server._request_state_save()
-            await server.delivery.broadcast(
+            services.save()
+            await services.delivery.broadcast(
                 kind.upsert(builder_list.with_sort_key(entity))
             )
         ok = True
@@ -143,7 +137,7 @@ async def handle(
             message = f"{title} no longer exists."
         elif ok and packet.action == "create":
             message = kind.creation_notice(entity)
-    await server.delivery.send(
+    await services.delivery.send(
         client,
         kind.result(
             action=packet.action,
@@ -161,7 +155,7 @@ async def handle(
 
 
 async def delete(
-    server: SignalingServer,
+    services: BuilderServices,
     client: ClientConnection,
     kind: AuthoredKind[Entity],
     *,
@@ -171,9 +165,9 @@ async def delete(
 ) -> None:
     """Remove one entity the builder confirmed at its current revision."""
     try:
-        if not server._client_has_permission(client, "world.structure.edit"):
+        if not services.can_edit(client, "world.structure.edit"):
             raise kind.error(f"Not authorized to edit world {kind.plural}.")
-        if not server._consume_rate_limit(client, "item_changes"):
+        if not services.consume(client, "item_changes"):
             raise kind.error(
                 f"You are changing {kind.plural} too quickly. Please wait a moment."
             )
@@ -181,18 +175,16 @@ async def delete(
         if current is None:
             raise kind.error(f"{kind.noun.capitalize()} not found.")
         if expected_revision != revision(current):
-            raise kind.error(
-                "This object changed. Review its current values and try again."
-            )
+            raise kind.error(f"{kind.noun.capitalize()} changed. Review and retry.")
         kind.guard(current, None)
         removed = kind.remove(entity_id)
-        server._request_state_save()
-        await server.delivery.broadcast(kind.removed(removed.id))
+        services.save()
+        await services.delivery.broadcast(kind.removed(removed.id))
     except kind.error as exc:
         ok, message = False, str(exc)
     else:
         ok, message = True, f"Deleted {removed.name}."
-    await server.delivery.send(
+    await services.delivery.send(
         client,
         kind.action_result(
             ok=ok,

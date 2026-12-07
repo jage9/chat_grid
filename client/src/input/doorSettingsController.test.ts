@@ -9,7 +9,8 @@ import { applyTextInput, mapTextInputKey } from './textInput';
 import { createDoorSettingsController } from './doorSettingsController';
 import type { BuilderAuthoring, IncomingMessage } from '../network/protocol';
 import type { ProjectedBuilderField } from './builderFieldSession';
-import type { GameMode, WallDoor, WallStructure } from '../state/gameState';
+import type { WallDoor, WallStructure } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 
 function setup(keypad = true, fields = sharedDoorFields) {
   const door: WallDoor = {
@@ -74,7 +75,7 @@ function setup(keypad = true, fields = sharedDoorFields) {
         ...(field.id === 'keypadSides' ? { options: [{ id: 'both', label: 'Both' }, { id: 'negative', label: 'South' }, { id: 'positive', label: 'North' }] } : {}) }));
     const reply: Extract<IncomingMessage, { type: 'builder_authoring_result' }> = {
       type: 'builder_authoring_result', requestId: packet.requestId, action: packet.action, kind: 'door',
-      ok, message: ok ? '' : 'The door changed. Try again.', pinSetupRequired, targetId: 'd', parentId: 'w',
+      ok, message: ok ? '' : 'Door changed. Review and retry.', pinSetupRequired, targetId: 'd', parentId: 'w',
       entity: { ...door }, fields: projected, revision: String(++revision),
     };
     controller.handleAuthoringResult(reply);
@@ -86,6 +87,32 @@ function setup(keypad = true, fields = sharedDoorFields) {
 }
 
 describe('native door settings', () => {
+  it('keeps a stale door name draft and retries with reviewed authoritative values', () => {
+    const t = setup(); t.key('Enter'); t.controller.setText('My draft', 8); t.key('Enter');
+    t.door.title = 'Current server name'; t.reply(false);
+    expect(t.mode()).toBe('doorSettingsEdit'); expect(t.controller.getTextEntry()?.value).toBe('My draft');
+    expect(t.status).toHaveBeenLastCalledWith('Door changed. Review and retry.');
+    t.key('Enter'); expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'title', value: 'My draft', expectedRevision: '2' });
+  });
+
+  it('rechecks changed field constraints and revoked settings access from an open editor', () => {
+    const fields = structuredClone(sharedDoorFields), t = setup(true, fields);
+    t.key('Enter'); fields.find(row => row.id === 'title')!.maxLength = 3; t.controller.reconcileWorld();
+    t.controller.setText('Long draft', 10); t.key('Enter');
+    expect(t.status).toHaveBeenLastCalledWith('Name must contain 1 to 3 characters.'); expect(t.send).not.toHaveBeenCalled();
+    fields.splice(0); t.key('Enter'); expect(t.back).toHaveBeenCalledOnce(); expect(t.send).not.toHaveBeenCalled();
+    expect(t.status).toHaveBeenLastCalledWith('Door settings access changed.');
+  });
+
+  it('cancels a selected timeout field to the same menu row and handles deletion while editing', () => {
+    const t = setup(); for (let i = 0; i < 6; i++) t.key('ArrowDown');
+    t.key('Enter'); t.key('Escape');
+    expect(t.status).toHaveBeenLastCalledWith(expect.stringContaining('Unlock timeout'));
+    t.key('Enter'); t.wall.doors = []; t.key('Enter');
+    expect(t.back).toHaveBeenCalledOnce(); expect(t.status).toHaveBeenLastCalledWith('This door is no longer available.');
+    expect(t.send).not.toHaveBeenCalled();
+  });
+
   it('uses the projected delete row and confirmation from the grid', () => {
     const fields = structuredClone(sharedDoorFields);
     fields.find((field) => field.id === 'delete')!.confirmation = 'Remove the Studio entrance?';
@@ -173,7 +200,7 @@ describe('native door settings', () => {
     expect(test.status.mock.calls).toEqual([['1']]);
     test.key('ArrowRight');
     test.reply(false);
-    expect(test.status).toHaveBeenLastCalledWith('The door changed. Try again.');
+    expect(test.status).toHaveBeenLastCalledWith('Door changed. Review and retry.');
   });
 
   it('delegates public editing shortcuts to the shared text editor', () => {
@@ -199,7 +226,7 @@ describe('native door settings', () => {
       field: 'unlockTimeoutSeconds', operation: 'pageUp', expectedRevision: '3',
     }));
     test.reply(false);
-    expect(test.status).toHaveBeenLastCalledWith('The door changed. Try again.');
+    expect(test.status).toHaveBeenLastCalledWith('Door changed. Review and retry.');
   });
 
   it('uses the builder field policy for PIN length and private input hints', () => {

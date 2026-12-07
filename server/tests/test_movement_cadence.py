@@ -69,7 +69,8 @@ async def test_single_step_incline_uses_its_cadence_from_either_landing(
     now[0] += 200
     await send(world, client, type="move", dx=0, dy=-1)
     now[0] += 200
-    observer = world.join("observer")
+    observer = world.join("observer", x=5, y=6, z=40)
+    downstairs = world.join("downstairs", x=5, y=6, z=0)
     world.transport.clear()
     await send(world, client, type="climb", direction="up")
     assert (client.x, client.y, client.z) == (5, 5, 0)
@@ -85,6 +86,7 @@ async def test_single_step_incline_uses_its_cadence_from_either_landing(
     assert [
         p.z for p in world.transport.packets_of_type(observer, WorldSoundPacket)
     ] == [40]
+    assert world.transport.packets_of_type(downstairs, WorldSoundPacket) == []
     release.clear()
     await send(world, client, type="climb", direction="down")
     assert client.climb_task is not None and client.z == 40

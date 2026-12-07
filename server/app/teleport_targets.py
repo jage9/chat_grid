@@ -11,7 +11,8 @@ from .client import ClientConnection
 from .item_geometry import nearest_item_cell
 from .item_catalog import ITEM_TYPE_LABELS
 from .delivery import Delivery
-from .models import TeleportToPacket, TeleportTargetResultPacket, WorldItem
+from .protocol_models.items import WorldItem
+from .protocol_models.player import TeleportToPacket, TeleportTargetResultPacket
 from .platform_service import PlatformService
 from .teleport_runtime import TeleportDestination, TeleportRuntime
 

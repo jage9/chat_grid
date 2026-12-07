@@ -4,23 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TypeAlias
+from .field_metadata import merge_property_metadata
 
 from .items.registry import ITEM_MODULES, ITEM_TYPE_ORDER
-from .items.types.clock.definition import (
-    DEFAULT_TIME_ZONE as CLOCK_DEFAULT_TIME_ZONE,
-    TIME_ZONE_OPTIONS as CLOCK_TIME_ZONE_OPTIONS,
-)
-from .items.types.piano.definition import (
-    INSTRUMENT_OPTIONS as PIANO_INSTRUMENT_OPTIONS,
-    VOICE_MODE_OPTIONS as PIANO_VOICE_MODE_OPTIONS,
-)
-from .items.types.radio_station.definition import (
-    CHANNEL_OPTIONS as RADIO_CHANNEL_OPTIONS,
-)
 
 __all__ = [
-    "CLOCK_DEFAULT_TIME_ZONE",
-    "CLOCK_TIME_ZONE_OPTIONS",
     "GLOBAL_ITEM_PROPERTY_METADATA",
     "ITEM_DEFINITIONS",
     "ITEM_TYPE_EDITABLE_PROPERTIES",
@@ -28,9 +16,6 @@ __all__ = [
     "ITEM_TYPE_PROPERTY_METADATA",
     "ITEM_TYPE_SEQUENCE",
     "ITEM_TYPE_TOOLTIPS",
-    "PIANO_INSTRUMENT_OPTIONS",
-    "PIANO_VOICE_MODE_OPTIONS",
-    "RADIO_CHANNEL_OPTIONS",
     "get_item_definition",
     "get_item_global_properties",
     "get_item_interaction_metadata",
@@ -118,6 +103,12 @@ ITEM_TYPE_TOOLTIPS: dict[ItemType, str] = {
 }
 
 GLOBAL_ITEM_PROPERTY_METADATA: dict[str, dict[str, object]] = {
+    "title": {
+        "valueType": "text",
+        "tooltip": "Name this item in menus and location readouts.",
+        "minLength": 1,
+        "maxLength": 80,
+    },
     "type": {
         "valueType": "text",
         "tooltip": "Item type id for this object.",
@@ -175,11 +166,13 @@ GLOBAL_ITEM_PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "useSound": {
         "valueType": "sound",
+        "soundPurpose": "one-shot",
         "tooltip": "One-shot sound played when this item is used successfully.",
         "maxLength": 2048,
     },
     "emitSound": {
         "valueType": "sound",
+        "soundPurpose": "continuous",
         "tooltip": "Audio played from this item while its emitter is enabled.",
         "maxLength": 2048,
     },
@@ -218,10 +211,9 @@ GLOBAL_ITEM_PROPERTY_METADATA: dict[str, dict[str, object]] = {
 }
 
 ITEM_TYPE_PROPERTY_METADATA: dict[ItemType, dict[str, dict[str, object]]] = {
-    item_type: {
-        **GLOBAL_ITEM_PROPERTY_METADATA,
-        **ITEM_MODULES[item_type].PROPERTY_METADATA,
-    }
+    item_type: merge_property_metadata(
+        GLOBAL_ITEM_PROPERTY_METADATA, ITEM_MODULES[item_type].PROPERTY_METADATA
+    )
     for item_type in ITEM_TYPE_SEQUENCE
 }
 
@@ -275,3 +267,8 @@ def get_item_interaction_metadata(item_type: ItemType) -> dict[str, int | bool]:
         **getattr(module, "INTERACTION_METADATA", {}),
         "secondaryUse": getattr(module, "secondary_use_item", None) is not None,
     }
+
+
+def composes_capability(item_type: ItemType, name: str) -> bool:
+    """Check installed package behavior independently of the public action grants."""
+    return name in getattr(ITEM_MODULES[item_type], "COMPOSED_CAPABILITIES", ())

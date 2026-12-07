@@ -1,3 +1,4 @@
+import { sourceRegistry } from './sourceRegistry';
 import { describe, expect, it, vi } from 'vitest';
 import { configureSpatialAudio } from './spatial';
 import { travelPosition } from './teleportTransition';
@@ -125,11 +126,6 @@ describe('generic item emit playback eligibility', () => {
     }
   });
 
-  it('does not overlay radio items, including malformed persisted emit params', () => {
-    const radio = item('radio_station', { emitSound: 'sounds/legacy.ogg' }, 'sounds/legacy.ogg');
-    expect(isItemEmitPlaybackEligible(radio)).toBe(false);
-  });
-
   it('accepts ordinary emitting items only when they have an enabled sound', () => {
     expect(isItemEmitPlaybackEligible(item('widget', { emitSound: '' }))).toBe(false);
     expect(isItemEmitPlaybackEligible(item('widget', { emitSound: 'off' }))).toBe(false);
@@ -142,7 +138,7 @@ describe('generic item emit playback eligibility', () => {
     expect(resolveItemEmitSound(item('clock', { emitSound: '' }, 'sounds/clock.ogg'))).toBe('');
   });
 
-  it('does not create radio overlays and fully clears disabled emitter schedules', async () => {
+  it('defers to a custom playback owner and fully clears disabled emitter schedules', async () => {
     const context = new FakeAudioContext();
     const audio = makeAudio(context);
     const mediaInstall = installMedia();
@@ -151,9 +147,11 @@ describe('generic item emit playback eligibility', () => {
         audio,
         (soundPath) => `/assets/${soundPath}`,
         () => ({ range: 15, directional: false, facingDeg: 0 }),
+        undefined,
+        (item) => item.type !== 'custom',
       );
-      const radio = item('radio_station', { emitSound: 'sounds/legacy.ogg' }, 'sounds/legacy.ogg');
-      await runtime.sync([radio], { x: 1, y: 1, z: 0 });
+      const custom = item('custom', { emitSound: 'sounds/legacy.ogg' }, 'sounds/legacy.ogg');
+      await runtime.sync([custom], { x: 1, y: 1, z: 0 });
       expect(mediaInstall.media).toHaveLength(0);
 
       const emitting = item('widget', { emitSound: 'sounds/beacon.ogg', emitInitialDelay: 5 });
@@ -208,4 +206,22 @@ describe('emitted sound directionality', () => {
       mediaInstall.restore();
     }
   });
+});
+
+it('keeps equal-asset ordinary emitters on independent timelines and releases the owned adapter', async () => {
+  const installed = installMedia();
+  const context = new FakeAudioContext();
+  const runtime = new ItemEmitRuntime(makeAudio(context), path => path, () => ({ range: 10, directional: false, facingDeg: 0 }));
+  try {
+    const first = item('clock', { emitSound: '/sounds/clock.ogg' });
+    const second = { ...first, id: 'second-clock' };
+    await runtime.sync([first, second], { x: 1, y: 1, z: 0 });
+    expect(installed.media).toHaveLength(2);
+    (installed.media[0] as unknown as HTMLAudioElement).currentTime = 4;
+    expect((installed.media[1] as unknown as HTMLAudioElement).currentTime).toBe(0);
+    sourceRegistry(context as unknown as AudioContext).releaseOwner(first.id);
+    expect(installed.media[0].pause).toHaveBeenCalledOnce();
+    expect(installed.media[1].pause).not.toHaveBeenCalled();
+    runtime.cleanupAll();
+  } finally { installed.restore(); }
 });

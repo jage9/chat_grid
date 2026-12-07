@@ -1,0 +1,62 @@
+"""Sound-library request and response envelopes, separate from storage and probing."""
+
+from typing import Literal
+from pydantic import Field
+from .common import BasePacket, BuilderField, PublicSound
+from ..sound_sources import MAX_URL_LENGTH, SoundKind
+
+MAX_SOUND_NAME_LENGTH = 120
+MAX_CHUNK_BYTES = 192 * 1024
+
+
+class SoundLibraryRequest(BasePacket):
+    """Ask for an applicable picker or apply a resource management action."""
+
+    type: Literal["sound_library"]
+    requestId: str = Field(min_length=1, max_length=100)
+    action: Literal[
+        "list",
+        "add_link",
+        "rename",
+        "replace_link",
+        "replace_all",
+        "remove",
+        "test",
+        "begin_upload",
+        "upload_chunk",
+        "finish_upload",
+        "cancel_upload",
+    ]
+    purpose: Literal["one-shot", "continuous", "ambiance", "manage"] = "manage"
+    soundId: str | None = Field(default=None, max_length=96)
+    replacementId: str | None = Field(default=None, max_length=96)
+    name: str | None = Field(default=None, max_length=MAX_SOUND_NAME_LENGTH)
+    url: str | None = Field(default=None, max_length=MAX_URL_LENGTH)
+    kind: SoundKind | None = None
+    filename: str | None = Field(default=None, max_length=255)
+    uploadId: str | None = Field(default=None, max_length=64)
+    data: str | None = Field(default=None, max_length=MAX_CHUNK_BYTES * 4 // 3)
+
+
+class SoundLibraryResult(BasePacket):
+    """Report a library action and any current, permitted picker choices."""
+
+    type: Literal["sound_library_result"] = "sound_library_result"
+    requestId: str
+    ok: bool = True
+    message: str = ""
+    sounds: list[PublicSound] | None = None
+    canAddLink: bool | None = None
+    canUpload: bool | None = None
+    maxUploadBytes: int | None = None
+    fields: list[BuilderField] | None = None
+    soundId: str | None = None
+    uploadId: str | None = None
+    chunkBytes: int | None = None
+
+
+class SoundLibraryUpdate(BasePacket):
+    """Replace the playback catalog from one canonical server snapshot."""
+
+    type: Literal["sound_library_update"] = "sound_library_update"
+    sounds: list[PublicSound]

@@ -1,5 +1,7 @@
 # Protocol Notes
 
+See [protocol contract ownership and generation](protocol-contracts.md) for authoritative request schemas, cross-language CI cases and package registration.
+
 Clients check incoming world data for a usable shape. The server validates builder policy, including
 name length, fade distance, lock timeout, and travelator interval increments. Grids can adjust those
 limits while existing clients continue to read their snapshots.
@@ -29,6 +31,10 @@ Wall and ambiance creation start with their create packets. A saved delete sends
 Builder list rows carry the server's `listEntry` summary and help. An inspection supplies the field sections and delete prompt. The browser client presents those rows directly.
 
 Admin list and mutation requests carry a `requestId`, echoed on success and denial. Role assignment requests the catalog for the selected account's `userId`. Role changes target `roleId` and deletion also names `replacementRoleId`. Roster mutations use that stable ID so a reopened username cannot inherit an old confirmation. Each manageable role carries its permitted replacements and any edit restriction. Permission toggles send `expectedEnabled` and receive the current value if another editor changed it. A user row includes its display label. Eligible account deletion rows include their named confirmation and ordered choices.
+
+`admin_roles_list.roleActions.add` projects the role-name field label, `minLength`
+and `maxLength`. The browser uses these constraints through the shared field session;
+the grid rechecks the same name constraints and current grants when creating a role.
 
 ## Replaced login sessions
 
@@ -389,10 +395,19 @@ Door fields hide keypad-only controls until keypad mode is enabled. `field: "pin
 
 Door names are trimmed and must remain nonblank in DoorRuntime for every editing route, matching the existing browser rule.
 
+### Item session ownership
+
+`item_interaction_result` carries an explicit `sessionKind`. Ordinary item
+views use `interaction`. An installed package can name its own session kind
+to receive its private view and matching `item_session_closed` packet. Each
+kind is a nonblank string of up to 96 characters. The browser checks the
+owning kind and the item and session IDs before closing a view. Escape
+continues to send the server-issued IDs through `item_session_exit`.
+
 ### Shared piano performance and demo lifecycle
 
-`item_piano_recording` also accepts `demo` and `stop_demo` on servers advertising
-`piano_demo`. `demo` runs the bundled `client/public/piano_demo.json` through the
+The piano package accepts `demo` and `stop_demo` through `item_piano_recording`.
+`demo` runs the bundled `client/public/piano_demo.json` through the
 same authoritative playback scheduler as a saved recording. It broadcasts note-on
 and note-off packets to the performer and nearby listeners, without replacing the
 item's `songId` or durable recorded song. The server Docker image includes this
@@ -477,6 +492,12 @@ Platform creation begins with a correlated `platform_new` request. Its
 existing one-square placement behavior.
 Public item snapshots carry ordered `inspectFields` and `editorFields` with current values and their display text. Editor snapshots supply current field visibility and values. The welcome catalog supplies control metadata. A write must select one projected field. To edit, send `item_update.fieldEdit` with a field and operation. Absolute `set` requests include the observed item version and a value. Relative `next`, `previous`, `pageUp`, and `pageDown` operations adjust the current authoritative value. The server checks edit permission, field visibility and validation again when applying the change.
 
+Item property metadata includes text `minLength` and `maxLength`, and sound fields
+declare `soundPurpose` (`one-shot` or `continuous`). Common defaults and plugin
+overrides merge per field before projection. Absolute scalar edits share metadata
+validation before existing domain and geometry rules; item numeric fields retain
+their step-normalization policy, while complete coordinate edits remain atomic.
+
 The browser client sends walking as `move` intents without predicting coordinates or
 rotating against a locally cached heading. Accepted presence updates include
 `movement: "walk" | "travelator"` only when the server actually changes placement
@@ -553,7 +574,7 @@ landing, or a ramp and the floor below it, remain separate; stepping between a
 ramp square and the floor square with the same coordinates is a new arrival. Incline names, landings, incline entrances and reachable platform exits come before named regions, items, doors and users. Exit entries name the destination platform and compass direction and carry that direction in `navigation`. The same exit eligibility is used by `move`, including whole position and elevation checks on an incline and blocking walls. Ordinary platforms also offer neighboring platform exits. Continuing on the same surface produces no exit notice. A client with Navigation enabled speaks these entries in server order and plays the same cue once per distinct navigation direction. With Navigation disabled, it presents only the remaining entries and their cues. Explicit location queries are independent of this preference.
 
 
-Elevator sound uses `welcome.worldConfig.elevatorAcoustics`, with `soundTransmission: 0.25` and `occlusionLowpassHz: 800` while the cabin is closed. The browser applies the wall barrier gain and cutoff curves as door phases open and close. Each distinct cabin contributes one barrier.
+Elevator sound plans contain the canonical closed cabin material (`soundTransmission: 0.25`, `occlusionLowpassHz: 800`) and any active door phase. The browser interpolates these supplied curves. Each distinct cabin contributes one barrier; the former global welcome material and browser geometry tracing path are retired.
 
 `elevator_position` carries `itemId` and integer `z` for a moving cabin. This transient height drives cabin ambience spatial position and range, including an empty car passing a listener. Welcome and item snapshots include optional `elevatorTravelZ` for a car in transit, so a joining client starts at the current height. Arrival uses the normal item upsert to clear it. Riders and carried items retain the existing authoritative progressive position updates. Intermediate heights are excluded from saved item state and checkpoints.
 
@@ -562,3 +583,104 @@ Elevator sound uses `welcome.worldConfig.elevatorAcoustics`, with `soundTransmis
 Each effect row includes server-ordered `contextActions`. Preview is a private device action. Stage controls and mutation actions carry their page and operation and submit with the menu revision. The browser presents these offers through the shared Commands menu.
 
 `effect_editor` requests the ordered menu for an item, ambiance, or local microphone chain. `effect_editor_result` supplies the current revision, stage list, labels, help and applicable operations. Numeric rows include a name, value, display value and range for the shared property controls and text field. Relative changes use the offered field operation. Direct entry sends the offered set action and a numeric `value`. Delay fields use milliseconds with a 0.01 ms step while their saved stage values retain the existing normalized representation. Send the offered operation with the revision that produced it. The grid rechecks item or builder access and refreshes a stale menu before another edit. World edits publish the usual item or ambiance update. Microphone settings stay per device. Existing single effects on saved items load as one-stage chains. Each listener renders the same authored chain with their own source distance for speaker delay.
+
+
+A sound-library list result includes `fields` for the editable `name` and `url`, using the shared field shape. The limits come from the same server constants as sound resources and request validation. The browser consumes these fields for direct entry and mobile limits, retains drafts on a rejected mutation, and leaves permissions and resource eligibility to the current server handler. Background catalog replies are correlated so an older list cannot replace a newer result.
+
+### Transient acoustic leases
+
+Every delivered `world_sound`, `item_use_sound` and `item_clock_announce` is
+decorated by the delivery layer with a server-issued opaque `playbackId`,
+`acousticAdmission` (`accepted` or `denied`) and, when accepted, its initial
+`acousticPlan`. This includes listener-relative doorway and bounded-item
+placement. The browser starts from that plan without a startup request roundtrip.
+It sends `world_sound_interest` with `action: begin` before decoding, then
+`action: release` when the owned sample or complete announcement sequence ends.
+Only a rejected begin receives `world_sound_interest_result` (`playbackId`,
+`action: begin`, `accepted: false`), cancelling pending or started playback.
+Successful claims and all releases have no acknowledgement. A successful begin
+still evaluates and indexes the current authoritative plan, since geometry can
+change before the claim arrives. An unchanged non-phase plan already delivered
+inline needs no second packet. Changed plans, live phases, resets and changed
+listener context still publish. A rejected begin ends local playback without a
+redundant release request. Releasing an active lease sends an ordered acoustic removal
+so that an older queued upsert cannot leave a retired anchor on the device.
+
+Geometrically out-of-range recipients receive no sound event or ticket. In-range
+sources remain admitted even at zero transmission. Actor-local feedback still
+arrives, without a ticket; neither it nor denied events send begin/release
+requests. An accepted event that cannot play (muted layer, unavailable asset)
+does release its pending ticket.
+
+Broadcast sounds query the existing spatial listener index before reserving
+recipient delivery work. The query covers the complete package-owned source
+footprint and both door-side placements; exact geometric admission selects the
+sound-start audience. Actor feedback and pending welcome admissions remain
+eligible. A mixed position/sound broadcast still publishes positions to everyone,
+attaching sounds only to the selected recipients. The ordered writer rechecks
+current connection ownership and range before issuing any ticket. Listener
+placement is committed before walking, rider or platform publication can yield,
+and a joining recipient remains reserved through its welcome projections.
+
+Claims are scoped to an authenticated current connection and an ID actually
+issued to it. Repeated begin/release are idempotent. A connection may own 4096
+issued pending plus active leases. At this limit only new admission is denied;
+existing active playback is never removed to make room. Unclaimed pending
+admissions expire after 60 seconds. Active leases have no elapsed-time or FIFO
+expiry. Failed transport, unavailable assets, disabled world audio and session
+teardown release ownership immediately where known. Decode cancellation prevents
+a late decoded buffer from starting after its lease has ended.
+
+Each active instance is a private `sound:<playbackId>` acoustic anchor. It uses
+the same listener/path/cabin indexes and `world_acoustics` deltas as continuous
+sources, including initially fully blocked paths and leaving/reentering range.
+Private source eligibility on movement uses the recipient's local audible
+footprints and previous subscriptions. Range exit withdraws the acoustic plan
+while the lease remains active through reentry.
+Coordinates never serve as playback identity. Actor-local movement feedback is
+nonspatial device playback and requires no world-spatial lease. Its existing
+layer preference behavior is retained.
+
+Transient IDs are compact hexadecimal process-wide counters shared by all
+transient producers and never reset by checkpoint restoration. They are opaque
+correlation values, not credentials or persistent world IDs. Every claim still
+requires a ticket actually issued to the current connection. Reconnect and grid
+restart retire the connection's old leases; superseded socket callbacks cannot
+enter the new browser session.
+
+WebSocket packets use compact JSON without separator whitespace. Typed packets
+serialize directly; user text containing an isolated Unicode surrogate falls
+back to escaped JSON so the socket can still encode it safely.
+
+
+### Environmental effect profiles
+
+Platforms and named regions persist `effects` (up to 12 ordered effect stages)
+and `environmentPriority` (integer -1000 through 1000, default 0). Missing fields
+load as an empty unconfigured chain and zero priority. Their existing property
+projections expose the generic `effects` control and shared numeric priority
+field. `effect_editor` accepts `platform` and `region` targets and uses the
+current entity revision and effective edit permission for every mutation.
+
+World and microphone acoustic source plans carry optional `sourceEnvironmentId`
+and `listenerEnvironmentId`. Selection uses generic indexed volumes, highest
+priority then stable ID; the browser resolves profile IDs through maps updated
+by committed platform/region packets. Actor-local `world_sound` feedback also
+carries both selection IDs even though it needs no spatial playback lease.
+
+`world_acoustics.listenerContext` is an optional replacement wrapper. An absent
+wrapper leaves current listener context unchanged; a present wrapper selects its
+`environmentId`, and an empty wrapper explicitly clears it. This survives the
+grid's `exclude_none` serialization. A listener crossing an environment boundary
+receives this context even without active spatial sources, so an ongoing local
+feedback cue can retain its emission environment and follow its listener's new
+context. Source upserts remain full entry replacements. The shared
+`environmentListenerContexts.json` fixture checks the real server enter/leave
+serialization and browser clear behavior.
+
+The browser renderer resolves these stable IDs rather than testing world geometry
+or guessing source identity from coordinates. A local feedback cue keeps the
+source ID selection captured by its event while listener selection follows the
+latest explicit context. Microphone source selections are keyed by peer identity;
+world selections use their catalogue/lease acoustic anchor independently of
+playback instance IDs.

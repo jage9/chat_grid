@@ -1,3 +1,10 @@
+import { createCoordinateEditor } from './input/coordinateEditor';
+import { configureSourceOutputLayers, refreshSourceOutputLayers } from './audio/sourceOutput';
+import { createAudioLayerPreferences } from './audio/audioLayerPreferences';
+import { configureSourceEnvironments, type EnvironmentSelection } from './audio/environmentGraph';
+import { EnvironmentProfiles } from './audio/environmentProfiles';
+import { voiceAudioId } from './audio/worldAudioIdentity';
+import { WorldAcousticStore } from './audio/worldAcoustics';
 import './styles.css';
 import { closeItemSessionUi } from './input/itemSessionLifecycle';
 import { CLIMBING_KEYS, MOVEMENT_KEYS, WALKING_LETTERS } from './input/movement';
@@ -6,21 +13,13 @@ import { TravelatorPresentation } from './input/travelatorMovement';
 import motionAudio from '../../server/app/motion_audio.json';
 import { PeerTravelatorAudio } from './audio/peerTravelatorAudio';
 import { AudioEngine, type SpatialAudioPosition } from './audio/audioEngine';
-import { resolveWorldItemSourcePosition } from './audio/worldItemPosition';
 import { createEffectEditor } from './input/effectEditor';
 import { EffectPreview } from './audio/effectPreview';
-import {
-  RadioStationRuntime,
-} from './audio/radioStationRuntime';
 import { getProxyUrlForMedia, shouldProxyExternalMediaUrl } from './audio/mediaUrl';
 import { withAppBase as withBase } from './appPath';
-import { ItemEmitRuntime } from './audio/itemEmitRuntime';
 import { AmbianceRuntime } from './audio/ambianceRuntime';
 import { TeleportTransitionController, travelPosition, type TeleportTravel } from './audio/teleportTransition';
-import { ElevatorAudioRuntime } from './items/types/elevator/runtime';
-import { AcousticZoneRuntime, elevatorAcousticZoneId, worldItemAcousticZoneId } from './audio/acousticZones';
 import { WorldAudioRouter, WORLD_FOOTSTEP_GAIN } from './audio/worldAudio';
-import { normalizeDegrees } from './audio/spatial';
 import {
   applyPastedText,
   applyTextInput,
@@ -35,10 +34,12 @@ import {
 } from './input/textInput';
 import { formatCommandMenuLabel, type CommandDescriptor, type ModeInput } from './input/commandTypes';
 import { createMainCommandMenu, runGridCommand, type MainPaletteCommand } from './input/mainModeCommands';
-import { createCommandText, type CommandPrompt } from './input/commandText';
-import { resolveMainModeCommand, type MainModeCommand } from './input/mainCommandRouter';
+import { createCommandText } from './input/commandText';
+import { createCommandComposeController } from './input/commandComposeController';
+import { createDeviceSettingsDialog } from './input/deviceSettingsDialog';
+import { createMicrophoneGainEditor } from './input/microphoneGainEditor';
+import { climbCommand, resolveMainModeCommand, type MainModeCommand } from './input/mainCommandRouter';
 import { dispatchModeInput } from './input/modeDispatcher';
-import { handleListControlKey, handleMenuRowKey, restoreMenuRowIndex } from './input/listController';
 import { createAdminController } from './input/adminController';
 import { createGridSettingsController } from './input/gridSettingsController';
 import { createDoorControls } from './input/doorControls';
@@ -50,14 +51,12 @@ import {
   type MobileController,
   type MobileTextEntry,
 } from './input/mobileController';
-import { getEditSessionAction } from './input/editSession';
 import { createOptionSelector } from './input/optionSelector';
 import { createSoundLibraryController } from './input/soundLibraryController';
 import { createSoundCatalog } from './state/soundCatalog';
-import { createElevatorControls } from './items/types/elevator/controls';
 import { createConfirmationController } from './input/confirmationController';
-import { formatSteppedNumber, snapNumberToStep } from './input/numeric';
-import { adjustPropertyValue, applyNumericPropertyKey, announcePropertyValue } from './input/propertyControls';
+import { formatSteppedNumber } from './input/numeric';
+import { adjustPropertyValue, announcePropertyValue } from './input/propertyControls';
 import { type IncomingMessage, type MovementPolicy, type OutgoingMessage, type TextCommand } from './network/protocol';
 import { acceptWelcome } from './session/welcomeHandshake';
 import { createOnMessageHandler } from './network/messageHandlers';
@@ -69,17 +68,12 @@ import {
   MOVE_COOLDOWN_MS,
   createInitialState,
   type StructurePreset,
-  type GameMode,
   type PeerState,
   type WorldItem,
 } from './state/gameState';
-import {
-  buildWallEdgeIndex,
-  wallAcousticMixBetween,
-} from './state/structureGeometry';
+import type { GameMode } from './state/interfaceState';
 import {
   applyServerItemUiDefinitions,
-  getItemTypeGlobalProperties,
   getItemTypeSequence,
   getEditableItemPropertyKeys,
   getInspectItemPropertyKeys,
@@ -90,7 +84,9 @@ import {
   itemTypeLabel,
 } from './items/itemRegistry';
 import { createItemInteractionController } from './items/itemInteractionController';
+import { bindSessionMenuAccess } from './input/sessionMenuAccess';
 import { createItemPropertyEditor } from './items/itemPropertyEditor';
+import { createMenuCursor } from './input/menuCursor';
 import { createItemPropertyPresentation } from './items/itemPropertyPresentation';
 import { ItemBehaviorRegistry } from './items/types/behaviorRegistry';
 import { SettingsStore } from './settings/settingsStore';
@@ -99,7 +95,6 @@ import { getItemActions, playlistAction } from './input/itemActions';
 import { createItemActionRequests } from './items/itemActionRequests';
 import { createWorldReadouts, presentArrival } from './input/worldReadouts';
 import { getUserActions } from './input/userActions';
-import { ChatSubmissionController } from './input/chatSubmission';
 import { loadGridBranding } from './session/gridBranding';
 import { versionRefreshTarget } from './session/releaseVersion';
 import { createAuthController } from './session/authController';
@@ -121,10 +116,11 @@ const MIC_INPUT_GAIN_SCALE_MULTIPLIER = 2;
 const MIC_INPUT_GAIN_STEP = 0.05;
 const MIC_GAIN_METADATA = {
   valueType: 'number',
+  maxLength: 8,
+  tooltip: 'Change how strongly the microphone is heard in voice chat.',
   range: { min: MIC_CALIBRATION_MIN_GAIN, max: MIC_CALIBRATION_MAX_GAIN, step: MIC_INPUT_GAIN_STEP },
 };
 const HEARTBEAT_INTERVAL_MS = 10_000;
-const AUDIO_SUBSCRIPTION_REFRESH_MS = 500;
 const AUTH_POLICY_STORAGE_KEY = 'chgridAuthPolicy';
 
 declare global {
@@ -324,6 +320,8 @@ const TELEPORT_START_SOUND_URL = resolveIncomingSoundUrl(motionAudio.teleportSta
 const TELEPORT_START_GAIN = motionAudio.teleportStartGain;
 
 const state = createInitialState();
+const ui = state.ui;
+const setReplaceTextOnNextType = (value: boolean) => { ui.replaceTextOnNextType = value; };
 const renderer = new CanvasRenderer(dom.canvas);
 const audio = new AudioEngine();
 const settings = new SettingsStore();
@@ -331,56 +329,37 @@ const voiceMutes = new VoiceMutePreferences(settings);
 let worldGridSize = GRID_SIZE;
 let movementTickMs = MOVE_COOLDOWN_MS;
 let movementPolicy: MovementPolicy | null = null;
-let wallEdgeIndex = buildWallEdgeIndex(state.structures.values());
 let statusTimeout: number | null = null;
-let lastFocusedElement: Element | null = null;
 let lastAnnouncementText = '';
 let lastAnnouncementAt = 0;
 let chatHistoryGeneration = 0;
-let outputMode = settings.loadOutputMode();
 let activeGridName = DEFAULT_GRID_NAME;
 let receivedGridBranding = false;
 const messageBuffer: string[] = [];
 let messageCursor = -1;
-let privateChatTarget: string | null = null;
-let privateNicknameCompose = false;
-const acousticZoneRuntime = new AcousticZoneRuntime();
-let audioLayers: AudioLayerState = {
-  voice: true,
-  item: true,
-  media: true,
-  world: true,
-  navigation: true,
-};
+const worldAcousticStore = new WorldAcousticStore();
+const environmentProfiles = new EnvironmentProfiles();
+const voiceEnvironmentIds = new Map<string, EnvironmentSelection>();
+configureSourceEnvironments((source, position) => {
+  const anchor = source.acousticAnchorId ?? position?.acousticAnchorId;
+  const selection = source.environmentMode === 'listener'
+    ? { sourceEnvironmentId: worldAcousticStore.listenerEnvironmentId }
+    : source.environmentSelection ?? (anchor ? worldAcousticStore.environmentIds(anchor) ?? voiceEnvironmentIds.get(anchor) : undefined);
+  if (!selection) return {};
+  return {
+    source: environmentProfiles.get(selection.sourceEnvironmentId),
+    listener: environmentProfiles.get(worldAcousticStore.listenerEnvironmentId),
+  };
+});
+const audioLayerPreferences = createAudioLayerPreferences({ settings, apply: applyAudioLayerState });
+configureSourceOutputLayers(audioLayerPreferences.isEnabled);
 const travelatorPresentation = new TravelatorPresentation({
   position: () => state.player,
   startLoop: () => audio.startLoopingSample(TRAVELATOR_SOUNDS.slide, WORLD_FOOTSTEP_GAIN),
 });
 
-function wallAcousticMixTo(sourceX: number, sourceY: number, sourceZ: number) {
-  return wallAcousticMixBetween(
-    state.structures.values(),
-    { x: state.player.x, y: state.player.y, z: state.player.z },
-    { x: sourceX, y: sourceY, z: sourceZ },
-    wallEdgeIndex,
-  );
-}
-
-function resolveWorldAcousticMix(source: SpatialAudioPosition, listener: SpatialAudioPosition) {
-  const wall = wallAcousticMixBetween(state.structures.values(), listener, source, wallEdgeIndex);
-  const zone = acousticZoneRuntime.mix(listener.acousticZoneId, source.acousticZoneId, state.items);
-  return {
-    gain: zone.gain * wall.gain,
-    lowpassHz: Math.min(zone.lowpassHz, wall.lowpassHz),
-  };
-}
-
-function itemAcousticMix(item: WorldItem) {
-  const listener = currentListener();
-  return resolveWorldAcousticMix({
-    ...resolveWorldItemSourcePosition(item, listener.z, listener.x, listener.y),
-    acousticZoneId: worldItemAcousticZoneId(item, state),
-  }, listener);
+function resolveWorldAcousticMix(source: SpatialAudioPosition, _listener: SpatialAudioPosition) {
+  return worldAcousticStore.mix(source.acousticAnchorId ?? '');
 }
 
 const ambianceRuntime = new AmbianceRuntime(audio, resolveWorldAcousticMix, (reference) => {
@@ -389,101 +368,50 @@ const ambianceRuntime = new AmbianceRuntime(audio, resolveWorldAcousticMix, (ref
   return { id: sound.id, title: sound.name, url: resolveIncomingSoundUrl(reference), kind: sound.kind };
 });
 
-function reportLocalPlaybackFailure(itemId: string): void {
-  const item = state.items.get(itemId);
-  if (item) console.warn('Item audio playback failed', item.id, item.title);
-}
-
-const radioRuntime = new RadioStationRuntime(
-  audio,
-  getItemSpatialConfig,
-  itemAcousticMix,
-  (item) => acousticZoneRuntime.canTransmit(
-    state.player.acousticZoneId,
-    worldItemAcousticZoneId(item, state),
-    state.items,
-  ),
-  resolveIncomingSoundUrl,
-  reportLocalPlaybackFailure,
-);
-const itemEmitRuntime = new ItemEmitRuntime(
-  audio,
-  resolveIncomingSoundUrl,
-  getItemSpatialConfig,
-  itemAcousticMix,
-  (item) => acousticZoneRuntime.canTransmit(
-    state.player.acousticZoneId,
-    worldItemAcousticZoneId(item, state),
-    state.items,
-  ),
-  undefined,
-  reportLocalPlaybackFailure,
-);
-const elevatorAudioRuntime = new ElevatorAudioRuntime(
-  audio,
-  resolveIncomingSoundUrl,
-  getItemSpatialConfig,
-  () => state.elevatorItemId,
-  (item) => resolveWorldAcousticMix({
-    x: item.x, y: item.y, z: item.elevatorTravelZ ?? Number(item.params.currentZ), acousticZoneId: elevatorAcousticZoneId(item.id),
-  }, currentListener()),
-);
 const worldAudio = new WorldAudioRouter(
   audio,
   currentListener,
-  () => audioLayers.world,
+  () => audioLayerPreferences.isEnabled('world'),
   resolveWorldAcousticMix,
-  (source, listener) => acousticZoneRuntime.canTransmit(
-    listener.acousticZoneId,
-    source.acousticZoneId,
-    state.items,
-  ),
+  {
+    sendInterest: (playbackId, action) => signaling.send({ type: 'world_sound_interest', playbackId, action }),
+    applyPlans: message => worldAcousticStore.apply(message),
+  },
 );
 const peerTravelatorAudio = new PeerTravelatorAudio({
   startLoop: (source, listener) => audio.startLoopingSpatialSample(TRAVELATOR_SOUNDS.slide, source, listener, WORLD_FOOTSTEP_GAIN),
   canHear: (source, listener) => resolveWorldAcousticMix(source, listener).gain > 0,
 });
-let replaceTextOnNextType = false;
 let pendingEscapeDisconnect = false;
-let micGainLoopbackRestoreState: boolean | null = null;
-let settingsOwnsMicCapture = false;
 let mainHelpViewerLines: string[] = [];
 let helpViewerLines: string[] = [];
 let helpViewerIndex = 0;
 let helpViewerReturnMode: GameMode = 'normal';
 const commandPaletteCommands: Array<CommandDescriptor & { run: () => void | Promise<void> }> = [];
-let commandPaletteIndex = 0;
+const commandPaletteNavigation = createMenuCursor();
+const userListNavigation = createMenuCursor();
+const itemListNavigation = createMenuCursor();
+const addItemNavigation = createMenuCursor();
 let commandPaletteReturnMode: GameMode = 'normal';
 let commandPalettePeerId: string | undefined;
+let commandPaletteItemId: string | undefined;
 let mainCommandRows: Array<CommandDescriptor<MainPaletteCommand>> = [];
 const mainCommandMenu = createMainCommandMenu(packet => signaling.send(packet));
-let activeCommandPrompt: CommandPrompt | null = null;
 const commandText = createCommandText(packet => signaling.send(packet), (id, prompt, targetId) => {
-  if (state.mode !== (targetId ? 'listUsers' : 'normal')) return;
-  if (id === 'editNickname') {
-    state.mode = 'nickname';
-    replaceTextOnNextType = true;
-    updateStatus(`${prompt.label}: ${prompt.initial}`);
-    audio.sfxUiBlip();
-  } else {
-    startChat(prompt.title === prompt.label ? prompt.title : `${prompt.title}. ${prompt.label}`);
-    privateChatTarget = targetId ?? null;
-    privateNicknameCompose = id === 'openPrivateChat' && !targetId;
-  }
-  activeCommandPrompt = prompt;
-  state.nicknameInput = prompt.initial;
-  state.cursorPos = prompt.initial.length;
+  if (!state.session.running || deviceSettings.isOpen() || ui.mode !== (targetId ? 'listUsers' : 'normal')) return;
+  if (targetId && selectedReadoutId('users') !== targetId) return;
+  commandCompose.open(id, prompt, targetId);
 }, reason => { updateStatus(reason); audio.sfxUiCancel(); });
 
 function requestNormalCommands(ready: () => void): boolean {
   const owner = state.player.id;
-  const mode = state.mode;
+  const mode = ui.mode;
   if (!owner) return false;
   return mainCommandMenu.open({
     mainHelpAvailable: mainHelpViewerLines.length > 0,
     chatMessageCount: messageBuffer.length > 0,
   }, rows => {
-    if (!state.running || state.player.id !== owner || state.mode !== mode) return;
+    if (!state.session.running || state.player.id !== owner || ui.mode !== mode) return;
     mainCommandRows = rows;
     ready();
   });
@@ -492,9 +420,9 @@ function requestNormalCommands(ready: () => void): boolean {
 function presentNormalCommands(): void {
   const commands = getAvailableCommandPaletteEntriesForMode('normal');
   commandPaletteCommands.splice(0, commandPaletteCommands.length, ...commands);
-  commandPaletteIndex = 0;
+  commandPaletteNavigation.open(commands);
   if (!commands.length) {
-    state.mode = 'normal';
+    ui.mode = 'normal';
     updateStatus('No commands available.');
     audio.sfxUiCancel();
     return;
@@ -511,12 +439,6 @@ let connectionAbort: AbortController | null = null;
 let activeServerInstanceId: string | null = null;
 let reloadScheduledForVersionMismatch = false;
 let peerListenGainByNickname = settings.loadPeerListenGains();
-let lastSubscriptionRefreshAt = 0;
-let lastSubscriptionRefreshTileX = Math.round(state.player.x);
-let lastSubscriptionRefreshTileY = Math.round(state.player.y);
-let lastSubscriptionRefreshTileZ = state.player.z;
-let subscriptionRefreshInFlight = false;
-let subscriptionRefreshPending = false;
 let activeTeleportLoopStop: (() => void) | null = null;
 let activeTeleportLoopToken = 0;
 let mobileControls: MobileController | null = null;
@@ -525,31 +447,48 @@ let activeTeleport: TeleportTravel | null = null;
 const signalingProtocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
 const signalingUrl = `${signalingProtocol}://${window.location.host}${withBase('ws')}`;
 const signaling = new SignalingClient(signalingUrl, handleSignalingStatus);
-const chatSubmission = new ChatSubmissionController({
-  getDraft: () => state.mode === 'chat' ? state.nicknameInput : null,
-  send: (packet) => signaling.send(packet),
-  complete: () => {
-    state.mode = privateChatTarget ? 'listUsers' : 'normal';
-    privateChatTarget = null;
-    privateNicknameCompose = false;
-    state.nicknameInput = '';
-    state.cursorPos = 0;
+const localTextEditor = {
+  state: ui,
+  setReplace: setReplaceTextOnNextType,
+  text: applyTextInputEdit,
+};
+const focusGrid = () => dom.canvas.focus({ preventScroll: true });
+const commandCompose = createCommandComposeController({
+  ...localTextEditor, focusGrid: () => { if (!deviceSettings.isOpen()) focusGrid(); },
+  send: packet => signaling.send(packet),
+  status: updateStatus,
+  blip: () => audio.sfxUiBlip(),
+  cancel: () => audio.sfxUiCancel(),
+  confirm: () => audio.sfxUiConfirm(),
+});
+const microphoneGain = createMicrophoneGainEditor({
+  ...localTextEditor, metadata: MIC_GAIN_METADATA,
+  available: () => state.session.running && ui.mode === 'normal' && state.session.commandAccess?.openMicGainEdit === true && !deviceSettings.isOpen(),
+  active: () => ui.mode === 'micGainEdit',
+  enter: () => { ui.mode = 'micGainEdit'; focusGrid(); },
+  leave: () => { ui.mode = 'normal'; if (!deviceSettings.isOpen()) focusGrid(); },
+  ensureCapture: () => microphoneCapture.ensureForLocalUse(),
+  releaseUnusedCapture: () => {
+    if (!audio.isLoopbackEnabled() && !deviceSettings.isOpen() && !state.session.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
   },
-  error: (message) => {
-    updateStatus(message);
-    audio.sfxUiCancel();
-  },
+  getLoopback: () => audio.isLoopbackEnabled(),
+  setLoopback: enabled => audio.setLoopbackEnabled(enabled),
+  getGain: () => audio.getOutboundInputGain(),
+  setGain: gain => audio.setOutboundInputGain(gain),
+  persistGain: persistMicInputGain,
+  status: updateStatus,
+  cue: ok => ok ? audio.sfxUiBlip() : audio.sfxUiCancel(),
   confirm: () => audio.sfxUiConfirm(),
 });
 
 const peerManager = new PeerManager(audio, updateStatus, {
-  isSessionRunning: () => state.running,
+  isSessionRunning: () => state.session.running,
   requestToken: () => {
-    if (state.serverCapabilities.includes('livekit_voice')) signaling.send({ type: 'livekit_token_request' });
+    if (state.session.serverCapabilities.includes('livekit_voice')) signaling.send({ type: 'livekit_token_request' });
   },
 });
 
-peerManager.setVoiceMuteResolver((peer) => voiceMutes.isMuted(state.peers.get(peer.id) ?? peer));
+peerManager.setVoiceMuteResolver((peer) => voiceMutes.isMuted(state.world.peers.get(peer.id) ?? peer));
 
 const teleportTransition = new TeleportTransitionController({
   setWorldTransitionGain: (gain, durationMs) => audio.setWorldTransitionGain(gain, durationMs),
@@ -562,8 +501,8 @@ const teleportTransition = new TeleportTransitionController({
     } : null;
     stopTeleportLoopAudio();
     const token = ++activeTeleportLoopToken;
-    for (const key of MOVEMENT_KEYS) state.keysPressed[key] = false;
-    void audio.startLoopingSample(TELEPORT_START_SOUND_URL, TELEPORT_START_GAIN).then((stop) => {
+    ui.releaseKeys(MOVEMENT_KEYS);
+    void audio.startLoopingSample(TELEPORT_START_SOUND_URL, TELEPORT_START_GAIN, { localFeedback: true }).then((stop) => {
       if (teleportTransition.isActive() && token === activeTeleportLoopToken) activeTeleportLoopStop = stop;
       else stop?.();
     });
@@ -586,13 +525,9 @@ const teleportTransition = new TeleportTransitionController({
   },
 });
 
-/** Refresh local presentation state for world sounds. Voice uses grid projections. */
-function refreshAcousticModel(): void {
-  acousticZoneRuntime.sync(state.items.values());
-}
 const mediaSession = new MediaSession({
   isVoiceSendAllowed: () => authController.getVoiceSendAllowed(),
-  state,
+  isRunning: () => state.session.running,
   audio,
   peerManager,
   settings,
@@ -608,16 +543,13 @@ const mediaSession = new MediaSession({
   micInputGainStep: MIC_INPUT_GAIN_STEP,
 });
 const microphoneCapture = createMicrophoneCapture({
-  isRunning: () => state.running,
-  isVoiceConfigured: () => state.serverCapabilities.includes('livekit_voice'),
+  isRunning: () => state.session.running,
+  isVoiceConfigured: () => state.session.serverCapabilities.includes('livekit_voice'),
   isVoiceSendAllowed: () => authController.getVoiceSendAllowed(),
   hasCapture: () => mediaSession.getOutboundStream() !== null,
   preferredInputDeviceId: () => mediaSession.getPreferredInputDeviceId(),
   checkPermission: checkMicPermission,
-  startCapture: async (deviceId) => {
-    await mediaSession.setupLocalMedia(deviceId);
-    authController.applyVoiceSendPermission();
-  },
+  startCapture: (deviceId) => mediaSession.setupLocalMedia(deviceId),
   stopCapture: () => mediaSession.stopLocalMedia(),
   onPermissionRequired: () => setConnectionStatus('Microphone access is required.'),
   onFailure: (error) => {
@@ -629,23 +561,36 @@ const microphoneCapture = createMicrophoneCapture({
 const itemBehaviorRegistry = new ItemBehaviorRegistry({
   state,
   audio,
-  signalingSend: (message) => signaling.send(message),
+  listener: currentListener,
+  isSessionRunning: () => state.session.running,
+  isItemAudioEnabled: () => audioLayerPreferences.isEnabled('item'),
+  resolveSoundUrl: resolveIncomingSoundUrl,
+  itemAcousticMix: id => worldAcousticStore.mix(id),
+  refreshItemAudio: () => refreshAudioSubscriptions(true),
+  updateWorldItem: item => state.world.upsert('items', item),
+  occupyElevator: id => state.player.occupyElevator(id),
+  pushChatMessage,
+  choices: {
+    open: request => optionSelector.open(request),
+    close: request => optionSelector.close(request),
+    refresh: (active, next) => optionSelector.refresh(active, next),
+  },
+  signalingSend: (message) => signaling.sendRegistered(message),
   requestPropertyChange: (change) => itemPropertyEditor.requestPropertyChange(change),
   updateStatus,
   openHelpViewer: (lines, returnMode) => openHelpViewer(lines, returnMode),
   withBase,
-  getWallAcousticMix: (sourceX, sourceY, sourceZ) => wallAcousticMixTo(sourceX, sourceY, sourceZ),
   confirm: (request) => confirmationController.open(request),
   closeConfirmation: (request) => confirmationController.close(request),
   applyTextInputEdit,
-  setReplaceTextOnNextType: (value) => { replaceTextOnNextType = value; },
+  setReplaceTextOnNextType,
 });
 
-audio.setOutputMode(outputMode);
+audio.setOutputMode(settings.loadOutputMode());
 audio.setSpatialMode(settings.loadSpatialMode());
 
 audio.setVoiceEffects(settings.loadVoiceEffects());
-loadAudioLayerState();
+audio.setVoiceLayerEnabled(audioLayerPreferences.isEnabled('voice'));
 loadMicInputGain();
 loadMasterVolume();
 void loadHelp();
@@ -675,7 +620,6 @@ const itemPropertyPresentation = createItemPropertyPresentation();
 const getItemPropertyValue = itemPropertyPresentation.getItemPropertyValue;
 const isItemPropertyEditable = itemPropertyPresentation.isItemPropertyEditable;
 const describeItemPropertyHelp = itemPropertyPresentation.describeItemPropertyHelp;
-const validateNumericItemPropertyInput = itemPropertyPresentation.validateNumericItemPropertyInput;
 const authController = createAuthController({
   dom,
   authPolicyStorageKey: AUTH_POLICY_STORAGE_KEY,
@@ -683,14 +627,11 @@ const authController = createAuthController({
   authSessionCookieClearUrl: AUTH_SESSION_COOKIE_CLEAR_URL,
   authSessionCookieClientHeader: AUTH_SESSION_COOKIE_CLIENT_HEADER,
   initialAuthUsername: settings.loadAuthUsername(),
-  isRunning: () => state.running,
-  isVoiceConfigured: () => state.serverCapabilities.includes('livekit_voice'),
-  isMuted: () => state.isMuted,
+  isRunning: () => state.session.running,
+  isVoiceConfigured: () => state.session.serverCapabilities.includes('livekit_voice'),
   isConnecting: () => mediaSession.isConnecting(),
   setConnecting: (value) => mediaSession.setConnecting(value),
-  applyMuteToTrack: (muted) => {
-    mediaSession.applyMuteToTrack(muted);
-  },
+  onVoiceGrant: () => mediaSession.applyMicrophonePolicy(),
   signalingSend: (message) => signaling.send(message),
   disconnect,
   saveAuthUsername: (username) => {
@@ -700,16 +641,13 @@ const authController = createAuthController({
   updateStatus,
   pushChatMessage,
   clearChatHistory: () => {
-    chatSubmission.reset();
+    commandCompose.reset();
     messageBuffer.length = 0;
     messageCursor = -1;
     chatHistoryGeneration += 1;
     lastAnnouncementText = '';
     lastAnnouncementAt = 0;
-    privateChatTarget = null;
-    privateNicknameCompose = false;
-    state.nicknameInput = '';
-    state.cursorPos = 0;
+    ui.setDraft('');
     dom.status.textContent = '';
   },
   onServerAdminMenuActions: (actions) => {
@@ -719,33 +657,39 @@ const authController = createAuthController({
 });
 const adminController = createAdminController({
   openGridSettings: () => gridSettingsController.open(),
-  state,
+  state: ui,
   signalingSend: (message) => signaling.send(message),
   announceMenuEntry,
   updateStatus,
   sfxUiBlip: () => audio.sfxUiBlip(),
   sfxUiCancel: () => audio.sfxUiCancel(),
   applyTextInputEdit,
-  setReplaceTextOnNextType: (value) => {
-    replaceTextOnNextType = value;
-  },
+  setReplaceTextOnNextType,
+});
+const coordinateEditor = createCoordinateEditor({
+  state: ui, status: updateStatus, blip: () => audio.sfxUiBlip(), cancel: () => audio.sfxUiCancel(),
+  focus: () => dom.canvas.focus({ preventScroll: true }), applyTextInputEdit,
+  setReplaceTextOnNextType,
 });
 const gridSettingsController = createGridSettingsController({
-  state, send: message => signaling.send(message), status: updateStatus,
+  openCoordinates: request => coordinateEditor.open(request),
+  closeCoordinates: request => coordinateEditor.close(request),
+  state: ui, send: message => signaling.send(message), status: updateStatus,
   blip: () => audio.sfxUiBlip(),
   cue: success => { if (success) audio.sfxUiBlip(); else audio.sfxUiCancel(); },
-  back: () => adminController.openAdminMenu(), applyTextInputEdit,
+  back: announce => adminController.openAdminMenu(announce), applyTextInputEdit,
   focusGrid: () => dom.canvas.focus({ preventScroll: true }),
-  setReplaceTextOnNextType: value => { replaceTextOnNextType = value; },
+  setReplaceTextOnNextType,
 });
 const effectPreview = new EffectPreview(audio, updateStatus);
 let previewingMicrophone = false;
 const effectEditor = createEffectEditor({
-  enter: () => { state.mode = 'effectSelect'; }, active: () => state.mode === 'effectSelect',
-  text: { state, applyTextInputEdit, setReplaceTextOnNextType: value => { replaceTextOnNextType = value; } },
+  enter: () => { ui.mode = 'effectSelect'; },
+  active: () => ui.mode === 'effectSelect' || (ui.mode === 'commandPalette' && commandPaletteReturnMode === 'effectSelect'),
+  text: { state: ui, applyTextInputEdit, setReplaceTextOnNextType },
   send: packet => signaling.send(packet), status: updateStatus, blip: () => audio.sfxUiBlip(), cancel: () => audio.sfxUiCancel(),
   voice: () => audio.getVoiceEffects(),
-  quickActive: () => state.mode === 'normal',
+  quickActive: () => ui.mode === 'normal',
   voiceAdjusted: atDefault => audio.sfxEffectLevel(atDefault),
   applyVoice: (chain, index) => { audio.setVoiceEffects(chain, index); settings.saveVoiceEffects(chain); },
   preview: (target, id, chain) => {
@@ -756,9 +700,9 @@ const effectEditor = createEffectEditor({
       else updateStatus('Enable the microphone to preview voice effects.');
       return;
     }
-    const item = state.items.get(id);
-    const ambiance = state.ambiances.get(id);
-    const url = target === 'item'
+    const item = state.world.items.get(id);
+    const ambiance = state.world.ambiances.get(id);
+    const url = target === 'platform' || target === 'region' ? resolveIncomingSoundUrl('/sounds/roll.ogg') : target === 'item'
       ? resolveIncomingSoundUrl(String(item?.soundPlayback?.url ?? item?.params.emitSound ?? item?.emitSound ?? ''))
       : ambianceRuntime.soundType(ambiance?.soundId ?? '')?.url;
     void effectPreview.toggle(url ?? '', chain);
@@ -767,31 +711,25 @@ const effectEditor = createEffectEditor({
   stopPreview: () => { effectPreview.stop(); if (previewingMicrophone) audio.setLoopbackEnabled(false); previewingMicrophone = false; },
 });
 const optionSelector = createOptionSelector({
-  state,
+  state: ui,
   announceMenuEntry,
   updateStatus,
   blip: () => audio.sfxUiBlip(),
   cancel: () => audio.sfxUiCancel(),
 });
 const soundLibrary = createSoundLibraryController({
-  state, status: updateStatus, announce: announceMenuEntry, focus: () => dom.canvas.focus(),
-  applyTextInputEdit, setReplaceTextOnNextType: value => { replaceTextOnNextType = value; },
+  state: ui, status: updateStatus, announce: announceMenuEntry, focus: () => dom.canvas.focus(),
+  applyTextInputEdit, setReplaceTextOnNextType,
   confirm: request => confirmationController.open(request),
+  closeConfirmation: request => confirmationController.close(request),
   send: message => signaling.send(message),
   url: resolveIncomingSoundUrl,
   blip: () => audio.sfxUiBlip(),
-  previewVolume: () => audio.getMasterVolume() / 100,
-});
-const elevatorControls = createElevatorControls({
-  state,
-  choose: (request) => optionSelector.open(request),
-  closeChoice: (request) => optionSelector.close(request),
-  refreshChoice: (active, next) => optionSelector.refresh(active, next),
-  send: (packet) => signaling.send(packet),
-  updateStatus,
+  cue: ok => { if (ok) audio.sfxUiConfirm(); else audio.sfxUiCancel(); },
+  createPreview: (url, signal) => audio.createUiMedia(url, { preload: 'metadata', signal }),
 });
 const confirmationController = createConfirmationController({
-  state,
+  state: ui,
   announceMenuEntry,
   updateStatus,
   blip: () => audio.sfxUiBlip(),
@@ -799,25 +737,27 @@ const confirmationController = createConfirmationController({
 });
 const doorControls = createDoorControls({
   sendBuilder: (packet) => signaling.send(packet),
-  getFields: () => state.builderCatalog.door ?? [],
+  getFields: () => state.session.builderCatalog.door ?? [],
   blip: () => audio.sfxUiBlip(),
-  textState: state,
+  textState: ui,
   applyTextInputEdit,
-  setReplaceTextOnNextType: (value) => { replaceTextOnNextType = value; },
-  getMode: () => state.mode,
-  setMode: (mode) => { state.mode = mode; },
-  getWall: (id) => state.structures.get(id),
+  setReplaceTextOnNextType,
+  getMode: () => ui.mode,
+  setMode: (mode) => { ui.mode = mode; },
+  getWall: (id) => state.world.structures.get(id),
   send: (message) => signaling.send(message),
   choose: (request): void => worldBuilderController.openOptionSelector(request),
   closeChoice: (request) => optionSelector.close(request),
   confirm: (request): void => worldBuilderController.openConfirmation(request),
-  status: updateStatus, normal: () => { state.mode = 'normal'; },
+  closeConfirmation: request => confirmationController.close(request),
+  status: updateStatus, normal: () => { ui.mode = 'normal'; },
   focusGrid: () => dom.canvas.focus(),
   cue: (success) => success ? audio.sfxUiConfirm() : audio.sfxUiCancel(),
   keypadSound: (name) => audio.playSample(resolveIncomingSoundUrl(`/sounds/${name}.ogg`), 1, 0, true),
 });
 const worldBuilderController = createWorldBuilderController({
   openEffects: (id, back) => effectEditor.open('ambiance', id, back),
+  openEnvironmentEffects: (target, id, back) => effectEditor.open(target, id, back),
   editDoors: doorControls.edit,
   state,
   send: (message) => signaling.send(message),
@@ -827,9 +767,7 @@ const worldBuilderController = createWorldBuilderController({
   confirm: () => audio.sfxUiConfirm(),
   cancel: () => audio.sfxUiCancel(),
   applyTextInputEdit,
-  setReplaceTextOnNextType: (value) => {
-    replaceTextOnNextType = value;
-  },
+  setReplaceTextOnNextType,
   openOptionSelector: (request) => optionSelector.open(request),
   openSoundPicker: (request) => {
     soundLibrary.open(request);
@@ -843,11 +781,11 @@ const worldBuilderController = createWorldBuilderController({
 });
 const itemActionRequests = createItemActionRequests({
   send: (packet) => signaling.send(packet),
-  context: () => `${state.mode}:${state.player.id}`,
+  context: () => `${ui.mode}:${state.player.id}`,
 });
 const worldReadouts = createWorldReadouts({
   send: (packet) => signaling.send(packet),
-  context: () => `${state.mode}:${state.player.id}:${state.running}`,
+  context: () => `${ui.mode}:${state.player.id}:${state.session.running}`,
 });
 const itemInteractionController = createItemInteractionController({
   onBeginProperties: () => itemPropertyEditor.reset(),
@@ -868,6 +806,7 @@ const itemInteractionController = createItemInteractionController({
   pickupDropItem,
   secondaryUseItem: (item) => secondaryUseItem(item),
   openConfirmation: (request) => confirmationController.open(request),
+  closeConfirmation: request => confirmationController.close(request),
 });
 
 /** Toggles updates panel visibility and syncs associated ARIA state. */
@@ -984,7 +923,7 @@ async function loadChangelog(): Promise<void> {
 
 /** Announces status text via ARIA with brief de-duplication and auto-clear timing. */
 function updateStatus(message: string): void {
-  if (!state.running) {
+  if (!state.session.running) {
     return;
   }
   const normalized = String(message)
@@ -1021,19 +960,6 @@ function setConnectionStatus(message: string): void {
 /** Enables/disables the connect button based on state and nickname validity. */
 function updateConnectAvailability(): void {
   authController.updateConnectAvailability();
-}
-
-/** Restores persisted outbound effect levels from local storage. */
-/** Restores local audio-layer toggles and applies initial voice-layer state. */
-function loadAudioLayerState(): void {
-  audioLayers = settings.loadAudioLayers();
-  ambianceRuntime.update(state.ambiances.values(), currentListener(), audioLayers.world && state.running);
-  audio.setVoiceLayerEnabled(audioLayers.voice);
-}
-
-/** Persists current audio-layer toggles to local storage. */
-function persistAudioLayerState(): void {
-  settings.saveAudioLayers(audioLayers);
 }
 
 /** Clamps microphone input gain to the supported calibration bounds. */
@@ -1094,67 +1020,36 @@ function setPeerListenGainForNickname(nickname: string, gain: number): void {
 
 /** Applies stored listen-gain preferences to currently known peer runtimes. */
 function applyConfiguredPeerListenGains(): void {
-  for (const [peerId, peerState] of state.peers.entries()) {
+  for (const [peerId, peerState] of state.world.peers.entries()) {
     peerManager.setPeerListenGain(peerId, getPeerListenGainForNickname(peerState.nickname));
   }
 }
 
 /** Applies current layer toggles to peer voice, media streams, and item emitters. */
-async function applyAudioLayerState(): Promise<void> {
-  ambianceRuntime.update(state.ambiances.values(), currentListener(), audioLayers.world && state.running);
-  audio.setVoiceLayerEnabled(audioLayers.voice);
-  if (audioLayers.voice) {
+async function applyAudioLayerState(layers: Readonly<AudioLayerState>, isCurrent: () => boolean): Promise<void> {
+  if (!layers.world) worldAudio.cleanup();
+  ambianceRuntime.update(state.world.ambiances.values(), currentListener(), layers.world && state.session.running);
+  audio.setVoiceLayerEnabled(layers.voice);
+  if (layers.voice) {
     await peerManager.resumeRemoteAudio();
   } else {
     peerManager.suspendRemoteAudio();
   }
-  const listenerPosition = currentListener();
-  await radioRuntime.setLayerEnabled(audioLayers.media, state.items.values(), listenerPosition);
-  await itemEmitRuntime.setLayerEnabled(audioLayers.item, state.items.values(), listenerPosition);
-  await elevatorAudioRuntime.setLayerEnabled(audioLayers.item, state.items.values(), listenerPosition);
+  if (isCurrent()) await itemBehaviorRegistry.applyAudioLayers(layers);
 }
 
-/** Refresh nearby audio sources as the listener walks or travels past them. */
-async function refreshAudioSubscriptions(force = false): Promise<void> {
-  if (!state.running) return;
-  const now = Date.now();
-  const listener = currentListener();
-  const tileX = Math.round(listener.x);
-  const tileY = Math.round(listener.y);
-  const tileZ = Math.round(listener.z);
-  const moved = tileX !== lastSubscriptionRefreshTileX || tileY !== lastSubscriptionRefreshTileY || tileZ !== lastSubscriptionRefreshTileZ;
-  if (!force && !moved && now - lastSubscriptionRefreshAt < AUDIO_SUBSCRIPTION_REFRESH_MS) {
-    return;
-  }
-  if (subscriptionRefreshInFlight) {
-    subscriptionRefreshPending = true;
-    return;
-  }
-  subscriptionRefreshInFlight = true;
-  lastSubscriptionRefreshAt = now;
-  lastSubscriptionRefreshTileX = tileX;
-  lastSubscriptionRefreshTileY = tileY;
-  lastSubscriptionRefreshTileZ = tileZ;
-  try {
-    await radioRuntime.sync(state.items.values(), listener);
-    await itemEmitRuntime.sync(state.items.values(), listener);
-    await elevatorAudioRuntime.sync(state.items.values(), listener);
-  } finally {
-    subscriptionRefreshInFlight = false;
-    if (subscriptionRefreshPending) {
-      subscriptionRefreshPending = false;
-      void refreshAudioSubscriptions(true);
-    }
-  }
+function refreshAudioSubscriptions(force = false): Promise<void> {
+  return itemBehaviorRegistry.refreshAudio(force);
 }
-
 
 /** Toggles a single audio layer and applies the change immediately. */
 function toggleAudioLayer(layer: keyof AudioLayerState): void {
-  audioLayers = { ...audioLayers, [layer]: !audioLayers[layer] };
-  persistAudioLayerState();
-  if (layer !== 'navigation') void applyAudioLayerState();
-  updateStatus(`${layer} layer ${audioLayers[layer] ? 'on' : 'off'}.`);
+  const enabled = audioLayerPreferences.toggle(layer);
+  if (layer !== 'navigation') {
+    refreshSourceOutputLayers();
+    void audioLayerPreferences.apply().catch(error => console.error('Could not apply audio layers.', error));
+  }
+  updateStatus(`${layer} layer ${enabled ? 'on' : 'off'}.`);
   audio.sfxUiBlip();
 }
 
@@ -1163,7 +1058,7 @@ function handleSignalingStatus(message: string): void {
   if (message === 'Connected.') {
     return;
   }
-  if (message === 'Disconnected.' && state.running && !reconnectInFlight) {
+  if (message === 'Disconnected.' && state.session.running && !reconnectInFlight) {
     reportConnectionStatus('Disconnected from server. Reconnecting...');
     void reconnectAfterSocketClose();
     return;
@@ -1298,19 +1193,6 @@ function itemLabel(item: WorldItem): string {
   return `${item.title} (${itemTypeLabel(item.type)})`;
 }
 
-/** Resolves effective spatial audio configuration for an item, with global fallbacks. */
-function getItemSpatialConfig(item: WorldItem): { range: number; directional: boolean; facingDeg: number } {
-  const global = getItemTypeGlobalProperties(item.type);
-  const rawParamRange = Number(item.params.emitRange);
-  const rawGlobalRange = Number(global.emitRange);
-  const rawRange = Number.isFinite(rawParamRange) && rawParamRange > 0 ? rawParamRange : rawGlobalRange;
-  const range = Number.isFinite(rawRange) && rawRange > 0 ? rawRange : 15;
-  const directional = typeof item.params.directional === 'boolean' ? item.params.directional : global.directional === true;
-  const rawFacing = Number(item.params.facing ?? 0);
-  const facingDeg = Number.isFinite(rawFacing) ? normalizeDegrees(rawFacing) : 0;
-  return { range, directional, facingDeg };
-}
-
 /** Enters help-view mode and announces the first help line. */
 function openHelpViewer(lines: string[], returnMode: GameMode = 'normal'): void {
   if (lines.length === 0) {
@@ -1320,7 +1202,7 @@ function openHelpViewer(lines: string[], returnMode: GameMode = 'normal'): void 
   }
   helpViewerLines = lines;
   helpViewerReturnMode = returnMode;
-  state.mode = 'helpView';
+  ui.mode = 'helpView';
   helpViewerIndex = 0;
   updateStatus(helpViewerLines[helpViewerIndex]);
   audio.sfxUiBlip();
@@ -1328,7 +1210,7 @@ function openHelpViewer(lines: string[], returnMode: GameMode = 'normal'): void 
 
 /** Returns held items and items occupying the current square for action selection. */
 function getCurrentInteractionItems(): WorldItem[] {
-  return itemActionRequests.order().map(id => state.items.get(id)).filter((item): item is WorldItem => Boolean(item));
+  return itemActionRequests.order().map(id => state.world.items.get(id)).filter((item): item is WorldItem => Boolean(item));
 }
 
 /** Opens the shared item-selection flow for the provided context and items. */
@@ -1349,11 +1231,6 @@ function beginItemProperties(item: WorldItem, showAll = false): void {
   itemInteractionController.beginItemProperties(item, showAll);
 }
 
-/** Recomputes visible property rows for the active item-property view after item updates. */
-function recomputeActiveItemPropertyKeys(itemId: string): void {
-  itemInteractionController.recomputeActiveItemPropertyKeys(itemId);
-}
-
 /** Sends an item-use request for the selected item. */
 function useItem(item: WorldItem): void {
   signaling.send({ type: 'item_use', itemId: item.id });
@@ -1365,54 +1242,52 @@ function secondaryUseItem(item: WorldItem): void {
 }
 
 /** Returns the active text-input max length for the current UI mode, if applicable. */
-function textInputMaxLengthForMode(mode: typeof state.mode): number | null {
+function textInputMaxLengthForMode(mode: typeof ui.mode): number | null {
+  if (mode === 'coordinateAxisEdit') return coordinateEditor.getTextEntry()?.maxLength ?? null;
   const itemTextEntry = itemBehaviorRegistry.getTextEntry();
-  if (itemTextEntry && mode === state.mode) return itemTextEntry.maxLength;
+  if (itemTextEntry && mode === ui.mode) return itemTextEntry.maxLength;
   if (mode === 'doorSettingsEdit' && !doorControls.isSecretSettingsEdit()) return doorControls.getSettingsTextEntry()?.maxLength ?? null;
-  if ((mode === 'nickname' || mode === 'chat') && activeCommandPrompt) return activeCommandPrompt.maxLength;
-  if (mode === 'nickname') return state.textPolicy?.nicknameInputMaxLength ?? 0;
-  if (mode === 'chat') return (privateChatTarget ? state.textPolicy?.messageMaxLength : state.textPolicy?.composeMaxLength) ?? 0;
+  if (mode === 'nickname' || mode === 'chat') return commandCompose.getTextEntry()?.maxLength ?? null;
   if (mode === 'itemPropertyEdit') {
-    const item = state.selectedItemId ? state.items.get(state.selectedItemId) : undefined;
-    const key = state.editingPropertyKey;
-    return item && key ? getItemPropertyMetadata(item.type, key)?.maxLength ?? 500 : 500;
+    return itemPropertyEditor.getTextEntry()?.maxLength ?? null;
   }
-  if (mode === 'micGainEdit') return 8;
+  if (mode === 'micGainEdit') return microphoneGain.getTextEntry()?.maxLength ?? null;
   if (mode === 'effectSelect') return effectEditor.getTextEntry()?.maxLength ?? null;
   if (mode === 'soundLibrary') return soundLibrary.getTextEntry()?.maxLength ?? null;
-  if (mode === 'adminRoleNameEdit') return adminController.roleNameField()?.maxLength ?? null;
+  if (mode === 'adminRoleNameEdit') return adminController.getRoleNameTextEntry()?.maxLength ?? null;
   if (mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry()?.maxLength ?? null;
-  if (mode === 'checkpointLabel') return state.checkpointUi?.labelField.maxLength ?? 0;
+  if (mode === 'checkpointLabel') return worldBuilderController.getEditingCheckpointMaxLength();
   const draftEditor = worldBuilderController.draftTextEditor(mode);
   if (draftEditor) return draftEditor.getEditingMaxLength();
   if (mode === 'worldBuilderPlatformEdit') return worldBuilderController.getEditingPlatformMaxLength();
-  if (mode === 'worldBuilderPropertyEdit') return 200;
-  if (mode === 'worldBuilderAmbianceEdit' || mode === 'worldBuilderRegionEdit') return 100;
+  if (mode === 'worldBuilderPropertyEdit') return worldBuilderController.getEditingWallMaxLength();
+  if (mode === 'worldBuilderAmbianceEdit') return worldBuilderController.getEditingAmbianceMaxLength();
+  if (mode === 'worldBuilderRegionEdit') return worldBuilderController.getEditingRegionMaxLength();
   return null;
 }
 
 /** Applies pasted text into whichever mode currently owns the shared text edit buffer. */
 function pasteIntoActiveTextInput(raw: string): boolean {
-  const maxLength = textInputMaxLengthForMode(state.mode);
+  const maxLength = textInputMaxLengthForMode(ui.mode);
   if (maxLength === null) {
     return false;
   }
-  const result = applyPastedText(raw, state.nicknameInput, state.cursorPos, maxLength, replaceTextOnNextType);
+  const result = applyPastedText(raw, ui.nicknameInput, ui.cursorPos, maxLength, ui.replaceTextOnNextType);
   if (!result.handled) return false;
-  if (state.mode === 'chat' && result.newString !== state.nicknameInput) chatSubmission.reset();
-  state.nicknameInput = result.newString;
-  state.cursorPos = result.newCursorPos;
-  replaceTextOnNextType = result.replaceTextOnNextType;
+  if (ui.mode === 'chat' && result.newString !== ui.nicknameInput) commandCompose.resetDelivery();
+  ui.setDraft(result.newString, result.newCursorPos);
+  ui.replaceTextOnNextType = result.replaceTextOnNextType;
   return true;
 }
 
 /** Whether the current mode uses the shared single-line text editing pipeline. */
-function isTextEditingMode(mode: typeof state.mode): boolean {
+function isTextEditingMode(mode: typeof ui.mode): boolean {
   return (
     (mode === 'doorSettingsEdit' && !doorControls.isSecretSettingsEdit()) ||
     mode === 'nickname' ||
     mode === 'chat' ||
-    (mode === state.mode && itemBehaviorRegistry.getTextEntry() !== null) ||
+    (mode === ui.mode && itemBehaviorRegistry.getTextEntry() !== null) ||
+    mode === 'coordinateAxisEdit' ||
     mode === 'itemPropertyEdit' ||
     mode === 'micGainEdit' ||
     (mode === 'effectSelect' && effectEditor.getTextEntry() !== null) ||
@@ -1431,40 +1306,38 @@ function isTextEditingMode(mode: typeof state.mode): boolean {
 /** Applies keyboard edits to the shared text buffer and emits cursor/deletion speech hints. */
 function applyTextInputEdit(code: string, key: string, maxLength: number, ctrlKey = false, allowReplaceOnNextType = false): void {
   if (ctrlKey && code === 'KeyA') {
-    replaceTextOnNextType = true;
-    state.cursorPos = state.nicknameInput.length;
-    updateStatus(`${state.nicknameInput} selected`);
+    ui.replaceTextOnNextType = true;
+    ui.cursorPos = ui.nicknameInput.length;
+    updateStatus(`${ui.nicknameInput} selected`);
     return;
   }
   if (ctrlKey && code === 'ArrowLeft') {
-    state.cursorPos = moveCursorWordLeft(state.nicknameInput, state.cursorPos);
-    const spoken = describeCursorWordOrCharacter(state.nicknameInput, state.cursorPos);
+    ui.cursorPos = moveCursorWordLeft(ui.nicknameInput, ui.cursorPos);
+    const spoken = describeCursorWordOrCharacter(ui.nicknameInput, ui.cursorPos);
     if (spoken) updateStatus(spoken);
     return;
   }
   if (ctrlKey && code === 'ArrowRight') {
-    state.cursorPos = moveCursorWordRight(state.nicknameInput, state.cursorPos);
-    const spoken = describeCursorWordOrCharacter(state.nicknameInput, state.cursorPos);
+    ui.cursorPos = moveCursorWordRight(ui.nicknameInput, ui.cursorPos);
+    const spoken = describeCursorWordOrCharacter(ui.nicknameInput, ui.cursorPos);
     if (spoken) updateStatus(spoken);
     return;
   }
 
-  const beforeText = state.nicknameInput;
-  const beforeCursor = state.cursorPos;
+  const beforeText = ui.nicknameInput;
+  const beforeCursor = ui.cursorPos;
   const mappedKey = mapTextInputKey(code, key);
 
-  const replaceDecision = shouldReplaceCurrentText(code, key, replaceTextOnNextType);
-  replaceTextOnNextType = replaceDecision.replaceTextOnNextType;
+  const replaceDecision = shouldReplaceCurrentText(code, key, ui.replaceTextOnNextType);
+  ui.replaceTextOnNextType = replaceDecision.replaceTextOnNextType;
   if (allowReplaceOnNextType && replaceDecision.shouldReplace) {
-    state.nicknameInput = key;
-    state.cursorPos = key.length;
+    ui.setDraft(key);
     return;
   }
 
-  const result = applyTextInput(mappedKey, state.nicknameInput, state.cursorPos, maxLength);
-  if (state.mode === 'chat' && result.newString !== state.nicknameInput) chatSubmission.reset();
-  state.nicknameInput = result.newString;
-  state.cursorPos = result.newCursorPos;
+  const result = applyTextInput(mappedKey, ui.nicknameInput, ui.cursorPos, maxLength);
+  if (ui.mode === 'chat' && result.newString !== ui.nicknameInput) commandCompose.resetDelivery();
+  ui.setDraft(result.newString, result.newCursorPos);
   if (code === 'Backspace') {
     const spoken = describeBackspaceDeletedCharacter(beforeText, beforeCursor);
     if (spoken) updateStatus(spoken);
@@ -1474,7 +1347,7 @@ function applyTextInputEdit(code: string, key: string, maxLength: number, ctrlKe
     if (spoken) updateStatus(spoken);
   }
   if (code === 'ArrowLeft' || code === 'ArrowRight' || code === 'Home' || code === 'End') {
-    const spoken = describeCursorCharacter(state.nicknameInput, state.cursorPos);
+    const spoken = describeCursorCharacter(ui.nicknameInput, ui.cursorPos);
     if (spoken) updateStatus(spoken);
   }
 }
@@ -1490,48 +1363,44 @@ function stopTeleportLoopAudio(): void {
 function currentListener(): SpatialAudioPosition {
   return activeTeleport
     ? { ...travelPosition(activeTeleport, performance.now()), acousticZoneId: state.player.acousticZoneId }
-    : state.player;
+    : state.player.snapshot;
 }
 
 
 /** Main animation/update loop for movement, spatial audio, and rendering. */
 function gameLoop(): void {
   mobileControls?.sync();
-  if (!state.running) {
+  if (!state.session.running) {
     travelatorPresentation.cleanup();
     peerTravelatorAudio.cleanup();
     return;
   }
 
-  const canRideTravelator = !activeTeleport && !teleportTransition.isActive() && !state.elevatorItemId;
+  const canRideTravelator = !activeTeleport && !teleportTransition.isActive() && !state.player.elevatorItemId;
   if (!canRideTravelator) travelatorPresentation.cleanup();
-  if (canRideTravelator) travelatorPresentation.observe(audioLayers.world);
+  if (canRideTravelator) travelatorPresentation.observe(audioLayerPreferences.isEnabled('world'));
   handleMovement();
-  void refreshAudioSubscriptions();
   const listenerPosition = currentListener();
-  acousticZoneRuntime.sync(state.items.values());
-  peerTravelatorAudio.update(state.peers.values(), listenerPosition, audioLayers.world);
+  void itemBehaviorRegistry.refreshAudio(false, listenerPosition);
+  peerTravelatorAudio.update(state.world.peers.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
   peerManager.updateVoiceAcoustics();
   audio.setListenerFacing(state.player.facingDeg);
-  ambianceRuntime.update(state.ambiances.values(), listenerPosition, audioLayers.world);
+  ambianceRuntime.update(state.world.ambiances.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
   audio.updateSpatialAudio(peerManager.getPeers(), listenerPosition);
   audio.updateSpatialSamples(listenerPosition);
-  radioRuntime.updateSpatialAudio(state.items, listenerPosition);
-  itemEmitRuntime.updateSpatialAudio(state.items, listenerPosition);
-  elevatorAudioRuntime.updateSpatialAudio(state.items, listenerPosition);
-  state.cursorVisible = Math.floor(Date.now() / 500) % 2 === 0;
-  renderer.draw(activeTeleport ? { ...state, player: { ...state.player, ...listenerPosition } } : state);
+  renderer.draw(state, activeTeleport ? { ...state.player.snapshot, ...listenerPosition } : state.player.snapshot);
   requestAnimationFrame(gameLoop);
 }
 
 const movementInput = createMovementController({
   state,
-  blocked: () => !state.running || state.mode !== 'normal' || document.activeElement !== dom.canvas
-    || Boolean(activeTeleport || teleportTransition.isActive() || state.elevatorItemId),
+  blocked: () => !state.session.running || ui.mode !== 'normal' || deviceSettings.isOpen()
+    || Boolean(activeTeleport || teleportTransition.isActive() || state.player.elevatorItemId),
+  hasMovementFocus: () => document.activeElement === dom.canvas,
   policy: () => movementPolicy,
   fallbackInterval: () => movementTickMs,
   relativeToFacing: () => audio.getSpatialMode() === 'hrtf',
-  canClimb: direction => state.commandAccess?.[direction === 'up' ? 'climbUp' : 'climbDown'] === true,
+  canClimb: direction => state.session.commandAccess?.[climbCommand[direction]] === true,
   send: intent => { signaling.send(intent); },
   now: () => Date.now(),
 });
@@ -1554,7 +1423,7 @@ async function setupLocalMedia(audioDeviceId = ''): Promise<void> {
 /** Runs a short RMS sample to estimate and apply a usable microphone input gain. */
 async function calibrateMicInputGain(): Promise<void> {
   await mediaSession.calibrateMicInputGain(clampMicInputGain, persistMicInputGain);
-  if (!state.serverCapabilities.includes('livekit_voice') && !audio.isLoopbackEnabled()) stopLocalMedia();
+  if (!state.session.serverCapabilities.includes('livekit_voice') && !audio.isLoopbackEnabled()) stopLocalMedia();
 }
 
 /** Stops local capture tracks and clears outbound stream references. */
@@ -1565,16 +1434,6 @@ function stopLocalMedia(): void {
 /** Maps browser media/capture errors to user-facing remediation text. */
 function describeMediaError(error: unknown): string {
   return mediaSession.describeMediaError(error);
-}
-
-/** Restores loopback state captured when entering microphone gain edit mode. */
-function restoreLoopbackAfterMicGainEdit(): void {
-  if (micGainLoopbackRestoreState === null) {
-    return;
-  }
-  audio.setLoopbackEnabled(micGainLoopbackRestoreState);
-  micGainLoopbackRestoreState = null;
-  if (!audio.isLoopbackEnabled() && !state.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
 }
 
 /** Stops heartbeat timer and clears in-memory heartbeat state. */
@@ -1600,7 +1459,7 @@ function startHeartbeat(): void {
   heartbeatAwaitingPong = false;
   sendHeartbeatPing();
   heartbeatTimerId = window.setInterval(() => {
-    if (!state.running) return;
+    if (!state.session.running) return;
     const heartbeat = nextHeartbeatState(heartbeatMissedPongs, !heartbeatAwaitingPong);
     heartbeatMissedPongs = heartbeat.missedPongs;
     if (heartbeat.stale) {
@@ -1623,7 +1482,7 @@ async function reconnectAfterSocketClose(): Promise<void> {
 
 /** Reconnects after disconnect with delay and bounded retry attempts. */
 async function reconnectWithRetry(reason: 'heartbeat' | 'socketClose'): Promise<void> {
-  if (reconnectInFlight || !state.running) return;
+  if (reconnectInFlight || !state.session.running) return;
   doorControls.close();
   // Tear down the interrupted session before starting a cancellable retry sequence.
   disconnect();
@@ -1651,7 +1510,7 @@ async function reconnectWithRetry(reason: 'heartbeat' | 'socketClose'): Promise<
     if (reconnectAbort === controller) {
       reconnectAbort = null;
       reconnectInFlight = false;
-      if (!state.running) dom.disconnectButton.classList.add('hidden');
+      if (!state.session.running) dom.disconnectButton.classList.add('hidden');
     }
   }
 }
@@ -1673,7 +1532,7 @@ async function handleAuthResult(message: Extract<IncomingMessage, { type: 'auth_
   if (message.nickname) {
     const resolved = message.nickname;
     if (resolved) {
-      state.player.nickname = resolved;
+      state.player.setNickname(resolved);
     }
   }
   await authController.handleAuthResult(message);
@@ -1688,11 +1547,10 @@ function handleAuthPermissions(message: Extract<IncomingMessage, { type: 'auth_p
   if (itemPropertyEditor.ownsCurrentScreen()) itemInteractionController.reconcileAccess();
   microphoneCapture.onVoicePermissionChange(hadVoiceSend, authController.getVoiceSendAllowed());
   if (hadVoiceSend && !authController.getVoiceSendAllowed()) {
+    microphoneGain.reset(false);
     audio.setLoopbackEnabled(false);
-    micGainLoopbackRestoreState = null;
-    if (state.mode === 'micGainEdit') state.mode = 'normal';
   }
-  if (state.mode === 'commandPalette' && commandPaletteReturnMode === 'listUsers') refreshCommandPalette();
+  if (ui.mode === 'commandPalette' && commandPaletteReturnMode === 'listUsers') refreshCommandPalette();
 }
 
 /** Handles server role-list response for admin menu flows. */
@@ -1727,7 +1585,7 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
     state,
     dom,
     updateStatus: (message) => {
-      if (!state.running) {
+      if (!state.session.running) {
         setConnectionStatus(message);
         return;
       }
@@ -1752,8 +1610,9 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
       peerManager.cleanupAll();
       voiceMutes.clearSession();
     },
-    radioCleanupAll: () => radioRuntime.cleanupAll(),
-    emitCleanupAll: () => {
+    cleanupWorldAudio: () => {
+      itemBehaviorRegistry.resetWorld();
+      worldAudio.cleanup();
       travelatorPresentation.cleanup();
       peerTravelatorAudio.cleanup();
       teleportTransition.reset();
@@ -1761,9 +1620,6 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
       activeTeleportLoopToken += 1;
       activeTeleport = null;
       ambianceRuntime.cleanup();
-      state.ambiances.clear();
-      itemEmitRuntime.cleanupAll();
-      elevatorAudioRuntime.cleanupAll();
     },
     playLogoutSound: () => {
       void audio.playSample(SYSTEM_SOUND_URLS.logout, 1);
@@ -1773,7 +1629,7 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
 
 /** Performs end-to-end connect flow: validation, media setup, then signaling connection. */
 async function connect(): Promise<void> {
-  if (state.running) return;
+  if (state.session.running) return;
   void audio.ensureContext().catch(() => undefined);
   doorControls.close();
   cancelReconnect();
@@ -1798,22 +1654,26 @@ function cancelReconnect(): void {
 
 /** Tears down active session state, media, peers, and UI back to pre-connect mode. */
 function disconnect(terminalReason?: string): void {
+  audio.cleanupLocalWorldAudio();
+  worldAudio.cleanup();
+  worldAcousticStore.clear();
+  voiceEnvironmentIds.clear();
   soundLibrary.close();
   soundCatalog.clear();
-  state.commandAccess = undefined;
-  state.serverCapabilities = [];
+  state.session.reset();
   mainCommandMenu.cancel();
   commandText.cancel();
-  activeCommandPrompt = null;
+  commandCompose.reset();
   mainCommandRows = [];
-  chatSubmission.reset();
   itemActionRequests.reset();
   effectEditor.reset();
   worldReadouts.reset();
-  privateChatTarget = null;
-  privateNicknameCompose = false;
+  userListNavigation.reset();
+  itemListNavigation.reset();
+  addItemNavigation.reset();
+  commandPaletteNavigation.reset();
+  coordinateEditor.reset();
   itemPropertyEditor.reset();
-  elevatorControls.reset();
   worldBuilderController.resetDraftEditors();
   worldBuilderController.resetPlatformEditor();
   cancelReconnect();
@@ -1822,34 +1682,30 @@ function disconnect(terminalReason?: string): void {
   stopHeartbeat();
   runDisconnectFlow(getConnectionFlowDeps(), terminalReason);
   pendingEscapeDisconnect = false;
-  restoreLoopbackAfterMicGainEdit();
-  subscriptionRefreshPending = false;
-  subscriptionRefreshInFlight = false;
-  lastSubscriptionRefreshAt = 0;
-  lastSubscriptionRefreshTileX = Math.round(state.player.x);
-  lastSubscriptionRefreshTileY = Math.round(state.player.y);
+  microphoneGain.reset(false);
   stopTeleportLoopAudio();
   activeTeleport = null;
   itemInteractionController.reset();
   worldBuilderController.resetCheckpoints();
-  itemBehaviorRegistry.cleanup();
 }
 
 /** Connects the authenticated browser to its LiveKit voice room. */
 async function connectLiveKit(url: string, token: string): Promise<void> {
   try {
     if (!await peerManager.connectToRoom(url, token)) return;
-    for (const peer of state.peers.values()) peerManager.ensurePeer(peer.id, peer);
+    for (const peer of state.world.peers.values()) peerManager.ensurePeer(peer.id, peer);
   } catch (error) {
     console.error('LiveKit connection failed:', error);
   }
 }
 
+bindSessionMenuAccess(state.session, ui, reason => { updateStatus(reason); audio.sfxUiCancel(); });
+
 const onAppMessage = createOnMessageHandler({
   handleSoundLibraryResult: soundLibrary.result,
   setSoundLibrary: soundCatalog.replace,
   handleMovementLanding: () => {
-    travelatorPresentation.observe(audioLayers.world);
+    travelatorPresentation.observe(audioLayerPreferences.isEnabled('world'));
     void refreshAudioSubscriptions(true);
   },
   handleWorldReadout: message => {
@@ -1857,7 +1713,7 @@ const onAppMessage = createOnMessageHandler({
     else worldReadouts.handle(message);
   },
   handleLocationArrival: message => {
-    const { text, directions } = presentArrival(message, audioLayers.navigation);
+    const { text, directions } = presentArrival(message, audioLayerPreferences.isEnabled('navigation'));
     audio.sfxTileDiscoveryPing(message.hasItem, directions);
     if (message.hasUser) audio.sfxTileUserPing();
     if (text) updateStatus(text);
@@ -1868,7 +1724,7 @@ const onAppMessage = createOnMessageHandler({
     stopTeleportLoopAudio();
     activeTeleportLoopToken += 1;
   },
-  handleChatSubmitResult: (message) => chatSubmission.handleResult(message),
+  handleChatSubmitResult: commandCompose.handleChatResult,
   getWorldGridSize: () => worldGridSize,
   setWorldGridSize: (size) => {
     worldGridSize = size;
@@ -1881,15 +1737,17 @@ const onAppMessage = createOnMessageHandler({
   preloadFootsteps: (urls) => {
     void audio.preloadSamples(urls.map(resolveIncomingSoundUrl).filter(Boolean));
   },
-  refreshStructureGeometry: () => {
-    wallEdgeIndex = buildWallEdgeIndex(state.structures.values());
-  },
-  setElevatorAcoustics: value => acousticZoneRuntime.setCabinBarrier(value),
   setMovementTickMs: (value) => {
     movementTickMs = Math.max(1, value);
   },
   setMovementPolicy: value => { movementPolicy = value; },
-  setVoiceAcoustics: message => peerManager.setVoiceAcoustics(message.sources, message.allowedListenerIds),
+  handleWorldSoundInterest: message => worldAudio.interestResult(message.playbackId, message.accepted),
+  setWorldAcoustics: message => worldAcousticStore.apply(message),
+  setVoiceAcoustics: message => {
+    voiceEnvironmentIds.clear();
+    for (const source of message.sources) voiceEnvironmentIds.set(voiceAudioId(source.id), source);
+    peerManager.setVoiceAcoustics(message.sources, message.allowedListenerIds);
+  },
   setConnecting: (value) => {
     mediaSession.setConnecting(value);
     updateConnectAvailability();
@@ -1900,33 +1758,29 @@ const onAppMessage = createOnMessageHandler({
   dom,
   peerManager,
   refreshAudioSubscriptions,
-  refreshAcousticModel,
-  cleanupItemAudio: (itemId) => {
-    radioRuntime.cleanup(itemId);
-    itemEmitRuntime.cleanup(itemId);
-    elevatorAudioRuntime.cleanup(itemId);
-  },
-  applyAudioLayerState,
+  applyAudioLayerState: audioLayerPreferences.apply,
   gameLoop,
+  environmentProfiles,
+  playLocalWorldSound: (url, source) => { void audio.playLocalWorldSample(url, source.gain ?? 1, source, source.localFeedback); },
   playWorldSound: (url, source) => worldAudio.playSample(url, source),
   playWorldSoundSequence: (urls, source) => {
     void worldAudio.playSequence(urls, source);
   },
   handleItemActionResultStatus: (message) => itemPropertyEditor.handleActionResult(message) || itemBehaviorRegistry.onActionResultStatus(message),
-  handleItemBehaviorIncomingMessage: (message) => {
-    const handled = itemBehaviorRegistry.onIncomingMessage(message);
+  handleItemBehaviorIncomingMessage: async (message) => {
+    const handled = await itemBehaviorRegistry.onIncomingMessage(message);
     if (message.type === 'item_session_closed') {
-      const routes = closeItemSessionUi({ mode: state.mode, commandPaletteReturnMode, helpViewerReturnMode }, message.kind, handled);
-      state.mode = routes.mode;
+      const routes = closeItemSessionUi({ mode: ui.mode, commandPaletteReturnMode, helpViewerReturnMode }, itemBehaviorRegistry.sessionModes(message.kind), handled);
+      ui.mode = routes.mode;
       commandPaletteReturnMode = routes.commandPaletteReturnMode;
       helpViewerReturnMode = routes.helpViewerReturnMode;
-    } else if (handled && state.mode === 'commandPalette' && itemBehaviorRegistry.canOpenModeCommandPalette(commandPaletteReturnMode)) {
+    } else if (handled && ui.mode === 'commandPalette' && itemBehaviorRegistry.shouldRefreshModeCommands(commandPaletteReturnMode, message)) {
       refreshCommandPalette();
     }
     return handled;
   },
   handleItemBehaviorPeerLeft: (senderId) => itemBehaviorRegistry.onPeerLeft(senderId),
-  getAudioLayers: () => audioLayers,
+  getAudioLayers: audioLayerPreferences.getSnapshot,
   pushChatMessage,
   classifySystemMessageSound,
   ACTION_SOUND_URL,
@@ -1940,10 +1794,7 @@ const onAppMessage = createOnMessageHandler({
   audioUiBlip: () => audio.sfxUiBlip(),
   audioUiConfirm: () => audio.sfxUiConfirm(),
   audioUiCancel: () => audio.sfxUiCancel(),
-  recomputeActiveItemPropertyKeys,
-  getItemPropertyValue,
-  getItemById: (itemId) => state.items.get(itemId),
-  shouldAnnounceItemPropertyEcho: (itemId) => itemPropertyEditor.shouldAnnounceEcho(itemId),
+  getItemById: (itemId) => state.world.items.get(itemId),
   playLocateToneAt: (x, y, z) => audio.sfxLocate({ x: x - state.player.x, y: y - state.player.y, z: z - state.player.z }),
   resolveIncomingSoundUrl,
   handleAuthRequired,
@@ -1961,16 +1812,22 @@ const onAppMessage = createOnMessageHandler({
   handleCommandText: commandText.result,
   handleDoorResult: doorControls.result,
   handleCheckpointResult: (message) => worldBuilderController.handleCheckpointResult(message),
-  handleElevatorStatus: (message) => elevatorControls.handleStatus(message),
   handlePeerTeleport: () => {},
   handleWorldRestored: () => {
+    audio.cleanupLocalWorldAudio();
+    worldAudio.cleanup();
+    worldAcousticStore.clear();
+    voiceEnvironmentIds.clear();
     soundLibrary.close();
     commandText.cancel();
-    activeCommandPrompt = null;
+    commandCompose.reset();
+    microphoneGain.reset();
+    mainCommandMenu.cancel();
+    worldReadouts.reset();
     travelatorPresentation.cleanup();
     peerTravelatorAudio.cleanup();
+    coordinateEditor.reset();
     itemPropertyEditor.reset();
-    elevatorControls.reset();
     worldBuilderController.resetDraftEditors();
     worldBuilderController.resetPlatformEditor();
     worldBuilderController.resetCheckpoints(true);
@@ -1979,17 +1836,12 @@ const onAppMessage = createOnMessageHandler({
     stopTeleportLoopAudio();
     activeTeleportLoopToken += 1;
     activeTeleport = null;
-    radioRuntime.cleanupAll();
     ambianceRuntime.cleanup();
-    itemEmitRuntime.cleanupAll();
-    elevatorAudioRuntime.cleanupAll();
+    itemBehaviorRegistry.resetWorld();
     itemInteractionController.reset();
-    itemBehaviorRegistry.cleanup();
-    state.mode = 'normal';
-    state.editingPropertyKey = null;
-    state.keysPressed = {};
+    ui.resetNavigation();
     movementInput.reset();
-    state.elevatorItemId = null;
+    state.player.occupyElevator(null);
   },
   handleBuilderAuthoringResult: (message) => {
     if (!doorControls.handleAuthoringResult(message)) worldBuilderController.handleAuthoringResult(message);
@@ -2028,8 +1880,9 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
     adminController.resetPendingLists();
     gridSettingsController.reset();
     effectEditor.reset();
+    coordinateEditor.reset();
     itemPropertyEditor.reset();
-    chatSubmission.setPolicy(message.worldConfig?.chatDeliveryPolicy ?? null);
+    commandCompose.setChatPolicy(message.worldConfig?.chatDeliveryPolicy ?? null);
     applyGridName(message.serverInfo?.gridName);
     const uiAdminActions =
       (message.uiDefinitions as { adminMenu?: { actions?: Array<{ id: string; label: string }> } } | undefined)?.adminMenu?.actions ??
@@ -2050,6 +1903,7 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
   }
   if (message.type === 'world_restored') adminController.resetPendingLists();
   await onAppMessage(message);
+  itemPropertyEditor.reconcile();
   if (message.type === 'welcome') {
     onWelcome?.();
     await microphoneCapture.onWelcome();
@@ -2059,7 +1913,6 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
   }
   itemBehaviorRegistry.onUseResultMessage(message);
   itemBehaviorRegistry.onWorldUpdate();
-  elevatorControls.reconcile();
   worldBuilderController.reconcileDraftEditors();
   worldBuilderController.reconcilePlatforms();
   if (message.type === 'structure_upsert' || message.type === 'structure_remove') {
@@ -2080,15 +1933,14 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
 
 /** Toggles local microphone track mute state. */
 function toggleMute(): void {
-  state.isMuted = !state.isMuted;
-  mediaSession.applyMuteToTrack(state.isMuted);
-  updateStatus(state.isMuted ? 'Muted.' : 'Unmuted.');
+  const muted = mediaSession.toggleMuted();
+  updateStatus(muted ? 'Muted.' : 'Unmuted.');
 }
 
 function getUsableInteractionItems(secondary = false): WorldItem[] {
   const defaultUseId = itemActionRequests.defaultUse();
   if (defaultUseId) {
-    const item = state.items.get(defaultUseId);
+    const item = state.world.items.get(defaultUseId);
     return item ? [item] : [];
   }
   return getCurrentInteractionItems().filter(item => itemActionRequests.get(item.id).some(action =>
@@ -2096,8 +1948,8 @@ function getUsableInteractionItems(secondary = false): WorldItem[] {
 }
 
 function toggleOutputModeCommand(): void {
-  outputMode = audio.toggleOutputMode();
-  mediaSession.saveOutputMode(outputMode);
+  const outputMode = audio.toggleOutputMode();
+  settings.saveOutputMode(outputMode);
   updateStatus(outputMode === 'mono' ? 'Mono output.' : 'Stereo output.');
   audio.sfxUiBlip();
 }
@@ -2110,16 +1962,16 @@ function toggleHrtfCommand(): void {
   const mode = audio.getSpatialMode() === 'hrtf' ? 'standard' : 'hrtf';
   audio.setSpatialMode(mode);
   settings.saveSpatialMode(mode);
-  updateStatus(mode === 'hrtf' ? (outputMode === 'mono' ? 'HRTF on. Mono output is active.' : 'HRTF on.') : 'HRTF off.');
+  updateStatus(mode === 'hrtf' ? (audio.getOutputMode() === 'mono' ? 'HRTF on. Mono output is active.' : 'HRTF on.') : 'HRTF off.');
   audio.sfxUiBlip();
 }
 
 function toggleLoopbackCommand(): void {
   if (!audio.isLoopbackEnabled() && !mediaSession.getOutboundStream()) {
-    const mode = state.mode;
+    const mode = ui.mode;
     void microphoneCapture.ensureForLocalUse().then((ready) => {
-      if (!ready || state.mode !== mode || !state.running) {
-        if (!state.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
+      if (!ready || ui.mode !== mode || !state.session.running) {
+        if (!state.session.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
         return;
       }
       const enabled = audio.toggleLoopback();
@@ -2131,7 +1983,7 @@ function toggleLoopbackCommand(): void {
   const enabled = audio.toggleLoopback();
   updateStatus(enabled ? 'Loopback on.' : 'Loopback off.');
   audio.sfxUiBlip();
-  if (!enabled && !state.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
+  if (!enabled && !state.session.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
 }
 
 function adjustMasterVolumeCommand(step: number): void {
@@ -2142,7 +1994,7 @@ function adjustMasterVolumeCommand(step: number): void {
 }
 
 function openEffectSelectCommand(): void {
-  effectEditor.open('voice', '', () => { state.mode = 'normal'; updateStatus('Grid.'); });
+  effectEditor.open('voice', '', () => { ui.mode = 'normal'; updateStatus('Grid.'); });
 }
 
 function adjustEffectValueCommand(step: number): void {
@@ -2150,7 +2002,7 @@ function adjustEffectValueCommand(step: number): void {
 }
 
 function speakFacingCommand(): void {
-  const label = state.facingLabels?.[state.player.facingDeg];
+  const label = state.session.facingLabels?.[state.player.facingDeg];
   if (!label) return;
   updateStatus(`Facing ${label}.`);
   audio.sfxUiBlip();
@@ -2164,27 +2016,14 @@ function speakCoordinatesCommand(): void {
 }
 
 function openMicGainEditCommand(): void {
-  const mode = state.mode;
-  void microphoneCapture.ensureForLocalUse().then((ready) => {
-    if (!ready || !state.running || state.mode !== mode) {
-      if (!state.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
-      return;
-    }
-    state.mode = 'micGainEdit';
-    state.nicknameInput = formatSteppedNumber(audio.getOutboundInputGain(), MIC_INPUT_GAIN_STEP);
-    state.cursorPos = state.nicknameInput.length;
-    replaceTextOnNextType = true;
-    micGainLoopbackRestoreState = audio.isLoopbackEnabled();
-    audio.setLoopbackEnabled(true);
-    announceMenuEntry('Microphone gain', state.nicknameInput);
-  });
+  void microphoneGain.open();
 }
 
 function calibrateMicrophoneCommand(): void {
-  const mode = state.mode;
+  const mode = ui.mode;
   void microphoneCapture.ensureForLocalUse().then(async (ready) => {
-    if (!ready || !state.running || state.mode !== mode) {
-      if (!state.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
+    if (!ready || !state.session.running || ui.mode !== mode) {
+      if (!state.session.serverCapabilities.includes('livekit_voice')) stopLocalMedia();
       return;
     }
     await calibrateMicInputGain();
@@ -2200,7 +2039,7 @@ function openWorldBuilderCommand(): void {
 }
 
 function chooseDoorOrItem(secondary: boolean): boolean {
-  const doors = state.doorActions.filter(door => !secondary || door.secondaryLabel);
+  const doors = state.session.doorActions.filter(door => !secondary || door.secondaryLabel);
   if (!doors.length) return false;
   const items = getUsableInteractionItems(secondary);
   if (doors.length === 1 && items.length === 0) {
@@ -2212,9 +2051,9 @@ function chooseDoorOrItem(secondary: boolean): boolean {
     ...items.map(item => ({id:'item/' + item.id, label:itemLabel(item)})),
   ];
   optionSelector.open({title:secondary ? 'Secondary action' : 'Use', options,
-    onCancel:() => { state.mode = 'normal'; },
+    onCancel:() => { ui.mode = 'normal'; },
     onSelect(id) {
-      state.mode = 'normal';
+      ui.mode = 'normal';
       const target = doors.find(d => 'door/' + d.doorId === id);
       if (target) { doorControls.use(target, secondary); return; }
       const item = items.find(candidate => 'item/' + candidate.id === id);
@@ -2265,23 +2104,22 @@ function speakUsersCommand(): void {
 }
 
 function addItemCommand(): void {
-  const itemTypeSequence = getItemTypeSequence();
-  if (itemTypeSequence.length === 0) {
+  const rows = getItemTypeSequence().map(id => ({ id }));
+  if (rows.length === 0) {
     updateStatus('No item types available.');
     audio.sfxUiCancel();
     return;
   }
-  state.addItemTypeIndex = Math.max(0, Math.min(state.addItemTypeIndex, itemTypeSequence.length - 1));
-  state.mode = 'addItem';
-  announceMenuEntry('Add item', itemTypeLabel(itemTypeSequence[state.addItemTypeIndex]));
+  addItemNavigation.reconcile(rows);
+  ui.mode = 'addItem';
+  announceMenuEntry('Add item', itemTypeLabel(rows[addItemNavigation.index].id));
 }
 
 function listItemsCommand(): void {
   worldReadouts.request('items', result => {
-    state.sortedItemIds = result.entries.map(entry => entry.id);
     if (!result.entries.length) { updateStatus('No items to list.'); audio.sfxUiCancel(); return; }
-    state.itemListIndex = 0;
-    state.mode = 'listItems';
+    itemListNavigation.open(result.entries);
+    ui.mode = 'listItems';
     announceMenuEntry(`${result.entries.length} ${result.entries.length === 1 ? 'item' : 'items'}`, result.entries[0].description);
   });
 }
@@ -2301,7 +2139,7 @@ function selectActionItems(context: 'pickupDrop' | 'manage' | 'edit', ids: strin
   itemActionRequests.request(undefined, true, (projection) => {
     const items = itemActionRequests.order()
       .filter(id => projection[id]?.some(action => ids.includes(action.id)))
-      .map(id => state.items.get(id)).filter((item): item is WorldItem => Boolean(item));
+      .map(id => state.world.items.get(id)).filter((item): item is WorldItem => Boolean(item));
     if (!items.length) { updateStatus(empty); audio.sfxUiCancel(); return; }
     if (items.length === 1) perform(items[0]);
     else beginItemSelection(context, items);
@@ -2341,7 +2179,21 @@ function pingServerCommand(): void {
 }
 
 function selectedUser(): PeerState | undefined {
-  return state.peers.get(state.sortedPeerIds[state.listIndex]);
+  const id = selectedReadoutId('users');
+  return id ? state.world.peers.get(id) : undefined;
+}
+
+function readoutRows(kind: 'users' | 'items') {
+  const entities = kind === 'users' ? state.world.peers : state.world.items;
+  return worldReadouts.rows(kind).filter(row => entities.has(row.id));
+}
+
+function selectedReadoutId(kind: 'users' | 'items'): string | undefined {
+  const navigation = kind === 'users' ? userListNavigation : itemListNavigation;
+  const entities = kind === 'users' ? state.world.peers : state.world.items;
+  if (navigation.selectedId && entities.has(navigation.selectedId)) return navigation.selectedId;
+  navigation.reconcile(readoutRows(kind));
+  return navigation.selectedId;
 }
 
 function userListLabel(peer: PeerState): string {
@@ -2357,11 +2209,10 @@ function describeUserListRow(peer: PeerState): string {
 
 function listUsersCommand(): void {
   worldReadouts.request('users', result => {
-    state.sortedPeerIds = result.entries.map(entry => entry.id);
     if (!result.entries.length) { updateStatus('No users to list.'); audio.sfxUiCancel(); return; }
-    state.listIndex = 0;
-    state.mode = 'listUsers';
-    const first = state.peers.get(state.sortedPeerIds[0]);
+    userListNavigation.open(result.entries);
+    ui.mode = 'listUsers';
+    const first = selectedUser();
     if (first) announceMenuEntry(`${result.entries.length} ${result.entries.length === 1 ? 'user' : 'users'}`, describeUserListRow(first));
   });
 }
@@ -2370,25 +2221,12 @@ function openHelpCommand(): void {
   openHelpViewer(mainHelpViewerLines);
 }
 
-function startChat(label: string): void {
-  activeCommandPrompt = null;
-  chatSubmission.reset();
-  privateChatTarget = null;
-  privateNicknameCompose = false;
-  state.mode = 'chat';
-  state.nicknameInput = '';
-  state.cursorPos = 0;
-  replaceTextOnNextType = false;
-  updateStatus(label);
-  audio.sfxUiBlip();
-}
-
 function openPrivateChat(peer: PeerState): void {
   requestTextCommand('openPrivateChat', peer.id);
 }
 
 function requestTextCommand(id: TextCommand, targetId?: string): void {
-  if (!state.serverCapabilities.includes('command_text_request')) {
+  if (!state.session.serverCapabilities.includes('command_text_request')) {
     updateStatus('This grid needs an update to support text commands.');
     audio.sfxUiCancel();
     return;
@@ -2407,9 +2245,9 @@ function escapeCommand(): void {
   audio.sfxUiCancel();
 }
 
-const mainModeCommandHandlers: Record<MainModeCommand, () => void> = {
-  climbUp: () => signaling.send({ type: 'climb', direction: 'up' }),
-  climbDown: () => signaling.send({ type: 'climb', direction: 'down' }),
+const mainModeCommandHandlers: Record<MainModeCommand, () => void> & Partial<Record<MainPaletteCommand, () => void>> = {
+  climbUp: () => movementInput.requestClimb('up'),
+  climbDown: () => movementInput.requestClimb('down'),
   editNickname: () => requestTextCommand('editNickname'),
   toggleMute,
   toggleOutputMode: toggleOutputModeCommand,
@@ -2457,7 +2295,10 @@ const mainModeCommandHandlers: Record<MainModeCommand, () => void> = {
   escape: escapeCommand,
 };
 
-function itemContextActions(itemId: string) {
+function itemContextActions(itemId: string | undefined) {
+  if (!itemId) return [];
+  const item = state.world.items.get(itemId);
+  if (!item) return [];
   const offered = itemActionRequests.get(itemId);
   const actions = getItemActions(offered, (action) => {
     const packet = playlistAction(action, itemId, offered.find(entry => entry.id === action)?.expectedRevision);
@@ -2469,7 +2310,7 @@ function itemContextActions(itemId: string) {
       if (!itemActionRequests.get(itemId).some((entry) => entry.id === action)) {
         updateStatus('This item action is no longer available.'); audio.sfxUiCancel(); return;
       }
-      const item = state.items.get(itemId);
+      const item = state.world.items.get(itemId);
       if (!item) return;
       if (action === 'inspect') beginItemProperties(item, true);
       else if (action === 'edit') beginItemProperties(item);
@@ -2481,40 +2322,36 @@ function itemContextActions(itemId: string) {
       }
     });
   });
-  const runtime = state.items.get(itemId)?.type === 'radio_station' ? radioRuntime : itemEmitRuntime;
-  if (runtime.canRetry(itemId)) actions.push({
-    id: 'retry_audio', label: 'Retry audio', shortcut: '', section: 'Item actions',
-    tooltip: 'Retry playback on this device.', run: () => {
-      runtime.retry(itemId);
-      updateStatus('Retrying audio.');
-    },
-  });
+  actions.push(...itemBehaviorRegistry.getLocalItemActions(item));
   return actions;
 }
 
-function openItemContext(itemId: string): void {
+function openItemContext(itemId: string | undefined, fromList = false): void {
+  if (!itemId) return;
   commandText.cancel();
   mainCommandMenu.cancel();
   itemActionRequests.request(itemId, false, () => {
+    if (fromList && selectedReadoutId('items') !== itemId) return;
     const commands = itemContextActions(itemId);
     if (!commands.length) { updateStatus('No item actions available.'); audio.sfxUiCancel(); return; }
     commandPaletteCommands.splice(0, commandPaletteCommands.length, ...commands);
-    commandPaletteIndex = 0;
-    commandPaletteReturnMode = state.mode === 'optionSelect' ? 'normal' : state.mode;
-    state.mode = 'commandPalette';
+    commandPaletteNavigation.open(commands);
+    commandPaletteItemId = itemId;
+    commandPaletteReturnMode = ui.mode === 'optionSelect' ? 'normal' : ui.mode;
+    ui.mode = 'commandPalette';
     announceMenuEntry('Item actions', formatCommandMenuLabel(commands[0]));
   });
 }
 
-function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = state.sortedPeerIds[state.listIndex]): Array<CommandDescriptor & { run: () => void | Promise<void> }> {
+function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = selectedReadoutId('users')): Array<CommandDescriptor & { run: () => void | Promise<void> }> {
   if (mode === 'effectSelect') return effectEditor.getContextCommands();
   if (mode === 'soundLibrary') return soundLibrary.getContextCommands();
-  if (mode === 'listItems') return itemContextActions(state.sortedItemIds[state.itemListIndex]);
-  if (mode === 'listUsers') {
+  if (mode === 'listItems') return itemContextActions(selectedReadoutId('items'));
+  if (mode === 'listUsers' && peerId) {
     return getUserActions(peerId, {
-      get actions() { return state.userActions ?? []; },
+      get actions() { return state.session.userActions ?? []; },
       teleport: (peer) => travelToListTarget('user', peer.id),
-      getPeer: (id) => state.peers.get(id),
+      getPeer: (id) => state.world.peers.get(id),
       isMuted: (peer) => voiceMutes.isMuted(peer),
       toggleMute: (peer) => {
         voiceMutes.toggleMute(peer);
@@ -2525,7 +2362,7 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = state
     });
   }
   if (mode === 'normal') {
-    return mainCommandRows.map((descriptor) => ({
+    return mainCommandRows.filter(row => state.session.commandAccess?.[row.id] === true).map((descriptor) => ({
       ...descriptor,
       run: () => executeGridCommand(descriptor.id),
     }));
@@ -2546,33 +2383,42 @@ function canOpenCommandPaletteInMode(mode: GameMode): boolean {
 }
 
 function refreshCommandPalette(): void {
-  const selected = commandPaletteCommands[commandPaletteIndex]?.id;
-  const next = getAvailableCommandPaletteEntriesForMode(commandPaletteReturnMode, commandPalettePeerId);
+  const selected = commandPaletteNavigation.selectedId;
+  const next = currentCommandPaletteEntries();
   commandPaletteCommands.splice(0, commandPaletteCommands.length, ...next);
-  commandPaletteIndex = restoreMenuRowIndex(next, selected, commandPaletteIndex);
-  if (next.length && next[commandPaletteIndex].id !== selected) updateStatus(formatCommandMenuLabel(next[commandPaletteIndex]));
+  commandPaletteNavigation.reconcile(next);
+  const row = next[commandPaletteNavigation.index];
+  if (row && row.id !== selected) updateStatus(formatCommandMenuLabel(row));
+}
+
+function currentCommandPaletteEntries() {
+  return commandPaletteItemId
+    ? itemContextActions(commandPaletteItemId)
+    : getAvailableCommandPaletteEntriesForMode(commandPaletteReturnMode, commandPalettePeerId);
 }
 
 function openCommandPalette(): void {
   commandText.cancel();
-  if (state.mode === 'listItems') { openItemContext(state.sortedItemIds[state.itemListIndex]); return; }
-  const sourceMode = state.mode;
+  if (ui.mode === 'listItems') { openItemContext(selectedReadoutId('items'), true); return; }
+  const sourceMode = ui.mode;
   if (sourceMode === 'commandPalette') {
     return;
   }
   mainCommandMenu.cancel();
+  commandPaletteItemId = undefined;
   if (sourceMode === 'normal') {
     commandPaletteCommands.length = 0;
+    commandPaletteNavigation.reset();
     commandPaletteReturnMode = 'normal';
-    state.mode = 'commandPalette';
+    ui.mode = 'commandPalette';
     if (!requestNormalCommands(presentNormalCommands)) {
-      state.mode = 'normal';
+      ui.mode = 'normal';
       updateStatus('Connect to a grid first.');
     }
     return;
   }
   itemBehaviorRegistry.onModeCommandsOpen(sourceMode);
-  commandPalettePeerId = sourceMode === 'listUsers' ? state.sortedPeerIds[state.listIndex] : undefined;
+  commandPalettePeerId = sourceMode === 'listUsers' ? selectedReadoutId('users') : undefined;
   const commands = getAvailableCommandPaletteEntriesForMode(sourceMode, commandPalettePeerId);
   if (commands.length === 0) {
     updateStatus('No commands available in this mode.');
@@ -2580,24 +2426,31 @@ function openCommandPalette(): void {
     return;
   }
   commandPaletteCommands.splice(0, commandPaletteCommands.length, ...commands);
-  commandPaletteIndex = 0;
+  commandPaletteNavigation.open(commands);
   commandPaletteReturnMode = sourceMode;
-  state.mode = 'commandPalette';
+  ui.mode = 'commandPalette';
   announceMenuEntry(sourceMode === 'listUsers' ? 'User actions' : 'Commands', formatCommandMenuLabel(commandPaletteCommands[0]));
 }
 
 function executeCommandPaletteSelection(): void {
-  const selected = commandPaletteCommands[commandPaletteIndex];
-  if (!selected) return;
-  state.mode = commandPaletteReturnMode;
-  void selected.run();
+  const selected = currentCommandPaletteEntries().find(row => row.id === commandPaletteNavigation.selectedId);
+  if (!selected) {
+    refreshCommandPalette();
+    updateStatus('This command is no longer available.');
+    audio.sfxUiCancel();
+    return;
+  }
+  const sourceAction = commandPaletteReturnMode === 'effectSelect' || commandPaletteReturnMode === 'soundLibrary'
+    ? commandPaletteCommands[commandPaletteNavigation.index] : selected;
+  ui.mode = commandPaletteReturnMode;
+  void sourceAction?.run();
 }
 
 /** Handles command-mode keybindings while in main gameplay mode. */
 function executeGridCommand(command: MainPaletteCommand): void {
   commandText.cancel();
-  runGridCommand(state.commandAccess, command,
-    command === 'chooseElevatorFloor' ? elevatorControls.open : mainModeCommandHandlers[command],
+  runGridCommand(state.session.commandAccess, command,
+    mainModeCommandHandlers[command] ?? (() => itemBehaviorRegistry.runModeCommand('normal', command)),
     reason => { updateStatus(reason); audio.sfxUiCancel(); },
   );
 }
@@ -2614,7 +2467,7 @@ function handleNormalModeInput(code: string, shiftKey: boolean): void {
 /** Handles linear help viewer navigation and exit keys. */
 function handleHelpViewModeInput(code: string): void {
   if (helpViewerLines.length === 0) {
-    state.mode = 'normal';
+    ui.mode = 'normal';
     updateStatus('Help unavailable.');
     audio.sfxUiCancel();
     return;
@@ -2645,7 +2498,7 @@ function handleHelpViewModeInput(code: string): void {
     return;
   }
   if (code === 'Escape') {
-    state.mode = helpViewerReturnMode;
+    ui.mode = helpViewerReturnMode;
     updateStatus('Closed help.');
     audio.sfxUiCancel();
   }
@@ -2656,176 +2509,81 @@ function handleCommandPaletteModeInput(code: string, key: string): void {
   if (mainCommandMenu.pending) {
     if (code === 'Escape') {
       mainCommandMenu.cancel();
-      state.mode = commandPaletteReturnMode;
+      ui.mode = commandPaletteReturnMode;
       updateStatus('Closed commands.');
       audio.sfxUiCancel();
     }
     return;
   }
   if (commandPaletteCommands.length === 0) {
-    state.mode = commandPaletteReturnMode;
+    ui.mode = commandPaletteReturnMode;
     updateStatus('No commands available.');
     audio.sfxUiCancel();
     return;
   }
-  const control = handleMenuRowKey(code, key, commandPaletteCommands, commandPaletteIndex, {
+  const control = commandPaletteNavigation.handle(code, key, commandPaletteCommands, {
     label: formatCommandMenuLabel,
     tooltip: (entry) => entry.tooltip,
     updateStatus,
     blip: () => audio.sfxUiBlip(),
     helpBlip: () => audio.sfxUiBlip(),
   });
-  if (control.type === 'move') {
-    commandPaletteIndex = control.index;
-    return;
-  }
-  if (code === 'Space') return;
   if (control.type === 'select') {
     executeCommandPaletteSelection();
     return;
   }
   if (control.type === 'cancel') {
-    state.mode = commandPaletteReturnMode;
+    ui.mode = commandPaletteReturnMode;
     updateStatus('Closed commands.');
     audio.sfxUiCancel();
   }
 }
 
-/** Handles chat compose mode including submit/cancel and inline editing keys. */
-function handleChatModeInput(code: string, key: string, ctrlKey: boolean): void {
-  const editAction = getEditSessionAction(code);
-  if (editAction === 'submit') {
-    const rawMessage = state.nicknameInput;
-    if (rawMessage.trim().length > 0 || privateChatTarget || privateNicknameCompose) {
-      chatSubmission.begin(rawMessage, {
-        ...(privateChatTarget ? { targetId: privateChatTarget } : {}),
-        ...(privateNicknameCompose ? { privateOnly: true } : {}),
-      });
-    } else {
-      state.mode = 'normal';
-      audio.sfxUiCancel();
-      updateStatus('Cancelled.');
-    }
-    return;
-  }
-
-  if (editAction === 'cancel') {
-    chatSubmission.reset();
-    state.mode = privateChatTarget ? 'listUsers' : 'normal';
-    privateChatTarget = null;
-    privateNicknameCompose = false;
-    state.nicknameInput = '';
-    state.cursorPos = 0;
-    updateStatus('Cancelled.');
-    audio.sfxUiCancel();
-    return;
-  }
-
-  applyTextInputEdit(code, key, textInputMaxLengthForMode('chat')!, ctrlKey);
-}
-
-/** Handles direct microphone gain editing mode with keyboard stepping and validation. */
-function handleMicGainEditModeInput(code: string, key: string, ctrlKey: boolean): void {
-  const adjustment = applyNumericPropertyKey(code, state, MIC_GAIN_METADATA, {
-    setReplaceTextOnNextType: (replace) => { replaceTextOnNextType = replace; },
-    updateStatus,
-    cue: (success) => success ? audio.sfxUiBlip() : audio.sfxUiCancel(),
-  }, audio.getOutboundInputGain());
-  if (adjustment) {
-    audio.setOutboundInputGain(Number(adjustment.value));
-    return;
-  }
-
-  const editAction = getEditSessionAction(code);
-  if (editAction === 'submit') {
-    const value = Number(state.nicknameInput.trim());
-    if (!Number.isFinite(value)) {
-      updateStatus(`Volume must be between ${MIC_CALIBRATION_MIN_GAIN} and ${MIC_CALIBRATION_MAX_GAIN}.`);
-      audio.sfxUiCancel();
-      return;
-    }
-    const snapped = snapNumberToStep(value, MIC_INPUT_GAIN_STEP, MIC_CALIBRATION_MIN_GAIN);
-    if (snapped < MIC_CALIBRATION_MIN_GAIN || snapped > MIC_CALIBRATION_MAX_GAIN) {
-      updateStatus(`Volume must be between ${MIC_CALIBRATION_MIN_GAIN} and ${MIC_CALIBRATION_MAX_GAIN}.`);
-      audio.sfxUiCancel();
-      return;
-    }
-    const applied = audio.setOutboundInputGain(snapped);
-    persistMicInputGain(applied);
-    state.mode = 'normal';
-    replaceTextOnNextType = false;
-    restoreLoopbackAfterMicGainEdit();
-    announcePropertyValue(updateStatus, formatSteppedNumber(applied, MIC_INPUT_GAIN_STEP));
-    audio.sfxUiConfirm();
-    return;
-  }
-
-  if (editAction === 'cancel') {
-    state.mode = 'normal';
-    replaceTextOnNextType = false;
-    restoreLoopbackAfterMicGainEdit();
-    updateStatus('Cancelled.');
-    audio.sfxUiCancel();
-    return;
-  }
-
-  applyTextInputEdit(code, key, 8, ctrlKey, true);
-}
-
-/** Handles effect menu list navigation and selection. */
 function travelToListTarget(targetKind: 'user' | 'item', targetId: string | undefined): void {
   if (!targetId) return;
-  state.mode = 'normal';
+  ui.mode = 'normal';
   signaling.send({ type: 'teleport_to', targetKind, targetId });
 }
 
 /** Handles list navigation for nearby/known users and teleport-on-select. */
 function handleListModeInput(code: string, key: string): void {
-  if (state.sortedPeerIds.length === 0) {
-    state.mode = 'normal';
+  const rows = readoutRows('users');
+  userListNavigation.reconcile(rows);
+  if (!rows.length) {
+    ui.mode = 'normal';
     return;
   }
 
   if (code === 'ArrowLeft' || code === 'ArrowRight') {
-    const peerId = state.sortedPeerIds[state.listIndex];
-    const entry = state.peers.get(peerId);
+    const entry = selectedUser();
     if (!entry) return;
     const current = getPeerListenGainForNickname(entry.nickname);
     const adjustment = adjustPropertyValue(code, current, MIC_GAIN_METADATA)!;
     const next = Number(adjustment.value);
     setPeerListenGainForNickname(entry.nickname, next);
-    peerManager.setPeerListenGain(peerId, next);
+    peerManager.setPeerListenGain(entry.id, next);
     announcePropertyValue(updateStatus, adjustment.displayValue);
     if (adjustment.hitBoundary) audio.sfxUiCancel();
     else audio.sfxUiBlip();
     return;
   }
 
-  const control = handleListControlKey(
-    code,
-    key,
-    state.sortedPeerIds,
-    state.listIndex,
-    (peerId) => state.peers.get(peerId)?.nickname ?? '',
-  );
-  if (control.type === 'move') {
-    state.listIndex = control.index;
-    const entry = state.peers.get(state.sortedPeerIds[state.listIndex]);
-    if (!entry) return;
-    updateStatus(describeUserListRow(entry));
-    if (control.reason === 'initial') {
-      audio.sfxUiBlip();
-    }
-    return;
-  }
+  const describe = (row: typeof rows[number]) => {
+    const peer = state.world.peers.get(row.id);
+    return peer ? describeUserListRow(peer) : row.description;
+  };
+  const control = userListNavigation.handle(code, key, rows, {
+    label: describe, searchLabel: row => state.world.peers.get(row.id)?.nickname ?? row.label, tooltip: describe,
+    updateStatus, blip: reason => { if (reason === 'initial') audio.sfxUiBlip(); },
+  });
 
   if (control.type === 'select') {
-    travelToListTarget('user', state.sortedPeerIds[state.listIndex]);
+    travelToListTarget('user', userListNavigation.selectedId);
     return;
   }
 
   if (control.type === 'cancel') {
-    state.mode = 'normal';
+    ui.mode = 'normal';
     updateStatus('Exit list mode.');
     audio.sfxUiCancel();
   }
@@ -2833,31 +2591,27 @@ function handleListModeInput(code: string, key: string): void {
 
 /** Handles item list navigation and teleport-on-select. */
 function handleListItemsModeInput(code: string, key: string): void {
-  if (state.sortedItemIds.length === 0) {
-    state.mode = 'normal';
+  const rows = readoutRows('items');
+  if (!rows.length) {
+    ui.mode = 'normal';
     return;
   }
 
-  const control = handleListControlKey(code, key, state.sortedItemIds, state.itemListIndex, (itemId) => {
-    const item = state.items.get(itemId);
-    return item ? itemLabel(item) : '';
+  const control = itemListNavigation.handle(code, key, rows, {
+    label: row => row.description,
+    searchLabel: row => {
+      const item = state.world.items.get(row.id);
+      return item ? itemLabel(item) : row.label;
+    },
+    tooltip: row => row.description,
+    updateStatus, blip: reason => { if (reason === 'initial') audio.sfxUiBlip(); },
   });
-  if (control.type === 'move') {
-    state.itemListIndex = control.index;
-    const item = state.items.get(state.sortedItemIds[state.itemListIndex]);
-    if (!item) return;
-    updateStatus(worldReadouts.get('items', item.id)?.description ?? itemLabel(item));
-    if (control.reason === 'initial') {
-      audio.sfxUiBlip();
-    }
-    return;
-  }
   if (control.type === 'select') {
-    travelToListTarget('item', state.sortedItemIds[state.itemListIndex]);
+    travelToListTarget('item', itemListNavigation.selectedId);
     return;
   }
   if (control.type === 'cancel') {
-    state.mode = 'normal';
+    ui.mode = 'normal';
     updateStatus('Exit item list mode.');
     audio.sfxUiCancel();
   }
@@ -2865,33 +2619,29 @@ function handleListItemsModeInput(code: string, key: string): void {
 
 /** Handles add-item type selection and item-type tooltip readout. */
 function handleAddItemModeInput(code: string, key: string): void {
-  const itemTypeSequence = getItemTypeSequence();
-  if (itemTypeSequence.length === 0) {
-    state.mode = 'normal';
+  const rows = getItemTypeSequence().map(id => ({ id }));
+  if (rows.length === 0) {
+    ui.mode = 'normal';
     updateStatus('No item types available.');
     audio.sfxUiCancel();
     return;
   }
-  const control = handleMenuRowKey(code, key, itemTypeSequence, state.addItemTypeIndex, {
-    label: (itemType) => `${itemTypeLabel(itemType)}.`,
-    searchLabel: itemTypeLabel,
-    tooltip: getItemTypeTooltip,
+  const control = addItemNavigation.handle(code, key, rows, {
+    label: row => `${itemTypeLabel(row.id)}.`,
+    searchLabel: row => itemTypeLabel(row.id),
+    tooltip: row => getItemTypeTooltip(row.id),
     updateStatus,
     blip: () => audio.sfxUiBlip(),
     helpBlip: () => audio.sfxUiBlip(),
   });
-  if (control.type === 'move') {
-    state.addItemTypeIndex = control.index;
-    return;
-  }
-  if (code === 'Space') return;
   if (control.type === 'select') {
-    signaling.send({ type: 'item_add', itemType: itemTypeSequence[state.addItemTypeIndex] });
-    state.mode = 'normal';
+    const itemType = rows[addItemNavigation.index].id;
+    signaling.send({ type: 'item_add', itemType });
+    ui.mode = 'normal';
     return;
   }
   if (control.type === 'cancel') {
-    state.mode = 'normal';
+    ui.mode = 'normal';
     updateStatus('Cancelled.');
     audio.sfxUiCancel();
   }
@@ -2954,6 +2704,12 @@ function handleAdminRoleNameEditModeInput(code: string, key: string, ctrlKey: bo
 }
 
 const itemPropertyEditor = createItemPropertyEditor({
+  selection: itemInteractionController.selection,
+  formatItemPropertyEcho: (previous, item, field, value) => itemBehaviorRegistry.formatPropertyEcho(previous, item, field, value),
+
+  openCoordinates: request => coordinateEditor.open(request),
+  closeCoordinates: request => coordinateEditor.close(request),
+  isCoordinatesActive: request => coordinateEditor.isActive(request),
   openEffects: (id, back) => effectEditor.open('item', id, back),
   state,
   signalingSend: (message) => signaling.send(message as OutgoingMessage),
@@ -2963,7 +2719,7 @@ const itemPropertyEditor = createItemPropertyEditor({
   getItemPropertyOptionValues,
   openOptionSelector: (request) => optionSelector.open(request),
   openSoundPicker: (request) => {
-    if (!state.serverCapabilities.includes('sound_library')) return false;
+    if (!state.session.serverCapabilities.includes('sound_library')) return false;
     soundLibrary.open(request);
     return true;
   },
@@ -2972,11 +2728,9 @@ const itemPropertyEditor = createItemPropertyEditor({
   closeOptionSelector: (request) => optionSelector.close(request),
   isOptionSelectorActive: (request) => optionSelector.isActive(request),
   getItemPropertyMetadata,
-  validateNumericItemPropertyInput,
+  isSoundPickerActive: request => soundLibrary.isActive(request),
   applyTextInputEdit,
-  setReplaceTextOnNextType: (value) => {
-    replaceTextOnNextType = value;
-  },
+  setReplaceTextOnNextType,
   onPreviewPropertyChange: (item, key, value) => {
     itemBehaviorRegistry.onPropertyPreviewChange(item, key, value);
   },
@@ -2985,59 +2739,38 @@ const itemPropertyEditor = createItemPropertyEditor({
   sfxUiCancel: () => audio.sfxUiCancel(),
 });
 
-/** Handles nickname edit mode submission/cancel and text editing keys. */
-function handleNicknameModeInput(code: string, key: string, ctrlKey: boolean): void {
-  const editAction = getEditSessionAction(code);
-  if (editAction === 'submit') {
-    const clean = state.nicknameInput;
-    if (clean) {
-      const payload: OutgoingMessage = { type: 'update_nickname', nickname: clean };
-      signaling.send(payload);
-    } else {
-      updateStatus('Cancelled.');
-      audio.sfxUiCancel();
-    }
-    state.mode = 'normal';
-    replaceTextOnNextType = false;
-    return;
+state.world.subscribe(change => {
+  if (change.kind === 'replace') { itemInteractionController.reset(); itemPropertyEditor.reset(); return; }
+  if (change.collection !== 'items') return;
+  if (change.kind === 'upsert' && change.current) {
+    itemInteractionController.recomputeActiveItemPropertyKeys(change.id);
+    itemPropertyEditor.handleItemChange(change.previous, change.current);
   }
-
-  if (editAction === 'cancel') {
-    state.mode = 'normal';
-    replaceTextOnNextType = false;
-    updateStatus('Cancelled.');
-    audio.sfxUiCancel();
-    return;
-  }
-
-  applyTextInputEdit(code, key, state.textPolicy?.nicknameInputMaxLength ?? 0, ctrlKey, true);
-}
+  itemPropertyEditor.reconcile();
+});
 
 function handleModeInput(input: ModeInput): void {
-  if (state.mode === 'doorKeypad') {
+  if (ui.mode === 'doorKeypad') {
     doorControls.handleKeypadInput(input.code, input.key);
     return;
   }
-  if (state.mode === 'doorSettings' || state.mode === 'doorSettingsEdit') {
-    doorControls.handleSettingsInput(state.mode, input.code, input.key, input.ctrlKey);
+  if (ui.mode === 'doorSettings' || ui.mode === 'doorSettingsEdit') {
+    doorControls.handleSettingsInput(ui.mode, input.code, input.key, input.ctrlKey);
     return;
   }
-  if (itemBehaviorRegistry.handleModeInput(state.mode, input)) {
+  if (itemBehaviorRegistry.handleModeInput(ui.mode, input)) {
     return;
   }
   dispatchModeInput({
-    mode: state.mode,
+    mode: ui.mode,
     input,
     handlers: {
-      nickname: ({ code: currentCode, key: currentKey, ctrlKey: currentCtrlKey }) =>
-        handleNicknameModeInput(currentCode, currentKey, currentCtrlKey),
-      chat: ({ code: currentCode, key: currentKey, ctrlKey: currentCtrlKey }) =>
-        handleChatModeInput(currentCode, currentKey, currentCtrlKey),
-      micGainEdit: ({ code: currentCode, key: currentKey, ctrlKey: currentCtrlKey }) =>
-        handleMicGainEditModeInput(currentCode, currentKey, currentCtrlKey),
+      nickname: commandCompose.handle,
+      chat: commandCompose.handle,
+      micGainEdit: microphoneGain.handle,
       commandPalette: ({ code: currentCode, key: currentKey }) => handleCommandPaletteModeInput(currentCode, currentKey),
       effectSelect: ({ code, key, shiftKey, ctrlKey }) => effectEditor.key(code, key, shiftKey, ctrlKey),
-      soundLibrary: ({ code, key, shiftKey, ctrlKey }) => soundLibrary.key(code, key, shiftKey, ctrlKey, state.keysPressed[code] === true),
+      soundLibrary: ({ code, key, shiftKey, ctrlKey }) => soundLibrary.key(code, key, shiftKey, ctrlKey, ui.keysPressed[code] === true),
       helpView: ({ code: currentCode }) => handleHelpViewModeInput(currentCode),
       listUsers: ({ code: currentCode, key: currentKey }) => handleListModeInput(currentCode, currentKey),
       listItems: ({ code: currentCode, key: currentKey }) => handleListItemsModeInput(currentCode, currentKey),
@@ -3047,6 +2780,8 @@ function handleModeInput(input: ModeInput): void {
       itemManageTransferUser: ({ code: currentCode, key: currentKey }) =>
         handleItemManageTransferUserModeInput(currentCode, currentKey),
       confirmYesNo: ({ code: currentCode, key: currentKey }) => confirmationController.handleInput(currentCode, currentKey),
+      coordinateEditor: ({ code, key, ctrlKey }) => coordinateEditor.handleInput(code, key, ctrlKey),
+      coordinateAxisEdit: ({ code, key, ctrlKey }) => coordinateEditor.handleInput(code, key, ctrlKey),
       optionSelect: ({ code: currentCode, key: currentKey }) => optionSelector.handleInput(currentCode, currentKey),
       adminMenu: ({ code: currentCode, key: currentKey }) => handleAdminMenuModeInput(currentCode, currentKey),
       adminGridSettings: ({ code, key, ctrlKey }) => gridSettingsController.handleInput(code, key, ctrlKey),
@@ -3098,110 +2833,65 @@ function handleModeInput(input: ModeInput): void {
   });
 }
 
-/** Enumerates audio devices, updates selectors, and persists preferred choices. */
-async function populateAudioDevices(): Promise<void> {
-  await mediaSession.populateAudioDevices();
-}
-
-/** Opens settings modal and focuses device controls. */
-function openSettings(): void {
-  lastFocusedElement = document.activeElement;
-  dom.settingsModal.classList.remove('hidden');
-  settingsOwnsMicCapture = !mediaSession.getOutboundStream() && (!state.running || state.commandAccess?.toggleMute !== true);
-  void (async () => {
-    if (!state.running || authController.getVoiceSendAllowed()) {
-      await microphoneCapture.ensureForLocalUse();
-    }
-    await populateAudioDevices();
-  })();
-  dom.audioInputSelect.focus();
-}
-
-/** Closes settings modal and restores focus back to prior element or game canvas. */
-function closeSettings(): void {
-  dom.settingsModal.classList.add('hidden');
-  if (settingsOwnsMicCapture && !audio.isLoopbackEnabled() && state.commandAccess?.toggleMute !== true) {
-    microphoneCapture.stop();
-  }
-  settingsOwnsMicCapture = false;
-  if (lastFocusedElement instanceof HTMLElement) {
-    lastFocusedElement.focus();
-  } else {
-    dom.canvas.focus();
-  }
-}
+const deviceSettings = createDeviceSettingsDialog({
+  dialog: dom.settingsModal,
+  firstControl: dom.audioInputSelect,
+  fallbackFocus: () => state.session.running ? dom.canvas : dom.settingsButton,
+  ownsCapture: () => !mediaSession.getOutboundStream() && (!state.session.running || state.session.commandAccess?.toggleMute !== true),
+  canCapture: () => !state.session.running || authController.getVoiceSendAllowed(),
+  ensureCapture: () => microphoneCapture.ensureForLocalUse(),
+  canReleaseCapture: () => !audio.isLoopbackEnabled() && state.session.commandAccess?.toggleMute !== true,
+  releaseCapture: stopLocalMedia,
+  populateDevices: () => mediaSession.populateAudioDevices(),
+});
 
 function getMobileTextEntry(): MobileTextEntry | null {
+  if (ui.mode === 'coordinateAxisEdit') return coordinateEditor.getTextEntry();
   const itemTextEntry = itemBehaviorRegistry.getTextEntry();
   if (itemTextEntry) return itemTextEntry;
-  if (state.mode === 'doorKeypad') return doorControls.getKeypadTextEntry();
-  if (state.mode === 'doorSettingsEdit') return doorControls.getSettingsTextEntry();
-  if (state.mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry();
-  if (state.mode === 'effectSelect') return effectEditor.getTextEntry();
-  if (state.mode === 'soundLibrary') return soundLibrary.getTextEntry();
-  const maxLength = textInputMaxLengthForMode(state.mode);
+  if (ui.mode === 'doorKeypad') return doorControls.getKeypadTextEntry();
+  if (ui.mode === 'doorSettingsEdit') return doorControls.getSettingsTextEntry();
+  if (ui.mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry();
+  if (ui.mode === 'effectSelect') return effectEditor.getTextEntry();
+  if (ui.mode === 'soundLibrary') return soundLibrary.getTextEntry();
+  const maxLength = textInputMaxLengthForMode(ui.mode);
   if (maxLength === null) return null;
-  if (state.mode === 'chat') {
-    const label = (privateChatTarget ? activeCommandPrompt?.title : activeCommandPrompt?.label) ?? 'Chat message';
-    return { label, value: state.nicknameInput, maxLength, inputMode: 'text', submitLabel: activeCommandPrompt?.submitLabel ?? 'Send' };
+  if (ui.mode === 'chat' || ui.mode === 'nickname') return commandCompose.getTextEntry();
+  if (ui.mode === 'micGainEdit') return microphoneGain.getTextEntry();
+  if (ui.mode === 'itemPropertyEdit') {
+    return itemPropertyEditor.getTextEntry();
   }
-  if (state.mode === 'nickname') {
-    return { label: activeCommandPrompt?.label ?? 'Nickname', value: state.nicknameInput, maxLength, inputMode: 'text', submitLabel: activeCommandPrompt?.submitLabel ?? 'Save' };
+  if (ui.mode === 'checkpointLabel') {
+    return worldBuilderController.getCheckpointTextEntry();
   }
-  if (state.mode === 'itemPropertyEdit') {
-    const key = state.editingPropertyKey;
-    return {
-      label: key ? itemPropertyLabel(key) : 'Property value',
-      value: state.nicknameInput,
-      maxLength,
-      inputMode: 'text',
-      submitLabel: 'Save',
-    };
+  if (ui.mode === 'worldBuilderRegionEdit') {
+    return worldBuilderController.getRegionTextEntry();
   }
-  if (state.mode === 'micGainEdit') {
-    return { label: 'Microphone gain', value: state.nicknameInput, maxLength, inputMode: 'decimal', submitLabel: 'Save' };
-  }
-  if (state.mode === 'checkpointLabel') {
-    const field = state.checkpointUi?.labelField;
-    return { label: field?.label ?? '', value: state.nicknameInput, maxLength, inputMode: 'text', submitLabel: state.checkpointUi?.pages.home.find(row => row.id === 'save')?.label ?? '' };
-  }
-  if (state.mode === 'worldBuilderRegionEdit') {
-    return { label: 'Region name', value: state.nicknameInput, maxLength, inputMode: 'text', submitLabel: 'Save' };
-  }
-  const draftEditor = worldBuilderController.draftTextEditor(state.mode);
+  const draftEditor = worldBuilderController.draftTextEditor(ui.mode);
   if (draftEditor) return draftEditor.getTextEntry();
-  if (state.mode === 'worldBuilderPlatformEdit') {
+  if (ui.mode === 'worldBuilderPlatformEdit') {
     return worldBuilderController.getPlatformTextEntry();
   }
-  if (state.mode === 'worldBuilderAmbianceEdit') {
-    const label = worldBuilderController.getEditingAmbiancePropertyLabel();
-    return { label, value: state.nicknameInput, maxLength, inputMode: label === 'Name' ? 'text' : 'decimal', submitLabel: 'Save' };
+  if (ui.mode === 'worldBuilderAmbianceEdit') {
+    return worldBuilderController.getAmbianceTextEntry();
   }
-  if (state.mode === 'worldBuilderPropertyEdit') {
-    const label = worldBuilderController.getEditingPropertyLabel();
-    return {
-      label,
-      value: state.nicknameInput,
-      maxLength,
-      inputMode: label === 'Contact sound' ? 'text' : 'decimal',
-      submitLabel: 'Save',
-    };
+  if (ui.mode === 'worldBuilderPropertyEdit') {
+    return worldBuilderController.getWallTextEntry();
   }
-  const roleName = adminController.roleNameField();
-  return roleName ? { label: roleName.fieldLabel, value: state.nicknameInput, maxLength, inputMode: 'text', submitLabel: 'Save' } : null;
+  return adminController.getRoleNameTextEntry();
 }
 
 function pressMobileDirection(code: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'): void {
-  if (!state.running || state.mode !== 'normal' || activeTeleport || teleportTransition.isActive()) return;
-  state.keysPressed[code] = true;
+  if (!state.session.running || ui.mode !== 'normal' || activeTeleport || teleportTransition.isActive()) return;
+  ui.setKeyPressed(code, true);
 }
 
 function releaseMobileDirection(code: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'): void {
-  state.keysPressed[code] = false;
+  ui.setKeyPressed(code, false);
 }
 
 function getMobileCommands(): MobileCommand[] {
-  return getAvailableCommandPaletteEntriesForMode(state.mode).map((command) => ({
+  return getAvailableCommandPaletteEntriesForMode(ui.mode).map((command) => ({
     id: command.id,
     label: command.label,
     section: command.section,
@@ -3211,15 +2901,15 @@ function getMobileCommands(): MobileCommand[] {
 }
 
 function requestMobileCommands(apply: (commands: MobileCommand[]) => void): void {
-  if (state.mode === 'normal') {
+  if (ui.mode === 'normal') {
     if (!requestNormalCommands(() => apply(getMobileCommands()))) apply([]);
     return;
   }
-  if (state.mode === 'listItems') {
-    const itemId = state.sortedItemIds[state.itemListIndex];
+  if (ui.mode === 'listItems') {
+    const itemId = selectedReadoutId('items');
     if (!itemId) { apply([]); return; }
     itemActionRequests.request(itemId, false, () => {
-      if (!state.running || state.mode !== 'listItems' || state.sortedItemIds[state.itemListIndex] !== itemId) return;
+      if (!state.session.running || ui.mode !== 'listItems' || selectedReadoutId('items') !== itemId) return;
       apply(getMobileCommands());
     });
     return;
@@ -3228,17 +2918,18 @@ function requestMobileCommands(apply: (commands: MobileCommand[]) => void): void
 }
 
 setupKeyboardInputHandlers({
+  ui,
+  isRunning: () => state.session.running,
   dom: {
     settingsModal: dom.settingsModal,
     settingsButton: dom.settingsButton,
     mobileCommandDialog: dom.mobileCommandDialog,
     canvas: dom.canvas,
   },
-  state,
   isTextEditingMode,
-  closeSettings,
+  closeSettings: deviceSettings.close,
   hasBlockedArrowTeleport: (code, shiftKey) => Boolean((activeTeleport || teleportTransition.isActive())
-    && (code.startsWith('Arrow') || (state.mode === 'normal' && (CLIMBING_KEYS.has(code) || (!shiftKey && WALKING_LETTERS.has(code)))))),
+    && (code.startsWith('Arrow') || (ui.mode === 'normal' && (CLIMBING_KEYS.has(code) || (!shiftKey && WALKING_LETTERS.has(code)))))),
   handleModeInput,
   canOpenCommandPaletteInMode,
   openCommandPalette,
@@ -3251,12 +2942,10 @@ setupKeyboardInputHandlers({
     });
   },
   onReleaseAllKeys: () => { movementInput.clear(); itemBehaviorRegistry.releaseHeldKeys(); },
-  onClimbKeyDown: direction => movementInput.pressClimb(direction),
+  onClimbKeyDown: direction => executeGridCommand(climbCommand[direction]),
   pasteIntoActiveTextInput,
   updateStatus,
-  setReplaceTextOnNextType: (value) => {
-    replaceTextOnNextType = value;
-  },
+  setReplaceTextOnNextType,
 });
 mobileControls = setupMobileControls({
   dom: {
@@ -3284,36 +2973,42 @@ mobileControls = setupMobileControls({
     textSubmit: dom.mobileTextSubmit,
     textCancel: dom.mobileTextCancel,
   },
-  getRunning: () => state.running,
-  getMode: () => state.mode,
-  getMuted: () => state.isMuted,
+  getRunning: () => state.session.running,
+  getMode: () => ui.mode,
+  getMuted: () => mediaSession.getMuted(),
   getCommands: getMobileCommands,
+  getCommandContext: () => {
+    const selected = ui.mode === 'listItems' ? selectedReadoutId('items')
+      : ui.mode === 'listUsers' ? selectedReadoutId('users') : '';
+    return JSON.stringify([state.player.id, ui.mode, selected, deviceSettings.isOpen()]);
+  },
+  isCommandAvailable: id => !deviceSettings.isOpen() && getMobileCommands().some(row => row.id === id),
   requestCommands: requestMobileCommands,
   canRequestCommands: (mode) => mode === 'normal' || mode === 'listItems',
   getSelectedUserLabel: () => {
-    const peer = state.mode === 'listUsers' ? selectedUser() : undefined;
+    const peer = ui.mode === 'listUsers' ? selectedUser() : undefined;
     return peer ? userListLabel(peer) : null;
   },
   dispatchInput: handleModeInput,
   pressDirection: pressMobileDirection,
   releaseDirection: releaseMobileDirection,
   openChat: () => executeGridCommand('openChat'),
-  focusGrid: () => dom.canvas.focus({ preventScroll: true }),
+  focusGrid,
   toggleMute: () => executeGridCommand('toggleMute'),
   getTextEntry: getMobileTextEntry,
+  canFocusTextEntry: () => !deviceSettings.isOpen(),
   setTextEntry: (value, cursor) => {
-    if (state.mode === 'doorKeypad') {
+    if (ui.mode === 'doorKeypad') {
       doorControls.setKeypadText(value);
       return;
     }
-    if (state.mode === 'doorSettingsEdit') {
+    if (ui.mode === 'doorSettingsEdit') {
       doorControls.setSettingsText(value, cursor);
       return;
     }
-    if (state.mode === 'chat' && value !== state.nicknameInput) chatSubmission.reset();
-    state.nicknameInput = value;
-    state.cursorPos = cursor;
-    replaceTextOnNextType = false;
+    if (ui.mode === 'chat' && value !== ui.nicknameInput) commandCompose.resetDelivery();
+    ui.setDraft(value, cursor);
+    ui.replaceTextOnNextType = false;
   },
   loadEnabled: () => settings.loadMobileControlsEnabled(),
   saveEnabled: (value) => settings.saveMobileControlsEnabled(value),
@@ -3325,8 +3020,8 @@ setupDomUiHandlers({
   updateConnectAvailability,
   connect,
   disconnect,
-  openSettings,
-  closeSettings,
+  openSettings: () => { commandText.cancel(); deviceSettings.open(); },
+  closeSettings: deviceSettings.close,
   updateStatus,
   getGridName: () => activeGridName,
   sfxUiBlip: () => audio.sfxUiBlip(),
@@ -3350,14 +3045,14 @@ void loadGridBranding(withBase('auth/session/branding'), dom.connectionStatus, a
 
 // Pointer item actions use the same command palette and confirmation controls as keyboard actions.
 function openPointerItemMenu(event: MouseEvent): void {
-  if (state.running && ((state.mode === 'effectSelect' && effectEditor.getTextEntry() === null)
-    || (state.mode === 'soundLibrary' && soundLibrary.getTextEntry() === null))) {
+  if (state.session.running && ((ui.mode === 'effectSelect' && effectEditor.getTextEntry() === null)
+    || (ui.mode === 'soundLibrary' && soundLibrary.getTextEntry() === null))) {
     event.preventDefault();
     dom.canvas.focus();
     openCommandPalette();
     return;
   }
-  if (!state.running || !['normal', 'listItems'].includes(state.mode)) return;
+  if (!state.session.running || !['normal', 'listItems'].includes(ui.mode)) return;
   const cell = renderer.cellAtPointer(event.clientX, event.clientY);
   if (!cell) return;
   event.preventDefault();
@@ -3367,7 +3062,7 @@ function openPointerItemMenu(event: MouseEvent): void {
     if (!items.length) return;
     if (items.length === 1) { openItemContext(items[0].id); return; }
     optionSelector.open({ title: 'Item actions', options: items.map((item) => ({ id: item.id, label: itemLabel(item) })),
-      onSelect: openItemContext, onCancel: () => { state.mode = 'normal'; },
+      onSelect: openItemContext, onCancel: () => { ui.mode = 'normal'; },
     });
   }, [cell[0], cell[1], state.player.z]);
 }

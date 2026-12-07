@@ -1,3 +1,4 @@
+import { EnvironmentProfiles } from '../audio/environmentProfiles';
 import { expect, it, vi } from 'vitest';
 import { createInitialState, type Incline } from '../state/gameState';
 import { createOnMessageHandler } from './messageHandlers';
@@ -7,13 +8,13 @@ import fixture from '../input/inclineAuthoring.fixture.json';
 it('keeps inclines current, speaks climb refusals and routes authoring replies with the read-only row intact', async () => {
   const stairs = { id: 'stairs', ...fixture.draft } as Incline;
   const state = createInitialState();
-  state.inclines.set('stale', { ...stairs, id: 'stale' });
+  state.world.upsert('inclines', { ...stairs, id: 'stale' });
   const element = { classList: { add: vi.fn(), remove: vi.fn() }, focus: vi.fn() };
   const handleInclineAuthoringResult = vi.fn();
   const handleInclineActionResult = vi.fn();
   const updateStatus = vi.fn();
   const setMovementPolicy = vi.fn();
-  const provided = { state, updateStatus, setMovementPolicy, handleInclineAuthoringResult, handleInclineActionResult, getWorldGridSize: () => 41,
+  const provided = { environmentProfiles: new EnvironmentProfiles(), state, updateStatus, setMovementPolicy, handleInclineAuthoringResult, handleInclineActionResult, getWorldGridSize: () => 41,
     peerManager: {},
     dom: { connectButton: element, disconnectButton: element, focusGridButton: element, canvas: element, instructions: element } };
   const handle = createOnMessageHandler(new Proxy(provided, {
@@ -27,15 +28,15 @@ it('keeps inclines current, speaks climb refusals and routes authoring replies w
   expect(setMovementPolicy).toHaveBeenLastCalledWith({ walkMs: 200, climbUpMs: 700, climbDownMs: 300 });
   await receive({ type: 'movement_policy', walkMs: 1000, climbUpMs: 100, climbDownMs: 800 });
   expect(setMovementPolicy).toHaveBeenLastCalledWith(expect.objectContaining({ walkMs: 1000, climbUpMs: 100, climbDownMs: 800 }));
-  expect([...state.inclines.values()]).toEqual([stairs]);
+  expect([...state.world.inclines.values()]).toEqual([stairs]);
   const descent = { ...stairs, name: 'East stairs', heightChangeTenths: -5 };
   await receive({ type: 'incline_upsert', incline: descent });
-  expect(state.inclines.get('stairs')).toEqual(descent);
+  expect(state.world.inclines.get('stairs')).toEqual(descent);
   await receive({ type: 'incline_remove', inclineId: 'stairs' });
-  expect(state.inclines.size).toBe(0);
-  state.inclines.set('gone', { ...stairs, id: 'gone' });
+  expect(state.world.inclines.size).toBe(0);
+  state.world.upsert('inclines', { ...stairs, id: 'gone' });
   await receive({ type: 'world_restored', items: [], structures: [], ambiances: [], regions: [], inclines: [stairs] });
-  expect([...state.inclines.values()]).toEqual([stairs]);
+  expect([...state.world.inclines.values()]).toEqual([stairs]);
   await receive({ type: 'climb_refused', message: 'Ladder is closed to entry from this end.' });
   expect(updateStatus).toHaveBeenLastCalledWith('Ladder is closed to entry from this end.');
 

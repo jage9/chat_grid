@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ...runtime_services import RuntimeServices
+
 import asyncio
-from collections.abc import Awaitable
+from collections.abc import Mapping
 from http.client import HTTPException, HTTPResponse
 from io import BytesIO
 import logging
@@ -15,9 +20,11 @@ from urllib.parse import urlsplit
 
 from mutagen import File as audio_file, MutagenError  # type: ignore[import-untyped]
 
-from ....runtime_tasks import cancel_and_join
+from ...timed_capability import PeriodicAction
+from ....item_mutations import AuthoredSnapshot, commit_item_mutation
 from ....item_service import ItemService
-from ....models import ItemSoundPlayback, WorldItem
+from ....protocol_models.audio import ItemSoundPlayback
+from ....protocol_models.items import WorldItem
 from ....item_playback import emit_reference
 from ....network_security import open_validated_public_url
 from ....sound_sources import SoundSourceError, probe_sound
@@ -52,13 +59,11 @@ class RadioRuntimeHost(Protocol):
     def item_service(self) -> ItemService: ...
 
     @property
-    def items(self) -> dict[str, WorldItem]: ...
+    def items(self) -> Mapping[str, WorldItem]: ...
 
     def has_listener_in_range(self, item: WorldItem) -> bool: ...
 
     def sound_playback(self, item: WorldItem) -> ItemSoundPlayback | None: ...
-
-    async def playback_tick(self) -> None: ...
 
     async def playback_source_failed(self, item: WorldItem, sequence: int) -> None: ...
 
@@ -78,13 +83,18 @@ class RadioRuntime:
         """Create an idle radio runtime bound to authoritative item state."""
 
         self.host = host
-        self._task: asyncio.Task[None] | None = None
-        self._playback_task: asyncio.Task[None] | None = None
+        self.periodic_action = PeriodicAction(
+            RADIO_METADATA_POLL_INTERVAL_S,
+            self.refresh_once,
+            on_error=lambda error: LOGGER.error(
+                "radio metadata polling cycle failed", exc_info=error
+            ),
+        )
         self._metadata_semaphore = asyncio.Semaphore(RADIO_METADATA_MAX_CONCURRENCY)
         self._confirmed_recordings: dict[str, int] = {}
 
     @property
-    def items(self) -> dict[str, WorldItem]:
+    def items(self) -> Mapping[str, WorldItem]:
         """Return the current authoritative item mapping."""
 
         return self.host.items
@@ -95,22 +105,68 @@ class RadioRuntime:
 
         return self.host.item_service
 
-    def start(self) -> None:
-        """Start background metadata polling."""
+    @staticmethod
+    def clear_playing_metadata(item: WorldItem) -> None:
+        """Remove station text when its active source changes."""
+        item.params.update(stationName="", nowPlaying="")
 
-        if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._run_radio_metadata_loop())
-        if self._playback_task is None or self._playback_task.done():
-            self._playback_task = asyncio.create_task(self._run_playback_clock())
+    def prepare_duplicate(self, client, item: WorldItem) -> None:
+        """Discard observed metadata when creating an independently playing copy."""
+        item.params.update(stationName="", nowPlaying="")
 
-    def shutdown(self) -> Awaitable[None]:
-        """Cancel and await background metadata polling."""
+    async def before_secondary_use(
+        self, services: RuntimeServices, client, secondary_item: WorldItem
+    ) -> bool:
+        """Resolve playlist selection and refresh radio metadata before inspection."""
+        source = services.sound_playback(secondary_item)
+        if (
+            secondary_item.params.get("enabled") is not False
+            and source is not None
+            and source.kind == "playlist"
+            and source.url is None
+        ):
+            await services.send_result(
+                client,
+                True,
+                "secondary_use",
+                "No playlist entry is playing.",
+                secondary_item.id,
+            )
+            return True
+        if (
+            source is not None
+            and source.entryName
+            and secondary_item.params.get("enabled") is not False
+            and not (
+                secondary_item.params.get("stationName")
+                or secondary_item.params.get("nowPlaying")
+            )
+        ):
+            await services.send_result(
+                client,
+                True,
+                "secondary_use",
+                f"Selected {source.entryName}.",
+                secondary_item.id,
+            )
+            return True
+        if not (
+            str(secondary_item.params.get("stationName", "")).strip()
+            or str(secondary_item.params.get("nowPlaying", "")).strip()
+        ):
+            stream_url = self.source_url(secondary_item)
+            if stream_url:
+                metadata = await self.fetch_metadata_safely(stream_url)
+                await self.apply_metadata(
+                    [(secondary_item, source.sequence if source else None)],
+                    metadata,
+                    stream_url,
+                )
+        return False
 
-        tasks = [task for task in (self._task, self._playback_task) if task is not None]
-        self._task = None
-        self._playback_task = None
+    async def shutdown(self) -> None:
+        """Discard recording probes when the world stops."""
         self._confirmed_recordings.clear()
-        return cancel_and_join(tasks)
 
     def source_url(self, item: WorldItem) -> str:
         """Return the current stream URL, if the item needs station metadata."""
@@ -196,12 +252,15 @@ class RadioRuntime:
             current_playing = str(item.params.get("nowPlaying", "")).strip()
             if station_name == current_station and now_playing == current_playing:
                 continue
+            before = AuthoredSnapshot.capture(item)
             item.params["stationName"] = station_name
             item.params["nowPlaying"] = now_playing
-            item.updatedAt = self.item_service.now_ms()
-            item.updatedBy = "system"
-            item.updatedByName = "system"
-            item.version += 1
+            commit_item_mutation(
+                item,
+                before,
+                now_ms=self.item_service.now_ms(),
+                actor=("system", "system"),
+            )
             self.host.request_state_save()
             await self.host.broadcast_item(item)
 
@@ -345,25 +404,7 @@ class RadioRuntime:
             return True, duration
         return await self._can_play(url, "recording"), None
 
-    async def _run_playback_clock(self) -> None:
-        """Tick finite selections without waiting for the slower stream probes."""
 
-        while True:
-            try:
-                await self.host.playback_tick()
-            except Exception:
-                LOGGER.exception("playlist playback clock failed")
-            await asyncio.sleep(0.25)
-
-    async def _run_radio_metadata_loop(self) -> None:
-        """Background polling loop that refreshes radio now-playing metadata."""
-
-        try:
-            while True:
-                try:
-                    await self.refresh_once()
-                except Exception:
-                    LOGGER.exception("radio metadata polling cycle failed")
-                await asyncio.sleep(RADIO_METADATA_POLL_INTERVAL_S)
-        except asyncio.CancelledError:
-            return
+def create_runtime(host: RuntimeServices) -> RadioRuntime:
+    """Bind this package runtime to shared authoritative item services."""
+    return RadioRuntime(host)

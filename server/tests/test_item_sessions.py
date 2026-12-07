@@ -45,6 +45,16 @@ def setup(world, kind="widget"):
     return actor, item, world.server.item_runtime.item_sessions
 
 
+@pytest.mark.parametrize("invalid", ["", "   ", "x" * 97])
+async def test_invalid_package_kind_cannot_retire_an_opened_session(world, invalid):
+    actor, item, sessions = setup(world)
+    identity = await sessions.open(actor, item.id, "interaction")
+    with pytest.raises(ValueError):
+        await sessions.open(actor, item.id, invalid)
+    assert actor.item_session.id == identity
+    assert not world.transport.packets_of_type(actor, ItemSessionClosedPacket)
+
+
 @pytest.mark.asyncio
 async def test_multisquare_session_survives_inner_step_and_closes_once_on_leaving(
     world,
@@ -171,7 +181,7 @@ async def test_piano_leaving_releases_peer_note_once_even_when_cleanup_reenters(
         midi=60,
         on=True,
     )
-    piano = world.server.item_runtime.piano
+    piano = world.server.item_runtime.runtimes["piano"]
     original = piano.release_client_item
 
     async def cleanup(client, item_id, session_id):
@@ -256,7 +266,9 @@ async def test_open_rechecks_location_after_awaiting_previous_session_cleanup(
         actor.x = 30
 
     monkeypatch.setattr(
-        world.server.item_runtime.piano, "release_client_item", move_during_cleanup
+        world.server.item_runtime.runtimes["piano"],
+        "release_client_item",
+        move_during_cleanup,
     )
     assert await sessions.open(actor, item.id, "piano", renew=True) is None
     assert actor.item_session is None

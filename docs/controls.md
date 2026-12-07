@@ -24,7 +24,7 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - `Use` performs the current primary action; in menus it becomes `Select`.
 - `Back` cancels or exits the current menu.
 - `Chat` opens a native mobile text field and `Commands` opens a visual popup list of available commands.
-- `Mute` and `Unmute` show and change the current microphone state.
+- `Mute` and `Unmute` show and change the same microphone choice as `M`. Replacing the microphone keeps that choice.
 - The control dock can be collapsed without covering the grid.
 
 ## Normal Mode
@@ -78,7 +78,7 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - **Sign**: Press Enter to read the sign to yourself. Its owner or a user with edit-all permission can change **Text** under `O`. Walking onto the sign announces its title without reading its text.
 - **Whiteboard**: Enter opens the list and reads its first row. Up and Down read one row at a time. Enter on a message offers **Replace message** and **Erase message**. Replace opens the existing text for editing. Erase asks for confirmation and defaults to No. When the board holds fewer than 20 messages, the last row is **Add message**. Shift+Enter is a shortcut to add. Escape backs out.
 - For an elevator, `Enter` calls or starts opening it, enters or exits only after the door is fully open, and has no boarding effect while the door is opening or closing.
-- A two-stop car selects the other stop when you board. With three or more stops, boarding opens the shared floor selector. `Up`/`Down` browse destinations and direction, `Enter` requests the selected stop, and `Escape` closes the selector while you remain aboard. An open selector updates at departure and arrival, keeping the highlighted stop when it is still available. During a trip, each listed stop is described as above or below the current destination. **Choose floor** in Commands or touch controls reopens it. `Shift+Enter` reports the car's status.
+- A two-stop car selects the other stop when you board. With three or more stops, boarding opens the shared floor selector. `Up`/`Down` browse destinations and direction, `Enter` requests the selected stop, and `Escape` closes the selector while you remain aboard. An open selector updates silently at departure and arrival, keeping the highlighted stop when it is still available. The grid still announces arrival. During a trip, each listed stop is described as above or below the current destination. **Choose floor** in Commands or touch controls reopens it. `Shift+Enter` reports the car's status.
 - Elevator **Stops** accepts a comma-delimited list such as `0,20,40`. **Speed** controls Z units traveled per second, defaulting to 10. Exiting at a stop without a platform lands you on the highest platform below the shaft. If there is no platform below, you remain aboard.
 
 ### Wall doors
@@ -171,6 +171,7 @@ Sound fields first offer **Sound** and **Link**, then the corresponding list. **
 
 - `ArrowUp` / `ArrowDown`: Step value
 - `PageUp` / `PageDown`: Step by 10 increments
+- In **Microphone gain**, `Space` reads the range and describes what the gain changes.
 
 Stepping places the caret at the end; subsequent typing appends. Left/Right keep
 ordinary caret movement, and Escape cancels the draft.
@@ -186,6 +187,7 @@ Applies to effect select, user/item list modes, item selection, item property li
 - `Enter`: Confirm selection
 - `Escape`: Exit/cancel
 - `Space`: Read tooltip/help for current option (where metadata is available)
+- In the user and item lists, `Space` repeats the selected row's details.
 - First-letter navigation: jump to next matching entry
 
 ## Command Palette
@@ -246,7 +248,7 @@ Piano keyboard and command bindings use the same server-projected actions as the
 Shift+K, Applications, Shift+F10 or right-click opens the piano command list.
 The grid supplies the available actions, their labels and help. Opening the list refreshes recording ownership, saved recording and edit permissions. Keyboard shortcuts use the same accepted actions. Live note presses and releases remain responsive while the grid processes commands.
 
-Property editors open after the grid confirms the edit action and render the server's projected fields. A live permission change refreshes that action from the grid and closes an editor that has lost access. Rejected writes retain their draft and announce the server's reason. If someone changes the item while you are editing text, review the current value alongside your draft before submitting again. Numeric piano previews operate within the active piano or selected editor.
+Property editors open after the grid confirms the edit action and render the server's projected fields. A live permission change refreshes that action from the grid and closes an editor that has lost access. A stale edit keeps its draft, records the current revision for retry, and announces a short grid notice. Use normal navigation or Space to review the current controls. Numeric piano previews operate within the active piano or selected editor.
 Enter requests the server's demo; X requests the saved recording. Neither starts
 while recording or paused. Z starts, pauses or resumes recording; C stops playback
 and recording. Session commands act once per held key, while Minus and Equals can
@@ -319,3 +321,15 @@ The grid describes item interactions as lists, text entry, and default-No confir
 ### Platform and region editors
 
 Platform and region editors use the same [property editor controls](#property-editors). Up/Down browses fields; Left/Right and Page keys adjust values; Enter opens text or coordinate entry or an option list; Space reads field help. The grid validates each edit against current world state and returns the accepted value. If another builder changes the object while an editor or delete confirmation is open, review the refreshed values after a stale edit is rejected. Platform creation starts from a grid-provided draft; region creation starts at the current tile.
+
+Coordinate properties offer **Complete coordinates** and individual **X**, **Y**, **Z** rows followed by **Save coordinates**. Complete entry accepts exactly three signed integers separated by commas. Enter accepts direct entry into the same local draft used by axis adjustments. Left/Right and Page Up/Down adjust a selected axis using projected limits. In an axis text field, Up/Down steps the typed value. Switching entry methods preserves all three values. Save submits the complete tuple once. The grid checks current permissions, revision and destination rules. Escape from direct entry returns to its row. Escape from the menu cancels the entire draft. Touch uses signed text entry with the same parser.
+
+
+Platform and named-region property menus include **Environment priority** and
+**Environmental effects**. Priority uses the shared numeric field controls;
+higher values win where configured environments overlap, with stable identity
+breaking ties. An empty effects chain leaves that space unconfigured. The
+Environmental effects row opens the same ordered stage editor used by item and
+ambiance effects, including its field help and private preview. Permission and
+revision are checked again when an adjustment is submitted. Live application of
+these environment profiles is completed by the dependent renderer migration.

@@ -36,10 +36,9 @@ type AuthControllerDeps = {
   initialAuthUsername: string;
   isRunning: () => boolean;
   isVoiceConfigured?: () => boolean;
-  isMuted: () => boolean;
   isConnecting: () => boolean;
   setConnecting: (value: boolean) => void;
-  applyMuteToTrack: (muted: boolean) => void;
+  onVoiceGrant: () => void;
   signalingSend: (message: OutgoingMessage) => void;
   disconnect: (terminalReason?: string) => void;
   saveAuthUsername: (username: string) => void;
@@ -64,7 +63,6 @@ export function createAuthController(deps: AuthControllerDeps): {
   setupUiHandlers: (uiDeps: AuthUiDeps) => void;
   updateConnectAvailability: () => void;
   getVoiceSendAllowed: () => boolean;
-  applyVoiceSendPermission: () => void;
   getAuthUserId: () => string;
   beginConnection: (allowCredentials: boolean) => boolean;
   sendAuthRequest: () => void;
@@ -103,18 +101,9 @@ export function createAuthController(deps: AuthControllerDeps): {
     return length >= minimum && length <= maximum;
   }
 
-  /** Reapply current authorization and user mute state after microphone replacement. */
-  function applyVoiceSendPermission(): void {
-    if (voiceSendAllowed) {
-      deps.applyMuteToTrack(deps.isMuted());
-      return;
-    }
-    deps.applyMuteToTrack(true);
-  }
-
   function applyVoiceGrant(allowed: boolean | undefined): void {
     voiceSendAllowed = allowed === true;
-    applyVoiceSendPermission();
+    deps.onVoiceGrant();
   }
 
   function applyAuthPolicy(policy: unknown): void {
@@ -504,7 +493,6 @@ export function createAuthController(deps: AuthControllerDeps): {
     setupUiHandlers,
     updateConnectAvailability,
     getVoiceSendAllowed: () => voiceSendAllowed,
-    applyVoiceSendPermission,
     getAuthUserId: () => authUserId,
     beginConnection: (allowCredentials) => {
       submittingReconnect = false;

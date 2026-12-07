@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.acoustic_zones import client_position_packet
+from app.items.types.elevator.runtime import set_elevator_membership
 from app.models import (
     ItemRemovePacket,
     ItemUpsertPacket,
@@ -42,7 +43,7 @@ def voice_world(make_world):
 
 
 def snapshot(world, listener):
-    return world.server.voice_acoustics.snapshot(listener, object())
+    return world.server.voice_acoustics.snapshot(listener)
 
 
 async def publish(world, actor):
@@ -51,6 +52,68 @@ async def publish(world, actor):
 
 def latest(world, listener):
     return world.transport.last_packet_of_type(listener, VoiceAcousticsPacket)
+
+
+async def test_long_traversal_releases_distant_paths_and_both_forwarding_grants(
+    make_world, monkeypatch
+):
+    world = make_world(
+        grid_size=1200,
+        hearing_radius=10,
+        livekit_url="wss://voice.example.test",
+        livekit_api_key="test-key",
+        livekit_api_secret="test-secret-of-sufficient-length",
+    )
+    mover = world.join("Traveler", x=0, y=0)
+    neighbors = [world.join(f"Neighbor {i}", x=25 + i * 30, y=0) for i in range(32)]
+    await publish(world, mover)
+    service = world.server.voice_acoustics
+
+    class NoFullPathScan(dict):
+        def __iter__(self):
+            pytest.fail("Movement scanned cached paths for unrelated peers")
+
+        items = keys = values = __iter__
+
+    monkeypatch.setattr(service, "_paths", NoFullPathScan(service._paths))
+    prior = None
+    for neighbor in neighbors:
+        mover.x, mover.y = neighbor.x + 7, 7
+        await publish(world, mover)
+        assert latest(world, mover).allowedListenerIds == [neighbor.id]
+        assert latest(world, neighbor).allowedListenerIds == [mover.id]
+        if prior:
+            assert latest(world, prior).allowedListenerIds == []
+        assert len(service._paths) <= 2
+        assert (
+            service._paths[mover.id][neighbor.id]
+            is service._paths[neighbor.id][mover.id]
+        )
+        prior = neighbor
+
+    # Stay inside the candidate cube while leaving the spherical hearing range.
+    mover.x += 1
+    mover.y += 1
+    await publish(world, mover)
+    assert latest(world, mover).allowedListenerIds == []
+    assert latest(world, neighbors[-1]).allowedListenerIds == []
+    assert not service._paths
+
+
+async def test_disconnect_retires_only_departing_voice_links(voice_world):
+    world, listener, source = voice_world
+    staying = world.join("Staying", x=4, y=0)
+    await publish(world, listener)
+    service = world.server.voice_acoustics
+    stable = service._paths[listener.id][staying.id]
+
+    await world.server._disconnect_client(source)
+
+    assert source.id not in service._paths
+    assert service._paths[listener.id] == {staying.id: stable}
+    assert service._paths[staying.id][listener.id] is stable
+    assert latest(world, listener).allowedListenerIds == [staying.id]
+    assert latest(world, staying).allowedListenerIds == [listener.id]
 
 
 async def test_wall_door_and_removal_reconcile_both_subscription_directions(
@@ -221,9 +284,9 @@ async def test_permission_refresh_updates_other_listeners_without_retracing_worl
 async def test_removing_a_cabin_updates_every_recipient(voice_world):
     world, listener, source = voice_world
     cabin = world.server.item_service.default_item(listener, "elevator")
-    cabin.params["state"] = "moving"
+    cabin.params.update(state="moving", targetZ=40)
     world.server.item_service.add_item(cabin)
-    listener.elevator_id = cabin.id
+    set_elevator_membership(listener, cabin.id)
     await world.server.delivery.broadcast(
         ItemUpsertPacket(type="item_upsert", item=cabin)
     )
@@ -245,13 +308,11 @@ async def test_cabin_timelines_survive_movement_and_same_cabin_has_no_barrier(
     cabin = world.server.item_service.default_item(listener, "elevator")
     cabin.params["state"] = "closing"
     world.server.item_service.add_item(cabin)
-    listener.elevator_id = cabin.id
+    set_elevator_membership(listener, cabin.id)
     phase = ElevatorAcousticPhase(
         id=1000, state="closing", elapsedMs=0, durationMs=1000
     )
-    monkeypatch.setattr(
-        world.server.item_runtime.elevator, "acoustic_phase", lambda item: phase
-    )
+    monkeypatch.setattr(world.server.item_runtime, "acoustic_phase", lambda item: phase)
     await world.server.delivery.broadcast(
         ItemUpsertPacket(type="item_upsert", item=cabin)
     )
@@ -264,9 +325,75 @@ async def test_cabin_timelines_survive_movement_and_same_cabin_has_no_barrier(
     await publish(world, source)
     # Position events do not republish an unchanged path just to advance its clock.
     assert latest(world, listener).sources[0].barriers[0].phase.elapsedMs == 0
-    source.elevator_id = cabin.id
+    set_elevator_membership(source, cabin.id)
     await publish(world, source)
     assert latest(world, listener).sources[0].barriers == []
-    listener.elevator_id = "missing"
+    set_elevator_membership(listener, "missing")
     await publish(world, listener)
     assert latest(world, listener).sources == []
+
+
+def test_hearing_candidate_queries_are_local_and_do_not_rescan_roster(
+    voice_world, monkeypatch
+):
+    world, listener, source = voice_world
+    for identity in range(1000):
+        world.join(
+            f"Far{identity}",
+            client_id=f"far-{identity}",
+            x=1000 + identity * 100,
+            y=0,
+            permissions={"voice.send"},
+        )
+    service = world.server.voice_acoustics
+    assert [entry.id for entry in service.snapshot(listener).sources] == [source.id]
+
+    class CountingRoster(dict):
+        scans = 0
+
+        def values(self):
+            self.scans += 1
+            return super().values()
+
+    roster = CountingRoster(world.server.clients)
+    world.server.clients = roster
+    active_checks = []
+    original = service._active
+    monkeypatch.setattr(
+        service, "_active", lambda peer: active_checks.append(peer.id) or original(peer)
+    )
+    source.x = 3
+    world.server._prepare_audio_projection(client_position_packet(source))
+    projected = service.snapshot(listener)
+    assert [entry.id for entry in projected.sources] == [source.id]
+    assert roster.scans == 0
+    assert len(active_checks) <= 2
+    arriving = service._peers["far-999"]
+    arriving.x = 4
+    world.server._prepare_audio_projection(client_position_packet(arriving))
+    projected = service.snapshot(listener)
+    assert {entry.id for entry in projected.sources} == {source.id, arriving.id}
+    assert roster.scans == 0
+
+
+def test_unchanged_projection_does_not_serialize_a_complete_snapshot(
+    voice_world, monkeypatch
+):
+    world, listener, source = voice_world
+    service = world.server.voice_acoustics
+    assert service.project(listener, client_position_packet(source)) is not None
+    monkeypatch.setattr(
+        VoiceAcousticsPacket,
+        "model_dump",
+        lambda *_args, **_kwargs: pytest.fail("Unchanged snapshot was serialized."),
+    )
+    assert service.project(listener, client_position_packet(source)) is None
+
+
+def test_hearing_index_rebuilds_once_when_world_radius_changes(voice_world):
+    world, listener, source = voice_world
+    source.x = 30
+    service = world.server.voice_acoustics
+    assert not service.snapshot(listener).sources
+    world.server.hearing_radius = 40
+    assert [entry.id for entry in service.snapshot(listener).sources] == [source.id]

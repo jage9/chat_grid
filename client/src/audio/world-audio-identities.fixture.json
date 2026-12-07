@@ -1,0 +1,35 @@
+[
+  {
+    "kind": "item",
+    "owner": "owner:with:separators",
+    "role": "emit",
+    "id": "item:owner:with:separators:emit"
+  },
+  {
+    "kind": "item",
+    "owner": "lift",
+    "role": "cabin",
+    "id": "item:lift:cabin"
+  },
+  {
+    "kind": "item",
+    "owner": "keys",
+    "role": "instrument",
+    "id": "item:keys:instrument"
+  },
+  {
+    "kind": "ambiance",
+    "owner": "rain",
+    "id": "ambiance:rain"
+  },
+  {
+    "kind": "peer",
+    "owner": "rider",
+    "id": "peer:rider:travelator"
+  },
+  {
+    "kind": "sound",
+    "owner": "instance-uuid",
+    "id": "sound:instance-uuid"
+  }
+]

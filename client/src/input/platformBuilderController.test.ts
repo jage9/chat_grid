@@ -5,42 +5,50 @@ import { createPlatformBuilderController } from './platformBuilderController';
 import { projectFixture } from './rectangleProjection.fixture';
 import { parseCoordinate } from './coordinateControls';
 
-import { builderFieldSchema } from '../state/builderCatalog';
+import { builderFieldsSchema } from '../state/builderCatalog';
 import access from './builderAccess.fixture.json';
 
 function setup() {
   const state = createInitialState();
-  state.builderCatalog.root = access.platformOnly;
+  state.session.builderCatalog.root = access.platformOnly;
   const fixture = new URL('../../../server/app/builder_fields/platform.json', import.meta.url);
-  state.builderCatalog.platform = builderFieldSchema.array().parse(JSON.parse(readFileSync(fixture, 'utf8')));
-  state.builderCatalog.platform.find((row) => row.id === 'footstepSet')!.options = [
+  state.session.builderCatalog.platform = builderFieldsSchema.parse(JSON.parse(readFileSync(fixture, 'utf8')));
+  state.session.builderCatalog.platform.find((row) => row.id === 'footstepSet')!.options = [
     { id: 'default', label: 'Default' }, { id: 'wood', label: 'Wood' },
   ];
-  state.player.x = 0;
-  state.player.y = 0;
+  state.player.applyPosition({ ...state.player.snapshot, x: 0 });
+  state.player.applyPosition({ ...state.player.snapshot, y: 0 });
   const platform = { id: 'ground', name: 'Ground', startX: 0, startY: 0, endX: 40, endY: 40, z: 0 };
-  const set = state.platforms.set.bind(state.platforms);
-  state.platforms.set = (id, value) => set(id, projectFixture(value, state.builderCatalog, 'platform'));
-  state.platforms.set(platform.id, platform);
+  const put = state.world.upsert.bind(state.world);
+  vi.spyOn(state.world, 'upsert').mockImplementation((kind, value) => put(kind, kind === 'platforms' ? projectFixture(value as import('../state/platformGeometry').Platform, state.session.builderCatalog, 'platform') : value));
+  state.world.upsert('platforms', platform);
   const send = vi.fn();
   const updateStatus = vi.fn();
   const back = vi.fn();
   const openConfirmation = vi.fn();
   const openOptionSelector = vi.fn();
+  const closeOptionSelector = vi.fn(() => true);
   const cancel = vi.fn();
+  const stopEnvironmentEffects = vi.fn();
+  const openEnvironmentEffects = vi.fn((_target: string, _id: string, _back: () => void) => {
+    let active = true;
+    state.ui.mode = 'effectSelect';
+    return Object.assign(() => { if (active) { active = false; stopEnvironmentEffects(); } },
+      { isActive: () => active && state.ui.mode === 'effectSelect' });
+  });
   const controller = createPlatformBuilderController({
-    state, send, updateStatus, announceMenuEntry: vi.fn(),
+    state, send, updateStatus, openEnvironmentEffects, announceMenuEntry: vi.fn(),
     blip: vi.fn(), confirm: vi.fn(), cancel, applyTextInputEdit: vi.fn(),
-    setReplaceTextOnNextType: vi.fn(), openOptionSelector, openConfirmation,
+    setReplaceTextOnNextType: vi.fn(), openOptionSelector, closeOptionSelector, openConfirmation,
   }, back);
   function replyDraft() {
     expect(send.mock.lastCall![0].type).toBe('platform_new');
     const draft = { name: 'Platform', startX: 0, startY: 0, endX: 0, endY: 0, z: 0, footstepSet: 'default', teleportable: true, travelTimeMs: 200 };
-    const fields = state.builderCatalog.platform.filter(row => row.context !== 'list' && row.context !== 'existing');
+    const fields = state.session.builderCatalog.platform.filter(row => row.context !== 'list' && row.context !== 'existing');
     controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, message: '', draft, fields });
     send.mockClear();
   }
-  return { controller, state, send, updateStatus, back, openConfirmation, openOptionSelector, cancel, replyDraft };
+  return { controller, state, send, updateStatus, back, openConfirmation, openOptionSelector, closeOptionSelector, cancel, replyDraft, openEnvironmentEffects, stopEnvironmentEffects };
 }
 
 describe('platform coordinate editing', () => {
@@ -56,7 +64,7 @@ describe('platform coordinate editing', () => {
     test.controller.handleActions('ArrowRight', 'ArrowRight');
     expect(test.send.mock.lastCall?.[0]).toMatchObject({ type: 'platform_update', field: 'travelTimeMs', operation: 'next', expectedRevision: expect.any(String) });
     expect(test.updateStatus).not.toHaveBeenCalled();
-    test.state.platforms.set('ground', { ...test.state.platforms.get('ground')!, travelTimeMs: 201 });
+    test.state.world.upsert('platforms', { ...test.state.world.platforms.get('ground')!, travelTimeMs: 201 });
     test.controller.handleActionResult({ ok: true, requestId: test.send.mock.lastCall![0].requestId, platformId: 'ground', message: '201' });
     expect(test.updateStatus).toHaveBeenLastCalledWith('201');
   });
@@ -66,18 +74,20 @@ describe('platform coordinate editing', () => {
     test.controller.openList();
     test.controller.handleList('ArrowDown', 'ArrowDown');
     test.controller.handleList('Enter', 'Enter');
-    const platform = test.state.platforms.get('ground')!;
+    const platform = test.state.world.platforms.get('ground')!;
     platform.editor!.fields.unshift(
       { id: 'futureToggle', label: 'Future toggle', tooltip: '', valueType: 'boolean', value: true },
       { id: 'caption', label: 'Caption', tooltip: '', valueType: 'text', maxLength: 50, value: 'Old caption' },
     );
+    test.controller.handleActions('ArrowUp', 'ArrowUp');
+    test.controller.handleActions('ArrowUp', 'ArrowUp');
     test.controller.handleActions('Enter', 'Enter');
     expect(test.send.mock.lastCall![0]).toMatchObject({ field: 'futureToggle', operation: 'next' });
     test.controller.handleActionResult({ ok: true, requestId: test.send.mock.lastCall![0].requestId, message: '', platformId: 'ground' });
     test.controller.handleActions('ArrowDown', 'ArrowDown');
     test.controller.handleActions('Enter', 'Enter');
-    expect(test.state.nicknameInput).toBe('Old caption');
-    test.state.nicknameInput = 'A bridge caption';
+    expect(test.state.ui.nicknameInput).toBe('Old caption');
+    test.state.ui.nicknameInput = 'A bridge caption';
     test.controller.handleEdit('Enter', 'Enter');
     expect(test.send.mock.lastCall![0]).toMatchObject({ field: 'caption', value: 'A bridge caption' });
   });
@@ -95,7 +105,7 @@ describe('platform coordinate editing', () => {
     controller.handleActions('ArrowRight', 'ArrowRight');
     expect(send.mock.lastCall?.[0]).toMatchObject({ type: 'platform_update', field: 'footstepSet', operation: 'next', expectedRevision: expect.any(String) });
     expect(updateStatus).not.toHaveBeenCalled();
-    state.platforms.set('ground', { ...state.platforms.get('ground')!, footstepSet: 'wood' });
+    state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, footstepSet: 'wood' });
     controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, platformId: 'ground', message: 'Wood' });
     expect(updateStatus).toHaveBeenLastCalledWith('Wood');
     controller.handleActions('Enter', 'Enter');
@@ -104,7 +114,7 @@ describe('platform coordinate editing', () => {
     expect(selector.options).toEqual([{ id: 'default', label: 'Default' }, { id: 'wood', label: 'Wood' }]);
     selector.onSelect('default');
     expect(send.mock.lastCall?.[0]).toMatchObject({ type: 'platform_update', field: 'footstepSet', value: 'default', expectedRevision: expect.any(String) });
-    expect(state.mode).toBe('worldBuilderPlatformActions');
+    expect(state.ui.mode).toBe('worldBuilderPlatformActions');
   });
 
   it('keeps a new island in a draft until explicitly created and accepts signed coordinates', () => {
@@ -114,13 +124,13 @@ describe('platform coordinate editing', () => {
     replyDraft();
     controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('Enter', 'Enter');
-    expect(controller.getTextEntry()).toMatchObject({ label: 'Start X', inputMode: 'text', maxLength: 8 });
-    state.nicknameInput = '-100';
+    expect(controller.getTextEntry()).toMatchObject({ label: 'Start X', inputMode: 'text', maxLength: 64 });
+    state.ui.nicknameInput = '-100';
     controller.handleEdit('Enter', 'Enter');
-    expect(state.mode).toBe('worldBuilderPlatformActions');
+    expect(state.ui.mode).toBe('worldBuilderPlatformActions');
     expect(updateStatus).toHaveBeenLastCalledWith('-100');
     expect(send).not.toHaveBeenCalled();
-    for (let i = 0; i < 8; i++) controller.handleActions('ArrowDown', 'ArrowDown');
+    for (let i = 0; i < 9; i++) controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('Enter', 'Enter');
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'platform_add', name: 'Platform', startX: -100, startY: 0, endX: 0, endY: 0, z: 0, teleportable: true }));
   });
@@ -137,7 +147,7 @@ describe('platform coordinate editing', () => {
     controller.handleActions('ArrowLeft', 'ArrowLeft');
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'platform_update', platformId: 'ground', field: 'startX', operation: 'previous', expectedRevision: expect.any(String) }));
     expect(updateStatus).not.toHaveBeenCalled();
-    state.platforms.set('ground', { ...state.platforms.get('ground')!, startX: -1 });
+    state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, startX: -1 });
     controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, platformId: 'ground', message: '-1' });
     expect(updateStatus).toHaveBeenLastCalledWith('-1');
     controller.handleActions('ArrowRight', 'ArrowRight');
@@ -147,7 +157,7 @@ describe('platform coordinate editing', () => {
 
   it('sends a relative arrow intent at the projected platform coordinate bound', () => {
     const { controller, state, send } = setup();
-    state.platforms.set('ground', { ...state.platforms.get('ground')!, startX: 1000000, endX: 1000000 });
+    state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, startX: 1000000, endX: 1000000 });
     controller.openList(); controller.handleList('ArrowDown', 'ArrowDown'); controller.handleList('Enter', 'Enter');
     controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('ArrowRight', 'ArrowRight');
@@ -168,7 +178,7 @@ describe('platform coordinate editing', () => {
     controller.handleActions('Enter', 'Enter');
     expect(send.mock.lastCall?.[0]).toMatchObject({ type: 'platform_update', platformId: 'ground', field: 'teleportable', operation: 'next', expectedRevision: expect.any(String) });
     expect(updateStatus).not.toHaveBeenCalled();
-    state.platforms.set('ground', { ...state.platforms.get('ground')!, teleportable: false });
+    state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, teleportable: false });
     controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, platformId: 'ground', message: 'off' });
     expect(updateStatus).toHaveBeenLastCalledWith('off');
   });
@@ -180,6 +190,7 @@ describe('platform coordinate editing', () => {
     replyDraft();
     for (let i = 0; i < 7; i++) controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('ArrowLeft', 'ArrowLeft');
+    controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('Enter', 'Enter');
@@ -195,9 +206,9 @@ describe('platform coordinate editing', () => {
     replyDraft();
     controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('Enter', 'Enter');
-    state.nicknameInput = '';
+    state.ui.nicknameInput = '';
     controller.handleEdit('Enter', 'Enter');
-    expect(state.mode).toBe('worldBuilderPlatformEdit');
+    expect(state.ui.mode).toBe('worldBuilderPlatformEdit');
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -206,7 +217,7 @@ describe('platform coordinate editing', () => {
     controller.openList();
     controller.handleList('ArrowDown', 'ArrowDown');
     controller.handleList('Enter', 'Enter');
-    for (let i = 0; i < 9; i++) controller.handleActions('ArrowDown', 'ArrowDown');
+    for (let i = 0; i < 11; i++) controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('Enter', 'Enter');
     expect(send).not.toHaveBeenCalled();
     expect(openConfirmation).toHaveBeenCalledWith(expect.objectContaining({
@@ -227,15 +238,15 @@ describe('platform coordinate editing', () => {
     controller.handleList('ArrowDown', 'ArrowDown');
     controller.handleList('Enter', 'Enter');
     controller.handleActions('Enter', 'Enter');
-    state.nicknameInput = 'Studio';
+    state.ui.nicknameInput = 'Studio';
     controller.handleEdit('Enter', 'Enter');
     const newRequestId = send.mock.lastCall![0].requestId;
     expect(newRequestId).not.toBe(oldRequestId);
     updateStatus.mockClear();
     controller.handleActionResult({ ok: true, requestId: oldRequestId, platformId: 'island', message: 'Created.' });
-    expect(state.mode).toBe('worldBuilderPlatformActions');
+    expect(state.ui.mode).toBe('worldBuilderPlatformActions');
     expect(updateStatus).not.toHaveBeenCalled();
-    state.platforms.set('ground', { ...state.platforms.get('ground')!, name: 'Studio' });
+    state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, name: 'Studio' });
     controller.handleActionResult({ ok: true, requestId: newRequestId, platformId: 'ground', message: 'Studio' });
     expect(updateStatus).toHaveBeenLastCalledWith('Studio');
   });
@@ -256,12 +267,12 @@ describe('platform coordinate editing', () => {
     controller.handleActions('ArrowLeft', 'ArrowLeft');
     const beforeReset = send.mock.lastCall![0].requestId;
     controller.reset();
-    state.mode = 'normal';
+    state.ui.mode = 'normal';
     openExisting();
     controller.handleActions('ArrowLeft', 'ArrowLeft');
     const afterReset = send.mock.lastCall![0].requestId;
     controller.handleActionResult({ ok: false, requestId: beforeReset, message: 'Old response.' });
-    state.platforms.set('ground', { ...state.platforms.get('ground')!, startX: -1 });
+    state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, startX: -1 });
     controller.handleActionResult({ ok: true, requestId: afterReset, platformId: 'ground', message: '-1' });
     expect(updateStatus).toHaveBeenLastCalledWith('-1');
   });
@@ -273,9 +284,9 @@ describe('platform coordinate editing', () => {
     controller.handleList('Enter', 'Enter');
     controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('Enter', 'Enter');
-    state.nicknameInput = '100';
+    state.ui.nicknameInput = '100';
     controller.handleEdit('Enter', 'Enter');
-    state.platforms.set('ground', { ...state.platforms.get('ground')!, startX: 40, endX: 100 });
+    state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, startX: 40, endX: 100 });
     controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, platformId: 'ground', message: '40 to 100' });
     expect(updateStatus).toHaveBeenLastCalledWith('40 to 100');
   });
@@ -286,13 +297,13 @@ describe('platform coordinate editing', () => {
     controller.handleList('ArrowDown', 'ArrowDown');
     controller.handleList('Enter', 'Enter');
     controller.handleActions('Enter', 'Enter');
-    state.platforms.delete('ground');
+    state.world.remove('platforms', 'ground');
     controller.reconcileWorld();
-    expect(state.mode).toBe('worldBuilderPlatformList');
+    expect(state.ui.mode).toBe('worldBuilderPlatformList');
     expect(updateStatus).toHaveBeenLastCalledWith('Platform no longer exists.');
     controller.handleList('Enter', 'Enter');
     replyDraft();
-    expect(state.mode).toBe('worldBuilderPlatformActions');
+    expect(state.ui.mode).toBe('worldBuilderPlatformActions');
   });
 
   it('preserves three quick adjustment presses using each authoritative result', () => {
@@ -305,7 +316,7 @@ describe('platform coordinate editing', () => {
     expect(send).toHaveBeenCalledTimes(1);
     for (let value = -1; value >= -3; value--) {
       expect(send.mock.lastCall![0]).toMatchObject({ field: 'startX', operation: 'previous' });
-      state.platforms.set('ground', { ...state.platforms.get('ground')!, startX: value });
+      state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, startX: value });
       controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, platformId: 'ground', message: String(value) });
     }
     expect(send).toHaveBeenCalledTimes(3);
@@ -341,7 +352,7 @@ describe('platform coordinate editing', () => {
 
     for (const [property, value] of [['startX', -1], ['startX', -2], ['startY', -1], ['startY', -2]] as const) {
       expect(send.mock.lastCall![0]).toMatchObject({ field: property, operation: 'previous' });
-      state.platforms.set('ground', { ...state.platforms.get('ground')!, [property]: value });
+      state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, [property]: value });
       controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, platformId: 'ground', message: String(value) });
     }
 
@@ -367,7 +378,7 @@ describe('platform coordinate editing', () => {
     expect(updateStatus).toHaveBeenLastCalledWith('Would strand an item.');
     expect(send).toHaveBeenCalledTimes(2);
     expect(send.mock.lastCall![0]).toMatchObject({ field: 'startY', operation: 'previous' });
-    state.platforms.set('ground', { ...state.platforms.get('ground')!, startY: -1 });
+    state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, startY: -1 });
     controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, platformId: 'ground', message: '-1' });
     expect(send).toHaveBeenCalledTimes(2);
     expect(updateStatus).toHaveBeenLastCalledWith('-1');
@@ -375,7 +386,7 @@ describe('platform coordinate editing', () => {
 
   it('sends queued boundary intents for server rejection and continues other rows', () => {
     const { controller, state, send, cancel } = setup();
-    state.platforms.set('ground', { ...state.platforms.get('ground')!, startX: -999999 });
+    state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, startX: -999999 });
     controller.openList();
     controller.handleList('ArrowDown', 'ArrowDown');
     controller.handleList('Enter', 'Enter');
@@ -385,7 +396,7 @@ describe('platform coordinate editing', () => {
     controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('ArrowLeft', 'ArrowLeft');
 
-    state.platforms.set('ground', { ...state.platforms.get('ground')!, startX: -1000000 });
+    state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, startX: -1000000 });
     controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, platformId: 'ground', message: '-1000000' });
     expect(send.mock.lastCall![0]).toMatchObject({ field: 'startX', operation: 'previous' });
     controller.handleActionResult({ ok: false, requestId: send.mock.lastCall![0].requestId, message: 'End of range.' });
@@ -400,18 +411,18 @@ describe('platform coordinate editing', () => {
     controller.handleList('Enter', 'Enter');
     controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('Enter', 'Enter');
-    state.nicknameInput = '100';
+    state.ui.nicknameInput = '100';
     controller.handleEdit('Enter', 'Enter');
     controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('ArrowRight', 'ArrowRight');
     updateStatus.mockClear();
 
-    state.platforms.set('ground', { ...state.platforms.get('ground')!, startX: 40, endX: 100 });
+    state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, startX: 40, endX: 100 });
     controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, platformId: 'ground', message: '40 to 100' });
     expect(send.mock.lastCall![0]).toMatchObject({ field: 'endX', operation: 'next' });
     expect(updateStatus).not.toHaveBeenCalled();
-    state.platforms.set('ground', { ...state.platforms.get('ground')!, endX: 101 });
+    state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, endX: 101 });
     controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, platformId: 'ground', message: '101' });
     expect(updateStatus).toHaveBeenLastCalledWith('101');
   });
@@ -421,12 +432,129 @@ describe('platform coordinate editing', () => {
     controller.handleList('ArrowDown', 'ArrowDown');
     controller.handleList('Enter', 'Enter');
     controller.handleActions('Enter', 'Enter');
-    const revision = state.platforms.get('ground')!.editor!.revision;
-    state.platforms.set('ground', { ...state.platforms.get('ground')!, name: 'Another builder' });
-    state.nicknameInput = 'My draft';
+    const revision = state.world.platforms.get('ground')!.editor!.revision;
+    state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, name: 'Another builder' });
+    state.ui.nicknameInput = 'My draft';
     controller.handleEdit('Enter', 'Enter');
     expect(send.mock.lastCall![0]).toMatchObject({ field: 'name', value: 'My draft', expectedRevision: revision });
-    expect(state.platforms.get('ground')!.name).toBe('Another builder');
+    expect(state.world.platforms.get('ground')!.name).toBe('Another builder');
   });
 
+});
+
+it('keeps the selected platform identity after an in-place sort change before Enter', () => {
+  const test = setup(); test.controller.openList();
+  test.controller.handleList('ArrowDown', 'ArrowDown');
+  const ground = test.state.world.platforms.get('ground')!;
+  test.state.world.upsert('platforms', { ...ground, sortKey: 'z' });
+  test.state.world.upsert('platforms', { ...ground, id: 'other', name: 'Other', sortKey: 'a' });
+  test.controller.reconcileWorld();
+  test.controller.handleList('Enter', 'Enter');
+  test.controller.handleActions('Enter', 'Enter');
+  expect(test.state.ui.nicknameInput).toBe('Ground');
+});
+
+it('reconciles a removed selected property before interpreting adjustment input', () => {
+  const test = setup(); test.controller.openList();
+  test.controller.handleList('ArrowDown', 'ArrowDown'); test.controller.handleList('Enter', 'Enter');
+  const fields = test.state.world.platforms.get('ground')!.editor!.fields;
+  fields.splice(fields.findIndex(row => row.id === 'name'), 1);
+  test.controller.handleActions('ArrowRight', 'ArrowRight');
+  expect(test.send.mock.lastCall![0]).toMatchObject({ field: 'startX', operation: 'next' });
+});
+
+it('keeps a stale platform draft for informed retry against the current revision', () => {
+  const t = setup(); t.controller.openList(); t.controller.handleList('ArrowDown', 'ArrowDown'); t.controller.handleList('Enter', 'Enter');
+  t.controller.handleActions('Enter', 'Enter'); t.state.ui.nicknameInput = 'My draft'; t.controller.handleEdit('Enter', 'Enter');
+  const requestId = t.send.mock.lastCall![0].requestId;
+  t.state.world.upsert('platforms', { ...t.state.world.platforms.get('ground')!, name: 'Current server name' });
+  t.controller.handleActionResult({ ok: false, requestId, message: 'Changed.' });
+  expect(t.state.ui.mode).toBe('worldBuilderPlatformEdit'); expect(t.state.ui.nicknameInput).toBe('My draft');
+  expect(t.updateStatus).toHaveBeenLastCalledWith('Changed.');
+  t.controller.handleEdit('Enter', 'Enter');
+  expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'name', value: 'My draft', expectedRevision: t.state.world.platforms.get('ground')!.editor!.revision });
+});
+
+it('returns to the same platform property and retires edits whose projected field disappears', () => {
+  const t = setup(); t.controller.openList(); t.controller.handleList('ArrowDown', 'ArrowDown'); t.controller.handleList('Enter', 'Enter');
+  t.controller.handleActions('ArrowDown', 'ArrowDown'); t.controller.handleActions('Enter', 'Enter');
+  t.controller.handleEdit('Escape', 'Escape'); expect(t.updateStatus).toHaveBeenLastCalledWith('Start X: 0');
+  t.controller.handleActions('Enter', 'Enter');
+  const fields = t.state.world.platforms.get('ground')!.editor!.fields;
+  fields.splice(fields.findIndex(row => row.id === 'startX'), 1);
+  t.controller.handleEdit('Enter', 'Enter');
+  expect(t.send).not.toHaveBeenCalled(); expect(t.state.ui.mode).toBe('worldBuilderPlatformActions');
+  expect(t.updateStatus).toHaveBeenLastCalledWith('This property is no longer editable.');
+});
+
+it('retires a platform delegated choice on reset and does not accept its late callback', () => {
+  const t = setup(); t.controller.openList(); t.controller.handleList('ArrowDown', 'ArrowDown'); t.controller.handleList('Enter', 'Enter');
+  for (let i = 0; i < 6; i++) t.controller.handleActions('ArrowDown', 'ArrowDown');
+  t.controller.handleActions('Enter', 'Enter');
+  const request = t.openOptionSelector.mock.lastCall![0];
+  t.controller.reset(); request.onSelect('wood');
+  expect(t.closeOptionSelector).toHaveBeenCalledExactlyOnceWith(request); expect(t.send).not.toHaveBeenCalled();
+});
+
+it('rechecks changed platform field limits and permission through the open editor', () => {
+  const t = setup(); t.controller.openList(); t.controller.handleList('ArrowDown', 'ArrowDown'); t.controller.handleList('Enter', 'Enter');
+  t.controller.handleActions('Enter', 'Enter'); t.state.ui.nicknameInput = 'Long draft';
+  t.state.world.platforms.get('ground')!.editor!.fields.find(row => row.id === 'name')!.maxLength = 3;
+  t.controller.handleEdit('Enter', 'Enter');
+  expect(t.updateStatus).toHaveBeenLastCalledWith('Name must contain 1 to 3 characters.'); expect(t.send).not.toHaveBeenCalled();
+  t.state.session.builderCatalog.root = []; t.controller.handleEdit('Enter', 'Enter');
+  expect(t.state.ui.mode).toBe('normal'); expect(t.send).not.toHaveBeenCalled();
+});
+
+it('opens platform environmental effects through the projected effects valueType', () => {
+  const test = setup();
+  test.controller.openList();
+  test.controller.handleList('ArrowDown', 'ArrowDown');
+  test.controller.handleList('Enter', 'Enter');
+  const fields = test.state.world.platforms.get('ground')!.editor!.fields;
+  for (let i = 0; i < fields.findIndex(field => field.valueType === 'effects'); i++) test.controller.handleActions('ArrowDown', 'ArrowDown');
+  test.controller.handleActions('Space', ' ');
+  expect(test.updateStatus.mock.lastCall![0]).toContain('An empty chain leaves this space unconfigured.');
+  test.controller.handleActions('Enter', 'Enter');
+  expect(test.openEnvironmentEffects).toHaveBeenCalledWith('platform', 'ground', expect.any(Function));
+  expect(test.send).not.toHaveBeenCalled();
+  expect(test.state.ui.mode).toBe('effectSelect');
+  const [, , returnFromEffects] = test.openEnvironmentEffects.mock.lastCall!;
+  test.openEnvironmentEffects.mock.results.at(-1)!.value();
+  returnFromEffects();
+  expect(test.state.ui.mode).toBe('worldBuilderPlatformActions');
+  test.controller.handleActions('Space', ' ');
+  expect(test.updateStatus.mock.lastCall![0]).toContain('An empty chain leaves this space unconfigured.');
+});
+
+it('retires platform effects when their platform disappears and ignores the old callback', () => {
+  const t = setup();
+  t.controller.openList(); t.controller.handleList('ArrowDown', 'ArrowDown'); t.controller.handleList('Enter', 'Enter');
+  const fields = t.state.world.platforms.get('ground')!.editor!.fields;
+  for (let i = 0; i < fields.findIndex(field => field.valueType === 'effects'); i++) t.controller.handleActions('ArrowDown', 'ArrowDown');
+  t.controller.handleActions('Enter', 'Enter');
+  const [, , lateReturn] = t.openEnvironmentEffects.mock.lastCall!;
+  t.state.world.remove('platforms', 'ground');
+  t.controller.reconcileWorld();
+  expect(t.stopEnvironmentEffects).toHaveBeenCalledOnce();
+  expect(t.state.ui.mode).toBe('worldBuilderPlatformList');
+  lateReturn();
+  expect(t.state.ui.mode).toBe('worldBuilderPlatformList');
+  expect(t.send).not.toHaveBeenCalled();
+});
+
+it('adjusts environment priority through shared controls and announces only the accepted value', () => {
+  const test = setup();
+  test.controller.openList();
+  test.controller.handleList('ArrowDown', 'ArrowDown');
+  test.controller.handleList('Enter', 'Enter');
+  const fields = test.state.world.platforms.get('ground')!.editor!.fields;
+  for (let i = 0; i < fields.findIndex(field => field.id === 'environmentPriority'); i++) test.controller.handleActions('ArrowDown', 'ArrowDown');
+  test.updateStatus.mockClear();
+  test.controller.handleActions('ArrowRight', 'ArrowRight');
+  expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'platform_update', field: 'environmentPriority', operation: 'next', expectedRevision: expect.any(String) });
+  expect(test.updateStatus).not.toHaveBeenCalled();
+  test.state.world.upsert('platforms', { ...test.state.world.platforms.get('ground')!, environmentPriority: 1 });
+  test.controller.handleActionResult({ ok: true, requestId: test.send.mock.lastCall![0].requestId, message: '1', platformId: 'ground' });
+  expect(test.updateStatus.mock.calls).toEqual([['1']]);
 });

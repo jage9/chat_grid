@@ -2,13 +2,15 @@
 
 import itertools
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from app.acoustics import AcousticEvaluator, AcousticMix, AcousticPoint
+from app.acoustics import AcousticEvaluator, AcousticMix, AcousticPoint, EnclosurePlan
 from app.models import ElevatorAcousticPhase, WallDoor, WallStructure, WorldItem
 from app.structure_service import StructureService
+from app.world_audio_sources import WorldAudioCatalog, item_sources
 
 
 def evaluator_for(walls, items, elevator_phase=None):
@@ -16,7 +18,19 @@ def evaluator_for(walls, items, elevator_phase=None):
     structures = StructureService(state_file=None, grid_size=100, presets={})
     for wall in walls:
         structures._insert(wall)
-    return AcousticEvaluator(structures, items, elevator_phase)
+    enclosures = {}
+    for item in items.values():
+        for source in item_sources(item):
+            if source.zone_id is not None and source.enclosure is not None:
+                phase = (
+                    elevator_phase(item)
+                    if elevator_phase
+                    else item.elevatorAcousticPhase
+                )
+                enclosures[source.zone_id] = source.enclosure.sample(
+                    source.zone_id, phase
+                )
+    return AcousticEvaluator(structures, enclosures)
 
 
 def test_browser_wall_interpolation_fixture_matches_authoritative_paths():
@@ -72,6 +86,43 @@ def test_two_curtains_multiply_and_a_fully_blocking_edge_stops_the_path():
     assert evaluator_for(walls, {}).evaluate(a, b) == AcousticMix(0.125, 2200)
     walls[1].soundTransmission = 0
     assert not evaluator_for(walls, {}).can_transmit(a, b)
+
+
+def test_empty_wall_index_skips_tracing_but_tracks_live_walls_and_enclosures(
+    make_world, monkeypatch
+):
+    world = make_world(
+        structure_presets={
+            "curtain": {"soundTransmission": 0.5, "occlusionLowpassHz": 2200}
+        }
+    )
+    actor = world.join("Builder", x=2, y=2)
+    structures = world.server.structure_service
+    zone = "cabin:test"
+    evaluator = AcousticEvaluator(structures, {zone: EnclosurePlan(zone, 0.25, 800, 1)})
+    listener, floor, cabin = point(2, 2), point(4, 2), point(4, 2, zone=zone)
+
+    def empty_index():
+        def unexpected_edge(*args):
+            pytest.fail("An empty wall index must not perform a ray edge lookup")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(structures, "acoustic_wall_at", unexpected_edge)
+            assert evaluator.evaluate(listener, floor) == AcousticMix()
+            assert evaluator.evaluate(listener, cabin) == AcousticMix(0.25, 800)
+            assert evaluator.hearing_plan(listener, cabin, 2) is not None
+            assert evaluator.hearing_plan(listener, cabin, 1) is None
+            assert (
+                evaluator.hearing_plan(listener, point(4, 2, zone="cabin:missing"), 2)
+                is None
+            )
+
+    empty_index()
+    wall = structures.add_wall(actor, preset_id="curtain", direction="east")
+    assert evaluator.evaluate(listener, floor) == AcousticMix(0.5, 2200)
+    assert evaluator.evaluate(listener, cabin) == AcousticMix(0.125, 800)
+    structures.remove(wall.id)
+    empty_index()
 
 
 def test_door_inherits_wall_material_and_opening_removes_its_edge():
@@ -186,6 +237,22 @@ def test_cabins_leak_sound_at_all_elevations_and_same_cabin_is_open_air():
     assert evaluator.evaluate(cabin, point(0, 0, 10, "elevator:other")).gain == 0.0625
 
 
+def test_catalog_rejects_two_owners_of_one_enclosure_without_replacing_either():
+    catalog = WorldAudioCatalog()
+    (first,) = item_sources(elevator())
+    (second,) = item_sources(elevator().model_copy(update={"id": "other"}))
+    catalog.replace("first", (first,))
+    catalog.replace("second", (second,))
+
+    with pytest.raises(ValueError, match="already owns zone"):
+        catalog.replace("second", (replace(second, zone_id=first.zone_id),))
+    with pytest.raises(ValueError, match="already owns anchor"):
+        catalog.replace("second", (replace(second, id=first.id),))
+
+    assert catalog.enclosures == {first.zone_id: first, second.zone_id: second}
+    assert catalog.sources == {first.id: first, second.id: second}
+
+
 @pytest.mark.parametrize(
     "state,elapsed,gain",
     [
@@ -209,3 +276,66 @@ def test_door_timeline_samples_authoritative_phase(state, elapsed, gain):
     assert len(plan.barriers) == 1
     assert plan.barriers[0].phase == phase
     assert plan.barriers[0].strength == pytest.approx((1 - gain) / 0.75)
+
+
+@pytest.mark.parametrize(
+    "case",
+    json.loads(
+        (
+            Path(__file__).parents[2]
+            / "client/src/state/fixtures/retiredBrowserAcousticPaths.json"
+        ).read_text()
+    ),
+    ids=lambda case: case["name"],
+)
+def test_all_retired_browser_wall_cases_run_through_authoritative_evaluator(case):
+    """The retired tracer's 92 distinct cases remain checks of the production grid path."""
+    evaluator = evaluator_for(
+        [WallStructure.model_validate(row) for row in case["structures"]], {}
+    )
+    actual = evaluator.evaluate(
+        AcousticPoint(
+            **case["listener"], acoustic_zone_id=f"floor:{case['listener']['z']}"
+        ),
+        AcousticPoint(
+            **case["source"], acoustic_zone_id=f"floor:{case['source']['z']}"
+        ),
+    )
+    assert actual.gain == pytest.approx(case["expected"]["gain"])
+    assert actual.lowpass_hz == pytest.approx(case["expected"]["lowpassHz"])
+
+
+def test_retired_browser_edge_membership_case_uses_canonical_wall_edges():
+    run = WallStructure(
+        id="run", floorZ=0, startX=2, startY=3, orientation="horizontal", length=3
+    )
+    edges = set(StructureService.wall_edges(run))
+    assert (0, "horizontal", 2, 3) in edges
+    assert (0, "horizontal", 4, 3) in edges
+    assert (0, "horizontal", 5, 3) not in edges
+
+
+@pytest.mark.parametrize(
+    "state,elapsed,duration,expected",
+    [
+        ("opening", 0, 2600, 0.25),
+        ("opening", 1300, 2600, 0.625),
+        ("closing", 0, 3700, 1),
+        ("closing", 4000, 3700, 0.25),
+        ("arriving", 1500, 3000, 0.625),
+        ("arriving", 2000, 3000, 0.75),
+        ("arriving", 2250, 3000, 0.8125),
+        ("arriving", 3000, 3000, 1),
+    ],
+)
+def test_retired_browser_join_and_phase_cases_use_authoritative_timeline(
+    state, elapsed, duration, expected
+):
+    item = elevator(state)
+    phase = ElevatorAcousticPhase(
+        id=10, state=state, elapsedMs=elapsed, durationMs=duration
+    )
+    evaluator = evaluator_for([], {item.id: item}, lambda _item: phase)
+    assert evaluator.evaluate(
+        point(0, 0, zone="elevator:car"), point(0, 0)
+    ).gain == pytest.approx(expected)

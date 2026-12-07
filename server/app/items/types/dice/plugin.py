@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from ..plugin_helpers import build_item_module
+from ...emitter_capability import emitter_capability
 from . import actions, definition, validator
 
 ITEM_TYPE_PLUGIN = {
     "type": "dice",
     "order": 20,
     "module": build_item_module(
-        definition, validate_update=validator.validate_update, use_item=actions.use_item
+        definition,
+        capabilities=(emitter_capability(definition),),
+        validate_update=validator.validate_update,
+        use_item=actions.use_item,
     ),
 }

@@ -1,0 +1,30 @@
+[
+  {
+    "type": "item_interaction_result",
+    "itemId": "panel",
+    "ok": true,
+    "message": "",
+    "view": {
+      "id": "location",
+      "kind": "list",
+      "title": "Display panel",
+      "message": "Panel location: 3, 4, 0.",
+      "rows": [],
+      "commands": [],
+      "value": "",
+      "maxLength": 1000,
+      "submitLabel": "Save",
+      "label": "Text"
+    },
+    "close": false,
+    "sessionId": "panel-session",
+    "sessionKind": "item:display_panel/readout"
+  },
+  {
+    "type": "item_session_closed",
+    "itemId": "panel",
+    "sessionId": "panel-session",
+    "kind": "item:display_panel/readout",
+    "reason": "The item is no longer available here."
+  }
+]

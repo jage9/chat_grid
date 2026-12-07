@@ -10,6 +10,25 @@ from app.models import RegionActionResultPacket, RegionUpsertPacket
 from app.region_service import RegionError, RegionService
 
 
+def test_index_tracks_each_geometry_mutation_and_bulk_restore(world):
+    service = RegionService(state_file=None, grid_size=100)
+    builder = world.join("Builder", x=10, y=10)
+    region = service.add_region(builder)
+    assert [value.id for value in service.at_position(10, 10, 0)] == [region.id]
+    service.resize_region(region.id, edge="east", delta=1)
+    assert service.at_position(11, 10, 0)
+    service.slide_region(region.id, axis="x", delta=1)
+    assert not service.at_position(10, 10, 0)
+    assert service.at_position(12, 10, 0)
+    service.update_properties(region.id, {"floorZ": -5})
+    assert not service.at_position(12, 10, 0)
+    assert service.at_position(12, 10, -5)
+    service.restore_state(service.dump_state())
+    assert service.at_position(12, 10, -5)
+    service.remove(region.id)
+    assert not service.at_position(12, 10, -5)
+
+
 def test_regions_overlap_and_survive_restart(world, tmp_path: Path) -> None:
     service = RegionService(state_file=tmp_path / "regions.json", grid_size=5)
     builder = world.join("builder", x=1, y=1, z=15)

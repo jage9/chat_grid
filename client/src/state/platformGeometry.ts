@@ -11,6 +11,8 @@ export type Platform = {
   footstepSet?: string;
   teleportable?: boolean;
   travelTimeMs?: number;
+  effects?: import('../audio/effects').EffectStage[];
+  environmentPriority?: number;
   editor?: BuilderProjection;
   sortKey?: string;
   listEntry?: import('./builderCatalog').BuilderListEntry | null;

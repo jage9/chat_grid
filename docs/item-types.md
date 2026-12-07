@@ -61,7 +61,7 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
 - Default name: `Teleporter`; destination: `0, 0, 0`.
 - Default emitted sound: `/sounds/whirr.ogg`, with an emit range of `5` squares.
 - Editable, deletable, usable, and stationary. Edit its name and **Destination** using the shared item property editor.
-- Destination is one text field containing exactly three integers: `x, y, z`. Spaces are allowed. `z` is the destination platform's elevation.
+- Destination uses the shared coordinate editor: enter the complete `x, y, z` tuple or edit signed X/Y/Z fields, then save the whole draft. `z` is the destination platform's elevation.
 - Use from its square to teleport to a platform with **Teleportable** turned on. Walls along the route do not affect teleportation.
 - The transition lasts two seconds: current location audio fades out for one second, the server switches position, then destination audio fades in for one second. The existing teleport start and arrival sounds play.
 - Facing and held items follow the user. Ordinary item use permissions apply. Movement and further item use are blocked during the transition; elevator riders must leave the elevator before using it.
@@ -167,7 +167,7 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
 - No text chat line is emitted for clock `use`.
 
 ### Validation
-- `timeZone`: one of `CLOCK_TIME_ZONE_OPTIONS` in `server/app/item_catalog.py`; the concise list covers every modern standard UTC offset globally plus regional representatives and distinct seasonal clock changes. For example, Phoenix stays on UTC-7 when Denver advances, and Sydney advances when Brisbane stays on standard time. Antarctica uses station zones, and `Etc/GMT+12` represents the uninhabited UTC−12 offset.
+- `timeZone` accepts the values in `TIME_ZONE_OPTIONS` in `server/app/items/types/clock/definition.py`. The list covers every modern standard UTC offset globally plus regional representatives and distinct seasonal clock changes. For example, Phoenix stays on UTC-7 when Denver advances, and Sydney advances when Brisbane stays on standard time. Antarctica uses station zones, and `Etc/GMT+12` represents the uninhabited UTC−12 offset.
 - `use24Hour`: boolean or on/off style input
 - `topOfHourAnnounce`: boolean or on/off style input
 - `alarmEnabled`: boolean or on/off style input
@@ -349,3 +349,14 @@ Whiteboard lists, writer labels/limits and Replace/Erase confirmation are
 server-authored ordinary item interactions rendered by shared controls in both
 clients. Adding an ordinary interaction to another plugin requires no new
 client mode. Signs keep their existing read-on-use behavior.
+
+Signs use the shared text capability for their bounded content and private read
+action. Whiteboards use the same bounded-text policy engine for message content
+and the shared interaction capability for opening read/write views. Their
+message IDs, stale-content checks, trimming rules and length limits remain owned
+by the whiteboard package.
+
+The teleporter composes its destination field and travel action. Packages
+can reuse the same coordinate editor, landing checks and transition. The
+optional listening waypoint demonstrates this with a listener-specific readout
+of one public playlist shared by several waypoints. [Listening waypoint example](examples/listening-waypoint/README.md)

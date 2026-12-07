@@ -10,7 +10,7 @@ from typing import Literal, cast
 import uuid
 
 from .client import ClientConnection
-from .models import WallStructure, WallDoor
+from .protocol_models.spaces import WallStructure, WallDoor
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
@@ -57,6 +57,11 @@ class StructureService:
         self._edges: dict[tuple[int, str, int, int], str] = {}
         self.door_pins: dict[str, str] = {}
         self.load_state()
+
+    @property
+    def has_wall_edges(self) -> bool:
+        """Return whether the canonical index contains any wall geometry."""
+        return bool(self._edges)
 
     def preset_snapshot(self) -> list[dict[str, object]]:
         """Return deterministic client-safe World Builder preset definitions."""

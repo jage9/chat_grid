@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from math import dist, floor, inf
+from typing import Literal
 
-from .models import ElevatorAcousticPhase, WallStructure, WorldItem
+from .protocol_models.audio import ElevatorAcousticPhase
+from .protocol_models.spaces import WallStructure
 from .structure_service import StructureService
 
 OPEN_AIR_LOWPASS_HZ = 20_000.0
-CABIN_SOUND_TRANSMISSION = 0.25
-CABIN_LOWPASS_HZ = 800.0
 ENDPOINT_GRAZE_STRENGTH = 0.5
 
 
@@ -40,8 +40,8 @@ class AcousticMix:
 
 
 @dataclass(frozen=True)
-class CabinPlan:
-    """One cabin barrier and its optional server-owned animation timeline."""
+class EnclosurePlan:
+    """One sampled enclosure barrier and its optional animation timeline."""
 
     zone_id: str
     sound_transmission: float
@@ -51,11 +51,44 @@ class CabinPlan:
 
 
 @dataclass(frozen=True)
+class AcousticEnclosure:
+    """The material and committed opening state of a package-owned enclosure."""
+
+    sound_transmission: float
+    occlusion_lowpass_hz: float
+    is_open: bool = False
+    phase_state: Literal["opening", "arriving", "closing"] | None = None
+
+    def __post_init__(self) -> None:
+        """Accept only material values that the shared acoustic plan can project."""
+        if not 0 <= self.sound_transmission <= 1:
+            raise ValueError("Enclosure transmission must be between zero and one.")
+        if not 20 <= self.occlusion_lowpass_hz <= OPEN_AIR_LOWPASS_HZ:
+            raise ValueError(
+                "Enclosure low-pass cutoff must be between 20 and 20000 Hz."
+            )
+
+    def sample(
+        self, zone_id: str, phase: ElevatorAcousticPhase | None
+    ) -> EnclosurePlan:
+        """Combine committed material with a matching live door phase."""
+        strength = 0.0 if self.is_open else 1.0
+        if phase is not None and phase.state == self.phase_state:
+            progress = min(1.0, phase.elapsedMs / phase.durationMs)
+            strength = progress if phase.state == "closing" else 1 - progress
+        else:
+            phase = None
+        return EnclosurePlan(
+            zone_id, self.sound_transmission, self.occlusion_lowpass_hz, strength, phase
+        )
+
+
+@dataclass(frozen=True)
 class AcousticPlan:
-    """A fixed wall path plus cabin factors the device can interpolate locally."""
+    """A fixed wall path plus enclosure factors the device can interpolate locally."""
 
     walls: AcousticMix
-    barriers: tuple[CabinPlan, ...]
+    barriers: tuple[EnclosurePlan, ...]
 
     def evaluate(self) -> AcousticMix:
         """Sample the already resolved path without tracing its walls again."""
@@ -88,61 +121,32 @@ def barrier_mix(
     )
 
 
-def cabin_barrier() -> dict[str, float]:
-    """Project the same cabin material used by server-side listeners."""
-    return {
-        "soundTransmission": CABIN_SOUND_TRANSMISSION,
-        "occlusionLowpassHz": CABIN_LOWPASS_HZ,
-    }
-
-
 class AcousticEvaluator:
-    """Sample walls, doors and cabins once for a coherent listener projection."""
+    """Evaluate walls and sampled enclosures for a coherent listener projection."""
 
     def __init__(
         self,
         structures: StructureService,
-        items: Mapping[str, WorldItem],
-        elevator_phase: Callable[[WorldItem], ElevatorAcousticPhase | None]
-        | None = None,
+        enclosures: Mapping[str, EnclosurePlan],
     ) -> None:
-        """Use the world's wall index and sample cabin state at a single instant."""
+        """Use the world's wall index and enclosure plans from one sampling instant."""
         self._structures = structures
-        self.cabin_plans: dict[str, CabinPlan] = {}
-        for item in items.values():
-            if item.type != "elevator":
-                continue
-            state = str(item.params.get("state", "idle"))
-            opening = 1.0 if state == "door_open" else 0.0
-            phase = (
-                elevator_phase(item) if elevator_phase else item.elevatorAcousticPhase
-            )
-            if phase is not None and phase.state == state:
-                progress = max(0.0, min(1.0, phase.elapsedMs / phase.durationMs))
-                if state in {"opening", "arriving"}:
-                    opening = progress
-                elif state == "closing":
-                    opening = 1 - progress
-            self.cabin_plans[f"elevator:{item.id}"] = CabinPlan(
-                f"elevator:{item.id}",
-                CABIN_SOUND_TRANSMISSION,
-                CABIN_LOWPASS_HZ,
-                1 - opening,
-                phase if phase is not None and phase.state == state else None,
-            )
+        self._enclosures = enclosures
 
     def plan(self, listener: AcousticPoint, source: AcousticPoint) -> AcousticPlan:
-        """Project geometry once and preserve cabin timing for device interpolation."""
-        cabins = (
+        """Project geometry once and preserve enclosure timing for interpolation."""
+        barriers = (
             ()
             if listener.acoustic_zone_id == source.acoustic_zone_id
             else tuple(
-                self.cabin_plans.get(zone, CabinPlan(zone, 0, OPEN_AIR_LOWPASS_HZ, 1))
+                self._enclosures.get(
+                    zone, EnclosurePlan(zone, 0, OPEN_AIR_LOWPASS_HZ, 1)
+                )
                 for zone in (listener.acoustic_zone_id, source.acoustic_zone_id)
                 if not zone.startswith("floor:")
             )
         )
-        return AcousticPlan(self.wall_mix(listener, source), cabins)
+        return AcousticPlan(self.wall_mix(listener, source), barriers)
 
     def hearing_plan(
         self, listener: AcousticPoint, source: AcousticPoint, hearing_radius: float
@@ -173,7 +177,7 @@ class AcousticEvaluator:
 
     def wall_mix(self, listener: AcousticPoint, source: AcousticPoint) -> AcousticMix:
         """Trace reciprocal cell-center rays, preserving grazes and closed corners."""
-        if listener.z != source.z:
+        if listener.z != source.z or not self._structures.has_wall_edges:
             return AcousticMix()
         # Math.round in the browser rounds negative halves toward positive infinity.
         x, y = floor(listener.x + 0.5), floor(listener.y + 0.5)

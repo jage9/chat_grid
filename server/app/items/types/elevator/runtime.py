@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ...runtime_services import RuntimeServices
+
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable
@@ -10,23 +15,27 @@ from math import ceil, hypot, isfinite
 from typing import Literal
 
 from .actions import describe_car
+from .audio_sources import elevator_acoustic_zone_id
 from ....item_geometry import move_item
-from ....runtime_tasks import cancel_and_join
+from .geometry import parse_stops, validate_shaft_support
+from ....runtime_tasks import RuntimeTasks
+from ....item_mutations import record_runtime_mutation
 from ....acoustic_zones import (
+    client_acoustic_zone_id,
     client_position_packet,
-    elevator_acoustic_zone_id,
     floor_acoustic_zone_id,
 )
 from ....client import ClientConnection
 from ....delivery import Delivery
-from ....models import (
-    ElevatorAcousticPhase,
+from ....protocol_models.audio import ElevatorAcousticPhase, ItemUseSoundPacket
+from ....protocol_models.items import (
+    ElevatorSelectFloorPacket,
     ElevatorPositionPacket,
     ElevatorPassengerPacket,
     ItemElevatorStatusPacket,
-    ItemUseSoundPacket,
     WorldItem,
 )
+from ....protocol_models.player import BroadcastPositionPacket
 
 ELEVATOR_DOOR_OPEN_SECONDS = 5.0
 ELEVATOR_DOOR_OPEN_SOUND_SECONDS = 2.563107
@@ -39,6 +48,14 @@ LOGGER = logging.getLogger("chgrid.server.elevator")
 ItemResultCallback = Callable[
     [ClientConnection, bool, Literal["use"], str, str | None], Awaitable[None]
 ]
+
+
+def set_elevator_membership(client: ClientConnection, item_id: str | None) -> None:
+    """Commit elevator occupancy and the corresponding acoustic zone together."""
+    client.elevator_id = item_id
+    client.acoustic_enclosure_zone_id = (
+        elevator_acoustic_zone_id(item_id) if item_id is not None else None
+    )
 
 
 @dataclass(frozen=True)
@@ -58,6 +75,7 @@ class ElevatorRuntimeCallbacks:
     get_emit_range: Callable[[WorldItem], int]
     landing_position: Callable[[int, int, int], tuple[int, int, int] | None]
     fallback_spawn: Callable[[], tuple[int, int, int]]
+    commit_item_position: Callable[[WorldItem], None] = lambda item: None
 
 
 class ElevatorRuntime:
@@ -66,6 +84,7 @@ class ElevatorRuntime:
     def __init__(self, callbacks: ElevatorRuntimeCallbacks) -> None:
         """Create an elevator runtime using generic server delivery callbacks."""
 
+        self._work = RuntimeTasks()
         self.callbacks = callbacks
         self.delivery = callbacks.delivery
         self._tasks: dict[str, asyncio.Task[None]] = {}
@@ -77,10 +96,133 @@ class ElevatorRuntime:
     def shutdown(self) -> Awaitable[None]:
         """Cancel and await every active elevator transition task."""
 
-        tasks = list(self._tasks.values())
         self._tasks.clear()
         self._phases.clear()
-        return cancel_and_join(tasks)
+        return self._work.close()
+
+    def validate_placement(self, item: WorldItem, geometry) -> None:
+        """Validate all served shaft landings against proposed platform geometry."""
+        validate_shaft_support(item, geometry)
+
+    def delete_error(self, item: WorldItem) -> str | None:
+        """Keep occupied or traveling cars unavailable for removal."""
+        if item.params.get("state") == "moving" or any(
+            client.elevator_id == item.id for client in self.callbacks.iter_clients()
+        ):
+            return "The elevator cannot be deleted while moving or occupied."
+        return None
+
+    def commit_update(self, current: WorldItem, candidate: WorldItem) -> str | None:
+        """Commit accepted shaft placement and describe a changed resting stop."""
+        current.z = candidate.z
+        self.callbacks.commit_item_position(current)
+        if current.params["currentZ"] != candidate.params["currentZ"]:
+            return f"Car parked at height {candidate.params['currentZ']}."
+        return None
+
+    def prepare_add(self, client: ClientConnection, item: WorldItem) -> None:
+        """Include the builder's landing and place the new car at that stop."""
+        stops = sorted({*item.params["floorZs"], client.z})
+        item.params["floorZs"] = stops
+        item.z = min(stops)
+        item.params["currentZ"] = client.z
+
+    def placement_position(self, item: WorldItem) -> tuple[int, int, int]:
+        """Announce the car's actual landing independently of the shaft base."""
+        return item.x, item.y, int(item.params["currentZ"])
+
+    def prepare_duplicate(self, client: ClientConnection, item: WorldItem) -> None:
+        """Reset the copied car to its nearest configured stop without live requests."""
+        stops = parse_stops(item.params["floorZs"])
+        item.z = min(stops)
+        item.params.update(
+            currentZ=min(stops, key=lambda z: (abs(z - client.z), z)),
+            targetZ=None,
+            requestedZs=[],
+            state="idle",
+            doorOpen=False,
+        )
+
+    def validate_update(
+        self,
+        services: RuntimeServices,
+        current_item: WorldItem,
+        update_item: WorldItem,
+        next_params: dict,
+    ) -> None:
+        """Recheck car occupancy and supported stops against current world state."""
+        if next_params["floorZs"] != current_item.params["floorZs"]:
+            if (
+                current_item.params.get("state") != "idle"
+                or current_item.params.get("requestedZs")
+                or any(
+                    other.elevator_id == current_item.id
+                    for other in services.clients.values()
+                )
+            ):
+                raise ValueError(
+                    "Stops can only be changed while the elevator is idle, empty, and has no pending calls."
+                )
+            current_z = int(current_item.params["currentZ"])
+            next_params["currentZ"] = min(
+                next_params["floorZs"], key=lambda z: (abs(z - current_z), z)
+            )
+            next_params["doorOpen"] = False
+            update_item.params = next_params
+            update_item.z = min(next_params["floorZs"])
+            validate_shaft_support(update_item, services.platform_service)
+
+    def packet_handlers(self, services: RuntimeServices) -> dict:
+        """Register floor selection while retaining authoritative permission checks."""
+
+        async def select(
+            client: ClientConnection, packet: ElevatorSelectFloorPacket
+        ) -> None:
+            item = services.items.get(packet.itemId)
+            if not services.client_has_permission(client, "item.use"):
+                await services.send_result(
+                    client, False, "use", "Not authorized to use items."
+                )
+            elif item is None or item.type != "elevator":
+                await services.send_result(client, False, "use", "Elevator not found.")
+            else:
+                await self.select_floor(client, item, packet.z)
+
+        return {ElevatorSelectFloorPacket: select}
+
+    async def handle_use(self, client: ClientConnection, item: WorldItem) -> None:
+        """Apply the elevator-specific use contract after generic authorization."""
+        if client.elevator_id not in (None, item.id):
+            await self.callbacks.send_item_result(
+                client,
+                False,
+                "use",
+                "Exit your current elevator first.",
+                item.id,
+            )
+            return
+        await self.use(client, item)
+
+    async def before_secondary_use(
+        self, services: RuntimeServices, client: ClientConnection, item: WorldItem
+    ) -> bool:
+        """Expose elevator status through the shared secondary-action contract."""
+        await services.send_result(
+            client, True, "secondary_use", self.status(item), item.id
+        )
+        return True
+
+    def project_item(self, item: WorldItem) -> dict:
+        """Project car movement and controls from authoritative runtime state."""
+        return {
+            "elevatorTravelZ": self.travel_position(item),
+            "elevatorAcousticPhase": self.acoustic_phase(item),
+            "elevatorControls": self.destination_controls(item),
+        }
+
+    async def item_removed(self, item: WorldItem) -> None:
+        """Cancel any trip owned by a removed item."""
+        await self.cancel(item.id)
 
     async def cancel(self, item_id: str) -> None:
         """Cancel one elevator's active transition task, if present."""
@@ -97,14 +239,22 @@ class ElevatorRuntime:
 
         if not client.elevator_id:
             return
-        client.x, client.y, client.z = self.recovery_position(client)
-        client.elevator_id = None
+        position = self.recovery_position(client)
+        if position is not None:
+            client.x, client.y, client.z = position
+        set_elevator_membership(client, None)
 
-    def recovery_position(self, client: ClientConnection) -> tuple[int, int, int]:
+    def prepare_disconnect(self, client: ClientConnection) -> None:
+        """Settle this runtime's riders before shared disconnect placement runs."""
+        self.restore_rider_to_landing(client)
+
+    def recovery_position(
+        self, client: ClientConnection
+    ) -> tuple[int, int, int] | None:
         """Find supported saved placement for a rider at the car's last stop."""
-        item = (
-            self.callbacks.get_item(client.elevator_id) if client.elevator_id else None
-        )
+        if not client.elevator_id:
+            return None
+        item = self.callbacks.get_item(client.elevator_id)
         if item is not None and item.type == "elevator":
             current_z = int(item.params.get("currentZ", item.z))
             landing = self.callbacks.landing_position(item.x, item.y, current_z)
@@ -216,17 +366,18 @@ class ElevatorRuntime:
                 )
                 return
             landing_z = landing[2]
-            client.elevator_id = None
+            set_elevator_membership(client, None)
             client.x, client.y, client.z = item.x, item.y, landing_z
             client.last_position_update_ms = self.callbacks.now_ms()
             self.callbacks.persist_client_position(client)
+            position = self._prepare_rider_position(client)
             for carried in self.callbacks.find_carried_items(client.id):
                 move_item(carried, client.x, client.y, client.z)
                 carried.updatedAt = self.callbacks.now_ms()
                 carried.updatedBy = client.user_id or client.id
                 carried.updatedByName = client.username or client.nickname
                 await self.callbacks.broadcast_item(carried)
-            await self.delivery.broadcast(client_position_packet(client))
+            await self._broadcast_rider_position(client, position)
             await self._announce_passenger(client, item, "left", current_z)
             await self.delivery.send(
                 client,
@@ -290,7 +441,7 @@ class ElevatorRuntime:
             await self._send_result(client, "The elevator door is opening.", item.id)
             return
 
-        client.elevator_id = item.id
+        set_elevator_membership(client, item.id)
         client.incline_id = None
         client.incline_progress = None
         floors = self._floor_elevations(item)
@@ -347,18 +498,18 @@ class ElevatorRuntime:
                     await self._broadcast_opening_sounds(item, target_z)
                     continue
                 if state in {"opening", "arriving"}:
-                    await asyncio.sleep(ELEVATOR_DOOR_OPEN_SOUND_SECONDS)
+                    await self._work.sleep(ELEVATOR_DOOR_OPEN_SOUND_SECONDS)
                     current_z = int(item.params.get("currentZ", 0))
                     self._phases.pop(item.id, None)
                     item.params["state"] = "door_open"
                     item.params["doorOpen"] = True
                     self._touch(item)
+                    await self.callbacks.broadcast_item(item)
                     if state == "arriving":
                         await self._announce_arrival(item, current_z)
-                    await self.callbacks.broadcast_item(item)
                     continue
                 if state == "door_open":
-                    await asyncio.sleep(
+                    await self._work.sleep(
                         self._duration_seconds(
                             item, "doorOpenSeconds", ELEVATOR_DOOR_OPEN_SECONDS
                         )
@@ -375,7 +526,7 @@ class ElevatorRuntime:
                     )
                     continue
                 if state == "closing":
-                    await asyncio.sleep(ELEVATOR_DOOR_CLOSE_SOUND_SECONDS)
+                    await self._work.sleep(ELEVATOR_DOOR_CLOSE_SOUND_SECONDS)
                     self._phases.pop(item.id, None)
                     current_z = int(item.params.get("currentZ", 0))
                     next_z = self._next_destination(item, current_z)
@@ -416,7 +567,7 @@ class ElevatorRuntime:
             speed = ELEVATOR_SPEED
         travel_seconds = abs(distance) / speed
         if distance == 0:
-            await asyncio.sleep(travel_seconds)
+            await self._work.sleep(travel_seconds)
             return
         direction = 1 if distance > 0 else -1
         update_count = max(
@@ -425,7 +576,7 @@ class ElevatorRuntime:
         last_z = origin_z
 
         for update_index in range(1, update_count + 1):
-            await asyncio.sleep(travel_seconds / update_count)
+            await self._work.sleep(travel_seconds / update_count)
             if update_index == update_count:
                 continue
             travel_z = round(origin_z + (distance * update_index / update_count))
@@ -526,6 +677,36 @@ class ElevatorRuntime:
         await self._broadcast_opening_sounds(item, current_z)
         self._restart_task(item.id)
 
+    def _prepare_rider_position(
+        self, rider: ClientConnection
+    ) -> BroadcastPositionPacket:
+        """Commit placement before another sound can query the listener index."""
+        position = client_position_packet(rider)
+        self.delivery.prepare(position)
+        return position
+
+    async def _broadcast_rider_position(
+        self, rider: ClientConnection, position: BroadcastPositionPacket
+    ) -> None:
+        """Publish the prepared position, refreshing it if the rider moved again."""
+        if (
+            position.x,
+            position.y,
+            position.z,
+            position.facingDeg,
+            position.acousticZoneId,
+            position.ridingTravelatorId,
+        ) != (
+            rider.x,
+            rider.y,
+            rider.z,
+            rider.facing_deg,
+            client_acoustic_zone_id(rider),
+            rider.riding_travelator_id,
+        ):
+            position = client_position_packet(rider)
+        await self.delivery.broadcast(position)
+
     async def _move_occupants(self, item: WorldItem, destination_z: int) -> None:
         """Place riders and carried items at the landing as the doors start opening."""
 
@@ -547,13 +728,13 @@ class ElevatorRuntime:
                 carried.updatedBy = rider.user_id or rider.id
                 carried.updatedByName = rider.username or rider.nickname
                 carried_items.append(carried)
+        positions = [self._prepare_rider_position(rider) for rider in riders]
         for carried in carried_items:
             if self.callbacks.get_item(carried.id) is carried:
                 await self.callbacks.broadcast_item(carried)
-        for rider in riders:
-            if rider.elevator_id != item.id:
-                continue
-            await self.delivery.broadcast(client_position_packet(rider))
+        for rider, position in zip(riders, positions, strict=True):
+            if rider.elevator_id == item.id:
+                await self._broadcast_rider_position(rider, position)
 
     async def _announce_arrival(self, item: WorldItem, destination_z: int) -> None:
         """Tell passengers when the fully open car can be exited."""
@@ -618,11 +799,12 @@ class ElevatorRuntime:
             rider.x = item.x
             rider.y = item.y
             rider.z = travel_z
+            position = self._prepare_rider_position(rider)
             carried_items = self.callbacks.find_carried_items(rider.id)
             for carried in carried_items:
                 move_item(carried, rider.x, rider.y, rider.z)
                 await self.callbacks.broadcast_item(carried)
-            await self.delivery.broadcast(client_position_packet(rider))
+            await self._broadcast_rider_position(rider, position)
             await self.delivery.send(
                 rider,
                 ItemElevatorStatusPacket(
@@ -672,21 +854,22 @@ class ElevatorRuntime:
             landing = self.callbacks.landing_position(item.x, item.y, landing_z)
             if landing is None or landing[2] != landing_z:
                 rider.x, rider.y, rider.z = landing or self.callbacks.fallback_spawn()
-                rider.elevator_id = None
+                set_elevator_membership(rider, None)
                 ejected.append(rider)
             else:
                 rider.x, rider.y, rider.z = item.x, item.y, landing_z
             for carried in self.callbacks.find_carried_items(rider.id):
                 move_item(carried, rider.x, rider.y, rider.z)
                 carried_items.append(carried)
+        positions = [self._prepare_rider_position(rider) for rider in riders]
         await self.callbacks.broadcast_item(item)
         # Items and riders can leave during these awaits; don't resurrect them.
         for carried in carried_items:
             if self.callbacks.get_item(carried.id) is carried:
                 await self.callbacks.broadcast_item(carried)
-        for rider in riders:
+        for rider, position in zip(riders, positions, strict=True):
             if any(client is rider for client in self.callbacks.iter_clients()):
-                await self.delivery.broadcast(client_position_packet(rider))
+                await self._broadcast_rider_position(rider, position)
                 if rider in ejected and rider.elevator_id is None:
                     await self._announce_passenger(rider, item, "left", landing_z)
                     await self.delivery.send(
@@ -701,12 +884,11 @@ class ElevatorRuntime:
                     )
 
     def _touch(self, item: WorldItem) -> None:
-        """Mark elevator state changed and schedule persistence."""
+        """Mark runtime-only cabin state without invalidating authoring drafts."""
 
-        item.updatedAt = self.callbacks.now_ms()
-        item.updatedBy = "system"
-        item.updatedByName = "system"
-        item.version += 1
+        record_runtime_mutation(
+            item, now_ms=self.callbacks.now_ms(), actor=("system", "system")
+        )
         self.callbacks.request_state_save()
 
     def _restart_task(self, item_id: str) -> None:
@@ -715,7 +897,7 @@ class ElevatorRuntime:
         existing = self._tasks.get(item_id)
         if existing is not None and existing is not asyncio.current_task():
             existing.cancel()
-        self._tasks[item_id] = asyncio.create_task(self.run_cycle(item_id))
+        self._tasks[item_id] = self._work.spawn(item_id, self.run_cycle(item_id))
 
     async def _send_result(
         self, client: ClientConnection, message: str, item_id: str
@@ -774,3 +956,29 @@ class ElevatorRuntime:
         if not isfinite(value):
             return default
         return max(0, min(300, value))
+
+
+def create_runtime(host: RuntimeServices) -> ElevatorRuntime:
+    """Bind the elevator runtime to shared authoritative item services."""
+    return ElevatorRuntime(
+        ElevatorRuntimeCallbacks(
+            get_item=lambda item_id: host.items.get(item_id),
+            iter_clients=lambda: host.clients.values(),
+            delivery=host.delivery,
+            broadcast_item=host.broadcast_item,
+            send_item_result=host.send_result,
+            request_state_save=host.request_state_save,
+            persist_client_position=lambda client: host.persist_client_position(client),
+            find_carried_items=host.item_service.find_carried_items,
+            now_ms=host.item_service.now_ms,
+            floor_name=host.floor_name,
+            landing_position=host.platform_service.landing_position,
+            fallback_spawn=host.platform_service.spawn,
+            get_emit_range=host.get_emit_range,
+            commit_item_position=lambda item: (
+                host.item_service.resting_positions.__setitem__(
+                    item.id, (item.x, item.y, item.z)
+                )
+            ),
+        )
+    )

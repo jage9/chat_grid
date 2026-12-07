@@ -2,31 +2,34 @@
 
 from __future__ import annotations
 
-import asyncio
-import math
 import logging
-import uuid
 from copy import deepcopy
+from collections.abc import Awaitable, Callable
 from functools import partial
 from datetime import datetime, timezone
-from typing import Literal, Protocol
+from typing import Literal, Protocol, get_args
 
 from websockets.asyncio.server import ServerConnection
 
 from .auth_service import AuthService
-from .acoustic_zones import client_acoustic_zone_id, floor_acoustic_zone_id
-from .client import ClientConnection, RateLimitName
+from .client import ClientConnection, RateLimitName, ItemSession
+from .acoustics import AcousticPoint
 from .delivery import Delivery
 from .item_catalog import (
     get_item_definition,
+    ITEM_TYPE_LABELS,
     get_item_interaction_metadata,
     get_item_use_cooldown_ms,
     is_known_item_type,
 )
+from .packet_handlers import PacketHandlers
+from .protocol_models import items as item_contracts
 from .item_service import ItemService
-from .item_playback import ItemPlayback, emit_reference
+from .item_playback import emit_reference
+from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
 from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
+from .item_mutations import AuthoredSnapshot, commit_item_mutation
 from .item_targets import items_at_position, nearby_items
 from .item_geometry import (
     END_COORDINATES,
@@ -36,23 +39,26 @@ from .item_geometry import (
     move_item,
     validate_item_bounds,
 )
-from .elevator_geometry import parse_stops, validate_shaft_support
 from .platform_service import PlatformService
 from .incline_service import InclineService
 from .sound_library import SoundLibrary
+from .items.runtime_packets import RuntimePacketRegistry
+from .items.runtime_services import RuntimeServices, runtime_services
+from .items.runtime_lifecycle import RuntimeLifecycle
+from .world_events import WorldEvent, WorldEvents
+from .proximity import Proximity
+from .world_gate import WorldMutationGate
+from .items.registry import create_item_runtimes
+from .items.runtime_contract import RuntimeHooks
 from .item_type_handlers import get_item_type_handler
-from .items.types.clock.runtime import ClockRuntime
-from .items.types.elevator.runtime import ElevatorRuntime, ElevatorRuntimeCallbacks
-from .items.types.piano.runtime import PianoRuntime
-from .items.types.radio_station.runtime import RadioRuntime
 from .teleport_runtime import (
     TeleportDestination,
     TeleportRuntime,
     TeleportRuntimeCallbacks,
 )
-from .models import (
-    BroadcastChatMessagePacket,
-    ClientPacket,
+from .protocol_models.chat import BroadcastChatMessagePacket
+from .protocol_models.envelope import ClientPacket
+from .protocol_models.items import (
     ItemActionResultPacket,
     ItemActionsPacket,
     ItemActionsResultPacket,
@@ -64,13 +70,9 @@ from .models import (
     ItemHandPacket,
     ItemHandTargetsPacket,
     ItemHandTargetsResultPacket,
-    ItemPianoNotePacket,
-    ItemPianoRecordingPacket,
     ItemPickupPacket,
     ItemPlaybackActionPacket,
-    ItemSoundPlayback,
     ItemRemovePacket,
-    ElevatorSelectFloorPacket,
     ItemSecondaryUsePacket,
     ItemTransferPacket,
     ItemTransferTargetSummary,
@@ -79,12 +81,16 @@ from .models import (
     ItemUpdatePacket,
     ItemUpsertPacket,
     ItemUsePacket,
-    ItemUseSoundPacket,
     WorldItem,
     ItemInteractionView,
     ItemInteractionPacket,
     ItemInteractionResultPacket,
     ItemSessionExitPacket,
+)
+from .protocol_models.audio import (
+    ItemSoundPlayback,
+    ItemUseSoundPacket,
+    ElevatorAcousticPhase,
 )
 
 LOGGER = logging.getLogger("chgrid.server")
@@ -99,6 +105,22 @@ _ACTION_TEXT = {
 }
 
 
+class ItemAudioAdmission(Protocol):
+    """Canonical source queries needed by producers, independent of their runtime type."""
+
+    def item_has_listener(self, item: WorldItem) -> bool:
+        """Query admitted local listeners without scanning the world roster."""
+        ...
+
+    def item_in_range(self, client: ClientConnection, item: WorldItem) -> bool:
+        """Use the same source geometry as playback regardless of current gain."""
+        ...
+
+    def item_source_point(self, item: WorldItem) -> AcousticPoint:
+        """Return a source origin for a subsequently projected world sound event."""
+        ...
+
+
 class ItemRuntimeHost(Protocol):
     """Server operations required by authoritative item orchestration."""
 
@@ -111,6 +133,12 @@ class ItemRuntimeHost(Protocol):
     platform_service: PlatformService
     incline_service: InclineService
     sound_library: SoundLibrary
+    world_events: WorldEvents
+    proximity: Proximity
+    _world_gate: WorldMutationGate
+
+    @property
+    def world_acoustics(self) -> ItemAudioAdmission: ...
 
     def _client_has_permission(self, client: ClientConnection, key: str) -> bool: ...
 
@@ -146,62 +174,159 @@ class ItemRuntime:
     def __init__(self, host: ItemRuntimeHost) -> None:
         """Compose generic and type-specific item runtimes."""
 
-        self.running = False
         self.host = host
         self.delivery = host.delivery
-        host.item_service.drop_placement = lambda item: self._disconnect_drop_position(
-            item, self.get_client_by_id(item.carrierId or "")
-        )
         self.item_last_use_ms: dict[str, int] = {}
-        self.piano = PianoRuntime(self)
         self.item_sessions = ItemSessions(self)
-        self.playback = ItemPlayback(host.sound_library)
-        self.radio = RadioRuntime(self)
-        self.clock = ClockRuntime(self)
-        self.teleport = TeleportRuntime(
-            TeleportRuntimeCallbacks(
-                delivery=self.delivery,
-                landing_error=lambda x, y, z: (
-                    self.host.platform_service.teleport_landing_error(x, y, z)
-                ),
-                persist_client_position=lambda client: (
-                    self.host._persist_client_position(client, force=True)
-                ),
-                sync_carried_items=lambda client: self.sync_carried_items(client),
+        self.playback = ItemPlaybackRuntime(
+            host.sound_library,
+            PlaybackCallbacks(
+                items=lambda: self.items,
                 now_ms=lambda: self.item_service.now_ms(),
-                is_client_connected=lambda client: any(
-                    active is client for active in self.clients.values()
-                ),
-                landing_audio=lambda client, origin: self.host._publish_movement_audio(
-                    client, origin
-                ),
-            )
-        )
-        self.elevator = ElevatorRuntime(
-            ElevatorRuntimeCallbacks(
-                get_item=lambda item_id: self.items.get(item_id),
-                iter_clients=lambda: self.clients.values(),
-                delivery=self.delivery,
                 broadcast_item=self.broadcast_item,
-                send_item_result=self.send_result,
-                request_state_save=self.request_state_save,
-                persist_client_position=lambda client: (
-                    self.host._persist_client_position(client, force=True)
-                ),
-                find_carried_items=self.item_service.find_carried_items,
-                now_ms=self.item_service.now_ms,
-                floor_name=self.floor_name,
-                landing_position=self.host.platform_service.landing_position,
-                fallback_spawn=self.host.platform_service.spawn,
-                get_emit_range=self.get_emit_range,
-            )
+                clear_metadata=self.clear_playing_metadata,
+            ),
         )
+        self.runtime_services = runtime_services(self)
+        self._packages = create_item_runtimes(self.runtime_services)
+        self.runtimes = self._packages.runtimes
+        self._runtime_hooks: dict[str, tuple[object, RuntimeHooks]] = {}
+        self._event_releases: dict[str, list[Callable[[], None]]] = {}
+        try:
+            self._register_packets()
+            self.teleport = TeleportRuntime(
+                TeleportRuntimeCallbacks(
+                    delivery=self.delivery,
+                    landing_error=lambda x, y, z: (
+                        self.host.platform_service.teleport_landing_error(x, y, z)
+                    ),
+                    persist_client_position=lambda client: (
+                        self.host._persist_client_position(client, force=True)
+                    ),
+                    sync_carried_items=lambda client: self.sync_carried_items(client),
+                    now_ms=lambda: self.item_service.now_ms(),
+                    is_client_connected=lambda client: any(
+                        active is client for active in self.clients.values()
+                    ),
+                    landing_audio=lambda client, origin: (
+                        self.host._publish_movement_audio(client, origin)
+                    ),
+                )
+            )
+            self.bind_event_subscriptions()
+        except BaseException:
+            self._packages.dispose()
+            self.runtime_services.registration.close()
+            raise
+        self._lifecycle = RuntimeLifecycle(
+            packages=lambda: tuple((kind, self._hooks(kind)) for kind in self.runtimes),
+            before_start=self.bind_event_subscriptions,
+            stop_shared=self._stop_shared,
+            dispose=self._dispose_registrations,
+        )
+        previous_drop = host.item_service.drop_placement
+
+        def drop(item: WorldItem) -> tuple[int, int, int]:
+            return self._disconnect_drop_position(
+                item, self.get_client_by_id(item.carrierId or "")
+            )
+
+        host.item_service.drop_placement = drop
+
+        def release_drop() -> None:
+            if host.item_service.drop_placement is drop:
+                host.item_service.drop_placement = previous_drop
+
+        self.runtime_services.registration.own(release_drop)
+        self.runtime_services.registration.seal()
+        self._packages.seal()
+
+    def _services(self, kind: str) -> RuntimeServices:
+        return self._packages.services.get(kind, self.runtime_services)
+
+    def _register_packets(self) -> None:
+        self._packet_handlers = PacketHandlers()
+        self._packet_handlers.register(
+            ItemSessionExitPacket, self._handle_session_exit, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemActionsPacket, self._handle_actions, owner="items"
+        )
+        self._packet_handlers.register(ItemAddPacket, self._handle_add, owner="items")
+        self._packet_handlers.register(
+            ItemDuplicatePacket, self._handle_duplicate, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemPickupPacket, self._handle_pickup, owner="items"
+        )
+        self._packet_handlers.register(ItemDropPacket, self._handle_drop, owner="items")
+        self._packet_handlers.register(
+            ItemDeletePacket, self._handle_delete, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemTransferTargetsPacket, self._handle_transfer_targets, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemTransferPacket, self._handle_transfer, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemHandTargetsPacket, self._handle_hand_targets, owner="items"
+        )
+        self._packet_handlers.register(ItemHandPacket, self._handle_hand, owner="items")
+        self._packet_handlers.register(ItemUsePacket, self._handle_use, owner="items")
+        self._packet_handlers.register(
+            ItemInteractionPacket, self._handle_item_interaction, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemSecondaryUsePacket, self._handle_secondary_use, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemPlaybackActionPacket, self._handle_playback_action, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemUpdatePacket, self._handle_update, owner="items"
+        )
+        item_requests = {
+            model
+            for model in get_args(ClientPacket)
+            if model.__module__ == item_contracts.__name__
+        }
+        self.packet_schemas = RuntimePacketRegistry()
+        for kind in self.runtimes:
+            runtime = self._hooks(kind)
+            if runtime.custom_packets is not None:
+                for packet in runtime.custom_packets(self._services(kind)):
+                    self.packet_schemas.register(packet)
+            register = runtime.packet_handlers
+            for packet_type, callback in (
+                register(self._services(kind)) if register is not None else {}
+            ).items():
+                if packet_type not in item_requests:
+                    raise ValueError(
+                        "Item runtime handlers must own an item-domain request; declare new requests through custom_packets."
+                    )
+                self._packet_handlers.register(packet_type, callback, owner=kind)
 
     @property
     def auth_service(self) -> AuthService:
         """Return account data used for ownership transfer targets."""
 
         return self.host.auth_service
+
+    def _hooks(self, kind: str) -> RuntimeHooks:
+        """Resolve a validated callback record, including dynamically registered packages."""
+        runtime = self.runtimes.get(kind)
+        if runtime is None:
+            return RuntimeHooks(shutdown=self._no_runtime_shutdown)
+        cached = self._runtime_hooks.get(kind)
+        if cached is None or cached[0] is not runtime:
+            cached = (runtime, self._packages.bind(kind, runtime))
+            self._runtime_hooks[kind] = cached
+        return cached[1]
+
+    @staticmethod
+    async def _no_runtime_shutdown() -> None:
+        """Types without runtime behavior own no asynchronous resources."""
 
     @property
     def clients(self) -> dict[ServerConnection, ClientConnection]:
@@ -221,33 +346,152 @@ class ItemRuntime:
 
         return self.item_service.items
 
-    def start(self) -> None:
-        """Start all item background runtimes."""
+    @property
+    def running(self) -> bool:
+        """Whether all registered startup hooks completed successfully."""
+        return self._lifecycle.running
 
-        self.running = True
-        self.radio.start()
-        self.clock.start()
+    async def start(self) -> None:
+        """Start packages atomically, rolling back partial startup before raising."""
+        await self._lifecycle.start()
 
     async def shutdown(self) -> None:
-        """Stop all item tasks owned by generic and type-specific runtimes."""
+        """Drain all work while retaining idle registrations for restoration."""
+        await self._lifecycle.shutdown()
 
-        self.running = False
+    async def dispose(self) -> None:
+        """Permanently retire work and constructor ownership at server exit."""
+        await self._lifecycle.dispose()
+
+    def _stop_shared(self) -> Awaitable[None]:
+        for kind in tuple(self._event_releases):
+            self._release_events(kind)
         self.item_last_use_ms.clear()
-        self.playback.clear()
-        await asyncio.gather(
-            self.teleport.shutdown(),
-            self.piano.shutdown(),
-            self.elevator.shutdown(),
-            self.clock.shutdown(),
-            self.radio.shutdown(),
-        )
+        return self.teleport.shutdown()
+
+    def _dispose_registrations(self) -> None:
+        self._packages.dispose()
+        self.runtime_services.registration.close()
+
+    def _release_events(self, kind: str) -> None:
+        for release in self._event_releases.pop(kind, ()):
+            try:
+                release()
+            except Exception:
+                LOGGER.exception("runtime subscription release failed kind=%s", kind)
+
+    def bind_event_subscriptions(self) -> None:
+        """Bind declared observers idempotently for initial composition or restoration."""
+        for kind in self.runtimes:
+            owner = "runtime:" + kind
+            self._release_events(kind)
+            releases = self._event_releases[kind] = []
+            register = self._hooks(kind).event_subscriptions
+            if register is not None:
+                for subscription in register(self._services(kind)):
+                    releases.append(
+                        self._services(kind).events.subscribe(
+                            owner, subscription.kinds, subscription.callback
+                        )
+                    )
+
+    async def perform_item_use(
+        self, client: ClientConnection, item_id: str, expected_version: int
+    ) -> None:
+        """Apply scheduled use through current session, version and ordinary action rules.
+
+        Call from owned work after event delivery, never inline in an observer.
+        The gate protects eligibility checks and the shared action's commit.
+        """
+        async with self.host._world_gate.operation():
+            if (
+                self.clients.get(client.websocket) is not client
+                or not client.authenticated
+                or not client.world_ready
+                or client.revoked
+                or client.session_replaced
+            ):
+                return
+            item = self.items.get(item_id)
+            if item is None or item.version != expected_version:
+                await self.send_result(
+                    client, False, "use", "Review the current item.", item_id
+                )
+                return
+            if not self.consume_rate_limit(client, "item_updates"):
+                await self.send_result(
+                    client,
+                    False,
+                    "use",
+                    "You are using this action too quickly.",
+                    item_id,
+                )
+                return
+            await self._handle_use(
+                client, ItemUsePacket(type="item_use", itemId=item_id)
+            )
 
     async def prepare_client_disconnect(self, client: ClientConnection) -> None:
         """Release per-client item runtime state before position persistence."""
 
-        await self.item_sessions.close(client, notify=False)
-        await self.teleport.client_disconnected(client)
-        await self.piano.client_disconnected(client)
+        try:
+            await self.item_sessions.close(client, notify=False)
+        except Exception:
+            LOGGER.exception("disconnect item session release failed id=%s", client.id)
+        try:
+            await self.teleport.client_disconnected(client)
+        except Exception:
+            LOGGER.exception("disconnect transition release failed id=%s", client.id)
+        for kind in self.runtimes:
+            callback = self._hooks(kind).client_disconnected
+            if callback is not None:
+                try:
+                    await callback(client)
+                except Exception:
+                    LOGGER.exception(
+                        "disconnect runtime release failed kind=%s id=%s",
+                        kind,
+                        client.id,
+                    )
+
+    async def release_item_session(
+        self, client: ClientConnection, session: ItemSession
+    ) -> None:
+        """Release every interested package after the shared session identity is retired."""
+        for kind in self.runtimes:
+            callback = self._hooks(kind).session_closed
+            if callback is not None:
+                try:
+                    await callback(client, session)
+                except Exception:
+                    LOGGER.exception(
+                        "item session release failed kind=%s id=%s", kind, client.id
+                    )
+
+    def recovery_position(
+        self, client: ClientConnection
+    ) -> tuple[int, int, int] | None:
+        """Ask registered position owners for a supported saved placement."""
+        for kind in self.runtimes:
+            callback = self._hooks(kind).recovery_position
+            if callback is not None and (position := callback(client)) is not None:
+                return position
+        return None
+
+    async def refresh_controls(self, client: ClientConnection) -> None:
+        """Refresh package-owned controls after effective capabilities change."""
+        for kind in self.runtimes:
+            callback = self._hooks(kind).refresh_controls
+            if callback is not None:
+                try:
+                    await callback(client)
+                except Exception:
+                    LOGGER.exception("runtime controls refresh failed kind=%s", kind)
+
+    def acoustic_phase(self, item: WorldItem) -> ElevatorAcousticPhase | None:
+        """Resolve an item's package-owned moving acoustic barrier, when present."""
+        callback = self._hooks(item.type).acoustic_phase
+        return callback(item) if callback is not None else None
 
     def release_carried_items(self, client: ClientConnection) -> list[WorldItem]:
         """Land an elevator rider and drop everything they carry, without awaiting.
@@ -257,11 +501,17 @@ class ItemRuntime:
         carried square, which can be under a ramp or inside a cabin.
         """
 
-        try:
-            self.elevator.restore_rider_to_landing(client)
-        except Exception:
-            # The drop below must still release the items from this carrier.
-            LOGGER.exception("disconnect elevator landing failed id=%s", client.id)
+        for kind in self.runtimes:
+            callback = self._hooks(kind).prepare_disconnect
+            if callback is not None:
+                try:
+                    callback(client)
+                except Exception:
+                    LOGGER.exception(
+                        "disconnect position recovery failed kind=%s id=%s",
+                        kind,
+                        client.id,
+                    )
         return self.item_service.drop_carried_items_for_disconnect(
             client, lambda item: self._disconnect_drop_position(item, client)
         )
@@ -380,106 +630,50 @@ class ItemRuntime:
     async def handle_packet(
         self, client: ClientConnection, packet: ClientPacket
     ) -> bool:
-        """Route an item-domain packet and report whether it was consumed."""
+        """Dispatch only registered item requests after the world's common gates."""
+        return await self._packet_handlers.handle(client, packet)
 
-        if isinstance(packet, ItemSessionExitPacket):
-            session = client.item_session
-            if session is not None and session.item_id == packet.itemId:
-                await self.item_sessions.close(
-                    client, expected_id=packet.sessionId, notify=False
-                )
-            return True
-        if isinstance(packet, ItemActionsPacket):
-            candidates = (
-                items_at_position(self.items.values(), packet.position)
-                if packet.position is not None
-                else nearby_items(
-                    self.items.values(), client, on_incline=self.on_incline(client)
-                )
-                if packet.nearby
-                else list(self.items.values())
+    async def _handle_session_exit(
+        self, client: ClientConnection, packet: ItemSessionExitPacket
+    ) -> None:
+        """Close only the requesting item interaction session."""
+        session = client.item_session
+        if session is not None and session.item_id == packet.itemId:
+            await self.item_sessions.close(
+                client, expected_id=packet.sessionId, notify=False
             )
-            items = [
-                item
-                for item in candidates
-                if packet.itemId is None or item.id == packet.itemId
-            ]
-            actions = {item.id: self.available_actions(client, item) for item in items}
-            default_use = client.elevator_id
-            if not any(
-                action.id == "use" for action in actions.get(default_use or "", [])
-            ):
-                default_use = None
-            await self.delivery.send(
-                client,
-                ItemActionsResultPacket(
-                    requestId=packet.requestId,
-                    itemOrder=[item.id for item in items],
-                    defaultUseItemId=default_use,
-                    items=actions,
-                ),
+
+    async def _handle_actions(
+        self, client: ClientConnection, packet: ItemActionsPacket
+    ) -> None:
+        """Project current item targets and effective actions for this actor."""
+        candidates = (
+            items_at_position(self.items.values(), packet.position)
+            if packet.position is not None
+            else nearby_items(
+                self.items.values(), client, on_incline=self.on_incline(client)
             )
-            return True
-        if isinstance(packet, ItemAddPacket):
-            await self._handle_add(client, packet)
-            return True
-        if isinstance(packet, ItemDuplicatePacket):
-            await self._handle_duplicate(client, packet)
-            return True
-        if isinstance(packet, ItemPickupPacket):
-            await self._handle_pickup(client, packet)
-            return True
-        if isinstance(packet, ItemDropPacket):
-            await self._handle_drop(client, packet)
-            return True
-        if isinstance(packet, ItemDeletePacket):
-            await self._handle_delete(client, packet)
-            return True
-        if isinstance(packet, ItemTransferTargetsPacket):
-            await self._handle_transfer_targets(client, packet)
-            return True
-        if isinstance(packet, ItemTransferPacket):
-            await self._handle_transfer(client, packet)
-            return True
-        if isinstance(packet, ItemHandTargetsPacket):
-            await self._handle_hand_targets(client, packet)
-            return True
-        if isinstance(packet, ItemHandPacket):
-            await self._handle_hand(client, packet)
-            return True
-        if isinstance(packet, ItemUsePacket):
-            await self._handle_use(client, packet)
-            return True
-        if isinstance(packet, ItemInteractionPacket):
-            await self._handle_item_interaction(client, packet)
-            return True
-        if isinstance(packet, ItemSecondaryUsePacket):
-            await self._handle_secondary_use(client, packet)
-            return True
-        if isinstance(packet, ItemPlaybackActionPacket):
-            await self._handle_playback_action(client, packet)
-            return True
-        if isinstance(packet, ElevatorSelectFloorPacket):
-            item = self.items.get(packet.itemId)
-            if not self.client_has_permission(client, "item.use"):
-                await self.send_result(
-                    client, False, "use", "Not authorized to use items."
-                )
-            elif item is None or item.type != "elevator":
-                await self.send_result(client, False, "use", "Elevator not found.")
-            else:
-                await self.elevator.select_floor(client, item, packet.z)
-            return True
-        if isinstance(packet, ItemPianoNotePacket):
-            await self._handle_piano_note(client, packet)
-            return True
-        if isinstance(packet, ItemPianoRecordingPacket):
-            await self._handle_piano_recording(client, packet)
-            return True
-        if isinstance(packet, ItemUpdatePacket):
-            await self._handle_update(client, packet)
-            return True
-        return False
+            if packet.nearby
+            else list(self.items.values())
+        )
+        items = [
+            item
+            for item in candidates
+            if packet.itemId is None or item.id == packet.itemId
+        ]
+        actions = {item.id: self.available_actions(client, item) for item in items}
+        default_use = client.elevator_id
+        if not any(action.id == "use" for action in actions.get(default_use or "", [])):
+            default_use = None
+        await self.delivery.send(
+            client,
+            ItemActionsResultPacket(
+                requestId=packet.requestId,
+                itemOrder=[item.id for item in items],
+                defaultUseItemId=default_use,
+                items=actions,
+            ),
+        )
 
     def available_actions(
         self, client: ClientConnection, item: WorldItem
@@ -568,7 +762,7 @@ class ItemRuntime:
                 and self.client_has_permission(client, definition["ownPermission"])
             )
             if action == "delete":
-                allowed = allowed and nearby and not self._elevator_busy(item)
+                allowed = allowed and nearby and self._delete_error(item) is None
             elif action == "hand":
                 allowed = (
                     allowed
@@ -598,11 +792,9 @@ class ItemRuntime:
             and self.client_has_permission(client, f"item.{action}.own")
         )
 
-    def _elevator_busy(self, item: WorldItem) -> bool:
-        return item.type == "elevator" and (
-            item.params.get("state") == "moving"
-            or any(other.elevator_id == item.id for other in self.clients.values())
-        )
+    def _delete_error(self, item: WorldItem) -> str | None:
+        query = self._hooks(item.type).delete_error
+        return query(item) if query is not None else None
 
     async def _handle_add(
         self, client: ClientConnection, packet: ItemAddPacket
@@ -616,11 +808,10 @@ class ItemRuntime:
             await self.send_result(client, False, "add", "Unknown item type.")
             return
         item = self.item_service.default_item(client, packet.itemType)
-        if item.type == "elevator":
-            stops = sorted({*item.params["floorZs"], client.z})
-            item.params["floorZs"] = stops
-            item.z = min(stops)
-            item.params["currentZ"] = client.z
+        runtime = self._hooks(item.type)
+        prepare_add = runtime.prepare_add
+        if prepare_add is not None:
+            prepare_add(client, item)
         if not self._item_footprint_in_bounds(item):
             await self.send_result(
                 client,
@@ -643,8 +834,13 @@ class ItemRuntime:
             item.z,
         )
         item_text = f"{item.title} ({self._item_type_label(item)})"
-        placed_z = item.params["currentZ"] if item.type == "elevator" else item.z
-        location = f"{item.x}, {item.y}, {placed_z}, {self.floor_name(item.x, item.y, placed_z)}"
+        placement_position = runtime.placement_position
+        placed_x, placed_y, placed_z = (
+            placement_position(item)
+            if placement_position is not None
+            else (item.x, item.y, item.z)
+        )
+        location = f"{placed_x}, {placed_y}, {placed_z}, {self.floor_name(placed_x, placed_y, placed_z)}"
         await self.delivery.broadcast(
             BroadcastChatMessagePacket(
                 type="chat_message",
@@ -692,19 +888,11 @@ class ItemRuntime:
             endpoint = getattr(source, field)
             if endpoint is not None:
                 setattr(item, field, endpoint + new - start)
-        if item.type == "radio_station":
-            item.params.update(stationName="", nowPlaying="")
-        if item.type == "elevator":
-            stops = parse_stops(item.params["floorZs"])
-            item.z = min(stops)
-            item.params.update(
-                currentZ=min(stops, key=lambda z: (abs(z - client.z), z)),
-                targetZ=None,
-                requestedZs=[],
-                state="idle",
-                doorOpen=False,
-            )
+        runtime = self._hooks(item.type)
         try:
+            prepare_duplicate = runtime.prepare_duplicate
+            if prepare_duplicate is not None:
+                prepare_duplicate(client, item)
             item.params = get_item_type_handler(item.type).validate_update(
                 item, deepcopy(item.params)
             )
@@ -719,22 +907,13 @@ class ItemRuntime:
                 "The item footprint does not fit at this position.",
             )
             return
-        song = None
-        if item.type == "piano":
-            source_song_id = str(item.params.get("songId", ""))
-            song = deepcopy(self.item_service.piano_songs.get(source_song_id))
-            item.params["songId"] = str(uuid.uuid4()) if song is not None else ""
-        # Finish validation before publishing either the item or a new song.
-        if song is not None:
-            self.item_service.piano_songs[item.params["songId"]] = song
-            if not self.item_service.save_piano_songs():
-                self.item_service.piano_songs.pop(item.params["songId"], None)
-                await self.send_result(
-                    client,
-                    False,
-                    "duplicate",
-                    "Could not save the copied recording. Please try again.",
-                )
+        # All validation precedes any package-owned persistence or publication.
+        commit_duplicate = runtime.commit_duplicate
+        if commit_duplicate is not None:
+            try:
+                commit_duplicate(item)
+            except ValueError as exc:
+                await self.send_result(client, False, "duplicate", str(exc))
                 return
         self.item_service.add_item(item)
         self.request_state_save()
@@ -939,12 +1118,13 @@ class ItemRuntime:
                 delete_item.id,
             )
             return
-        if self._elevator_busy(delete_item):
+        delete_error = self._delete_error(delete_item)
+        if delete_error is not None:
             await self.send_result(
                 client,
                 False,
                 "delete",
-                "The elevator cannot be deleted while moving or occupied.",
+                delete_error,
                 delete_item.id,
             )
             return
@@ -975,10 +1155,12 @@ class ItemRuntime:
             delete_item.type,
             delete_item.title,
         )
-        self.piano.remove_item(delete_item)
+        for kind in self.runtimes:
+            runtime = self._hooks(kind)
+            callback = runtime.item_removed
+            if callback is not None:
+                await callback(delete_item)
         self.item_service.remove_item(delete_item.id)
-        self.playback.remove(delete_item.id)
-        await self.elevator.cancel(delete_item.id)
         self.item_last_use_ms.pop(delete_item.id, None)
         await self.delivery.broadcast(
             ItemRemovePacket(type="item_remove", itemId=delete_item.id)
@@ -1119,13 +1301,16 @@ class ItemRuntime:
             if target
             else stored_username or target_user_id
         )
+        before = AuthoredSnapshot.capture(transfer_item)
         transfer_item.createdBy = target_user_id
         transfer_item.createdByName = target_username
-        transfer_item.updatedAt = self.item_service.now_ms()
-        actor_id, actor_name = self._item_updated_actor(client)
-        transfer_item.updatedBy = actor_id
-        transfer_item.updatedByName = actor_name
-        transfer_item.version += 1
+        commit_item_mutation(
+            transfer_item,
+            before,
+            now_ms=self.item_service.now_ms(),
+            actor=self._item_updated_actor(client),
+            force_revision=True,
+        )
         await self.broadcast_item(transfer_item)
         self.request_state_save()
         item_text = f"{transfer_item.title} ({self._item_type_label(transfer_item)})"
@@ -1227,13 +1412,16 @@ class ItemRuntime:
             return
 
         target_username = target.username or target.nickname or target_user_id
+        before = AuthoredSnapshot.capture(hand_item)
         hand_item.carrierId = target.id
         move_item(hand_item, target.x, target.y, target.z)
-        hand_item.updatedAt = self.item_service.now_ms()
-        actor_id, actor_name = self._item_updated_actor(client)
-        hand_item.updatedBy = actor_id
-        hand_item.updatedByName = actor_name
-        hand_item.version += 1
+        commit_item_mutation(
+            hand_item,
+            before,
+            now_ms=self.item_service.now_ms(),
+            actor=self._item_updated_actor(client),
+            force_revision=True,
+        )
         await self.broadcast_item(hand_item)
         self.request_state_save()
         item_text = f"{hand_item.title} ({self._item_type_label(hand_item)})"
@@ -1332,17 +1520,10 @@ class ItemRuntime:
                 use_item.id,
             )
             return
-        if use_item.type == "elevator":
-            if client.elevator_id not in (None, use_item.id):
-                await self.send_result(
-                    client,
-                    False,
-                    "use",
-                    "Exit your current elevator first.",
-                    use_item.id,
-                )
-                return
-            await self.elevator.use(client, use_item)
+        runtime = self._hooks(use_item.type)
+        handle_use = runtime.handle_use
+        if handle_use is not None:
+            await handle_use(client, use_item)
             return
         handler = get_item_type_handler(use_item.type)
         now_ms = self.item_service.now_ms()
@@ -1359,10 +1540,9 @@ class ItemRuntime:
                 use_item.id,
             )
             return
+        before = AuthoredSnapshot.capture(use_item)
         try:
-            use_result = handler.use(
-                use_item, client.nickname, self.clock.format_display_time
-            )
+            use_result = handler.use(use_item, client.nickname)
         except ValueError as exc:
             await self.send_result(client, False, "use", str(exc), use_item.id)
             return
@@ -1409,10 +1589,9 @@ class ItemRuntime:
 
         if validated_params is not None:
             use_item.params = validated_params
-            use_item.updatedAt = now_ms
-            actor_id, actor_name = self._item_updated_actor(client)
-            use_item.updatedBy = actor_id
-            use_item.updatedByName = actor_name
+            commit_item_mutation(
+                use_item, before, now_ms=now_ms, actor=self._item_updated_actor(client)
+            )
             self.request_state_save()
             await self.broadcast_item(use_item)
 
@@ -1428,29 +1607,11 @@ class ItemRuntime:
             )
         if use_result.play_use_sound:
             await self._play_item_use_sound(use_item)
-        if use_item.type == "clock":
-            await self.clock.broadcast_announcement(
-                use_item, top_of_hour=False, alarm=False
-            )
-        if use_item.type == "piano":
-            session_id = await self.item_sessions.open(
-                client, use_item.id, "piano", renew=True
-            )
-            if session_id is None:
-                await self.send_result(
-                    client,
-                    False,
-                    "use",
-                    "The item is no longer available here.",
-                    use_item.id,
-                )
-                return
-            await self.piano.send_status(
-                client,
-                item_id=use_item.id,
-                event="use_mode_entered",
-                recording_state=self.piano.recording_state_for(use_item.id),
-            )
+        after_use = runtime.after_use
+        if after_use is not None and not await after_use(
+            self._services(use_item.type), client, use_item
+        ):
+            return
         await self.send_result(
             client,
             True,
@@ -1459,17 +1620,9 @@ class ItemRuntime:
             use_item.id,
             interaction=use_result.interaction,
         )
-        if (
-            use_result.delayed_self_message is not None
-            and use_result.delayed_others_message is not None
-        ):
-            asyncio.create_task(
-                self._broadcast_wheel_result_after_delay(
-                    client=client,
-                    self_message=use_result.delayed_self_message,
-                    others_message=use_result.delayed_others_message,
-                )
-            )
+        schedule_result = runtime.schedule_result
+        if schedule_result is not None:
+            schedule_result(client, use_item, use_result)
         return
 
     async def _handle_secondary_use(
@@ -1514,14 +1667,10 @@ class ItemRuntime:
                 secondary_item.id,
             )
             return
-        if secondary_item.type == "elevator":
-            await self.send_result(
-                client,
-                True,
-                "secondary_use",
-                self.elevator.status(secondary_item),
-                secondary_item.id,
-            )
+        secondary_hook = self._hooks(secondary_item.type).before_secondary_use
+        if secondary_hook is not None and await secondary_hook(
+            self._services(secondary_item.type), client, secondary_item
+        ):
             return
         handler = get_item_type_handler(secondary_item.type)
         if handler.secondary_use is None:
@@ -1533,57 +1682,11 @@ class ItemRuntime:
                 secondary_item.id,
             )
             return
-        source = self.sound_playback(secondary_item)
-        if (
-            secondary_item.type == "radio_station"
-            and secondary_item.params.get("enabled") is not False
-            and source is not None
-            and source.kind == "playlist"
-            and source.url is None
-        ):
-            await self.send_result(
-                client,
-                True,
-                "secondary_use",
-                "No playlist entry is playing.",
-                secondary_item.id,
-            )
-            return
-        if (
-            secondary_item.type == "radio_station"
-            and source is not None
-            and source.entryName
-            and secondary_item.params.get("enabled") is not False
-            and not (
-                secondary_item.params.get("stationName")
-                or secondary_item.params.get("nowPlaying")
-            )
-        ):
-            await self.send_result(
-                client,
-                True,
-                "secondary_use",
-                f"Selected {source.entryName}.",
-                secondary_item.id,
-            )
-            return
-        if secondary_item.type == "radio_station" and not (
-            str(secondary_item.params.get("stationName", "")).strip()
-            or str(secondary_item.params.get("nowPlaying", "")).strip()
-        ):
-            stream_url = self.radio.source_url(secondary_item)
-            if stream_url:
-                metadata = await self.radio.fetch_metadata_safely(stream_url)
-                await self.radio.apply_metadata(
-                    [(secondary_item, source.sequence if source else None)],
-                    metadata,
-                    stream_url,
-                )
+        before = AuthoredSnapshot.capture(secondary_item)
         try:
             secondary_result = handler.secondary_use(
                 secondary_item,
                 client.nickname,
-                self.clock.format_display_time,
             )
         except ValueError as exc:
             await self.send_result(
@@ -1601,11 +1704,12 @@ class ItemRuntime:
                     client, False, "secondary_use", str(exc), secondary_item.id
                 )
                 return
-            secondary_item.updatedAt = self.item_service.now_ms()
-            actor_id, actor_name = self._item_updated_actor(client)
-            secondary_item.updatedBy = actor_id
-            secondary_item.updatedByName = actor_name
-            secondary_item.version += 1
+            commit_item_mutation(
+                secondary_item,
+                before,
+                now_ms=self.item_service.now_ms(),
+                actor=self._item_updated_actor(client),
+            )
             self.request_state_save()
             await self.broadcast_item(secondary_item)
         if secondary_result.others_message.strip():
@@ -1638,7 +1742,7 @@ class ItemRuntime:
             session is None
             or session.id != packet.sessionId
             or session.item_id != packet.itemId
-            or session.kind != "interaction"
+            or not session.accepts_interaction
         ):
             await self.delivery.send(
                 client,
@@ -1668,6 +1772,7 @@ class ItemRuntime:
             try:
                 if handler.interact is None:
                     raise ValueError("This item has no managed interaction.")
+                before = AuthoredSnapshot.capture(item)
                 result = handler.interact(item, packet.action, packet.value)
                 if result.updated_params is not None:
                     if not self.consume_rate_limit(client, "item_updates"):
@@ -1678,11 +1783,13 @@ class ItemRuntime:
                         update={"params": {**item.params, **result.updated_params}}
                     )
                     item.params = handler.validate_update(candidate, candidate.params)
-                    item.updatedAt = self.item_service.now_ms()
-                    actor_id, actor_name = self._item_updated_actor(client)
-                    item.updatedBy = actor_id
-                    item.updatedByName = actor_name
-                    item.version += 1
+                    commit_item_mutation(
+                        item,
+                        before,
+                        now_ms=self.item_service.now_ms(),
+                        actor=self._item_updated_actor(client),
+                        force_revision=True,
+                    )
                     self.request_state_save()
                     await self.broadcast_item(item)
                     if result.play_use_sound:
@@ -1697,12 +1804,19 @@ class ItemRuntime:
             except ValueError as exc:
                 error = str(exc)
         session_id = session.id if session is not None else None
+        session_kind = (
+            session.kind
+            if session and session.item_id == packet.itemId
+            else "interaction"
+        )
         if result is not None and error is None:
+            session_kind = result.view.sessionKind
             session_id = await self.item_sessions.open(
                 client,
                 packet.itemId,
-                "interaction",
+                session_kind,
                 requires_proximity=result.view.requiresProximity,
+                accepts_interaction=True,
             )
             if session_id is None:
                 error = "The item is no longer available here."
@@ -1718,24 +1832,9 @@ class ItemRuntime:
                 view=result.view if result and error is None else None,
                 close=unavailable,
                 sessionId=session_id,
+                sessionKind=session_kind,
             ),
         )
-
-    async def _handle_piano_note(
-        self, client: ClientConnection, packet: ItemPianoNotePacket
-    ) -> None:
-        """Handle one piano note item packet."""
-
-        await self.piano.handle_note(client, packet)
-        return
-
-    async def _handle_piano_recording(
-        self, client: ClientConnection, packet: ItemPianoRecordingPacket
-    ) -> None:
-        """Handle one piano recording item packet."""
-
-        await self.piano.handle_recording_action(client, packet)
-        return
 
     async def _handle_playback_action(
         self, client: ClientConnection, packet: ItemPlaybackActionPacket
@@ -1813,11 +1912,6 @@ class ItemRuntime:
             await send_result(client, False, "update", str(exc), current_item.id)
             return
         key = packet.fieldEdit.field
-        previous_stop = (
-            int(update_item.params["currentZ"])
-            if update_item.type == "elevator"
-            else None
-        )
         update_item = current_item.model_copy(deep=True)
         if key == "title":
             title = str(value).strip()
@@ -1839,8 +1933,6 @@ class ItemRuntime:
                     if dimension not in incoming_params:
                         continue
                     edits_bounds = True
-                    if update_item.type != "widget":
-                        raise ValueError("Only widgets support editable dimensions.")
                     size = incoming_params.pop(dimension)
                     if type(size) is not int or not 1 <= size <= ITEM_SPAN_LIMIT:
                         raise ValueError(
@@ -1873,45 +1965,28 @@ class ItemRuntime:
                     ):
                         raise ValueError("Choose this sound from the sound library.")
                 next_params = handler.validate_update(update_item, next_params)
-                if (
-                    update_item.type == "elevator"
-                    and next_params["floorZs"] != current_item.params["floorZs"]
-                ):
-                    if (
-                        current_item.params.get("state") != "idle"
-                        or current_item.params.get("requestedZs")
-                        or any(
-                            other.elevator_id == current_item.id
-                            for other in self.clients.values()
-                        )
-                    ):
-                        raise ValueError(
-                            "Stops can only be changed while the elevator is idle, empty, and has no pending calls."
-                        )
-                    current_z = int(current_item.params["currentZ"])
-                    next_params["currentZ"] = min(
-                        next_params["floorZs"], key=lambda z: (abs(z - current_z), z)
+                validate_runtime = self._hooks(update_item.type).validate_update
+                if validate_runtime is not None:
+                    validate_runtime(
+                        self._services(current_item.type),
+                        current_item,
+                        update_item,
+                        next_params,
                     )
-                    next_params["doorOpen"] = False
-                    update_item.params = next_params
-                    update_item.z = min(next_params["floorZs"])
-                    validate_shaft_support(update_item, self.host.platform_service)
             except ValueError as exc:
                 await send_result(client, False, "update", str(exc), update_item.id)
                 return
             update_item.params = next_params
+        before = AuthoredSnapshot.capture(current_item)
         current_item.title = update_item.title
         if emit_reference(current_item) != emit_reference(update_item):
             self.playback.remove(current_item.id)
             self.clear_playing_metadata(update_item)
+        committed = self._hooks(current_item.type).commit_update
+        feedback = (
+            committed(current_item, update_item) if committed is not None else None
+        )
         current_item.params = update_item.params
-        if current_item.type == "elevator":
-            current_item.z = update_item.z
-            self.item_service.resting_positions[current_item.id] = (
-                current_item.x,
-                current_item.y,
-                current_item.z,
-            )
         for field in END_COORDINATES:
             setattr(current_item, field, getattr(update_item, field))
         if current_item.carrierId and edits_bounds:
@@ -1921,11 +1996,13 @@ class ItemRuntime:
                 current_item.z,
             )
         update_item = current_item
-        update_item.updatedAt = self.item_service.now_ms()
-        actor_id, actor_name = self._item_updated_actor(client)
-        update_item.updatedBy = actor_id
-        update_item.updatedByName = actor_name
-        update_item.version += 1
+        commit_item_mutation(
+            update_item,
+            before,
+            now_ms=self.item_service.now_ms(),
+            actor=self._item_updated_actor(client),
+            force_revision=True,
+        )
         accepted_field = next(
             (
                 row
@@ -1937,14 +2014,10 @@ class ItemRuntime:
             None,
         )
         result_message = f"Updated {update_item.title}."
-        if (
-            previous_stop is not None
-            and previous_stop != update_item.params["currentZ"]
-        ):
-            relocation = f"Car parked at height {update_item.params['currentZ']}."
-            result_message += f" {relocation}"
+        if feedback:
+            result_message += f" {feedback}"
             if accepted_field:
-                accepted_field["displayValue"] += f". {relocation}"
+                accepted_field["displayValue"] += f". {feedback}"
         await self.broadcast_item(update_item)
         self.request_state_save()
         await send_result(
@@ -1961,7 +2034,7 @@ class ItemRuntime:
     def _item_type_label(item: WorldItem) -> str:
         """Return user-facing item type wording for chat/status strings."""
 
-        return "radio" if item.type == "radio_station" else item.type
+        return ITEM_TYPE_LABELS[item.type]
 
     async def _play_item_use_sound(self, item: WorldItem) -> None:
         """Play the configured one-shot sound from the item's current location."""
@@ -2026,15 +2099,8 @@ class ItemRuntime:
         if item.carrierId:
             carrier = self.get_client_by_id(item.carrierId)
             carrier_label = carrier.nickname if carrier is not None else item.carrierId
-        dimensions = {}
-        if item.type == "widget":
-            bounds = item_bounds(item)
-            dimensions = {
-                name: str(end - start + 1)
-                for (name, _, _), start, end in zip(
-                    ITEM_DIMENSIONS, bounds[:3], bounds[3:]
-                )
-            }
+        project = get_item_type_handler(item.type).project_display
+        dimensions = project(item) if project is not None else {}
         return {
             "type": item.type,
             "x": str(item.x),
@@ -2061,6 +2127,11 @@ class ItemRuntime:
             ),
         }
 
+    def runtime_projection(self, item: WorldItem) -> dict:
+        """Sample package-owned state for outbound and acoustic projections."""
+        project = self._hooks(item.type).project_item
+        return project(item) if project is not None else {}
+
     def outbound_item(self, item: WorldItem) -> WorldItem:
         """Return one outbound item snapshot enriched with server-owned display values."""
 
@@ -2069,18 +2140,9 @@ class ItemRuntime:
             update={
                 "display": display,
                 "soundPlayback": self.sound_playback(item),
-                "elevatorTravelZ": self.elevator.travel_position(item),
-                "elevatorAcousticPhase": self.elevator.acoustic_phase(item)
-                if item.type == "elevator"
-                else None,
                 "editorFields": projected_editor_fields(item, display),
                 "inspectFields": inspect_fields(item, display),
-                "pianoPitchMap": self.piano.pitch_map(item)
-                if item.type == "piano"
-                else None,
-                "elevatorControls": self.elevator.destination_controls(item)
-                if item.type == "elevator"
-                else None,
+                **self.runtime_projection(item),
             }
         )
 
@@ -2180,92 +2242,34 @@ class ItemRuntime:
                 if self.items.get(item.id) is item:
                     await self.broadcast_item(item)
 
-    @staticmethod
-    def clear_playing_metadata(item: WorldItem) -> None:
-        """Clear mutable station metadata as the active source changes."""
-
-        if item.type == "radio_station":
-            item.params.update(stationName="", nowPlaying="")
-
-    async def playback_tick(self) -> None:
-        """Advance scheduled finite playlist tracks independently of listeners."""
-
-        for item in list(self.items.values()):
-            if self.items.get(item.id) is item and self.playback.advance_if_due(
-                item, self.item_service.now_ms()
-            ):
-                self.clear_playing_metadata(item)
-                await self.broadcast_item(item)
+    def clear_playing_metadata(self, item: WorldItem) -> None:
+        """Ask the owning package to retire metadata for its previous playback source."""
+        clear = self._hooks(item.type).clear_playing_metadata
+        if clear is not None:
+            clear(item)
 
     async def playback_source_failed(self, item: WorldItem, sequence: int) -> None:
-        """Advance a shared playlist only after a confirmed grid-side failure."""
-
-        if self.items.get(item.id) is item and self.playback.report_failure(
-            item, sequence, self.item_service.now_ms()
-        ):
-            self.clear_playing_metadata(item)
-            await self.broadcast_item(item)
+        """Delegate verified failure handling to shared playback ownership."""
+        await self.playback.source_failed(item, sequence)
 
     async def playback_duration_verified(
         self, item: WorldItem, sequence: int, duration: float
     ) -> None:
-        """Install a verified duration on the active selection without restarting it."""
-
-        now = self.item_service.now_ms()
-        if self.items.get(item.id) is item and self.playback.verify_duration(
-            item, sequence, duration, now
-        ):
-            if self.playback.advance_if_due(item, now):
-                self.clear_playing_metadata(item)
-            await self.broadcast_item(item)
+        """Delegate measured durations to the shared playback service."""
+        await self.playback.duration_verified(item, sequence, duration)
 
     def has_listener_in_range(self, item: WorldItem) -> bool:
-        """Return whether any connected user is currently inside item hear range."""
-
-        return any(
-            self.is_listener_in_range(client, item) for client in self.clients.values()
-        )
+        """Use canonical indexed source admission before acquiring producer resources."""
+        return self.host.world_acoustics.item_has_listener(item)
 
     def is_listener_in_range(self, client: ClientConnection, item: WorldItem) -> bool:
-        """Check whether this listener occupies a position reached by the source."""
-
-        if not client.world_ready:
-            return False
-        source_x, source_y, source_z, source_zone_id = self.get_sound_source(item)
-        listener_zone_id = client_acoustic_zone_id(client)
-        audible_zone = source_zone_id == listener_zone_id or (
-            self._sound_zone_open(source_zone_id)
-            and self._sound_zone_open(listener_zone_id)
-        )
-        return audible_zone and math.dist(
-            (client.x, client.y, client.z), (source_x, source_y, source_z)
-        ) <= self.get_emit_range(item)
-
-    def _sound_zone_open(self, zone_id: str) -> bool:
-        """Return whether the zone admits sound to and from the surrounding world."""
-        if zone_id.startswith("floor:"):
-            return True
-        elevator = self.items.get(zone_id.removeprefix("elevator:"))
-        return elevator is not None and elevator.params.get("state") in {
-            "opening",
-            "arriving",
-            "door_open",
-            "closing",
-        }
+        """Share geometric admission with rendering, independently of instantaneous gain."""
+        return self.host.world_acoustics.item_in_range(client, item)
 
     def get_sound_source(self, item: WorldItem) -> tuple[int, int, int, str]:
-        """Resolve position and acoustic zone for an item-emitted one-shot."""
-
-        if item.carrierId:
-            carrier = self.get_client_by_id(item.carrierId)
-            if carrier is not None:
-                return (
-                    carrier.x,
-                    carrier.y,
-                    carrier.z,
-                    client_acoustic_zone_id(carrier),
-                )
-        return item.x, item.y, item.z, floor_acoustic_zone_id(item.z)
+        """Publish the canonical source origin, including current carrier placement."""
+        point = self.host.world_acoustics.item_source_point(item)
+        return int(point.x), int(point.y), int(point.z), point.acoustic_zone_id
 
     def on_incline(self, client: ClientConnection) -> bool:
         """Return whether the client stands on an incline interior, off any floor."""
@@ -2288,13 +2292,22 @@ class ItemRuntime:
             z=client.z,
         )
 
+    def validate_package_placement(
+        self, item: WorldItem, geometry: PlatformService
+    ) -> bool:
+        """Apply a package's complete placement rule, returning whether it owns one."""
+        validate = self._hooks(item.type).validate_placement
+        if validate is None:
+            return False
+        validate(item, geometry)
+        return True
+
     def _item_footprint_in_bounds(self, item: WorldItem) -> bool:
         """Return whether every occupied cell is inside the horizontal grid."""
 
         try:
             validate_item_bounds(item)
-            if item.type == "elevator":
-                validate_shaft_support(item, self.host.platform_service)
+            if self.validate_package_placement(item, self.host.platform_service):
                 return True
         except ValueError:
             return False
@@ -2303,12 +2316,12 @@ class ItemRuntime:
             return self.host.platform_service.covers_rectangle(
                 item.x, item.y, bounds[3], bounds[4], item.z
             )
-        floors = item.params.get("floorZs", [item.z])
         return all(
             self.host.platform_service.contains(
-                item.x + int(offset.get("x", 0)), item.y + int(offset.get("y", 0)), z
+                item.x + int(offset.get("x", 0)),
+                item.y + int(offset.get("y", 0)),
+                item.z,
             )
-            for z in floors
             for offset in item.occupiedOffsets
         )
 
@@ -2337,13 +2350,17 @@ class ItemRuntime:
         accepted_field: dict | None = None,
     ) -> None:
         """Send a structured item action result to one client."""
-
+        if ok and action == "use" and item_id is not None:
+            await self.host.world_events.publish(
+                WorldEvent("item_used", item_id, client.id)
+            )
         if interaction is not None and item_id is not None:
             session_id = await self.item_sessions.open(
                 client,
                 item_id,
-                "interaction",
+                interaction.sessionKind,
                 requires_proximity=interaction.requiresProximity,
+                accepts_interaction=True,
                 renew=True,
             )
             await self.delivery.send(
@@ -2358,6 +2375,7 @@ class ItemRuntime:
                     else "",
                     view=interaction if session_id is not None else None,
                     sessionId=session_id,
+                    sessionKind=interaction.sessionKind,
                 ),
             )
             return
@@ -2380,27 +2398,3 @@ class ItemRuntime:
         await self.delivery.broadcast(
             ItemUpsertPacket(type="item_upsert", item=self.outbound_item(item))
         )
-
-    async def _broadcast_wheel_result_after_delay(
-        self,
-        client: ClientConnection,
-        self_message: str,
-        others_message: str,
-        delay_seconds: float = 3.0,
-    ) -> None:
-        """Delay then publish wheel result text to self and other users."""
-
-        await asyncio.sleep(delay_seconds)
-        await self.delivery.broadcast(
-            BroadcastChatMessagePacket(
-                type="chat_message", message=others_message, system=True
-            ),
-            exclude=client,
-        )
-        if client.websocket in self.clients:
-            await self.delivery.send(
-                client,
-                BroadcastChatMessagePacket(
-                    type="chat_message", message=self_message, system=True
-                ),
-            )

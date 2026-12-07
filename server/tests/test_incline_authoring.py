@@ -123,10 +123,7 @@ async def test_stale_height_change_recovers_and_preserves_start_when_accepted(wo
     assert retimed.ok and retimed.revision != opened.revision
     stale = await edit(opened, "heightChange", -0.5)
     assert not stale.ok
-    assert (
-        stale.message
-        == "This incline changed. Review its current values and try again."
-    )
+    assert stale.message == "Incline changed. Review and retry."
     assert (stale.draft, stale.fields, stale.revision) == (
         retimed.draft,
         retimed.fields,
@@ -303,7 +300,7 @@ async def test_live_edits_are_revision_bound_and_broadcast(world):
     stale = await edit(created.revision, "name", value="Late")
     assert (stale.ok, stale.message) == (
         False,
-        "This incline changed. Review its current values and try again.",
+        "Incline changed. Review and retry.",
     )
     assert (stale.draft, stale.revision) == (slid.draft, slid.revision)
     shifted = await edit(slid.revision, "startZ", value=1)

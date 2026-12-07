@@ -1,13 +1,15 @@
 import type { BuilderField } from '../state/builderCatalog';
 import type { BuilderAuthoring, DoorAction, IncomingMessage } from '../network/protocol';
-import type { GameMode, WallDoor, WallStructure } from '../state/gameState';
+import type { WallDoor, WallStructure } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import type { OptionSelectorRequest } from './optionSelector';
 import type { ConfirmationRequest } from './confirmationController';
 import type { MobileTextEntry } from './mobileController';
 import { createBuilderFieldSession, type ProjectedBuilderField } from './builderFieldSession';
-import { handleMenuRowKey } from './listController';
+import { createMenuCursor } from './menuCursor';
+import { createFieldEditorSession } from './fieldEditorSession';
 import { applyTextInput, mapTextInputKey } from './textInput';
-import { applyNumericPropertyKey, formatPropertyRow, describePropertyHelp, validateTextPropertyInput, validateNumericPropertyInput } from './propertyControls';
+import { formatPropertyRow, describePropertyHelp } from './propertyControls';
 import { acceptsPinInput } from '../state/pinPolicy';
 
 type Property = 'title' | 'unlockMode' | 'clearPin' | 'pin' | 'keypadSides' | 'pinRequiredFor' | 'unlockTimeoutSeconds' | 'delete';
@@ -18,7 +20,9 @@ type Deps = {
   send: (packet: DoorAction) => void;
   sendBuilder: (packet: BuilderAuthoring) => void;
   choose: (request: OptionSelectorRequest) => void;
+  closeChoice?: (request: OptionSelectorRequest) => boolean;
   confirm: (request: ConfirmationRequest) => void;
+  closeConfirmation?: (request: ConfirmationRequest) => boolean;
   status: (message: string) => void;
   setMode: (mode: GameMode) => void;
   getWall: (id: string) => WallStructure | undefined;
@@ -39,10 +43,10 @@ type Deps = {
 /** Native World Builder property controls, with private confirmed PIN input. */
 export function createDoorSettingsController(deps: Deps) {
   let selection: DoorSelection | null = null;
-  let editingRevision: string | undefined;
+  let pinRevision: string | undefined;
   let deletion: { id: string; selection: DoorSelection } | null = null;
-  let index = 0;
-  let editing: Property | 'confirmPin' | null = null;
+  const navigation = createMenuCursor();
+  let editing: 'pin' | 'confirmPin' | null = null;
   let text = '';
   let cursor = 0;
   let replace = false;
@@ -54,6 +58,8 @@ export function createDoorSettingsController(deps: Deps) {
       digitSounds = digitSounds.then(() => deps.keypadSound('keypad')).catch(() => undefined);
   }
 
+  const fieldEditor = createFieldEditorSession({ state: deps.textState, status: deps.status, cue: deps.cue,
+    text: deps.applyTextInputEdit, setReplace: deps.setReplaceTextOnNextType, enter: () => deps.setMode('doorSettingsEdit') });
   const fields = createBuilderFieldSession({ send: deps.sendBuilder, status: deps.status, cue: deps.cue });
 
   function door(): WallDoor | undefined {
@@ -66,11 +72,6 @@ export function createDoorSettingsController(deps: Deps) {
   }
 
   function propertyMetadata(property: Property): ProjectedBuilderField { return fields.field(property) ?? { id: property, label: property, tooltip: '' }; }
-
-  function textLength(property: 'title' | 'unlockTimeoutSeconds') {
-    const field = propertyMetadata(property);
-    return field.maxLength ?? String(field.range?.max ?? '').length;
-  }
 
   function entries() {
     return fields.fields().map((field) => ({
@@ -88,67 +89,53 @@ export function createDoorSettingsController(deps: Deps) {
   function menu() {
     clearInput();
     const rows = entries();
-    if (!rows.length) {
+    if (!door() || !rows.length) {
       const back = selection?.back;
       close();
       back?.();
       deps.status('This door is no longer available.');
       return;
     }
-    index = Math.min(index, rows.length - 1);
+    navigation.reconcile(rows);
     deps.setMode('doorSettings');
-    deps.status(`Door settings. ${rows[index].label}`);
+    deps.status(`Door settings. ${rows[navigation.index].label}`);
   }
 
   function close() {
     clearInput();
+    fieldEditor.reset();
+    navigation.reset();
     selection = null;
     fields.reset();
     deletion = null;
   }
 
-  function send(update: Partial<DoorAction>, expectedRevision = fields.revision()) {
+  function sendPin(pin: string, expectedRevision = fields.revision()) {
     if (!door() || !selection) { menu(); return; }
-    for (const [key, value] of Object.entries(update)) {
-      if (key === 'pin') fields.set('pin', undefined, String(value), true, expectedRevision);
-      else fields.set(key, value as string | number | boolean, undefined, true, expectedRevision);
-    }
+    fields.set('pin', undefined, pin, true, expectedRevision);
     clearInput();
     deps.setMode('doorSettings');
   }
 
-  function beginEdit(property: Property | 'confirmPin', value = '') {
+  function beginEdit(property: 'pin' | 'confirmPin', value = '') {
     const policy = propertyMetadata('pin').pinPolicy;
-    if ((property === 'pin' || property === 'confirmPin') && !policy) {
+    if (!policy) {
       deps.status('This grid did not provide PIN controls.');
       return;
     }
+    fieldEditor.reset();
     editing = property;
-    if (property !== 'confirmPin') editingRevision = fields.revision();
+    if (property !== 'confirmPin') pinRevision = fields.revision();
     text = value;
     cursor = text.length;
     replace = true;
-    if (property === 'title' || property === 'unlockTimeoutSeconds') {
-      deps.textState.nicknameInput = value;
-      deps.textState.cursorPos = value.length;
-      deps.setReplaceTextOnNextType(true);
-    }
     deps.setMode('doorSettingsEdit');
-    deps.status(
-      property === 'pin'
-        ? policy!.setupPrompt
-        : property === 'confirmPin'
-          ? policy!.confirmationPrompt
-          : `Edit ${property === 'title' ? 'name' : 'unlock timeout in seconds, 0 stays unlocked'}: ${text}`,
-    );
-  }
-
-  function chooseValue(property: Property, value: string, expectedRevision: string | undefined) {
-    send({ [property]: value }, expectedRevision);
+    deps.status(property === 'pin' ? policy.setupPrompt : policy.confirmationPrompt);
   }
 
   function handleMenu(code: string, key: string) {
     if (!selection) return;
+    if (!deps.getFields().length) { const back = selection.back; close(); back(); deps.status('Door settings access changed.'); return; }
     if (code === 'Escape') {
       const back = selection.back;
       close();
@@ -162,130 +149,85 @@ export function createDoorSettingsController(deps: Deps) {
       menu();
       return;
     }
-    index = Math.min(index, rows.length - 1);
-    const property = rows[index].id;
+    navigation.reconcile(rows);
+    const property = rows[navigation.index].id;
     if (fields.adjust(property, code)) return;
-    const control = handleMenuRowKey(code, key, rows, index, {
+    const control = navigation.handle(code, key, rows, {
       label: (row) => row.label,
       tooltip: (row) => describePropertyHelp(row.name, propertyMetadata(row.id), true),
       updateStatus: deps.status,
       blip: deps.blip,
     });
-    if (control.type === 'move') index = control.index;
     if (control.type !== 'select') return;
     const expectedRevision = fields.revision();
-    if (property === 'delete') {
-      const selected = selection;
-      const revision = current.revision;
-      deps.confirm({
-        prompt: propertyMetadata(property).confirmation ?? propertyMetadata(property).label,
-        onCancel: menu,
-        onConfirm() {
-          if (selection !== selected) return;
+    if (property === 'delete' || property === 'clearPin') {
+      const selected = selection; const revision = current.revision;
+      fieldEditor.delegate<void>({ active: () => selection === selected && !!deps.getFields().length,
+        open: (onConfirm, onCancel) => {
+          const request = { prompt: propertyMetadata(property).confirmation ?? propertyMetadata(property).label,
+            onConfirm, onCancel };
+          deps.confirm(request); return () => { deps.closeConfirmation?.(request); };
+        }, cancel: menu, select: () => {
+          if (!door()) { menu(); return; }
+          deps.setMode('doorSettings');
+          if (property === 'clearPin') { fields.set('clearPin', undefined, undefined, true, expectedRevision); return; }
           const requestId = `door-delete-${++deletionSequence}`;
           deletion = { id: requestId, selection: selected };
-          deps.setMode('doorSettings');
           deps.send({ type: 'door_action', action: 'remove', requestId, structureId: selected.wallId, doorId: selected.doorId, revision });
-        },
-      });
+        } });
       return;
     }
-    if (property === 'clearPin') {
-      deps.confirm({ prompt: propertyMetadata(property).confirmation ?? propertyMetadata(property).label, onConfirm: () => { fields.set('clearPin', undefined, undefined, true, expectedRevision); deps.setMode('doorSettings'); }, onCancel: menu });
+    if (property === 'pin') { beginEdit('pin'); return; }
+    const owner = selection;
+    if (property === 'title' || property === 'unlockTimeoutSeconds') {
+      const field = propertyMetadata(property);
+      fieldEditor.open({ id: property, label: field.label, value: field.value ?? '', revision: expectedRevision,
+        metadata: () => fields.field(property), active: () => selection === owner && !!door() && !!deps.getFields().length,
+        submit: (value, revision) => {
+          if (!door()) { menu(); return false; }
+          fields.set(property, value, undefined, true, revision); return true;
+        }, submitted: () => deps.setMode('doorSettings'), cancel: () => menu() });
       return;
     }
-    if (property === 'title' || property === 'unlockTimeoutSeconds' || property === 'pin') {
-      beginEdit(property, property === 'pin' ? '' : String(propertyMetadata(property).value ?? ''));
-      return;
-    }
-    deps.choose({
-      title: rows[index].name,
-      options: options(property),
-      selectedId: String(propertyMetadata(property).value ?? ''),
-      propertyHelp: () => describePropertyHelp(rows[index].name, propertyMetadata(property), true),
-      onSelect: (id) => chooseValue(property, id, expectedRevision),
-      onCancel: menu,
-    });
+    fieldEditor.delegate<string>({ active: () => selection === owner && !!deps.getFields().length,
+      open: (onSelect, onCancel) => {
+        const request = { title: rows[navigation.index].name, options: options(property),
+          selectedId: String(propertyMetadata(property).value ?? ''),
+          propertyHelp: () => describePropertyHelp(propertyMetadata(property).label, propertyMetadata(property), true), onSelect, onCancel };
+        deps.choose(request); return () => { deps.closeChoice?.(request); };
+      }, select: value => {
+        if (!door()) { menu(); return; }
+        fieldEditor.submitChoice({ id: property, active: () => selection === owner,
+          submit: () => { fields.set(property, value, undefined, true, expectedRevision); return true; } });
+        deps.setMode('doorSettings');
+      }, cancel: menu });
   }
 
   function handleEdit(code: string, key: string, ctrlKey = false) {
-    if (!editing) return;
-    if (editing === 'title' || editing === 'unlockTimeoutSeconds') {
-      text = deps.textState.nicknameInput;
-      cursor = deps.textState.cursorPos;
-    }
+    if (!deps.getFields().length) { const back = selection?.back; close(); back?.(); deps.status('Door settings access changed.'); return; }
+    if (!door()) { menu(); return; }
+    if (editing && !fields.field('pin')?.pinPolicy) { menu(); deps.status('This property is no longer editable.'); return; }
+    if (!editing) { fieldEditor.handle(code, key, ctrlKey); return; }
     if (code === 'Escape') {
       menu();
       return;
     }
     if (code === 'Enter') {
-      if (editing === 'pin' || editing === 'confirmPin') {
-        const policy = propertyMetadata('pin').pinPolicy;
-        if (!policy) return;
-        if (!acceptsPinInput(text, policy) || text.length < policy.minLength || text.length > policy.maxLength) {
-          deps.status(policy.invalidMessage);
-          return;
-        }
-        if (editing === 'pin') {
-          newPin = text;
-          beginEdit('confirmPin');
-          return;
-        }
-        if (newPin !== text) {
-          newPin = '';
-          beginEdit('pin');
-          deps.status(policy.mismatchMessage);
-          return;
-        }
-        send({ pin: text }, editingRevision);
-        return;
+      const policy = propertyMetadata('pin').pinPolicy;
+      if (!policy) return;
+      if (!acceptsPinInput(text, policy) || text.length < policy.minLength || text.length > policy.maxLength) {
+        deps.status(policy.invalidMessage); return;
       }
-      if (editing === 'title') {
-        const parsed = validateTextPropertyInput(propertyMetadata('title').label, text, propertyMetadata('title'));
-        if (!parsed.ok) {
-          deps.status(parsed.message);
-          return;
-        }
-        send({ title: parsed.value }, editingRevision);
-      } else {
-        const field = propertyMetadata('unlockTimeoutSeconds');
-        const parsed = validateNumericPropertyInput(field.label, text, field, (field.range?.step ?? 1) >= 1);
-        if (parsed.ok) send({ unlockTimeoutSeconds: parsed.value }, editingRevision);
-        else deps.status(parsed.message);
-      }
-      return;
+      if (editing === 'pin') { newPin = text; beginEdit('confirmPin'); return; }
+      if (newPin !== text) { newPin = ''; beginEdit('pin'); deps.status(policy.mismatchMessage); return; }
+      sendPin(text, pinRevision); return;
     }
-    if (editing === 'unlockTimeoutSeconds' && applyNumericPropertyKey(
-      code, deps.textState, propertyMetadata('unlockTimeoutSeconds'),
-      {
-        setReplaceTextOnNextType: deps.setReplaceTextOnNextType,
-        updateStatus: deps.status,
-        cue: (success) => success ? deps.blip() : deps.cue(false),
-      },
-      door()?.unlockTimeoutSeconds,
-    )) {
-      text = deps.textState.nicknameInput;
-      cursor = deps.textState.cursorPos;
-      replace = false;
-      return;
-    } else if (editing === 'title' || editing === 'unlockTimeoutSeconds') {
-      deps.applyTextInputEdit(code, key, textLength(editing === 'title' ? 'title' : 'unlockTimeoutSeconds'), ctrlKey, true);
-      return;
-    } else {
-      const secret = editing === 'pin' || editing === 'confirmPin';
-      if (key.length === 1 && secret && !/^\d$/.test(key)) return;
-      if (replace && key.length === 1) {
-        text = '';
-        cursor = 0;
-      }
-      replace = false;
-      const result = applyTextInput(mapTextInputKey(code, key), text, cursor, propertyMetadata('pin').pinPolicy?.maxLength ?? 0);
-      if (/^\d$/.test(key) && result.newString.length > text.length)
-        beep();
-      text = result.newString;
-      cursor = result.newCursorPos;
-    }
-    if (editing !== 'pin' && editing !== 'confirmPin') deps.status(text || 'Empty');
+    if (key.length === 1 && !/^\d$/.test(key)) return;
+    if (replace && key.length === 1) { text = ''; cursor = 0; }
+    replace = false;
+    const result = applyTextInput(mapTextInputKey(code, key), text, cursor, propertyMetadata('pin').pinPolicy?.maxLength ?? 0);
+    if (/^\d$/.test(key) && result.newString.length > text.length) beep();
+    text = result.newString; cursor = result.newCursorPos;
   }
 
   return {
@@ -296,7 +238,7 @@ export function createDoorSettingsController(deps: Deps) {
         return;
       }
       selection = { wallId: wall.id, doorId: selected.id, back };
-      index = 0;
+      navigation.reset();
       fields.open('door', selected.id, wall.id, menu);
     },
     handleInput(mode: GameMode, code: string, key: string, ctrlKey = false) {
@@ -319,30 +261,19 @@ export function createDoorSettingsController(deps: Deps) {
     },
     handleAuthoringResult(reply: Extract<IncomingMessage, { type: 'builder_authoring_result' }>) {
       return fields.result(reply, (result) => {
+        fieldEditor.accepted();
         if (!result.pinSetupRequired) return false;
         beginEdit('pin');
         return true;
-      });
+      }, response => fieldEditor.reject(response.message, response.revision ?? undefined,
+        fieldEditor.field ? fields.field(fieldEditor.field)?.value : undefined));
     },
     reconcileWorld: () => { if (!deletion) fields.refresh(); },
     getTextEntry(): MobileTextEntry | null {
-      if (!editing) return null;
-      const secret = editing === 'pin' || editing === 'confirmPin';
-      const value = secret ? text : deps.textState.nicknameInput;
-      return {
-        label: secret
-          ? editing === 'pin'
-            ? propertyMetadata('pin').pinPolicy?.setupPrompt ?? ''
-            : propertyMetadata('pin').pinPolicy?.confirmationPrompt ?? ''
-          : editing === 'title'
-            ? 'Door name'
-            : 'Unlock timeout in seconds (0 stays unlocked)',
-        value,
-        maxLength: secret ? propertyMetadata('pin').pinPolicy?.maxLength ?? 0 : textLength(editing === 'title' ? 'title' : 'unlockTimeoutSeconds'),
-        inputMode: secret ? 'numeric' : editing === 'title' ? 'text' : 'decimal',
-        secret,
-        submitLabel: 'Save',
-      };
+      if (!editing) return fieldEditor.getTextEntry();
+      return { label: editing === 'pin' ? propertyMetadata('pin').pinPolicy?.setupPrompt ?? '' : propertyMetadata('pin').pinPolicy?.confirmationPrompt ?? '',
+        value: text, maxLength: propertyMetadata('pin').pinPolicy?.maxLength ?? 0,
+        inputMode: 'numeric', secret: true, submitLabel: 'Save' };
     },
     setText(value: string, position: number) {
       if (editing === 'pin' || editing === 'confirmPin') {
@@ -354,7 +285,7 @@ export function createDoorSettingsController(deps: Deps) {
       text = value;
       cursor = position;
       replace = false;
-      if (editing === 'title' || editing === 'unlockTimeoutSeconds') {
+      if (!editing && fieldEditor.field) {
         deps.textState.nicknameInput = value;
         deps.textState.cursorPos = position;
         deps.setReplaceTextOnNextType(false);

@@ -41,6 +41,7 @@ def setup_world(make_world):
             endX=end,
             endY=end,
         )
+    world.server.region_service.restore_state(world.server.region_service.dump_state())
     item = world.server.item_service.default_item(actor, "widget")
     item.id, item.title, item.x, item.y = "box", "Cabinet", 1, 1
     item.endX = 2
@@ -122,7 +123,7 @@ async def test_unfinished_destinations_and_regions_survive_platform_deletion_and
     )
     bounds = dict(startX=4, startY=4, endX=4, endY=4, floorZ=15)
     region = NamedRegion(id="roof", name="Roof", **bounds)
-    server.region_service.regions[region.id] = region
+    server.region_service.restore_state([region.model_dump()])
     ambiance = AmbianceRegion(id="wind", name="Wind", soundId="city", **bounds)
     server.ambiance_service.ambiances[ambiance.id] = ambiance
     device = server.item_service.default_item(actor, "teleporter")
@@ -164,6 +165,7 @@ async def test_unfinished_destinations_and_regions_survive_platform_deletion_and
 async def test_lists_include_users_and_ground_items_on_other_elevations(world):
     actor = world.join("Actor", x=1, y=1)
     peer = world.join("Upper user", x=1, y=1, z=40)
+    world.server.region_service.restore_state(world.server.region_service.dump_state())
     item = world.server.item_service.default_item(actor, "widget")
     item.id, item.title, item.x, item.y, item.z = "upper-box", "Upper cabinet", 1, 1, 40
     world.server.item_service.add_item(item)
@@ -284,21 +286,31 @@ async def test_nearby_targets_prioritize_held_items_and_keep_other_cabins_privat
 
 async def test_delivery_targets_arrival_to_actor_and_keeps_other_motion_cheap(
     make_world,
+    monkeypatch,
 ):
     world, actor = setup_world(make_world)
     observer = world.join("Observer", x=0, y=0)
+    place = world.server.incline_service.place
+    checked = []
+
+    def checked_place(client):
+        checked.append(client.id)
+        return place(client)
+
+    monkeypatch.setattr(world.server.incline_service, "place", checked_place)
     actor.discovery_position = (0, 1, 0, "floor:0", None)
-    await world.server.delivery.broadcast(
-        BroadcastPositionPacket(
-            type="update_position",
-            id=actor.id,
-            x=1,
-            y=1,
-            z=0,
-            facingDeg=0,
-            acousticZoneId="floor:0",
-        )
+    event = BroadcastPositionPacket(
+        type="update_position",
+        id=actor.id,
+        x=1,
+        y=1,
+        z=0,
+        facingDeg=0,
+        acousticZoneId="floor:0",
     )
+    assert project_arrival(world.server, observer, event) is None
+    assert checked == []
+    await world.server.delivery.broadcast(event)
     assert len(world.transport.packets_of_type(actor, LocationArrivalPacket)) == 1
     assert world.transport.packets_of_type(observer, LocationArrivalPacket) == []
     assert observer.discovery_position is None

@@ -2,25 +2,28 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .acoustic_zones import client_acoustic_zone_id
+from .acoustic_environments import ENVIRONMENT_EVENTS
 from .acoustics import AcousticEvaluator, AcousticPlan, AcousticPoint
 from .client import ClientConnection
-from .models import (
+from .spatial_volumes import Bounds, SpatialVolumes
+from .protocol_models.player import (
+    BroadcastPositionPacket,
+    BroadcastTeleportCompletePacket,
+)
+from .protocol_models.items import (
     ItemUpsertPacket,
     ItemRemovePacket,
-    ItemElevatorStatusPacket,
-    StructureUpsertPacket,
-    StructureRemovePacket,
-    UserLeftPacket,
+)
+from .protocol_models.builder import StructureUpsertPacket, StructureRemovePacket
+from .protocol_models.session import UserLeftPacket, WelcomePacket, WorldRestoredPacket
+from .protocol_models.audio import (
     VoiceAcousticBarrier,
     VoiceAcousticSource,
     VoiceAcousticsPacket,
-    WelcomePacket,
-    WorldRestoredPacket,
 )
 
 if TYPE_CHECKING:
@@ -47,12 +50,15 @@ class VoiceAcoustics:
         self.server = server
         self._evaluator: AcousticEvaluator | None = None
         self._sampled_at = 0
-        self._paths: dict[tuple[str, str], _Path] = {}
-        self._event: object | None = None
-        self._snapshots: dict[str, str] = {}
-        self._elevator_ids = {
-            item.id for item in server.items.values() if item.type == "elevator"
-        }
+        self._paths: dict[str, dict[str, _Path]] = {}
+        self._geometry_revision = 0
+        self._projected_geometry: dict[str, int] = {}
+        self._snapshots: dict[str, tuple] = {}
+        self._volumes: SpatialVolumes[str] = SpatialVolumes()
+        self._peers: dict[str, ClientConnection] = {}
+        self._indexed_radius: float | None = None
+        self._roster_size = -1
+        self._environment_recipients: set[str] = set()
 
     def _active(self, client: ClientConnection) -> bool:
         return (
@@ -62,43 +68,92 @@ class VoiceAcoustics:
             and not client.session_replaced
         )
 
-    def _prepare(self, event: object) -> AcousticEvaluator:
-        if self._event is not event:
-            self._event = event
-            # Position updates change only paths touching the moved identity.
-            # World and cabin edits can change every path.
-            if isinstance(
-                event,
-                (
-                    StructureUpsertPacket,
-                    StructureRemovePacket,
-                    ItemUpsertPacket,
-                    ItemRemovePacket,
-                    ItemElevatorStatusPacket,
-                    WorldRestoredPacket,
-                ),
+    def _index_peer(self, peer: ClientConnection) -> None:
+        radius = self.server.hearing_radius
+        self._volumes.upsert(
+            peer.id,
+            Bounds(
+                peer.x - radius,
+                peer.y - radius,
+                peer.z - radius,
+                peer.x + radius,
+                peer.y + radius,
+                peer.z + radius,
+            ),
+        )
+
+    def _remove_path(self, first: str, second: str) -> None:
+        for owner, other in ((first, second), (second, first)):
+            paths = self._paths.get(owner)
+            if paths is None:
+                continue
+            paths.pop(other, None)
+            if not paths:
+                self._paths.pop(owner)
+
+    def _prune_moved_peer(self, peer: ClientConnection) -> None:
+        point = acoustic_point(peer)
+        for identity in tuple(self._paths.get(peer.id, ())):
+            other = self._peers.get(identity)
+            if other is None or not AcousticEvaluator.in_hearing_range(
+                point, acoustic_point(other), self.server.hearing_radius
             ):
-                self._evaluator = None
-                self._paths.clear()
-                self._elevator_ids = {
-                    item.id
-                    for item in self.server.items.values()
-                    if item.type == "elevator"
-                }
-            if isinstance(event, UserLeftPacket):
-                self._paths = {
-                    ids: path
-                    for ids, path in self._paths.items()
-                    if event.id not in ids
-                }
-                self._snapshots.pop(event.id, None)
+                self._remove_path(peer.id, identity)
+
+    def _update_candidates(self, event: object) -> None:
+        radius_changed = self._indexed_radius != self.server.hearing_radius
+        if radius_changed:
+            self._paths.clear()
+        if (
+            self._roster_size != len(self.server.clients)
+            or radius_changed
+            or isinstance(event, WorldRestoredPacket)
+        ):
+            self._peers = {peer.id: peer for peer in self.server.clients.values()}
+            self._volumes.clear()
+            for peer in self._peers.values():
+                self._index_peer(peer)
+            self._roster_size = len(self._peers)
+            self._indexed_radius = self.server.hearing_radius
+        if isinstance(
+            event, (BroadcastPositionPacket, BroadcastTeleportCompletePacket)
+        ):
+            moved_peer = self._peers.get(event.id)
+            if moved_peer is not None:
+                self._index_peer(moved_peer)
+                self._prune_moved_peer(moved_peer)
+        elif isinstance(event, UserLeftPacket):
+            self._peers.pop(event.id, None)
+            self._volumes.remove(event.id)
+
+    def commit(self, event: object) -> None:
+        """Invalidate shared paths before recipients write their triggering packets."""
+        self._update_candidates(event)
+        world = self.server.world_acoustics
+        if isinstance(event, ENVIRONMENT_EVENTS):
+            for bounds in world.changed_environment_bounds():
+                self._environment_recipients.update(self._volumes.intersecting(bounds))
+        if world.changed_enclosure_zones() or isinstance(
+            event, (StructureUpsertPacket, StructureRemovePacket, WorldRestoredPacket)
+        ):
+            self._evaluator = None
+            self._paths.clear()
+            self._geometry_revision += 1
+        if isinstance(event, UserLeftPacket):
+            for identity in tuple(self._paths.get(event.id, ())):
+                self._remove_path(event.id, identity)
+            self._snapshots.pop(event.id, None)
+            self._projected_geometry.pop(event.id, None)
+            self._environment_recipients.discard(event.id)
+
+    def _current_evaluator(self) -> AcousticEvaluator:
         if self._evaluator is None:
-            self._evaluator = AcousticEvaluator(
-                self.server.structure_service,
-                self.server.items,
-                self.server.item_runtime.elevator.acoustic_phase,
+            self._sampled_at, enclosures = (
+                self.server.world_acoustics.sample_enclosures()
             )
-            self._sampled_at = self.server.item_service.now_ms()
+            self._evaluator = AcousticEvaluator(
+                self.server.structure_service, enclosures
+            )
         return self._evaluator
 
     def _path(
@@ -108,29 +163,30 @@ class VoiceAcoustics:
         evaluator: AcousticEvaluator,
     ) -> _Path | None:
         left, right = sorted((first, second), key=lambda client: client.id)
-        key = (left.id, right.id)
         points = (acoustic_point(left), acoustic_point(right))
         if not evaluator.in_hearing_range(
             points[0], points[1], self.server.hearing_radius
         ):
+            self._remove_path(left.id, right.id)
             return None
-        cached = self._paths.get(key)
+        cached = self._paths.get(left.id, {}).get(right.id)
         if cached is None or cached.points != points:
             plan = evaluator.plan(*points)
             cached = _Path(points, plan, plan.can_transmit)
-            self._paths[key] = cached
+            self._paths.setdefault(left.id, {})[right.id] = cached
+            self._paths.setdefault(right.id, {})[left.id] = cached
         return cached if cached.connected else None
 
-    def snapshot(
-        self, listener: ClientConnection, event: object
-    ) -> VoiceAcousticsPacket:
+    def snapshot(self, listener: ClientConnection) -> VoiceAcousticsPacket:
         """Return eligible sources and listeners, with timelines for local interpolation."""
-        evaluator = self._prepare(event)
+        self._update_candidates(None)
+        evaluator = self._current_evaluator()
         sources: list[VoiceAcousticSource] = []
         allowed: list[str] = []
         can_publish = self.server._client_has_permission(listener, "voice.send")
         elapsed = max(0, self.server.item_service.now_ms() - self._sampled_at)
-        for peer in sorted(self.server.clients.values(), key=lambda client: client.id):
+        for identity in sorted(self._volumes.at(listener.x, listener.y, listener.z)):
+            peer = self._peers[identity]
             if peer.id == listener.id or not self._active(peer):
                 continue
             path = self._path(listener, peer, evaluator)
@@ -158,6 +214,12 @@ class VoiceAcoustics:
             sources.append(
                 VoiceAcousticSource(
                     id=peer.id,
+                    sourceEnvironmentId=self.server.world_acoustics.environment_id(
+                        acoustic_point(peer)
+                    ),
+                    listenerEnvironmentId=self.server.world_acoustics.environment_id(
+                        acoustic_point(listener)
+                    ),
                     gain=path.plan.walls.gain,
                     lowpassHz=path.plan.walls.lowpass_hz,
                     barriers=barriers,
@@ -171,28 +233,48 @@ class VoiceAcoustics:
         """Publish only changed authoritative paths after their triggering world event."""
         if not self.server.livekit_enabled or not self._active(listener):
             return None
-        if self._event is not event:
-            if (
-                isinstance(event, ItemUpsertPacket)
-                and event.item.type != "elevator"
-                and event.item.id not in self._elevator_ids
-            ):
-                return None
-            if (
-                isinstance(event, ItemRemovePacket)
-                and event.itemId not in self._elevator_ids
-            ):
-                return None
-        packet = self.snapshot(listener, event)
-        state = packet.model_dump(mode="json", exclude_none=True)
-        for source in state["sources"]:
-            for barrier in source["barriers"]:
-                if barrier.get("phase") is not None:
-                    barrier["phase"]["elapsedMs"] = 0
-        value = json.dumps(state, sort_keys=True, separators=(",", ":"))
-        force_refresh = isinstance(
-            event, (WelcomePacket, WorldRestoredPacket, ItemElevatorStatusPacket)
+        pending_geometry = (
+            self._projected_geometry.get(listener.id) != self._geometry_revision
         )
+        pending_environment = listener.id in self._environment_recipients
+        if (
+            isinstance(event, ENVIRONMENT_EVENTS + (ItemUpsertPacket, ItemRemovePacket))
+            and not pending_geometry
+            and not pending_environment
+        ):
+            return None
+        packet = self.snapshot(listener)
+        self._projected_geometry[listener.id] = self._geometry_revision
+        self._environment_recipients.discard(listener.id)
+        value = (
+            tuple(packet.allowedListenerIds),
+            tuple(
+                (
+                    source.id,
+                    source.sourceEnvironmentId,
+                    source.listenerEnvironmentId,
+                    source.gain,
+                    source.lowpassHz,
+                    tuple(
+                        (
+                            barrier.soundTransmission,
+                            barrier.occlusionLowpassHz,
+                            barrier.strength,
+                            (
+                                barrier.phase.id,
+                                barrier.phase.state,
+                                barrier.phase.durationMs,
+                            )
+                            if barrier.phase is not None
+                            else None,
+                        )
+                        for barrier in source.barriers
+                    ),
+                )
+                for source in packet.sources
+            ),
+        )
+        force_refresh = isinstance(event, (WelcomePacket, WorldRestoredPacket))
         if self._snapshots.get(listener.id) == value and not force_refresh:
             return None
         self._snapshots[listener.id] = value

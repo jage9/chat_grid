@@ -5,22 +5,8 @@ from __future__ import annotations
 
 LABEL = "elevator"
 TOOLTIP = "An elevator with configurable stops, a shared shaft and timed doors."
-EDITABLE_PROPERTIES: tuple[str, ...] = (
-    "title",
-    "floorZs",
-    "doorOpenSeconds",
-    "speed",
-    "directional",
-    "facing",
-    "emitRange",
-    "emitVolume",
-    "emitSoundSpeed",
-    "emitSoundTempo",
-    "emitInitialDelay",
-    "emitLoopDelay",
-    "emitEffects",
-    "emitSound",
-)
+EDITABLE_PROPERTIES: tuple[str, ...] = ("title", "floorZs", "doorOpenSeconds", "speed")
+
 CAPABILITIES: tuple[str, ...] = ("editable", "deletable", "usable")
 USE_SOUND: str | None = None
 EMIT_SOUND: str | None = None

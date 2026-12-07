@@ -3,7 +3,9 @@ from __future__ import annotations
 import pytest
 
 from app.item_service import ItemService
-from app.items.types.radio_station.validator import validate_update
+from app.item_type_handlers import get_item_type_handler
+
+validate_update = get_item_type_handler("radio_station").validate_update
 
 
 @pytest.mark.parametrize(

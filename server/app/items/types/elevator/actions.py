@@ -5,12 +5,10 @@ from __future__ import annotations
 from typing import Callable
 
 from ....item_types import ItemUseResult
-from ....models import WorldItem
+from ....protocol_models.items import WorldItem
 
 
-def use_item(
-    item: WorldItem, _nickname: str, _clock_formatter: Callable[[dict], str]
-) -> ItemUseResult:
+def use_item(item: WorldItem, _nickname: str) -> ItemUseResult:
     """Return the fallback message when server elevator routing is unavailable."""
 
     return ItemUseResult(
@@ -19,9 +17,7 @@ def use_item(
     )
 
 
-def secondary_use_item(
-    item: WorldItem, _nickname: str, _clock_formatter: Callable[[dict], str]
-) -> ItemUseResult:
+def secondary_use_item(item: WorldItem, _nickname: str) -> ItemUseResult:
     """Report the elevator car's landing or travel state."""
 
     return ItemUseResult(

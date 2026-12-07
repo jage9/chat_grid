@@ -11,18 +11,19 @@ function setup(floors = [0, 20, 40]) {
     createdBy: 'owner', updatedBy: 'owner', createdAt: 0, updatedAt: 0, version: 1,
     params: { floorZs: floors, currentZ: 20 }, capabilities: ['usable'], occupiedOffsets: [{ x: 0, y: 0 }],
   };
-  state.items.set(item.id, item);
+  state.world.upsert('items', item);
   function project(kind: keyof typeof destinations) {
     item.elevatorControls = { ...destinations[kind], options: destinations[kind].options.filter(row => floors.includes(Number(row.id))) };
+    state.world.upsert('items', item);
   }
   project('parked');
-  state.elevatorItemId = item.id;
-  state.platforms.set('studio', { id: 'studio', name: 'Studio', z: 20, startX: 0, startY: 0, endX: 10, endY: 10 });
-  state.platforms.set('ground', { id: 'ground', name: 'Ground', z: 0, startX: 0, startY: 0, endX: 10, endY: 10 });
+  state.player.occupyElevator(item.id);
+  state.world.upsert('platforms', { id: 'studio', name: 'Studio', z: 20, startX: 0, startY: 0, endX: 10, endY: 10 });
+  state.world.upsert('platforms', { id: 'ground', name: 'Ground', z: 0, startX: 0, startY: 0, endX: 10, endY: 10 });
   const announceMenuEntry = vi.fn();
   const updateStatus = vi.fn();
   const send = vi.fn();
-  const selector = createOptionSelector({ state, announceMenuEntry, updateStatus, blip: vi.fn(), cancel: vi.fn() });
+  const selector = createOptionSelector({ state: state.ui, announceMenuEntry, updateStatus, blip: vi.fn(), cancel: vi.fn() });
   const controls = createElevatorControls({ state, choose: selector.open, closeChoice: selector.close, refreshChoice: selector.refresh, send, updateStatus });
   return { state, item, controls, selector, announceMenuEntry, updateStatus, send, project };
 }
@@ -36,18 +37,28 @@ describe('elevator floor controls', () => {
     expect(updateStatus).toHaveBeenLastCalledWith('open air, 40, up');
     selector.handleInput('Enter', 'Enter');
     expect(send).toHaveBeenCalledWith({ type: 'elevator_select_floor', itemId: 'car', z: 40 });
-    expect(state.mode).toBe('normal');
-    expect(state.elevatorItemId).toBe('car');
+    expect(state.ui.mode).toBe('normal');
+    expect(state.player.elevatorItemId).toBe('car');
   });
 
   it('lets Escape dismiss the list and the cabin command reopen it', () => {
     const { controls, selector, send, state } = setup();
     controls.open();
     selector.handleInput('Escape', 'Escape');
-    expect(state.elevatorItemId).toBe('car');
+    expect(state.player.elevatorItemId).toBe('car');
     expect(send).not.toHaveBeenCalled();
     controls.open();
-    expect(state.mode).toBe('optionSelect');
+    expect(state.ui.mode).toBe('optionSelect');
+  });
+
+  it('rechecks the projected destination when the displayed list is stale', () => {
+    const { controls, state, item, selector, send, updateStatus } = setup();
+    controls.open();
+    const projected = item.elevatorControls!;
+    state.world.upsert('items', { ...item, elevatorControls: { ...projected, options: projected.options.filter(option => option.id !== '0') } });
+    selector.handleInput('Enter', 'Enter');
+    expect(send).not.toHaveBeenCalled();
+    expect(updateStatus).toHaveBeenLastCalledWith('This elevator stop is no longer available.');
   });
 
   it('does not open a two-stop selection automatically', () => {
@@ -57,13 +68,18 @@ describe('elevator floor controls', () => {
     expect(announceMenuEntry).not.toHaveBeenCalled();
   });
 
-  it('refreshes an open floor list at arrival using the new current stop', () => {
-    const { controls, item, announceMenuEntry, project } = setup();
+  it('refreshes the open floor list silently and reads the current options on demand', () => {
+    const { controls, item, selector, updateStatus, announceMenuEntry, project } = setup();
     controls.open();
     item.params.currentZ = 40;
     project('arrived');
     controls.handleStatus({ type: 'item_elevator_status', itemId: 'car', event: 'arrived', z: 40 });
-    expect(announceMenuEntry).toHaveBeenLastCalledWith('Choose floor, current stop open air, 40', 'Ground, 0, down');
+    expect(announceMenuEntry).toHaveBeenCalledExactlyOnceWith('Choose floor, current stop Studio, 20', 'Ground, 0, down');
+    expect(updateStatus).not.toHaveBeenCalled();
+    selector.handleInput('ArrowDown', 'ArrowDown');
+    expect(updateStatus).toHaveBeenCalledExactlyOnceWith('Studio, 20, down');
+    selector.handleInput('Space', ' ');
+    expect(updateStatus).toHaveBeenLastCalledWith('Request this elevator stop at height 20.');
   });
 
   it('describes travel height and lets a rider request the departure stop again', () => {
@@ -71,7 +87,7 @@ describe('elevator floor controls', () => {
     item.params.state = 'moving';
     item.params.targetZ = 40;
     project('moving');
-    state.player.z = 25;
+    state.player.applyPosition({ ...state.player.snapshot, z: 25 });
     controls.open();
     expect(announceMenuEntry).toHaveBeenLastCalledWith('Choose floor, traveling to open air, 40', 'Ground, 0, below destination');
     selector.handleInput('ArrowDown', 'ArrowDown');
@@ -87,25 +103,23 @@ describe('elevator floor controls', () => {
     item.params.state = 'moving';
     item.params.targetZ = 40;
     project('moving');
-    state.player.z = 20;
+    state.player.applyPosition({ ...state.player.snapshot, z: 20 });
 
     controls.reconcile();
 
-    expect(announceMenuEntry).toHaveBeenLastCalledWith('Choose floor, traveling to open air, 40', 'open air, 60, above destination');
-    const count = announceMenuEntry.mock.calls.length;
-    state.player.z = 25;
+    expect(announceMenuEntry).toHaveBeenCalledOnce();
+    state.player.applyPosition({ ...state.player.snapshot, z: 25 });
     controls.handleStatus({ type: 'item_elevator_status', itemId: 'car', event: 'moving', z: 25 });
     controls.reconcile();
-    expect(announceMenuEntry).toHaveBeenCalledTimes(count);
+    expect(announceMenuEntry).toHaveBeenCalledOnce();
 
     item.params.state = 'arriving';
     item.params.currentZ = 40;
     project('arrived');
     item.params.targetZ = null;
     controls.reconcile();
-    expect(announceMenuEntry).toHaveBeenLastCalledWith('Choose floor, current stop open air, 40', 'open air, 60, up');
     controls.handleStatus({ type: 'item_elevator_status', itemId: 'car', event: 'arrived', z: 40 });
-    expect(announceMenuEntry).toHaveBeenCalledTimes(count + 1);
+    expect(announceMenuEntry).toHaveBeenCalledOnce();
     selector.handleInput('Enter', 'Enter');
     expect(send).toHaveBeenCalledWith({ type: 'elevator_select_floor', itemId: 'car', z: 60 });
   });
@@ -127,16 +141,16 @@ describe('elevator floor controls', () => {
   it('closes its list after exit and does not close another feature’s selector', () => {
     const { controls, selector, state, send } = setup();
     controls.open();
-    state.elevatorItemId = null;
+    state.player.occupyElevator(null);
     controls.reconcile();
-    expect(state.mode).toBe('normal');
+    expect(state.ui.mode).toBe('normal');
     selector.handleInput('Enter', 'Enter');
     expect(send).not.toHaveBeenCalled();
-    state.elevatorItemId = 'car';
+    state.player.occupyElevator('car');
     controls.open();
     selector.open({ title: 'Another selector', options: [{ id: 'other', label: 'Other' }], onSelect: vi.fn(), onCancel: vi.fn() });
-    state.elevatorItemId = null;
+    state.player.occupyElevator(null);
     controls.reconcile();
-    expect(state.mode).toBe('optionSelect');
+    expect(state.ui.mode).toBe('optionSelect');
   });
 });

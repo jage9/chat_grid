@@ -5,24 +5,26 @@ import { PianoController } from './runtime';
 export function createPianoBehavior(deps: ItemBehaviorDeps): ItemBehavior {
   const controller = new PianoController({
     state: deps.state,
+    listener: deps.listener,
     audio: deps.audio,
     signalingSend: deps.signalingSend,
     requestPropertyChange: deps.requestPropertyChange,
     updateStatus: deps.updateStatus,
     openHelpViewer: deps.openHelpViewer,
-    getWallAcousticMix: deps.getWallAcousticMix,
   });
 
   return {
+    onSpatialAudio: listener => controller.updateSpatialAudio(listener),
     onInit: async () => {
       await controller.loadHelpFromUrl(deps.withBase('piano.json'));
     },
     onCleanup: () => {
       controller.cleanup();
     },
+    onItemRemoved: itemId => controller.removeItem(itemId),
     onActionResultStatus: (message) => {
       if (message.action !== 'use' || typeof message.itemId !== 'string') return false;
-      const item = deps.state.items.get(message.itemId);
+      const item = deps.state.world.items.get(message.itemId);
       if (item?.type !== 'piano') return false;
       deps.updateStatus(message.message);
       if (message.ok) {
@@ -70,6 +72,7 @@ export function createPianoBehavior(deps: ItemBehaviorDeps): ItemBehavior {
       }
       if (message.type === 'item_piano_note') {
         if (message.on) {
+          if (!deps.isItemAudioEnabled()) return true;
           controller.playRemoteNote({
             itemId: message.itemId,
             senderId: message.senderId,

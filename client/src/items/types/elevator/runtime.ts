@@ -1,16 +1,20 @@
-import { hearingRadius, type WorldItem } from '../../../state/gameState';
-import { AudioEngine } from '../../../audio/audioEngine';
+import { itemAudioId } from '../../../audio/worldAudioIdentity';
+import { createMediaAdapter, type MediaAdapter } from '../../../audio/mediaAdapter';
+import type { WorldItem } from '../../../state/gameState';
+import type { AudioEngine } from '../../../audio/audioEngine';
+import { ownSourceRenderer, renderSource, createSourceRenderer, disconnectSourceRenderer, sourceRendererInput, } from '../../../audio/sourceRenderer';
+import { audioDiagnostics } from '../../../audio/diagnostics';
+import { withAudioResources } from '../../../audio/audioResources';
 import {
-  applySpatialMixToNodes,
-  createSpatialPanner,
-  disconnectSpatialPanner,
   resolveSpatialMix,
 } from '../../../audio/spatial';
-import { applyAcousticLowpass, normalizeAcousticMix, type AcousticMix } from '../../../audio/acoustics';
+import { normalizeAcousticMix, type AcousticMix } from '../../../audio/acoustics';
+import { elevatorCarPosition } from './geometry';
+import { playbackRange } from '../../../audio/worldItemPosition';
 
 type ElevatorOutput = {
+  adapter: MediaAdapter;
   element: HTMLAudioElement;
-  source: MediaElementAudioSourceNode;
   gain: GainNode;
   occlusionFilter: BiquadFilterNode;
   panner: PannerNode;
@@ -46,69 +50,69 @@ export function shouldPlayElevatorAmbience(
 ): boolean {
   if (item.type !== 'elevator') return false;
   if (occupiedElevatorId === item.id) return true;
-  return Math.hypot(item.x - listenerPosition.x, item.y - listenerPosition.y, (item.elevatorTravelZ ?? Number(item.params.currentZ)) - listenerPosition.z)
-    <= Math.max(1, range || hearingRadius) + SUBSCRIBE_PRELOAD_SQUARES;
+  const car = elevatorCarPosition(item);
+  return Math.hypot(car.x - listenerPosition.x, car.y - listenerPosition.y, car.z - listenerPosition.z)
+    <= playbackRange(range) + SUBSCRIBE_PRELOAD_SQUARES;
 }
 
 /** Plays the built-in elevator cabin ambience for riders and nearby moving or parked cars. */
 export class ElevatorAudioRuntime {
   private readonly outputs = new Map<string, ElevatorOutput>();
   private layerEnabled = true;
+  private generation = 0;
 
   constructor(
-    private readonly audio: AudioEngine,
+    private readonly audio: Pick<AudioEngine, 'context' | 'ensureContext' | 'getOutputDestinationNode'>,
     private readonly resolveSoundUrl: (soundPath: string) => string,
     private readonly getSpatialConfig: (item: WorldItem) => ElevatorSpatialConfig,
     private readonly getOccupiedElevatorId: () => string | null,
     private readonly getDoorAcousticMix: (item: WorldItem) => AcousticMix,
   ) {}
 
+  admissionBounds(item: WorldItem) {
+    if (item.type !== 'elevator') return;
+    const { x, y } = elevatorCarPosition(item);
+    const reach = playbackRange(this.getSpatialConfig(item).range) + SUBSCRIBE_PRELOAD_SQUARES;
+    return { minX: x - reach, minY: y - reach, maxX: x + reach, maxY: y + reach };
+  }
+
+  activeItemIds(): Iterable<string> { return this.outputs.keys(); }
+
   cleanup(itemId: string): void {
     const output = this.outputs.get(itemId);
     if (!output) return;
-    output.element.pause();
     output.element.removeEventListener('loadedmetadata', output.onLoadedMetadata);
     output.element.removeEventListener('canplay', output.onCanPlay);
-    output.element.src = '';
-    output.source.disconnect();
-    output.gain.disconnect();
-    output.occlusionFilter.disconnect();
-    disconnectSpatialPanner(output.panner);
+    output.adapter.dispose();
+    disconnectSourceRenderer(output);
     this.outputs.delete(itemId);
   }
 
   cleanupAll(): void {
+    this.generation++;
     for (const itemId of Array.from(this.outputs.keys())) {
       this.cleanup(itemId);
     }
   }
 
-  async setLayerEnabled(
-    enabled: boolean,
-    items: Iterable<WorldItem>,
-    listenerPosition: { x: number; y: number; z: number },
-  ): Promise<void> {
+  setLayerEnabled(enabled: boolean): void {
+    if (enabled === this.layerEnabled) return;
     this.layerEnabled = enabled;
-    if (!enabled) {
-      this.cleanupAll();
-      return;
-    }
-    await this.sync(items, listenerPosition);
+    if (!enabled) this.cleanupAll();
   }
 
   async sync(
     items: Iterable<WorldItem>,
-    listenerPosition: { x: number; y: number; z: number },
+    listener: { x: number; y: number; z: number },
+    isCurrentItem: (item: WorldItem) => boolean = () => true,
   ): Promise<void> {
-    if (!this.layerEnabled) {
-      this.cleanupAll();
-      return;
-    }
+    if (!this.layerEnabled) return;
     const validIds = new Set<string>();
+    const generation = this.generation;
     let audioCtx = this.audio.context;
 
     for (const item of items) {
-      if (!this.shouldPlay(item, listenerPosition)) {
+      if (!this.shouldPlay(item, listener)) {
         this.cleanup(item.id);
         continue;
       }
@@ -116,58 +120,12 @@ export class ElevatorAudioRuntime {
       if (this.outputs.has(item.id)) continue;
       if (!audioCtx) {
         await this.audio.ensureContext();
+        if (!this.layerEnabled || generation !== this.generation) return;
         audioCtx = this.audio.context;
       }
-      if (!audioCtx) continue;
+      if (!audioCtx || !isCurrentItem(item)) continue;
 
-      const element = new Audio(this.resolveSoundUrl(CABIN_SOUND_PATH));
-      element.loop = true;
-      element.preload = 'metadata';
-      element.crossOrigin = 'anonymous';
-      const source = audioCtx.createMediaElementSource(element);
-      const gain = audioCtx.createGain();
-      const occlusionFilter = audioCtx.createBiquadFilter();
-      occlusionFilter.type = 'lowpass';
-      occlusionFilter.frequency.value = 20_000;
-      gain.gain.value = 0;
-      const destination = this.audio.getOutputDestinationNode() ?? audioCtx.destination;
-      const panner = createSpatialPanner(audioCtx, 'item');
-      source.connect(gain).connect(occlusionFilter).connect(panner).connect(destination);
-      const startAtRandomOffset = (): boolean => {
-        const startSeconds = resolveElevatorAmbienceStart(element.duration);
-        if (startSeconds <= 0) return false;
-        try {
-          element.currentTime = startSeconds;
-        } catch {
-          return false;
-        }
-        const output = this.outputs.get(item.id);
-        if (output) output.ready = true;
-        void element.play().catch(() => {
-          // A later sync can retry after browser autoplay permission is available.
-        });
-        return true;
-      };
-      const onCanPlay = () => {
-        startAtRandomOffset();
-      };
-      const onLoadedMetadata = () => {
-        if (!startAtRandomOffset()) {
-          element.addEventListener('canplay', onCanPlay, { once: true });
-        }
-      };
-      element.addEventListener('loadedmetadata', onLoadedMetadata, { once: true });
-      this.outputs.set(item.id, {
-        element,
-        source,
-        gain,
-        occlusionFilter,
-        panner,
-        onLoadedMetadata,
-        onCanPlay,
-        ready: false,
-      });
-      element.load();
+      this.createOutput(audioCtx, item);
     }
 
     for (const itemId of Array.from(this.outputs.keys())) {
@@ -175,8 +133,51 @@ export class ElevatorAudioRuntime {
     }
   }
 
+  private createOutput(audioCtx: AudioContext, item: WorldItem): void {
+    const sourceId = `elevator:${item.id}`;
+    try {
+      withAudioResources(sourceId, scope => {
+        const adapter = createMediaAdapter(audioCtx, this.resolveSoundUrl(CABIN_SOUND_PATH), { loop: true, preload: 'metadata' });
+        scope.defer(adapter.dispose);
+        const { element, source } = adapter;
+        const destination = this.audio.getOutputDestinationNode() ?? audioCtx.destination;
+        const renderer = createSourceRenderer(audioCtx, destination, 'item', {
+          id: sourceId, ownerId: item.id, assetId: CABIN_SOUND_PATH, timelineId: sourceId,
+          acousticAnchorId: itemAudioId(item.id, 'cabin'), layer: 'item',
+        });
+        scope.defer(() => disconnectSourceRenderer(renderer));
+        source.connect(sourceRendererInput(renderer.gain));
+        const startAtRandomOffset = () => {
+          const startSeconds = resolveElevatorAmbienceStart(element.duration);
+          if (startSeconds <= 0) return false;
+          try { element.currentTime = startSeconds; } catch { return false; }
+          output.ready = true;
+          void adapter.play().catch(() => {
+            audioDiagnostics.report({ sourceId, resource: CABIN_SOUND_PATH, kind: 'playback' });
+          });
+          return true;
+        };
+        const onCanPlay = () => { startAtRandomOffset(); };
+        const onLoadedMetadata = () => {
+          if (!startAtRandomOffset()) element.addEventListener('canplay', onCanPlay, { once: true });
+        };
+        const output = { ...renderer, adapter, element, onLoadedMetadata, onCanPlay, ready: false };
+        element.addEventListener('loadedmetadata', onLoadedMetadata, { once: true });
+        scope.defer(() => element.removeEventListener('loadedmetadata', onLoadedMetadata));
+        scope.defer(() => element.removeEventListener('canplay', onCanPlay));
+        this.outputs.set(item.id, output);
+        scope.defer(() => this.outputs.delete(item.id));
+        ownSourceRenderer(output, () => this.cleanup(item.id));
+        element.load();
+        scope.commit();
+      });
+    } catch (error) {
+      audioDiagnostics.report({ sourceId, resource: CABIN_SOUND_PATH, kind: 'playback', detail: String(error) });
+    }
+  }
+
   updateSpatialAudio(
-    items: Map<string, WorldItem>,
+    items: ReadonlyMap<string, WorldItem>,
     playerPosition: { x: number; y: number; z: number },
   ): void {
     if (!this.layerEnabled) return;
@@ -191,7 +192,7 @@ export class ElevatorAudioRuntime {
         continue;
       }
       const inside = occupiedElevatorId === item.id;
-      const currentZ = (item.elevatorTravelZ ?? Number(item.params.currentZ));
+      const car = elevatorCarPosition(item);
       const spatialConfig = this.getSpatialConfig(item);
       const mix = inside
         ? resolveSpatialMix({
@@ -203,30 +204,15 @@ export class ElevatorAudioRuntime {
             nearFieldCenterPan: true,
           })
         : resolveSpatialMix({
-            dx: item.x - playerPosition.x,
-            dy: item.y - playerPosition.y,
-            dz: currentZ - playerPosition.z,
-            range: Math.max(1, spatialConfig.range || hearingRadius),
+            dx: car.x - playerPosition.x,
+            dy: car.y - playerPosition.y,
+            dz: car.z - playerPosition.z,
+            range: playbackRange(spatialConfig.range),
             nearFieldDistance: 1,
             nearFieldCenterPan: true,
           });
       const acoustic = inside ? { gain: 1, lowpassHz: 20_000 } : normalizeAcousticMix(this.getDoorAcousticMix(item));
-      applyAcousticLowpass(audioCtx, output.occlusionFilter, acoustic.lowpassHz);
-      const transmittedMix = mix && !inside
-        ? { ...mix, gain: mix.gain * acoustic.gain }
-        : mix;
-      applySpatialMixToNodes({
-        audioCtx,
-        gainNode: output.gain,
-        pannerNode: output.panner,
-        mix: transmittedMix,
-        transition: 'target',
-      });
-      if (output.ready && output.element.paused) {
-        void output.element.play().catch(() => {
-          // Retry on a later animation frame after browser autoplay permission.
-        });
-      }
+      renderSource(output, audioCtx, mix, acoustic);
     }
   }
 
@@ -234,12 +220,11 @@ export class ElevatorAudioRuntime {
     item: WorldItem,
     listenerPosition: { x: number; y: number; z: number },
   ): boolean {
-    const range = Math.max(1, this.getSpatialConfig(item).range || hearingRadius);
     return shouldPlayElevatorAmbience(
       item,
       listenerPosition,
       this.getOccupiedElevatorId(),
-      range,
+      this.getSpatialConfig(item).range,
     );
   }
 }

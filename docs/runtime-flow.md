@@ -17,6 +17,11 @@ The grid sends each connected player's normal command grants at welcome and repl
 | Audio devices, HRTF, panning, fades, and piano synthesis | Playback uses the device clock, listener preferences, and audio buffers. The grid supplies sources, geometry, hearing range, and instrument state. |
 | Device preferences and connection recovery | The browser stores local audio and control preferences and recovers when it cannot reach the grid. |
 
+The browser's interface state owns its current mode, draft text and cursor,
+and held keys. Keyboard and touch work against the same state. Field editors
+apply their own projected constraints to that draft. The canvas derives cursor
+blink from the device clock when it draws.
+
 ### Testing a grid rule from the browser
 
 Consider a player who has room for one more item. The grid offers **Add item**. Once the player places that item, the grid withdraws the offer and supplies a reason. A shortcut pressed afterward should announce that reason. A request sent from a menu opened before the quota changed must also be rejected by the server.
@@ -67,6 +72,11 @@ Each travelator sets its own time per square, from 0.05 to 1.00 seconds in incre
 Builders lay out an incline with a compass direction, a step count, a horizontal step length and a signed height change per step. The horizontal step length ranges from 0 to 10 squares in tenths and defaults to 1. Zero makes a vertical ladder whose step count still controls how many Page key presses it takes. The server calculates exact X/Y and elevation in integer tenths and keeps each rider's progress on the incline. Published cells use integer coordinates. The server trusts incline membership only while the rider's position matches that progress. Teleports, elevator boarding, restores and disconnects also clear it. Saved endpoints require whole X/Y coordinates. Fractional endpoint elevation is allowed as unfinished work and appears in World issues. Boarding and platform attachment require an exact whole elevation.
 
 Page Up and Page Down send `climb` instead of `move`. The incline service turns it into the step uphill or downhill on the player's incline, or onto the one incline whose entrance at their landing goes that way, so climbing is direction-free. The grid uses the enabled entrances for both navigation cues and boarding. On a one-way flight it checks the travel direction on every step. A timed step rechecks a changed entry rule before publishing arrival. Closing all entrances still lets existing riders finish. Arrows walk normally from a landing. At a whole X/Y position and elevation on an incline, arrows can leave for a directly reachable platform. If several flights go the requested way, use Q or E to face the announced compass direction and press the page key again. With no matching incline the grid explains why.
+
+The page keys and keyboard and touch command palettes request the same climb
+intent. The movement controller queues one step until the current movement
+cadence permits sending it and applies the live command grant at that point.
+Holding a page key repeats at the published cadence while the grid has focus.
 
 Incline steps share the walking path: the movement budget, wall rules, position publication, footsteps and carried items. One rule decides which walls apply: only the edge between an incline square and an endpoint is walled, on that endpoint's floor. A one-square incline's single edge is walled on both endpoint floors, so a traveler on either endpoint also reaches that edge on the other floor. Listeners hear a wall's sound on the wall's floor, and the mover hears it at their own position. Movement, `C`, door discovery and door use all ask the incline service for those edges, so a rider next to a landing can find and open a door there and nowhere else. Interior steps play the default footsteps. Like an elevator cabin, an incline interior reaches only carried items, and drop and item placement are refused. Incline riders never board travelators. The arrival projection names each incline entrance (“<name>, up <direction>” or “<name>, down <direction>”) when a traveler arrives on an endpoint square, leaving out the incline they just left, and `C` and the users list name the incline with the regions of its lower floor. The spoken elevation includes tenths. Voice range includes the difference between the published whole elevations of speaker and listener.
 
@@ -119,8 +129,7 @@ Each frame:
   server-owned last-seen timestamp. Database writes are debounced to 30 seconds,
   with immediate updates on grid activation and disconnect.
 - Update spatial voice audio.
-- Update spatial radio audio.
-- Update spatial item emit audio.
+- Update sampled and item-package audio using the same frame's listener position, including the interpolated listener during travel.
 - Trace intervening wall edges for positional audio, multiply their transmission gains, and apply the lowest crossed low-pass cutoff.
 - Recompute active sampled world sounds through the shared world-audio router using source/listener acoustic zones, wall transmission, range, distance, and 3D source direction.
 - A ray grazing the actual endpoint of a wall run applies half-strength occlusion; exact corners inside a continuing run or formed by two walls remain fully occluded. Corner checks inspect edges on both sides of the vertex so attenuation and muffling are consistent when source and listener are exchanged.
@@ -128,7 +137,11 @@ Each frame:
 
 Radio metadata polling is limited to stations near a listener, deduplicated by stream URL, and uses bounded concurrent fetches. A failed standalone station fetch preserves the last known title. The grid can advance a playlist after confirming a source failure. Requesting now-playing triggers one immediate fetch when no metadata has been collected yet.
 
-The grid projects each playlist's current entry, elapsed time, repeat mode, and shuffle state on its item snapshot. The item action list offers the current playback controls. The apply handler checks the operator's present permission, proximity, and action revision. The grid clock uses a declared or server-measured recording duration. When neither is available, the current selection remains available for manual Next or Previous. Clients seek to the projected finite playhead when entering range and after buffering. A browser playback failure can be retried locally.
+The grid projects each playlist's current entry, elapsed time, repeat mode, and shuffle state on its item snapshot. The item action list offers the current playback controls. The apply handler checks the operator's present permission, proximity, and action revision. All playback-capable packages share one 250 ms grid clock. An emitter's finite playlist advances even when the radio package is absent or no listeners are connected. The clock uses a declared or server-measured recording duration. When neither is available, the current selection remains available for manual Next or Previous. Clients seek to the projected finite playhead when entering range and after buffering. A browser playback failure can be retried locally.
+
+The browser's item behavior registry refreshes nearby sources on movement, authoritative item changes, and audio-layer changes. The radio package owns shared stations on the media layer. The elevator package owns cabin ambience on the item layer and applies the grid's cabin movement, passenger notices, and floor choices. The common emitter supplies playback for types without a custom playback owner. Restore and disconnect release package resources and cancel pending refreshes.
+
+The registry indexes each playback source's horizontal footprint and warm preload margin from world updates. Each refresh finds nearby candidates once and includes active sources, local carried items, and the occupied cabin. The runtimes still apply their exact three-dimensional range and hysteresis. A footprint that spans more than 64 index cells uses a direct bounds check. Movement over ordinary footprints does not rescan all world items.
 
 ## Spatial Audio And Facing
 
@@ -140,7 +153,7 @@ The grid projects each playlist's current entry, elapsed time, repeat mode, and 
 - Positions use listener-relative world coordinates, mapping grid north (`+y`) to audio forward (`-z`) and world height to audio up. Standard-mode arrows retain compass movement; HRTF-mode arrows move relative to facing without changing it. `Q` and `E` turn facing left or right by 45 degrees in either audio mode and announce the confirmed compass direction without a prefix; `F` announces the current facing. Only HRTF uses facing to rotate audio; standard audio remains north-aligned. The shared renderer rotates source coordinates into the listener frame and smooths their positions over roughly 200 ms, keeping the listener fixed for consistent turning. Co-located sounds remain directly centered throughout a turn.
 - `Shift+4` switches active and future sources immediately and saves the listener's preference in browser storage. Standard mode is the default. Mono centers and downmixes positional sources while preserving the HRTF preference for a return to stereo.
 - `Shift+E` opens effect selection in both standard and HRTF modes.
-- Sustained piano notes and release tails update their source position and transmission as the listener or item moves. The shared world transmission resolver also serves voice, sampled world sounds, radio, and emit audio.
+- Sustained piano notes and release tails update their source position and transmission as the listener or item moves. The shared world transmission resolver also serves voice, sampled world sounds, radio, and emit audio. Piano cleanup releases held voices, release tails, and drum hits immediately and cancels pending previews. Removing a piano releases its own playback and leaves other pianos running.
 - Co-located held sounds and interior elevator ambience stay centered. Multi-floor item sounds use the appropriate landing height. Elevator landing cues retain their floor source ownership and door transmission rules in both spatial modes.
 - Locate tones provide directional navigation feedback and bypass wall and acoustic-zone attenuation in both modes. UI cues, local footsteps, and microphone monitoring remain non-positional.
 
@@ -165,7 +178,7 @@ Core incoming message effects:
 - `item_remove`: remove item and cleanup runtimes.
 - `item_action_result`: success/error status for actions.
 - `item_use_sound`: route a positional one-shot through the shared world-audio path.
-- `item_piano_note`: start/stop synthesized piano notes from remote users (item layer gated).
+- `item_piano_note`: starts synthesized remote notes when the Item layer is enabled and releases their voices even if the layer is muted afterward.
 - `item_piano_status`: structured piano mode/record/playback transitions (client runtime state).
 - `item_elevator_status`: track local elevator entry, travel, arrival, and exit state.
 - `structure_upsert` / `structure_remove`: apply live wall-run changes used by World Builder and audio rendering.
@@ -262,6 +275,37 @@ If saved platform geometry is corrupt, startup stops so the remaining files can 
 
 ## Runtime Components
 
+The browser's `WorldState` owns accepted items, peers and world geometry. Welcome,
+restore and disconnect replace its snapshot once; entity deltas go through
+`upsert`/`remove`, which publish typed changes containing the previous and current
+records. Consumers read the owner's maps without mutation methods. A restore
+retains peers and omitted platforms, while a new welcome clears omitted old-grid
+records. Restore cleanup runs against the previous world before the replacement.
+Item playback receipt timestamps are installed at ingestion and survive local
+presentation updates, including interpolated car height.
+
+`PlayerState` owns the accepted local identity, pose and occupied elevator. A
+position packet commits its complete pose in one operation and returns position,
+heading, floor and acoustic-zone change flags for presentation. Held keys and the
+movement cadence remain in the input controller. Disconnect clears the session
+identity and enclosure without discarding the locally chosen nickname.
+
+`SessionState` owns effective command offers, capabilities, authoring catalogs,
+text policy and other connection projections. It installs a welcome or permission
+refresh as one update and publishes a typed previous/current notification.
+Version preflight cannot install gameplay state. Disconnect and a new connection
+attempt clear the old grants and catalogs; they do not reset device preferences.
+Authentication credentials and media resources remain in their focused session
+controllers, rather than being copied into the world or interface state.
+
+Item target and property selection belongs to `ItemInteractionController`'s
+`ItemSelection`, shared with its property editor. The field editor owns the
+active edit and its pending request; there is no duplicate active-field key on
+application state. Typed `WorldState` notifications reconcile item selection,
+retire removed-item drafts, and present changed selected values through the
+editor and package formatter. Networking only commits the accepted records; it
+does not inspect the current menu or selected property to decide feedback.
+
 - `Delivery`: routes typed packets to one client or the authenticated roster through a transport. Production uses the websocket transport; server tests use a recording transport so delivery and fanout assertions do not patch server internals. A websocket send that cannot finish within 5 seconds means the client stopped reading; the server aborts that connection so broadcasts, which wait for every recipient, keep flowing.
 - `PeerManager`: LiveKit room lifecycle and remote track attach.
 - `RadioStationRuntime`: shared stream sources + per-item output/effects/spatialization.
@@ -285,6 +329,80 @@ Door controls send an interaction intent instead of choosing a lock or door oper
 Connection changes and world restores invalidate pending world edits and confirmations, so a stale editor cannot mutate a newly connected or restored world.
 
 Travelator transport uses a server task rather than the render loop. The task and packet-driven walking share platform validation, wall/door collision, canonical position delivery, saved position updates and carried-item synchronization. Automatic transport is separate from held-arrow timing, but both mutate the same confirmed player position. The world mutation gate prevents a belt tick from racing an exclusive checkpoint restore; shutdown and restore drain the task before replacing transient boarding state.
+
+World runtime work uses `RuntimeTasks`, with item/session ownership and a shared
+monotonic clock interface for cooperative waits. Closing or canceling an owner
+cancels its registered tasks before yielding, then joins their cleanup. Domain
+state such as elevator phases and piano sessions remains in the owning runtime.
+An owned callback can initiate teardown: its siblings are canceled and joined,
+while that callback finishes cooperatively. A periodic caller stops after its
+current callback; a one-shot caller returns after completing teardown. The task
+owner remains reusable, allowing restored runtimes to start fresh work.
+
+World runtimes declare `event_subscriptions(services)` as tuples of typed
+`RuntimeSubscription` records. The dispatcher binds them under `runtime:<type>`
+and releases them on shutdown. Dynamically subscribed work uses `item:<id>` or
+`session:<id>` ownership; deletion and disconnect retire the corresponding scopes.
+Committed movement, item updates/removal and wall/door changes are observed once
+before broadcast fanout, even with no recipients. Admission, accepted item use,
+disconnect and restoration have explicit lifecycle notifications. Recipient
+projections never produce extra internal events.
+
+Subscribers run serially in registration order. Derived events are depth-first;
+membership exits are sorted before entries. Releasing a subscription immediately
+prevents its remaining callbacks. Observer errors are logged and isolated;
+cancellation propagates. Subscribers read committed state and schedule owned work;
+they must not mutate world state inline or republish their triggering event.
+Reentrant cycles of the same event are rejected within each publishing task;
+independent operations can still publish their own committed changes. Door events
+identify the changed door as `entity_id` and its wall as `related_id`. Door
+properties, revision and placement are compared; unrelated wall properties and
+repeated snapshots cannot manufacture door changes.
+Scheduled `perform_item_use` enters the world gate and rechecks the live session,
+expected item version, budget, permissions, proximity and ordinary use rules.
+
+Region readouts and membership use the same indexed `RegionService.at_position`
+query. `services.proximity.watch` indexes a stable source and an inclusive
+spherical range, using the shared acoustic distance rule. Proximity represents
+distance; wall transmission remains part of acoustic rendering. New watches seed
+existing occupants without synthetic entry, then report real crossings. A watch
+whose position or carrier provider fails retains its last membership until a
+successful sample. Other watches still receive crossings, and the first failure
+identifies the owner and watch in the log. Source
+updates reevaluate nearby and prior occupants through spatial indexes. A watch
+can declare its current source actor; movement updates actor and attached source
+bounds together, preventing false crossings for its own carrier. Source updates
+rebind this relationship after a handoff. Source deletion, owner release and
+restoration remove their watches. A restore clears memberships once and silently
+seeds corrected positions before publication, so the following position broadcast
+cannot manufacture a second entry. It emits `world_restored` after reconciliation
+and service restart succeed. A failed reconciliation resets the baselines and
+reenables normal observation without a success notification.
+
+The executable [counter runtime example](examples/item-type-sample/runtime.py)
+composes these APIs: its validated `counter_arm` request offers an explicit
+session-owned trigger that runs the ordinary counter use action when that actor
+leaves and reenters the source square. It checks the version again when executing,
+so an authoring edit or permission change after arming cannot bypass current rules.
+Clock/radio polling starts immediately; door/travelator polling waits one interval
+before its first tick. These existing loops use fixed delay after each completed
+tick, so slow work never overlaps or catches up in a burst. The scheduler also
+offers explicit fixed-rate deadlines that skip missed intervals. Wall-clock clock
+announcements and external radio metadata deadlines retain their own domain time.
+
+Item runtime construction is synchronous and idle. Per-package registration scopes
+own synchronous releases, including constructor subscriptions, so validation failure
+can roll back immediately. Async startup and shutdown share a lifecycle lock;
+partial startup drains every started package, including the failing one. Temporary
+shutdown remains reusable for restoration, while permanent disposal also releases
+constructor resources. Package cleanup failures cannot skip another package, and
+cancellation waits for the cleanup already in progress. Position recovery, item
+session release, control refresh and acoustic phases use typed optional hooks.
+Server teardown drains the websocket context and outstanding connection work,
+then stops services in dependency order. It flushes durable world state before
+disposing constructor registrations and closes authorization storage last. A
+cleanup failure is logged without masking the original startup or stop cause or
+skipping a later cleanup step.
 
 Revision-bound World Builder projections adapt the existing wall, door and ambiance catalogs to live entities. The grid applies geometry changes through the current inspection and checks the displayed revision before an absolute edit or deletion. Permission checks precede inspection, mutations consume their normal world-edit budget, and post-broadcast replies refresh from current canonical state. Door PIN writes continue through DoorRuntime, with hashing and final permission/parent checks before publication.
 
@@ -380,3 +498,207 @@ Arrival discovery is projected only for the player whose canonical placement
 changed, after the position packet. Its server-maintained feature IDs prevent
 repeated item announcements while crossing a multisquare widget and permit a
 fresh announcement after leaving and returning. The same reachable platform exits drive ordinary platform movement, exits from incline steps and navigation discovery. An exit appears only when the next platform is reachable at the exact elevation without a blocking wall. Continuing on the same platform produces no exit notice. The server includes platform names and exit directions in ordered arrival entries, after nearby items. Crossing a connection omits its immediate return exit and the crossed door from that square's automatic arrival. Movement supplies the actual crossed unit wall edges, including the landing edges of a long or height-changing incline step. Those notices become eligible again after leaving the arrival square. Other exits and doors remain eligible, and deliberate inspection still describes the connection. Teleports preserve destination discovery. The browser's Navigation layer controls their automatic speech and shared spatial tone. Item and user entries still play their own cues.
+
+### Item capability mutations and property drafts
+
+Item restoration runs package-owned hydration on staged item instances. Editor
+inspection reads each package's declared readout order, and location queries
+use its occupied elevations or its ordinary height extent.
+
+The piano package supplies the durable recorded-song service. The grid
+registers its live instance and isolated staging instance alongside the other
+world datasets. Previewing a checkpoint validates its recorded songs and
+reports missing references without changing the current recordings. Restoring
+the checkpoint redirects subsequent saves to the selected generation.
+If saved items require an unavailable type, startup or checkpoint restore
+stops and names the missing type. Reinstalling its package makes the original
+world and recordings available again.
+Installing a new dataset-owning package also works in an active generation
+created before installation. Existing checkpoints keep their original dataset
+membership. To restore one, run the grid with the package set that created
+it. New checkpoints include all currently installed datasets.
+
+Delete offers and submitted delete intents both ask the package for its current
+denial. For an elevator this checks riders and travel state. A previously open
+menu receives the same package-authored reason if the item becomes unavailable.
+
+Clock announcements and radio metadata polling use the same periodic runtime
+hooks. Each package supplies its interval, action and error policy. Idle
+construction starts no work, and shutdown joins the scheduled action before
+the next world starts. An armed proximity use runs through the ordinary
+versioned intent when its actor enters the indexed source square.
+
+Item actions capture a deep snapshot of raw authored values before calling the
+package action. The shared mutation commit compares fields visible before or
+after the action, including complete effect chains, and advances the item version
+when those values change. Explicit property/content commits always advance it.
+Transient playheads, radio readouts and elevator motion remain runtime state.
+Permission checks and the current-version check still occur at the normal intent
+boundary before a property set is applied.
+
+`server/tests/test_item_mutations.py` records an actual switch action followed by
+a stale property submission and an accepted retry. Its checked-in transcript is
+consumed by `client/src/items/itemCapabilities.test.ts` through the normal editor
+controls, incoming packet decoder and action-result handler. The browser keeps
+the rejected draft, retries against the refreshed version and announces the
+accepted value once.
+
+Text and ordinary interaction capabilities compose synchronous package actions
+through the same item handler registry. They do not add packet routes or bypass
+session eligibility. `server/tests/test_sign.py` and
+`server/tests/test_whiteboard.py` cover native use, permissions, length limits and
+stale message context; `server/tests/test_item_interactions.py` pairs its shared
+view fixture with `client/src/items/interactionController.test.ts`. The installed
+counter example additionally exercises a capability-provided secondary entry
+through real dispatch.
+
+Continuous world audio uses `WorldAudioCatalog` descriptors and `WorldAcoustics`
+listener projections. The catalogue enumerates items once at load/restore, then
+replaces only the committed owner's sources. Audible volume, listener point,
+reverse subscription, cabin zone and path bounds indexes limit movement and
+geometry updates to affected links. Equivalent plans are compared before packet
+construction; unchanged links produce no serialized acoustic entries. Microphone
+eligibility and forwarding authorization remain in `VoiceAcoustics`.
+Reciprocal voice paths are shared by both peers. Movement retires cached paths
+outside the hearing radius through the moved peer's current links.
+
+Delivery commits shared acoustic indexes synchronously before writing to any
+recipient or awaiting runtime observers. Overlapping writes project current
+owners and consume only the receiving listener's pending paths. Environment
+changes can reuse transmission plans when no pending geometry change affected
+that path. World restore also clears prior playback leases at the commit boundary.
+Each connection writes the original event and its synchronous state projections
+in order. Runtime callbacks can send additional events, and other recipients
+can progress while one connection waits.
+Cabin item changes and travel positions commit shared enclosure geometry.
+Passenger status follows the established phase, height, or rider position and
+can refresh the receiving player's view without invalidating shared paths.
+
+`world_acoustics` applies `upserts` and `removedIds` by stable acoustic anchor ID;
+`reset` replaces state on welcome and world restoration. Item emission (including
+radio), cabin ambience and instrument anchors use `item:<owner>:emit`, `:cabin`
+and `:instrument`. Ambiances use `ambiance:<owner>` and riders use
+`peer:<owner>:travelator`. Playback instances can share an acoustic anchor without
+sharing their media timeline. Every browser entry retains its own receipt clock
+for server-issued cabin phase interpolation. Fully blocked continuous sources
+remain subscribed, so opening a door or removing a wall can reveal existing audio.
+All world paths resolve by explicit acoustic anchor ID. Browser wall tracing
+and independently reconstructed cabin transmission are retired.
+
+The server cases in `server/tests/test_world_acoustics.py` cover blocked paths,
+movement work counts, selective source/geometry edits, carrier/cabin placement,
+deletion, restoration and connection cleanup. The browser's normal decoder and
+handler are exercised by `client/src/network/messageHandlers.test.ts`; per-entry
+clock and reset coverage is in `client/src/audio/worldAcoustics.test.ts`. Both
+languages consume `world-audio-identities.fixture.json` for anchor parity.
+
+An item package can offer additional anchors without changing the catalogue or
+projection. Define a provider in that package, for example:
+
+```python
+def audio_sources(item: WorldItem, radius: float) -> tuple[WorldAudioSource, ...]:
+    return (WorldAudioSource(item_source_id(item.id, "bell"), item.id,
+        Bounds(item.x, item.y, item.z, item.x, item.y, item.z), radius),)
+```
+
+Export it as `"audio_sources": audio_sources` in that package's
+`ITEM_TYPE_PLUGIN`. Discovery registers it alongside the existing module.
+Generic configured emission is added automatically. Providers own additional
+roles and their source geometry. An anchor with an `AcousticEnclosure` supplies
+the material and committed opening state for its opaque `zone_id`. Exactly one
+anchor owns each enclosure. Other sources can reference the same zone. Packages
+set and clear the occupant's server-owned acoustic zone when membership changes.
+`RuntimeHooks.acoustic_phase` supplies a live door timeline when applicable.
+The source catalogue indexes enclosure owners, and item upserts and removals
+invalidate their old and new zones for World and Voice projections. The evaluator
+omits the enclosure barrier when both endpoints share a zone. Browser renderers
+pass the same explicit anchor ID and preserve separate polyphonic playback IDs.
+The discovered Studio package exercises membership, a silent admitted lease,
+voice eligibility and a phase change through the shared paths.
+
+Transient sound delivery runs one registered pre-write transform for all sound
+producers. `TransientAcoustics` issues recipient-scoped pending tickets with the
+initial plan; explicit begin transfers a ticket into a playback-owned private
+source. Each recipient indexes their active leases by audible footprint.
+Movement checks the prior subscription and the local index candidates.
+Moving out of range removes the plan while keeping the active lease available
+for reentry. Release removes its footprint, subscriptions and indexed paths.
+Pending tickets alone expire; active audio cannot disappear because of elapsed time or overlap
+counts. Failed writes and last-connection teardown have direct cleanup paths.
+Claim/release processing shares the world operation gate so checkpoint restore
+cannot interleave lease ownership with its reset.
+
+`server/tests/test_transient_acoustics.py` covers 140 simultaneous active sounds,
+six-minute playback, 4096-ticket admission, cross-connection claims, pending
+expiry, failed delivery, reconnect/restore, initially blocked paths, range
+reentry and bounded movement candidates.
+`client/src/audio/audioEngine.ownedSample.test.ts` drives actual buffer
+startup at zero gain, reveals the same playback after a grid delta and exercises
+cancellation before and after decoding. Router tests check begin-before-decode,
+whole-sequence ownership, rejected claims and layer/session teardown. Retired
+browser wall cases were exported into `retiredBrowserAcousticPaths.json` before
+removing their implementation; all 92 distinct cases now exercise the production
+server evaluator. The prior cabin join/timeline and edge-membership cases also
+run against the authoritative evaluator/index.
+
+Item producers use the same `WorldAudioSource.admission_point` contract as
+continuous and transient projections: nearest point on the source geometry,
+current carrier placement and spherical range. Admission is independent of
+instantaneous wall/cabin gain, source volume or facing. Producer queries recheck
+the current authenticated session and use the existing listener spatial index;
+closed cabins remain eligible before doors open. Sources need no configured
+continuous emitter role to supply valid geometry for a one-shot or announcement.
+`ItemRuntime` delegates these queries instead of inferring elevator states.
+The elevator package also owns stop parsing and shaft support in its `geometry.py`;
+generic item and audio geometry use the package's registered placement/elevation
+contracts rather than importing shaft-specific helpers.
+Radio metadata/resource polling uses this admission query. The clock scheduler
+already publishes its sequence directly; its recipient plans and whole-sequence
+lease use the same source placement and admission contract. A carried clock
+samples its carrier's position at emission. Each word keeps that anchor and
+uses the listener's position when it plays. The normal timed
+clock, item-use intent and radio refresh regressions are in
+`server/tests/test_audio_producer_admission.py`, including a closed zero-gain
+door opened through its normal interaction while the announcement remains active.
+
+
+Environmental effects are configured independently of source playback. Generic
+`EnvironmentVolume` descriptors provide bounds, priority, effects and optional
+acoustic-zone scope; platform and region providers populate `EnvironmentIndex`
+once at load/restore and update only the committed owner thereafter. Point
+selection visits local spatial buckets and chooses highest priority, then stable
+ID. Empty default chains do not compete as environments. The selector has no
+item-type or cabin exclusion and can accept future zone/world providers.
+
+Environment changes invalidate affected listener/path bounds; unchanged source
+and listener placements reuse their existing transmission plan. Microphone
+updates use indexed affected peer volumes and retain their authorization path.
+Common listener context changes are sent even without active spatial sources.
+Browser profile maps change on committed container updates, and per-entry cabin
+receipt clocks remain independent. Configuration, persistence, selection and
+protocol behavior are covered by `test_environment_index.py`,
+`test_environment_projection.py`, the shared effect-editor/rectangle cases and
+the corresponding normal browser property-controller/decoder tests. The
+shared renderer applies source-specific effects, source environment, acoustic
+transmission and spatialization, a different listener environment, and finally
+listener preferences/output. A shared source/listener environment runs once.
+Complete routes crossfade over 200 ms when selections or profile revisions
+change; old routes retire after 400 ms without restarting playback. Delay stages
+smooth their distance parameter within a stable acoustic-anchor partition.
+
+Listener environment buses share compatible profile/layer/output routes after
+individual sources' transmission and panners. Source environmental processing
+shares a route only for compatible co-located instrument voices; held, releasing
+and drum voices retain independent envelopes/timbre and release the route only
+after the final voice ends. Other source anchors never mix before transmission.
+Final layer gains mute environmental tails, and individual voice listen volume
+and mute follow its environmental processing. Item-use and clock announcement
+samples keep item ownership and follow the World layer.
+
+Actor-local world feedback retains its emission environment and follows the
+common listener context, including context-only updates without active spatial
+sources. The centered local travelator loop follows the listener environment
+once. UI confirmation/navigation cues keep their lightweight path. Renderer graph
+order, sharing/no-crosstalk, transitions, owner cleanup, voice preferences and
+ongoing local cues are covered by `environmentGraph.test.ts` and the shared
+piano/engine regression suites.

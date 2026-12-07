@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ....models import WorldItem
+from ....protocol_models.items import WorldItem
 from ...helpers import keep_only_known_params, parse_bool_like_or_none
 from .definition import DEFAULT_TIME_ZONE, PARAM_KEYS, TIME_ZONE_OPTIONS
 from .time_format import format_alarm_time_for_mode, parse_alarm_time_flexible

@@ -1,3 +1,4 @@
+import { EnvironmentProfiles } from '../audio/environmentProfiles';
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState, type AmbianceRegion } from '../state/gameState';
 import { createOnMessageHandler } from './messageHandlers';
@@ -13,7 +14,7 @@ function setup() {
   const element = { classList: { add: vi.fn(), remove: vi.fn() }, focus: vi.fn() };
   const setAmbianceTypes = vi.fn();
   const handleAmbianceActionResult = vi.fn();
-  const provided = {
+  const provided = { environmentProfiles: new EnvironmentProfiles(),
     state, setAmbianceTypes, handleAmbianceActionResult,
     getWorldGridSize: () => 41,
     peerManager: {},
@@ -28,7 +29,7 @@ function setup() {
 describe('ambiance network state', () => {
   it('hydrates server catalog and replaces stale regions on welcome', async () => {
     const { state, handler, setAmbianceTypes } = setup();
-    state.ambiances.set('old', { ...ambiance, id: 'old' });
+    state.world.upsert('ambiances', { ...ambiance, id: 'old' });
     const types = [{ id: 'forest', title: 'Forest', url: '/sounds/ambiances/forest.ogg' }];
     await handler(incomingMessageSchema.parse({
       type: 'welcome', id: 'self', users: [], ambiances: [ambiance],
@@ -36,18 +37,18 @@ describe('ambiance network state', () => {
       worldConfig: { gridSize: 41, floors: [], ambianceTypes: types },
     }));
     expect(setAmbianceTypes).toHaveBeenCalledWith(types);
-    expect([...state.ambiances.values()]).toEqual([ambiance]);
+    expect([...state.world.ambiances.values()]).toEqual([ambiance]);
   });
 
   it('applies authoritative updates before routing editor results and supports removal', async () => {
     const { state, handler, handleAmbianceActionResult } = setup();
     const updated = { ...ambiance, endX: 10, volume: 35 };
     await handler(incomingMessageSchema.parse({ type: 'ambiance_upsert', ambiance: updated }));
-    handleAmbianceActionResult.mockImplementation(() => expect(state.ambiances.get(ambiance.id)).toEqual(updated));
+    handleAmbianceActionResult.mockImplementation(() => expect(state.world.ambiances.get(ambiance.id)).toEqual(updated));
     await handler(incomingMessageSchema.parse({ type: 'ambiance_action_result', ok: true, action: 'add', ambianceId: ambiance.id, message: 'Added Garden.' }));
     expect(handleAmbianceActionResult).toHaveBeenCalledOnce();
     await handler(incomingMessageSchema.parse({ type: 'ambiance_remove', ambianceId: ambiance.id }));
-    expect(state.ambiances.size).toBe(0);
+    expect(state.world.ambiances.size).toBe(0);
   });
 
   it('rejects invalid region audio values at the client protocol boundary', () => {

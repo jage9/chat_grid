@@ -6,6 +6,7 @@ import asyncio
 import base64
 import binascii
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -15,10 +16,18 @@ from pathlib import Path, PurePath
 import re
 import time
 from typing import TYPE_CHECKING, Literal
+from types import MappingProxyType
 from uuid import uuid4
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
+from .protocol_models.library import SoundLibraryRequest as SoundLibraryRequest
+from .protocol_models.library import (
+    MAX_CHUNK_BYTES as MAX_CHUNK_BYTES,
+    MAX_SOUND_NAME_LENGTH,
+    SoundLibraryResult as SoundLibraryResult,
+    SoundLibraryUpdate as SoundLibraryUpdate,
+)
 
 from .sound_sources import (
     MAX_PLAYLIST_BYTES,
@@ -35,13 +44,13 @@ from .sound_sources import (
 )
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
+
 LINK_PERMISSION = "world.sound.link"
 UPLOAD_PERMISSION = "world.sound.upload"
 if TYPE_CHECKING:
     from .item_service import ItemService
 
 DEFAULT_UPLOAD_BYTES = 25_000_000
-MAX_CHUNK_BYTES = 192 * 1024
 MAX_CATALOG_BYTES = 512_000
 UPLOAD_TIMEOUT = 300
 LOGGER = logging.getLogger("chgrid.server.sounds")
@@ -74,7 +83,7 @@ class SoundResource(BaseModel):
     """A stable ID and its current playable source."""
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,95}$")
-    name: str = Field(min_length=1, max_length=120)
+    name: str = Field(min_length=1, max_length=MAX_SOUND_NAME_LENGTH)
     source: Literal["builtin", "link", "upload"]
     kind: SoundKind
     url: str | None = Field(default=None, max_length=MAX_URL_LENGTH)
@@ -85,120 +94,61 @@ class SoundResource(BaseModel):
     mime: str | None = None
 
 
-def normalize_radio_sources(
+def normalize_item_sound_links(
     items: list[dict], sounds: list[dict]
 ) -> tuple[list[dict], list[dict]]:
-    """Materialize existing public radio URLs without contacting their hosts."""
+    """Register package-declared audio URLs without contacting their hosts."""
+    # Packet models import this module before the static item handlers are built.
+    from .item_type_handlers import get_item_type_handler
+
     resources = {entry["id"]: SoundResource.model_validate(entry) for entry in sounds}
     by_url = {
         public_sound_url(resource.url): resource.id
         for resource in resources.values()
         if resource.source == "link" and resource.url
     }
-    normalized = []
-    for original in items:
-        item = original
-        reference = str(original.get("params", {}).get("emitSound", "")).strip()
-        if (
-            original.get("type") == "radio_station"
-            and reference
-            and not reference.startswith("sound:")
-        ):
-            try:
-                url = public_sound_url(reference)
-            except SoundSourceError:
-                normalized.append(item)
+    normalized = list(items)
+    for index, original in enumerate(items):
+        link = get_item_type_handler(original["type"]).legacy_sound_link
+        if link is None:
+            continue
+        reference = str(original.get("params", {}).get(link.parameter, "")).strip()
+        if not reference or reference.startswith("sound:"):
+            continue
+        try:
+            url = public_sound_url(reference)
+        except SoundSourceError:
+            continue
+        identifier = by_url.get(url)
+        if identifier is None:
+            identifier = link.id_prefix + "-" + sha256(url.encode()).hexdigest()[:32]
+            if identifier in resources:
                 continue
-            identifier = by_url.get(url)
-            if identifier is None:
-                identifier = "radio-" + sha256(url.encode()).hexdigest()[:32]
-                if identifier in resources:
-                    normalized.append(item)
-                    continue
-                resource = SoundResource(
-                    id=identifier,
-                    name=str(
-                        original.get("params", {}).get("stationName")
-                        or original.get("title")
-                        or "Radio source"
-                    )[:120],
-                    source="link",
-                    kind="recording"
-                    if urlsplit(url).path.lower().endswith(RECORDING_SUFFIXES)
-                    else "stream",
-                    url=url,
-                )
-                candidate = {**resources, identifier: resource}
-                try:
-                    SoundLibrary._validate_size(candidate)
-                except SoundSourceError:
-                    normalized.append(item)
-                    continue
-                resources = candidate
-                by_url[url] = identifier
-            item = {
-                **original,
-                "params": {
-                    **original.get("params", {}),
-                    "emitSound": f"sound:{identifier}",
-                },
-            }
-        normalized.append(item)
+            resource = SoundResource(
+                id=identifier,
+                name=link.title(MappingProxyType(deepcopy(original)))[
+                    :MAX_SOUND_NAME_LENGTH
+                ],
+                source="link",
+                kind="recording"
+                if urlsplit(url).path.lower().endswith(RECORDING_SUFFIXES)
+                else "stream",
+                url=url,
+            )
+            candidate = {**resources, identifier: resource}
+            try:
+                SoundLibrary._validate_size(candidate)
+            except SoundSourceError:
+                continue
+            resources = candidate
+            by_url[url] = identifier
+        normalized[index] = {
+            **original,
+            "params": {**original["params"], link.parameter: f"sound:{identifier}"},
+        }
     return normalized, [
         resource.model_dump(exclude_none=True) for resource in resources.values()
     ]
-
-
-class SoundLibraryRequest(BaseModel):
-    """Ask for an applicable picker or apply a resource management action."""
-
-    type: Literal["sound_library"]
-    requestId: str = Field(min_length=1, max_length=100)
-    action: Literal[
-        "list",
-        "add_link",
-        "rename",
-        "replace_link",
-        "replace_all",
-        "remove",
-        "test",
-        "begin_upload",
-        "upload_chunk",
-        "finish_upload",
-        "cancel_upload",
-    ]
-    purpose: Literal["one-shot", "continuous", "ambiance", "manage"] = "manage"
-    soundId: str | None = Field(default=None, max_length=96)
-    replacementId: str | None = Field(default=None, max_length=96)
-    name: str | None = Field(default=None, max_length=120)
-    url: str | None = Field(default=None, max_length=MAX_URL_LENGTH)
-    kind: SoundKind | None = None
-    filename: str | None = Field(default=None, max_length=255)
-    uploadId: str | None = Field(default=None, max_length=64)
-    data: str | None = Field(default=None, max_length=MAX_CHUNK_BYTES * 4 // 3)
-
-
-class SoundLibraryResult(BaseModel):
-    """Report a library action and any current, permitted picker choices."""
-
-    type: Literal["sound_library_result"] = "sound_library_result"
-    requestId: str
-    ok: bool = True
-    message: str = ""
-    sounds: list[dict] | None = None
-    canAddLink: bool | None = None
-    canUpload: bool | None = None
-    maxUploadBytes: int | None = None
-    soundId: str | None = None
-    uploadId: str | None = None
-    chunkBytes: int | None = None
-
-
-class SoundLibraryUpdate(BaseModel):
-    """Replace the playback catalog from one canonical server snapshot."""
-
-    type: Literal["sound_library_update"] = "sound_library_update"
-    sounds: list[dict]
 
 
 @dataclass
@@ -266,12 +216,12 @@ class SoundLibrary:
                     self.blob_dir = None
                     self._storage_unreadable = True
 
-    def migrate_radios(self, items: ItemService) -> None:
-        """Persist linked resources before replacing legacy radio assignments."""
+    def migrate_item_sound_links(self, items: ItemService) -> None:
+        """Persist linked resources before replacing legacy item assignments."""
         if self._storage_unreadable:
             return
         current = items.dump_state()
-        normalized, catalog = normalize_radio_sources(current, self.dump_state())
+        normalized, catalog = normalize_item_sound_links(current, self.dump_state())
         if normalized == current:
             return
         # A failure leaves the old URLs playable. A restart repeats this operation
@@ -282,7 +232,7 @@ class SoundLibrary:
             )
         except (OSError, SoundSourceError):
             LOGGER.exception(
-                "Could not register legacy radio sounds; keeping their URLs."
+                "Could not register legacy item sounds; keeping their URLs."
             )
             return
         items.restore_state(normalized)
@@ -443,6 +393,24 @@ class SoundLibrary:
                     can_upload and self.blob_dir is not None and self.chunk_bytes > 0
                 )
                 result.maxUploadBytes = self.max_upload_bytes
+                result.fields = [
+                    {
+                        "id": "name",
+                        "label": "Name",
+                        "tooltip": "Name this sound in the shared library.",
+                        "valueType": "text",
+                        "minLength": 1,
+                        "maxLength": MAX_SOUND_NAME_LENGTH,
+                    },
+                    {
+                        "id": "url",
+                        "label": "Public audio URL",
+                        "tooltip": "Use a public audio recording, stream or playlist URL.",
+                        "valueType": "text",
+                        "minLength": 1,
+                        "maxLength": MAX_URL_LENGTH,
+                    },
+                ]
                 return result, False
             if action == "cancel_upload":
                 self._abort_upload(request.uploadId, owner)
@@ -471,9 +439,7 @@ class SoundLibrary:
                 replacement = await self._linked_resource(request, resource)
                 self._require(capabilities()[0])
                 if self.find(resource.id) != resource:
-                    raise SoundSourceError(
-                        "The sound changed while you were editing it."
-                    )
+                    raise SoundSourceError("Sound changed. Review and retry.")
                 if replacement.kind != resource.kind and usages(resource.id):
                     raise SoundSourceError(
                         "Choose the same source type while this sound is in use."
@@ -484,9 +450,7 @@ class SoundLibrary:
                 replacement = await self._test(resource, keep_invalid=True)
                 self._require(self._can_modify(resource, capabilities()))
                 if self.find(resource.id) != resource:
-                    raise SoundSourceError(
-                        "The sound changed while it was being tested."
-                    )
+                    raise SoundSourceError("Sound changed. Review and retry.")
                 result.message = replacement.warning or "Sound source is available."
                 result.ok = replacement.warning is None
                 if replacement == resource:
@@ -662,7 +626,7 @@ class SoundLibrary:
             upload.previous is not None
             and self.find(upload.previous.id) != upload.previous
         ):
-            raise SoundSourceError("The sound changed while you were uploading.")
+            raise SoundSourceError("Sound changed. Review and retry.")
         identifier = upload.previous.id if upload.previous else uuid4().hex
         if upload.filename.lower().endswith((".m3u", ".m3u8", ".pls")):
             with upload.path.open("rb") as stream:

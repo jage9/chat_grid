@@ -32,14 +32,14 @@ function setup() {
   });
   vi.stubGlobal('navigator', { mediaDevices });
   const state = createInitialState();
-  state.running = true;
+  state.session.setConnected(true);
   const audio = new AudioEngine();
   vi.spyOn(audio, 'ensureContext').mockResolvedValue();
-  vi.spyOn(audio, 'configureOutboundStream').mockImplementation(async (stream) => stream);
+  const configureOutboundStream = vi.spyOn(audio, 'configureOutboundStream').mockImplementation(async (stream) => stream);
   const setOutputDevice = vi.spyOn(audio, 'setOutputDevice').mockResolvedValue();
   const updateStatus = vi.fn();
   const peerManager = new PeerManager(audio, updateStatus, {
-    isSessionRunning: () => state.running,
+    isSessionRunning: () => state.session.running,
     requestToken: vi.fn(),
   });
   const replaceOutgoingTrack = vi.spyOn(peerManager, 'replaceOutgoingTrack').mockResolvedValue();
@@ -54,7 +54,7 @@ function setup() {
   const settings = new SettingsStore();
   let microphoneEnabled = true;
   const session = new MediaSession({
-    state, audio, peerManager, settings, dom, updateStatus,
+    isRunning: () => state.session.running, audio, peerManager, settings, dom, updateStatus,
     isVoiceSendAllowed: () => microphoneEnabled,
     micCalibrationDurationMs: 5000,
     micCalibrationSampleIntervalMs: 50,
@@ -72,6 +72,7 @@ function setup() {
     replacement,
     mediaDevices,
     replaceOutgoingTrack,
+    configureOutboundStream,
     updateStatus,
     dom,
     setOutputDevice,
@@ -96,7 +97,7 @@ afterEach(() => {
 describe('microphone loss', () => {
   it('keeps fallback capture disabled when voice sending is not permitted', async () => {
     const test = setup();
-    expect(test.state.isMuted).toBe(false);
+    expect(test.session.getMuted()).toBe(false);
     await test.session.setupLocalMedia('headset');
 
     test.setVoiceSendAllowed(false);
@@ -109,7 +110,7 @@ describe('microphone loss', () => {
 
   it('recaptures the default microphone once, preserves mute, and publishes the replacement', async () => {
     const test = setup();
-    test.state.isMuted = true;
+    expect(test.session.toggleMuted()).toBe(true);
     await test.session.setupLocalMedia('headset');
 
     test.first.track.dispatchEvent(new Event('ended'));
@@ -137,10 +138,33 @@ describe('microphone loss', () => {
     expect(test.session.getOutboundStream()).toBeNull();
   });
 
+  it('reapplies mute and the live grant before publishing a rebuilt track', async () => {
+    const t = setup();
+    let finishRebuild!: (stream: MediaStream) => void;
+    t.configureOutboundStream.mockImplementationOnce(() => new Promise(resolve => { finishRebuild = resolve; }));
+    const setupTrack = t.session.setupLocalMedia('headset');
+    await vi.waitFor(() => expect(t.configureOutboundStream).toHaveBeenCalledOnce());
+    expect(t.first.track.enabled).toBe(true);
+
+    t.setVoiceSendAllowed(false);
+    expect(t.session.toggleMuted()).toBe(true);
+    expect(t.session.toggleMuted()).toBe(false);
+    expect(t.first.track.enabled).toBe(false);
+    finishRebuild(t.first.stream);
+    await setupTrack;
+    expect(t.replaceOutgoingTrack).toHaveBeenCalledExactlyOnceWith(t.first.stream);
+    expect(t.first.track.enabled).toBe(false);
+
+    t.setVoiceSendAllowed(true);
+    t.session.applyMicrophonePolicy();
+    expect(t.first.track.enabled).toBe(true);
+    expect(t.session.getMuted()).toBe(false);
+  });
+
   it('does not recover outside a running session', async () => {
     const test = setup();
     await test.session.setupLocalMedia();
-    test.state.running = false;
+    test.state.session.setConnected(false);
     test.first.track.dispatchEvent(new Event('ended'));
 
     expect(test.updateStatus).not.toHaveBeenCalled();
@@ -183,7 +207,7 @@ describe('microphone loss', () => {
     test.first.track.dispatchEvent(new Event('ended'));
     await vi.waitFor(() => expect(test.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2));
 
-    test.state.running = false;
+    test.state.session.setConnected(false);
     test.session.stopLocalMedia();
     finishCapture(test.replacement.stream);
     await vi.waitFor(() => expect(test.replacement.track.stop).toHaveBeenCalledTimes(1));

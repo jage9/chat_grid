@@ -8,19 +8,21 @@ from typing import Literal
 
 from websockets.asyncio.server import ServerConnection
 
-from .models import FacingDeg
+from .protocol_models.common import FacingDeg
+from .protocol_models.items import ItemSessionKind
 
 RateLimitName = Literal["chat", "piano", "item_changes", "item_updates"]
 
 
 @dataclass(frozen=True)
 class ItemSession:
-    """One server-issued interaction or piano session owned by this connection."""
+    """One server-issued item session owned by this connection."""
 
     id: str
     item_id: str
-    kind: Literal["interaction", "piano"]
+    kind: ItemSessionKind
     requires_proximity: bool = True
+    accepts_interaction: bool = False
 
 
 @dataclass
@@ -30,6 +32,7 @@ class ClientConnection:
     websocket: ServerConnection
     id: str
     admission_barrier: asyncio.Event | None = field(default=None, repr=False)
+    delivery_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     authenticated: bool = False
     revoked: bool = False
     session_replaced: bool = False
@@ -84,6 +87,7 @@ class ClientConnection:
     )
     world_ready: bool = False
     elevator_id: str | None = None
+    acoustic_enclosure_zone_id: str | None = None
     trusted_proxy: bool = False
 
     def summary(self) -> dict[str, str | int]:

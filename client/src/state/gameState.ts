@@ -1,7 +1,9 @@
+import { InterfaceState } from './interfaceState';
+import { SessionState } from './sessionState';
+import { PlayerState } from './playerState';
+import { WorldState } from './worldState';
 import defaultHearingRadius from '../../../server/app/default_hearing_radius.json';
 import type { BuilderProjection } from './builderCatalog';
-import type { DoorActionTarget } from './doorActions';
-import { type Platform } from './platformGeometry';
 
 export const GRID_SIZE = 41;
 
@@ -72,6 +74,8 @@ export type NamedRegion = {
   startY: number;
   endX: number;
   endY: number;
+  effects?: import('../audio/effects').EffectStage[];
+  environmentPriority?: number;
   editor?: BuilderProjection;
   sortKey?: string;
   listEntry?: import('./builderCatalog').BuilderListEntry | null;
@@ -111,83 +115,6 @@ export type StructurePreset = Omit<WallStructure, 'id' | 'floorZ' | 'startX' | '
   id: string;
 };
 
-export type SelectionContext = 'pickupDrop' | 'delete' | 'edit' | 'use' | 'secondaryUse' | 'inspect' | 'manage' | null;
-
-export type GameMode =
-  | 'normal'
-  | 'commandPalette'
-  | 'helpView'
-  | 'nickname'
-  | 'chat'
-  | 'itemInteraction'
-  | 'itemInteractionText'
-  | 'micGainEdit'
-  | 'effectSelect'
-  | 'soundLibrary'
-  | 'listUsers'
-  | 'listItems'
-  | 'addItem'
-  | 'selectItem'
-  | 'itemProperties'
-  | 'itemPropertyEdit'
-  | 'optionSelect'
-  | 'itemManageOptions'
-  | 'itemManageTransferUser'
-  | 'confirmYesNo'
-  | 'adminMenu'
-  | 'adminGridSettings'
-  | 'adminGridSettingsEdit'
-  | 'adminRoleList'
-  | 'adminRolePermissionList'
-  | 'adminRoleDeleteReplacement'
-  | 'adminUserList'
-  | 'adminUserRoleSelect'
-  | 'adminUserDeleteConfirm'
-  | 'adminRoleNameEdit'
-  | 'worldBuilder'
-  | 'checkpointMenu'
-  | 'checkpointLabel'
-  | 'checkpointList'
-  | 'checkpointPreview'
-  | 'worldBuilderPreset'
-  | 'worldBuilderDirection'
-  | 'worldBuilderWallList'
-  | 'worldBuilderIssues'
-  | 'worldBuilderWallActions'
-  | 'worldBuilderPropertyList'
-  | 'worldBuilderPropertyEdit'
-  | 'doorSettings'
-  | 'doorSettingsEdit'
-  | 'doorKeypad'
-  | 'worldBuilderRegionList'
-  | 'worldBuilderRegionActions'
-  | 'worldBuilderRegionEdit'
-  | 'worldBuilderTravelatorList'
-  | 'worldBuilderTravelatorActions'
-  | 'worldBuilderTravelatorEdit'
-  | 'worldBuilderInclineList'
-  | 'worldBuilderInclineActions'
-  | 'worldBuilderInclineEdit'
-  | 'worldBuilderPlatformList'
-  | 'worldBuilderPlatformActions'
-  | 'worldBuilderPlatformEdit'
-  | 'worldBuilderAmbianceList'
-  | 'worldBuilderAmbianceActions'
-  | 'worldBuilderAmbianceEdit'
-  | 'pianoUse';
-
-export type Player = {
-  id: string | null;
-  nickname: string;
-  x: number;
-  y: number;
-  z: number;
-  facingDeg: number;
-  acousticZoneId: string;
-  ridingTravelatorId?: string | null;
-  lastMoveTime: number;
-};
-
 export type PeerState = {
   id: string;
   userId?: string | null;
@@ -200,140 +127,18 @@ export type PeerState = {
   ridingTravelatorId?: string | null;
 };
 
-export type TextPolicy = {
-  nicknameMaxLength: number;
-  nicknameInputMaxLength: number;
-  messageMaxLength: number;
-  composeMaxLength: number;
-  lengthUnit: 'unicodeCodePoints';
-};
-
 export type GameState = {
-  textPolicy?: TextPolicy;
-  userActions?: import('../input/optionSelector').OptionSelectorEntry[];
-  serverCapabilities: string[];
-  facingLabels?: Record<string, string>;
-  commandAccess?: import('../network/protocol').CommandAccess;
-  builderCatalog: import('./builderCatalog').BuilderCatalog;
-  checkpointUi?: import('../network/protocol').CheckpointUi;
-  running: boolean;
-  mode: GameMode;
-  keysPressed: Record<string, boolean>;
-  nicknameInput: string;
-  cursorPos: number;
-  cursorVisible: boolean;
-  sortedPeerIds: string[];
-  listIndex: number;
-  sortedItemIds: string[];
-  itemListIndex: number;
-  selectedItemIds: string[];
-  selectionContext: SelectionContext;
-  selectedItemIndex: number;
-  selectedItemId: string | null;
-  itemPropertyKeys: string[];
-  itemPropertyIndex: number;
-  editingPropertyKey: string | null;
-  addItemTypeIndex: number;
-  isMuted: boolean;
-  player: Player;
-  peers: Map<string, PeerState>;
-  items: Map<string, WorldItem>;
-  structures: Map<string, WallStructure>;
-  doorActions: DoorActionTarget[];
-  platforms: Map<string, Platform>;
-  ambiances: Map<string, AmbianceRegion>;
-  regions: Map<string, NamedRegion>;
-  travelators: Map<string, Travelator>;
-  inclines: Map<string, Incline>;
-  elevatorItemId: string | null;
+  readonly ui: InterfaceState;
+  readonly player: PlayerState;
+  readonly world: WorldState;
+  readonly session: SessionState;
 };
 
 export function createInitialState(): GameState {
   return {
-    running: false,
-    mode: 'normal',
-    keysPressed: {},
-    nicknameInput: '',
-    cursorPos: 0,
-    cursorVisible: true,
-    sortedPeerIds: [],
-    listIndex: 0,
-    sortedItemIds: [],
-    itemListIndex: 0,
-    selectedItemIds: [],
-    selectionContext: null,
-    selectedItemIndex: 0,
-    selectedItemId: null,
-    itemPropertyKeys: [],
-    itemPropertyIndex: 0,
-    editingPropertyKey: null,
-      addItemTypeIndex: 0,
-    isMuted: false,
-    player: {
-      id: null,
-      nickname: 'anon',
-      x: 20,
-      y: 20,
-      z: 0,
-      facingDeg: 0,
-      acousticZoneId: 'floor:0',
-      lastMoveTime: 0,
-    },
-    peers: new Map(),
-    items: new Map(),
-    structures: new Map(),
-    doorActions: [],
-    builderCatalog: {},
-    serverCapabilities: [],
-    platforms: new Map(),
-    ambiances: new Map(),
-    regions: new Map(),
-    travelators: new Map(),
-    inclines: new Map(),
-    elevatorItemId: null,
+    ui: new InterfaceState(),
+    player: new PlayerState(),
+    world: new WorldState(),
+    session: new SessionState(),
   };
-}
-
-export function isItemOnFloor(item: WorldItem, z: number): boolean {
-  const floorZs = item.params.floorZs;
-  return Array.isArray(floorZs)
-    ? floorZs.some((floorZ) => Number(floorZ) === z)
-    : item.z <= z && z <= (item.endZ ?? item.z);
-}
-
-/** Returns whether an item footprint occupies a world cell on a floor. */
-export function itemOccupiesPosition(item: WorldItem, x: number, y: number, z: number): boolean {
-  if (!isItemOnFloor(item, z)) return false;
-  if (hasItemBounds(item)) {
-    return item.x <= x && x <= (item.endX ?? item.x) && item.y <= y && y <= (item.endY ?? item.y);
-  }
-  return item.occupiedOffsets.some((offset) => item.x + offset.x === x && item.y + offset.y === y);
-}
-
-/** Returns the occupied item cell nearest to a listener position. */
-export function getNearestItemPosition(item: WorldItem, x: number, y: number): { x: number; y: number } {
-  if (hasItemBounds(item)) {
-    return { x: Math.max(item.x, Math.min(item.endX ?? item.x, x)), y: Math.max(item.y, Math.min(item.endY ?? item.y, y)) };
-  }
-  let nearest = { x: item.x, y: item.y };
-  let nearestDistance = Infinity;
-  for (const offset of item.occupiedOffsets) {
-    const candidate = { x: item.x + offset.x, y: item.y + offset.y };
-    const distance = Math.hypot(candidate.x - x, candidate.y - y);
-    if (distance < nearestDistance) {
-      nearest = candidate;
-      nearestDistance = distance;
-    }
-  }
-  return nearest;
-}
-
-/** Whether an instance supplies a compact rectangular footprint. */
-export function hasItemBounds(item: WorldItem): boolean {
-  return item.endX !== undefined || item.endY !== undefined || item.endZ !== undefined;
-}
-
-/** Inclusive bounds; old items retain their anchor as the endpoint. */
-export function itemBounds(item: WorldItem): { startX: number; startY: number; startZ: number; endX: number; endY: number; endZ: number } {
-  return { startX: item.x, startY: item.y, startZ: item.z, endX: item.endX ?? item.x, endY: item.endY ?? item.y, endZ: item.endZ ?? item.z };
 }

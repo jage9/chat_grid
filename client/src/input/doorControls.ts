@@ -5,7 +5,7 @@ import type { WallStructure } from '../state/gameState';
 import type { OptionSelectorRequest } from './optionSelector';
 import type { ConfirmationRequest } from './confirmationController';
 import { createDoorSettingsController } from './doorSettingsController';
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import type { MobileTextEntry } from './mobileController';
 import { acceptsPinInput, type PinPolicy } from '../state/pinPolicy';
 import type { DoorActionTarget } from '../state/doorActions';
@@ -24,6 +24,7 @@ type Deps = {
   choose: (request: OptionSelectorRequest) => void;
   closeChoice?: (request: OptionSelectorRequest) => boolean;
   confirm: (request: ConfirmationRequest) => void;
+  closeConfirmation?: (request: ConfirmationRequest) => boolean;
   status: (text: string) => void;
   normal: () => void;
   focusGrid: () => void;
@@ -41,6 +42,8 @@ export function createDoorControls(deps: Deps) {
   let placementRequest: { id: string; mode: GameMode; wallId: string; back: () => void } | null = null;
   let doorListRequest: { id: string; mode: GameMode; wallId: string; back: () => void } | null = null;
   let doorMenu: { request: OptionSelectorRequest; wallId: string; signature: string; back: () => void } | null = null;
+  let builderGeneration = 0;
+  let placementChoice: OptionSelectorRequest | null = null;
 
   function sendInteraction(packet: Omit<DoorAction, 'type' | 'requestId'>) {
     const requestId = `door-${++requestSequence}`;
@@ -55,6 +58,8 @@ export function createDoorControls(deps: Deps) {
   let keypadAction = 'unlock';
 
   function close(keepResultAudio = false) {
+    builderGeneration += 1;
+    placementChoice = null;
     placementRequest = null;
     doorListRequest = null;
     doorMenu = null;
@@ -152,11 +157,14 @@ export function createDoorControls(deps: Deps) {
       deps.status('No available edges on this wall.');
       return true;
     }
-    deps.choose({
+    const owner = builderGeneration;
+    const request: OptionSelectorRequest = {
       title: 'Add door', options,
       propertyHelp: () => reply.placement?.tooltip ?? '',
-      onCancel: pending.back,
+      onCancel: () => { if (owner !== builderGeneration || placementChoice !== request) return; placementChoice = null; pending.back(); },
       onSelect(position) {
+        if (owner !== builderGeneration || placementChoice !== request) return;
+        placementChoice = null;
         pending.back();
         const id = `door-placement-${++requestSequence}`;
         placementRequest = { ...pending, id, mode: deps.getMode() };
@@ -165,11 +173,19 @@ export function createDoorControls(deps: Deps) {
           action: 'create', value: Number(position), expectedRevision: reply.revision ?? undefined,
         });
       },
-    });
+    };
+    placementChoice = request; deps.choose(request);
     return true;
   }
 
   function edit(wall: WallStructure, back: () => void) {
+    closeBuilderSettings();
+    const owner = builderGeneration;
+    openDoorList(wall, back);
+    return () => { if (owner === builderGeneration) closeBuilderSettings(); };
+  }
+
+  function openDoorList(wall: WallStructure, back: () => void) {
     const id = `door-list-${++requestSequence}`;
     doorListRequest = { id, wallId: wall.id, mode: deps.getMode(), back };
     deps.sendBuilder({ type: 'builder_authoring', requestId: id, kind: 'wall', targetId: wall.id, action: 'inspect' });
@@ -186,8 +202,9 @@ export function createDoorControls(deps: Deps) {
     const request: OptionSelectorRequest = {
       title: wall.title + ' doors',
       options,
-      onCancel: () => { doorMenu = null; back(); },
+      onCancel: () => { if (doorMenu?.request !== request) return; doorMenu = null; back(); },
       onSelect(id) {
+        if (doorMenu?.request !== request) return;
         doorMenu = null;
         if (id === 'add') {
           inspectPlacement(wall.id, back);
@@ -198,7 +215,7 @@ export function createDoorControls(deps: Deps) {
           back();
           return;
         }
-        settings.open(wall, door, () => edit(deps.getWall(wall.id) ?? wall, back));
+        settings.open(wall, door, () => openDoorList(deps.getWall(wall.id) ?? wall, back));
       },
     };
     doorMenu = { request, wallId: wall.id, signature: JSON.stringify(options), back };
@@ -290,14 +307,20 @@ export function createDoorControls(deps: Deps) {
       deps.cue(reply.ok);
     }
   }
+  function closeBuilderSettings() {
+    builderGeneration += 1;
+    placementRequest = null;
+    doorListRequest = null;
+    if (doorMenu) deps.closeChoice?.(doorMenu.request);
+    if (placementChoice) deps.closeChoice?.(placementChoice);
+    placementChoice = null;
+    doorMenu = null;
+    settings.close();
+  }
+
   return {
     edit, use, result, close, handleKeypadInput, setKeypadText,
-    closeBuilderSettings: () => {
-      placementRequest = null;
-      doorListRequest = null;
-      doorMenu = null;
-      settings.close();
-    },
+    closeBuilderSettings,
     getKeypadTextEntry: (): MobileTextEntry | null => keypad && keypadPolicy ? {
       label: keypadPolicy.label + ' to ' + keypadAction,
       value: digits,

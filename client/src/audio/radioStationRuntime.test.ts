@@ -1,7 +1,8 @@
+import { sourceRegistry } from './sourceRegistry';
 import { describe, expect, it, vi } from 'vitest';
 import type { WorldItem } from '../state/gameState';
 import { AudioEngine } from './audioEngine';
-import { RadioStationRuntime } from './radioStationRuntime';
+import { RadioStationRuntime } from '../items/types/radio_station/runtime';
 import { playbackSourceKey, resolveItemEmitSound, seekToPlaylistPlayhead } from './itemSoundSource';
 
 function item(overrides: Partial<WorldItem> = {}): WorldItem {
@@ -93,7 +94,8 @@ describe('radio station subscription range', () => {
     try {
       const radio = item();
       const listener = { x: 0, y: 0, z: 0 };
-      await runtime.sync([radio], listener);
+      await runtime.sync([radio, { ...radio, id: 'twin-radio' }], listener);
+      expect(Audio).toHaveBeenCalledOnce();
       await vi.advanceTimersByTimeAsync(1);
       expect(media.play).toHaveBeenCalledOnce();
       media.dispatchEvent(new Event('waiting'));
@@ -103,7 +105,10 @@ describe('radio station subscription range', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(media.play).toHaveBeenCalledTimes(2);
       expect(runtime.canRetry(radio.id)).toBe(false);
-      await runtime.setLayerEnabled(false, [radio], listener);
+      const pauses = media.pause.mock.calls.length;
+      sourceRegistry(context as unknown as AudioContext).releaseOwner(radio.id);
+      expect(media.pause.mock.calls.length).toBe(pauses);
+      runtime.setLayerEnabled(false);
       expect(media.src).toBe('');
       media.dispatchEvent(new Event('waiting'));
       expect(vi.getTimerCount()).toBe(0);

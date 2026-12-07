@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GameMode } from '../state/gameState';
+import { InterfaceState } from '../state/interfaceState';
 import { setupKeyboardInputHandlers } from './keyboardController';
 import { createMovementController } from './movementController';
+import { climbCommand } from './mainCommandRouter';
+import { runGridCommand } from './mainModeCommands';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -10,18 +12,16 @@ function setup() {
   document.body.innerHTML = '<canvas tabindex="0"></canvas><button>Other control</button><div class="hidden"></div><dialog></dialog>';
   const canvas = document.querySelector('canvas')!;
   const other = document.querySelector('button')!;
-  const state = {
-    running: true, mode: 'normal' as GameMode,
-    keysPressed: {} as Record<string, boolean>, player: { lastMoveTime: 0 },
-    nicknameInput: '', cursorPos: 0,
-  };
+  const state = { session: { running: true }, ui: new InterfaceState() };
   let now = 1000;
   let granted = true;
   let policy = { walkMs: 200, climbUpMs: 1000, climbDownMs: 1000 };
   const send = vi.fn();
+  const denied = vi.fn();
   const input = createMovementController({
     state, send, now: () => now,
-    blocked: () => !state.running || state.mode !== 'normal' || document.activeElement !== canvas,
+    blocked: () => !state.session.running || state.ui.mode !== 'normal',
+    hasMovementFocus: () => document.activeElement === canvas,
     policy: () => policy,
     fallbackInterval: () => 200, relativeToFacing: () => false, canClimb: () => granted,
   });
@@ -29,16 +29,19 @@ function setup() {
   const windowListeners = vi.spyOn(window, 'addEventListener');
   setupKeyboardInputHandlers({
     dom: { canvas, settingsButton: other, settingsModal: document.querySelector('div')!, mobileCommandDialog: document.querySelector('dialog')! },
-    state, handleModeInput: vi.fn(), isTextEditingMode: () => false,
+    ui: state.ui, isRunning: () => state.session.running, handleModeInput: vi.fn(), isTextEditingMode: () => false,
     closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
     canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(), onPointerContextMenu: vi.fn(),
     getModeKeyUpTarget: () => null, onModeKeyUp: vi.fn(), onReleaseAllKeys: input.clear,
-    onClimbKeyDown: input.pressClimb,
+    onClimbKeyDown: direction => {
+      const command = climbCommand[direction];
+      runGridCommand({ [command]: granted ? true : 'Climbing disabled.' }, command, () => input.requestClimb(direction), denied);
+    },
     pasteIntoActiveTextInput: () => false, updateStatus: vi.fn(), setReplaceTextOnNextType: vi.fn(),
   });
   canvas.focus();
   return {
-    state, send, input, canvas, other,
+    state, send, denied, input, canvas, other,
     at: (value: number) => { now = value; },
     grant: (value: boolean) => { granted = value; },
     policy: (value: typeof policy) => { policy = value; },
@@ -94,6 +97,19 @@ describe('climb key delivery through keyboard input and movement cadence', () =>
     } finally { t.cleanup(); }
   });
 
+  it('applies the shared command denial to a keyboard climb before queueing it', () => {
+    const t = setup();
+    try {
+      t.grant(false);
+      t.key('keydown', 'PageUp');
+      t.key('keyup', 'PageUp');
+      expect(t.denied).toHaveBeenCalledExactlyOnceWith('Climbing disabled.');
+      t.grant(true);
+      t.at(3000); t.input.update();
+      expect(t.send).not.toHaveBeenCalled();
+    } finally { t.cleanup(); }
+  });
+
   it('retains the previous slow surface deadline when the next climb is faster', () => {
     const t = setup();
     try {
@@ -127,11 +143,11 @@ describe('climb key delivery through keyboard input and movement cadence', () =>
       t.key('keydown', 'ArrowRight'); t.input.update(); t.key('keyup', 'ArrowRight'); t.send.mockClear();
       t.at(1050); t.key('keydown', 'PageUp'); t.key('keyup', 'PageUp');
       if (reason === 'focus') { t.other.focus(); t.canvas.focus(); }
-      if (reason === 'menu') t.state.mode = 'listItems';
-      if (reason === 'disconnect') { t.state.running = false; t.input.clear(); }
+      if (reason === 'menu') t.state.ui.mode = 'listItems';
+      if (reason === 'disconnect') { t.state.session.running = false; t.input.clear(); }
       if (reason === 'grant') t.grant(false);
       t.at(2000); t.input.update();
-      t.state.mode = 'normal'; t.state.running = true; t.grant(true);
+      t.state.ui.mode = 'normal'; t.state.session.running = true; t.grant(true);
       t.at(3000); t.input.update();
       expect(t.send).not.toHaveBeenCalled();
     } finally { t.cleanup(); }
@@ -140,8 +156,8 @@ describe('climb key delivery through keyboard input and movement cadence', () =>
   it('keeps Page keys started in a menu disarmed after returning to the grid', () => {
     const t = setup();
     try {
-      t.state.mode = 'listItems'; t.key('keydown', 'PageUp');
-      t.state.mode = 'normal'; t.key('keydown', 'PageUp', true); t.input.update();
+      t.state.ui.mode = 'listItems'; t.key('keydown', 'PageUp');
+      t.state.ui.mode = 'normal'; t.key('keydown', 'PageUp', true); t.input.update();
       expect(t.send).not.toHaveBeenCalled();
       t.key('keyup', 'PageUp'); t.key('keydown', 'PageUp');
       expect(t.send).toHaveBeenCalledOnce();

@@ -14,9 +14,10 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 
 from .door_actions import available_actions as available_door_actions
-from .runtime_tasks import cancel_and_join
+from .runtime_tasks import RuntimeTasks
 from .client import ClientConnection
-from .models import DoorActionPacket, DoorActionResultPacket, WallDoor, WallStructure
+from .protocol_models.builder import DoorActionPacket, DoorActionResultPacket
+from .protocol_models.spaces import WallDoor, WallStructure
 from .structure_service import StructureError, StructureService
 from .door_policy import PIN_MAX_LENGTH, PIN_POLICY, KEYPAD_IDLE_TIMEOUT_MS, valid_pin
 
@@ -55,6 +56,7 @@ class DoorRuntime:
     ) -> None:
         """Bind wall storage and existing delivery without owning a transport."""
 
+        self._work = RuntimeTasks()
         self.structures = structures
         self.now_ms = now_ms
         self.publish = publish
@@ -77,15 +79,23 @@ class DoorRuntime:
         """Run deadline reconciliation while the server is serving."""
 
         if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._run())
+            self._task = self._work.periodic(
+                "runtime",
+                0.25,
+                self.expire,
+                first="after_delay",
+                cadence="fixed_delay",
+                on_error=lambda error: LOGGER.error(
+                    "door deadline reconciliation failed", exc_info=error
+                ),
+            )
 
     def stop(self) -> Awaitable[None]:
         """Cancel transient keypad work before shutdown."""
 
-        task = self._task
         self._task = None
         self.sessions.clear()
-        return cancel_and_join([task] if task is not None else [])
+        return self._work.close()
 
     def release_client(self, client: ClientConnection) -> None:
         """Discard partial entry when a client disconnects."""
@@ -93,14 +103,6 @@ class DoorRuntime:
         for door_id, session in list(self.sessions.items()):
             if session.client is client:
                 del self.sessions[door_id]
-
-    async def _run(self) -> None:
-        while True:
-            await asyncio.sleep(0.25)
-            try:
-                await self.expire()
-            except Exception:
-                LOGGER.exception("door deadline reconciliation failed")
 
     def _find(
         self, wall_id: str, door_id: str | None
@@ -209,7 +211,7 @@ class DoorRuntime:
         wall, door = self._find(packet.structureId, packet.doorId)
         side = self.structures.door_side(wall, door, client)
         if packet.revision is not None and packet.revision != door.revision:
-            raise StructureError("Door changed. Try again.")
+            raise StructureError("Door changed. Review and retry.")
         if packet.action == "interact":
             if packet.manualLock:
                 operation = "unlock" if door.isLocked else "lock"
@@ -226,7 +228,7 @@ class DoorRuntime:
                     else session.opening_request_id
                 )
                 if not supplied or supplied != expected:
-                    raise StructureError("Keypad session changed. Try again.")
+                    raise StructureError("Keypad session changed. Reopen the keypad.")
                 del self.sessions[door.id]
             return self._result(packet, "Cancelled.", session_id=packet.keypadSessionId)
         if packet.action == "keypad_digit":
@@ -343,13 +345,13 @@ class DoorRuntime:
                 "Start keypad entry first." if session is None else "Keypad in use."
             )
         if packet.keypadSessionId != session.session_id:
-            raise StructureError("Keypad session changed. Try again.")
+            raise StructureError("Keypad session changed. Reopen the keypad.")
         if (
             not client.authenticated
             or not client.world_ready
             or session.revision != door.revision
         ):
-            raise StructureError("Door or keypad session changed. Try again.")
+            raise StructureError("Door or keypad session changed. Reopen controls.")
         if session.checking:
             raise StructureError("PIN submission is already being checked.")
         return session
@@ -423,7 +425,7 @@ class DoorRuntime:
             or not client.authenticated
             or not client.world_ready
         ):
-            raise StructureError("Door or keypad session changed. Try again.")
+            raise StructureError("Door or keypad session changed. Reopen controls.")
         self.sessions.pop(door.id, None)
         self.structures.door_side(wall, door, client)
         if session.action == "lock" and door.isOpen:
@@ -463,7 +465,7 @@ class DoorRuntime:
         else:
             _, original = self._find(wall.id, packet.doorId)
             if packet.revision is not None and packet.revision != original.revision:
-                raise StructureError("Door changed. Try again.")
+                raise StructureError("Door changed. Review and retry.")
             door = next(door for door in updated.doors if door.id == packet.doorId)
         if packet.action == "remove":
             updated.doors.remove(door)
@@ -525,7 +527,7 @@ class DoorRuntime:
                 verifier = await asyncio.to_thread(self._hasher.hash, packet.pin)
         current = self.structures.structures.get(wall.id)
         if not can_edit() or current is not wall or wall.model_dump() != before:
-            raise StructureError("Wall or permission changed. Try again.")
+            raise StructureError("Wall or permission changed. Review and retry.")
         if packet.action == "remove":
             self.structures.door_pins.pop(door.id, None)
         elif packet.pin is not None:

@@ -1,3 +1,5 @@
+import { itemAudioId } from '../../../audio/worldAudioIdentity';
+import { sourceRegistry } from '../../../audio/sourceRegistry';
 import type { ItemPropertyChange } from '../../itemPropertyEditor';
 import keyboard from './keyboard.json';
 import {
@@ -12,7 +14,8 @@ import type { AcousticMix } from '../../../audio/acoustics';
 import type { SpatialAudioPosition } from '../../../audio/audioEngine';
 import { type CommandDescriptor, type ModeInput } from '../../../input/commandTypes';
 import { type IncomingMessage, type OutgoingMessage } from '../../../network/protocol';
-import { type GameMode, type WorldItem } from '../../../state/gameState';
+import { type WorldItem } from '../../../state/gameState';
+import type { GameMode, InterfaceState } from '../../../state/interfaceState';
 
 
 
@@ -54,16 +57,16 @@ type HelpData = {
 
 type PianoControllerDeps = {
   state: {
-    mode: GameMode;
-    items: Map<string, WorldItem>;
-    peers: ReadonlyMap<string, { acousticZoneId: string }>;
+    ui: Pick<InterfaceState, 'mode'>;
+    world: { items: ReadonlyMap<string, WorldItem>;
+      peers: ReadonlyMap<string, { acousticZoneId: string }> };
     player: { id: string | null; x: number; y: number; z: number; acousticZoneId: string };
   };
+  listener: () => SpatialAudioPosition;
   audio: {
     ensureContext: () => Promise<void>;
     context: AudioContext | null;
     getOutputDestinationNode: () => AudioNode | null;
-    registerSpatialUpdater: (update: () => void) => () => void;
     resolveSpatialTransmission: (source: SpatialAudioPosition, listener: SpatialAudioPosition) => AcousticMix;
     sfxUiBlip: () => void;
     sfxUiCancel: () => void;
@@ -72,7 +75,6 @@ type PianoControllerDeps = {
   requestPropertyChange: (change: ItemPropertyChange) => void;
   updateStatus: (message: string) => void;
   openHelpViewer: (lines: string[], returnMode: GameMode) => void;
-  getWallAcousticMix: (sourceX: number, sourceY: number, sourceZ: number) => { gain: number; lowpassHz: number };
 };
 
 /** Encapsulates all client-side piano item behavior and per-mode runtime state. */
@@ -85,7 +87,7 @@ export class PianoController {
   private readonly activePianoCommandKeys = new Set<string>();
   private readonly activePianoKeyMidi = new Map<string, number>();
   private readonly activePianoHeldOrder: string[] = [];
-  private readonly activeRemotePianoKeys = new Set<string>();
+  private readonly activeRemotePianoKeys = new Map<string, { senderId: string; itemId: string }>();
 
   private helpViewerLines: string[] = [];
   private activePianoItemId: string | null = null;
@@ -94,11 +96,11 @@ export class PianoController {
   private activePianoMonophonicKey: string | null = null;
   private activePianoDemoItemId: string | null = null;
   private controls: PianoControl[] = [];
-  private pianoPreviewTimeoutId: number | null = null;
+  private previewTimeout: { itemId: string; id: number } | null = null;
+  private pendingPreview: { itemId: string } | null = null;
 
   constructor(deps: PianoControllerDeps) {
     this.deps = deps;
-    this.deps.audio.registerSpatialUpdater(() => this.updateSpatialAudio());
   }
 
   /** Loads piano-mode help content and stores a flattened line view for `?` help while using piano. */
@@ -120,7 +122,7 @@ export class PianoController {
 
   /** Starts local piano key mode for one used piano item. */
   async startUseMode(itemId: string, sessionId?: string | null): Promise<void> {
-    const item = this.deps.state.items.get(itemId);
+    const item = this.deps.state.world.items.get(itemId);
     if (!sessionId || !item || item.type !== 'piano') return;
     const session = ++this.useSession;
     this.activePianoItemId = itemId;
@@ -130,7 +132,7 @@ export class PianoController {
     this.activePianoHeldOrder.length = 0;
     this.activePianoMonophonicKey = null;
     this.controls = [];
-    this.deps.state.mode = 'pianoUse';
+    this.deps.state.ui.mode = 'pianoUse';
     await this.deps.audio.ensureContext();
     if (this.useSession !== session || this.activePianoItemId !== itemId) return;
     this.deps.updateStatus(`using ${item.title}, press question mark for help.`);
@@ -147,7 +149,7 @@ export class PianoController {
     this.useSession += 1;
     this.activePianoItemId = null;
     this.controls = [];
-    if (this.deps.state.mode === 'pianoUse') this.deps.state.mode = 'normal';
+    if (this.deps.state.ui.mode === 'pianoUse') this.deps.state.ui.mode = 'normal';
     if (announce) {
       this.deps.updateStatus('Stopped piano.');
       this.deps.audio.sfxUiCancel();
@@ -201,10 +203,10 @@ export class PianoController {
     }
     const itemId = this.activePianoItemId;
     if (!itemId) {
-      this.deps.state.mode = 'normal';
+      this.deps.state.ui.mode = 'normal';
       return;
     }
-    const item = this.deps.state.items.get(itemId);
+    const item = this.deps.state.world.items.get(itemId);
     if (!item || item.type !== 'piano') {
       this.stopUseMode(false);
       return;
@@ -266,7 +268,7 @@ export class PianoController {
       }
       return;
     }
-    const item = this.deps.state.items.get(itemId);
+    const item = this.deps.state.world.items.get(itemId);
     if (!item || item.type !== 'piano') {
       this.pianoSynth.noteOff(code);
       if (this.activePianoMonophonicKey === code) {
@@ -300,29 +302,25 @@ export class PianoController {
   }
 
   /** Updates held piano voices as the listener, source item, or acoustic route moves. */
-  updateSpatialAudio(): void {
+  updateSpatialAudio(listener: SpatialAudioPosition): void {
     this.pianoSynth.updateSpatialAudio(
-      this.getListenerPosition(),
+      listener,
       (source, listener) => this.deps.audio.resolveSpatialTransmission(source, listener),
     );
   }
 
   private getListenerPosition(): SpatialAudioPosition {
-    return {
-      x: this.deps.state.player.x,
-      y: this.deps.state.player.y,
-      z: this.deps.state.player.z,
-      acousticZoneId: this.deps.state.player.acousticZoneId,
-    };
+    return this.deps.listener();
   }
 
   private getItemSourcePosition(item: WorldItem, listener: SpatialAudioPosition): SpatialAudioPosition {
     if (item.carrierId && item.carrierId === this.deps.state.player.id) {
       return {
-        x: this.deps.state.player.x,
-        y: this.deps.state.player.y,
-        z: this.deps.state.player.z,
+        x: listener.x,
+        y: listener.y,
+        z: listener.z,
         acousticZoneId: listener.acousticZoneId,
+        acousticAnchorId: itemAudioId(item.id, 'instrument'),
       };
     }
     return {
@@ -330,6 +328,7 @@ export class PianoController {
       y: item.y,
       z: item.z,
       acousticZoneId: worldItemAcousticZoneId(item, this.deps.state),
+      acousticAnchorId: itemAudioId(item.id, 'instrument'),
     };
   }
 
@@ -344,6 +343,7 @@ export class PianoController {
       ? this.deps.audio.resolveSpatialTransmission(initial, listener)
       : { gain: 1, lowpassHz: 20_000 };
     return {
+      ownerId: item.id,
       x: initial.x - listener.x,
       y: initial.y - listener.y,
       z: initial.z - listener.z,
@@ -351,8 +351,9 @@ export class PianoController {
       acousticGain: acoustic.gain,
       occlusionLowpassHz: acoustic.lowpassHz,
       useTransmission,
+      localFeedback: true,
       getPosition: () => {
-        const currentItem = this.deps.state.items.get(item.id);
+        const currentItem = this.deps.state.world.items.get(item.id);
         return currentItem ? this.getItemSourcePosition(currentItem, this.getListenerPosition()) : null;
       },
     };
@@ -368,9 +369,11 @@ export class PianoController {
       y: note.y,
       z: note.z,
       acousticZoneId: worldItemAcousticZoneId(item, this.deps.state),
+      acousticAnchorId: itemAudioId(item.id, 'instrument'),
     };
     const acoustic = this.deps.audio.resolveSpatialTransmission(initial, listener);
     return {
+      ownerId: item.id,
       x: initial.x - listener.x,
       y: initial.y - listener.y,
       z: initial.z - listener.z,
@@ -378,7 +381,7 @@ export class PianoController {
       acousticGain: acoustic.gain,
       occlusionLowpassHz: acoustic.lowpassHz,
       getPosition: () => {
-        const currentItem = this.deps.state.items.get(note.itemId);
+        const currentItem = this.deps.state.world.items.get(note.itemId);
         if (!currentItem) return null;
         return this.getItemSourcePosition(currentItem, this.getListenerPosition());
       },
@@ -406,14 +409,14 @@ export class PianoController {
     const ctx = this.deps.audio.context;
     const destination = this.deps.audio.getOutputDestinationNode();
     if (!ctx || !destination) return;
-    const item = this.deps.state.items.get(note.itemId);
+    const item = this.deps.state.world.items.get(note.itemId);
     if (!item) return;
     const runtimeKey = `${note.senderId}:${note.itemId}:${note.keyId}`;
     if (this.activeRemotePianoKeys.has(runtimeKey)) return;
     if (note.voiceMode === 'mono') {
       this.stopRemoteNotesForSource(note.senderId, note.itemId);
     }
-    this.activeRemotePianoKeys.add(runtimeKey);
+    this.activeRemotePianoKeys.set(runtimeKey, { senderId: note.senderId, itemId: item.id });
     const listener = this.getListenerPosition();
     const spatial = this.getRemoteSpatialSource(note, item, listener);
     this.pianoSynth.noteOn(
@@ -440,9 +443,8 @@ export class PianoController {
 
   /** Stops all currently active remote piano notes for a sender id. */
   stopAllRemoteNotesForSender(senderId: string): void {
-    const prefix = `${senderId}:`;
-    for (const runtimeKey of Array.from(this.activeRemotePianoKeys)) {
-      if (!runtimeKey.startsWith(prefix)) continue;
+    for (const [runtimeKey, owner] of this.activeRemotePianoKeys) {
+      if (owner.senderId !== senderId) continue;
       this.activeRemotePianoKeys.delete(runtimeKey);
       this.pianoSynth.noteOff(runtimeKey);
     }
@@ -522,14 +524,28 @@ export class PianoController {
 
   /** Stops local/remote piano runtime state and timers, used during disconnect cleanup. */
   cleanup(): void {
+    this.cancelPreview();
     this.stopUseMode(false);
-    for (const key of Array.from(this.activeRemotePianoKeys)) {
-      this.activeRemotePianoKeys.delete(key);
-      this.pianoSynth.noteOff(key);
+    this.activeRemotePianoKeys.clear();
+    this.pianoSynth.stopAll();
+  }
+
+  /** Retire the removed piano's notes and previews through their shared owner. */
+  removeItem(itemId: string): void {
+    this.cancelPreview(itemId);
+    const context = this.deps.audio.context;
+    if (context) sourceRegistry(context).releaseOwner(itemId, itemAudioId(itemId, 'instrument'));
+    if (this.activePianoItemId === itemId) this.stopUseMode(false, false);
+    for (const [key, owner] of this.activeRemotePianoKeys) {
+      if (owner.itemId === itemId) this.activeRemotePianoKeys.delete(key);
     }
-    if (this.pianoPreviewTimeoutId !== null) {
-      window.clearTimeout(this.pianoPreviewTimeoutId);
-      this.pianoPreviewTimeoutId = null;
+  }
+
+  private cancelPreview(itemId?: string): void {
+    if (itemId === undefined || this.pendingPreview?.itemId === itemId) this.pendingPreview = null;
+    if (this.previewTimeout && (itemId === undefined || this.previewTimeout.itemId === itemId)) {
+      window.clearTimeout(this.previewTimeout.id);
+      this.previewTimeout = null;
     }
   }
 
@@ -617,7 +633,7 @@ export class PianoController {
   private executeCommand(commandId: PianoModeCommandId): boolean {
     const itemId = this.activePianoItemId;
     if (!itemId) {
-      this.deps.state.mode = 'normal';
+      this.deps.state.ui.mode = 'normal';
       return false;
     }
     if (commandId === 'openHelp') {
@@ -629,7 +645,7 @@ export class PianoController {
       this.stopUseMode(true);
       return true;
     }
-    const item = this.deps.state.items.get(itemId);
+    const item = this.deps.state.world.items.get(itemId);
     if (!item || item.type !== 'piano') {
       this.stopUseMode(false);
       return false;
@@ -708,7 +724,11 @@ export class PianoController {
     overrides: Partial<{ instrument: PianoInstrumentId; octave: number; attack: number; decay: number; release: number; brightness: number }>,
   ): Promise<void> {
     if (item.type !== 'piano') return;
+    const request = { itemId: item.id };
+    this.pendingPreview = request;
     await this.deps.audio.ensureContext();
+    if (this.pendingPreview !== request) return;
+    this.pendingPreview = null;
     const ctx = this.deps.audio.context;
     const destination = this.deps.audio.getOutputDestinationNode();
     if (!ctx || !destination) return;
@@ -735,19 +755,17 @@ export class PianoController {
       { audioCtx: ctx, destination },
       this.getLocalSpatialSource(item, current.emitRange, listener, false),
     );
-    if (this.pianoPreviewTimeoutId !== null) {
-      window.clearTimeout(this.pianoPreviewTimeoutId);
-    }
-    this.pianoPreviewTimeoutId = window.setTimeout(() => {
+    if (this.previewTimeout) window.clearTimeout(this.previewTimeout.id);
+    const id = window.setTimeout(() => {
       this.pianoSynth.noteOff(previewKeyId);
-      this.pianoPreviewTimeoutId = null;
+      this.previewTimeout = null;
     }, 320);
+    this.previewTimeout = { itemId: item.id, id };
   }
 
   private stopRemoteNotesForSource(senderId: string, itemId: string): void {
-    const prefix = `${senderId}:${itemId}:`;
-    for (const runtimeKey of Array.from(this.activeRemotePianoKeys)) {
-      if (!runtimeKey.startsWith(prefix)) continue;
+    for (const [runtimeKey, owner] of this.activeRemotePianoKeys) {
+      if (owner.senderId !== senderId || owner.itemId !== itemId) continue;
       this.activeRemotePianoKeys.delete(runtimeKey);
       this.pianoSynth.noteOff(runtimeKey);
     }

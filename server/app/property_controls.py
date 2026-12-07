@@ -2,6 +2,7 @@
 
 from decimal import Decimal, ROUND_FLOOR
 from typing import Any
+import math
 
 
 def stepped_number(
@@ -80,3 +81,43 @@ def display_value(value: str | bool | int | float, metadata: dict[str, Any]) -> 
     if isinstance(value, bool):
         return "on" if value else "off"
     return str(value)
+
+
+def validate_field_value(
+    row: dict, value: object, *, error: type[ValueError] = ValueError
+) -> None:
+    """Validate scalar field metadata before domain-specific business rules."""
+    kind = row.get("valueType")
+    if kind in {"number", "integer", "decimal", "coordinate"}:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise error("Enter a finite number.")
+        bounds = row.get("range", {})
+        if not bounds.get("min", -1_000_000) <= value <= bounds.get("max", 1_000_000):
+            raise error("Keep the value within the current property limits.")
+        if (
+            kind in {"integer", "coordinate"}
+            or (kind != "decimal" and bounds.get("step", 1) >= 1)
+        ) and value != int(value):
+            raise error("Enter a whole number for this property.")
+    elif kind == "boolean":
+        if not isinstance(value, bool):
+            raise error("Choose Yes or No for this property.")
+    elif kind in {"text", "sound", "coordinates", "protected"}:
+        if (
+            not isinstance(value, str)
+            or len(value) > row.get("maxLength", 1000)
+            or len(value.strip()) < row.get("minLength", 0)
+        ):
+            raise error("Enter text within the property length limit.")
+    elif kind in {"list", "enumeration"}:
+        if not any(
+            value == (option.get("id") if isinstance(option, dict) else option)
+            for option in row.get("options", [])
+        ):
+            raise error("Choose one of this property's available options.")
+    elif row["id"] not in {"pin", "clearPin"}:
+        raise error("This row is an action, not an editable property.")

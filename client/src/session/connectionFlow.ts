@@ -24,8 +24,7 @@ export type ConnectFlowDeps = {
   signalingDisconnect: () => void;
   onMessage: (message: unknown, onWelcome: () => void) => Promise<void>;
   peerManagerCleanupAll: () => void;
-  radioCleanupAll: () => void;
-  emitCleanupAll: () => void;
+  cleanupWorldAudio: () => void;
   playLogoutSound: () => void;
 };
 
@@ -33,7 +32,7 @@ export type ConnectFlowDeps = {
  * Runs connect flow: signaling connect/auth first, media setup after auth/welcome.
  */
 export async function runConnectFlow(deps: ConnectFlowDeps, signal: AbortSignal): Promise<boolean> {
-  if (signal.aborted || deps.mediaIsConnecting() || deps.state.running) {
+  if (signal.aborted || deps.mediaIsConnecting() || deps.state.session.running) {
     return false;
   }
   deps.mediaSetConnecting(true);
@@ -86,35 +85,17 @@ export async function runConnectFlow(deps: ConnectFlowDeps, signal: AbortSignal)
  * Runs disconnect flow and resets client runtime state back to pre-connect UI.
  */
 export function runDisconnectFlow(deps: ConnectFlowDeps, terminalReason?: string): void {
-  const wasRunning = deps.state.running;
+  const wasRunning = deps.state.session.running;
 
   deps.signalingDisconnect();
   deps.mediaStopLocalMedia();
   deps.peerManagerCleanupAll();
-  deps.radioCleanupAll();
-  deps.emitCleanupAll();
+  deps.cleanupWorldAudio();
 
-  deps.state.running = false;
-  deps.state.keysPressed = {};
-  deps.state.peers.clear();
-  deps.state.items.clear();
-  deps.state.structures.clear();
-  deps.state.platforms.clear();
-  deps.state.ambiances.clear();
-  deps.state.regions.clear();
-  deps.state.travelators.clear();
-  deps.state.inclines.clear();
-  deps.state.elevatorItemId = null;
-  deps.state.mode = 'normal';
-  deps.state.sortedItemIds = [];
-  deps.state.itemListIndex = 0;
-  deps.state.selectedItemIds = [];
-  deps.state.selectionContext = null;
-  deps.state.selectedItemIndex = 0;
-  deps.state.selectedItemId = null;
-  deps.state.itemPropertyKeys = [];
-  deps.state.itemPropertyIndex = 0;
-  deps.state.editingPropertyKey = null;
+  deps.state.session.reset();
+  deps.state.ui.resetNavigation();
+  deps.state.world.clear();
+  deps.state.player.clearSession();
 
   deps.mediaSetConnecting(false);
   deps.dom.connectButton.classList.remove('hidden');

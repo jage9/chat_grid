@@ -8,15 +8,15 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal, TypeAlias
 
-from .runtime_tasks import cancel_and_join
+from .runtime_tasks import RuntimeTasks
 from .acoustic_zones import client_position_packet
 from .client import ClientConnection
 from .delivery import Delivery
-from .models import (
+from .protocol_models.audio import WorldSoundPacket
+from .protocol_models.common import FacingDeg
+from .protocol_models.player import (
     BroadcastTeleportCompletePacket,
-    FacingDeg,
     TeleportTransitionPacket,
-    WorldSoundPacket,
 )
 from .motion_audio import MOTION_AUDIO
 
@@ -70,13 +70,14 @@ class TeleportRuntime:
         self,
         callbacks: TeleportRuntimeCallbacks,
         *,
-        sleep: TeleportSleep = asyncio.sleep,
+        sleep: TeleportSleep | None = None,
     ) -> None:
         """Create a runtime with injectable timing for deterministic tests."""
 
+        self._work = RuntimeTasks()
         self.callbacks = callbacks
         self.delivery = callbacks.delivery
-        self._sleep = sleep
+        self._sleep = sleep or self._work.sleep
         self._active: dict[str, _ActiveTeleport] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
@@ -144,7 +145,7 @@ class TeleportRuntime:
                 client,
                 self._transition_packet("start", state),
             )
-            self._tasks[client.id] = asyncio.create_task(self._run(state))
+            self._tasks[client.id] = self._work.spawn(client.id, self._run(state))
         except BaseException:
             self._active.pop(client.id, None)
             raise
@@ -163,10 +164,9 @@ class TeleportRuntime:
     def shutdown(self) -> Awaitable[None]:
         """Cancel and await every active transition task."""
 
-        tasks = list(self._tasks.values())
         self._tasks.clear()
         self._active.clear()
-        return cancel_and_join(tasks)
+        return self._work.close()
 
     async def _run(self, state: _ActiveTeleport) -> None:
         """Advance one transition through midpoint and completion phases."""

@@ -9,7 +9,7 @@ from bisect import bisect_right
 from pathlib import Path
 import uuid
 
-from .models import FootstepSet, Platform
+from .protocol_models.spaces import FootstepSet, Platform
 from .footstep_sets import default_footstep_sounds_dir, discover_footstep_sets
 from .state_files import read_state_text, write_json_atomic
 

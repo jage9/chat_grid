@@ -6,9 +6,14 @@ import {
   describePropertyHelp,
   getPropertyOptions,
   validateNumericPropertyInput,
+  validateTextPropertyInput,
 } from './propertyControls';
 
 describe('shared property controls', () => {
+  it('counts text constraints in Unicode code points like the server and shared input', () => {
+    expect(validateTextPropertyInput('Name', '🎵🎹', { minLength: 2, maxLength: 2 })).toEqual({ ok: true, value: '🎵🎹' });
+    expect(validateTextPropertyInput('Name', '🎵🎹🥁', { maxLength: 2 }).ok).toBe(false);
+  });
   it('recovers invalid numeric text, updates the cursor, and reports the clamped value once', () => {
     const state = { nicknameInput: 'invalid', cursorPos: 2 };
     const feedback = {

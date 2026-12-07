@@ -2,24 +2,29 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 import uuid
+from pydantic import TypeAdapter
 
 from .client import ClientConnection, ItemSession
 from .item_targets import nearby_items
-from .models import (
-    AuthPermissionsPacket,
-    BroadcastPositionPacket,
+from .protocol_models.items import (
     ItemRemovePacket,
     ItemSessionClosedPacket,
+    ItemSessionKind,
     ItemUpsertPacket,
+)
+from .protocol_models.player import BroadcastPositionPacket, TeleportTransitionPacket
+from .protocol_models.session import (
+    AuthPermissionsPacket,
     SessionReplacedPacket,
-    TeleportTransitionPacket,
     WorldRestoredPacket,
 )
 
 if TYPE_CHECKING:
     from .item_runtime import ItemRuntime
+
+_SESSION_KIND = TypeAdapter(ItemSessionKind)
 
 
 class ItemSessions:
@@ -50,12 +55,15 @@ class ItemSessions:
         self,
         client: ClientConnection,
         item_id: str,
-        kind: Literal["interaction", "piano"],
+        kind: ItemSessionKind,
         *,
         requires_proximity: bool = True,
         renew: bool = False,
+        accepts_interaction: bool = False,
     ) -> str | None:
         """Issue an identity only while available, rechecking after awaited cleanup."""
+        _SESSION_KIND.validate_python(kind, strict=True)
+        accepts_interaction = accepts_interaction or kind == "interaction"
         current = client.item_session
         if (
             not renew
@@ -65,7 +73,7 @@ class ItemSessions:
             and self.error(client, item_id, requires_proximity) is None
         ):
             client.item_session = ItemSession(
-                current.id, item_id, kind, requires_proximity
+                current.id, item_id, kind, requires_proximity, accepts_interaction
             )
             return current.id
         closed = await self.close(client)
@@ -73,7 +81,9 @@ class ItemSessions:
             await self.runtime.delivery.send(client, closed)
         if self.error(client, item_id, requires_proximity) is not None:
             return None
-        session = ItemSession(uuid.uuid4().hex, item_id, kind, requires_proximity)
+        session = ItemSession(
+            uuid.uuid4().hex, item_id, kind, requires_proximity, accepts_interaction
+        )
         client.item_session = session
         return session.id
 
@@ -90,10 +100,7 @@ class ItemSessions:
         if session is None or (expected_id is not None and session.id != expected_id):
             return None
         client.item_session = None
-        if session.kind == "piano":
-            await self.runtime.piano.release_client_item(
-                client, session.item_id, session.id
-            )
+        await self.runtime.release_item_session(client, session)
         if not notify:
             return None
         return ItemSessionClosedPacket(

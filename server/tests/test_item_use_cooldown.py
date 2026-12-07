@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import json
+from typing import cast
+from app.items.types.piano.songs import PIANO_SONGS
+from app.items.types.piano.runtime import PianoRuntime
 
 import pytest
 
+from app.items.types.elevator.runtime import set_elevator_membership
 from app.models import (
     ItemUpsertPacket,
     ItemClockAnnouncePacket,
@@ -126,7 +130,7 @@ async def test_radio_media_fields_update_validate(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Invalid item field value."
+    assert item_result.message == "Choose one of this property's available options."
 
     await server._handle_message(
         client,
@@ -163,7 +167,7 @@ async def test_radio_media_fields_update_validate(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Value is outside the field range."
+    assert item_result.message == "Keep the value within the current property limits."
 
     await server._handle_message(
         client,
@@ -236,7 +240,7 @@ async def test_radio_media_fields_update_validate(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Value is outside the field range."
+    assert item_result.message == "Keep the value within the current property limits."
 
 
 def test_item_validator_strips_unknown_params(world: World) -> None:
@@ -279,7 +283,8 @@ async def test_clock_use_reports_time_without_use_sound_packet(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     server, transport = world.server, world.transport
-    observer = world.join("observer", x=40, y=40)
+    observer = world.join("observer", x=6, y=6)
+    distant_observer = world.join("distant observer", x=40, y=40)
     client = world.join("tester", x=5, y=6, permissions={"item.use"}, client_id="u1")
     item = server.item_service.default_item(client, "clock")
     server.item_service.add_item(item)
@@ -295,6 +300,8 @@ async def test_clock_use_reports_time_without_use_sound_packet(
     assert not transport.packets_of_type(observer, ItemUseSoundPacket)
     clock_packet = transport.packets_of_type(observer, ItemClockAnnouncePacket)[0]
     assert getattr(clock_packet, "acousticZoneId") == "floor:0"
+    assert not transport.packets_of_type(distant_observer, ItemClockAnnouncePacket)
+    assert not transport.packets_of_type(distant_observer, ItemUseSoundPacket)
 
 
 @pytest.mark.asyncio
@@ -343,7 +350,7 @@ async def test_clock_timezone_update_validates(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Invalid item field value."
+    assert item_result.message == "Choose one of this property's available options."
 
     await server._handle_message(
         client,
@@ -439,7 +446,7 @@ async def test_widget_update_and_use(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     server, transport = world.server, world.transport
-    observer = world.join("observer", x=40, y=40)
+    observer = world.join("observer", x=6, y=6)
     client = world.join(
         "tester", x=5, y=6, permissions={"item.edit.own", "item.use"}, client_id="u1"
     )
@@ -511,7 +518,7 @@ async def test_widget_update_and_use(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Value is outside the field range."
+    assert item_result.message == "Keep the value within the current property limits."
 
     await server._handle_message(
         client,
@@ -530,7 +537,7 @@ async def test_widget_update_and_use(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Value is outside the field range."
+    assert item_result.message == "Keep the value within the current property limits."
 
     await server._handle_message(
         client,
@@ -549,7 +556,7 @@ async def test_widget_update_and_use(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Value is outside the field range."
+    assert item_result.message == "Keep the value within the current property limits."
 
 
 @pytest.mark.asyncio
@@ -558,7 +565,7 @@ async def test_carried_item_use_sound_uses_carrier_position(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     server, transport = world.server, world.transport
-    observer = world.join("observer", x=40, y=40)
+    observer = world.join("observer", x=10, y=11)
     client = world.join("tester", x=5, y=6, permissions={"item.use"}, client_id="u1")
     item = server.item_service.default_item(client, "widget")
     item.params["useSound"] = "sounds/test.ogg"
@@ -570,7 +577,7 @@ async def test_carried_item_use_sound_uses_carrier_position(
     server.item_service.add_item(item)
     client.x = 9
     client.y = 10
-    client.elevator_id = "car-1"
+    set_elevator_membership(client, "car-1")
 
     now_ms = 60_000
 
@@ -676,7 +683,7 @@ async def test_piano_update_and_use(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Invalid item field value."
+    assert item_result.message == "Choose one of this property's available options."
 
     for field, value in [("voiceMode", "mono"), ("octave", -2)]:
         await server._handle_message(
@@ -716,7 +723,7 @@ async def test_piano_update_and_use(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert item_result.message == "Value is outside the field range."
+    assert item_result.message == "Keep the value within the current property limits."
 
 
 @pytest.mark.asyncio
@@ -848,7 +855,12 @@ async def test_piano_recording_toggle_and_save(
         == "record_started"
     )
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
-    assert item.id in server.item_runtime.piano.recording_state_by_item
+    assert (
+        item.id
+        in cast(
+            PianoRuntime, server.item_runtime.runtimes["piano"]
+        ).recording_state_by_item
+    )
 
     await server._handle_message(
         client,
@@ -894,7 +906,12 @@ async def test_piano_recording_toggle_and_save(
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is True
     assert item_result.message == "Recording paused."
-    assert item.id in server.item_runtime.piano.recording_state_by_item
+    assert (
+        item.id
+        in cast(
+            PianoRuntime, server.item_runtime.runtimes["piano"]
+        ).recording_state_by_item
+    )
 
     await server._handle_message(
         client,
@@ -914,10 +931,15 @@ async def test_piano_recording_toggle_and_save(
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is True
     assert item_result.message == "Recording stopped."
-    assert item.id not in server.item_runtime.piano.recording_state_by_item
+    assert (
+        item.id
+        not in cast(
+            PianoRuntime, server.item_runtime.runtimes["piano"]
+        ).recording_state_by_item
+    )
     song_id = item.params.get("songId")
     assert isinstance(song_id, str)
-    payload = server.item_service.piano_songs.get(song_id)
+    payload = server.item_service.dataset(PIANO_SONGS).songs.get(song_id)
     assert isinstance(payload, dict)
     keys = payload.get("keys")
     states = payload.get("states")
@@ -935,7 +957,7 @@ async def test_piano_playback_starts_task(
     client = world.join("tester", x=5, y=6, permissions={"item.use"}, client_id="u1")
     item = server.item_service.default_item(client, "piano")
     item.params["songId"] = "item:test-song"
-    server.item_service.piano_songs["item:test-song"] = {
+    server.item_service.dataset(PIANO_SONGS).songs["item:test-song"] = {
         "meta": {
             "instrument": "piano",
             "voiceMode": "poly",
@@ -964,7 +986,9 @@ async def test_piano_playback_starts_task(
         playback_started.append(current_item.id)
 
     monkeypatch.setattr(
-        server.item_runtime.piano, "_start_piano_playback", fake_start_playback
+        cast(PianoRuntime, server.item_runtime.runtimes["piano"]),
+        "_start_piano_playback",
+        fake_start_playback,
     )
 
     await server._handle_message(
@@ -983,7 +1007,9 @@ async def test_piano_playback_starts_task(
         == "playback_started"
     )
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
-    task = server.item_runtime.piano.playback_tasks_by_item.get(item.id)
+    task = cast(
+        PianoRuntime, server.item_runtime.runtimes["piano"]
+    ).playback_tasks_by_item.get(item.id)
     assert task is not None
     await task
     assert playback_started == [item.id]

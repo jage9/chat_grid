@@ -41,7 +41,7 @@ function setupHarness(options: HarnessOptions = {}) {
   `;
 
   const state = createInitialState();
-  state.player.nickname = '  Player  ';
+  state.player.setNickname('  Player  ');
   let mediaConnecting = false;
   const attempts: SocketAttempt[] = [];
   const resolveSignalingConnect: Array<() => void> = [];
@@ -88,8 +88,7 @@ function setupHarness(options: HarnessOptions = {}) {
     signalingDisconnect,
     onMessage: options.onMessage ?? defaultOnMessage,
     peerManagerCleanupAll: vi.fn(),
-    radioCleanupAll: vi.fn(),
-    emitCleanupAll: vi.fn(),
+    cleanupWorldAudio: vi.fn(),
     playLogoutSound: vi.fn(),
   };
 
@@ -251,15 +250,15 @@ describe('runDisconnectFlow', () => {
   it('forgets the authored world, including inclines', () => {
     const harness = setupHarness();
     const { state } = harness;
-    state.running = true;
+    state.session.setConnected(true);
     const area = { name: 'Hall', floorZ: 0, startX: 0, startY: 0, endX: 4, endY: 4 };
-    state.regions.set('hall', { id: 'hall', ...area });
-    state.travelators.set('belt', { id: 'belt', ...area, name: 'Belt', endY: 0 });
-    state.platforms.set('floor', { id: 'floor', name: 'Floor', startX: 0, startY: 0, endX: 9, endY: 0, z: 0, teleportable: true });
-    state.inclines.set('stairs', { id: 'stairs', name: 'Stairs', startX: 0, startY: 0, startZ: 0, direction: 'east', length: 10, heightChangeTenths: 5, travelTimeMs: 200 });
+    state.world.upsert('regions', { id: 'hall', ...area });
+    state.world.upsert('travelators', { id: 'belt', ...area, name: 'Belt', endY: 0 });
+    state.world.upsert('platforms', { id: 'floor', name: 'Floor', startX: 0, startY: 0, endX: 9, endY: 0, z: 0, teleportable: true });
+    state.world.upsert('inclines', { id: 'stairs', name: 'Stairs', startX: 0, startY: 0, startZ: 0, direction: 'east', length: 10, heightChangeTenths: 5, travelTimeMs: 200 });
     runDisconnectFlow(harness.deps);
     expect(harness.signalingDisconnect).toHaveBeenCalledOnce();
-    expect([state.regions.size, state.travelators.size, state.platforms.size, state.inclines.size]).toEqual([0, 0, 0, 0]);
-    expect(state.running).toBe(false);
+    expect([state.world.regions.size, state.world.travelators.size, state.world.platforms.size, state.world.inclines.size]).toEqual([0, 0, 0, 0]);
+    expect(state.session.running).toBe(false);
   });
 });

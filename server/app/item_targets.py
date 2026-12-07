@@ -3,8 +3,8 @@
 from collections.abc import Iterable
 
 from .client import ClientConnection
-from .item_geometry import nearest_item_cell
-from .models import WorldItem
+from .item_geometry import item_occupies_cell
+from .protocol_models.items import WorldItem
 
 
 def items_at_position(
@@ -15,7 +15,7 @@ def items_at_position(
     return [
         item
         for item in items
-        if item.carrierId is None and nearest_item_cell(item, x, y, z) == (x, y)
+        if item.carrierId is None and item_occupies_cell(item, x, y, z)
     ]
 
 
@@ -38,8 +38,7 @@ def nearby_items(
             and (
                 item.id == actor.elevator_id
                 if actor.elevator_id
-                else nearest_item_cell(item, actor.x, actor.y, actor.z)
-                == (actor.x, actor.y)
+                else item_occupies_cell(item, actor.x, actor.y, actor.z)
             )
         ):
             placed.append(item)

@@ -1,9 +1,10 @@
+import type { MediaAdapter } from './mediaAdapter';
 import { connectEffectStages, disconnectEffectRuntime, type EffectRuntime, type EffectStage } from './effects';
 import type { AudioEngine } from './audioEngine';
 
 /** One local audition, routed through the selected output and master volume. */
 export class EffectPreview {
-  private active?: { element: HTMLAudioElement; source: MediaElementAudioSourceNode; runtime: EffectRuntime; url: string };
+  private active?: { adapter: MediaAdapter; element: HTMLAudioElement; source: MediaElementAudioSourceNode; runtime: EffectRuntime | null; url: string };
   private sequence = 0;
   private requested = '';
   private stages: EffectStage[] = [];
@@ -13,15 +14,12 @@ export class EffectPreview {
     this.sequence++;
     this.requested = '';
     if (!this.active) return;
-    const { element, source, runtime } = this.active;
+    const { element, adapter, runtime } = this.active;
     this.active = undefined;
     element.onended = null;
     element.onerror = null;
-    element.pause();
-    source.disconnect();
+    adapter.dispose();
     disconnectEffectRuntime(runtime);
-    element.removeAttribute('src');
-    element.load();
   }
 
   update(stages: EffectStage[]): void {
@@ -42,22 +40,28 @@ export class EffectPreview {
     this.requested = url;
     this.stages = stages;
     const seq = this.sequence;
+    let adapter: MediaAdapter | null = null;
+    let runtime: EffectRuntime | null = null;
     try {
-      await this.audio.ensureContext();
-      if (seq !== this.sequence) return;
-      const ctx = this.audio.context, output = this.audio.getUiOutputDestinationNode();
-      if (!ctx || !output) throw new Error('Audio unavailable');
-      const element = new Audio();
-      element.crossOrigin = 'anonymous';
-      const source = ctx.createMediaElementSource(element);
-      const runtime = connectEffectStages(ctx, source, output, this.stages);
-      this.active = { element, source, runtime, url };
+      adapter = await this.audio.createUiMedia(url, {
+        route: (source, output) => {
+          if (seq === this.sequence) runtime = connectEffectStages(source.context as AudioContext, source, output, this.stages);
+        },
+      });
+      if (seq !== this.sequence) {
+        adapter?.dispose();
+        disconnectEffectRuntime(runtime);
+        return;
+      }
+      if (!adapter) throw new Error('Audio unavailable');
+      const { element, source } = adapter;
+      this.active = { adapter, element, source, runtime, url };
       element.onended = () => this.stop();
       element.onerror = () => { this.stop(); this.report('This sound could not be previewed.'); };
-      element.src = url;
-      await element.play();
+      await adapter.play();
       if (seq === this.sequence) this.report('Preview playing.');
     } catch {
+      adapter?.dispose();
       if (seq === this.sequence) { this.stop(); this.report('This sound could not be previewed.'); }
     }
   }

@@ -50,7 +50,13 @@ def _integer_in_range(
     return value
 
 
-def validate_emit_properties(current_params: dict, next_params: dict) -> dict:
+def validate_emit_properties(
+    current_params: dict,
+    next_params: dict,
+    *,
+    range_minimum: int = 1,
+    range_maximum: int = 20,
+) -> dict:
     """Validate and normalize the standard editable emitter properties."""
 
     emit_range = _integer_in_range(
@@ -58,8 +64,8 @@ def validate_emit_properties(current_params: dict, next_params: dict) -> dict:
         next_params,
         "emitRange",
         default=15,
-        minimum=1,
-        maximum=20,
+        minimum=range_minimum,
+        maximum=range_maximum,
     )
     emit_volume = _integer_in_range(
         current_params,

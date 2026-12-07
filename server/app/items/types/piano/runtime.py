@@ -2,20 +2,28 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ...runtime_services import RuntimeServices
+
 import asyncio
-from collections.abc import Awaitable
+from copy import deepcopy
+from collections.abc import Mapping, Awaitable
 from collections.abc import Iterable
 import time
 import uuid
 from typing import Literal, Protocol, TypedDict
 
 from .demo import demo_song
-from ....runtime_tasks import cancel_and_join
-from ....client import ClientConnection, RateLimitName
+from .songs import PIANO_SONGS
+from ....runtime_tasks import RuntimeTasks
+from ....item_mutations import AuthoredSnapshot, commit_item_mutation
+from ....client import ClientConnection, RateLimitName, ItemSession
 from ....delivery import Delivery
 from ....item_service import ItemService
-from ....models import (
-    ItemPianoNoteBroadcastPacket,
+from ....protocol_models.audio import ItemPianoNoteBroadcastPacket
+from ....protocol_models.items import (
     ItemPianoNotePacket,
     ItemPianoRecordingPacket,
     ItemPianoStatusPacket,
@@ -71,13 +79,14 @@ class PianoRecordingSession(TypedDict, total=False):
 class PianoRuntimeHost(Protocol):
     """Server operations required by the piano runtime."""
 
-    delivery: Delivery
+    @property
+    def delivery(self) -> Delivery: ...
 
     @property
     def item_service(self) -> ItemService: ...
 
     @property
-    def items(self) -> dict[str, WorldItem]: ...
+    def items(self) -> Mapping[str, WorldItem]: ...
 
     def get_client_by_id(self, client_id: str) -> ClientConnection | None: ...
 
@@ -117,7 +126,9 @@ class PianoRuntime:
     def __init__(self, host: PianoRuntimeHost) -> None:
         """Create an empty piano runtime bound to server delivery operations."""
 
+        self._work = RuntimeTasks()
         self.host = host
+        self.recordings = host.item_service.dataset(PIANO_SONGS)
         self.delivery = host.delivery
         self.active_keys_by_client: dict[str, dict[tuple[str, str, str], int]] = {}
         self.recording_state_by_item: dict[str, PianoRecordingSession] = {}
@@ -161,9 +172,7 @@ class PianoRuntime:
                     session is None
                     and action == "playback"
                     and not isinstance(
-                        self.item_service.piano_songs.get(
-                            str(item.params.get("songId", ""))
-                        ),
+                        self.recordings.songs.get(str(item.params.get("songId", ""))),
                         dict,
                     )
                 ):
@@ -245,16 +254,10 @@ class PianoRuntime:
         return actions
 
     @property
-    def items(self) -> dict[str, WorldItem]:
+    def items(self) -> Mapping[str, WorldItem]:
         """Return the current authoritative item mapping."""
 
         return self.host.items
-
-    @property
-    def item_service(self) -> ItemService:
-        """Return item persistence used for stored recordings."""
-
-        return self.host.item_service
 
     @staticmethod
     def pitch_map(item: WorldItem) -> list[int]:
@@ -323,7 +326,7 @@ class PianoRuntime:
                 0,
                 min(
                     PIANO_RECORDING_MAX_MS,
-                    self._recording_elapsed_ms(recording_state),
+                    self._recording_elapsed_ms(recording_state, self._work.clock.now()),
                 ),
             )
             events = recording_state.get("events")
@@ -464,7 +467,7 @@ class PianoRuntime:
             ) == (client.id, packet.sessionId):
                 if existing.get("paused") is True:
                     existing["paused"] = False
-                    existing["lastResumeMonotonic"] = time.monotonic()
+                    existing["lastResumeMonotonic"] = self._work.clock.now()
                     await self.send_status(
                         client,
                         item_id=recording_item.id,
@@ -475,7 +478,9 @@ class PianoRuntime:
                         client, True, "use", "Recording resumed.", recording_item.id
                     )
                 else:
-                    existing["elapsedMs"] = self._recording_elapsed_ms(existing)
+                    existing["elapsedMs"] = self._recording_elapsed_ms(
+                        existing, self._work.clock.now()
+                    )
                     existing["paused"] = True
                     existing.pop("lastResumeMonotonic", None)
                     await self.send_status(
@@ -503,12 +508,13 @@ class PianoRuntime:
                 "ownerSessionId": packet.sessionId,
                 "elapsedMs": 0,
                 "paused": False,
-                "lastResumeMonotonic": time.monotonic(),
+                "lastResumeMonotonic": self._work.clock.now(),
                 "events": [],
             }
             self.recording_state_by_item[recording_item.id] = new_recording_state
-            auto_stop_task = asyncio.create_task(
-                self._auto_stop_piano_recording(recording_item.id)
+            auto_stop_task = self._work.spawn(
+                (recording_item.id, "recording"),
+                self._auto_stop_piano_recording(recording_item.id),
             )
             new_recording_state["autoStopTask"] = auto_stop_task
             await self.send_status(
@@ -569,7 +575,7 @@ class PianoRuntime:
             payload = (
                 demo_song()
                 if packet.action == "demo"
-                else self.item_service.piano_songs.get(song_id)
+                else self.recordings.songs.get(song_id)
             )
             has_song = isinstance(payload, dict)
             if not has_song:
@@ -598,13 +604,14 @@ class PianoRuntime:
                     client.id,
                     packet.sessionId,
                 )
-            playback_task = asyncio.create_task(
+            playback_task = self._work.spawn(
+                (recording_item.id, "playback"),
                 self._start_piano_playback(
                     recording_item,
                     payload=payload,
                     owner_id=client.id,
                     owner_session_id=packet.sessionId,
-                )
+                ),
             )
             self.playback_tasks_by_item[recording_item.id] = playback_task
             await self.send_status(
@@ -736,7 +743,7 @@ class PianoRuntime:
                 midi=max(0, min(127, int(midi))),
                 on=on,
                 instrument=instrument,
-                voiceMode=voice_mode,
+                voiceMode="mono" if voice_mode == "mono" else "poly",
                 octave=max(-2, min(2, octave)),
                 attack=max(0, min(100, attack)),
                 decay=max(0, min(100, decay)),
@@ -797,7 +804,11 @@ class PianoRuntime:
         if not item or item.type != "piano":
             return
         elapsed_ms = max(
-            0, min(PIANO_RECORDING_MAX_MS, self._recording_elapsed_ms(session))
+            0,
+            min(
+                PIANO_RECORDING_MAX_MS,
+                self._recording_elapsed_ms(session, self._work.clock.now()),
+            ),
         )
         events = list(session.get("events", []))
         song_id = f"item:{item.id}:recording"
@@ -884,7 +895,7 @@ class PianoRuntime:
             )
         compact_events.sort(key=lambda row: row[0])
         first_state = states[0] if states else ["piano", "poly", 15, 45, 35, 55, 15]
-        self.item_service.piano_songs[song_id] = {
+        self.recordings.songs[song_id] = {
             "meta": {
                 "instrument": first_state[0],
                 "voiceMode": first_state[1],
@@ -899,16 +910,23 @@ class PianoRuntime:
             "states": states,
             "events": compact_events,
         }
-        self.item_service.save_piano_songs()
+        self.recordings.save()
         owner_id = str(session.get("ownerClientId", ""))
         owner = self.host.get_client_by_id(owner_id) if owner_id else None
+        before = AuthoredSnapshot.capture(item)
         item.params["songId"] = song_id
         item.params.pop("recording", None)
         item.params.pop("recordingLengthMs", None)
-        item.updatedAt = self.item_service.now_ms()
-        item.updatedBy = owner.user_id if owner and owner.user_id else "system"
-        item.updatedByName = owner.username if owner and owner.username else "system"
-        item.version += 1
+        commit_item_mutation(
+            item,
+            before,
+            now_ms=self.host.item_service.now_ms(),
+            actor=(
+                owner.user_id if owner and owner.user_id else "system",
+                owner.username if owner and owner.username else "system",
+            ),
+            force_revision=True,
+        )
         self.host.request_state_save()
         await self.host.broadcast_item(item)
         if (
@@ -935,10 +953,13 @@ class PianoRuntime:
                 session = self.recording_state_by_item.get(item_id)
                 if session is None:
                     return
-                if self._recording_elapsed_ms(session) >= PIANO_RECORDING_MAX_MS:
+                if (
+                    self._recording_elapsed_ms(session, self._work.clock.now())
+                    >= PIANO_RECORDING_MAX_MS
+                ):
                     await self._finalize_piano_recording(item_id, notify_owner=True)
                     return
-                await asyncio.sleep(0.25)
+                await self._work.sleep(0.25)
         except asyncio.CancelledError:
             return
 
@@ -958,7 +979,7 @@ class PianoRuntime:
         song_payload = (
             payload
             if payload is not None
-            else self.item_service.piano_songs.get(song_id)
+            else self.recordings.songs.get(song_id)
             if song_id
             else None
         )
@@ -1121,7 +1142,7 @@ class PianoRuntime:
                 current_at_ms = int(event["t"])
                 delay_ms = max(0, current_at_ms - previous_at_ms)
                 if delay_ms > 0:
-                    await asyncio.sleep(delay_ms / 1000)
+                    await self._work.sleep(delay_ms / 1000)
                 current_item = self.items.get(item.id)
                 if not current_item or current_item.type != "piano":
                     break
@@ -1266,6 +1287,61 @@ class PianoRuntime:
             ):
                 await self.send_status(client, item_id=item.id, event="controls")
 
+    def commit_duplicate(self, item: WorldItem) -> None:
+        """Persist an independent recording only after generic placement validation.
+
+        Failed persistence removes the unpublished copy, leaving the source song
+        and world items intact.
+        """
+        source_song_id = str(item.params.get("songId", ""))
+        song = deepcopy(self.recordings.songs.get(source_song_id))
+        item.params["songId"] = str(uuid.uuid4()) if song is not None else ""
+        if song is None:
+            return
+        self.recordings.songs[item.params["songId"]] = song
+        if not self.recordings.save():
+            self.recordings.songs.pop(item.params["songId"], None)
+            raise ValueError("Could not save the copied recording. Please try again.")
+
+    def packet_handlers(self, services: RuntimeServices) -> dict:
+        """Register piano packets with their existing authoritative handlers."""
+        return {
+            ItemPianoNotePacket: self.handle_note,
+            ItemPianoRecordingPacket: self.handle_recording_action,
+        }
+
+    def project_item(self, item: WorldItem) -> dict:
+        """Project the accepted pitch mapping for the browser's piano controls."""
+        return {"pianoPitchMap": self.pitch_map(item)}
+
+    async def after_use(
+        self, services: RuntimeServices, client: ClientConnection, item: WorldItem
+    ) -> bool:
+        """Open a fresh piano session and publish its accepted controls."""
+        session_id = await services.item_sessions.open(
+            client, item.id, "piano", renew=True
+        )
+        if session_id is None:
+            await services.send_result(
+                client,
+                False,
+                "use",
+                "The item is no longer available here.",
+                item.id,
+            )
+            return False
+        await self.send_status(
+            client,
+            item_id=item.id,
+            event="use_mode_entered",
+            recording_state=self.recording_state_for(item.id),
+        )
+        return True
+
+    async def item_removed(self, item: WorldItem) -> None:
+        """Release item-owned resources through the shared lifecycle."""
+        self.remove_item(item)
+
     def remove_item(self, item: WorldItem) -> None:
         """Clear runtime and persisted recording state for a deleted piano."""
 
@@ -1280,9 +1356,9 @@ class PianoRuntime:
             if isinstance(auto_stop_task, asyncio.Task) and not auto_stop_task.done():
                 auto_stop_task.cancel()
         song_id = str(item.params.get("songId", "")).strip()
-        if song_id and song_id in self.item_service.piano_songs:
-            self.item_service.piano_songs.pop(song_id, None)
-            self.item_service.save_piano_songs()
+        if song_id and song_id in self.recordings.songs:
+            self.recordings.songs.pop(song_id, None)
+            self.recordings.save()
 
     async def client_disconnected(self, client: ClientConnection) -> None:
         """Release active keys and finalize recordings owned by a client."""
@@ -1294,6 +1370,13 @@ class PianoRuntime:
         for item_id, session in list(self.recording_state_by_item.items()):
             if session.get("ownerClientId") == client.id:
                 await self._finalize_piano_recording(item_id)
+
+    async def session_closed(
+        self, client: ClientConnection, session: ItemSession
+    ) -> None:
+        """Release this package's session state after the shared identity is retired."""
+        if session.kind == "piano":
+            await self.release_client_item(client, session.item_id, session.id)
 
     async def release_client_item(
         self, client: ClientConnection, item_id: str, session_id: str
@@ -1326,14 +1409,13 @@ class PianoRuntime:
     def shutdown(self) -> Awaitable[None]:
         """Cancel and await all active piano background tasks."""
 
-        tasks = list(self.playback_tasks_by_item.values())
-        tasks.extend(
-            task
-            for session in self.recording_state_by_item.values()
-            if isinstance((task := session.get("autoStopTask")), asyncio.Task)
-        )
         self.playback_tasks_by_item.clear()
         self.demo_owner_by_item.clear()
         self.recording_state_by_item.clear()
         self.active_keys_by_client.clear()
-        return cancel_and_join(tasks)
+        return self._work.close()
+
+
+def create_runtime(host: RuntimeServices) -> PianoRuntime:
+    """Bind this package runtime to shared authoritative item services."""
+    return PianoRuntime(host)

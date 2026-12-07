@@ -40,7 +40,9 @@ async def test_ready_snapshot_includes_current_world_roster_permissions_and_motd
     item = server.item_service.default_item(current, "widget")
     server.item_service.add_item(item)
     server.auth_service.set_user_role("joining", "admin")
-    server.motd = "The current message"
+    server.grid_settings.set(
+        "motd", "The current message", server.grid_settings.revision
+    )
 
     await send(world, client, type="welcome_ready")
     snapshot = world.transport.last_packet_of_type(client, WelcomePacket)

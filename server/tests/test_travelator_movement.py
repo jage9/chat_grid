@@ -451,7 +451,8 @@ async def test_walk_edge_sound_comes_from_the_server_once_per_contact(
     world, monkeypatch
 ):
     client = world.join("Walker", x=0, y=0)
-    observer = world.join("Observer")
+    observer = world.join("Observer", x=1, y=0)
+    distant = world.join("Distant", x=40, y=40)
     now = clock(world, monkeypatch)
     await walk(world, client, dx=-1)
     await walk(world, client, dx=-1)
@@ -462,6 +463,7 @@ async def test_walk_edge_sound_comes_from_the_server_once_per_contact(
     for listener in (client, observer):
         sounds = world.transport.packets_of_type(listener, WorldSoundPacket)
         assert len(sounds) == 1 and sounds[0].sound == "/sounds/wall.ogg"
+    assert world.transport.packets_of_type(distant, WorldSoundPacket) == []
     now[0] += world.server.movement_tick_ms * 2 + 1
     await walk(world, client, dx=-1)
     assert (

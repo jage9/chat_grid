@@ -12,7 +12,8 @@ from websockets.http11 import Request, Response
 
 from .builder_list import with_sort_key
 from .item_playback import emit_reference
-from .models import AmbianceUpsertPacket, WorldItem
+from .protocol_models.builder import AmbianceUpsertPacket
+from .protocol_models.items import WorldItem
 from .sound_library import (
     LINK_PERMISSION,
     UPLOAD_PERMISSION,

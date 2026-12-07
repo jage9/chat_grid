@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from typing import TypedDict
 
-from .models import (
+from .protocol_models.administration import (
     AccountDeletionChoice,
     AccountDeletionConfirmation,
     AdminRoleActions,
     AdminRoleMenuAction,
     AdminRoleNameField,
 )
-from .names import ROLE_NAME_MAX_LENGTH
+from .names import ROLE_NAME_MAX_LENGTH, ROLE_NAME_MIN_LENGTH
 
 
 class AdminMenuActionDefinition(TypedDict):
@@ -38,6 +38,7 @@ ADMIN_ROLE_ACTIONS = AdminRoleActions(
         label="Add role",
         tooltip="Create a new role.",
         fieldLabel="Role name",
+        minLength=ROLE_NAME_MIN_LENGTH,
         maxLength=ROLE_NAME_MAX_LENGTH,
     ),
     replacement=AdminRoleMenuAction(

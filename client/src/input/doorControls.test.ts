@@ -7,9 +7,6 @@ sharedDoorFields.find(row => row.id === 'pin')!.pinPolicy = sharedPinPolicy;
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDoorControls } from './doorControls';
-import {
-  wallAcousticMixBetween,
-} from '../state/structureGeometry';
 import type { WallStructure } from '../state/gameState';
 import type { DoorActionTarget } from '../state/doorActions';
 import type { OptionSelectorRequest } from './optionSelector';
@@ -58,6 +55,22 @@ afterEach(() => {
 });
 
 describe('door controls', () => {
+  it('keeps replacement door ownership when an older parent releases and retires its late callbacks', () => {
+    const choose = vi.fn<(request: OptionSelectorRequest) => void>(), closeChoice = vi.fn(() => true), sendBuilder = vi.fn();
+    const controls = createDoorControls({ sendBuilder, getFields: () => sharedDoorFields, send: vi.fn(), blip: vi.fn(),
+      textState: { nicknameInput: '', cursorPos: 0 }, applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(),
+      setMode: vi.fn(), getMode: () => 'normal', getWall: () => wall, choose, closeChoice, confirm: vi.fn(),
+      status: vi.fn(), normal: vi.fn(), focusGrid: vi.fn(), cue: vi.fn(), keypadSound: vi.fn().mockResolvedValue(undefined) });
+    const oldRelease = controls.edit(wall, vi.fn());
+    const currentRelease = controls.edit(wall, vi.fn()); oldRelease();
+    controls.handleAuthoringResult({ type: 'builder_authoring_result', requestId: sendBuilder.mock.lastCall![0].requestId,
+      kind: 'wall', action: 'inspect', ok: true, message: '', entity: { ...wall, doorActions: [{ id: 'add', label: 'Add' }] } });
+    const request = choose.mock.lastCall![0]; expect(request.title).toBe('Wall doors');
+    currentRelease(); expect(closeChoice).toHaveBeenCalledExactlyOnceWith(request);
+    const count = sendBuilder.mock.calls.length; request.onSelect('add');
+    expect(sendBuilder).toHaveBeenCalledTimes(count);
+  });
+
   it('uses grid placement choices and binds creation to the inspected wall revision', () => {
     const choose = vi.fn<(request: OptionSelectorRequest) => void>();
     const sendBuilder = vi.fn();
@@ -141,17 +154,10 @@ describe('door controls', () => {
     controls.close();
     controls.result(reply);
     expect(status).not.toHaveBeenCalled();
-    controls.result({ ...reply, ok: false, message: 'The door changed. Try again.' });
-    expect(status).toHaveBeenLastCalledWith('The door changed. Try again.');
+    controls.result({ ...reply, ok: false, message: 'Door changed. Review and retry.' });
+    expect(status).toHaveBeenLastCalledWith('Door changed. Review and retry.');
   });
 
-  it('interpolates acoustics from the published door state', () => {
-    const listener = { x: 1, y: 1, z: 0 };
-    const source = { x: 1, y: 2, z: 0 };
-    expect(wallAcousticMixBetween([wall], listener, source).gain).toBe(wall.soundTransmission);
-    const opened = { ...wall, doors: [{ ...wall.doors![0], isOpen: true }] };
-    expect(wallAcousticMixBetween([opened], listener, source).gain).toBe(1);
-  });
 
   it.each([true, false])('plays the server result after four beeps and a pause (accepted: %s)', async (ok) => {
     vi.useFakeTimers();
@@ -218,7 +224,7 @@ describe('door controls', () => {
 function interactionSetup() {
   const send = vi.fn();
   const status = vi.fn();
-  let mode: import('../state/gameState').GameMode = 'normal';
+  let mode: import('../state/interfaceState').GameMode = 'normal';
   const setMode = vi.fn((value: typeof mode) => { mode = value; });
   const controls = createDoorControls({ sendBuilder: vi.fn(), getFields: () => sharedDoorFields,
     send, status, setMode, getMode: () => mode,

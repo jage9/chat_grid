@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .client import ClientConnection
-from .models import BroadcastPositionPacket
+from .protocol_models.player import BroadcastPositionPacket
 
 
 def floor_acoustic_zone_id(z: int) -> str:
@@ -12,18 +12,9 @@ def floor_acoustic_zone_id(z: int) -> str:
     return f"floor:{z}"
 
 
-def elevator_acoustic_zone_id(item_id: str) -> str:
-    """Return the stable acoustic-zone identifier for one elevator cabin."""
-
-    return f"elevator:{item_id}"
-
-
 def client_acoustic_zone_id(client: ClientConnection) -> str:
-    """Return the client's current cabin or floor acoustic zone."""
-
-    if client.elevator_id:
-        return elevator_acoustic_zone_id(client.elevator_id)
-    return floor_acoustic_zone_id(client.z)
+    """Return package-committed enclosure membership or the current floor."""
+    return client.acoustic_enclosure_zone_id or floor_acoustic_zone_id(client.z)
 
 
 def client_position_packet(client: ClientConnection) -> BroadcastPositionPacket:

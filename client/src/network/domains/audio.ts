@@ -1,0 +1,126 @@
+/** audio wire schemas and decoder policies. */
+import { z } from 'zod';
+
+export const itemSoundPlaybackSchema = z.object({
+  kind: z.enum(['recording', 'stream', 'playlist']),
+  url: z.string().nullish(),
+  entryKind: z.enum(['recording', 'stream']).nullish(),
+  entryName: z.string().nullish(),
+  sequence: z.number().int().positive().nullish(),
+  actionRevision: z.number().int().positive().nullish(),
+  elapsedMs: z.number().int().nonnegative(),
+  duration: z.number().positive().nullish(),
+  repeat: z.enum(['off', 'one', 'all']).nullish(),
+  shuffle: z.boolean().nullish(),
+});
+
+export const effectStageSchema = z.object({
+  effect: z.enum(['reverb', 'echo', 'flanger', 'low_pass', 'high_pass', 'distortion', 'tremolo', 'ring_modulation', 'wah', 'delay']),
+  value: z.number(), amount: z.number(), bypass: z.boolean(),
+});
+
+export const voiceAcousticsSchema = z.object({
+  type: z.literal('voice_acoustics'),
+  allowedListenerIds: z.array(z.string()),
+  sources: z.array(z.object({
+    sourceEnvironmentId: z.string().nullish(), listenerEnvironmentId: z.string().nullish(),
+    id: z.string(),
+    gain: z.number().min(0).max(1),
+    lowpassHz: z.number().min(20).max(20_000),
+    barriers: z.array(z.object({
+      soundTransmission: z.number().min(0).max(1),
+      occlusionLowpassHz: z.number().min(20).max(20_000),
+      strength: z.number().min(0).max(1),
+      phase: z.object({
+        id: z.number().int(), state: z.enum(['opening', 'arriving', 'closing']),
+        elapsedMs: z.number().nonnegative(), durationMs: z.number().positive(),
+      }).nullish(),
+    })),
+  })),
+});
+
+export type VoiceAcousticSource = z.infer<typeof voiceAcousticsSchema>['sources'][number];
+
+export const worldAcousticsSchema = z.object({
+  type: z.literal('world_acoustics'), reset: z.boolean(),
+  listenerContext: z.object({ environmentId: z.string().nullish() }).optional(),
+  upserts: z.array(voiceAcousticsSchema.shape.sources.element.extend({
+    x: z.number().finite(), y: z.number().finite(), z: z.number().finite(), acousticZoneId: z.string(),
+  })),
+  removedIds: z.array(z.string()),
+});
+
+export type WorldAcousticsMessage = z.infer<typeof worldAcousticsSchema>;
+
+const worldSoundAdmission = {
+  sourceEnvironmentId: z.string().nullish(), listenerEnvironmentId: z.string().nullish(),
+  playbackId: z.string().min(1).optional(),
+  acousticAdmission: z.enum(['accepted', 'denied']).optional(),
+  acousticPlan: worldAcousticsSchema.shape.upserts.element.nullish(),
+};
+
+export const worldSoundInterestResultSchema = z.object({
+  type: z.literal('world_sound_interest_result'), playbackId: z.string(),
+  action: z.enum(['begin', 'release']), accepted: z.boolean(),
+});
+
+export const itemUseSoundSchema = z.object({
+  ...worldSoundAdmission,
+  type: z.literal('item_use_sound'),
+  itemId: z.string(),
+  sound: z.string(),
+  x: z.number().int(),
+  y: z.number().int(),
+  z: z.number().int(),
+  acousticZoneId: z.string().min(1),
+  range: z.number().int().positive().optional(),
+});
+
+export const itemClockAnnounceSchema = z.object({
+  ...worldSoundAdmission,
+  type: z.literal('item_clock_announce'),
+  itemId: z.string(),
+  sounds: z.array(z.string()),
+  x: z.number().int(),
+  y: z.number().int(),
+  z: z.number().int(),
+  acousticZoneId: z.string().min(1),
+  range: z.number().int().positive().optional(),
+});
+
+export const itemPianoNoteSchema = z.object({
+  type: z.literal('item_piano_note'),
+  itemId: z.string(),
+  senderId: z.string(),
+  keyId: z.string(),
+  midi: z.number().int().min(0).max(127),
+  on: z.boolean(),
+  instrument: z.string(),
+  voiceMode: z.enum(['mono', 'poly']),
+  octave: z.number().int().min(-2).max(2),
+  attack: z.number().int().min(0).max(100),
+  decay: z.number().int().min(0).max(100),
+  release: z.number().int().min(0).max(100),
+  brightness: z.number().int().min(0).max(100),
+  x: z.number().int(),
+  y: z.number().int(),
+  z: z.number().int(),
+  emitRange: z.number().int().min(1),
+});
+
+export const worldSoundSchema = z.object({
+  ...worldSoundAdmission,
+  type: z.literal('world_sound'),
+  sound: z.string(),
+  x: z.number().int(),
+  y: z.number().int(),
+  z: z.number().int(),
+  acousticZoneId: z.string().min(1),
+  range: z.number().int().positive().optional(),
+  doorOrientation: z.enum(['horizontal', 'vertical']).optional(),
+  actorId: z.string().optional(), localFeedback: z.boolean().optional(), gain: z.number().nonnegative().optional(),
+});
+
+export const audioMessages = [worldAcousticsSchema, worldSoundInterestResultSchema, voiceAcousticsSchema, itemUseSoundSchema, itemClockAnnounceSchema, itemPianoNoteSchema, worldSoundSchema] as const;
+
+export type AudioMessage = z.infer<(typeof audioMessages)[number]>;

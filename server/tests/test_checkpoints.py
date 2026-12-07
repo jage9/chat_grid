@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
-import app.server as server_module
+from app.protocol_models.items import ItemActionResultPacket
+from app.protocol_models.player import BroadcastPositionPacket, TeleportTransitionPacket
+from app.items.types.piano.songs import PIANO_SONGS
 from app.models import CheckpointResultPacket, WorldRestoredPacket
 from app.checkpoint_ui import checkpoint_ui
 
@@ -172,7 +174,9 @@ async def test_permissions_and_stale_restore_are_enforced(make_world, tmp_path: 
             worldRevision=preview.preview.worldRevision,
         )
     ).ok
-    world.server.item_service.piano_songs["new-song"] = {"title": "New song"}
+    world.server.item_service.dataset(PIANO_SONGS).songs["new-song"] = {
+        "title": "New song"
+    }
     world.server._request_state_save()
     pending_save = world.server._pending_state_save_handle
     failed = await request(
@@ -185,7 +189,7 @@ async def test_permissions_and_stale_restore_are_enforced(make_world, tmp_path: 
     assert not failed.ok
     assert failed.preview is not None
     assert failed.preview.worldRevision != preview.preview.worldRevision
-    assert "new-song" in world.server.item_service.piano_songs
+    assert "new-song" in world.server.item_service.dataset(PIANO_SONGS).songs
     assert world.server._pending_state_save_handle is pending_save
     assert not world.transport.packets_of_type(admin, WorldRestoredPacket)
 
@@ -208,60 +212,124 @@ async def test_checkpoint_failure_returns_message_without_live_changes(
 
 
 @pytest.mark.asyncio
-async def test_restore_finishes_before_gate_reopens_when_requester_is_cancelled(
+async def test_multiplayer_restore_drains_peer_intents_and_retires_delayed_travel(
     make_world, tmp_path: Path, monkeypatch
 ):
     world = make_world(state_file=tmp_path / "items.json")
-    owner = world.join("Owner")
-    saved = await request(world, owner, "capture")
-    assert saved.checkpoints
+    server = world.server
+    owner, editor, walker, traveler = [
+        world.join(name, x=12, y=12)
+        for name in ("Builder", "Editor", "Walker", "Traveler")
+    ]
+    widget = server.item_service.default_item(owner, "widget")
+    pad = server.item_service.default_item(owner, "teleporter")
+    pad.params["destination"] = "20, 21, 0"
+    server.item_service.add_item(widget)
+    server.item_service.add_item(pad)
+    original_title = widget.title
+
+    async def send(actor, packet_type, **fields):
+        await server._handle_message(actor, json.dumps({"type": packet_type, **fields}))
+
+    async def edit(version, title):
+        await send(
+            editor,
+            "item_update",
+            itemId=widget.id,
+            fieldEdit={
+                "field": "title",
+                "operation": "set",
+                "value": title,
+                "expectedVersion": version,
+            },
+        )
+        return world.transport.last_packet_of_type(editor, ItemActionResultPacket)
+
+    saved = await request(world, owner, "capture", label="Original layout")
+    assert saved.ok and saved.checkpoints
     identifier = saved.checkpoints[0].id
     preview = await request(world, owner, "preview", checkpointId=identifier)
     assert preview.preview
-    entered = asyncio.Event()
-    release = asyncio.Event()
-    reconcile = server_module.reconcile_world_restore
+    assert (await edit(widget.version, "New layout")).ok
+    edited_version = widget.version
+    refused = await request(
+        world,
+        owner,
+        "restore",
+        checkpointId=identifier,
+        worldRevision=preview.preview.worldRevision,
+    )
+    assert not refused.ok and refused.preview
+    assert "world changed" in refused.message.lower()
+    assert server.items[widget.id].title == "New layout"
 
-    async def pause_reconcile(server, landings):
-        entered.set()
-        await release.wait()
-        await reconcile(server, landings)
+    travel_release = asyncio.Event()
 
-    monkeypatch.setattr(server_module, "reconcile_world_restore", pause_reconcile)
+    async def wait_midpoint(_delay):
+        await travel_release.wait()
+
+    monkeypatch.setattr(server.item_runtime.teleport, "_sleep", wait_midpoint)
+    await send(traveler, "item_use", itemId=pad.id)
+    assert server.item_runtime.teleport.is_active(traveler)
+    travel_task = server.item_runtime.teleport._tasks[traveler.id]
+    entered, release = asyncio.Event(), asyncio.Event()
+    deliver = world.transport.deliver
+
+    async def pause_snapshot(client, packet):
+        if client is owner and isinstance(packet, WorldRestoredPacket):
+            entered.set()
+            await release.wait()
+        return await deliver(client, packet)
+
+    async def disconnect():
+        traveler.revoked = True
+        async with server._world_gate.operation():
+            await server._disconnect_client(traveler)
+
+    monkeypatch.setattr(world.transport, "deliver", pause_snapshot)
+    world.transport.clear()
     restore = asyncio.create_task(
-        world.server._handle_message(
+        request(
+            world,
             owner,
-            json.dumps(
-                {
-                    "type": "checkpoint_action",
-                    "action": "restore",
-                    "checkpointId": identifier,
-                    "worldRevision": preview.preview.worldRevision,
-                }
-            ),
+            "restore",
+            checkpointId=identifier,
+            worldRevision=refused.preview.worldRevision,
         )
     )
-    await entered.wait()
-    restore.cancel()
-    turn = asyncio.create_task(
-        world.server._handle_message(
-            owner,
-            json.dumps(
-                {
-                    "type": "turn",
-                    "direction": "right",
-                }
-            ),
-        )
-    )
-    await asyncio.sleep(0)
-    assert not turn.done()
-    release.set()
+    try:
+        async with asyncio.timeout(5):
+            await entered.wait()
+        restore.cancel()
+        queued_edit = asyncio.create_task(edit(edited_version, "Stale menu"))
+        move = asyncio.create_task(send(walker, "move", dx=1, dy=0))
+        left = asyncio.create_task(disconnect())
+        await asyncio.sleep(0)
+        assert not any(task.done() for task in (restore, queued_edit, move, left))
+        assert (walker.x, walker.y) == (12, 12)
+    finally:
+        release.set()
+        travel_release.set()
     with pytest.raises(asyncio.CancelledError):
         await restore
-    await turn
+    edited, _, _ = await asyncio.gather(queued_edit, move, left)
+    assert not edited.ok
     assert world.transport.last_packet_of_type(owner, CheckpointResultPacket).ok
-    assert world.transport.packets_of_type(owner, WorldRestoredPacket)
+    assert server.items[widget.id].title == original_title
+    assert (walker.x, walker.y, walker.z) == (13, 12, 0)
+    assert (traveler.x, traveler.y, traveler.z) == (12, 12, 0)
+    assert traveler.websocket not in server.clients
+    assert travel_task.done() and not server.item_runtime.teleport.is_active(traveler)
+    assert not world.transport.packets_of_type(traveler, TeleportTransitionPacket)
+    observed = [
+        packet.type
+        for packet in world.transport.packets_to(editor)
+        if isinstance(packet, WorldRestoredPacket)
+        or (isinstance(packet, BroadcastPositionPacket) and packet.id == walker.id)
+    ]
+    assert observed == ["world_restored", "update_position"]
+    assert (await edit(server.items[widget.id].version, "Fresh menu")).ok
+    assert server.items[widget.id].title == "Fresh menu"
 
 
 @pytest.mark.asyncio

@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 from ..plugin_helpers import build_item_module
+from ...emitter_capability import emitter_capability
 from . import actions, definition, validator
+from .audio_sources import audio_sources
+from .songs import PIANO_SONGS
 
 ITEM_TYPE_PLUGIN = {
+    "datasets": (PIANO_SONGS,),
+    "runtime_factory": "create_runtime",
     "type": "piano",
+    "audio_sources": audio_sources,
     "order": 30,
     "module": build_item_module(
         definition,
+        capabilities=(emitter_capability(definition, always_visible=("emitRange",)),),
         validate_update=validator.validate_update,
         use_item=actions.use_item,
-        always_visible_emit_keys=("emitRange",),
     ),
 }

@@ -202,4 +202,4 @@ def test_platform_removal_preserves_belt_support(world):
     staged = PlatformService(state_file=None)
     staged.platforms.pop("ground")
     with pytest.raises(ValueError, match="platform support"):
-        server._validate_platform_world(staged, relocate_players=True)
+        server.builder_domain.platforms.validate_world(staged, relocate_players=True)

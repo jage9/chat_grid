@@ -1,8 +1,13 @@
 """Exercise effect controls using the same websocket operations as the browser."""
 
+import asyncio
 import json
 
+import pytest
+
 from app.models import AmbianceRegion
+from app.models import NamedRegion
+from app.rectangle_editor import public_entity
 
 
 async def edit(
@@ -37,6 +42,37 @@ async def edit(
         for p in reversed(world.transport.packets_to(actor))
         if isinstance(p, dict) and p.get("type") == "effect_editor_result"
     )
+
+
+@pytest.mark.parametrize("change", ["permission", "removed"])
+async def test_world_effect_edit_waits_and_rechecks_state_after_checkpoint(
+    world, change
+):
+    actor = world.join("Editor", permissions={"item.edit.own"})
+    item = world.server.item_service.default_item(actor, "teleporter")
+    world.server.item_service.add_item(item)
+    opened = await edit(world, actor, "item", item.id)
+    async with world.server._world_gate.operation(exclusive=True):
+        task = asyncio.create_task(
+            edit(world, actor, "item", item.id, "add", "add:delay", opened["revision"])
+        )
+        await asyncio.sleep(0)
+        assert not task.done()
+        assert item.params.get("emitEffects", []) == []
+        if change == "permission":
+            actor.permissions = set()
+        else:
+            world.server.items.pop(item.id)
+    result = await task
+    assert not result["ok"]
+    assert item.params.get("emitEffects", []) == []
+
+
+async def test_local_voice_preferences_remain_available_during_checkpoint(world):
+    actor = world.join("Speaker")
+    async with world.server._world_gate.operation(exclusive=True):
+        result = await asyncio.wait_for(edit(world, actor, "voice"), timeout=1)
+    assert result["ok"]
 
 
 async def test_item_effects_are_live_revision_bound_and_permission_checked(world):
@@ -265,3 +301,48 @@ async def test_voice_shortcuts_preserve_fine_delay_and_existing_coarse_levels(wo
             voice=state["chain"],
         )
         assert state["ok"] and state["chain"][0]["value"] == initial
+
+
+@pytest.mark.parametrize(
+    "target,permission",
+    [("platform", "world.platform.edit"), ("region", "world.structure.edit")],
+)
+async def test_environment_effects_use_shared_editor_and_recheck_revision_permission(
+    world, target, permission
+):
+    actor = world.join("Builder", permissions={permission})
+    if target == "platform":
+        entity = world.server.platform_service.platforms["ground"]
+    else:
+        entity = NamedRegion(
+            id="environment",
+            name="Environment",
+            floorZ=0,
+            startX=0,
+            startY=0,
+            endX=4,
+            endY=4,
+        )
+        world.server.region_service.regions[entity.id] = entity
+    projected = public_entity(world.server, entity)
+    effects = next(
+        row for row in projected.editor.fields if row["valueType"] == "effects"
+    )
+    assert effects["value"] == 0 and effects["displayValue"] == "0 effects"
+    opened = await edit(world, actor, target, entity.id)
+    assert opened["ok"]
+    added = await edit(
+        world, actor, target, entity.id, "add", "add:reverb", opened["revision"]
+    )
+    assert added["ok"] and entity.effects[0].effect == "reverb"
+    stale = await edit(
+        world, actor, target, entity.id, "0", "remove", opened["revision"]
+    )
+    assert stale["message"] == "Effects changed. Review and retry."
+    assert len(entity.effects) == 1
+    actor.permissions = set()
+    denied = await edit(
+        world, actor, target, entity.id, "0", "remove", added["revision"]
+    )
+    assert not denied["ok"] and len(entity.effects) == 1
+    assert "no longer editable" in denied["message"]

@@ -1,0 +1,69 @@
+/** Administration wire schemas and decoder policies. */
+import { z } from 'zod';
+import { actionMetadataSchema } from './common';
+
+export const adminRoleSummarySchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  isSystem: z.boolean(),
+  userCount: z.number().int().nonnegative(),
+  permissions: z.array(z.string()),
+  replacementRoles: z.array(z.string()),
+  permissionEditDenial: z.string().nullish(),
+  deleteAction: z.object({
+    label: z.string(),
+    tooltip: z.string(),
+    unavailableMessage: z.string().optional(),
+  }),
+});
+
+export const adminRolesListSchema = z.object({
+  type: z.literal('admin_roles_list'),
+  requestId: z.string().optional(),
+  roles: z.array(adminRoleSummarySchema),
+  permissionKeys: z.array(z.string()),
+  permissionTooltips: z.record(z.string(), z.string()).optional(),
+  roleActions: z.object({
+    add: z.object({ label: z.string(), tooltip: z.string(), fieldLabel: z.string(), minLength: z.number().int().nonnegative(), maxLength: z.number().int().positive() }),
+    replacement: z.object({ label: z.string(), tooltip: z.string() }),
+  }),
+});
+
+export const adminUsersListSchema = z.object({
+  type: z.literal('admin_users_list'),
+  requestId: z.string().optional(),
+  users: z.array(
+    z.object({
+      id: z.string(),
+      username: z.string(),
+      role: z.string(),
+      status: z.enum(['active', 'disabled']),
+      label: z.string(),
+      deleteConfirmation: z.object({ title: z.string(), choices: z.array(actionMetadataSchema) }).nullish(),
+      lastSeenAt: z.number().int().nonnegative(),
+      online: z.boolean(),
+    }),
+  ),
+});
+
+export const adminActionResultSchema = z.object({
+  type: z.literal('admin_action_result'),
+  requestId: z.string().optional(),
+  ok: z.boolean(),
+  action: z.enum([
+    'role_create',
+    'role_update_permissions',
+    'role_delete',
+    'user_list',
+    'user_set_role',
+    'user_ban',
+    'user_unban',
+    'user_delete',
+  ]),
+  message: z.string(),
+  permissionValue: z.object({ role: z.string(), permission: z.string(), enabled: z.boolean() }).nullish(),
+});
+
+export const administrationMessages = [adminRolesListSchema, adminUsersListSchema, adminActionResultSchema] as const;
+
+export type AdministrationMessage = z.infer<(typeof administrationMessages)[number]>;

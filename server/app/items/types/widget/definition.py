@@ -5,6 +5,7 @@ from __future__ import annotations
 from ....item_geometry import ITEM_SPAN_LIMIT
 
 LABEL = "widget"
+VARIABLE_BOUNDS = True
 TOOLTIP = "An object with a configurable area, emitted audio and a sound when used."
 EDITABLE_PROPERTIES: tuple[str, ...] = (
     "title",
@@ -12,18 +13,9 @@ EDITABLE_PROPERTIES: tuple[str, ...] = (
     "depth",
     "height",
     "enabled",
-    "directional",
-    "facing",
-    "emitRange",
-    "emitVolume",
-    "emitSoundSpeed",
-    "emitSoundTempo",
-    "emitInitialDelay",
-    "emitLoopDelay",
-    "emitEffects",
     "useSound",
-    "emitSound",
 )
+
 CAPABILITIES: tuple[str, ...] = ("editable", "carryable", "deletable", "usable")
 USE_SOUND: str | None = None
 EMIT_SOUND: str | None = None

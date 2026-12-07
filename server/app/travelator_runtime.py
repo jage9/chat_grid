@@ -8,8 +8,8 @@ from dataclasses import dataclass
 import logging
 
 from .client import ClientConnection
-from .models import Travelator
-from .runtime_tasks import cancel_and_join
+from .protocol_models.spaces import Travelator
+from .runtime_tasks import RuntimeTasks
 from .travelator_service import TravelatorService
 from .world_gate import WorldMutationGate
 
@@ -40,6 +40,7 @@ class TravelatorRuntime:
         gate: WorldMutationGate,
     ) -> None:
         """Bind the shared world rules and delivery, with injectable test time."""
+        self._work = RuntimeTasks()
         self.service = service
         self.clients = clients
         self.now_ms = now_ms
@@ -58,15 +59,24 @@ class TravelatorRuntime:
     def start(self) -> None:
         """Start one server clock for all riders."""
         if not self.running:
-            self._task = asyncio.create_task(self._run())
+            self._task = self._work.periodic(
+                "runtime",
+                0.02,
+                self.tick,
+                first="after_delay",
+                cadence="fixed_delay",
+                on_error=lambda error: LOGGER.error(
+                    "Travelator tick failed", exc_info=error
+                ),
+            )
 
     def stop(self) -> Awaitable[None]:
         """Retire movement and clear transient boarding on shutdown or restore."""
-        task, self._task = self._task, None
+        self._task = None
         self._riders.clear()
         for client in self.clients():
             client.riding_travelator_id = None
-        return cancel_and_join([task] if task is not None else [])
+        return self._work.close()
 
     def release_client(self, client: ClientConnection) -> None:
         """Forget transient movement when a connection leaves the world."""
@@ -125,11 +135,3 @@ class TravelatorRuntime:
                 continue
             rider.last_step_ms = now
             await self.advance(client, belt)
-
-    async def _run(self) -> None:
-        while True:
-            await asyncio.sleep(0.02)
-            try:
-                await self.tick()
-            except Exception:
-                LOGGER.exception("Travelator tick failed")

@@ -143,14 +143,53 @@ async def test_moving_and_other_occupied_elevators_hide_delete_and_recheck(
         owner, json.dumps({"type": "item_delete", "itemId": item.id})
     )
     assert item.id in world.server.item_service.items
+    denied = world.transport.last_packet_of_type(owner, ItemActionResultPacket)
     assert (
-        world.transport.last_packet_of_type(owner, ItemActionResultPacket).ok is False
+        not denied.ok
+        and denied.message == "The elevator cannot be deleted while moving or occupied."
     )
     rider.elevator_id = None
     item.params["state"] = "moving"
     assert "delete" not in {
         action.id for action in (await actions(world, owner, item.id))[item.id]
     }
+
+
+async def test_package_delete_reason_and_unrelated_floor_parameter(world: World):
+    owner = world.join("Builder")
+    server = world.server
+    reason = None
+
+    class Example:
+        def prepare_add(self, client, item):
+            item.params["floorZs"] = [999]
+
+        def delete_error(self, item):
+            return reason
+
+        async def shutdown(self):
+            pass
+
+    server.item_runtime.runtimes["widget"] = Example()
+    await server._handle_message(
+        owner, json.dumps({"type": "item_add", "itemType": "widget"})
+    )
+    created = world.transport.last_packet_of_type(owner, ItemActionResultPacket)
+    assert created.ok and created.itemId is not None
+    item = server.items[created.itemId]
+    assert item.params["floorZs"] == [999]
+    assert "delete" in {
+        row.id for row in (await actions(world, owner, item.id))[item.id]
+    }
+    reason = "Release the example before deleting it."
+    assert "delete" not in {
+        row.id for row in (await actions(world, owner, item.id))[item.id]
+    }
+    await server._handle_message(
+        owner, json.dumps({"type": "item_delete", "itemId": item.id})
+    )
+    denied = world.transport.last_packet_of_type(owner, ItemActionResultPacket)
+    assert not denied.ok and denied.message == reason and item.id in server.items
 
 
 @pytest.mark.asyncio

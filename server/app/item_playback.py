@@ -7,7 +7,8 @@ import random
 from dataclasses import dataclass, field
 from typing import Literal
 
-from .models import ItemSoundPlayback, WorldItem
+from .protocol_models.audio import ItemSoundPlayback
+from .protocol_models.items import WorldItem
 from .sound_library import SoundLibrary
 from .sound_sources import PlaylistEntry
 
@@ -130,7 +131,7 @@ class ItemPlayback:
             or source is None
             or expected_revision != state.action_revision
         ):
-            raise ValueError("This playlist changed. Open the item actions again.")
+            raise ValueError("Playlist changed. Reopen item actions.")
         if action == "repeat":
             next_modes: dict[RepeatMode, RepeatMode] = {
                 "off": "one",

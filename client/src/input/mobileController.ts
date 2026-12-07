@@ -1,6 +1,6 @@
 import { isContextMenuShortcut, opensActionMenu, type ModeInput } from './commandTypes';
 import { createKeyboardContextMenuGuard, isKeyboardContextMenu } from './contextMenuController';
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 
 type DirectionCode = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 
@@ -8,7 +8,7 @@ export type MobileTextEntry = {
   label: string;
   value: string;
   maxLength: number;
-  inputMode: 'text' | 'decimal' | 'numeric';
+  inputMode: 'text' | 'decimal' | 'numeric' | 'url';
   secret?: boolean;
   submitLabel: string;
 };
@@ -52,6 +52,8 @@ type MobileControllerDeps = {
   getMode: () => GameMode;
   getMuted: () => boolean;
   getCommands: () => MobileCommand[];
+  getCommandContext?: () => string;
+  isCommandAvailable?: (id: string) => boolean;
   /** Fetches current server-owned menu rows before opening touch commands. */
   requestCommands?: (apply: (commands: MobileCommand[]) => void) => void;
   canRequestCommands?: (mode: GameMode) => boolean;
@@ -63,6 +65,7 @@ type MobileControllerDeps = {
   focusGrid: () => void;
   toggleMute: () => void;
   getTextEntry: () => MobileTextEntry | null;
+  canFocusTextEntry?: () => boolean;
   setTextEntry: (value: string, cursor: number) => void;
   loadEnabled: () => boolean | null;
   saveEnabled: (value: boolean) => void;
@@ -90,10 +93,11 @@ export function setupMobileControls(deps: MobileControllerDeps): MobileControlle
   let renderedTextLabel = '';
   let renderedTextMode: GameMode | null = null;
   let renderedSnapshot = '';
+  let textFocusGeneration = 0;
   let commandReturnFocus: HTMLElement = deps.dom.commands;
   let commandOpenedFromSelectedUser = false;
   let commandRequest = 0;
-  let commandRequestMode: GameMode | null = null;
+  let commandContext: string | null = null;
   const activeDirections = new Map<number, DirectionCode>();
 
   const directionButtons: Array<[HTMLButtonElement, DirectionCode]> = [
@@ -119,14 +123,24 @@ export function setupMobileControls(deps: MobileControllerDeps): MobileControlle
 
   function closeCommandDialog(): void {
     commandRequest += 1;
-    commandRequestMode = null;
+    commandContext = null;
     if (deps.dom.commandDialog.open) deps.dom.commandDialog.close();
     if (deps.dom.commandTitle) deps.dom.commandTitle.textContent = 'Commands';
     commandOpenedFromSelectedUser = false;
   }
 
-  function openCommandDialog(commands = deps.getCommands(), title = 'Commands', returnFocus?: HTMLElement): void {
+  function currentCommandContext(): string {
+    return deps.getCommandContext?.() ?? `${deps.getMode()}:${deps.getSelectedUserLabel?.() ?? ''}`;
+  }
+
+  function restoreCommandFocus(): void {
+    if (commandReturnFocus.isConnected && !commandReturnFocus.hidden) commandReturnFocus.focus();
+    if (document.activeElement !== commandReturnFocus && deps.getRunning()) deps.focusGrid();
+  }
+
+  function openCommandDialog(commands: MobileCommand[], title: string, returnFocus: HTMLElement): void {
     if (commands.length === 0 || deps.dom.commandDialog.open) return;
+    const owner = commandRequest;
     deps.dom.commandList.replaceChildren();
     const sections = new Map<string, MobileCommand[]>();
     for (const command of commands) {
@@ -147,10 +161,16 @@ export function setupMobileControls(deps: MobileControllerDeps): MobileControlle
         button.title = command.tooltip;
         button.dataset['commandId'] = command.id;
         button.addEventListener('click', () => {
+          if (owner !== commandRequest || !deps.dom.commandDialog.open) return;
+          const current = deps.getRunning() && commandContext === currentCommandContext();
+          const allowed = current && (deps.isCommandAvailable?.(command.id) ?? true);
           closeCommandDialog();
+          if (!allowed) { restoreCommandFocus(); return; }
           void command.run();
           sync();
-          if (!enabled && deps.getTextEntry()) deps.focusGrid();
+          if (deps.getTextEntry()) {
+            if (!enabled) deps.focusGrid();
+          } else if (current && document.activeElement === document.body) restoreCommandFocus();
         });
         deps.dom.commandList.appendChild(button);
       }
@@ -158,25 +178,23 @@ export function setupMobileControls(deps: MobileControllerDeps): MobileControlle
     if (deps.dom.commandTitle) deps.dom.commandTitle.textContent = title;
     deps.dom.commandDialog.showModal();
     deps.dom.commandList.querySelector<HTMLButtonElement>('button')?.focus();
-    commandReturnFocus = returnFocus ?? deps.dom.commands;
+    commandReturnFocus = returnFocus;
     commandOpenedFromSelectedUser = returnFocus === deps.dom.selectedUserRow;
   }
 
   function requestCommandDialog(title: string, returnFocus: HTMLElement): void {
     if (deps.dom.commandDialog.open) return;
     returnFocus.focus();
-    const mode = deps.getMode();
+    const context = currentCommandContext();
     const request = ++commandRequest;
-    commandRequestMode = mode;
+    commandContext = context;
     const open = (commands: MobileCommand[]) => {
       if (request !== commandRequest) return;
-      if (!deps.getRunning() || deps.getMode() !== mode
-        || commandRequestMode !== mode || document.activeElement !== returnFocus) {
-        commandRequestMode = null;
+      if (!deps.getRunning() || currentCommandContext() !== context
+        || commandContext !== context || document.activeElement !== returnFocus || !commands.length) {
+        commandContext = null;
         return;
       }
-      commandRequestMode = null;
-      if (!commands.length) return;
       openCommandDialog(commands, title, returnFocus);
     };
     if (deps.requestCommands) deps.requestCommands(open);
@@ -186,6 +204,7 @@ export function setupMobileControls(deps: MobileControllerDeps): MobileControlle
   function syncTextEntry(config: MobileTextEntry | null): boolean {
     deps.dom.textForm.classList.toggle('hidden', config === null);
     if (!config) {
+      textFocusGeneration += 1;
       renderedTextMode = null;
       renderedTextLabel = '';
       deps.dom.textInput.value = '';
@@ -205,9 +224,14 @@ export function setupMobileControls(deps: MobileControllerDeps): MobileControlle
       renderedTextMode = mode;
       renderedTextLabel = config.label;
       deps.dom.textInput.value = config.value;
+      const owner = ++textFocusGeneration;
       requestAnimationFrame(() => {
+        if (owner !== textFocusGeneration || !deps.getRunning() || !enabled || deps.getMode() !== mode
+          || deps.canFocusTextEntry?.() === false) return;
+        const current = deps.getTextEntry();
+        if (!current || current.label !== config.label) return;
         deps.dom.textInput.focus({ preventScroll: true });
-        deps.dom.textInput.setSelectionRange(config.value.length, config.value.length);
+        deps.dom.textInput.setSelectionRange(current.value.length, current.value.length);
       });
     } else if (document.activeElement !== deps.dom.textInput && deps.dom.textInput.value !== config.value) {
       deps.dom.textInput.value = config.value;
@@ -227,13 +251,13 @@ export function setupMobileControls(deps: MobileControllerDeps): MobileControlle
       expanded,
       mode,
       muted,
-      textValue: textEntry?.value ?? null,
-      textLabel: textEntry?.label ?? null,
+      textEntry,
       selectedUserLabel,
     });
-    if (commandRequestMode !== null && commandRequestMode !== mode) {
-      commandRequest += 1;
-      commandRequestMode = null;
+    if (commandContext !== null && (!running || commandContext !== currentCommandContext())) {
+      const restore = running && deps.dom.commandDialog.contains(document.activeElement) && !textEntry;
+      closeCommandDialog();
+      if (restore) deps.focusGrid();
     }
     if (snapshot === renderedSnapshot) return;
     renderedSnapshot = snapshot;
@@ -256,11 +280,13 @@ export function setupMobileControls(deps: MobileControllerDeps): MobileControlle
     if (!running) {
       releaseAllDirections();
       closeCommandDialog();
+      syncTextEntry(null);
       return;
     }
     if (!enabled) {
       releaseAllDirections();
       if (!commandOpenedFromSelectedUser) closeCommandDialog();
+      syncTextEntry(null);
       return;
     }
 
@@ -371,9 +397,16 @@ export function setupMobileControls(deps: MobileControllerDeps): MobileControlle
     sync();
   });
 
-  function commitTextValue(): void {
+  function renderedTextEntry(): MobileTextEntry | null {
     const config = deps.getTextEntry();
-    const value = config ? Array.from(deps.dom.textInput.value).slice(0, config.maxLength).join('') : deps.dom.textInput.value;
+    return config && deps.getMode() === renderedTextMode && config.label === renderedTextLabel ? config : null;
+  }
+
+  function commitTextValue(): void {
+    const config = renderedTextEntry();
+    if (!config) return;
+    const input = deps.dom.textInput.value;
+    const value = config.value === input ? input : Array.from(input).slice(0, config.maxLength).join('');
     deps.setTextEntry(value, Math.min(value.length, deps.dom.textInput.selectionStart ?? value.length));
     const accepted = deps.getTextEntry();
     if (accepted && deps.dom.textInput.value !== accepted.value) deps.dom.textInput.value = accepted.value;
@@ -383,31 +416,29 @@ export function setupMobileControls(deps: MobileControllerDeps): MobileControlle
   deps.dom.textInput.addEventListener('select', commitTextValue);
   deps.dom.textForm.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (!deps.getRunning()) return;
+    if (!deps.getRunning() || !renderedTextEntry()) return;
     commitTextValue();
     deps.dispatchInput(inputFor('Enter'));
     sync();
   });
   deps.dom.textCancel.addEventListener('click', () => {
-    if (!deps.getRunning()) return;
+    if (!deps.getRunning() || !renderedTextEntry()) return;
     deps.dispatchInput(inputFor('Escape'));
     sync();
   });
   deps.dom.commandClose.addEventListener('click', () => {
     closeCommandDialog();
-    commandReturnFocus.focus();
+    restoreCommandFocus();
   });
-  deps.dom.commandDialog.addEventListener('cancel', () => {
-    const request = commandRequest;
-    requestAnimationFrame(() => {
-      if (request === commandRequest && document.activeElement === document.body) commandReturnFocus.focus();
-    });
+  deps.dom.commandDialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    closeCommandDialog();
+    restoreCommandFocus();
   });
 
   window.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || commandRequestMode === null) return;
-    commandRequest += 1;
-    commandRequestMode = null;
+    if (event.key !== 'Escape' || commandContext === null || deps.dom.commandDialog.open) return;
+    closeCommandDialog();
   }, true);
 
   window.addEventListener('blur', releaseAllDirections);

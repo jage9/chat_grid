@@ -18,15 +18,10 @@ function createAuthDom(): Parameters<typeof createAuthController>[0]['dom'] {
 }
 
 describe('microphone permission reapplication', () => {
-  it.each([
-    { voiceSendAllowed: true, muted: false, expectedMuted: false },
-    { voiceSendAllowed: true, muted: true, expectedMuted: true },
-    { voiceSendAllowed: false, muted: false, expectedMuted: true },
-  ])('restores the current voice/mute policy: $expectedMuted', ({ voiceSendAllowed, muted, expectedMuted }) => {
-    const applyMuteToTrack = vi.fn();
+  it('publishes the current voice grant before refreshing microphone policy', () => {
     const signalingSend = vi.fn();
+    const appliedGrants = vi.fn();
     const controller = createAuthController({
-      // These authorization operations do not access the pre-connect form.
       dom: {} as Parameters<typeof createAuthController>[0]['dom'],
       authPolicyStorageKey: 'test',
       authSessionCookieSetUrl: '/session',
@@ -34,10 +29,9 @@ describe('microphone permission reapplication', () => {
       authSessionCookieClientHeader: 'test',
       initialAuthUsername: '',
       isRunning: () => true,
-      isMuted: () => muted,
       isConnecting: () => false,
       setConnecting: vi.fn(),
-      applyMuteToTrack,
+      onVoiceGrant: () => { appliedGrants(controller.getVoiceSendAllowed()); },
       signalingSend,
       disconnect: vi.fn(),
       saveAuthUsername: vi.fn(),
@@ -46,18 +40,13 @@ describe('microphone permission reapplication', () => {
       pushChatMessage: vi.fn(),
       onServerAdminMenuActions: vi.fn(),
     });
-    controller.handleAuthPermissions({ type: 'auth_permissions', role: 'user', voiceSendAllowed });
-    expect(signalingSend.mock.calls).toEqual(voiceSendAllowed ? [[{ type: 'livekit_token_request' }]] : []);
+    controller.handleAuthPermissions({ type: 'auth_permissions', role: 'user', voiceSendAllowed: true });
+    expect(signalingSend.mock.calls).toEqual([[{ type: 'livekit_token_request' }]]);
     signalingSend.mockClear();
-    controller.handleAuthPermissions({ type: 'auth_permissions', role: 'user', voiceSendAllowed });
+    controller.handleAuthPermissions({ type: 'auth_permissions', role: 'user', voiceSendAllowed: true });
     expect(signalingSend).not.toHaveBeenCalled();
-    applyMuteToTrack.mockClear();
-
-    // Microphone replacement needs the existing policy applied to the new track.
-    controller.applyVoiceSendPermission();
-
-    expect(applyMuteToTrack).toHaveBeenCalledOnce();
-    expect(applyMuteToTrack).toHaveBeenCalledWith(expectedMuted);
+    controller.handleAuthPermissions({ type: 'auth_permissions', role: 'user', voiceSendAllowed: false });
+    expect(appliedGrants.mock.calls).toEqual([[true], [true], [false]]);
   });
 
   it('does not request replacement credentials when the grid has no voice service', () => {
@@ -71,10 +60,9 @@ describe('microphone permission reapplication', () => {
       initialAuthUsername: '',
       isRunning: () => true,
       isVoiceConfigured: () => false,
-      isMuted: () => false,
       isConnecting: () => false,
       setConnecting: vi.fn(),
-      applyMuteToTrack: vi.fn(),
+      onVoiceGrant: vi.fn(),
       signalingSend,
       disconnect: vi.fn(),
       saveAuthUsername: vi.fn(),
@@ -94,8 +82,8 @@ it('preserves entered usernames and counts password whitespace and Unicode code 
   const auth = createAuthController({
     dom, authPolicyStorageKey: 'auth-policy-test', authSessionCookieSetUrl: '/session',
     authSessionCookieClearUrl: '/session', authSessionCookieClientHeader: 'test',
-    initialAuthUsername: '', isRunning: () => false, isMuted: () => false,
-    isConnecting: () => false, setConnecting: vi.fn(), applyMuteToTrack: vi.fn(),
+    initialAuthUsername: '', isRunning: () => false,
+    isConnecting: () => false, setConnecting: vi.fn(), onVoiceGrant: vi.fn(),
     signalingSend, disconnect: vi.fn(), saveAuthUsername: vi.fn(),
     setConnectionStatus: vi.fn(), updateStatus: vi.fn(), pushChatMessage: vi.fn(),
     onServerAdminMenuActions: vi.fn(),
@@ -122,8 +110,8 @@ it.each([false, true])('ends a replaced session once without clearing another ta
   const dom = createAuthDom();
   document.body.replaceChildren(...Object.values(dom));
   const state = createInitialState();
-  state.running = !connecting;
-  state.peers.set('old-peer', { id: 'old-peer', nickname: 'Peer', x: 0, y: 0, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' });
+  state.session.setConnected(!connecting);
+  state.world.upsert('peers', { id: 'old-peer', nickname: 'Peer', x: 0, y: 0, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' });
   const retry = new AbortController();
   const stopMedia = vi.fn();
   const cleanupVoice = vi.fn();
@@ -143,7 +131,7 @@ it.each([false, true])('ends a replaced session once without clearing another ta
         signalingDisconnect,
         mediaStopLocalMedia: stopMedia,
         peerManagerCleanupAll: cleanupVoice,
-        radioCleanupAll: vi.fn(), emitCleanupAll: vi.fn(),
+        cleanupWorldAudio: vi.fn(),
         mediaSetConnecting: vi.fn(), updateConnectAvailability: vi.fn(),
         updateStatus: vi.fn(), playLogoutSound: vi.fn(),
       } as unknown as ConnectFlowDeps);
@@ -152,9 +140,9 @@ it.each([false, true])('ends a replaced session once without clearing another ta
     const auth = createAuthController({
       dom, authPolicyStorageKey: 'test', authSessionCookieSetUrl: '/session/set',
       authSessionCookieClearUrl: '/session/clear', authSessionCookieClientHeader: 'test',
-      initialAuthUsername: 'user', isRunning: () => state.running, isMuted: () => false,
+      initialAuthUsername: 'user', isRunning: () => state.session.running,
       isConnecting: () => connecting && !retry.signal.aborted, setConnecting: vi.fn(),
-      applyMuteToTrack: vi.fn(), signalingSend, disconnect, saveAuthUsername,
+      onVoiceGrant: vi.fn(), signalingSend, disconnect, saveAuthUsername,
       setConnectionStatus: connectionStatus, updateStatus: vi.fn(), pushChatMessage: vi.fn(),
       clearChatHistory: vi.fn(), onServerAdminMenuActions: vi.fn(),
     });
@@ -170,8 +158,8 @@ it.each([false, true])('ends a replaced session once without clearing another ta
     expect(stopMedia).toHaveBeenCalledOnce();
     expect(cleanupVoice).toHaveBeenCalledOnce();
     expect(signalingDisconnect).toHaveBeenCalledOnce();
-    expect(state.running).toBe(false);
-    expect(state.peers.size).toBe(0);
+    expect(state.session.running).toBe(false);
+    expect(state.world.peers.size).toBe(0);
     expect(auth.getAuthUserId()).toBe('');
     expect(auth.getVoiceSendAllowed()).toBe(false);
     expect(dom.authPassword.value).toBe('');
@@ -209,8 +197,8 @@ it('uses the rotated device credential only for deliberate Connect and remembers
   const auth = createAuthController({
     dom, authPolicyStorageKey: 'switch-policy', authSessionCookieSetUrl: '/switch/session/set',
     authSessionCookieClearUrl: '/switch/session/clear', authSessionCookieClientHeader: 'test',
-    initialAuthUsername: '', isRunning: () => false, isMuted: () => true,
-    isConnecting: () => false, setConnecting: vi.fn(), applyMuteToTrack: vi.fn(),
+    initialAuthUsername: '', isRunning: () => false,
+    isConnecting: () => false, setConnecting: vi.fn(), onVoiceGrant: vi.fn(),
     signalingSend, disconnect: vi.fn(), saveAuthUsername: vi.fn(),
     setConnectionStatus: vi.fn(), updateStatus: vi.fn(), pushChatMessage: vi.fn(),
     onServerAdminMenuActions: vi.fn(),
@@ -256,8 +244,8 @@ it('reveals deliberate login after denied passive resume without changing the wi
     dom, authPolicyStorageKey: 'test', authSessionCookieSetUrl: '/session/set',
     authSessionCookieClearUrl: '/session/clear', authSessionCookieClientHeader: 'test',
     initialAuthUsername: settings.loadAuthUsername(), isRunning: () => false,
-    isMuted: () => false, isConnecting: () => false, setConnecting: vi.fn(),
-    applyMuteToTrack: vi.fn(), signalingSend, disconnect: vi.fn(),
+    isConnecting: () => false, setConnecting: vi.fn(),
+    onVoiceGrant: vi.fn(), signalingSend, disconnect: vi.fn(),
     saveAuthUsername: (username) => settings.saveAuthUsername(username),
     setConnectionStatus: vi.fn(), updateStatus: vi.fn(), pushChatMessage: vi.fn(),
     onServerAdminMenuActions: vi.fn(),
@@ -301,16 +289,16 @@ it.each([false, true])('tears down a pending auth connection and announces its t
     },
     signalingSendAuth: vi.fn(), signalingDisconnect,
     onMessage: async (message) => auth.handleAuthResult(message as Extract<IncomingMessage, { type: 'auth_result' }>),
-    peerManagerCleanupAll: vi.fn(), radioCleanupAll: vi.fn(), emitCleanupAll: vi.fn(), playLogoutSound: vi.fn(),
+    peerManagerCleanupAll: vi.fn(), cleanupWorldAudio: vi.fn(), playLogoutSound: vi.fn(),
   };
   const settings = new SettingsStore();
   settings.saveAuthUsername('remembered-user');
   auth = createAuthController({
     dom, authPolicyStorageKey: 'test', authSessionCookieSetUrl: '/session/set',
     authSessionCookieClearUrl: '/session/clear', authSessionCookieClientHeader: 'test',
-    initialAuthUsername: settings.loadAuthUsername(), isRunning: () => state.running,
-    isMuted: () => false, isConnecting: () => false, setConnecting: vi.fn(),
-    applyMuteToTrack: vi.fn(), signalingSend: vi.fn(), disconnect: (reason) => {
+    initialAuthUsername: settings.loadAuthUsername(), isRunning: () => state.session.running,
+    isConnecting: () => false, setConnecting: vi.fn(),
+    onVoiceGrant: vi.fn(), signalingSend: vi.fn(), disconnect: (reason) => {
       abort.abort();
       runDisconnectFlow(flowDeps, reason);
     },
@@ -351,10 +339,9 @@ it.each([false, true])('logs out and cancels recovery while disconnected, connec
       authSessionCookieClientHeader: 'test',
       initialAuthUsername: 'user',
       isRunning: () => false,
-      isMuted: () => false,
       isConnecting: () => connecting,
       setConnecting: vi.fn(),
-      applyMuteToTrack: vi.fn(),
+      onVoiceGrant: vi.fn(),
       signalingSend,
       disconnect,
       saveAuthUsername: vi.fn(),

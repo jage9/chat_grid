@@ -56,7 +56,7 @@ export function handleMenuRowKey<T>(
     searchLabel?: (row: T) => string;
     tooltip: (row: T) => string | undefined;
     updateStatus: (message: string) => void;
-    blip: () => void;
+    blip: (reason: 'arrow' | 'initial') => void;
     helpBlip?: () => void;
   },
 ): ListControlResult {
@@ -70,7 +70,7 @@ export function handleMenuRowKey<T>(
   const control = handleListControlKey(code, key, entries, index, feedback.searchLabel ?? feedback.label);
   if (control.type === 'move') {
     feedback.updateStatus(feedback.label(entries[control.index]));
-    feedback.blip();
+    feedback.blip(control.reason);
   }
   return control;
 }

@@ -559,9 +559,13 @@ async def test_radio_metadata_refresh_updates_station_and_title(
         assert url == "http://example.com/stream"
         return ("Test Station", "Test Song")
 
-    monkeypatch.setattr(server.item_runtime.radio, "_fetch_stream_metadata", fake_fetch)
+    monkeypatch.setattr(
+        server.item_runtime.runtimes["radio_station"],
+        "_fetch_stream_metadata",
+        fake_fetch,
+    )
 
-    await server.item_runtime.radio.refresh_once()
+    await server.item_runtime.runtimes["radio_station"].refresh_once()
 
     assert radio.params["stationName"] == "Test Station"
     assert radio.params["nowPlaying"] == "Test Song"
@@ -591,9 +595,13 @@ async def test_radio_metadata_refresh_skips_when_no_listener_in_range(
         called = True
         return ("X", "Y")
 
-    monkeypatch.setattr(server.item_runtime.radio, "_fetch_stream_metadata", fake_fetch)
+    monkeypatch.setattr(
+        server.item_runtime.runtimes["radio_station"],
+        "_fetch_stream_metadata",
+        fake_fetch,
+    )
 
-    await server.item_runtime.radio.refresh_once()
+    await server.item_runtime.runtimes["radio_station"].refresh_once()
 
     assert called is False
 
@@ -601,7 +609,7 @@ async def test_radio_metadata_refresh_skips_when_no_listener_in_range(
 def test_item_listener_range_uses_3d_euclidean_distance_and_acoustic_zone(
     make_world,
 ) -> None:
-    """Listener checks use the audible source position and keep elevator zones isolated."""
+    """Admission uses source geometry and keeps closed cabins eligible at zero gain."""
 
     world = make_world(grid_size=41)
     server = world.server
@@ -619,26 +627,26 @@ def test_item_listener_range_uses_3d_euclidean_distance_and_acoustic_zone(
     carrier.x = 30
     carrier.y = 30
 
-    assert server.item_runtime.has_listener_in_range(radio) is True
+    assert server.item_runtime.is_listener_in_range(listener, radio) is True
 
     listener.x = 14
     listener.y = 14
-    assert server.item_runtime.has_listener_in_range(radio) is False
+    assert server.item_runtime.is_listener_in_range(listener, radio) is False
 
     listener.x = 13
     listener.y = 10
     listener.z = 4
-    assert server.item_runtime.has_listener_in_range(radio) is True
+    assert server.item_runtime.is_listener_in_range(listener, radio) is True
     listener.z = 6
-    assert server.item_runtime.has_listener_in_range(radio) is False
+    assert server.item_runtime.is_listener_in_range(listener, radio) is False
 
     listener.x = 10
     listener.y = 10
     listener.z = 0
     listener.elevator_id = elevator.id
-    assert server.item_runtime.has_listener_in_range(radio) is True
+    assert server.item_runtime.is_listener_in_range(listener, radio) is True
     elevator.params["state"] = "idle"
-    assert server.item_runtime.has_listener_in_range(radio) is False
+    assert server.item_runtime.is_listener_in_range(listener, radio) is True
     elevator.params["state"] = "door_open"
 
     radio.carrierId = carrier.id
@@ -650,7 +658,7 @@ def test_item_listener_range_uses_3d_euclidean_distance_and_acoustic_zone(
     listener.y = 20
     listener.z = 0
     listener.elevator_id = "car-1"
-    assert server.item_runtime.has_listener_in_range(radio) is True
+    assert server.item_runtime.is_listener_in_range(listener, radio) is True
 
 
 @pytest.mark.asyncio
@@ -681,9 +689,13 @@ async def test_radio_metadata_refresh_continues_after_one_stream_fails(
             raise RuntimeError("upstream disconnected")
         return ("Working Station", "Working Song")
 
-    monkeypatch.setattr(server.item_runtime.radio, "_fetch_stream_metadata", fake_fetch)
+    monkeypatch.setattr(
+        server.item_runtime.runtimes["radio_station"],
+        "_fetch_stream_metadata",
+        fake_fetch,
+    )
 
-    await server.item_runtime.radio.refresh_once()
+    await server.item_runtime.runtimes["radio_station"].refresh_once()
 
     assert working_radio.params["stationName"] == "Working Station"
     assert working_radio.params["nowPlaying"] == "Working Song"
@@ -742,7 +754,11 @@ async def test_item_secondary_use_radio_fetches_missing_now_playing(
         assert url == "https://radio.example/stream"
         return ("Station X", "Song Y")
 
-    monkeypatch.setattr(server.item_runtime.radio, "_fetch_stream_metadata", fake_fetch)
+    monkeypatch.setattr(
+        server.item_runtime.runtimes["radio_station"],
+        "_fetch_stream_metadata",
+        fake_fetch,
+    )
 
     await server._handle_message(
         client, json.dumps({"type": "item_secondary_use", "itemId": radio.id})
@@ -782,16 +798,16 @@ def test_clock_alarm_announcement_sequence_shape(make_world) -> None:
     server = world.server
     params = {"timeZone": "America/Detroit", "use24Hour": False}
 
-    alarm_sounds = server.item_runtime.clock._build_clock_announcement_sounds(
-        params, top_of_hour=False, alarm=True
-    )
+    alarm_sounds = server.item_runtime.runtimes[
+        "clock"
+    ]._build_clock_announcement_sounds(params, top_of_hour=False, alarm=True)
     assert alarm_sounds
     assert alarm_sounds[0] == "/sounds/clock/el640/announcement.ogg"
     assert alarm_sounds[-1] == "/sounds/clock/el640/alarm.ogg"
 
-    top_of_hour_sounds = server.item_runtime.clock._build_clock_announcement_sounds(
-        params, top_of_hour=True, alarm=False
-    )
+    top_of_hour_sounds = server.item_runtime.runtimes[
+        "clock"
+    ]._build_clock_announcement_sounds(params, top_of_hour=True, alarm=False)
     assert top_of_hour_sounds
     assert top_of_hour_sounds[0] == "/sounds/clock/el640/hour1.ogg"
     assert top_of_hour_sounds[-1] == "/sounds/clock/el640/hour2.ogg"
@@ -892,6 +908,8 @@ async def test_auth_login_failure_message_is_generic(
 async def test_auth_login_defers_activation_until_welcome_ready(
     world: World,
 ) -> None:
+    from app.models import WorldAcousticsPacket
+
     server, transport = world.server, world.transport
     observer = world.join("observer", x=40, y=40)
     username = f"ready_{uuid.uuid4().hex[:8]}"
@@ -915,6 +933,9 @@ async def test_auth_login_defers_activation_until_welcome_ready(
         for packet in transport.packets_to(observer)
     )
 
+    assert not transport.packets_of_type(client, WorldAcousticsPacket)
+    assert not transport.packets_of_type(observer, WorldAcousticsPacket)
+
     transport.clear()
     await server._handle_message(client, json.dumps({"type": "welcome_ready"}))
 
@@ -923,13 +944,40 @@ async def test_auth_login_defers_activation_until_welcome_ready(
     welcome = transport.last_packet_of_type(client, WelcomePacket)
     assert not welcome.preflight
     assert welcome.items is not None and welcome.uiDefinitions is not None
-    assert [getattr(packet, "type", "") for packet in transport.packets_to(observer)][
-        -3:
-    ] == [
+    observer_packets = transport.packets_to(observer)
+    assert [
+        getattr(packet, "type", "")
+        for packet in observer_packets
+        if not isinstance(packet, WorldAcousticsPacket)
+    ][-3:] == [
         "update_position",
         "update_nickname",
         "chat_message",
     ]
+    observer_types = [getattr(packet, "type", "") for packet in observer_packets]
+    assert (
+        observer_types.index("update_position")
+        < observer_types.index("world_acoustics")
+        < observer_types.index("update_nickname")
+    )
+    client_packets = transport.packets_to(client)
+    assert client_packets.index(welcome) < next(
+        index
+        for index, packet in enumerate(client_packets)
+        if isinstance(packet, WorldAcousticsPacket)
+    )
+    deliveries = transport.all_deliveries()
+    admitted_at = next(
+        index
+        for index, (recipient, packet) in enumerate(deliveries)
+        if recipient is client and packet is welcome
+    )
+    projected_at = next(
+        index
+        for index, (recipient, packet) in enumerate(deliveries)
+        if recipient is observer and isinstance(packet, WorldAcousticsPacket)
+    )
+    assert admitted_at < projected_at
     presence = transport.last_packet_of_type(observer, BroadcastPositionPacket)
     assert presence.userId == client.user_id
     assert (presence.id, presence.x, presence.y, presence.z) == (
@@ -1937,9 +1985,14 @@ async def test_admin_user_delete_requires_permission(
     world: World,
 ) -> None:
     server, transport = world.server, world.transport
+    server.auth_service.create_role("test-operator")
+    server.auth_service.set_role_permission("test-operator", "user.ban_unban", True)
+    account = server.auth_service.register(
+        "tester", "password99", role="test-operator"
+    ).user
     client = world.join(
         "Tester",
-        user_id="1",
+        user_id=account.id,
         username="tester",
         permissions={"user.ban_unban"},
         client_id="u1",
@@ -1962,9 +2015,14 @@ async def test_user_list_permission_allows_read_only_registered_user_list(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     server, transport = world.server, world.transport
+    server.auth_service.create_role("test-operator")
+    server.auth_service.set_role_permission("test-operator", "user.list", True)
+    account = server.auth_service.register(
+        "tester", "password99", role="test-operator"
+    ).user
     client = world.join(
         "Tester",
-        user_id="1",
+        user_id=account.id,
         username="tester",
         permissions={"user.list"},
         client_id="u1",
@@ -1975,7 +2033,7 @@ async def test_user_list_permission_allows_read_only_registered_user_list(
         "list_users_for_admin",
         lambda: [
             {
-                "id": "1",
+                "id": account.id,
                 "username": "tester",
                 "role": "user",
                 "status": "active",
@@ -1999,9 +2057,14 @@ async def test_user_list_permission_does_not_allow_admin_target_lists(
     world: World,
 ) -> None:
     server, transport = world.server, world.transport
+    server.auth_service.create_role("test-operator")
+    server.auth_service.set_role_permission("test-operator", "user.list", True)
+    account = server.auth_service.register(
+        "tester", "password99", role="test-operator"
+    ).user
     client = world.join(
         "Tester",
-        user_id="1",
+        user_id=account.id,
         username="tester",
         permissions={"user.list"},
         client_id="u1",
@@ -2026,9 +2089,14 @@ async def test_admin_user_delete_calls_auth_service(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     server, transport = world.server, world.transport
+    server.auth_service.create_role("test-operator")
+    server.auth_service.set_role_permission("test-operator", "account.delete.any", True)
+    account = server.auth_service.register(
+        "tester", "password99", role="test-operator"
+    ).user
     client = world.join(
         "Tester",
-        user_id="1",
+        user_id=account.id,
         username="tester",
         permissions={"account.delete.any"},
         client_id="u1",
@@ -2039,7 +2107,7 @@ async def test_admin_user_delete_calls_auth_service(
     monkeypatch.setattr(
         server.auth_service,
         "get_user_by_id",
-        lambda _id: SimpleNamespace(username="alpha"),
+        lambda key: account if key == account.id else SimpleNamespace(username="alpha"),
     )
 
     def fake_delete_user(username: str, *, actor_user_id: str | None = None) -> str:
@@ -2052,7 +2120,7 @@ async def test_admin_user_delete_calls_auth_service(
         client, json.dumps({"type": "admin_user_delete", "userId": "2"})
     )
 
-    assert calls == [("alpha", "1")]
+    assert calls == [("alpha", account.id)]
     assert transport.packets_to(client)
     packet = transport.last_packet_of_type(client, AdminActionResultPacket)
     assert packet.ok is True
@@ -2124,7 +2192,8 @@ async def test_wall_contact_broadcasts_world_sound(
         }
     )
     server, transport = world.server, world.transport
-    observer = world.join("observer", x=40, y=40)
+    observer = world.join("observer", x=5, y=6)
+    distant_observer = world.join("distant observer", x=40, y=40)
     client = world.join("tester", x=5, y=5, client_id="u1")
     server.structure_service.add_wall(client, preset_id=preset_id, direction="east")
 
@@ -2135,6 +2204,7 @@ async def test_wall_contact_broadcasts_world_sound(
     assert sound.sound == "/sounds/wall.ogg"
     assert (sound.x, sound.y, sound.z) == (sound_x, 5, 0)
     assert sound.acousticZoneId == "floor:0"
+    assert not transport.packets_of_type(distant_observer, WorldSoundPacket)
 
 
 @pytest.mark.asyncio
@@ -2607,7 +2677,8 @@ async def test_move_contact_sound_reaches_actor_and_observer(
         }
     )
     client = world.join("walker", x=5, y=5)
-    observer = world.join("observer")
+    observer = world.join("observer", x=6, y=5)
+    distant_observer = world.join("distant observer", x=40, y=40)
     world.server.structure_service.add_wall(client, preset_id="wall", direction="east")
     packet = {"type": "move", "dx": 1, "dy": 0}
     await world.server._handle_message(client, json.dumps(packet))
@@ -2617,6 +2688,7 @@ async def test_move_contact_sound_reaches_actor_and_observer(
     assert [
         p.sound for p in world.transport.packets_of_type(observer, WorldSoundPacket)
     ].count("/sounds/wall.ogg") == 1
+    assert not world.transport.packets_of_type(distant_observer, WorldSoundPacket)
     assert len(world.transport.packets_of_type(client, BroadcastPositionPacket)) == 1
 
 

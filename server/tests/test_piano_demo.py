@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from app.items.types.piano.songs import PIANO_SONGS
 from app.models import ItemPianoNoteBroadcastPacket, ItemPianoStatusPacket
 
 
@@ -69,11 +70,11 @@ async def test_demo_reaches_performer_and_peer_without_replacing_recorded_song(
 ):
     actor, peer, item = await setup(world)
     item.params["songId"] = "recorded"
-    world.server.item_service.piano_songs["recorded"] = song(10)
+    world.server.item_service.dataset(PIANO_SONGS).songs["recorded"] = song(10)
     monkeypatch.setattr("app.items.types.piano.runtime.demo_song", lambda: song())
     await action(world, actor, item, "demo")
     await asyncio.wait_for(
-        world.server.item_runtime.piano.playback_tasks_by_item[item.id], 1
+        world.server.item_runtime.runtimes["piano"].playback_tasks_by_item[item.id], 1
     )
     for listener in (actor, peer):
         notes = world.transport.packets_of_type(listener, ItemPianoNoteBroadcastPacket)
@@ -81,18 +82,18 @@ async def test_demo_reaches_performer_and_peer_without_replacing_recorded_song(
         assert notes[0].senderId == notes[1].senderId
         assert notes[0].senderId.startswith(f"item:{item.id}:playback:")
     assert item.params["songId"] == "recorded"
-    assert world.server.item_service.piano_songs["recorded"] == song(10)
+    assert world.server.item_service.dataset(PIANO_SONGS).songs["recorded"] == song(10)
     assert (
         world.transport.last_packet_of_type(actor, ItemPianoStatusPacket).event
         == "playback_stopped"
     )
-    assert not world.server.item_runtime.piano.demo_owner_by_item
+    assert not world.server.item_runtime.runtimes["piano"].demo_owner_by_item
 
 
 @pytest.mark.asyncio
 async def test_only_demo_owner_can_stop_after_leaving_piano(world, monkeypatch):
     actor, peer, item = await setup(world)
-    runtime = world.server.item_runtime.piano
+    runtime = world.server.item_runtime.runtimes["piano"]
     monkeypatch.setattr("app.items.types.piano.runtime.demo_song", lambda: song(30000))
     await action(world, actor, item, "demo")
     task = runtime.playback_tasks_by_item[item.id]
@@ -111,7 +112,7 @@ async def test_only_demo_owner_can_stop_after_leaving_piano(world, monkeypatch):
 @pytest.mark.asyncio
 async def test_replacement_and_disconnect_release_each_distinct_run(world, monkeypatch):
     actor, peer, item = await setup(world)
-    runtime = world.server.item_runtime.piano
+    runtime = world.server.item_runtime.runtimes["piano"]
     monkeypatch.setattr("app.items.types.piano.runtime.demo_song", lambda: song(30000))
     await action(world, actor, item, "demo")
     first = runtime.playback_tasks_by_item[item.id]
@@ -161,7 +162,7 @@ async def test_live_release_survives_movement_and_permission_loss_but_cannot_rel
         item.id,
         actor.item_session.id,
         "KeyA",
-    ) in world.server.item_runtime.piano.active_keys_by_client[actor.id]
+    ) in world.server.item_runtime.runtimes["piano"].active_keys_by_client[actor.id]
     await note(item.id, False)
     notes = world.transport.packets_of_type(peer, ItemPianoNoteBroadcastPacket)
     assert [packet.on for packet in notes] == [True, False]
@@ -173,7 +174,10 @@ async def test_live_release_survives_movement_and_permission_loss_but_cannot_rel
 async def test_recording_policy_is_shared_and_reenter_uses_actual_state(world):
     actor, peer, item = await setup(world)
     await action(world, actor, item, "toggle_record")
-    assert world.server.item_runtime.piano.recording_state_for(item.id) == "recording"
+    assert (
+        world.server.item_runtime.runtimes["piano"].recording_state_for(item.id)
+        == "recording"
+    )
     prior_session = actor.item_session.id
     await world.server._handle_message(
         actor, json.dumps(dict(type="item_use", itemId=item.id))
@@ -183,11 +187,14 @@ async def test_recording_policy_is_shared_and_reenter_uses_actual_state(world):
     assert actor.item_session.id != prior_session
     await action(world, actor, item, "toggle_record")
     await action(world, actor, item, "demo")
-    assert not world.server.item_runtime.piano.playback_tasks_by_item
+    assert not world.server.item_runtime.runtimes["piano"].playback_tasks_by_item
     await action(world, actor, item, "toggle_record")
-    assert world.server.item_runtime.piano.recording_state_for(item.id) == "paused"
+    assert (
+        world.server.item_runtime.runtimes["piano"].recording_state_for(item.id)
+        == "paused"
+    )
     await action(world, actor, item, "demo")
-    assert not world.server.item_runtime.piano.playback_tasks_by_item
+    assert not world.server.item_runtime.runtimes["piano"].playback_tasks_by_item
     await action(world, actor, item, "stop_record")
 
 
@@ -196,7 +203,7 @@ async def test_deleting_piano_cancels_demo_and_releases_its_active_source(
     world, monkeypatch
 ):
     actor, peer, item = await setup(world)
-    runtime = world.server.item_runtime.piano
+    runtime = world.server.item_runtime.runtimes["piano"]
     monkeypatch.setattr("app.items.types.piano.runtime.demo_song", lambda: song(30000))
     await action(world, actor, item, "demo")
     task = runtime.playback_tasks_by_item[item.id]
@@ -215,7 +222,7 @@ async def test_projected_denial_matches_raw_policy_and_recipient_permissions(wor
     from app.models import ItemActionResultPacket
 
     actor, peer, item = await setup(world)
-    runtime = world.server.item_runtime.piano
+    runtime = world.server.item_runtime.runtimes["piano"]
     expected = json.loads(
         (
             Path(__file__).parents[2]
@@ -263,7 +270,7 @@ async def test_projected_denial_matches_raw_policy_and_recipient_permissions(wor
 @pytest.mark.asyncio
 async def test_controls_allow_later_recording_playback_demo_and_owned_stop(world):
     actor, peer, item = await setup(world)
-    runtime = world.server.item_runtime.piano
+    runtime = world.server.item_runtime.runtimes["piano"]
     await action(world, actor, item, "toggle_record")
     for on in (True, False):
         await world.server._handle_message(

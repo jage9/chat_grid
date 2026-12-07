@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setupKeyboardInputHandlers } from './keyboardController';
-import type { GameMode } from '../state/gameState';
+import { InterfaceState } from '../state/interfaceState';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -25,9 +25,8 @@ describe('page focus shortcuts', () => {
   it('focuses the connected grid or Settings without forwarding game keys or activating the button', () => {
     const dom = setUpKeyboardDom();
     const input = document.querySelector('input')!;
-    const state = {
-      running: false, mode: 'chat' as GameMode, keysPressed: {}, nicknameInput: '', cursorPos: 0,
-    };
+    const state = Object.assign(new InterfaceState(), { running: false });
+    state.mode = 'chat';
     const handleModeInput = vi.fn();
     const onModeKeyUp = vi.fn();
     const openSettings = vi.fn();
@@ -35,7 +34,7 @@ describe('page focus shortcuts', () => {
     const listeners = vi.spyOn(document, 'addEventListener');
     const windowListeners = vi.spyOn(window, 'addEventListener');
     setupKeyboardInputHandlers({
-      dom, state, handleModeInput, onModeKeyUp,
+      dom, ui: state, isRunning: () => state.running, handleModeInput, onModeKeyUp,
       isTextEditingMode: () => true,
       closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(),
@@ -104,16 +103,14 @@ describe('keyboard context menu requests', () => {
     const dom = setUpKeyboardDom();
     const { canvas } = dom;
     canvas.focus();
-    const state = {
-      running: true, mode: 'normal' as GameMode, keysPressed: {}, nicknameInput: '', cursorPos: 0,
-    };
+    const state = Object.assign(new InterfaceState(), { running: true });
     const openCommandPalette = vi.fn(() => { state.mode = 'commandPalette'; });
     const onPointerContextMenu = vi.fn();
     const listeners = vi.spyOn(document, 'addEventListener');
     const windowListeners = vi.spyOn(window, 'addEventListener');
     setupKeyboardInputHandlers({
       dom,
-      state, openCommandPalette, onPointerContextMenu,
+      ui: state, isRunning: () => state.running, openCommandPalette, onPointerContextMenu,
       handleModeInput: vi.fn(), isTextEditingMode: () => false,
       closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: (mode) => mode === 'normal' || mode === 'commandPalette',
@@ -148,15 +145,13 @@ describe('audio shortcut key repeat', () => {
     const dom = setUpKeyboardDom();
     const { canvas } = dom;
     canvas.focus();
-    const state = {
-      running: true, mode: 'normal' as GameMode, keysPressed: {}, nicknameInput: '', cursorPos: 0,
-    };
+    const state = Object.assign(new InterfaceState(), { running: true });
     const handleModeInput = vi.fn();
     const listeners = vi.spyOn(document, 'addEventListener');
     const windowListeners = vi.spyOn(window, 'addEventListener');
     setupKeyboardInputHandlers({
       dom,
-      state, handleModeInput,
+      ui: state, isRunning: () => state.running, handleModeInput,
       isTextEditingMode: (mode) => mode === 'chat',
       closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(),
@@ -199,6 +194,15 @@ describe('audio shortcut key repeat', () => {
       key('keydown', 'Digit5');
       key('keydown', 'Digit5', false, true);
       expect(handleModeInput).toHaveBeenCalledTimes(2);
+      handleModeInput.mockClear();
+      key('keydown', 'Enter');
+      state.mode = 'normal';
+      key('keydown', 'Enter', false, true);
+      key('keydown', 'Enter');
+      expect(handleModeInput).toHaveBeenCalledTimes(1);
+      key('keyup', 'Enter');
+      key('keydown', 'Enter');
+      expect(handleModeInput).toHaveBeenCalledTimes(2);
     } finally {
       for (const [type, listener, options] of listeners.mock.calls) {
         document.removeEventListener(type, listener, options);
@@ -215,16 +219,14 @@ describe('held keys after focus loss', () => {
     const dom = setUpKeyboardDom();
     const { canvas } = dom;
     canvas.focus();
-    const state = {
-      running: true, mode: 'normal' as GameMode, keysPressed: {} as Record<string, boolean>, nicknameInput: '', cursorPos: 0,
-    };
+    const state = Object.assign(new InterfaceState(), { running: true });
     const onReleaseAllKeys = vi.fn();
     const handleModeInput = vi.fn();
     const listeners = vi.spyOn(document, 'addEventListener');
     const windowListeners = vi.spyOn(window, 'addEventListener');
     setupKeyboardInputHandlers({
       dom,
-      state, handleModeInput,
+      ui: state, isRunning: () => state.running, handleModeInput,
       isTextEditingMode: () => false,
       closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(),

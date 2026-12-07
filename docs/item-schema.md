@@ -39,7 +39,9 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 - `useSound`: optional one-shot sound defined by the item type. Ordinary items play it on successful use. Whiteboards play it when someone adds or replaces a message.
 - Top-level `emitSound` is the type default. An editable `params.emitSound` stores the assigned `sound:<id>` from the grid's library. An empty value disables playback. Existing stored paths and URLs resolve directly.
 - `soundPlayback` is a server projection of the current resolved sound. For a playlist it carries the selected URL, entry type and name, elapsed milliseconds, sequence, repeat, and shuffle. Playlist playheads are runtime state.
+- `version` advances for explicit authoring/content edits and accepted actions that change currently editable authored values. Full effect chains are compared by value, including in-place changes. Runtime-only radio metadata and elevator motion do not invalidate an open property draft. An absolute edit made against an older version is denied; the browser preserves the draft for review and resubmission.
 - `capabilities`, `useSound`, and `emitSound` are derived from global item-type definitions at runtime (not stored per-instance in persisted state).
+- Packages composing the destination capability store `params.destination` in canonical `x, y, z` form. The grid normalizes the coordinates on edit and restore. A valid destination can be saved while its landing is still under construction.
 - `carrierId`: carrying connection ID or `null` when on the grid. Several items may reference one carrier, up to the server’s `items.max_carried_items` limit (default `2`). Carrying is separate from ownership and is cleared on disconnect/restart.
 - Handing an item updates `carrierId`, position, update audit fields, and version without changing ownership. The server checks range, floor, online status, carrying capacity, and pickup permissions both when listing recipients and when handing it over. Ownership transfer applies to ground items anywhere in the world and items held by the sender. It leaves position and carrier unchanged. The recipient’s ownership quota applies independently of how many items they carry or where they are.
 - `createdBy` / `updatedBy` are stable user IDs. `item_add` is rejected once the user owns `items.max_items_per_user` items by `createdBy` (default `500`).
@@ -177,7 +179,7 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
 }
 ```
 
-- `timeZone`: one of the representative IANA zones in `CLOCK_TIME_ZONE_OPTIONS`, including zones with distinct daylight-saving schedules.
+- `timeZone`: one of the representative IANA zones in the clock package's `TIME_ZONE_OPTIONS`, including zones with distinct daylight-saving schedules.
   The concise menu covers every modern standard UTC offset globally and at least one
   city or region for each standard offset used within Africa, Asia, Europe, North
   America, South America, and Australia/Oceania. Antarctica is represented by its
@@ -400,3 +402,10 @@ limits and conflict checks remain server-owned even when a client bypasses UI.
 
 
 Elevator snapshots may carry `elevatorTravelZ`, the transient server height during travel. It is excluded from persisted item records and checkpoints. The saved `params.currentZ` continues to identify the last completed stop for recovery.
+
+The client item registry supplies the elevator's served floors to the map and
+its nearest stop to placed item audio. Cabin ambience follows the transient
+car position. An accepted stop-list update can announce the new parked height
+alongside the projected list.
+
+Coordinate fields use the shared transactional editor for complete tuple entry and individual axes. Teleporter destination persistence remains the canonical x, y, z string; axis draft edits never mutate persisted state before Save.

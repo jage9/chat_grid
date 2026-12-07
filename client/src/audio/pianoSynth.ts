@@ -1,12 +1,12 @@
+import { SharedSourceRoutes, type SourceRouteLease } from './sharedSourceRoutes';
+import { withAudioResources, type AudioResourceScope } from './audioResources';
+import { audioDiagnostics } from './diagnostics';
+import { renderSource, sourceRendererInput, } from './sourceRenderer';
 import pianoPresets from './piano-presets.json';
-import { applyAcousticLowpass, normalizeAcousticMix, type AcousticMix } from './acoustics';
+import { normalizeAcousticMix, type AcousticMix } from './acoustics';
 import type { SpatialAudioPosition, SpatialTransmissionResolver } from './audioEngine';
 import {
-  applySpatialMixToNodes,
-  createSpatialPanner,
-  disconnectSpatialPanner,
   resolveSpatialMix,
-  updateSpatialPanner,
   type SpatialMixResult,
 } from './spatial';
 
@@ -43,6 +43,7 @@ export function isPianoInstrumentId(value: string): value is PianoInstrumentId {
 
 type SpatialVoiceRuntime = {
   envelopeGain: GainNode;
+  route: SourceRouteLease;
   spatialGain: GainNode;
   occlusionFilter: BiquadFilterNode;
   panner: PannerNode;
@@ -50,6 +51,10 @@ type SpatialVoiceRuntime = {
 };
 
 type VoiceRuntime = SpatialVoiceRuntime & {
+  keyId: string;
+  releaseTimer?: number;
+  disposed?: boolean;
+  releaseResources: () => void;
   oscillators: OscillatorNode[];
   modulators: OscillatorNode[];
   releaseSeconds: number;
@@ -60,8 +65,10 @@ type PianoContext = {
   audioCtx: AudioContext;
   destination: AudioNode;
 };
+type DrumContext = PianoContext & { resources: AudioResourceScope };
 
 export type PianoSpatialSource = {
+  ownerId?: string;
   x: number;
   y: number;
   z?: number;
@@ -70,6 +77,7 @@ export type PianoSpatialSource = {
   occlusionLowpassHz?: number;
   getPosition?: () => SpatialAudioPosition | null;
   useTransmission?: boolean;
+  localFeedback?: boolean;
 };
 
 type InstrumentPreset = {
@@ -178,25 +186,32 @@ type DrumVariant =
   | 'noise_8bit';
 
 export class PianoSynth {
+  private readonly routes = new SharedSourceRoutes();
   private readonly voices = new Map<string, VoiceRuntime>();
   private readonly releasingVoices = new Set<VoiceRuntime>();
-  private readonly transientSpatialVoices = new Set<SpatialVoiceRuntime>();
+  private readonly transientSpatialVoices = new Map<SpatialVoiceRuntime, () => void>();
   private readonly activeVoiceKeysByGroup = new Map<string, Set<string>>();
   private readonly drumNoiseBuffers = new WeakMap<AudioContext, AudioBuffer>();
   private readonly bitNoiseBuffers = new WeakMap<AudioContext, AudioBuffer>();
 
-  /** Stops and disconnects all active notes. */
+  /** Immediately releases held notes, release tails, and drum hits on teardown. */
   stopAll(): void {
-    for (const key of Array.from(this.voices.keys())) {
-      this.noteOff(key);
+    for (const voice of [...this.voices.values(), ...this.releasingVoices]) {
+      this.disposeVoice(voice);
+    }
+    for (const dispose of this.transientSpatialVoices.values()) {
+      dispose();
     }
   }
 
   /** Updates distance, source position, and acoustic transmission for held notes. */
   updateSpatialAudio(listener: SpatialAudioPosition, resolveTransmission?: SpatialTransmissionResolver): void {
-    for (const voice of this.voices.values()) this.updateSpatialVoice(voice, listener, resolveTransmission);
-    for (const voice of this.releasingVoices) this.updateSpatialVoice(voice, listener, resolveTransmission);
-    for (const voice of this.transientSpatialVoices) this.updateSpatialVoice(voice, listener, resolveTransmission);
+    const updated = new Set<GainNode>();
+    for (const voice of [...this.voices.values(), ...this.releasingVoices, ...this.transientSpatialVoices.keys()]) {
+      if (updated.has(voice.spatialGain)) continue;
+      updated.add(voice.spatialGain);
+      this.updateSpatialVoice(voice, listener, resolveTransmission);
+    }
   }
 
   private updateSpatialVoice(
@@ -206,14 +221,7 @@ export class PianoSynth {
   ): void {
     const context = voice.envelopeGain.context as AudioContext;
     const resolved = this.resolveSpatialMix(voice.spatialSource, listener, resolveTransmission);
-    applyAcousticLowpass(context, voice.occlusionFilter, resolved.acoustic.lowpassHz);
-    applySpatialMixToNodes({
-      audioCtx: context,
-      gainNode: voice.spatialGain,
-      pannerNode: voice.panner,
-      mix: resolved.mix,
-      transition: 'target',
-    });
+    renderSource({ gain: voice.spatialGain, occlusionFilter: voice.occlusionFilter, panner: voice.panner }, context, resolved.mix, { gain: 1, lowpassHz: resolved.acoustic.lowpassHz }, undefined, voice.spatialSource.getPosition?.() ?? undefined);
   }
 
   private resolveSpatialMix(
@@ -277,11 +285,32 @@ export class PianoSynth {
         }
       }
     }
-    if (instrument === 'drum_kit') {
-      this.playDrumHit(midi, context, spatial, attackPercent, decayPercent, releasePercent, brightnessPercent);
-      return;
+    try {
+      withAudioResources(sourceGroupId, scope => {
+        if (instrument === 'drum_kit') {
+          this.playDrumHit(midi, context, spatial, attackPercent, decayPercent, releasePercent, brightnessPercent, sourceGroupId, scope);
+        } else {
+          this.playInstrumentNote(keyId, sourceGroupId, midi, instrument, attackPercent, decayPercent, releasePercent, brightnessPercent, context, spatial, scope);
+        }
+      });
+    } catch (error) {
+      audioDiagnostics.report({ sourceId: sourceGroupId, kind: 'playback', detail: String(error) });
     }
+  }
 
+  private playInstrumentNote(
+    keyId: string,
+    sourceGroupId: string,
+    midi: number,
+    instrument: Exclude<PianoInstrumentId, 'drum_kit'>,
+    attackPercent: number,
+    decayPercent: number,
+    releasePercent: number,
+    brightnessPercent: number,
+    context: PianoContext,
+    spatial: PianoSpatialSource,
+    scope: AudioResourceScope,
+  ): void {
     const preset = PRESETS[instrument] ?? PRESETS.piano;
     const now = context.audioCtx.currentTime;
     const attackSeconds = attackPercentToSeconds(attackPercent);
@@ -291,10 +320,13 @@ export class PianoSynth {
     const initialSpatial = this.resolveSpatialMix(spatial);
     if (!initialSpatial.mix) return;
 
-    const envelopeGain = context.audioCtx.createGain();
+    const envelopeGain = scope.node(context.audioCtx.createGain());
     envelopeGain.gain.setValueAtTime(0.0001, now);
-    const spatialGain = context.audioCtx.createGain();
-    spatialGain.gain.setValueAtTime(initialSpatial.mix.gain, now);
+    const route = this.routes.acquire(context.audioCtx, context.destination, spatial.ownerId ?? sourceGroupId,
+      spatial.getPosition?.()?.acousticAnchorId, [sourceGroupId, spatial.range, spatial.useTransmission !== false],
+      spatial.localFeedback ? 'local-feedback' : 'item');
+    scope.defer(route.release);
+    const { gain: spatialGain, occlusionFilter, panner } = route.renderer;
     const peakGain = Math.max(0.0001, preset.gain);
     const sustainGain = Math.max(0.0001, peakGain * (preset.sustainRatio ?? 0.55));
     const holdsSustain = preset.holdSustain !== false;
@@ -309,38 +341,32 @@ export class PianoSynth {
 
     let tailNode: AudioNode = envelopeGain;
     if (preset.filter) {
-      const filter = context.audioCtx.createBiquadFilter();
+      const filter = scope.node(context.audioCtx.createBiquadFilter());
       filter.type = preset.filter.type;
       filter.frequency.setValueAtTime(preset.filter.frequency * brightnessPercentToMultiplier(brightnessPercent), now);
       filter.Q.setValueAtTime(preset.filter.q ?? 0.7, now);
       envelopeGain.connect(filter);
       tailNode = filter;
     }
-    const occlusionFilter = context.audioCtx.createBiquadFilter();
-    occlusionFilter.type = 'lowpass';
-    occlusionFilter.frequency.setValueAtTime(initialSpatial.acoustic.lowpassHz, now);
-    tailNode.connect(occlusionFilter);
-    occlusionFilter.connect(spatialGain);
-    const panner = createSpatialPanner(context.audioCtx, 'item');
-    updateSpatialPanner(panner, initialSpatial.mix);
-    spatialGain.connect(panner).connect(context.destination);
+    tailNode.connect(sourceRendererInput(spatialGain));
+    renderSource(route.renderer, context.audioCtx, initialSpatial.mix, { gain: 1, lowpassHz: initialSpatial.acoustic.lowpassHz }, undefined, spatial.getPosition?.() ?? undefined);
 
     const frequency = midiToFrequency(midi);
     const oscillators: OscillatorNode[] = [];
     const modulators: OscillatorNode[] = [];
     for (const partial of preset.oscillators) {
-      const oscillator = context.audioCtx.createOscillator();
+      const oscillator = scope.scheduled(context.audioCtx.createOscillator());
       oscillator.type = partial.type;
       oscillator.frequency.setValueAtTime(frequency * (partial.ratio ?? 1), now);
       oscillator.detune.setValueAtTime(partial.detune ?? 0, now);
-      const oscGain = context.audioCtx.createGain();
+      const oscGain = scope.node(context.audioCtx.createGain());
       oscGain.gain.setValueAtTime(partial.gain ?? 1, now);
       oscillator.connect(oscGain).connect(envelopeGain);
       oscillator.start(now);
       oscillators.push(oscillator);
       if (preset.vibrato) {
-        const lfo = context.audioCtx.createOscillator();
-        const lfoGain = context.audioCtx.createGain();
+        const lfo = scope.scheduled(context.audioCtx.createOscillator());
+        const lfoGain = scope.node(context.audioCtx.createGain());
         lfo.frequency.setValueAtTime(preset.vibrato.rateHz, now);
         lfoGain.gain.setValueAtTime(preset.vibrato.depthCents, now);
         lfo.connect(lfoGain).connect(oscillator.detune);
@@ -350,6 +376,7 @@ export class PianoSynth {
     }
 
     this.voices.set(keyId, {
+      keyId,
       envelopeGain,
       spatialGain,
       occlusionFilter,
@@ -359,7 +386,11 @@ export class PianoSynth {
       releaseSeconds,
       sourceGroupId,
       spatialSource: spatial,
+      route,
+      releaseResources: scope.commit(),
     });
+    const ownedVoice = this.voices.get(keyId)!;
+    route.own(() => this.disposeVoice(ownedVoice));
     const groupKeys = this.activeVoiceKeysByGroup.get(sourceGroupId) ?? new Set<string>();
     groupKeys.add(keyId);
     this.activeVoiceKeysByGroup.set(sourceGroupId, groupKeys);
@@ -391,17 +422,21 @@ export class PianoSynth {
     for (const oscillator of voice.modulators) {
       safeStop(oscillator, now + voice.releaseSeconds + 0.02);
     }
-    window.setTimeout(() => {
-      try {
-        voice.envelopeGain.disconnect();
-        voice.spatialGain.disconnect();
-        voice.occlusionFilter.disconnect();
-      } catch {
-        // Ignore stale disconnects.
-      }
-      disconnectSpatialPanner(voice.panner);
-      this.releasingVoices.delete(voice);
-    }, Math.max(60, Math.round((voice.releaseSeconds + 0.04) * 1000)));
+    voice.releaseTimer = window.setTimeout(() => this.disposeVoice(voice), Math.max(60, Math.round((voice.releaseSeconds + 0.04) * 1000)));
+  }
+
+  private disposeVoice(voice: VoiceRuntime): void {
+    if (voice.disposed) return;
+    voice.disposed = true;
+    if (voice.releaseTimer !== undefined) window.clearTimeout(voice.releaseTimer);
+    if (this.voices.get(voice.keyId) === voice) {
+      this.voices.delete(voice.keyId);
+      const keys = this.activeVoiceKeysByGroup.get(voice.sourceGroupId);
+      keys?.delete(voice.keyId);
+      if (keys?.size === 0) this.activeVoiceKeysByGroup.delete(voice.sourceGroupId);
+    }
+    voice.releaseResources();
+    this.releasingVoices.delete(voice);
   }
 
   /** Plays one synthesized drum hit for drum-kit instrument mode. */
@@ -413,6 +448,8 @@ export class PianoSynth {
     decayPercent: number,
     releasePercent: number,
     brightnessPercent: number,
+    sourceGroupId: string,
+    scope: AudioResourceScope,
   ): void {
     const now = context.audioCtx.currentTime;
     const initialSpatial = this.resolveSpatialMix(spatial);
@@ -424,40 +461,49 @@ export class PianoSynth {
     const attackSeconds = Math.max(0.001, attackPercentToSeconds(attackPercent) * 0.18);
     const brightnessMultiplier = brightnessPercentToMultiplier(brightnessPercent);
 
-    const gain = context.audioCtx.createGain();
+    const gain = scope.node(context.audioCtx.createGain());
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(0.22, now + attackSeconds);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + decaySeconds);
 
-    const spatialGain = context.audioCtx.createGain();
-    spatialGain.gain.setValueAtTime(initialSpatial.mix.gain, now);
+    const route = this.routes.acquire(context.audioCtx, context.destination, spatial.ownerId ?? sourceGroupId,
+      spatial.getPosition?.()?.acousticAnchorId, [sourceGroupId, spatial.range, spatial.useTransmission !== false],
+      spatial.localFeedback ? 'local-feedback' : 'item');
+    scope.defer(route.release);
+    const { gain: spatialGain, occlusionFilter, panner } = route.renderer;
 
-    const occlusionFilter = context.audioCtx.createBiquadFilter();
-    occlusionFilter.type = 'lowpass';
-    occlusionFilter.frequency.setValueAtTime(initialSpatial.acoustic.lowpassHz, now);
-    const panner = createSpatialPanner(context.audioCtx, 'item');
-    updateSpatialPanner(panner, initialSpatial.mix);
-    gain.connect(occlusionFilter).connect(spatialGain).connect(panner).connect(context.destination);
+    renderSource(route.renderer, context.audioCtx, initialSpatial.mix, { gain: 1, lowpassHz: initialSpatial.acoustic.lowpassHz }, undefined, spatial.getPosition?.() ?? undefined);
+    gain.connect(sourceRendererInput(spatialGain));
     const transientVoice: SpatialVoiceRuntime = {
       envelopeGain: gain,
       spatialGain,
       occlusionFilter,
       panner,
       spatialSource: spatial,
+      route,
     };
-    this.transientSpatialVoices.add(transientVoice);
-    window.setTimeout(() => {
-      try {
-        gain.disconnect();
-        spatialGain.disconnect();
-        occlusionFilter.disconnect();
-      } catch {
-        // Ignore stale disconnects.
-      }
-      disconnectSpatialPanner(panner);
+    this.playDrumVariant(variant, { ...context, resources: scope }, gain, now, { decaySeconds, releaseSeconds, brightnessMultiplier, midiOffset });
+    let releaseResources = () => {};
+    const dispose = () => {
       this.transientSpatialVoices.delete(transientVoice);
-    }, Math.max(250, Math.round((decaySeconds * 1.4 + releaseSeconds + 0.2) * 1000)));
+      releaseResources();
+    };
+    const timer = window.setTimeout(dispose, Math.max(250, Math.round((decaySeconds * 1.4 + releaseSeconds + 0.2) * 1000)));
+    scope.defer(() => window.clearTimeout(timer));
+    this.transientSpatialVoices.set(transientVoice, dispose);
+    route.own(dispose);
+    releaseResources = scope.commit();
+  }
 
+  private playDrumVariant(
+    variant: DrumVariant,
+    context: DrumContext,
+    gain: GainNode,
+    now: number,
+    { decaySeconds, releaseSeconds, brightnessMultiplier, midiOffset }: {
+      decaySeconds: number; releaseSeconds: number; brightnessMultiplier: number; midiOffset: number;
+    },
+  ): void {
     if (variant === 'kick_sub') {
       this.playKick808(context, gain, now, (decaySeconds + releaseSeconds * 0.35) * 1.15, 145, 36);
       return;
@@ -520,18 +566,18 @@ export class PianoSynth {
 
   /** 808-like kick: deep sine sweep with long-ish tail. */
   private playKick808(
-    context: PianoContext,
+    context: DrumContext,
     gain: GainNode,
     now: number,
     decaySeconds: number,
     startHz: number,
     endHz: number,
   ): void {
-    const kick = context.audioCtx.createOscillator();
+    const kick = context.resources.scheduled(context.audioCtx.createOscillator());
     kick.type = 'sine';
     kick.frequency.setValueAtTime(startHz, now);
     kick.frequency.exponentialRampToValueAtTime(endHz, now + Math.max(0.07, decaySeconds * 0.95));
-    const body = context.audioCtx.createGain();
+    const body = context.resources.node(context.audioCtx.createGain());
     body.gain.setValueAtTime(1, now);
     body.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.08, decaySeconds));
     kick.connect(body).connect(gain);
@@ -540,12 +586,12 @@ export class PianoSynth {
   }
 
   /** Simple tom synthesis with tuned sine drop. */
-  private playTom(context: PianoContext, gain: GainNode, now: number, startHz: number, endHz: number, decaySeconds: number): void {
-    const tom = context.audioCtx.createOscillator();
+  private playTom(context: DrumContext, gain: GainNode, now: number, startHz: number, endHz: number, decaySeconds: number): void {
+    const tom = context.resources.scheduled(context.audioCtx.createOscillator());
     tom.type = 'sine';
     tom.frequency.setValueAtTime(startHz, now);
     tom.frequency.exponentialRampToValueAtTime(endHz, now + Math.max(0.05, decaySeconds * 0.85));
-    const body = context.audioCtx.createGain();
+    const body = context.resources.node(context.audioCtx.createGain());
     body.gain.setValueAtTime(1, now);
     body.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.07, decaySeconds));
     tom.connect(body).connect(gain);
@@ -555,7 +601,7 @@ export class PianoSynth {
 
   /** White-noise percussion core used by hats/snare/noise blips. */
   private playNoiseDrum(
-    context: PianoContext,
+    context: DrumContext,
     gain: GainNode,
     now: number,
     decaySeconds: number,
@@ -563,9 +609,9 @@ export class PianoSynth {
     filterHz: number,
     bitStyle: boolean,
   ): void {
-    const noise = context.audioCtx.createBufferSource();
+    const noise = context.resources.scheduled(context.audioCtx.createBufferSource());
     noise.buffer = bitStyle ? this.getBitNoiseBuffer(context.audioCtx) : this.getNoiseBuffer(context.audioCtx);
-    const noiseFilter = context.audioCtx.createBiquadFilter();
+    const noiseFilter = context.resources.node(context.audioCtx.createBiquadFilter());
     noiseFilter.type = filterType;
     noiseFilter.frequency.setValueAtTime(filterHz, now);
     noise.connect(noiseFilter).connect(gain);
@@ -574,12 +620,12 @@ export class PianoSynth {
   }
 
   /** Snare: short tone + filtered noise burst. */
-  private playSnare(context: PianoContext, gain: GainNode, now: number, decaySeconds: number, toneLevel: number): void {
-    const tone = context.audioCtx.createOscillator();
+  private playSnare(context: DrumContext, gain: GainNode, now: number, decaySeconds: number, toneLevel: number): void {
+    const tone = context.resources.scheduled(context.audioCtx.createOscillator());
     tone.type = 'triangle';
     tone.frequency.setValueAtTime(220, now);
     tone.frequency.exponentialRampToValueAtTime(130, now + Math.max(0.03, decaySeconds * 0.45));
-    const toneGain = context.audioCtx.createGain();
+    const toneGain = context.resources.node(context.audioCtx.createGain());
     toneGain.gain.setValueAtTime(0.45 * Math.max(0, toneLevel), now);
     toneGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.04, decaySeconds * 0.55));
     tone.connect(toneGain).connect(gain);
@@ -589,15 +635,15 @@ export class PianoSynth {
   }
 
   /** Clap: layered short filtered noise bursts. */
-  private playClap(context: PianoContext, gain: GainNode, now: number, decaySeconds: number): void {
+  private playClap(context: DrumContext, gain: GainNode, now: number, decaySeconds: number): void {
     const burstTimes = [0, 0.018, 0.035];
     for (const burstOffset of burstTimes) {
-      const noise = context.audioCtx.createBufferSource();
+      const noise = context.resources.scheduled(context.audioCtx.createBufferSource());
       noise.buffer = this.getNoiseBuffer(context.audioCtx);
-      const filter = context.audioCtx.createBiquadFilter();
+      const filter = context.resources.node(context.audioCtx.createBiquadFilter());
       filter.type = 'bandpass';
       filter.frequency.setValueAtTime(2100, now + burstOffset);
-      const burstGain = context.audioCtx.createGain();
+      const burstGain = context.resources.node(context.audioCtx.createGain());
       burstGain.gain.setValueAtTime(0.0001, now + burstOffset);
       burstGain.gain.exponentialRampToValueAtTime(0.85, now + burstOffset + 0.002);
       burstGain.gain.exponentialRampToValueAtTime(0.0001, now + burstOffset + Math.max(0.03, decaySeconds * 0.25));
@@ -608,15 +654,15 @@ export class PianoSynth {
   }
 
   /** Retro game-like downward-bending midrange hit for drum fills. */
-  private playPowDown(context: PianoContext, gain: GainNode, now: number, startHz: number, endHz: number, decaySeconds: number): void {
-    const osc = context.audioCtx.createOscillator();
+  private playPowDown(context: DrumContext, gain: GainNode, now: number, startHz: number, endHz: number, decaySeconds: number): void {
+    const osc = context.resources.scheduled(context.audioCtx.createOscillator());
     osc.type = 'square';
     osc.frequency.setValueAtTime(startHz, now);
     osc.frequency.exponentialRampToValueAtTime(Math.max(35, endHz), now + Math.max(0.04, decaySeconds * 0.9));
-    const amp = context.audioCtx.createGain();
+    const amp = context.resources.node(context.audioCtx.createGain());
     amp.gain.setValueAtTime(0.75, now);
     amp.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.06, decaySeconds));
-    const filter = context.audioCtx.createBiquadFilter();
+    const filter = context.resources.node(context.audioCtx.createBiquadFilter());
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(1700, now);
     filter.Q.setValueAtTime(1.2, now);

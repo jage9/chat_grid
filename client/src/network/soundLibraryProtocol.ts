@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import { builderFieldsSchema } from '../state/builderCatalog';
+import type { SoundLibraryRequest } from './generated/requests';
 
 export const soundKindSchema = z.enum(['recording', 'stream', 'playlist']);
 export type SoundKind = z.infer<typeof soundKindSchema>;
-export type SoundPurpose = 'one-shot' | 'continuous' | 'ambiance' | 'manage';
+export type SoundPurpose = NonNullable<SoundLibraryRequest['purpose']>;
 
 export const soundResourceSchema = z.object({
   id: z.string(),
@@ -33,6 +35,7 @@ export const soundLibraryResultSchema = z.object({
   canAddLink: z.boolean().optional(),
   canUpload: z.boolean().optional(),
   maxUploadBytes: z.number().int().positive().optional(),
+  fields: builderFieldsSchema.optional(),
   uploadId: z.string().nullish(),
   chunkBytes: z.number().int().positive().optional(),
   soundId: z.string().nullish(),
@@ -44,18 +47,6 @@ export const soundLibraryUpdateSchema = z.object({
   sounds: z.array(soundResourceSchema),
 });
 
-export type SoundLibraryRequest = {
-  type: 'sound_library';
-  requestId: string;
-  action: 'list' | 'add_link' | 'rename' | 'replace_link' | 'replace_all' | 'remove' | 'test'
-    | 'begin_upload' | 'upload_chunk' | 'finish_upload' | 'cancel_upload';
-  purpose?: SoundPurpose;
-  soundId?: string;
-  replacementId?: string;
-  name?: string;
-  url?: string;
-  kind?: SoundKind;
-  filename?: string;
-  uploadId?: string;
-  data?: string;
-};
+export const soundLibraryMessages = [soundLibraryResultSchema, soundLibraryUpdateSchema] as const;
+export type SoundLibraryMessage = z.infer<(typeof soundLibraryMessages)[number]>;
+export type { SoundLibraryRequest };

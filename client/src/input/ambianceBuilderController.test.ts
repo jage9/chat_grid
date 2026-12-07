@@ -9,14 +9,14 @@ import presentation from './builderPresentation.fixture.json';
 
 function setup(openSoundPicker?: Parameters<typeof createWorldBuilderController>[0]['openSoundPicker']) {
   const state = createInitialState();
-  state.builderCatalog.root = access.structure;
-  state.serverCapabilities = ['builder_action_ids', 'builder_authoring', ...(openSoundPicker ? ['sound_library'] : [])];
-  state.builderCatalog.ambiance = JSON.parse(readFileSync(new URL('../../../server/app/builder_fields/ambiance.json', import.meta.url), 'utf8'));
-  state.builderCatalog.ambiance.find((row) => row.id === 'type')!.options = [{ id: 'rain', label: 'Rain' }, { id: 'wind', label: 'Wind' }];
+  state.session.builderCatalog.root = access.structure;
+  state.session.serverCapabilities = ['builder_action_ids', 'builder_authoring', ...(openSoundPicker ? ['sound_library'] : [])];
+  state.session.builderCatalog.ambiance = JSON.parse(readFileSync(new URL('../../../server/app/builder_fields/ambiance.json', import.meta.url), 'utf8'));
+  state.session.builderCatalog.ambiance.find((row) => row.id === 'type')!.options = [{ id: 'rain', label: 'Rain' }, { id: 'wind', label: 'Wind' }];
   const area: AmbianceRegion = { id: 'area', name: 'Courtyard', soundId: 'rain', floorZ: 40,
     startX: 4, startY: 4, endX: 8, endY: 7, volume: 25, fadeDistance: 3,
     listEntry: presentation.find((entry) => entry.kind === 'ambiance')!.listEntry };
-  state.ambiances.set(area.id, area);
+  state.world.upsert('ambiances', area);
   const send = vi.fn<(packet: OutgoingMessage) => void>();
   const status = vi.fn(); const announce = vi.fn(); const choose = vi.fn(); const confirm = vi.fn();
   const controller = createWorldBuilderController({ state, send,
@@ -25,10 +25,11 @@ function setup(openSoundPicker?: Parameters<typeof createWorldBuilderController>
   controller.setAmbianceTypes([{ id: 'rain', title: 'Rain', url: '' }, { id: 'wind', title: 'Wind', url: '' }]);
   let revision = 0;
   function reply(ok = true, message = '', overrides: Partial<Extract<IncomingMessage, { type: 'builder_authoring_result' }>> = {}) {
+    state.world.upsert('ambiances', area);
     const packet = send.mock.lastCall![0] as BuilderAuthoring;
-    const current = state.ambiances.get('area')!;
+    const current = state.world.ambiances.get('area')!;
     const values = { ...current, type: current.soundId, slideX: current.startX, slideY: current.startY } as unknown as Record<string, string | number>;
-    const fields: ProjectedBuilderField[] = state.builderCatalog.ambiance
+    const fields: ProjectedBuilderField[] = state.session.builderCatalog.ambiance
       .filter((row) => row.context !== 'list' && row.context !== 'draft')
       .map((row) => ({ ...row, value: values[row.id],
         ...(row.id === 'slideX' ? { displayValue: '4 to 8', range: { min: -100, max: 96, step: 1 } } : {}),
@@ -93,7 +94,7 @@ describe('ambiance field projections', () => {
     test.choose.mock.lastCall![0].onCancel();
     test.controller.handleAmbianceActions('ArrowDown', 'ArrowDown');
     test.controller.handleAmbianceActions('Enter', 'Enter');
-    test.state.nicknameInput = 'Garden';
+    test.state.ui.nicknameInput = 'Garden';
     test.controller.handleAmbianceEdit('Enter', 'Enter');
     expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'builder_authoring', action: 'set', field: 'name', value: 'Garden' });
     expect(test.area.name).toBe('Courtyard');
@@ -101,7 +102,7 @@ describe('ambiance field projections', () => {
 
   it('edits elevation through the ambiance property menu', () => {
     const test = setup();
-    const elevationIndex = test.state.builderCatalog.ambiance
+    const elevationIndex = test.state.session.builderCatalog.ambiance
       .filter(row => row.context !== 'list' && row.context !== 'draft')
       .findIndex(row => row.id === 'floorZ');
     for (let index = 0; index < elevationIndex; index += 1) {
@@ -111,24 +112,24 @@ describe('ambiance field projections', () => {
     test.controller.handleAmbianceActions('Space', ' ');
     expect(test.status).toHaveBeenLastCalledWith(expect.stringContaining('Set the elevation where this ambiance is placed.'));
     test.controller.handleAmbianceActions('Enter', 'Enter');
-    expect(test.state.mode).toBe('worldBuilderAmbianceEdit');
-    expect(test.state.nicknameInput).toBe('40');
-    test.state.nicknameInput = '-25';
+    expect(test.state.ui.mode).toBe('worldBuilderAmbianceEdit');
+    expect(test.state.ui.nicknameInput).toBe('40');
+    test.state.ui.nicknameInput = '-25';
     test.status.mockClear();
     test.controller.handleAmbianceEdit('Enter', 'Enter');
     expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'builder_authoring', kind: 'ambiance', action: 'set',
       field: 'floorZ', value: -25, expectedRevision: '1' });
-    expect(test.state.mode).toBe('worldBuilderAmbianceActions');
+    expect(test.state.ui.mode).toBe('worldBuilderAmbianceActions');
     test.area.floorZ = -25;
     test.reply();
     expect(test.status.mock.calls).toEqual([['-25']]);
     test.controller.handleAmbianceActions('ArrowRight', 'ArrowRight');
     expect(test.send.mock.lastCall![0]).toMatchObject({ field: 'floorZ', operation: 'next', expectedRevision: '2' });
     test.area.floorZ = -20;
-    test.reply(false, 'This object changed. Review its current values and try again.');
-    expect(test.status).toHaveBeenLastCalledWith('This object changed. Review its current values and try again.');
+    test.reply(false, 'Ambiance changed. Review and retry.');
+    expect(test.status).toHaveBeenLastCalledWith('Ambiance changed. Review and retry.');
     test.controller.handleAmbianceActions('Enter', 'Enter');
-    expect(test.state.nicknameInput).toBe('-20');
+    expect(test.state.ui.nicknameInput).toBe('-20');
   });
 
   it('assigns the resource selected from the library against the inspected ambiance revision', () => {
@@ -151,9 +152,9 @@ describe('ambiance field projections', () => {
     test.confirm.mock.lastCall![0].onConfirm();
     expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'ambiance_delete', ambianceId: 'area' });
     test.openArea();
-    test.state.ambiances.clear();
+    test.state.world.remove('ambiances', 'area');
     test.controller.handleAmbianceActions('Enter', 'Enter');
-    expect(test.state.mode).toBe('worldBuilderAmbianceList');
+    expect(test.state.ui.mode).toBe('worldBuilderAmbianceList');
     expect(test.status).toHaveBeenLastCalledWith('Ambiance no longer exists.');
   });
 });

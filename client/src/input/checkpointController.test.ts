@@ -9,11 +9,11 @@ const checkpoint: CheckpointSummary = { id: 'saved', label: 'Before remodel', di
 const preview: CheckpointPreview = { checkpoint, worldRevision: 'current-revision', changes: { items: { added: 1, removed: 2, modified: 1 } }, warnings: ['External media may have changed.'], summary: 'items: 1 added, 2 removed, 1 modified. External media may have changed.', confirmationPrompt: 'Restore Before remodel for everyone?' };
 function setup(permissions = ['capture', 'view', 'restore']) {
   const state = createInitialState();
-  state.checkpointUi = permissions.length === 3 ? catalog.all : catalog.viewOnly;
+  state.session.checkpointUi = permissions.length === 3 ? catalog.all : catalog.viewOnly;
   const send = vi.fn();
   const updateStatus = vi.fn();
   const announceMenuEntry = vi.fn();
-  const confirmation = createConfirmationController({ state, announceMenuEntry, updateStatus, blip: vi.fn(), cancel: vi.fn() });
+  const confirmation = createConfirmationController({ state: state.ui, announceMenuEntry, updateStatus, blip: vi.fn(), cancel: vi.fn() });
   const back = vi.fn();
   const controller = createCheckpointController({ state, send, updateStatus, announceMenuEntry, blip: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(), openOptionSelector: vi.fn(), openConfirmation: confirmation.open, closeConfirmation: confirmation.close }, back);
   controller.open();
@@ -29,19 +29,41 @@ function browse(test: ReturnType<typeof setup>) {
   test.result({ type: 'checkpoint_result', ok: true, action: 'preview', message: '', preview });
 }
 
+it('preserves a rejected checkpoint label for retry with live metadata and mobile limits', () => {
+  const t = setup(); t.key('Enter'); t.state.ui.nicknameInput = 'My saved draft'; t.key('Enter');
+  t.result({ type: 'checkpoint_result', action: 'capture', ok: false, message: 'Checkpoint storage is busy. Try again.' });
+  expect(t.state.ui.mode).toBe('checkpointLabel'); expect(t.controller.getTextEntry()).toMatchObject({ label: 'Checkpoint label', value: 'My saved draft', maxLength: 100 });
+  t.key('Enter'); expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'capture', label: 'My saved draft' });
+  t.updateStatus.mockClear(); t.result({ type: 'checkpoint_result', action: 'capture', ok: true, message: 'Saved.' });
+  expect(t.updateStatus.mock.calls).toEqual([['Saved.']]);
+});
+
+it('rechecks projected checkpoint text limits and capture access from the open label editor', () => {
+  const t = setup(); t.state.session.checkpointUi = structuredClone(catalog.all); t.key('Enter');
+  t.state.session.checkpointUi.labelField.maxLength = 3; t.state.ui.nicknameInput = 'Too long'; t.key('Enter');
+  expect(t.updateStatus).toHaveBeenLastCalledWith('Checkpoint label must contain 0 to 3 characters.'); expect(t.send).not.toHaveBeenCalled();
+  t.state.session.checkpointUi = catalog.viewOnly; t.key('Enter'); expect(t.state.ui.mode).toBe('checkpointMenu'); expect(t.send).not.toHaveBeenCalled();
+});
+
+it('preserves checkpoint home identity when the projected menu reorders in place', () => {
+  const t = setup(); t.state.session.checkpointUi = structuredClone(catalog.all); t.controller.open(); t.key('ArrowDown');
+  t.state.session.checkpointUi.pages.home.reverse(); t.key('Enter');
+  expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'list' });
+});
+
 describe('manual checkpoint controls', () => {
   it('follows server order and copy and withdraws a pending restore confirmation', () => {
     const test = setup();
-    test.state.checkpointUi = { ...catalog.all, pages: { ...catalog.all.pages, home: [{ id: 'browse', label: 'Grid archives', tooltip: 'Grid browse help' }] } };
+    test.state.session.checkpointUi = { ...catalog.all, pages: { ...catalog.all.pages, home: [{ id: 'browse', label: 'Grid archives', tooltip: 'Grid browse help' }] } };
     test.controller.open();
     expect(test.announceMenuEntry).toHaveBeenLastCalledWith('World checkpoints', 'Grid archives');
-    test.state.checkpointUi = catalog.all;
+    test.state.session.checkpointUi = catalog.all;
     test.controller.open();
     browse(test);
     test.key('ArrowDown'); test.key('Enter');
-    test.state.checkpointUi = catalog.viewOnly;
+    test.state.session.checkpointUi = catalog.viewOnly;
     test.controller.reconcileAccess();
-    expect(test.state.mode).toBe('checkpointPreview');
+    expect(test.state.ui.mode).toBe('checkpointPreview');
     test.confirmation.handleInput('ArrowDown', 'ArrowDown');
     test.confirmation.handleInput('Enter', 'Enter');
     expect(test.send.mock.calls.some(([packet]) => packet.action === 'restore')).toBe(false);
@@ -53,11 +75,11 @@ describe('manual checkpoint controls', () => {
     test.result({ type: 'checkpoint_result', action: 'list', ok: true, message: '', checkpoints: [checkpoint], page: 0 });
     test.key('Enter');
     const requestId = test.send.mock.lastCall![0].requestId;
-    test.state.checkpointUi = catalog.captureOnly;
+    test.state.session.checkpointUi = catalog.captureOnly;
     test.controller.reconcileAccess();
     test.controller.result({ type: 'checkpoint_result', requestId, action: 'preview', ok: true, message: '', preview });
-    expect(test.state.mode).toBe('checkpointMenu');
-    test.state.checkpointUi = catalog.all;
+    expect(test.state.ui.mode).toBe('checkpointMenu');
+    test.state.session.checkpointUi = catalog.all;
     test.controller.open();
     test.key('ArrowDown'); test.key('Enter');
     expect(test.send.mock.lastCall![0]).toMatchObject({ action: 'list' });
@@ -68,7 +90,7 @@ describe('manual checkpoint controls', () => {
     test.key('Enter');
     const staleId = test.send.mock.calls.at(-1)?.[0].requestId;
     test.key('Escape');
-    expect(test.state.mode).toBe('checkpointMenu');
+    expect(test.state.ui.mode).toBe('checkpointMenu');
     test.key('ArrowDown');
     test.key('Enter');
     test.controller.result({ type: 'checkpoint_result', requestId: staleId, ok: true, action: 'list', message: '', checkpoints: [checkpoint] });
@@ -81,7 +103,7 @@ describe('manual checkpoint controls', () => {
     test.key('Enter');
     expect(test.send).toHaveBeenCalledTimes(requestCount);
     test.key('Escape');
-    expect(test.state.mode).toBe('checkpointMenu');
+    expect(test.state.ui.mode).toBe('checkpointMenu');
   });
   it('ignores pending results after a world reset while preserving restore completion feedback', () => {
     const test = setup();
@@ -91,23 +113,23 @@ describe('manual checkpoint controls', () => {
     test.confirmation.handleInput('ArrowDown', 'ArrowDown');
     test.confirmation.handleInput('Enter', 'Enter');
     test.controller.reset(true);
-    test.state.mode = 'normal';
+    test.state.ui.mode = 'normal';
     test.result({ type: 'checkpoint_result', action: 'restore', ok: true, message: 'Restored, durability unconfirmed.' });
-    expect(test.state.mode).toBe('normal');
+    expect(test.state.ui.mode).toBe('normal');
     expect(test.updateStatus).toHaveBeenLastCalledWith('Restored, durability unconfirmed.');
     test.controller.open();
     test.key('ArrowDown');
     test.key('Enter');
     test.controller.reset();
-    test.state.mode = 'normal';
+    test.state.ui.mode = 'normal';
     test.result({ type: 'checkpoint_result', action: 'list', ok: true, message: '', checkpoints: [checkpoint] });
-    expect(test.state.mode).toBe('normal');
+    expect(test.state.ui.mode).toBe('normal');
   });
   it('captures a label through text entry and waits for durable success', () => {
     const test = setup();
     test.key('Enter');
-    expect(test.state.mode).toBe('checkpointLabel');
-    test.state.nicknameInput = 'Before remodel';
+    expect(test.state.ui.mode).toBe('checkpointLabel');
+    test.state.ui.nicknameInput = 'Before remodel';
     test.key('Enter');
     expect(test.send).toHaveBeenCalledWith({ type: 'checkpoint_action', requestId: expect.any(String), action: 'capture', label: 'Before remodel' });
     expect(test.updateStatus).not.toHaveBeenCalledWith('Checkpoint saved.');
@@ -124,14 +146,21 @@ describe('manual checkpoint controls', () => {
     test.key('Enter');
     test.confirmation.handleInput('Enter', 'Enter');
     expect(test.send.mock.calls.some(([packet]) => packet.action === 'restore')).toBe(false);
-    test.key('ArrowDown');
     test.key('Enter');
     test.confirmation.handleInput('ArrowDown', 'ArrowDown');
     test.confirmation.handleInput('Enter', 'Enter');
     expect(test.send).toHaveBeenLastCalledWith({ type: 'checkpoint_action', requestId: expect.any(String), action: 'restore', checkpointId: 'saved', worldRevision: 'current-revision' });
-    test.result({ type: 'checkpoint_result', ok: false, action: 'restore', message: 'World changed. Review the new preview.', preview: { ...preview, worldRevision: 'new-revision' } });
-    expect(test.state.mode).toBe('checkpointPreview');
-    expect(test.updateStatus).toHaveBeenLastCalledWith('World changed. Review the new preview.');
+    const refreshed = { ...preview, worldRevision: 'new-revision', summary: 'A new item will be removed.' };
+    test.updateStatus.mockClear();
+    test.result({ type: 'checkpoint_result', ok: false, action: 'restore', message: 'World changed. Review and retry.', preview: refreshed });
+    expect(test.state.ui.mode).toBe('checkpointPreview');
+    expect(test.updateStatus).toHaveBeenCalledExactlyOnceWith('World changed. Review and retry.');
+    test.key('ArrowUp'); test.key('Space', ' ');
+    expect(test.updateStatus).toHaveBeenLastCalledWith(refreshed.summary);
+    test.key('ArrowDown'); test.key('Enter');
+    test.confirmation.handleInput('ArrowDown', 'ArrowDown');
+    test.confirmation.handleInput('Enter', 'Enter');
+    expect(test.send.mock.lastCall![0]).toMatchObject({ action: 'restore', worldRevision: 'new-revision' });
   });
   it('pages explicitly and hides capture and restore from view-only users', () => {
     const test = setup(['view']);
@@ -148,6 +177,6 @@ describe('manual checkpoint controls', () => {
     test.key('Enter');
     expect(test.send.mock.calls.some(([packet]) => packet.action === 'restore')).toBe(false);
     test.key('Escape');
-    expect(test.state.mode).toBe('checkpointList');
+    expect(test.state.ui.mode).toBe('checkpointList');
   });
 });

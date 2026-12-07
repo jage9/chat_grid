@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ....models import WorldItem
+from ....protocol_models.items import WorldItem
 from ...helpers import keep_only_known_params
 from .definition import (
     DEFAULT_ENVELOPE_BY_INSTRUMENT,
@@ -80,14 +80,6 @@ def validate_update(item: WorldItem, next_params: dict) -> dict:
     next_params["decay"] = decay
     next_params["release"] = release
     next_params["brightness"] = brightness
-
-    try:
-        emit_range = int(next_params.get("emitRange", 15))
-    except (TypeError, ValueError) as exc:
-        raise ValueError("emitRange must be an integer between 5 and 20.") from exc
-    if not (5 <= emit_range <= 20):
-        raise ValueError("emitRange must be between 5 and 20.")
-    next_params["emitRange"] = emit_range
 
     if isinstance(preserved_song_id, str) and preserved_song_id.strip():
         next_params["songId"] = preserved_song_id.strip()

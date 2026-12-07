@@ -1,4 +1,6 @@
-import { getNearestItemPosition, hasItemBounds, type WorldItem } from '../state/gameState';
+import { hearingRadius, type WorldItem } from '../state/gameState';
+import { getNearestItemPosition, hasItemBounds, itemBounds, nearestItemFloor } from '../items/itemGeometry';
+import type { AudioAdmissionBounds } from '../items/types/itemAudioIndex';
 
 export type WorldItemSourcePosition = {
   x: number;
@@ -13,21 +15,27 @@ export function resolveWorldItemSourcePosition(
   listenerX?: number,
   listenerY?: number,
 ): WorldItemSourcePosition {
-  const floorZs = item.params.floorZs;
-  const servedFloorZs = Array.isArray(floorZs)
-    ? floorZs.map(Number).filter(Number.isFinite)
-    : [];
-  const sourceZ = servedFloorZs.length > 0
-    ? servedFloorZs.reduce((nearest, floorZ) => Math.abs(floorZ - listenerZ) < Math.abs(nearest - listenerZ) ? floorZ : nearest)
-    : Math.max(item.z, Math.min(item.endZ ?? item.z, listenerZ));
   const position = hasItemBounds(item) && listenerX !== undefined && listenerY !== undefined
     ? getNearestItemPosition(item, listenerX, listenerY)
     : { x: item.x, y: item.y };
-  return { ...position, z: sourceZ };
+  return { ...position, z: nearestItemFloor(item, listenerZ) };
 }
 
 /** Use the playback source position to decide whether a listener is within preload range. */
 export function itemInListenerRange(item: WorldItem, listener: WorldItemSourcePosition, range: number): boolean {
   const source = resolveWorldItemSourcePosition(item, listener.z, listener.x, listener.y);
   return Math.hypot(source.x - listener.x, source.y - listener.y, source.z - listener.z) <= range;
+}
+
+export function playbackRange(range: number): number {
+  return Math.max(1, range || hearingRadius);
+}
+
+/** Expand the source's horizontal footprint for conservative audio candidate lookup. */
+export function audioAdmissionBounds(item: WorldItem, reach: number): AudioAdmissionBounds {
+  const { startX, startY, endX, endY } = itemBounds(item);
+  return {
+    minX: Math.min(startX, endX) - reach, minY: Math.min(startY, endY) - reach,
+    maxX: Math.max(startX, endX) + reach, maxY: Math.max(startY, endY) + reach,
+  };
 }

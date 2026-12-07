@@ -5,12 +5,12 @@ import { createWorldBuilderController } from './worldBuilderController';
 
 function setup() {
   const state = createInitialState();
-  state.builderCatalog.root = access.platformOnly;
-  state.builderCatalog.platform = [
+  state.session.builderCatalog.root = access.platformOnly;
+  state.session.builderCatalog.platform = [
     { id: 'add', label: 'Add platform', tooltip: '', context: 'list' },
     { id: 'name', label: 'Name', tooltip: '', valueType: 'text', maxLength: 40 },
   ];
-  state.mode = 'normal';
+  state.ui.mode = 'normal';
   const send = vi.fn();
   const announceMenuEntry = vi.fn();
   const controller = createWorldBuilderController({
@@ -43,10 +43,10 @@ describe('projected builder access', () => {
     controller.handleIssues('Escape', 'Escape');
     expect(announceMenuEntry).toHaveBeenLastCalledWith('World Builder', 'World issues');
     controller.handleRoot('Enter', 'Enter');
-    state.builderCatalog.root = access.revoked;
+    state.session.builderCatalog.root = access.revoked;
     controller.reconcileAccess();
     controller.handleIssuesResult({ ...report, requestId: send.mock.lastCall![0].requestId });
-    expect(state.mode).toBe('normal');
+    expect(state.ui.mode).toBe('normal');
     expect(announceMenuEntry).toHaveBeenLastCalledWith('World Builder', 'World issues');
   });
   it('routes from the projected root independently of raw permissions', () => {
@@ -54,23 +54,23 @@ describe('projected builder access', () => {
     controller.open();
     expect(controller.hasActions()).toBe(true);
     controller.handleRoot('Enter', 'Enter');
-    expect(state.mode).toBe('worldBuilderPlatformList');
+    expect(state.ui.mode).toBe('worldBuilderPlatformList');
   });
 
   it('closes an open screen when the projected category is revoked', () => {
     const { state, controller } = setup();
     controller.open();
     controller.handleRoot('Enter', 'Enter');
-    state.builderCatalog.root = access.revoked;
+    state.session.builderCatalog.root = access.revoked;
     controller.reconcileAccess();
-    expect(state.mode).toBe('normal');
+    expect(state.ui.mode).toBe('normal');
   });
 
   it('keeps the root screen open when its projected category remains available', () => {
     const { state, controller } = setup();
     controller.open();
-    state.builderCatalog.root = access.platformOnly;
+    state.session.builderCatalog.root = access.platformOnly;
     controller.reconcileAccess();
-    expect(state.mode).toBe('worldBuilder');
+    expect(state.ui.mode).toBe('worldBuilder');
   });
 });
