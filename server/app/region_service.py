@@ -110,6 +110,7 @@ class RegionService:
         current = self._get(region_id)
         if not values or not values.keys() <= {
             "name",
+            "environmentPriority",
             "startX",
             "startY",
             "endX",

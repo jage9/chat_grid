@@ -1,4 +1,4 @@
-/** Audio wire schemas and decoder policies. */
+/** audio wire schemas and decoder policies. */
 import { z } from 'zod';
 
 export const itemSoundPlaybackSchema = z.object({
@@ -23,6 +23,7 @@ export const voiceAcousticsSchema = z.object({
   type: z.literal('voice_acoustics'),
   allowedListenerIds: z.array(z.string()),
   sources: z.array(z.object({
+    sourceEnvironmentId: z.string().nullish(), listenerEnvironmentId: z.string().nullish(),
     id: z.string(),
     gain: z.number().min(0).max(1),
     lowpassHz: z.number().min(20).max(20_000),
@@ -40,7 +41,31 @@ export const voiceAcousticsSchema = z.object({
 
 export type VoiceAcousticSource = z.infer<typeof voiceAcousticsSchema>['sources'][number];
 
+export const worldAcousticsSchema = z.object({
+  type: z.literal('world_acoustics'), reset: z.boolean(),
+  listenerContext: z.object({ environmentId: z.string().nullish() }).optional(),
+  upserts: z.array(voiceAcousticsSchema.shape.sources.element.extend({
+    x: z.number().finite(), y: z.number().finite(), z: z.number().finite(), acousticZoneId: z.string(),
+  })),
+  removedIds: z.array(z.string()),
+});
+
+export type WorldAcousticsMessage = z.infer<typeof worldAcousticsSchema>;
+
+const worldSoundAdmission = {
+  sourceEnvironmentId: z.string().nullish(), listenerEnvironmentId: z.string().nullish(),
+  playbackId: z.string().min(1).optional(),
+  acousticAdmission: z.enum(['accepted', 'denied']).optional(),
+  acousticPlan: worldAcousticsSchema.shape.upserts.element.nullish(),
+};
+
+export const worldSoundInterestResultSchema = z.object({
+  type: z.literal('world_sound_interest_result'), playbackId: z.string(),
+  action: z.enum(['begin', 'release']), accepted: z.boolean(),
+});
+
 export const itemUseSoundSchema = z.object({
+  ...worldSoundAdmission,
   type: z.literal('item_use_sound'),
   itemId: z.string(),
   sound: z.string(),
@@ -52,6 +77,7 @@ export const itemUseSoundSchema = z.object({
 });
 
 export const itemClockAnnounceSchema = z.object({
+  ...worldSoundAdmission,
   type: z.literal('item_clock_announce'),
   itemId: z.string(),
   sounds: z.array(z.string()),
@@ -83,6 +109,7 @@ export const itemPianoNoteSchema = z.object({
 });
 
 export const worldSoundSchema = z.object({
+  ...worldSoundAdmission,
   type: z.literal('world_sound'),
   sound: z.string(),
   x: z.number().int(),
@@ -94,6 +121,6 @@ export const worldSoundSchema = z.object({
   actorId: z.string().optional(), localFeedback: z.boolean().optional(), gain: z.number().nonnegative().optional(),
 });
 
-export const audioMessages = [voiceAcousticsSchema, itemUseSoundSchema, itemClockAnnounceSchema, itemPianoNoteSchema, worldSoundSchema] as const;
+export const audioMessages = [worldAcousticsSchema, worldSoundInterestResultSchema, voiceAcousticsSchema, itemUseSoundSchema, itemClockAnnounceSchema, itemPianoNoteSchema, worldSoundSchema] as const;
 
 export type AudioMessage = z.infer<(typeof audioMessages)[number]>;

@@ -27,45 +27,37 @@ export function disconnectEffectRuntime(runtime: EffectRuntime | null): void {
     node.disconnect();
   }
   for (const oscillator of runtime.oscillators) {
-    oscillator.stop();
+    try { oscillator.stop(); } catch { /* A failed factory may not have started it. */ }
     oscillator.disconnect();
   }
 }
 
-export function connectEffectChain(
+function connectEffectStage(
   audioCtx: AudioContext,
-  input: AudioNode,
+  connectInput: (target: AudioNode) => void,
   destination: AudioNode,
-  effect: EffectId,
-  effectValue: number,
-  amount = 50,
-): EffectRuntime {
-  const runtime: EffectRuntime = {
-    nodes: [],
-    oscillators: [], delays: [],
-  };
+  { effect, value: effectValue, amount }: EffectStage,
+  runtime: EffectRuntime,
+): void {
+  const own = <T extends AudioNode>(node: T): T => { runtime.nodes.push(node); return node; };
+  const ownOscillator = (node: OscillatorNode): OscillatorNode => { runtime.oscillators.push(node); return node; };
   const effectMix = (effect === 'delay' ? Math.max(0, Math.min(100, effectValue)) : clampEffectLevel(effectValue)) / 100;
 
-  if (effect === 'off') {
-    input.connect(destination);
-    return runtime;
-  }
-
   if (effect === 'delay') {
-    const node = audioCtx.createDelay(5);
+    const node = own(audioCtx.createDelay(5));
     const base = effectMix;
     node.delayTime.value = base;
-    input.connect(node);
+    connectInput(node);
     node.connect(destination);
-    runtime.nodes.push(node);
+
     runtime.delays.push({ node, base, perSquare: Math.max(0, Math.min(100, amount)) / 10000 });
-    return runtime;
+    return;
   }
 
   if (effect === 'distortion' || effect === 'ring_modulation' || effect === 'tremolo' || effect === 'wah') {
     const depth = clampEffectLevel(amount) / 100;
     if (effect === 'distortion') {
-      const shaper = audioCtx.createWaveShaper();
+      const shaper = own(audioCtx.createWaveShaper());
       const drive = 1 + 40 * effectMix;
       const curve = new Float32Array(2049);
       for (let i = 0; i < curve.length; i++) {
@@ -73,43 +65,38 @@ export function connectEffectChain(
         curve[i] = x * (1 - depth) + depth * Math.tanh(drive * x) / Math.tanh(drive);
       }
       shaper.curve = curve;
-      input.connect(shaper);
+      connectInput(shaper);
       shaper.connect(destination);
-      runtime.nodes.push(shaper);
-      return runtime;
+      return;
     }
-    const oscillator = audioCtx.createOscillator();
-    const modulation = audioCtx.createGain();
+    const oscillator = ownOscillator(audioCtx.createOscillator());
+    const modulation = own(audioCtx.createGain());
     oscillator.frequency.value = effect === 'ring_modulation' ? 20 * 2 ** (6 * effectMix) : 0.25 * 2 ** (6 * effectMix);
     oscillator.connect(modulation);
     if (effect === 'wah') {
-      const filter = audioCtx.createBiquadFilter();
+      const filter = own(audioCtx.createBiquadFilter());
       filter.type = 'bandpass';
       filter.Q.value = 1.5;
       filter.frequency.value = 1000;
       modulation.gain.value = depth * 850;
       modulation.connect(filter.frequency);
-      input.connect(filter);
+      connectInput(filter);
       filter.connect(destination);
-      runtime.nodes.push(filter);
     } else {
-      const gain = audioCtx.createGain();
+      const gain = own(audioCtx.createGain());
       const swing = effect === 'tremolo' ? depth / 2 : depth;
       gain.gain.value = 1 - swing;
       modulation.gain.value = swing;
       modulation.connect(gain.gain);
-      input.connect(gain);
+      connectInput(gain);
       gain.connect(destination);
-      runtime.nodes.push(gain);
     }
     oscillator.start();
-    runtime.nodes.push(modulation);
-    runtime.oscillators.push(oscillator);
-    return runtime;
+    return;
   }
 
   if (effect === 'high_pass' || effect === 'low_pass') {
-    const filter = audioCtx.createBiquadFilter();
+    const filter = own(audioCtx.createBiquadFilter());
     filter.type = effect === 'high_pass' ? 'highpass' : 'lowpass';
     if (effect === 'high_pass') {
       filter.frequency.value = 120 + effectMix * 7000;
@@ -117,84 +104,75 @@ export function connectEffectChain(
       filter.frequency.value = 7800 - effectMix * 7750;
     }
     filter.Q.value = 0.7 + effectMix * 8;
-    input.connect(filter);
+    connectInput(filter);
     filter.connect(destination);
-    runtime.nodes.push(filter);
-    return runtime;
+    return;
   }
 
   if (effect === 'echo') {
     // Retune echo curve so 100 ~= previous 80, then increase decay (more fade) by reducing feedback.
     const tunedMix = effectMix * 0.8;
-    const delay = audioCtx.createDelay(1);
+    const delay = own(audioCtx.createDelay(1));
     delay.delayTime.value = 0.04 + tunedMix * 0.76;
-    const feedback = audioCtx.createGain();
+    const feedback = own(audioCtx.createGain());
     feedback.gain.value = 0.02 + tunedMix * 0.44;
-    const wetGain = audioCtx.createGain();
+    const wetGain = own(audioCtx.createGain());
     wetGain.gain.value = 0.08 + tunedMix * 0.92;
-    const dryGain = audioCtx.createGain();
+    const dryGain = own(audioCtx.createGain());
     dryGain.gain.value = 1 - tunedMix * 0.85;
 
-    input.connect(dryGain);
+    connectInput(dryGain);
     dryGain.connect(destination);
-    input.connect(delay);
+    connectInput(delay);
     delay.connect(wetGain);
     wetGain.connect(destination);
     delay.connect(feedback);
     feedback.connect(delay);
-
-    runtime.nodes.push(delay, feedback, wetGain, dryGain);
-    return runtime;
+    return;
   }
 
   if (effect === 'reverb') {
-    const convolver = audioCtx.createConvolver();
+    const convolver = own(audioCtx.createConvolver());
     convolver.buffer = getCachedImpulseResponse(audioCtx, clampEffectLevel(effectValue));
-    const wetGain = audioCtx.createGain();
+    const wetGain = own(audioCtx.createGain());
     wetGain.gain.value = 0.06 + effectMix * 0.94;
-    const dryGain = audioCtx.createGain();
+    const dryGain = own(audioCtx.createGain());
     dryGain.gain.value = 1 - effectMix * 0.8;
 
-    input.connect(dryGain);
+    connectInput(dryGain);
     dryGain.connect(destination);
-    input.connect(convolver);
+    connectInput(convolver);
     convolver.connect(wetGain);
     wetGain.connect(destination);
-
-    runtime.nodes.push(convolver, wetGain, dryGain);
-    return runtime;
+    return;
   }
 
-  const delay = audioCtx.createDelay(0.05);
+  const delay = own(audioCtx.createDelay(0.05));
   delay.delayTime.value = 0.0005 + effectMix * 0.012;
-  const feedback = audioCtx.createGain();
+  const feedback = own(audioCtx.createGain());
   feedback.gain.value = 0.04 + effectMix * 0.9;
-  const wetGain = audioCtx.createGain();
+  const wetGain = own(audioCtx.createGain());
   wetGain.gain.value = 0.05 + effectMix * 0.95;
-  const dryGain = audioCtx.createGain();
+  const dryGain = own(audioCtx.createGain());
   dryGain.gain.value = 1 - effectMix * 0.82;
 
-  const lfo = audioCtx.createOscillator();
+  const lfo = ownOscillator(audioCtx.createOscillator());
   lfo.type = 'sine';
   lfo.frequency.value = 0.05 + effectMix * 1.8;
-  const lfoGain = audioCtx.createGain();
+  const lfoGain = own(audioCtx.createGain());
   lfoGain.gain.value = 0.0002 + effectMix * 0.015;
 
   lfo.connect(lfoGain);
   lfoGain.connect(delay.delayTime);
   lfo.start();
 
-  input.connect(dryGain);
+  connectInput(dryGain);
   dryGain.connect(destination);
-  input.connect(delay);
+  connectInput(delay);
   delay.connect(wetGain);
   wetGain.connect(destination);
   delay.connect(feedback);
   feedback.connect(delay);
-
-  runtime.oscillators.push(lfo);
-  runtime.nodes.push(delay, feedback, wetGain, lfoGain, dryGain);
-  return runtime;
 }
 
 export type EffectStage = { effect: Exclude<EffectId, 'off'>; value: number; amount: number; bypass: boolean };
@@ -213,17 +191,24 @@ export function resolveEffectChain(raw: unknown, legacyEffect?: unknown, legacyV
 export function connectEffectStages(ctx: AudioContext, input: AudioNode, destination: AudioNode, stages: readonly EffectStage[]): EffectRuntime {
   const active = stages.filter(stage => !stage.bypass);
   const runtime: EffectRuntime = { nodes: [], oscillators: [], delays: [] };
+  const inputTargets: AudioNode[] = [];
   let source = input;
-  if (!active.length) input.connect(destination);
-  active.forEach((stage, index) => {
-    const next = index === active.length - 1 ? destination : ctx.createGain();
-    const connected = connectEffectChain(ctx, source, next, stage.effect, stage.value, stage.amount);
-    runtime.nodes.push(...connected.nodes);
-    runtime.oscillators.push(...connected.oscillators);
-    runtime.delays.push(...connected.delays);
-    if (next !== destination) runtime.nodes.push(next);
-    source = next;
-  });
+  try {
+    if (!active.length) input.connect(destination);
+    active.forEach((stage, index) => {
+      const next = index === active.length - 1 ? destination : ctx.createGain();
+      if (next !== destination) runtime.nodes.push(next);
+      connectEffectStage(ctx, target => {
+        source.connect(target);
+        if (source === input) inputTargets.push(target);
+      }, next, stage, runtime);
+      source = next;
+    });
+  } catch (error) {
+    for (const target of inputTargets) input.disconnect(target);
+    disconnectEffectRuntime(runtime);
+    throw error;
+  }
   return runtime;
 }
 

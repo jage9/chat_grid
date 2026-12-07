@@ -14,11 +14,13 @@ import { createDraftEntityBuilderController, inclineBuilder, travelatorBuilder }
 import { createPlatformBuilderController } from './platformBuilderController';
 import { createAmbianceBuilderController } from './ambianceBuilderController';
 import type { AmbianceType } from '../state/gameState';
+import type { EffectEditorLease } from './effectEditor';
 
 type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: string };
 
 export type WorldBuilderDeps = {
   openEffects?: (id: string, back: () => void) => void | (() => void);
+  openEnvironmentEffects?: (target: 'platform' | 'region', id: string, back: () => void) => EffectEditorLease;
   editDoors?: (wall: WallStructure, back: () => void) => void | (() => void);
   state: GameState;
   send: (message: OutgoingMessage) => void;
@@ -61,7 +63,23 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     closeOwnedPrompt = () => deps.closeSoundPicker?.(request) ?? false;
     return true;
   }
-  const childDeps = { ...deps, openOptionSelector, openConfirmation, openSoundPicker };
+  const openEnvironmentEffects: WorldBuilderDeps['openEnvironmentEffects'] = deps.openEnvironmentEffects
+    ? (target, id, back) => {
+      const editor = deps.openEnvironmentEffects!(target, id, back);
+      let released = false;
+      const lease = Object.assign(() => {
+        if (released) return;
+        released = true;
+        editor();
+      }, { isActive: () => !released && editor.isActive() });
+      closeOwnedPrompt = () => {
+        if (!lease.isActive()) return false;
+        lease();
+        return true;
+      };
+      return lease;
+    } : undefined;
+  const childDeps = { ...deps, openOptionSelector, openConfirmation, openSoundPicker, openEnvironmentEffects };
   const walls = createWallBuilderController(childDeps, open);
   const checkpointController = createCheckpointController(childDeps, open);
   const regionBuilderController = createRegionBuilderController(childDeps, open);
@@ -85,6 +103,8 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     const mode = deps.state.mode;
     if (activeCategory && builderCategoryPresent(deps.state.builderCatalog, activeCategory)) {
       if (activeCategory === 'checkpoints') checkpointController.reconcileAccess();
+      if (activeCategory === 'platform') platformBuilderController.reconcileWorld();
+      if (activeCategory === 'region') regionBuilderController.reconcileWorld();
       return;
     }
     if (!activeCategory && (mode !== 'worldBuilder' || rootActions().length)) return;

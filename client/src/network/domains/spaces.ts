@@ -1,4 +1,4 @@
-/** Spaces wire schemas and decoder policies. */
+/** spaces wire schemas and decoder policies. */
 import { z } from 'zod';
 import { builderProjectionSchema } from '../../state/builderCatalog';
 import { effectStageSchema } from './audio';
@@ -28,6 +28,8 @@ export const namedRegionSchema = z.object({
   startY: z.number().int(),
   endX: z.number().int(),
   endY: z.number().int(),
+  effects: z.array(effectStageSchema).optional(),
+  environmentPriority: z.number().int().min(-1000).max(1000).optional(),
   editor: builderProjectionSchema.optional(),
   sortKey: z.string().optional(),
   listEntry: actionMetadataSchema.nullish(),
@@ -41,7 +43,6 @@ export const travelatorDraftSchema = travelatorSchema.omit({ id: true, sortKey: 
 
 export type TravelatorDraft = z.infer<typeof travelatorDraftSchema>;
 
-/** A straight walkable flight that rises or falls in the direction from its start. */
 export const inclineSchema = z.object({
   id: z.string(),
   name: z.string().min(1),
@@ -70,6 +71,8 @@ export const platformSchema = z.object({
   footstepSet: z.string().min(1).optional(),
   teleportable: z.boolean().default(true),
   travelTimeMs: z.number().int().min(100).max(1000).default(200),
+  effects: z.array(effectStageSchema).optional(),
+  environmentPriority: z.number().int().min(-1000).max(1000).optional(),
   editor: builderProjectionSchema.optional(),
   sortKey: z.string().optional(),
   listEntry: actionMetadataSchema.nullish(),

@@ -135,6 +135,25 @@ class Delivery:
                 ]
             ],
         ] = {}
+        self._transforms: dict[
+            type,
+            tuple[
+                Callable[[ClientConnection, object], object],
+                Callable[[ClientConnection, object, bool], None] | None,
+            ],
+        ] = {}
+
+    def register_transform(
+        self,
+        packet_types: tuple[type, ...],
+        transform: Callable[[ClientConnection, object], object],
+        on_result: Callable[[ClientConnection, object, bool], None] | None = None,
+    ) -> None:
+        """Decorate selected outgoing events before their first recipient write."""
+        for packet_type in packet_types:
+            if packet_type in self._transforms:
+                raise ValueError("A packet type already has an outgoing transform.")
+            self._transforms[packet_type] = transform, on_result
 
     def register_projection(
         self,
@@ -170,7 +189,14 @@ class Delivery:
                 return False
         if client.session_replaced and not isinstance(packet, SessionReplacedPacket):
             return False
-        delivered = await self.transport.deliver(client, packet)
+        transform = self._transforms.get(type(packet))
+        outgoing = transform[0](client, packet) if transform is not None else packet
+        delivered = False
+        try:
+            delivered = await self.transport.deliver(client, outgoing)
+        finally:
+            if transform is not None and transform[1] is not None:
+                transform[1](client, outgoing, delivered)
         if delivered:
             await self._project(client, packet)
         return delivered

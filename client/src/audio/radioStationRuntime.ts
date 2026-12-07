@@ -1,15 +1,18 @@
+import { itemAudioId } from './worldAudioIdentity';
+import { createMediaAdapter, type MediaAdapter } from './mediaAdapter';
+import { updateSourceEffects, disconnectSourceEffects } from './sourceEffects';
+import { audioDiagnostics } from './diagnostics';
+import { withAudioResources, type AudioResourceScope } from './audioResources';
+import { ownSourceRenderer, renderSource, sourceRendererInput, createSourceRenderer, disconnectSourceRenderer, } from './sourceRenderer';
 import { hearingRadius, type WorldItem } from '../state/gameState';
 import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime, type EffectStage } from './effects';
 import { AudioEngine } from './audioEngine';
 import { freshRadioPlaybackUrl } from './mediaUrl';
 import {
-  applySpatialMixToNodes,
-  createSpatialPanner,
-  disconnectSpatialPanner,
   resolveSpatialMix,
 } from './spatial';
 import { volumePercentToGain } from './volume';
-import { applyAcousticLowpass, normalizeAcousticMix, type AcousticMix } from './acoustics';
+import { normalizeAcousticMix, type AcousticMix } from './acoustics';
 import { playbackSourceKey, resolveItemEmitSound, seekToPlaylistPlayhead } from './itemSoundSource';
 import { itemInListenerRange, resolveWorldItemSourcePosition } from './worldItemPosition';
 
@@ -17,13 +20,14 @@ export const RADIO_CHANNEL_OPTIONS = ['stereo', 'mono', 'left', 'right'] as cons
 export type RadioChannelMode = (typeof RADIO_CHANNEL_OPTIONS)[number];
 
 type SharedRadioSource = {
+  adapter: MediaAdapter;
   sourceKey: string;
   element: HTMLAudioElement;
   source: MediaElementAudioSourceNode;
   refCount: number;
   finiteSelection: boolean;
   stallTimer?: number;
-  cleanupListeners: () => void;
+  release: () => void;
 };
 
 type ItemRadioOutput = {
@@ -52,6 +56,7 @@ export function normalizeRadioChannel(channel: unknown): RadioChannelMode {
 
 /** Connects a shared radio media source according to channel mode. */
 function connectRadioChannelSource(
+  scope: AudioResourceScope,
   audioCtx: AudioContext,
   sharedSource: MediaElementAudioSourceNode,
   channel: RadioChannelMode,
@@ -63,11 +68,11 @@ function connectRadioChannelSource(
   channelLeftGain: GainNode | null;
   channelRightGain: GainNode | null;
 } {
-  const sourceInput = audioCtx.createGain();
+  const sourceInput = scope.node(audioCtx.createGain());
   sourceInput.gain.value = 1;
 
   if (channel === 'stereo') {
-    sharedSource.connect(sourceInput);
+    scope.connect(sharedSource, sourceInput);
     sourceInput.connect(destination);
     return {
       sourceInput,
@@ -78,15 +83,15 @@ function connectRadioChannelSource(
     };
   }
 
-  const splitter = audioCtx.createChannelSplitter(2);
-  const merger = audioCtx.createChannelMerger(1);
-  sharedSource.connect(splitter);
+  const splitter = scope.node(audioCtx.createChannelSplitter(2));
+  const merger = scope.node(audioCtx.createChannelMerger(1));
+  scope.connect(sharedSource, splitter);
 
   let leftGain: GainNode | null = null;
   let rightGain: GainNode | null = null;
   if (channel === 'mono') {
-    leftGain = audioCtx.createGain();
-    rightGain = audioCtx.createGain();
+    leftGain = scope.node(audioCtx.createGain());
+    rightGain = scope.node(audioCtx.createGain());
     leftGain.gain.value = 0.5;
     rightGain.gain.value = 0.5;
     splitter.connect(leftGain, 0);
@@ -166,11 +171,8 @@ export class RadioStationRuntime {
     output.channelSplitter?.disconnect();
     output.channelMerger?.disconnect();
     output.sourceInput.disconnect();
-    output.effectInput.disconnect();
-    disconnectEffectRuntime(output.effectRuntime);
-    output.gain.disconnect();
-    output.occlusionFilter.disconnect();
-    disconnectSpatialPanner(output.panner);
+    disconnectSourceEffects(output);
+    disconnectSourceRenderer(output);
     this.itemRadioOutputs.delete(itemId);
     this.releaseSharedSource(output.sourceKey);
   }
@@ -261,13 +263,13 @@ export class RadioStationRuntime {
       const stages = resolveEffectChain(item.params.emitEffects, item.params.mediaEffect, item.params.mediaEffectValue);
       this.applyEffects(output, audioCtx, stages);
       if (!sound || !enabled) {
-        output.gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.05);
+        renderSource(output, audioCtx, null, { gain: 1, lowpassHz: 20_000 }, 0.05 / 3);
         continue;
       }
       const spatialConfig = this.getSpatialConfig(item);
       const acoustic = normalizeAcousticMix(this.getAcousticMix(item));
       const acousticGain = acoustic.gain;
-      applyAcousticLowpass(audioCtx, output.occlusionFilter, acoustic.lowpassHz);
+
       const sourcePosition = resolveWorldItemSourcePosition(item, playerPosition.z, playerPosition.x, playerPosition.y);
       setEffectDistance(output.effectRuntime, Math.hypot(
         sourcePosition.x - playerPosition.x, sourcePosition.y - playerPosition.y, sourcePosition.z - playerPosition.z,
@@ -288,7 +290,7 @@ export class RadioStationRuntime {
           rearGain: 0.4,
         },
       }) : null;
-      const transmittedMix = mix ? { ...mix, gain: mix.gain * acousticGain } : null;
+      const transmittedMix = renderSource(output, audioCtx, mix, acoustic, undefined, sourcePosition);
       const isAudible = transmittedMix !== null && transmittedMix.gain > 0;
       if (isAudible && !output.wasAudible) {
         this.nextSharedStartAtMs.delete(output.sourceKey);
@@ -299,13 +301,7 @@ export class RadioStationRuntime {
       if (shared) {
         this.tryStartSharedPlayback(shared);
       }
-      applySpatialMixToNodes({
-        audioCtx,
-        gainNode: output.gain,
-        pannerNode: output.panner,
-        mix: transmittedMix,
-        transition: 'target',
-      });
+
     }
   }
 
@@ -314,12 +310,7 @@ export class RadioStationRuntime {
     audioCtx: AudioContext,
     stages: EffectStage[],
   ): void {
-    const key = JSON.stringify(stages);
-    if (output.effectKey === key) return;
-    output.effectInput.disconnect();
-    disconnectEffectRuntime(output.effectRuntime);
-    output.effectRuntime = connectEffectStages(audioCtx, output.effectInput, output.gain, stages);
-    output.effectKey = key;
+    updateSourceEffects(output, audioCtx, stages);
   }
 
   private releaseSharedSource(sourceKey: string): void {
@@ -329,10 +320,7 @@ export class RadioStationRuntime {
     if (shared.refCount > 0) return;
     this.sharedRadioSources.delete(sourceKey);
     this.clearStall(shared);
-    shared.cleanupListeners();
-    shared.element.pause();
-    shared.element.src = '';
-    shared.source.disconnect();
+    shared.release();
     this.pendingSharedStarts.delete(sourceKey);
     this.nextSharedStartAtMs.delete(sourceKey);
     this.sharedStartFailureCount.delete(sourceKey);
@@ -347,43 +335,28 @@ export class RadioStationRuntime {
     }
     const audioCtx = this.audio.context;
     if (!audioCtx) return null;
-    const element = new Audio();
-    element.crossOrigin = 'anonymous';
-    const sequence = item.soundPlayback?.sequence;
-    element.loop = sequence == null;
-    element.preload = 'none';
-    const recording = (item.soundPlayback?.entryKind ?? item.soundPlayback?.kind) === 'recording';
-    element.src = recording ? url : freshRadioPlaybackUrl(url);
-    const releasePlayhead = seekToPlaylistPlayhead(element, item);
-    const source = audioCtx.createMediaElementSource(element);
-    const shared: SharedRadioSource = {
-      sourceKey,
-      element,
-      source,
-      refCount: 1,
-      finiteSelection: recording && sequence != null,
-      cleanupListeners: () => {
-        releasePlayhead();
-        element.removeEventListener('waiting', waitForStream);
-        element.removeEventListener('playing', streamContinues);
-        element.removeEventListener('error', streamFailed);
-        element.removeEventListener('ended', streamFailed);
-      },
-    };
-    const streamContinues = () => this.clearStall(shared);
-    const streamFailed = () => this.resetStalledStream(shared);
-    const waitForStream = () => {
-      if (shared.stallTimer !== undefined || this.pendingSharedStarts.has(sourceKey)) return;
-      shared.stallTimer = window.setTimeout(streamFailed, STREAM_PLAY_START_TIMEOUT_MS);
-    };
-    if (!recording) {
-      element.addEventListener('waiting', waitForStream);
-      element.addEventListener('playing', streamContinues);
-      element.addEventListener('error', streamFailed);
-      element.addEventListener('ended', streamFailed);
-    }
+    const shared: SharedRadioSource = withAudioResources(`item:${item.id}:radio`, scope => {
+      const sequence = item.soundPlayback?.sequence;
+      const recording = (item.soundPlayback?.entryKind ?? item.soundPlayback?.kind) === 'recording';
+      const adapter = createMediaAdapter(audioCtx, recording ? url : freshRadioPlaybackUrl(url), { loop: sequence == null });
+      scope.defer(adapter.dispose);
+      const { element, source } = adapter;
+      scope.defer(seekToPlaylistPlayhead(element, item));
+      const streamContinues = () => this.clearStall(shared);
+      const streamFailed = () => this.resetStalledStream(shared);
+      const waitForStream = () => {
+        if (shared.stallTimer !== undefined || this.pendingSharedStarts.has(sourceKey)) return;
+        shared.stallTimer = window.setTimeout(streamFailed, STREAM_PLAY_START_TIMEOUT_MS);
+      };
+      if (!recording) {
+        for (const [event, handler] of [['waiting', waitForStream], ['playing', streamContinues], ['error', streamFailed], ['ended', streamFailed]] as const) {
+          element.addEventListener(event, handler);
+          scope.defer(() => element.removeEventListener(event, handler));
+        }
+      }
+      return { adapter, sourceKey, element, source, refCount: 1, finiteSelection: recording && sequence != null, release: scope.commit() };
+    });
     this.sharedRadioSources.set(sourceKey, shared);
-    this.tryStartSharedPlayback(shared);
     return shared;
   }
 
@@ -398,7 +371,7 @@ export class RadioStationRuntime {
     if (this.sharedRadioSources.get(shared.sourceKey) !== shared || this.pendingSharedStarts.has(shared.sourceKey)) return;
     if (this.nextSharedStartAtMs.has(shared.sourceKey)) return;
     this.recordSharedStartFailure(shared.sourceKey);
-    shared.element.pause();
+    shared.adapter.pause();
     shared.element.load();
   }
 
@@ -430,7 +403,7 @@ export class RadioStationRuntime {
       if (this.sharedStartAttemptIds.get(shared.sourceKey) !== attemptId) return;
       this.clearSharedStartAttempt(shared.sourceKey);
       try {
-        shared.element.pause();
+        shared.adapter.pause();
         shared.element.load();
       } catch {
         // Ignore stale media reset failures.
@@ -438,7 +411,7 @@ export class RadioStationRuntime {
       this.recordSharedStartFailure(shared.sourceKey);
     }, STREAM_PLAY_START_TIMEOUT_MS);
     this.sharedStartTimeouts.set(shared.sourceKey, timeoutId);
-    void shared.element
+    void shared.adapter
       .play()
       .then(() => {
         if (this.sharedStartAttemptIds.get(shared.sourceKey) !== attemptId) return;
@@ -469,7 +442,10 @@ export class RadioStationRuntime {
     const failures = (this.sharedStartFailureCount.get(sourceKey) ?? 0) + 1;
     if (failures === 1) {
       for (const [itemId, output] of this.itemRadioOutputs) {
-        if (output.sourceKey === sourceKey && output.wasAudible) this.reportFailure(itemId);
+        if (output.sourceKey === sourceKey && output.wasAudible) {
+          audioDiagnostics.report({ sourceId: `item:${itemId}`, kind: 'playback', resource: sourceKey });
+          this.reportFailure(itemId);
+        }
       }
     }
     if (failures >= STREAM_PLAY_MAX_RETRIES) {
@@ -503,38 +479,32 @@ export class RadioStationRuntime {
       this.cleanup(item.id);
     }
 
-    const shared = this.getOrCreateSharedSource(sourceKey, soundUrl, item);
-    if (!shared) return;
-
-    const gain = audioCtx.createGain();
-    const occlusionFilter = audioCtx.createBiquadFilter();
-    occlusionFilter.type = 'lowpass';
-    occlusionFilter.frequency.value = 20_000;
-    gain.gain.value = 0;
-    const effectInput = audioCtx.createGain();
-    const channelSource = connectRadioChannelSource(audioCtx, shared.source, channel, effectInput);
-    const stages = resolveEffectChain(item.params.emitEffects, item.params.mediaEffect, item.params.mediaEffectValue);
-    const effectRuntime = connectEffectStages(audioCtx, effectInput, gain, stages);
-    const destination = this.audio.getOutputDestinationNode() ?? audioCtx.destination;
-    const panner = createSpatialPanner(audioCtx, 'item');
-    gain.connect(occlusionFilter).connect(panner).connect(destination);
-    this.itemRadioOutputs.set(item.id, {
-      sourceKey,
-      channel,
-      sharedSource: shared.source,
-      sourceInput: channelSource.sourceInput,
-      channelSplitter: channelSource.channelSplitter,
-      channelMerger: channelSource.channelMerger,
-      channelLeftGain: channelSource.channelLeftGain,
-      channelRightGain: channelSource.channelRightGain,
-      effectInput,
-      effectRuntime,
-      effectKey: JSON.stringify(stages),
-      gain,
-      occlusionFilter,
-      panner,
-      wasAudible: false,
-    });
+    const sourceId = `item:${item.id}:radio`;
+    try {
+      withAudioResources(sourceId, scope => {
+        const shouldStart = !this.sharedRadioSources.has(sourceKey);
+        const shared = this.getOrCreateSharedSource(sourceKey, soundUrl, item);
+        if (!shared) return;
+        scope.defer(() => this.releaseSharedSource(sourceKey));
+        const renderer = createSourceRenderer(audioCtx, this.audio.getOutputDestinationNode() ?? audioCtx.destination, 'item', {
+          id: sourceId, ownerId: item.id, assetId: soundUrl, timelineId: sourceKey, acousticAnchorId: itemAudioId(item.id), layer: 'media',
+        });
+        scope.defer(() => disconnectSourceRenderer(renderer));
+        const effectInput = scope.node(audioCtx.createGain());
+        const channelSource = connectRadioChannelSource(scope, audioCtx, shared.source, channel, effectInput);
+        const stages = resolveEffectChain(item.params.emitEffects, item.params.mediaEffect, item.params.mediaEffectValue);
+        const effectRuntime = connectEffectStages(audioCtx, effectInput, sourceRendererInput(renderer.gain), stages);
+        scope.defer(() => disconnectEffectRuntime(effectRuntime));
+        const output = { ...renderer, ...channelSource, sourceKey, channel, sharedSource: shared.source,
+          effectInput, effectRuntime, effectKey: JSON.stringify(stages), wasAudible: false };
+        if (shouldStart) this.tryStartSharedPlayback(shared);
+        this.itemRadioOutputs.set(item.id, output);
+        ownSourceRenderer(output, () => this.cleanup(item.id));
+        scope.commit();
+      });
+    } catch (error) {
+      audioDiagnostics.report({ sourceId, resource: soundUrl, kind: 'playback', detail: String(error) });
+    }
   }
 
   private shouldKeepRuntime(

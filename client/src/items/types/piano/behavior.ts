@@ -10,7 +10,6 @@ export function createPianoBehavior(deps: ItemBehaviorDeps): ItemBehavior {
     requestPropertyChange: deps.requestPropertyChange,
     updateStatus: deps.updateStatus,
     openHelpViewer: deps.openHelpViewer,
-    getWallAcousticMix: deps.getWallAcousticMix,
   });
 
   return {

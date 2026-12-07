@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from app.models import ElevatorPassengerPacket, ElevatorPositionPacket, WelcomePacket
+from app.models import ElevatorPassengerPacket, ElevatorPositionPacket
 from app.world_restore import public_world
 
 
@@ -100,11 +100,17 @@ async def test_passing_cabin_position_is_public_and_never_changes_saved_landing(
     assert "elevatorTravelZ" not in public_world(world.server)["items"][0]
 
 
-async def test_welcome_projects_closed_cabin_wall_policy(world):
+async def test_welcome_projects_closed_cabin_material_in_its_resolved_plan(world):
+    from app.models import WorldAcousticsPacket
+
     listener = world.join("Listener")
+    car = world.server.item_service.default_item(listener, "elevator")
+    car.x += 2
+    world.server.item_service.add_item(car)
     await world.server._send_welcome(listener)
-    welcome = world.transport.last_packet_of_type(listener, WelcomePacket)
-    assert welcome.worldConfig["elevatorAcoustics"] == {
-        "soundTransmission": 0.25,
-        "occlusionLowpassHz": 800,
-    }
+    packet = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
+    cabin = next(
+        source for source in packet.upserts if source.id == f"item:{car.id}:cabin"
+    )
+    assert cabin.barriers[0].soundTransmission == 0.25
+    assert cabin.barriers[0].occlusionLowpassHz == 800

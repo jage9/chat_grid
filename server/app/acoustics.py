@@ -90,14 +90,6 @@ def barrier_mix(
     )
 
 
-def cabin_barrier() -> dict[str, float]:
-    """Project the same cabin material used by server-side listeners."""
-    return {
-        "soundTransmission": CABIN_SOUND_TRANSMISSION,
-        "occlusionLowpassHz": CABIN_LOWPASS_HZ,
-    }
-
-
 class AcousticEvaluator:
     """Sample walls, doors and cabins once for a coherent listener projection."""
 

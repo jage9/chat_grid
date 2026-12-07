@@ -268,3 +268,72 @@ async def test_cabin_timelines_survive_movement_and_same_cabin_has_no_barrier(
     listener.elevator_id = "missing"
     await publish(world, listener)
     assert latest(world, listener).sources == []
+
+
+def test_hearing_candidate_queries_are_local_and_do_not_rescan_roster(
+    voice_world, monkeypatch
+):
+    world, listener, source = voice_world
+    for identity in range(1000):
+        world.join(
+            f"Far{identity}",
+            client_id=f"far-{identity}",
+            x=1000 + identity * 100,
+            y=0,
+            permissions={"voice.send"},
+        )
+    service = world.server.voice_acoustics
+    assert [entry.id for entry in service.snapshot(listener, object()).sources] == [
+        source.id
+    ]
+
+    class CountingRoster(dict):
+        scans = 0
+
+        def values(self):
+            self.scans += 1
+            return super().values()
+
+    roster = CountingRoster(world.server.clients)
+    world.server.clients = roster
+    active_checks = []
+    original = service._active
+    monkeypatch.setattr(
+        service, "_active", lambda peer: active_checks.append(peer.id) or original(peer)
+    )
+    source.x = 3
+    projected = service.snapshot(listener, client_position_packet(source))
+    assert [entry.id for entry in projected.sources] == [source.id]
+    assert roster.scans == 0
+    assert len(active_checks) <= 2
+    arriving = service._peers["far-999"]
+    arriving.x = 4
+    projected = service.snapshot(listener, client_position_packet(arriving))
+    assert {entry.id for entry in projected.sources} == {source.id, arriving.id}
+    assert roster.scans == 0
+
+
+def test_unchanged_projection_does_not_serialize_a_complete_snapshot(
+    voice_world, monkeypatch
+):
+    world, listener, source = voice_world
+    service = world.server.voice_acoustics
+    assert service.project(listener, client_position_packet(source)) is not None
+    monkeypatch.setattr(
+        VoiceAcousticsPacket,
+        "model_dump",
+        lambda *_args, **_kwargs: pytest.fail("Unchanged snapshot was serialized."),
+    )
+    assert service.project(listener, client_position_packet(source)) is None
+
+
+def test_hearing_index_rebuilds_once_when_world_radius_changes(voice_world):
+    world, listener, source = voice_world
+    source.x = 30
+    service = world.server.voice_acoustics
+    assert not service.snapshot(listener, client_position_packet(source)).sources
+    world.server.hearing_radius = 40
+    assert [
+        entry.id
+        for entry in service.snapshot(listener, client_position_packet(source)).sources
+    ] == [source.id]

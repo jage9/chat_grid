@@ -565,7 +565,7 @@ landing, or a ramp and the floor below it, remain separate; stepping between a
 ramp square and the floor square with the same coordinates is a new arrival. Incline names, landings, incline entrances and reachable platform exits come before named regions, items, doors and users. Exit entries name the destination platform and compass direction and carry that direction in `navigation`. The same exit eligibility is used by `move`, including whole position and elevation checks on an incline and blocking walls. Ordinary platforms also offer neighboring platform exits. Continuing on the same surface produces no exit notice. A client with Navigation enabled speaks these entries in server order and plays the same cue once per distinct navigation direction. With Navigation disabled, it presents only the remaining entries and their cues. Explicit location queries are independent of this preference.
 
 
-Elevator sound uses `welcome.worldConfig.elevatorAcoustics`, with `soundTransmission: 0.25` and `occlusionLowpassHz: 800` while the cabin is closed. The browser applies the wall barrier gain and cutoff curves as door phases open and close. Each distinct cabin contributes one barrier.
+Elevator sound plans contain the canonical closed cabin material (`soundTransmission: 0.25`, `occlusionLowpassHz: 800`) and any active door phase. The browser interpolates these supplied curves. Each distinct cabin contributes one barrier; the former global welcome material and browser geometry tracing path are retired.
 
 `elevator_position` carries `itemId` and integer `z` for a moving cabin. This transient height drives cabin ambience spatial position and range, including an empty car passing a listener. Welcome and item snapshots include optional `elevatorTravelZ` for a car in transit, so a joining client starts at the current height. Arrival uses the normal item upsert to clear it. Riders and carried items retain the existing authoritative progressive position updates. Intermediate heights are excluded from saved item state and checkpoints.
 
@@ -577,3 +577,67 @@ Each effect row includes server-ordered `contextActions`. Preview is a private d
 
 
 A sound-library list result includes `fields` for the editable `name` and `url`, using the shared field shape. The limits come from the same server constants as sound resources and request validation. The browser consumes these fields for direct entry and mobile limits, retains drafts on a rejected mutation, and leaves permissions and resource eligibility to the current server handler. Background catalog replies are correlated so an older list cannot replace a newer result.
+
+### Transient acoustic leases
+
+Every delivered `world_sound`, `item_use_sound` and `item_clock_announce` is
+decorated by the delivery layer with a server-issued opaque `playbackId`,
+`acousticAdmission` (`accepted` or `denied`) and, when accepted, its initial
+`acousticPlan`. This includes listener-relative doorway and bounded-item
+placement. The browser starts from that plan without a startup request roundtrip.
+It sends `world_sound_interest` with `action: begin` before decoding, then
+`action: release` when the owned sample or complete announcement sequence ends.
+The grid replies with `world_sound_interest_result` (`playbackId`, `action`,
+`accepted`); a denied begin cancels any pending or started playback.
+
+Claims are scoped to an authenticated current connection and an ID actually
+issued to it. Repeated begin/release are idempotent. A connection may own 4096
+issued pending plus active leases. At this limit only new admission is denied;
+existing active playback is never removed to make room. Unclaimed pending
+admissions expire after 60 seconds. Active leases have no elapsed-time or FIFO
+expiry. Failed transport, unavailable assets, disabled world audio and session
+teardown release ownership immediately where known. Decode cancellation prevents
+a late decoded buffer from starting after its lease has ended.
+
+Each active instance is a private `sound:<playbackId>` acoustic anchor. It uses
+the same listener/path/cabin indexes and `world_acoustics` deltas as continuous
+sources, including initially fully blocked paths and leaving/reentering range.
+Private source eligibility on movement uses the recipient's local audible
+footprints and previous subscriptions. Range exit withdraws the acoustic plan
+while the lease remains active through reentry.
+Coordinates never serve as playback identity. Actor-local movement feedback is
+nonspatial device playback and requires no world-spatial lease. Its existing
+layer preference behavior is retained.
+
+
+### Environmental effect profiles
+
+Platforms and named regions persist `effects` (up to 12 ordered effect stages)
+and `environmentPriority` (integer -1000 through 1000, default 0). Missing fields
+load as an empty unconfigured chain and zero priority. Their existing property
+projections expose the generic `effects` control and shared numeric priority
+field. `effect_editor` accepts `platform` and `region` targets and uses the
+current entity revision and effective edit permission for every mutation.
+
+World and microphone acoustic source plans carry optional `sourceEnvironmentId`
+and `listenerEnvironmentId`. Selection uses generic indexed volumes, highest
+priority then stable ID; the browser resolves profile IDs through maps updated
+by committed platform/region packets. Actor-local `world_sound` feedback also
+carries both selection IDs even though it needs no spatial playback lease.
+
+`world_acoustics.listenerContext` is an optional replacement wrapper. An absent
+wrapper leaves current listener context unchanged; a present wrapper selects its
+`environmentId`, and an empty wrapper explicitly clears it. This survives the
+grid's `exclude_none` serialization. A listener crossing an environment boundary
+receives this context even without active spatial sources, so an ongoing local
+feedback cue can retain its emission environment and follow its listener's new
+context. Source upserts remain full entry replacements. The shared
+`environmentListenerContexts.json` fixture checks the real server enter/leave
+serialization and browser clear behavior.
+
+The browser renderer resolves these stable IDs rather than testing world geometry
+or guessing source identity from coordinates. A local feedback cue keeps the
+source ID selection captured by its event while listener selection follows the
+latest explicit context. Microphone source selections are keyed by peer identity;
+world selections use their catalogue/lease acoustic anchor independently of
+playback instance IDs.

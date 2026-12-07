@@ -49,10 +49,12 @@ from .acoustic_zones import (
     client_position_packet,
     floor_acoustic_zone_id,
 )
-from .acoustics import cabin_barrier
 from .voice_acoustics import VoiceAcoustics
 from .region_service import RegionService
 from .travelator_service import TravelatorService
+from .world_acoustics import WorldAcoustics
+from .acoustic_environments import ENVIRONMENT_EVENTS
+from .transient_acoustics import TransientAcoustics
 from .travelator_runtime import TravelatorRuntime
 from .incline_service import (
     InclineError,
@@ -62,10 +64,7 @@ from .incline_service import (
 )
 from .movement import FACING_LABELS, resolve_walk_step
 from .locate import locate
-from .protocol_models.builder import (
-    InclineRemovePacket,
-    InclineUpsertPacket,
-)
+from .protocol_models.builder import InclineRemovePacket, InclineUpsertPacket
 from .platform_service import PlatformService
 from .protocol_models.builder import (
     PlatformAddPacket,
@@ -138,7 +137,8 @@ from .protocol_models.commands import (
 )
 from .protocol_models.common import FacingDeg
 from .protocol_models.effects import EffectEditorPacket
-from .protocol_models.envelope import ClientPacket, CLIENT_PACKET_ADAPTER
+from .protocol_models.envelope import ClientPacket
+from .protocol_models.envelope import CLIENT_PACKET_ADAPTER
 from .protocol_models.items import (
     ItemAddPacket,
     ItemDuplicatePacket,
@@ -185,14 +185,13 @@ from .protocol_models.session import (
     WelcomePacket,
     WorldRestoredPacket,
 )
-from .protocol_models.spaces import Travelator, WallStructure
+from .protocol_models.spaces import WallStructure
+from .protocol_models.audio import WorldSoundInterestPacket
+from .protocol_models.spaces import Travelator
 from .network_security import normalize_origin
 from .structure_service import StructureService
 from .door_runtime import DoorRuntime
-from .protocol_models.builder import (
-    BuilderAuthoringResultPacket,
-    DoorActionsPacket,
-)
+from .protocol_models.builder import BuilderAuthoringResultPacket, DoorActionsPacket
 from .protocol_models.items import ItemElevatorStatusPacket
 from .protocol_models.player import BroadcastTeleportCompletePacket
 from .protocol_models.spaces import WallDoor
@@ -639,6 +638,20 @@ class SignalingServer:
             self._project_movement_policy,
         )
         self.voice_acoustics = VoiceAcoustics(self)
+        self.world_acoustics: WorldAcoustics = WorldAcoustics(self)
+        self.transient_acoustics = TransientAcoustics(self)
+        self.delivery.register_transform(
+            TransientAcoustics.EVENTS,
+            self.transient_acoustics.decorate,
+            self.transient_acoustics.delivery_result,
+        )
+        self.delivery.register_projection(
+            (WelcomePacket, WorldRestoredPacket, UserLeftPacket),
+            self.transient_acoustics.project_cleanup,
+        )
+        self.delivery.register_projection(
+            WorldAcoustics.EVENTS, self.world_acoustics.project
+        )
         self.delivery.register_projection(
             (
                 WelcomePacket,
@@ -652,7 +665,8 @@ class SignalingServer:
                 AuthPermissionsPacket,
                 UserLeftPacket,
                 WorldRestoredPacket,
-            ),
+            )
+            + ENVIRONMENT_EVENTS,
             self.voice_acoustics.project,
         )
 
@@ -1981,6 +1995,7 @@ class SignalingServer:
                     "disconnect carried-item drop failed id=%s", disconnected.id
                 )
             await self.runtime_events.disconnected(disconnected)
+            self.transient_acoustics.release_session(disconnected)
             self.travelator_runtime.release_client(disconnected)
             # Each step is guarded so one failure cannot skip the rest or
             # stop other users from hearing that this user left.
@@ -2106,7 +2121,6 @@ class SignalingServer:
                     exclude={"type"}
                 ),
                 "hearingRadius": self.hearing_radius,
-                "elevatorAcoustics": cabin_barrier(),
                 "movementMaxStepsPerTick": self.movement_max_steps_per_tick,
                 "floors": [
                     platform.model_dump(include={"id", "name", "z"})
@@ -3258,6 +3272,11 @@ class SignalingServer:
                         self.clients.pop(client.websocket, None)
                 if admitted:
                     await self._publish_authenticated_client(client)
+            return
+
+        if isinstance(packet, WorldSoundInterestPacket):
+            async with self._world_gate.operation():
+                await self.transient_acoustics.handle(client, packet)
             return
 
         if isinstance(packet, PingPacket):

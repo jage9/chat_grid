@@ -487,3 +487,132 @@ stale message context; `server/tests/test_item_interactions.py` pairs its shared
 view fixture with `client/src/items/interactionController.test.ts`. The installed
 counter example additionally exercises a capability-provided secondary entry
 through real dispatch.
+
+Continuous world audio uses `WorldAudioCatalog` descriptors and `WorldAcoustics`
+listener projections. The catalogue enumerates items once at load/restore, then
+replaces only the committed owner's sources. Audible volume, listener point,
+reverse subscription, cabin zone and path bounds indexes limit movement and
+geometry updates to affected links. Equivalent plans are compared before packet
+construction; unchanged links produce no serialized acoustic entries. Microphone
+eligibility and forwarding authorization remain in `VoiceAcoustics`.
+
+`world_acoustics` applies `upserts` and `removedIds` by stable acoustic anchor ID;
+`reset` replaces state on welcome and world restoration. Item emission (including
+radio), cabin ambience and instrument anchors use `item:<owner>:emit`, `:cabin`
+and `:instrument`. Ambiances use `ambiance:<owner>` and riders use
+`peer:<owner>:travelator`. Playback instances can share an acoustic anchor without
+sharing their media timeline. Every browser entry retains its own receipt clock
+for server-issued cabin phase interpolation. Fully blocked continuous sources
+remain subscribed, so opening a door or removing a wall can reveal existing audio.
+All world paths resolve by explicit acoustic anchor ID. Browser wall tracing
+and independently reconstructed cabin transmission are retired.
+
+The server cases in `server/tests/test_world_acoustics.py` cover blocked paths,
+movement work counts, selective source/geometry edits, carrier/cabin placement,
+deletion, restoration and connection cleanup. The browser's normal decoder and
+handler are exercised by `client/src/network/messageHandlers.test.ts`; per-entry
+clock and reset coverage is in `client/src/audio/worldAcoustics.test.ts`. Both
+languages consume `world-audio-identities.fixture.json` for anchor parity.
+
+An item package can offer additional anchors without changing the catalogue or
+projection. Define a provider in that package, for example:
+
+```python
+def audio_sources(item: WorldItem, radius: float) -> tuple[WorldAudioSource, ...]:
+    return (WorldAudioSource(item_source_id(item.id, "bell"), item.id,
+        Bounds(item.x, item.y, item.z, item.x, item.y, item.z), radius),)
+```
+
+Export it as `"audio_sources": audio_sources` in that package's
+`ITEM_TYPE_PLUGIN`. Discovery registers it alongside the existing module.
+Generic configured emission is added automatically; providers add distinct roles.
+The package owns role names and any source-specific geometry. The descriptor's
+`provides_acoustic_zone` capability declares a source-owned zone; cabin material
+and door phase sampling remain the existing evaluator's acoustic domain. Browser
+renderers pass the same explicit anchor ID; polyphonic playback retains separate
+playback IDs. The custom-package regression exercises discovery and projection
+without adding a catalogue type branch.
+
+Transient sound delivery runs one registered pre-write transform for all sound
+producers. `TransientAcoustics` issues recipient-scoped pending tickets with the
+initial plan; explicit begin transfers a ticket into a playback-owned private
+source. Each recipient indexes their active leases by audible footprint.
+Movement checks the prior subscription and the local index candidates.
+Moving out of range removes the plan while keeping the active lease available
+for reentry. Release removes its footprint, subscriptions and indexed paths.
+Pending tickets alone expire; active audio cannot disappear because of elapsed time or overlap
+counts. Failed writes and last-connection teardown have direct cleanup paths.
+Claim/release processing shares the world operation gate so checkpoint restore
+cannot interleave lease ownership with its reset.
+
+`server/tests/test_transient_acoustics.py` covers 140 simultaneous active sounds,
+six-minute playback, 4096-ticket admission, cross-connection claims, pending
+expiry, failed delivery, reconnect/restore, initially blocked paths, range
+reentry and bounded movement candidates.
+`client/src/audio/audioEngine.ownedSample.test.ts` drives actual buffer
+startup at zero gain, reveals the same playback after a grid delta and exercises
+cancellation before and after decoding. Router tests check begin-before-decode,
+whole-sequence ownership, rejected claims and layer/session teardown. Retired
+browser wall cases were exported into `retiredBrowserAcousticPaths.json` before
+removing their implementation; all 92 distinct cases now exercise the production
+server evaluator. The prior cabin join/timeline and edge-membership cases also
+run against the authoritative evaluator/index.
+
+Item producers use the same `WorldAudioSource.admission_point` contract as
+continuous and transient projections: nearest point on the source geometry,
+current carrier placement and spherical range. Admission is independent of
+instantaneous wall/cabin gain, source volume or facing. Producer queries recheck
+the current authenticated session and use the existing listener spatial index;
+closed cabins remain eligible before doors open. Sources need no configured
+continuous emitter role to supply valid geometry for a one-shot or announcement.
+`ItemRuntime` delegates these queries instead of inferring elevator states.
+Radio metadata/resource polling uses this admission query. The clock scheduler
+already publishes its sequence directly; its recipient plans and whole-sequence
+lease use the same source placement and admission contract. A carried clock
+samples its carrier's position at emission. Each word keeps that anchor and
+uses the listener's position when it plays. The normal timed
+clock, item-use intent and radio refresh regressions are in
+`server/tests/test_audio_producer_admission.py`, including a closed zero-gain
+door opened through its normal interaction while the announcement remains active.
+
+
+Environmental effects are configured independently of source playback. Generic
+`EnvironmentVolume` descriptors provide bounds, priority, effects and optional
+acoustic-zone scope; platform and region providers populate `EnvironmentIndex`
+once at load/restore and update only the committed owner thereafter. Point
+selection visits local spatial buckets and chooses highest priority, then stable
+ID. Empty default chains do not compete as environments. The selector has no
+item-type or cabin exclusion and can accept future zone/world providers.
+
+Environment changes invalidate affected listener/path bounds; unchanged source
+and listener placements reuse their existing transmission plan. Microphone
+updates use indexed affected peer volumes and retain their authorization path.
+Common listener context changes are sent even without active spatial sources.
+Browser profile maps change on committed container updates, and per-entry cabin
+receipt clocks remain independent. Configuration, persistence, selection and
+protocol behavior are covered by `test_environment_index.py`,
+`test_environment_projection.py`, the shared effect-editor/rectangle cases and
+the corresponding normal browser property-controller/decoder tests. The
+shared renderer applies source-specific effects, source environment, acoustic
+transmission and spatialization, a different listener environment, and finally
+listener preferences/output. A shared source/listener environment runs once.
+Complete routes crossfade over 200 ms when selections or profile revisions
+change; old routes retire after 400 ms without restarting playback. Delay stages
+smooth their distance parameter within a stable acoustic-anchor partition.
+
+Listener environment buses share compatible profile/layer/output routes after
+individual sources' transmission and panners. Source environmental processing
+shares a route only for compatible co-located instrument voices; held, releasing
+and drum voices retain independent envelopes/timbre and release the route only
+after the final voice ends. Other source anchors never mix before transmission.
+Final layer gains mute environmental tails, and individual voice listen volume
+and mute follow its environmental processing. Item-use and clock announcement
+samples keep item ownership and follow the World layer.
+
+Actor-local world feedback retains its emission environment and follows the
+common listener context, including context-only updates without active spatial
+sources. The centered local travelator loop follows the listener environment
+once. UI confirmation/navigation cues keep their lightweight path. Renderer graph
+order, sharing/no-crosstalk, transitions, owner cleanup, voice preferences and
+ongoing local cues are covered by `environmentGraph.test.ts` and the shared
+piano/engine regression suites.

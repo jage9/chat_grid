@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 from typing import Literal
+from uuid import uuid4
 from .common import BasePacket
 
 
@@ -28,6 +29,14 @@ class EffectStage(BaseModel):
     bypass: bool = False
 
 
+class WorldSoundInterestPacket(BasePacket):
+    """Claim or release only a playback instance issued to this current session."""
+
+    type: Literal["world_sound_interest"]
+    playbackId: str = Field(min_length=1, max_length=128)
+    action: Literal["begin", "release"]
+
+
 class ElevatorAcousticPhase(BaseModel):
     """A server-sampled door timeline, advanced locally after receipt."""
 
@@ -49,6 +58,8 @@ class VoiceAcousticBarrier(BaseModel):
 class VoiceAcousticSource(BaseModel):
     """An eligible microphone source and its grid-owned transmission plan."""
 
+    sourceEnvironmentId: str | None = None
+    listenerEnvironmentId: str | None = None
     id: str
     gain: float = Field(ge=0, le=1)
     lowpassHz: float = Field(ge=20, le=20_000)
@@ -61,6 +72,31 @@ class VoiceAcousticsPacket(BasePacket):
     type: Literal["voice_acoustics"] = "voice_acoustics"
     sources: list[VoiceAcousticSource]
     allowedListenerIds: list[str]
+
+
+class WorldAcousticSource(VoiceAcousticSource):
+    """Stable continuous source anchor with its listener-specific resolved position."""
+
+    x: float
+    y: float
+    z: float
+    acousticZoneId: str
+
+
+class AudioListenerContext(BaseModel):
+    """Presence of this wrapper replaces context; an omitted inner ID clears it."""
+
+    environmentId: str | None = None
+
+
+class WorldAcousticsPacket(BasePacket):
+    """Apply continuous acoustic entry deltas; reset replaces an old connection/world."""
+
+    type: Literal["world_acoustics"] = "world_acoustics"
+    reset: bool = False
+    upserts: list[WorldAcousticSource]
+    removedIds: list[str]
+    listenerContext: AudioListenerContext | None = None
 
 
 class ItemSoundPlayback(BaseModel):
@@ -78,7 +114,26 @@ class ItemSoundPlayback(BaseModel):
     shuffle: bool | None = None
 
 
-class ItemUseSoundPacket(BasePacket):
+class WorldSoundEvent(BasePacket):
+    """Server-issued opaque playback identity and recipient-specific admission."""
+
+    sourceEnvironmentId: str | None = None
+    listenerEnvironmentId: str | None = None
+    playbackId: str = Field(default_factory=lambda: uuid4().hex)
+    acousticAdmission: Literal["accepted", "denied"] | None = None
+    acousticPlan: WorldAcousticSource | None = None
+
+
+class WorldSoundInterestResultPacket(BasePacket):
+    """Reject an expired, unauthorized or old-session claim without blocking startup."""
+
+    type: Literal["world_sound_interest_result"] = "world_sound_interest_result"
+    playbackId: str
+    action: Literal["begin", "release"]
+    accepted: bool
+
+
+class ItemUseSoundPacket(WorldSoundEvent):
     type: Literal["item_use_sound"]
     itemId: str
     sound: str
@@ -89,7 +144,7 @@ class ItemUseSoundPacket(BasePacket):
     range: int | None = None
 
 
-class WorldSoundPacket(BasePacket):
+class WorldSoundPacket(WorldSoundEvent):
     """One server-validated positional sound emitted by world geometry."""
 
     type: Literal["world_sound"]
@@ -105,7 +160,7 @@ class WorldSoundPacket(BasePacket):
     gain: float = 1.0
 
 
-class ItemClockAnnouncePacket(BasePacket):
+class ItemClockAnnouncePacket(WorldSoundEvent):
     type: Literal["item_clock_announce"]
     itemId: str
     sounds: list[str]

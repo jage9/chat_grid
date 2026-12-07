@@ -1,3 +1,4 @@
+import type { EnvironmentProfiles } from '../audio/environmentProfiles';
 import { type CommandAccess, type IncomingMessage, type MovementPolicy } from './protocol';
 import { gridCommandDenial } from '../input/mainModeCommands';
 import { setGridHearingRadius } from '../state/gameState';
@@ -7,13 +8,13 @@ import { legacyPlatforms, type Platform } from '../state/platformGeometry';
 import { type NamedRegion, type Travelator, type Incline, type AmbianceRegion, type AmbianceType, type StructurePreset, type WallStructure, type WorldItem } from '../state/gameState';
 import { type WorldSoundSource } from '../audio/worldAudio';
 import { announcePropertyValue } from '../input/propertyControls';
-import { resolveWorldItemSourcePosition } from '../audio/worldItemPosition';
-import { worldItemAcousticZoneId } from '../audio/acousticZones';
 
 /**
  * Dependency contract for creating a message handler without hard-coupling to `main.ts`.
  */
 type MessageHandlerDeps = {
+  environmentProfiles?: Pick<EnvironmentProfiles, 'set' | 'remove' | 'reset'>;
+  playLocalWorldSound?: (url: string, source: WorldSoundSource) => void;
   handleWorldReadout?: (message: Extract<IncomingMessage, { type: 'world_readout_result' }>) => void;
   handleLocationArrival?: (message: Extract<IncomingMessage, { type: 'location_arrival' }>) => void;
   handleLocalPosition?: (message: Extract<IncomingMessage, { type: 'update_position' }>) => void;
@@ -25,10 +26,11 @@ type MessageHandlerDeps = {
   setStructurePresets: (presets: StructurePreset[]) => void;
   setAmbianceTypes: (types: AmbianceType[]) => void;
   preloadFootsteps?: (urls: string[]) => void;
-  refreshStructureGeometry: () => void;
-  setElevatorAcoustics?: (barrier: { soundTransmission: number; occlusionLowpassHz: number }) => void;
   setMovementTickMs: (value: number) => void;
   setMovementPolicy?: (policy: MovementPolicy) => void;
+  handleWorldSoundInterest?: (message: Extract<IncomingMessage, { type: 'world_sound_interest_result' }>) => void;
+  releaseWorldSound?: (playbackId: string) => void;
+  setWorldAcoustics?: (message: Extract<IncomingMessage, { type: 'world_acoustics' }>) => void;
   setVoiceAcoustics?: (message: Extract<IncomingMessage, { type: 'voice_acoustics' }>) => void;
   setConnecting: (value: boolean) => void;
   rendererSetGridSize: (size: number) => void;
@@ -71,7 +73,6 @@ type MessageHandlerDeps = {
     removePeer: (id: string) => void;
   };
   refreshAudioSubscriptions: (force?: boolean) => Promise<void>;
-  refreshAcousticModel: () => void;
   cleanupItemAudio: (itemId: string) => void;
   applyAudioLayerState: () => Promise<void>;
   gameLoop: () => void;
@@ -151,6 +152,12 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
 
   return async function onMessage(message: IncomingMessage): Promise<void> {
     switch (message.type) {
+      case 'world_sound_interest_result':
+        deps.handleWorldSoundInterest?.(message);
+        return;
+      case 'world_acoustics':
+        deps.setWorldAcoustics?.(message);
+        return;
       case 'voice_acoustics':
         deps.setVoiceAcoustics?.(message);
         break;
@@ -239,6 +246,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.state.structures = new Map(message.structures.map((wall) => [wall.id, wall]));
         deps.state.ambiances = new Map(message.ambiances.map((ambiance) => [ambiance.id, ambiance]));
         deps.state.regions = new Map(message.regions.map((region) => [region.id, region]));
+        deps.environmentProfiles?.reset(deps.state.platforms.values(), deps.state.regions.values());
         deps.state.travelators = new Map((message.travelators ?? []).map((travelator) => [travelator.id, travelator]));
         deps.handleTravelatorGeometryChanged?.();
         deps.state.inclines = new Map((message.inclines ?? []).map((incline) => [incline.id, incline]));
@@ -246,8 +254,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.state.itemPropertyKeys = [];
         deps.state.elevatorItemId = null;
         deps.state.mode = 'normal';
-        deps.refreshStructureGeometry();
-        deps.refreshAcousticModel();
         await deps.refreshAudioSubscriptions(true);
         break;
       case 'door_action_result':
@@ -258,11 +264,9 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         break;
       case 'structure_upsert':
         deps.state.structures.set(message.structure.id, message.structure);
-        deps.refreshStructureGeometry();
         break;
       case 'structure_remove':
         deps.state.structures.delete(message.structureId);
-        deps.refreshStructureGeometry();
         break;
       case 'travelator_authoring_result':
         deps.handleTravelatorAuthoringResult?.(message);
@@ -297,17 +301,21 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.handlePlatformActionResult?.(message);
         break;
       case 'platform_upsert':
+        deps.environmentProfiles?.set('platform', message.platform.id, message.platform.effects);
         deps.state.platforms.set(message.platform.id, message.platform);
         deps.handlePlatformGeometryChanged?.();
         break;
       case 'platform_remove':
+        deps.environmentProfiles?.remove('platform', message.platformId);
         deps.state.platforms.delete(message.platformId);
         deps.handlePlatformGeometryChanged?.();
         break;
       case 'region_upsert':
+        deps.environmentProfiles?.set('region', message.region.id, message.region.effects);
         deps.state.regions.set(message.region.id, message.region);
         break;
       case 'region_remove':
+        deps.environmentProfiles?.remove('region', message.regionId);
         deps.state.regions.delete(message.regionId);
         break;
       case 'ambiance_action_result':
@@ -321,7 +329,11 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         break;
       case 'world_sound':
         if (message.actorId === deps.state.player.id) {
-          if (message.localFeedback || deps.getAudioLayers().world) deps.playSample(deps.resolveIncomingSoundUrl(message.sound), message.gain ?? 1);
+          if (message.playbackId) deps.releaseWorldSound?.(message.playbackId);
+          if (message.localFeedback || deps.getAudioLayers().world) {
+            if (deps.playLocalWorldSound) deps.playLocalWorldSound(deps.resolveIncomingSoundUrl(message.sound), message);
+            else deps.playSample(deps.resolveIncomingSoundUrl(message.sound), message.gain ?? 1);
+          }
         } else deps.playWorldSound(deps.resolveIncomingSoundUrl(message.sound), message);
         break;
 
@@ -333,7 +345,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.state.commandAccess = message.uiDefinitions?.commandAccess;
         deps.state.textPolicy = message.worldConfig?.textPolicy;
         setGridHearingRadius(message.worldConfig?.hearingRadius);
-        if (message.worldConfig?.elevatorAcoustics) deps.setElevatorAcoustics?.(message.worldConfig.elevatorAcoustics);
         deps.state.doorActions = message.doorActions ?? [];
         if (message.worldConfig?.gridSize && Number.isInteger(message.worldConfig.gridSize) && message.worldConfig.gridSize > 0) {
           deps.setWorldGridSize(message.worldConfig.gridSize);
@@ -391,6 +402,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         for (const incline of message.inclines ?? []) deps.state.inclines.set(incline.id, incline);
         deps.state.regions.clear();
         for (const region of message.regions ?? []) deps.state.regions.set(region.id, region);
+        deps.environmentProfiles?.reset(deps.state.platforms.values(), deps.state.regions.values());
         deps.state.ambiances.clear();
         for (const ambiance of message.ambiances ?? []) {
           deps.state.ambiances.set(ambiance.id, ambiance);
@@ -399,8 +411,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         for (const structure of message.structures || []) {
           deps.state.structures.set(structure.id, structure);
         }
-        deps.refreshStructureGeometry();
-        deps.refreshAcousticModel();
         await deps.refreshAudioSubscriptions(true);
         await deps.applyAudioLayerState();
         deps.gameLoop();
@@ -430,7 +440,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
           deps.state.player.acousticZoneId = message.acousticZoneId;
           deps.state.player.ridingTravelatorId = message.ridingTravelatorId ?? null;
           if (floorChanged || zoneChanged) {
-            deps.refreshAcousticModel();
             await deps.refreshAudioSubscriptions(true);
           }
           const heading = deps.state.facingLabels?.[message.facingDeg];
@@ -466,7 +475,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         }
         deps.peerManager.ensurePeer(message.id, deps.state.peers.get(message.id)!);
         deps.peerManager.setPeerPosition(message.id, message.x, message.y, message.z, message.acousticZoneId);
-        deps.refreshAcousticModel();
         break;
       }
 
@@ -580,7 +588,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
           soundPlaybackReceivedAt: performance.now(),
           carrierId: message.item.carrierId ?? null,
         });
-        deps.refreshAcousticModel();
         deps.recomputeActiveItemPropertyKeys(message.item.id);
         if (deps.state.mode === 'itemProperties' && deps.state.selectedItemId === message.item.id) {
           const key = deps.getSelectedItemPropertyKey();
@@ -617,7 +624,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         if (message.message) deps.updateStatus(message.message);
         deps.handleElevatorStatus?.(message);
         if (previousElevatorItemId !== deps.state.elevatorItemId) {
-          deps.refreshAcousticModel();
           await deps.refreshAudioSubscriptions(true);
         }
         break;
@@ -625,7 +631,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
 
       case 'item_remove': {
         deps.state.items.delete(message.itemId);
-        deps.refreshAcousticModel();
         deps.cleanupItemAudio(message.itemId);
         await deps.refreshAudioSubscriptions(true);
         break;
@@ -669,17 +674,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
 
       case 'item_use_sound': {
         const soundUrl = deps.resolveIncomingSoundUrl(message.sound);
-        if (!soundUrl) break;
-        const item = deps.state.items.get(message.itemId);
-        const listener = deps.state.player;
-        const useItemPosition = item && !item.carrierId && item.type !== 'elevator';
-        const position = useItemPosition
-          ? resolveWorldItemSourcePosition(item, listener.z, listener.x, listener.y)
-          : message;
-        const acousticZoneId = useItemPosition
-          ? worldItemAcousticZoneId(item, deps.state)
-          : message.acousticZoneId;
-        deps.playWorldSound(soundUrl, { ...message, ...position, acousticZoneId });
+        deps.playWorldSound(soundUrl, message);
         break;
       }
 

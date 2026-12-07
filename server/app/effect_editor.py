@@ -1,4 +1,4 @@
-"""Project and apply live effect menus for world emitters and local voice preferences."""
+"""Project and apply shared effect menus for world sources, environments and local voice."""
 
 from __future__ import annotations
 
@@ -13,6 +13,9 @@ from .item_editor import editor_fields
 from .protocol_models.audio import EffectStage
 from .protocol_models.builder import AmbianceUpsertPacket
 from .protocol_models.effects import EffectEditorPacket, EffectEditorResultPacket
+from .rectangle_editor import public_entity
+from .protocol_models.builder import PlatformUpsertPacket, RegionUpsertPacket
+from .protocol_models.spaces import Platform, NamedRegion
 from .property_controls import resolve_adjustment, stepped_number
 
 if TYPE_CHECKING:
@@ -284,6 +287,7 @@ async def handle(
             raise ValueError("Connect to the grid to edit effects.")
         item = None
         ambiance = None
+        environment: Platform | NamedRegion | None = None
         if packet.target == "item":
             item = server.items.get(packet.targetId)
             if (
@@ -298,6 +302,23 @@ async def handle(
                 for s in item.params.get("emitEffects", [])
             ]
             token = str(item.version)
+        elif packet.target in {"platform", "region"}:
+            is_platform = packet.target == "platform"
+            collection = (
+                server.platform_service.platforms
+                if is_platform
+                else server.region_service.regions
+            )
+            permission = (
+                "world.platform.edit" if is_platform else "world.structure.edit"
+            )
+            environment = collection.get(packet.targetId)
+            if environment is None or not server._client_has_permission(
+                actor, permission
+            ):
+                raise ValueError("This environment is no longer editable.")
+            chain = [stage.model_copy() for stage in environment.effects]
+            token = revision(environment)
         elif packet.target == "ambiance":
             ambiance = server.ambiance_service.ambiances.get(packet.targetId)
             if not ambiance or not server._client_has_permission(
@@ -341,6 +362,24 @@ async def handle(
                     token = str(item.version)
                     server._request_state_save()
                     await server.item_runtime.broadcast_item(item)
+                elif environment is not None:
+                    environment.effects = chain
+                    token = revision(environment)
+                    server._request_state_save()
+                    if isinstance(environment, Platform):
+                        await server.delivery.broadcast(
+                            PlatformUpsertPacket(
+                                type="platform_upsert",
+                                platform=public_entity(server, environment),
+                            )
+                        )
+                    else:
+                        await server.delivery.broadcast(
+                            RegionUpsertPacket(
+                                type="region_upsert",
+                                region=public_entity(server, environment),
+                            )
+                        )
                 elif ambiance:
                     ambiance.effects = chain
                     token = revision(ambiance)

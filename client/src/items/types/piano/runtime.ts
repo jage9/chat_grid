@@ -1,3 +1,4 @@
+import { itemAudioId } from '../../../audio/worldAudioIdentity';
 import type { ItemPropertyChange } from '../../itemPropertyEditor';
 import keyboard from './keyboard.json';
 import {
@@ -72,7 +73,6 @@ type PianoControllerDeps = {
   requestPropertyChange: (change: ItemPropertyChange) => void;
   updateStatus: (message: string) => void;
   openHelpViewer: (lines: string[], returnMode: GameMode) => void;
-  getWallAcousticMix: (sourceX: number, sourceY: number, sourceZ: number) => { gain: number; lowpassHz: number };
 };
 
 /** Encapsulates all client-side piano item behavior and per-mode runtime state. */
@@ -323,6 +323,7 @@ export class PianoController {
         y: this.deps.state.player.y,
         z: this.deps.state.player.z,
         acousticZoneId: listener.acousticZoneId,
+        acousticAnchorId: itemAudioId(item.id, 'instrument'),
       };
     }
     return {
@@ -330,6 +331,7 @@ export class PianoController {
       y: item.y,
       z: item.z,
       acousticZoneId: worldItemAcousticZoneId(item, this.deps.state),
+      acousticAnchorId: itemAudioId(item.id, 'instrument'),
     };
   }
 
@@ -351,6 +353,7 @@ export class PianoController {
       acousticGain: acoustic.gain,
       occlusionLowpassHz: acoustic.lowpassHz,
       useTransmission,
+      localFeedback: true,
       getPosition: () => {
         const currentItem = this.deps.state.items.get(item.id);
         return currentItem ? this.getItemSourcePosition(currentItem, this.getListenerPosition()) : null;
@@ -368,6 +371,7 @@ export class PianoController {
       y: note.y,
       z: note.z,
       acousticZoneId: worldItemAcousticZoneId(item, this.deps.state),
+      acousticAnchorId: itemAudioId(item.id, 'instrument'),
     };
     const acoustic = this.deps.audio.resolveSpatialTransmission(initial, listener);
     return {

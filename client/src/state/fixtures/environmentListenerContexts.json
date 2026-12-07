@@ -1,0 +1,18 @@
+{
+  "enter": {
+    "type": "world_acoustics",
+    "reset": false,
+    "upserts": [],
+    "removedIds": [],
+    "listenerContext": {
+      "environmentId": "region:room"
+    }
+  },
+  "leave": {
+    "type": "world_acoustics",
+    "reset": false,
+    "upserts": [],
+    "removedIds": [],
+    "listenerContext": {}
+  }
+}

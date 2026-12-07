@@ -1,5 +1,6 @@
 import { createMenuCursor } from './menuCursor';
 import { createFieldEditorSession } from './fieldEditorSession';
+import type { EffectEditorLease } from './effectEditor';
 import { createAuthoringRequests } from './authoringRequests';
 import { compareBuilderSortKeys } from './builderSort';
 import { builderCategoryPresent, builderField, builderRows, builderListEntry } from './builderDefinitions';
@@ -9,7 +10,7 @@ import type { NamedRegion } from '../state/gameState';
 import type { RelativePropertyOperation } from '../network/protocol';
 import type { WorldBuilderDeps } from './worldBuilderController';
 
-type Action = 'name' | 'startX' | 'startY' | 'endX' | 'endY' | 'slideX' | 'slideY' | 'floorZ' | 'delete';
+type Action = 'name' | 'startX' | 'startY' | 'endX' | 'endY' | 'slideX' | 'slideY' | 'floorZ' | 'environmentPriority' | 'effects' | 'delete';
 
 
 /** Build the existing accessible menu and text flows for named rectangles. */
@@ -20,6 +21,7 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
   let regions: NamedRegion[] = [];
   let adding = false;
   let deleting = false;
+  let effectsChild: { field: Action; lease: EffectEditorLease } | undefined;
   const regionRequests = createAuthoringRequests<Exclude<Action, 'delete'>>('region');
   const fieldEditor = createFieldEditorSession({ state: deps.state, status: deps.updateStatus,
     cue: ok => ok ? deps.confirm() : deps.cancel(), setReplace: deps.setReplaceTextOnNextType,
@@ -90,21 +92,23 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
     return null;
   }
 
-  function actionEntries(_region: NamedRegion) {
+  function actionEntries(region: NamedRegion) {
     return actionRows().map((entry) => ({
       ...entry,
-      label: entry.value !== undefined ? formatPropertyRow(entry.label, entry.displayValue ?? formatPropertyValue(entry.value, entry)) : entry.label,
+      label: entry.valueType === 'effects' ? formatPropertyRow(entry.label, entry.displayValue ?? `${region.effects?.length ?? 0} effects`)
+        : entry.value !== undefined ? formatPropertyRow(entry.label, entry.displayValue ?? formatPropertyValue(entry.value, entry)) : entry.label,
     }));
   }
 
-  function openActions(region: NamedRegion): void {
+  function openActions(region: NamedRegion, selectedField?: string): void {
     regionRequests.reset();
     fieldEditor.reset();
     selectedId = region.id;
     refreshList(region.id);
-    navigation.open(actionEntries(region));
+    const rows = actionEntries(region);
+    navigation.open(rows, selectedField);
     deps.state.mode = 'worldBuilderRegionActions';
-    deps.announceMenuEntry(region.name, actionEntries(region)[0].label);
+    deps.announceMenuEntry(region.name, rows[navigation.index]?.label ?? 'No properties available.');
   }
 
   function refreshList(focusId = listNavigation.selectedId): void {
@@ -134,6 +138,17 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
   }
 
   function reconcileWorld(): void {
+    const effects = effectsChild;
+    if (effects?.lease.isActive()) {
+      if (!allowed()) return;
+      const region = current();
+      if (region && !actionRows().some(row => row.id === effects.field && row.valueType === 'effects')) {
+        openActions(region, effects.field);
+        deps.updateStatus('This property is no longer editable.');
+        deps.cancel();
+      }
+      return;
+    }
     if (deps.state.mode === 'worldBuilderRegionList') refreshList();
     else if (deps.state.mode === 'worldBuilderRegionActions' || deps.state.mode === 'worldBuilderRegionEdit') {
       if (!deleting && !current()) return;
@@ -200,7 +215,28 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
     }
     handleMenu(code, key, entries, (entry) => {
       if (regionRequests.pending) return;
-      if (entry.id !== 'delete' && ['text', 'number'].includes(entry.valueType ?? '')) {
+      if (entry.valueType === 'effects') {
+        const openEffects = deps.openEnvironmentEffects;
+        if (openEffects) {
+          fieldEditor.delegate<void>({
+            active: () => selectedId === region.id,
+            open: (_select, onCancel) => {
+              const lease = openEffects('region', region.id, onCancel);
+              effectsChild = { field: entry.id, lease };
+              return () => {
+                if (effectsChild?.lease === lease) effectsChild = undefined;
+                lease();
+              };
+            },
+            select: () => {},
+            cancel: () => {
+              if (!allowed()) return;
+              const latest = current();
+              if (latest) openActions(latest, entry.id);
+            },
+          });
+        }
+      } else if (entry.id !== 'delete' && ['text', 'number'].includes(entry.valueType ?? '')) {
         const property = entry.id;
         fieldEditor.open({ id: property, label: definition(property).label, value: entry.value ?? '',
           revision: region.editor?.revision, metadata: () => actionRows().find(row => row.id === property),

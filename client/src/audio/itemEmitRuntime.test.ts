@@ -1,3 +1,4 @@
+import { sourceRegistry } from './sourceRegistry';
 import { describe, expect, it, vi } from 'vitest';
 import { configureSpatialAudio } from './spatial';
 import { travelPosition } from './teleportTransition';
@@ -208,4 +209,22 @@ describe('emitted sound directionality', () => {
       mediaInstall.restore();
     }
   });
+});
+
+it('keeps equal-asset ordinary emitters on independent timelines and releases the owned adapter', async () => {
+  const installed = installMedia();
+  const context = new FakeAudioContext();
+  const runtime = new ItemEmitRuntime(makeAudio(context), path => path, () => ({ range: 10, directional: false, facingDeg: 0 }));
+  try {
+    const first = item('clock', { emitSound: '/sounds/clock.ogg' });
+    const second = { ...first, id: 'second-clock' };
+    await runtime.sync([first, second], { x: 1, y: 1, z: 0 });
+    expect(installed.media).toHaveLength(2);
+    (installed.media[0] as unknown as HTMLAudioElement).currentTime = 4;
+    expect((installed.media[1] as unknown as HTMLAudioElement).currentTime).toBe(0);
+    sourceRegistry(context as unknown as AudioContext).releaseOwner(first.id);
+    expect(installed.media[0].pause).toHaveBeenCalledOnce();
+    expect(installed.media[1].pause).not.toHaveBeenCalled();
+    runtime.cleanupAll();
+  } finally { installed.restore(); }
 });

@@ -19,10 +19,10 @@ from uuid import uuid4
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
+from .protocol_models.library import SoundLibraryRequest as SoundLibraryRequest
 from .protocol_models.library import (
     MAX_CHUNK_BYTES as MAX_CHUNK_BYTES,
     MAX_SOUND_NAME_LENGTH,
-    SoundLibraryRequest as SoundLibraryRequest,
     SoundLibraryResult as SoundLibraryResult,
     SoundLibraryUpdate as SoundLibraryUpdate,
 )

@@ -7,9 +7,6 @@ sharedDoorFields.find(row => row.id === 'pin')!.pinPolicy = sharedPinPolicy;
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDoorControls } from './doorControls';
-import {
-  wallAcousticMixBetween,
-} from '../state/structureGeometry';
 import type { WallStructure } from '../state/gameState';
 import type { DoorActionTarget } from '../state/doorActions';
 import type { OptionSelectorRequest } from './optionSelector';
@@ -161,13 +158,6 @@ describe('door controls', () => {
     expect(status).toHaveBeenLastCalledWith('The door changed. Try again.');
   });
 
-  it('interpolates acoustics from the published door state', () => {
-    const listener = { x: 1, y: 1, z: 0 };
-    const source = { x: 1, y: 2, z: 0 };
-    expect(wallAcousticMixBetween([wall], listener, source).gain).toBe(wall.soundTransmission);
-    const opened = { ...wall, doors: [{ ...wall.doors![0], isOpen: true }] };
-    expect(wallAcousticMixBetween([opened], listener, source).gain).toBe(1);
-  });
 
   it.each([true, false])('plays the server result after four beeps and a pause (accepted: %s)', async (ok) => {
     vi.useFakeTimers();

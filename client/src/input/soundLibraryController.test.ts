@@ -16,10 +16,18 @@ const sounds: NonNullable<SoundLibraryResult['sounds']> = [
   { id: 'station', name: 'Airport', source: 'link', kind: 'stream', url: 'https://example.com/airport', canEdit: true, canRemove: true },
 ];
 
+class ProbeElement extends EventTarget {
+  src = '';
+  crossOrigin = '';
+  play = vi.fn(async () => {});
+  pause = vi.fn();
+  load = vi.fn();
+  removeAttribute = vi.fn();
+}
+const probes: ProbeElement[] = [];
 beforeEach(() => {
-  vi.stubGlobal('Audio', class extends EventTarget {
-    src = ''; play = vi.fn(async () => {}); pause = vi.fn(); load = vi.fn(); removeAttribute = vi.fn();
-  });
+  probes.length = 0;
+  vi.stubGlobal('Audio', class extends ProbeElement { constructor() { super(); probes.push(this); } });
 });
 afterEach(() => { vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
@@ -38,8 +46,10 @@ function setup() {
   const grid = document.createElement('button'); document.body.append(grid); grid.focus();
   const confirm = vi.fn<(request: ConfirmationRequest) => void>();
   const closeConfirmation = vi.fn(() => true);
+  const adapter = { element: document.createElement('audio'), play: vi.fn(async () => {}), dispose: vi.fn() };
+  const createPreview = vi.fn(async (_url: string, _signal: AbortSignal) => adapter);
   const controller = createSoundLibraryController({ state, send, status, announce: (title, row) => status(`${title}, ${row}`), focus: () => grid.focus(),
-    applyTextInputEdit, setReplaceTextOnNextType: value => { replace = value; }, confirm, closeConfirmation, url: url => url, previewVolume: () => 0.5, cue, blip: vi.fn() });
+    applyTextInputEdit, setReplaceTextOnNextType: value => { replace = value; }, confirm, closeConfirmation, url: url => url, createPreview, cue, blip: vi.fn() });
   function reply(patch: Partial<SoundLibraryResult>) {
     const response = incomingMessageSchema.parse({ type: 'sound_library_result', requestId: send.mock.lastCall![0].requestId, ok: true, message: '', fields, ...patch });
     if (response.type !== 'sound_library_result') throw new Error('Unexpected packet.');
@@ -55,7 +65,7 @@ function setup() {
     await Promise.resolve();
     return { onSelect, onCancel };
   }
-  return { controller, send, grid, reply, state, key, enterText, action, open, status, applyTextInputEdit, confirm, closeConfirmation, cue };
+  return { controller, send, grid, reply, state, key, enterText, action, open, status, applyTextInputEdit, confirm, closeConfirmation, cue, adapter, createPreview };
 }
 
 describe('sound picker', () => {
@@ -77,7 +87,7 @@ describe('sound picker', () => {
   });
 
   it('offers Sound then Link with Add first and uses the regular list and return focus', async () => {
-    const { open, key, status, controller, grid } = setup();
+    const { open, key, status, controller, grid, adapter, createPreview } = setup();
     const { onSelect } = await open();
     expect(document.querySelector('dialog')).toBeNull();
     expect(status.mock.lastCall).toEqual(['Select sound, Sound']);
@@ -87,14 +97,54 @@ describe('sound picker', () => {
     expect(status.mock.lastCall).toEqual(['Door open, Built-in']);
     expect(document.activeElement).toBe(grid);
     key('Enter', '', true);
-    await Promise.resolve();
+    await vi.waitFor(() => expect(status.mock.lastCall).toEqual(['Preview started.']));
+    expect(createPreview).toHaveBeenCalledOnce();
+    expect(createPreview.mock.lastCall![0]).toBe('/sounds/door.ogg');
+    expect(adapter.play).toHaveBeenCalledOnce();
+    expect(probes).toHaveLength(0);
     expect(status.mock.lastCall).toEqual(['Preview started.']);
     key('Enter', '', true);
     expect(status.mock.lastCall).toEqual(['Preview stopped.']);
+    expect(adapter.dispose).toHaveBeenCalledOnce();
     key('Enter');
     expect(onSelect).toHaveBeenCalledWith('sound:door');
     expect(controller.getTextEntry()).toBeNull();
     expect(document.activeElement).toBe(grid);
+  });
+
+  it('cancels a pending private preview when the picker closes', async () => {
+    const { open, key, createPreview, adapter, status } = setup();
+    let finish = (_value: typeof adapter) => {};
+    createPreview.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const { onSelect } = await open();
+    key('Enter'); key('ArrowDown'); key('Enter', '', true);
+    expect(createPreview).toHaveBeenCalledOnce();
+    const signal = createPreview.mock.lastCall![1];
+    key('Enter');
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(signal.aborted).toBe(true);
+    finish(adapter);
+    await Promise.resolve();
+    expect(adapter.play).not.toHaveBeenCalled();
+    expect(adapter.dispose).toHaveBeenCalledOnce();
+    expect(status.mock.calls).not.toContainEqual(['Preview started.']);
+  });
+
+  it('loads a test source silently through the shared media element', async () => {
+    const { open, key, action, reply, status, createPreview } = setup();
+    await open('manage');
+    key('ArrowDown'); key('Enter'); key('ArrowDown');
+    action('test').run();
+    reply({ message: 'Source is reachable.' });
+    await vi.waitFor(() => expect(probes).toHaveLength(1));
+    const [probe] = probes;
+    expect(probe.src).toBe('https://example.com/airport');
+    expect(probe.crossOrigin).toBe('anonymous');
+    probe.dispatchEvent(new Event('canplay'));
+    await vi.waitFor(() => expect(status.mock.lastCall).toEqual(['Source is reachable.']));
+    expect(createPreview).not.toHaveBeenCalled();
+    expect(probe.play).not.toHaveBeenCalled();
+    expect(probe.removeAttribute).toHaveBeenCalledOnce();
   });
 
   it('keeps link editing drafts through denied saves and uses standard text input', async () => {

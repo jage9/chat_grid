@@ -71,6 +71,8 @@ class Platform(BaseModel):
     teleportable: bool = True
     travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
     editor: BuilderProjection | None = None
+    effects: list[EffectStage] = Field(default_factory=list, max_length=12)
+    environmentPriority: StrictInt = Field(default=0, ge=-1000, le=1000)
     sortKey: str | None = None
     listEntry: Action | None = None
 
@@ -134,6 +136,8 @@ class NamedRegion(BaseModel):
     endX: WorldCoordinate
     endY: WorldCoordinate
     editor: BuilderProjection | None = None
+    effects: list[EffectStage] = Field(default_factory=list, max_length=12)
+    environmentPriority: StrictInt = Field(default=0, ge=-1000, le=1000)
     sortKey: str | None = None
     listEntry: Action | None = None
 

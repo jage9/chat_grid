@@ -32,7 +32,6 @@ export type ItemBehaviorDeps = {
   updateStatus: (message: string) => void;
   openHelpViewer: (lines: string[], returnMode: GameMode) => void;
   withBase: (path: string) => string;
-  getWallAcousticMix: (sourceX: number, sourceY: number, sourceZ: number) => { gain: number; lowpassHz: number };
   confirm: (request: ConfirmationRequest) => void;
   closeConfirmation: (request: ConfirmationRequest) => boolean;
   applyTextInputEdit: (code: string, key: string, maxLength: number, ctrlKey: boolean) => void;

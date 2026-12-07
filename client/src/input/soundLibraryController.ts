@@ -1,4 +1,5 @@
 ﻿import type { GameMode } from '../state/gameState';
+import { createAudioElement, type MediaAdapter } from '../audio/mediaAdapter';
 import type { CommandDescriptor } from './commandTypes';
 import type { ConfirmationRequest } from './confirmationController';
 import type { SoundKind, SoundLibraryRequest, SoundLibraryResult, SoundPurpose, SoundResource } from '../network/soundLibraryProtocol';
@@ -19,6 +20,7 @@ type RequestValues = Omit<SoundLibraryRequest, 'type' | 'requestId'>;
 type Row = { id: string; label: string; tooltip: string; resource?: SoundResource; run: () => void };
 type Source = 'sound' | 'link';
 type TextSubmit = (value: string) => void;
+type Preview = { id: string; controller: AbortController; timeout: number; dispose?: () => void };
 type Dependencies = {
   state: { mode: GameMode; nicknameInput: string; cursorPos: number };
   send: (message: SoundLibraryRequest) => boolean | void;
@@ -32,7 +34,7 @@ type Dependencies = {
   closeConfirmation: (request: ConfirmationRequest) => boolean;
   blip: () => void;
   cue: (ok: boolean) => void;
-  previewVolume: () => number;
+  createPreview: (url: string, signal: AbortSignal) => Promise<Pick<MediaAdapter, 'element' | 'play' | 'dispose'> | null>;
 };
 
 function base64(buffer: ArrayBuffer): string {
@@ -56,7 +58,7 @@ export function createSoundLibraryController(deps: Dependencies) {
   let selectedId: string | undefined;
   let back: () => void = () => {};
   let view: 'sources' | 'list' | 'actions' | 'busy' | 'text' = 'sources';
-  let preview: { id: string; audio: HTMLAudioElement; timeout: number } | null = null;
+  let preview: Preview | null = null;
   let cancelPlaybackTest: (() => void) | undefined;
   let uploading: string | undefined;
   let fileInput: HTMLInputElement | undefined;
@@ -87,38 +89,36 @@ export function createSoundLibraryController(deps: Dependencies) {
 
   function stopPreview(): void {
     if (!preview) return;
-    const { audio, timeout } = preview;
+    const { controller, timeout, dispose } = preview;
     preview = null;
     window.clearTimeout(timeout);
-    audio.pause();
-    audio.removeAttribute('src');
-    audio.load();
+    controller.abort();
+    dispose?.();
   }
 
   function testPlayback(url: string): Promise<boolean> {
     cancelPlaybackTest?.();
     return new Promise(resolve => {
-      const audio = new Audio();
-      audio.crossOrigin = 'anonymous';
-      audio.preload = 'auto';
+      let probe: ReturnType<typeof createAudioElement>;
+      try { probe = createAudioElement(deps.url(url), { preload: 'auto', reset: true }); }
+      catch { resolve(false); return; }
+      const { element } = probe;
       const timeout = window.setTimeout(() => finish(false), 8000);
       function finish(ok: boolean): void {
-        if (!cancelPlaybackTest) return;
+        if (cancelPlaybackTest !== failed) return;
         cancelPlaybackTest = undefined;
         window.clearTimeout(timeout);
-        audio.removeEventListener('canplay', succeeded);
-        audio.removeEventListener('error', failed);
-        audio.removeAttribute('src');
-        audio.load();
+        element.removeEventListener('canplay', succeeded);
+        element.removeEventListener('error', failed);
+        probe.dispose();
         resolve(ok);
       }
       const succeeded = () => finish(true);
       const failed = () => finish(false);
       cancelPlaybackTest = failed;
-      audio.addEventListener('canplay', succeeded);
-      audio.addEventListener('error', failed);
-      audio.src = deps.url(url);
-      audio.load();
+      element.addEventListener('canplay', succeeded);
+      element.addEventListener('error', failed);
+      try { element.load(); } catch { failed(); }
     });
   }
 
@@ -127,22 +127,32 @@ export function createSoundLibraryController(deps: Dependencies) {
     stopPreview();
     const url = resource.url || resource.entries?.[0]?.url;
     if (!url) { deps.status(resource.warning || 'There is no playable source for this sound.'); return; }
-    const audio = new Audio();
-    audio.crossOrigin = 'anonymous';
-    audio.preload = 'metadata';
-    audio.volume = deps.previewVolume();
+    const active: Preview = { id: resource.id, controller: new AbortController(), timeout: window.setTimeout(failed, 10000) };
+    preview = active;
     function failed(): void {
-      if (preview?.audio !== audio) return;
+      if (preview !== active) return;
       stopPreview();
       deps.status('The browser could not play this sound. Check the link and try Preview again.');
     }
-    audio.addEventListener('error', failed, { once: true });
-    audio.addEventListener('ended', () => { if (preview?.audio === audio) { stopPreview(); deps.status('Preview finished.'); } }, { once: true });
-    preview = { id: resource.id, audio, timeout: window.setTimeout(failed, 10000) };
-    audio.src = deps.url(url);
+    const ended = () => {
+      if (preview !== active) return;
+      stopPreview();
+      deps.status('Preview finished.');
+    };
     try {
-      await audio.play();
-      if (preview?.audio === audio) { window.clearTimeout(preview.timeout); deps.status('Preview started.'); }
+      const adapter = await deps.createPreview(deps.url(url), active.controller.signal);
+      if (preview !== active) { adapter?.dispose(); return; }
+      if (!adapter) { failed(); return; }
+      const { element } = adapter;
+      active.dispose = () => {
+        element.removeEventListener('error', failed);
+        element.removeEventListener('ended', ended);
+        adapter.dispose();
+      };
+      element.addEventListener('error', failed, { once: true });
+      element.addEventListener('ended', ended, { once: true });
+      await adapter.play();
+      if (preview === active) { window.clearTimeout(active.timeout); deps.status('Preview started.'); }
     } catch { failed(); }
   }
 

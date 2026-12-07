@@ -83,7 +83,6 @@ function setup() {
     requestPropertyChange,
     updateStatus,
     openHelpViewer: vi.fn(),
-    getWallAcousticMix: vi.fn(() => ({ gain: 1, lowpassHz: 20_000 })),
   });
   return { updateStatus, state, audio, controller, item, items, listener, signalingSend, requestPropertyChange, transmission, updateSpatialAudio };
 }
@@ -123,7 +122,7 @@ describe('PianoController spatial audio', () => {
     });
 
     expect(audio.resolveSpatialTransmission).toHaveBeenCalledWith(
-      { x: item.x, y: item.y, z: item.z, acousticZoneId: 'floor:40' },
+      { x: item.x, y: item.y, z: item.z, acousticZoneId: 'floor:40', acousticAnchorId: `item:${item.id}:instrument` },
       listener,
     );
     const synth = piano.MockPianoSynth.instances[0]!;

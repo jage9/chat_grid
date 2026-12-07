@@ -5,14 +5,14 @@ import { createPlatformBuilderController } from './platformBuilderController';
 import { projectFixture } from './rectangleProjection.fixture';
 import { parseCoordinate } from './coordinateControls';
 
-import { builderFieldSchema } from '../state/builderCatalog';
+import { builderFieldsSchema } from '../state/builderCatalog';
 import access from './builderAccess.fixture.json';
 
 function setup() {
   const state = createInitialState();
   state.builderCatalog.root = access.platformOnly;
   const fixture = new URL('../../../server/app/builder_fields/platform.json', import.meta.url);
-  state.builderCatalog.platform = builderFieldSchema.array().parse(JSON.parse(readFileSync(fixture, 'utf8')));
+  state.builderCatalog.platform = builderFieldsSchema.parse(JSON.parse(readFileSync(fixture, 'utf8')));
   state.builderCatalog.platform.find((row) => row.id === 'footstepSet')!.options = [
     { id: 'default', label: 'Default' }, { id: 'wood', label: 'Wood' },
   ];
@@ -29,8 +29,15 @@ function setup() {
   const openOptionSelector = vi.fn();
   const closeOptionSelector = vi.fn(() => true);
   const cancel = vi.fn();
+  const stopEnvironmentEffects = vi.fn();
+  const openEnvironmentEffects = vi.fn((_target: string, _id: string, _back: () => void) => {
+    let active = true;
+    state.mode = 'effectSelect';
+    return Object.assign(() => { if (active) { active = false; stopEnvironmentEffects(); } },
+      { isActive: () => active && state.mode === 'effectSelect' });
+  });
   const controller = createPlatformBuilderController({
-    state, send, updateStatus, announceMenuEntry: vi.fn(),
+    state, send, updateStatus, openEnvironmentEffects, announceMenuEntry: vi.fn(),
     blip: vi.fn(), confirm: vi.fn(), cancel, applyTextInputEdit: vi.fn(),
     setReplaceTextOnNextType: vi.fn(), openOptionSelector, closeOptionSelector, openConfirmation,
   }, back);
@@ -41,7 +48,7 @@ function setup() {
     controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, message: '', draft, fields });
     send.mockClear();
   }
-  return { controller, state, send, updateStatus, back, openConfirmation, openOptionSelector, closeOptionSelector, cancel, replyDraft };
+  return { controller, state, send, updateStatus, back, openConfirmation, openOptionSelector, closeOptionSelector, cancel, replyDraft, openEnvironmentEffects, stopEnvironmentEffects };
 }
 
 describe('platform coordinate editing', () => {
@@ -123,7 +130,7 @@ describe('platform coordinate editing', () => {
     expect(state.mode).toBe('worldBuilderPlatformActions');
     expect(updateStatus).toHaveBeenLastCalledWith('-100');
     expect(send).not.toHaveBeenCalled();
-    for (let i = 0; i < 8; i++) controller.handleActions('ArrowDown', 'ArrowDown');
+    for (let i = 0; i < 9; i++) controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('Enter', 'Enter');
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'platform_add', name: 'Platform', startX: -100, startY: 0, endX: 0, endY: 0, z: 0, teleportable: true }));
   });
@@ -185,6 +192,7 @@ describe('platform coordinate editing', () => {
     controller.handleActions('ArrowLeft', 'ArrowLeft');
     controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('ArrowDown', 'ArrowDown');
+    controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('Enter', 'Enter');
     expect(send.mock.lastCall?.[0]).toMatchObject({ type: 'platform_add', teleportable: false });
   });
@@ -209,7 +217,7 @@ describe('platform coordinate editing', () => {
     controller.openList();
     controller.handleList('ArrowDown', 'ArrowDown');
     controller.handleList('Enter', 'Enter');
-    for (let i = 0; i < 9; i++) controller.handleActions('ArrowDown', 'ArrowDown');
+    for (let i = 0; i < 11; i++) controller.handleActions('ArrowDown', 'ArrowDown');
     controller.handleActions('Enter', 'Enter');
     expect(send).not.toHaveBeenCalled();
     expect(openConfirmation).toHaveBeenCalledWith(expect.objectContaining({
@@ -496,4 +504,57 @@ it('rechecks changed platform field limits and permission through the open edito
   expect(t.updateStatus).toHaveBeenLastCalledWith('Name must contain 1 to 3 characters.'); expect(t.send).not.toHaveBeenCalled();
   t.state.builderCatalog.root = []; t.controller.handleEdit('Enter', 'Enter');
   expect(t.state.mode).toBe('normal'); expect(t.send).not.toHaveBeenCalled();
+});
+
+it('opens platform environmental effects through the projected effects valueType', () => {
+  const test = setup();
+  test.controller.openList();
+  test.controller.handleList('ArrowDown', 'ArrowDown');
+  test.controller.handleList('Enter', 'Enter');
+  const fields = test.state.platforms.get('ground')!.editor!.fields;
+  for (let i = 0; i < fields.findIndex(field => field.valueType === 'effects'); i++) test.controller.handleActions('ArrowDown', 'ArrowDown');
+  test.controller.handleActions('Space', ' ');
+  expect(test.updateStatus.mock.lastCall![0]).toContain('An empty chain leaves this space unconfigured.');
+  test.controller.handleActions('Enter', 'Enter');
+  expect(test.openEnvironmentEffects).toHaveBeenCalledWith('platform', 'ground', expect.any(Function));
+  expect(test.send).not.toHaveBeenCalled();
+  expect(test.state.mode).toBe('effectSelect');
+  const [, , returnFromEffects] = test.openEnvironmentEffects.mock.lastCall!;
+  test.openEnvironmentEffects.mock.results.at(-1)!.value();
+  returnFromEffects();
+  expect(test.state.mode).toBe('worldBuilderPlatformActions');
+  test.controller.handleActions('Space', ' ');
+  expect(test.updateStatus.mock.lastCall![0]).toContain('An empty chain leaves this space unconfigured.');
+});
+
+it('retires platform effects when their platform disappears and ignores the old callback', () => {
+  const t = setup();
+  t.controller.openList(); t.controller.handleList('ArrowDown', 'ArrowDown'); t.controller.handleList('Enter', 'Enter');
+  const fields = t.state.platforms.get('ground')!.editor!.fields;
+  for (let i = 0; i < fields.findIndex(field => field.valueType === 'effects'); i++) t.controller.handleActions('ArrowDown', 'ArrowDown');
+  t.controller.handleActions('Enter', 'Enter');
+  const [, , lateReturn] = t.openEnvironmentEffects.mock.lastCall!;
+  t.state.platforms.delete('ground');
+  t.controller.reconcileWorld();
+  expect(t.stopEnvironmentEffects).toHaveBeenCalledOnce();
+  expect(t.state.mode).toBe('worldBuilderPlatformList');
+  lateReturn();
+  expect(t.state.mode).toBe('worldBuilderPlatformList');
+  expect(t.send).not.toHaveBeenCalled();
+});
+
+it('adjusts environment priority through shared controls and announces only the accepted value', () => {
+  const test = setup();
+  test.controller.openList();
+  test.controller.handleList('ArrowDown', 'ArrowDown');
+  test.controller.handleList('Enter', 'Enter');
+  const fields = test.state.platforms.get('ground')!.editor!.fields;
+  for (let i = 0; i < fields.findIndex(field => field.id === 'environmentPriority'); i++) test.controller.handleActions('ArrowDown', 'ArrowDown');
+  test.updateStatus.mockClear();
+  test.controller.handleActions('ArrowRight', 'ArrowRight');
+  expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'platform_update', field: 'environmentPriority', operation: 'next', expectedRevision: expect.any(String) });
+  expect(test.updateStatus).not.toHaveBeenCalled();
+  test.state.platforms.set('ground', { ...test.state.platforms.get('ground')!, environmentPriority: 1 });
+  test.controller.handleActionResult({ ok: true, requestId: test.send.mock.lastCall![0].requestId, message: '1', platformId: 'ground' });
+  expect(test.updateStatus.mock.calls).toEqual([['1']]);
 });

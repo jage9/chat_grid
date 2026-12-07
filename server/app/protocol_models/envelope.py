@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pydantic import TypeAdapter
+from .audio import WorldSoundInterestPacket
 from .library import SoundLibraryRequest
 from .administration import (
     AdminRoleCreatePacket,
@@ -95,7 +96,8 @@ from .session import (
 )
 
 ClientPacket = (
-    SoundLibraryRequest
+    WorldSoundInterestPacket
+    | SoundLibraryRequest
     | CommandMenuRequestPacket
     | CommandTextRequestPacket
     | GridSettingsPacket

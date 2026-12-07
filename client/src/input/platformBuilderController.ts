@@ -1,5 +1,6 @@
 import { createMenuCursor } from './menuCursor';
 import { createFieldEditorSession } from './fieldEditorSession';
+import type { EffectEditorLease } from './effectEditor';
 import { createAuthoringRequests } from './authoringRequests';
 import { builderCategoryPresent, builderField, builderRows, builderListEntry } from './builderDefinitions';
 import type { Platform } from '../state/platformGeometry';
@@ -21,6 +22,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
   let draftFields: BuilderField[] = [];
   const requests = createAuthoringRequests<Property>('platform');
   let platforms: Platform[] = [];
+  let effectsChild: { field: string; lease: EffectEditorLease } | undefined;
   const fieldEditor = createFieldEditorSession({ state: deps.state, status: deps.updateStatus,
     cue: ok => ok ? deps.blip() : deps.cancel(), setReplace: deps.setReplaceTextOnNextType,
     text: deps.applyTextInputEdit, enter: () => { deps.state.mode = 'worldBuilderPlatformEdit'; } });
@@ -65,22 +67,24 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     const platform = current();
     return editRows().map((row) => ({
       ...row,
-      label: platform && !row.context
+      label: row.valueType === 'effects' ? formatPropertyRow(row.label, row.displayValue ?? `${platform?.effects?.length ?? 0} effects`) : platform && !row.context
         ? formatPropertyRow(row.label, formatPropertyValue(propertyValue(platform, row.id as Property), row))
         : row.label,
     }));
   }
 
   function propertyValue(platform: PlatformDraft, property: Property): string | number | boolean {
-    return (!draft ? metadata(property).value : undefined) ?? platform[property] ?? metadata(property).default ?? '';
+    if (metadata(property).valueType === 'effects') return platform.effects?.length ?? 0;
+    return (!draft ? metadata(property).value : undefined) ?? (property === 'effects' ? '' : platform[property]) ?? metadata(property).default ?? '';
   }
 
   function openActions(): void {
     const platform = current();
     if (!platform) { openList(); return; }
-    navigation.reconcile(entries());
+    const rows = entries();
+    navigation.reconcile(rows);
     deps.state.mode = 'worldBuilderPlatformActions';
-    deps.announceMenuEntry(draft ? 'New platform' : platform.name, entries()[navigation.index].label);
+    deps.announceMenuEntry(draft ? 'New platform' : platform.name, rows[navigation.index]?.label ?? 'No properties available.');
   }
 
   function openList(): void {
@@ -106,6 +110,21 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
   }
 
   function reconcileWorld(): void {
+    const effects = effectsChild;
+    if (effects?.lease.isActive()) {
+      if (!allowed()) return;
+      if (!current()) {
+        openList();
+        deps.updateStatus('Platform no longer exists.');
+        deps.cancel();
+      } else if (!editRows().some(row => row.id === effects.field && row.valueType === 'effects')) {
+        fieldEditor.reset();
+        openActions();
+        deps.updateStatus('This property is no longer editable.');
+        deps.cancel();
+      }
+      return;
+    }
     if (deps.state.mode === 'worldBuilderPlatformList') {
       platforms = [...deps.state.platforms.values()].sort((a, b) => compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
       navigation.reconcile(listEntries());
@@ -215,6 +234,27 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     else if (control.type === 'cancel') { openList(); deps.cancel(); }
     else if (control.type === 'select') {
       if (requests.pending) return;
+      const selectedRow = editRows()[navigation.index];
+      if (selectedRow?.valueType === 'effects') {
+        const id = selectedId;
+        const openEffects = deps.openEnvironmentEffects;
+        if (id && openEffects) {
+          fieldEditor.delegate<void>({
+            active: () => selectedId === id,
+            open: (_select, onCancel) => {
+              const lease = openEffects('platform', id, onCancel);
+              effectsChild = { field: selectedRow.id, lease };
+              return () => {
+                if (effectsChild?.lease === lease) effectsChild = undefined;
+                lease();
+              };
+            },
+            select: () => {},
+            cancel: () => { if (allowed()) openActions(); },
+          });
+        }
+        return;
+      }
       if (property) {
         if (metadata(property).valueType === 'boolean') {
           if (draft) setProperty(property, !Boolean(propertyValue(platform, property)));

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import logging
 from copy import deepcopy
 from collections.abc import Awaitable, Callable
@@ -13,8 +12,8 @@ from typing import Literal, Protocol, get_args
 from websockets.asyncio.server import ServerConnection
 
 from .auth_service import AuthService
-from .acoustic_zones import client_acoustic_zone_id, floor_acoustic_zone_id
 from .client import ClientConnection, RateLimitName, ItemSession
+from .acoustics import AcousticPoint
 from .delivery import Delivery
 from .item_catalog import (
     get_item_definition,
@@ -106,6 +105,22 @@ _ACTION_TEXT = {
 }
 
 
+class ItemAudioAdmission(Protocol):
+    """Canonical source queries needed by producers, independent of their runtime type."""
+
+    def item_has_listener(self, item: WorldItem) -> bool:
+        """Query admitted local listeners without scanning the world roster."""
+        ...
+
+    def item_in_range(self, client: ClientConnection, item: WorldItem) -> bool:
+        """Use the same source geometry as playback regardless of current gain."""
+        ...
+
+    def item_source_point(self, item: WorldItem) -> AcousticPoint:
+        """Return a source origin for a subsequently projected world sound event."""
+        ...
+
+
 class ItemRuntimeHost(Protocol):
     """Server operations required by authoritative item orchestration."""
 
@@ -121,6 +136,9 @@ class ItemRuntimeHost(Protocol):
     world_events: WorldEvents
     proximity: Proximity
     _world_gate: WorldMutationGate
+
+    @property
+    def world_acoustics(self) -> ItemAudioAdmission: ...
 
     def _client_has_permission(self, client: ClientConnection, key: str) -> bool: ...
 
@@ -2233,52 +2251,17 @@ class ItemRuntime:
         await self.playback.duration_verified(item, sequence, duration)
 
     def has_listener_in_range(self, item: WorldItem) -> bool:
-        """Return whether any connected user is currently inside item hear range."""
-
-        return any(
-            self.is_listener_in_range(client, item) for client in self.clients.values()
-        )
+        """Use canonical indexed source admission before acquiring producer resources."""
+        return self.host.world_acoustics.item_has_listener(item)
 
     def is_listener_in_range(self, client: ClientConnection, item: WorldItem) -> bool:
-        """Check whether this listener occupies a position reached by the source."""
-
-        if not client.world_ready:
-            return False
-        source_x, source_y, source_z, source_zone_id = self.get_sound_source(item)
-        listener_zone_id = client_acoustic_zone_id(client)
-        audible_zone = source_zone_id == listener_zone_id or (
-            self._sound_zone_open(source_zone_id)
-            and self._sound_zone_open(listener_zone_id)
-        )
-        return audible_zone and math.dist(
-            (client.x, client.y, client.z), (source_x, source_y, source_z)
-        ) <= self.get_emit_range(item)
-
-    def _sound_zone_open(self, zone_id: str) -> bool:
-        """Return whether the zone admits sound to and from the surrounding world."""
-        if zone_id.startswith("floor:"):
-            return True
-        elevator = self.items.get(zone_id.removeprefix("elevator:"))
-        return elevator is not None and elevator.params.get("state") in {
-            "opening",
-            "arriving",
-            "door_open",
-            "closing",
-        }
+        """Share geometric admission with rendering, independently of instantaneous gain."""
+        return self.host.world_acoustics.item_in_range(client, item)
 
     def get_sound_source(self, item: WorldItem) -> tuple[int, int, int, str]:
-        """Resolve position and acoustic zone for an item-emitted one-shot."""
-
-        if item.carrierId:
-            carrier = self.get_client_by_id(item.carrierId)
-            if carrier is not None:
-                return (
-                    carrier.x,
-                    carrier.y,
-                    carrier.z,
-                    client_acoustic_zone_id(carrier),
-                )
-        return item.x, item.y, item.z, floor_acoustic_zone_id(item.z)
+        """Publish the canonical source origin, including current carrier placement."""
+        point = self.host.world_acoustics.item_source_point(item)
+        return int(point.x), int(point.y), int(point.z), point.acoustic_zone_id
 
     def on_incline(self, client: ClientConnection) -> bool:
         """Return whether the client stands on an incline interior, off any floor."""

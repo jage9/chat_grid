@@ -49,7 +49,6 @@ export const welcomeMessageSchema = z.object({
   worldConfig: z
     .object({
       hearingRadius: z.number().positive().optional(),
-      elevatorAcoustics: z.object({ soundTransmission: z.number().min(0).max(1), occlusionLowpassHz: z.number().min(20).max(20000) }).optional(),
       gridSize: z.number().int().positive(),
       textPolicy: z.object({
         nicknameMaxLength: z.number().int().positive(),

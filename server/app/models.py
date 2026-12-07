@@ -258,3 +258,12 @@ from .protocol_models.spaces import (
 )
 
 from .protocol_models.envelope import ClientPacket as ClientPacket
+
+from .protocol_models.audio import (
+    AudioListenerContext as AudioListenerContext,
+    WorldAcousticSource as WorldAcousticSource,
+    WorldAcousticsPacket as WorldAcousticsPacket,
+    WorldSoundEvent as WorldSoundEvent,
+    WorldSoundInterestPacket as WorldSoundInterestPacket,
+    WorldSoundInterestResultPacket as WorldSoundInterestResultPacket,
+)

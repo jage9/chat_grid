@@ -11,7 +11,6 @@ from ..client import ClientConnection
 from ..delivery import Delivery
 from ..packet_handlers import PacketHandlers
 from ..protocol_models.administration import (
-    AdminActionName,
     AdminRequest,
     AdminActionResultPacket,
     AdminRoleSummary,
@@ -29,6 +28,7 @@ from ..protocol_models.administration import (
     AdminUsersListResultPacket,
     AdminUserSummary,
 )
+from ..protocol_models.administration import AdminActionName
 from ..protocol_models.chat import BroadcastChatMessagePacket
 from ..ui_metadata import ADMIN_ROLE_ACTIONS, presence_label, account_deletion
 
