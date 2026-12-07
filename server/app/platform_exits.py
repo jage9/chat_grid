@@ -3,14 +3,33 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from .client import ClientConnection
 from .protocol_models.spaces import Incline, Platform
 from .movement import COMPASS_NAMES, COMPASS_STEPS
 
 if TYPE_CHECKING:
-    from .server import SignalingServer
+    from .incline_service import InclineService
+    from .platform_service import PlatformService
+    from .structure_service import StructureService
+    from .travelator_service import TravelatorService
+
+
+class WorldSurfaces(Protocol):
+    """The geometry services that decide where a player can stand and step."""
+
+    @property
+    def platform_service(self) -> PlatformService: ...
+
+    @property
+    def incline_service(self) -> InclineService: ...
+
+    @property
+    def structure_service(self) -> StructureService: ...
+
+    @property
+    def travelator_service(self) -> TravelatorService: ...
 
 
 @dataclass(frozen=True)
@@ -28,7 +47,7 @@ class PlatformExit:
         return f"{self.platform.name}, {direction}"
 
 
-def exact_incline_square(server: SignalingServer, actor: ClientConnection) -> bool:
+def exact_incline_square(server: WorldSurfaces, actor: ClientConnection) -> bool:
     """Require a climb step to coincide with a whole platform cell."""
     riding = server.incline_service.position(actor)
     if riding is None:
@@ -38,7 +57,7 @@ def exact_incline_square(server: SignalingServer, actor: ClientConnection) -> bo
 
 
 def can_step_to_platform(
-    server: SignalingServer, actor: ClientConnection, dx: int, dy: int
+    server: WorldSurfaces, actor: ClientConnection, dx: int, dy: int
 ) -> bool:
     """Check surface support; the movement handler separately applies walls."""
     return exact_incline_square(server, actor) and server.platform_service.valid_step(
@@ -47,7 +66,7 @@ def can_step_to_platform(
 
 
 def reachable_platform_exits(
-    server: SignalingServer, actor: ClientConnection
+    server: WorldSurfaces, actor: ClientConnection
 ) -> list[PlatformExit]:
     """Offer each neighboring platform once, preferring cardinal exits."""
     if actor.elevator_id is not None or not exact_incline_square(server, actor):
@@ -83,7 +102,7 @@ def reachable_platform_exits(
 
 
 def incline_entry_for_step(
-    server: SignalingServer, actor: ClientConnection, dx: int, dy: int
+    server: WorldSurfaces, actor: ClientConnection, dx: int, dy: int
 ) -> tuple[Incline, int] | None:
     """Find an unambiguous exact climb step next to a supported landing."""
     if (
@@ -102,7 +121,7 @@ def incline_entry_for_step(
 
 
 def reachable_incline_entries(
-    server: SignalingServer,
+    server: WorldSurfaces,
     actor: ClientConnection,
     *,
     check_walls: bool = True,

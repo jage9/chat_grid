@@ -312,14 +312,14 @@ async def test_inflight_movement_finishes_before_password_handoff(
     old = await login(grid, "moving")
     await packet(grid, old, type="welcome_ready")
     entered, release = asyncio.Event(), asyncio.Event()
-    apply = grid.server._apply_position
+    apply = grid.server.movement.step
 
     async def paused(*args, **kwargs):
         entered.set()
         await release.wait()
         return await apply(*args, **kwargs)
 
-    monkeypatch.setattr(grid.server, "_apply_position", paused)
+    monkeypatch.setattr(grid.server.movement, "step", paused)
     moving = asyncio.create_task(packet(grid, old, type="move", dx=1, dy=0))
     await asyncio.wait_for(entered.wait(), 2)
     replacing = asyncio.create_task(login(grid, "moving"))

@@ -439,7 +439,7 @@ async def test_walk_after_automatic_push_uses_the_new_origin(world, monkeypatch)
     belt = add_belt(world)
     client = world.join("Rider", x=21, y=20)
     clock(world, monkeypatch)
-    await world.server._advance_travelator(client, belt)
+    await world.server.movement.advance_travelator(client, belt)
     assert client.x == 22
     await walk(world, client, dx=-1)
     assert client.x == 21
@@ -464,7 +464,7 @@ async def test_walk_edge_sound_comes_from_the_server_once_per_contact(
         sounds = world.transport.packets_of_type(listener, WorldSoundPacket)
         assert len(sounds) == 1 and sounds[0].sound == "/sounds/wall.ogg"
     assert world.transport.packets_of_type(distant, WorldSoundPacket) == []
-    now[0] += world.server.movement_tick_ms * 2 + 1
+    now[0] += world.server.movement.tick_ms * 2 + 1
     await walk(world, client, dx=-1)
     assert (
         len(

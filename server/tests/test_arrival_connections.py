@@ -235,7 +235,7 @@ async def test_long_height_changing_climb_suppresses_its_crossed_landing_door(
     async def instant(_seconds):
         return None
 
-    monkeypatch.setattr(server, "_climb_sleep", instant)
+    monkeypatch.setattr(server.movement, "sleep", instant)
     world.transport.clear()
     await server._handle_message(actor, json.dumps(dict(type="climb", direction="up")))
     assert actor.climb_task is not None

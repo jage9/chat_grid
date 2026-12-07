@@ -10,13 +10,13 @@ from .client import ClientConnection
 from .protocol_models.audio import WorldSoundPacket
 
 if TYPE_CHECKING:
-    from .server import SignalingServer
+    from .platform_exits import WorldSurfaces
 
 MOTION_AUDIO = json.loads(Path(__file__).with_suffix(".json").read_text())
 _RANDOM = random.SystemRandom()
 
 
-def _footstep_url(server: "SignalingServer", selected: str) -> str:
+def _footstep_url(server: "WorldSurfaces", selected: str) -> str:
     """Choose one installed recording, falling back to the grid's default set."""
     sets = server.platform_service.footstep_sets
     urls = next(
@@ -30,7 +30,7 @@ def _footstep_url(server: "SignalingServer", selected: str) -> str:
 
 
 def landing_sounds(
-    server: "SignalingServer",
+    server: "WorldSurfaces",
     client: ClientConnection,
     origin: tuple[int, int, int],
     *,

@@ -80,7 +80,7 @@ class Grid:
         monkeypatch.setattr(self.server.item_service, "now_ms", lambda: self.now[0])
         self.server.travelator_runtime.now_ms = lambda: self.now[0]
         self.server.item_runtime.teleport._sleep = _instant
-        self.server._climb_sleep = _instant
+        self.server.movement.sleep = _instant
         self.builder = world.join("Builder", x=30, y=30)
 
     def join(self, name, x, y, z=0, *, account=False, **fields):
@@ -114,7 +114,7 @@ class Grid:
     async def step(self, client, dx, dy=0):
         """Take one ordinary arrow step and return its arrival labels."""
         self.transport.clear()
-        self.now[0] += self.server.movement_tick_ms
+        self.now[0] += self.server.movement.tick_ms
         await self.send(client, type="move", dx=dx, dy=dy)
         return self.labels(client)
 
@@ -127,7 +127,7 @@ class Grid:
         heights, said, refused = [], [], []
         for _ in range(steps):
             self.transport.clear()
-            self.now[0] += self.server.movement_tick_ms
+            self.now[0] += self.server.movement.tick_ms
             await self.send(client, type="climb", direction=direction)
             if client.climb_task is not None:
                 await client.climb_task
@@ -484,7 +484,7 @@ async def test_page_keys_climb_and_descend_from_landings_and_along_inclines(
         [],
     )
     assert position(walker) == (25, 20, 50)
-    grid.now[0] += grid.server.movement_tick_ms * 3
+    grid.now[0] += grid.server.movement.tick_ms * 3
     assert await grid.climb(walker, "up", 3) == (
         [50] * 3,
         [],
@@ -507,7 +507,7 @@ async def test_page_keys_climb_and_descend_from_landings_and_along_inclines(
     # The elevator goes last: leaving its acoustic zone announces the landing again.
     for riding in ("teleport", "elevator"):
         grid.now[0] += (
-            grid.server.movement_tick_ms * 3
+            grid.server.movement.tick_ms * 3
         )  # A refusal here would be spoken.
         with monkeypatch.context() as patch:
             if riding == "elevator":
@@ -540,17 +540,17 @@ async def test_arrows_leave_landings_and_never_enter_or_advance_inclines(grid):
     await grid.send(walker, type="move", dx=1, dy=0)
     assert position(walker) == (6, 2, 0)
     assert walker.incline_id is None
-    grid.now[0] += grid.server.movement_tick_ms
+    grid.now[0] += grid.server.movement.tick_ms
     await grid.send(walker, type="move", dx=-1, dy=0)
     assert position(walker) == (5, 2, 0)
     assert (await grid.climb(walker, "up"))[0] == [0]
     assert position(walker) == (6, 2, 0) and walker.incline_id is not None
-    grid.now[0] += grid.server.movement_tick_ms
+    grid.now[0] += grid.server.movement.tick_ms
     await grid.send(walker, type="move", dx=1, dy=0)
     assert position(walker) == (6, 2, 0)
     await grid.climb(walker, "up", 9)
     assert position(walker) == (15, 2, 1) and walker.incline_id is None
-    grid.now[0] += grid.server.movement_tick_ms
+    grid.now[0] += grid.server.movement.tick_ms
     await grid.send(walker, type="move", dx=1, dy=0)
     assert position(walker) == (16, 2, 1)
 
