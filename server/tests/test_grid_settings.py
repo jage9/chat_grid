@@ -1,5 +1,6 @@
 """Live settings validation, durable overrides, and current role grants."""
 
+import asyncio
 import json
 
 import pytest
@@ -125,6 +126,34 @@ async def test_settings_recheck_grants_and_reject_stale_edits(world):
     auth.set_role_permission("settings-editor", "server.manage_settings", True)
     auth.set_user_status("editor", "disabled")
     assert not (await send(world, client, action="inspect")).ok
+
+
+async def test_settings_recheck_committed_grants_after_checkpoint_wait(world):
+    auth = world.server.auth_service
+    auth.create_role("settings-editor")
+    auth.set_role_permission("settings-editor", "server.manage_settings", True)
+    session = auth.register("editor", "password99")
+    auth.set_user_role("editor", "settings-editor")
+    client = world.join("editor", user_id=session.user.id)
+    opened = await send(world, client, action="inspect")
+    async with world.server._world_gate.operation(exclusive=True):
+        task = asyncio.create_task(
+            send(
+                world,
+                client,
+                action="set",
+                field="motd",
+                value="Too late",
+                expectedRevision=opened.revision,
+            )
+        )
+        await asyncio.sleep(0)
+        assert not task.done()
+        auth.set_role_permission("settings-editor", "server.manage_settings", False)
+    result = await task
+    assert not result.ok and result.fields == [] and result.values == {}
+    assert world.server.grid_settings.revision == opened.revision
+    assert world.server.motd == ""
 
 
 async def test_malformed_settings_packet_returns_a_matching_error(world):

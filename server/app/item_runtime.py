@@ -6,10 +6,9 @@ import asyncio
 import math
 import logging
 from copy import deepcopy
-from collections.abc import Awaitable, Callable
 from functools import partial
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Literal, Protocol, cast, get_args
 
 from websockets.asyncio.server import ServerConnection
 
@@ -24,6 +23,8 @@ from .item_catalog import (
     get_item_use_cooldown_ms,
     is_known_item_type,
 )
+from .packet_handlers import PacketHandlers
+from .protocol_models import items as item_contracts
 from .item_service import ItemService
 from .item_playback import ItemPlayback, emit_reference
 from .item_sessions import ItemSessions
@@ -164,9 +165,52 @@ class ItemRuntime:
         self.radio = cast("RadioRuntime", self.runtimes["radio_station"])
         self.clock = cast("ClockRuntime", self.runtimes["clock"])
         self.elevator = cast("ElevatorRuntime", self.runtimes["elevator"])
-        self.runtime_packet_handlers: dict[
-            type, Callable[[ClientConnection, ClientPacket], Awaitable[None]]
-        ] = {}
+        self._packet_handlers = PacketHandlers()
+        self._packet_handlers.register(
+            ItemSessionExitPacket, self._handle_session_exit, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemActionsPacket, self._handle_actions, owner="items"
+        )
+        self._packet_handlers.register(ItemAddPacket, self._handle_add, owner="items")
+        self._packet_handlers.register(
+            ItemDuplicatePacket, self._handle_duplicate, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemPickupPacket, self._handle_pickup, owner="items"
+        )
+        self._packet_handlers.register(ItemDropPacket, self._handle_drop, owner="items")
+        self._packet_handlers.register(
+            ItemDeletePacket, self._handle_delete, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemTransferTargetsPacket, self._handle_transfer_targets, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemTransferPacket, self._handle_transfer, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemHandTargetsPacket, self._handle_hand_targets, owner="items"
+        )
+        self._packet_handlers.register(ItemHandPacket, self._handle_hand, owner="items")
+        self._packet_handlers.register(ItemUsePacket, self._handle_use, owner="items")
+        self._packet_handlers.register(
+            ItemInteractionPacket, self._handle_item_interaction, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemSecondaryUsePacket, self._handle_secondary_use, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemPlaybackActionPacket, self._handle_playback_action, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemUpdatePacket, self._handle_update, owner="items"
+        )
+        item_requests = {
+            model
+            for model in get_args(ClientPacket)
+            if model.__module__ == item_contracts.__name__
+        }
         self.packet_schemas = RuntimePacketRegistry()
         for kind in self.runtimes:
             runtime = self._hooks(kind)
@@ -177,11 +221,12 @@ class ItemRuntime:
             for packet_type, callback in (
                 register(self.runtime_services) if register is not None else {}
             ).items():
-                if packet_type in self.runtime_packet_handlers:
+                if packet_type not in item_requests:
                     raise ValueError(
-                        f"duplicate item packet handler: {packet_type.__name__}"
+                        "Item runtime handlers must own an item-domain request; "
+                        "declare new requests through custom_packets."
                     )
-                self.runtime_packet_handlers[packet_type] = callback
+                self._packet_handlers.register(packet_type, callback, owner=kind)
         self.teleport = TeleportRuntime(
             TeleportRuntimeCallbacks(
                 delivery=self.delivery,
@@ -404,93 +449,50 @@ class ItemRuntime:
     async def handle_packet(
         self, client: ClientConnection, packet: ClientPacket
     ) -> bool:
-        """Route an item-domain packet and report whether it was consumed."""
+        """Dispatch only registered item requests after the world's common gates."""
+        return await self._packet_handlers.handle(client, packet)
 
-        if isinstance(packet, ItemSessionExitPacket):
-            session = client.item_session
-            if session is not None and session.item_id == packet.itemId:
-                await self.item_sessions.close(
-                    client, expected_id=packet.sessionId, notify=False
-                )
-            return True
-        if isinstance(packet, ItemActionsPacket):
-            candidates = (
-                items_at_position(self.items.values(), packet.position)
-                if packet.position is not None
-                else nearby_items(
-                    self.items.values(), client, on_incline=self.on_incline(client)
-                )
-                if packet.nearby
-                else list(self.items.values())
+    async def _handle_session_exit(
+        self, client: ClientConnection, packet: ItemSessionExitPacket
+    ) -> None:
+        """Close only the requesting item interaction session."""
+        session = client.item_session
+        if session is not None and session.item_id == packet.itemId:
+            await self.item_sessions.close(
+                client, expected_id=packet.sessionId, notify=False
             )
-            items = [
-                item
-                for item in candidates
-                if packet.itemId is None or item.id == packet.itemId
-            ]
-            actions = {item.id: self.available_actions(client, item) for item in items}
-            default_use = client.elevator_id
-            if not any(
-                action.id == "use" for action in actions.get(default_use or "", [])
-            ):
-                default_use = None
-            await self.delivery.send(
-                client,
-                ItemActionsResultPacket(
-                    requestId=packet.requestId,
-                    itemOrder=[item.id for item in items],
-                    defaultUseItemId=default_use,
-                    items=actions,
-                ),
+
+    async def _handle_actions(
+        self, client: ClientConnection, packet: ItemActionsPacket
+    ) -> None:
+        """Project current item targets and effective actions for this actor."""
+        candidates = (
+            items_at_position(self.items.values(), packet.position)
+            if packet.position is not None
+            else nearby_items(
+                self.items.values(), client, on_incline=self.on_incline(client)
             )
-            return True
-        if isinstance(packet, ItemAddPacket):
-            await self._handle_add(client, packet)
-            return True
-        if isinstance(packet, ItemDuplicatePacket):
-            await self._handle_duplicate(client, packet)
-            return True
-        if isinstance(packet, ItemPickupPacket):
-            await self._handle_pickup(client, packet)
-            return True
-        if isinstance(packet, ItemDropPacket):
-            await self._handle_drop(client, packet)
-            return True
-        if isinstance(packet, ItemDeletePacket):
-            await self._handle_delete(client, packet)
-            return True
-        if isinstance(packet, ItemTransferTargetsPacket):
-            await self._handle_transfer_targets(client, packet)
-            return True
-        if isinstance(packet, ItemTransferPacket):
-            await self._handle_transfer(client, packet)
-            return True
-        if isinstance(packet, ItemHandTargetsPacket):
-            await self._handle_hand_targets(client, packet)
-            return True
-        if isinstance(packet, ItemHandPacket):
-            await self._handle_hand(client, packet)
-            return True
-        if isinstance(packet, ItemUsePacket):
-            await self._handle_use(client, packet)
-            return True
-        if isinstance(packet, ItemInteractionPacket):
-            await self._handle_item_interaction(client, packet)
-            return True
-        if isinstance(packet, ItemSecondaryUsePacket):
-            await self._handle_secondary_use(client, packet)
-            return True
-        if isinstance(packet, ItemPlaybackActionPacket):
-            await self._handle_playback_action(client, packet)
-            return True
-        runtime_handler = self.runtime_packet_handlers.get(type(packet))
-        if runtime_handler is not None:
-            await runtime_handler(client, packet)
-            return True
-        if isinstance(packet, ItemUpdatePacket):
-            await self._handle_update(client, packet)
-            return True
-        return False
+            if packet.nearby
+            else list(self.items.values())
+        )
+        items = [
+            item
+            for item in candidates
+            if packet.itemId is None or item.id == packet.itemId
+        ]
+        actions = {item.id: self.available_actions(client, item) for item in items}
+        default_use = client.elevator_id
+        if not any(action.id == "use" for action in actions.get(default_use or "", [])):
+            default_use = None
+        await self.delivery.send(
+            client,
+            ItemActionsResultPacket(
+                requestId=packet.requestId,
+                itemOrder=[item.id for item in items],
+                defaultUseItemId=default_use,
+                items=actions,
+            ),
+        )
 
     def available_actions(
         self, client: ClientConnection, item: WorldItem

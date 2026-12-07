@@ -116,6 +116,8 @@ from .sound_library import DEFAULT_UPLOAD_BYTES, SoundLibrary, SoundLibraryReque
 from .world_state import CheckpointError, PAGE_SIZE, WorldStateStore
 from .world_restore import incline_landings, public_world, reconcile_world_restore
 from .world_gate import WorldMutationGate
+from .packet_handlers import PacketHandlers
+from .domains.grid_settings import GridSettingsDomain, GridSettingsServices
 from . import travelator_authoring
 from .protocol_models.administration import (
     AdminActionResultPacket,
@@ -525,7 +527,28 @@ class SignalingServer:
             start_square=start_square,
         )
         self._apply_grid_settings()
-        self.world_store.source_grid = self.grid_name
+        self._world_handlers = PacketHandlers()
+        settings_domain = GridSettingsDomain(
+            GridSettingsServices(
+                settings=self.grid_settings,
+                delivery=self.delivery,
+                refresh_permissions=self._refresh_client_permissions,
+                can_edit=lambda client: self._client_has_permission(
+                    client, "server.manage_settings"
+                ),
+                storage_available=lambda: (
+                    not (
+                        self.world_store.original_state_file
+                        and self.grid_settings.path is None
+                    )
+                ),
+                apply_settings=self._apply_grid_settings,
+                publish_branding=self._publish_grid_branding,
+            )
+        )
+        self._world_handlers.register(
+            GridSettingsPacket, settings_domain.handle, owner="grid_settings"
+        )
         self.livekit_url = (livekit_url or "").strip()
         self.livekit_api_key = (livekit_api_key or "").strip()
         self.livekit_api_secret = (livekit_api_secret or "").strip()
@@ -4247,7 +4270,7 @@ class SignalingServer:
     async def _handle_message(self, client: ClientConnection, raw_message: str) -> None:
         """Decode, validate, and route one inbound client packet."""
 
-        if client.revoked:
+        if client.revoked or client.session_replaced:
             return
         try:
             payload = json.loads(raw_message)
@@ -4292,7 +4315,12 @@ class SignalingServer:
             if not client.world_ready:
                 return
             async with self._world_gate.operation(exclusive=False):
-                if client.revoked or not client.authenticated or not client.world_ready:
+                if (
+                    client.revoked
+                    or client.session_replaced
+                    or not client.authenticated
+                    or not client.world_ready
+                ):
                     return
                 if not self._client_has_permission(client, custom.permission):
                     await self.item_runtime.send_result(
@@ -4468,27 +4496,8 @@ class SignalingServer:
             )
             return
 
-        if isinstance(packet, EffectEditorPacket):
+        if isinstance(packet, EffectEditorPacket) and packet.target == "voice":
             await effect_editor.handle(self, client, packet)
-            return
-
-        if isinstance(packet, WorldReadoutPacket):
-            await self.delivery.send(client, readout(self, client, packet))
-            return
-
-        if isinstance(packet, LocatePacket):
-            result = locate(
-                client,
-                packet.kind,
-                self.clients.values(),
-                self.items.values(),
-            )
-            if result.target is not None:
-                target = result.target
-                target.description = readout_entry(
-                    self, client, packet.kind, target.id, target.x, target.y, target.z
-                ).description
-            await self.delivery.send(client, result)
             return
 
         checkpoint = isinstance(
@@ -4538,72 +4547,63 @@ class SignalingServer:
             else:
                 await self._handle_world_packet(client, packet)
 
+    @property
+    def grid_name(self) -> str:
+        """Read the title from its authoritative settings owner."""
+        return self.grid_settings.grid_name
+
+    @property
+    def welcome_message(self) -> str:
+        """Read the description from its authoritative settings owner."""
+        return self.grid_settings.welcome_message
+
+    @property
+    def motd(self) -> str:
+        """Read the current message without a second mutable settings copy."""
+        return self.grid_settings.motd
+
     def _apply_grid_settings(self) -> None:
-        """Apply durable settings to the live services that consume them."""
-        values = self.grid_settings.values()
-        self.grid_name = values["gridName"]
-        self.welcome_message = values["welcomeMessage"]
-        self.motd = values["motd"]
+        """Apply accepted settings to services with their own derived projections."""
         self.world_store.source_grid = self.grid_name
         self.platform_service.set_start_square(self.grid_settings.start_square)
-
-    async def _handle_grid_settings(
-        self, client: ClientConnection, packet: GridSettingsPacket
-    ) -> None:
-        """Recheck the actor's current grant and accept one versioned settings edit."""
-        result = GridSettingsResultPacket(
-            requestId=packet.requestId,
-            action=packet.action,
-            ok=False,
-            message="Not authorized to edit grid settings.",
-        )
-        self._refresh_client_permissions(client)
-        if not self._client_has_permission(client, "server.manage_settings"):
-            await self.delivery.send(client, result)
-            return
-        result.message = "Grid settings."
-        result.ok = True
-        if packet.action == "set":
-            try:
-                if (
-                    self.world_store.original_state_file
-                    and self.grid_settings.path is None
-                ):
-                    raise ValueError("Grid settings storage is unavailable.")
-                value = self.grid_settings.set(
-                    packet.field or "", packet.value, packet.expectedRevision
-                )
-                self._apply_grid_settings()
-                field = next(
-                    entry
-                    for entry in self.grid_settings.fields()
-                    if entry["id"] == packet.field
-                )
-                result.message = f"{field['label']}: {value or 'blank'}."
-                if packet.field in {"gridName", "welcomeMessage"}:
-                    await self._publish_grid_branding()
-            except ValueError as exc:
-                result.ok = False
-                result.message = str(exc)
-            except OSError:
-                LOGGER.exception("grid settings save failed actor=%s", client.user_id)
-                result.ok = False
-                result.message = "Grid settings could not be saved. Please try again."
-        result.revision = self.grid_settings.revision
-        result.fields = self.grid_settings.fields()
-        result.values = self.grid_settings.values()
-        await self.delivery.send(client, result)
 
     async def _handle_world_packet(
         self, client: ClientConnection, packet: ClientPacket
     ) -> None:
         """Serialize gameplay mutations with checkpoint publication and restore."""
 
-        if client.revoked:
+        if (
+            client.revoked
+            or client.session_replaced
+            or not client.authenticated
+            or not client.world_ready
+        ):
             return
 
-        if isinstance(packet, GridSettingsPacket):
-            await self._handle_grid_settings(client, packet)
+        if await self._world_handlers.handle(client, packet):
+            return
+
+        if isinstance(packet, EffectEditorPacket):
+            await effect_editor.handle(self, client, packet)
+            return
+
+        if isinstance(packet, WorldReadoutPacket):
+            await self.delivery.send(client, readout(self, client, packet))
+            return
+
+        if isinstance(packet, LocatePacket):
+            located = locate(
+                client,
+                packet.kind,
+                self.clients.values(),
+                self.items.values(),
+            )
+            if located.target is not None:
+                target = located.target
+                target.description = readout_entry(
+                    self, client, packet.kind, target.id, target.x, target.y, target.z
+                ).description
+            await self.delivery.send(client, located)
             return
 
         if isinstance(packet, SoundLibraryRequest):
