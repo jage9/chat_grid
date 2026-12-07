@@ -153,6 +153,11 @@ service exposes `state_file`, `dump_state()` and `restore_state(raw)`. A package
 can add a display label and reference warnings for checkpoint previews.
 The world store checks dataset identities before opening any package file and
 registers each live/staged pair with the ordinary checkpoint services.
+When a package is first installed into an active world generation, its staged
+default seeds a missing dataset. An existing file must pass the package's
+staging codec. Startup records membership in the generation manifest after
+all new files are durable. A missing file listed in that manifest stops
+startup so an operator can recover it.
 
 The piano declares `PIANO_SONGS` and resolves the same instance with
 `services.item_service.dataset(PIANO_SONGS)`. Recording, duplication and

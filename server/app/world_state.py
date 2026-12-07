@@ -17,7 +17,7 @@ import logging
 import os
 from pathlib import Path
 from typing import cast
-from .world_dataset import DatasetWarnings, DurableService
+from .world_dataset import DatasetWarnings, DurableService, ItemDataset
 import re
 import uuid
 
@@ -29,7 +29,7 @@ from .travelator_service import TravelatorService
 from .incline_service import InclineService
 from .platform_service import PlatformService
 from .sound_library import SoundLibrary, normalize_item_sound_links
-from .state_files import _sync_directory, write_json_atomic
+from .state_files import _sync_directory, read_state_text, write_json_atomic
 from .structure_service import StructureService
 
 LOGGER = logging.getLogger("chgrid.server.checkpoints")
@@ -68,6 +68,17 @@ def _encoded(value: object) -> bytes:
 
 def _digest(value: object) -> str:
     return hashlib.sha256(_encoded(value)).hexdigest()
+
+
+def _counts(data: dict[str, object]) -> dict[str, int]:
+    return {
+        name: len(value) if isinstance(value, (list, dict)) else 1
+        for name, value in data.items()
+    }
+
+
+def _checksums(data: dict[str, object]) -> dict[str, str]:
+    return {name: _digest(value) for name, value in data.items()}
 
 
 class WorldStateStore:
@@ -261,6 +272,21 @@ class WorldStateStore:
         # package codec opens a file, including its corrupt-file recovery.
         for spec in items.dataset_specs:
             self._check_dataset(spec.name, spec.filename)
+        manifest = None
+        if self.using_generation and self.active_directory is not None:
+            manifest = json.loads(
+                (self.active_directory / "manifest.json").read_text(encoding="utf-8")
+            )
+            if (
+                not isinstance(manifest, dict)
+                or manifest.get("schemaVersion") != SCHEMA_VERSION
+                or manifest.get("worldConfig") != self.world_config
+                or not isinstance(manifest.get("checksums"), dict)
+                or not isinstance(manifest.get("counts"), dict)
+                or manifest["checksums"].keys() != manifest["counts"].keys()
+            ):
+                raise CheckpointError("The active generation manifest is incompatible.")
+            self._install_package_datasets(self.active_directory, manifest, item_copy)
         for spec in items.dataset_specs:
             self._register_service(
                 spec.name,
@@ -270,18 +296,7 @@ class WorldStateStore:
                 warnings=spec.warnings,
             )
 
-        if self.using_generation and self.active_directory is not None:
-            manifest = json.loads(
-                (self.active_directory / "manifest.json").read_text(encoding="utf-8")
-            )
-            if (
-                not isinstance(manifest, dict)
-                or manifest.get("schemaVersion") != SCHEMA_VERSION
-                or manifest.get("worldConfig") != self.world_config
-            ):
-                raise CheckpointError(
-                    "The active generation belongs to a different world configuration."
-                )
+        if manifest is not None and self.active_directory is not None:
             if (
                 platforms is not None
                 and not (self.active_directory / "platforms.json").exists()
@@ -314,6 +329,61 @@ class WorldStateStore:
 
         if sounds is not None:
             sounds.migrate_item_sound_links(items)
+
+    def _install_package_datasets(
+        self, directory: Path, manifest: dict, staged: ItemService
+    ) -> None:
+        """Admit new package datasets to the mutable generation before live codecs open."""
+        declared = manifest["checksums"]
+        registered: tuple[WorldDataset | ItemDataset, ...] = (
+            *self.datasets.values(),
+            *staged.dataset_specs,
+        )
+        for dataset in registered:
+            if (
+                dataset.name in declared
+                and not (directory / dataset.filename).is_file()
+            ):
+                raise CheckpointError(
+                    f"The active world generation is incomplete: missing {dataset.filename}."
+                )
+
+        additions = {}
+        pending = {}
+        for spec in staged.dataset_specs:
+            if spec.name in declared:
+                continue
+            path = directory / spec.filename
+            codec = staged.dataset(spec)
+            try:
+                text = read_state_text(path)
+                if text is None:
+                    if path.is_symlink():
+                        raise ValueError("The dataset link is broken.")
+                    value = codec.dump_state()
+                    pending[path] = value
+                else:
+                    value = json.loads(text)
+                codec.restore_state(value)
+            except (OSError, ValueError, TypeError) as exc:
+                raise CheckpointError(
+                    f"Could not load new package dataset {spec.filename}."
+                ) from exc
+            additions[spec.name] = value
+        if not additions:
+            return
+
+        # A retry validates and adopts any files published before interruption.
+        for path, value in pending.items():
+            write_json_atomic(path, value)
+        write_json_atomic(
+            directory / "manifest.json",
+            {
+                **manifest,
+                "checksums": declared | _checksums(additions),
+                "counts": manifest["counts"] | _counts(additions),
+            },
+        )
 
     def _register_service(
         self,
@@ -377,7 +447,7 @@ class WorldStateStore:
     def _validate(self, data: dict[str, object]) -> dict[str, object]:
         if set(data) != set(self.datasets):
             raise CheckpointError(
-                "Checkpoint datasets do not match this world version."
+                "Checkpoint datasets do not match this world. Restore using the package set that created it."
             )
         try:
             ordered = sorted(data, key=lambda name: name != "platforms")
@@ -460,11 +530,8 @@ class WorldStateStore:
             "schemaVersion": SCHEMA_VERSION,
             "sourceGrid": self.source_grid,
             "worldConfig": self.world_config,
-            "counts": {
-                name: len(value) if isinstance(value, (list, dict)) else 1
-                for name, value in data.items()
-            },
-            "checksums": {name: _digest(value) for name, value in data.items()},
+            "counts": _counts(data),
+            "checksums": _checksums(data),
         }
         self._publish(self._require_root(), identifier, data, manifest)
         return self._summary(manifest)
@@ -515,21 +582,21 @@ class WorldStateStore:
                 for name, dataset in self.datasets.items()
                 if name in saved_names
             }
-            checksums = {name: _digest(value) for name, value in data.items()}
-            if (
-                saved_names - data.keys()
-                and "items" in data
-                and checksums["items"] == manifest["checksums"]["items"]
-            ):
+            checksums = _checksums(data)
+            if unavailable := saved_names - data.keys():
                 # A missing package can remove both a type and its companion dataset.
-                parse_item_records(data["items"])
+                if (
+                    "items" in data
+                    and checksums["items"] == manifest["checksums"]["items"]
+                ):
+                    parse_item_records(data["items"])
+                raise CheckpointError(
+                    f"Install the packages for these checkpoint datasets: {', '.join(sorted(unavailable))}."
+                )
             if manifest.get("checksums") != checksums:
                 raise CheckpointError("Checkpoint checksum validation failed.")
             self._summary(manifest)
-            if manifest["counts"] != {
-                name: len(value) if isinstance(value, (list, dict)) else 1
-                for name, value in data.items()
-            }:
+            if manifest["counts"] != _counts(data):
                 raise CheckpointError("Checkpoint counts do not match its datasets.")
             if "platforms" in self.datasets and "platforms" not in data:
                 data["platforms"] = PlatformService(
@@ -541,6 +608,8 @@ class WorldStateStore:
             return manifest, self._validate(data)
         except MissingItemTypeError as exc:
             raise CheckpointError(str(exc)) from exc
+        except CheckpointError:
+            raise
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise CheckpointError(
                 "Checkpoint is missing, corrupt, or incompatible."
@@ -651,11 +720,8 @@ class WorldStateStore:
         generation = uuid.uuid4().hex
         generation_manifest = {
             **manifest,
-            "counts": {
-                name: len(value) if isinstance(value, (list, dict)) else 1
-                for name, value in candidate.items()
-            },
-            "checksums": {name: _digest(value) for name, value in candidate.items()},
+            "counts": _counts(candidate),
+            "checksums": _checksums(candidate),
         }
         directory = self._publish(
             self.generations, generation, candidate, generation_manifest

@@ -466,6 +466,10 @@ the checkpoint redirects subsequent saves to the selected generation.
 If saved items require an unavailable type, startup or checkpoint restore
 stops and names the missing type. Reinstalling its package makes the original
 world and recordings available again.
+Installing a new dataset-owning package also works in an active generation
+created before installation. Existing checkpoints keep their original dataset
+membership. To restore one, run the grid with the package set that created
+it. New checkpoints include all currently installed datasets.
 
 Delete offers and submitted delete intents both ask the package for its current
 denial. For an elevator this checks riders and travel state. A previously open
