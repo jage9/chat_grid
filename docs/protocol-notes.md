@@ -395,6 +395,15 @@ Door fields hide keypad-only controls until keypad mode is enabled. `field: "pin
 
 Door names are trimmed and must remain nonblank in DoorRuntime for every editing route, matching the existing browser rule.
 
+### Item session ownership
+
+`item_interaction_result` carries an explicit `sessionKind`. Ordinary item
+views use `interaction`. An installed package can name its own session kind
+to receive its private view and matching `item_session_closed` packet. Each
+kind is a nonblank string of up to 96 characters. The browser checks the
+owning kind and the item and session IDs before closing a view. Escape
+continues to send the server-issued IDs through `item_session_exit`.
+
 ### Shared piano performance and demo lifecycle
 
 `item_piano_recording` also accepts `demo` and `stop_demo` on servers advertising

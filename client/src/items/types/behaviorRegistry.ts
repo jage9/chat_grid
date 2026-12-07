@@ -1,4 +1,5 @@
 import { type IncomingMessage } from '../../network/protocol';
+import { itemSessionKindSchema } from '../../network/domains/items';
 import { type GameMode, type WorldItem } from '../../state/gameState';
 import { type CommandDescriptor, type ModeInput } from '../../input/commandTypes';
 import { createInteractionBehavior } from './interactionBehavior';
@@ -6,11 +7,13 @@ import type { MobileTextEntry } from '../../input/mobileController';
 import { type ItemBehavior, type ItemBehaviorDeps, type ItemBehaviorPlugin } from './runtimeShared';
 
 const packages = import.meta.glob<{ itemBehaviorPlugin: ItemBehaviorPlugin }>('./*/plugin.ts', { eager: true });
+const interactionModes: readonly GameMode[] = ['itemInteraction', 'itemInteractionText'];
 
 /** Validate package ownership before constructing any runtime resources. */
 export function orderedBehaviorPlugins(plugins: readonly ItemBehaviorPlugin[]): ItemBehaviorPlugin[] {
   const ids = new Set<string>();
-  const modes = new Set<GameMode>(['itemInteraction', 'itemInteractionText']);
+  const modes = new Set(interactionModes);
+  const sessionKinds = new Set(['interaction']);
   const packets = new Set<IncomingMessage['type']>(['item_interaction_result', 'item_session_closed']);
   const commands = new Set<string>();
   for (const plugin of plugins) {
@@ -18,6 +21,12 @@ export function orderedBehaviorPlugins(plugins: readonly ItemBehaviorPlugin[]): 
       throw new Error(`Invalid or duplicate item behavior: ${plugin.id}`);
     }
     ids.add(plugin.id);
+    for (const kind of plugin.sessionKinds ?? []) {
+      if (!itemSessionKindSchema.safeParse(kind).success || sessionKinds.has(kind)) {
+        throw new Error(`Invalid or duplicate item session kind: ${kind}`);
+      }
+      sessionKinds.add(kind);
+    }
     for (const packet of plugin.packets ?? []) {
       if (packets.has(packet)) throw new Error(`Duplicate item packet owner: ${packet}`);
       packets.add(packet);
@@ -27,6 +36,9 @@ export function orderedBehaviorPlugins(plugins: readonly ItemBehaviorPlugin[]): 
       commands.add(command);
     }
     for (const mode of plugin.modes ?? []) {
+      if (mode.startsWith('item:') && /^item:([^/\s]+)\/[^/\s]+$/.exec(mode)?.[1] !== plugin.id) {
+        throw new Error(`Invalid item mode namespace: ${mode}`);
+      }
       if (modes.has(mode)) throw new Error(`Duplicate item mode owner: ${mode}`);
       modes.add(mode);
     }
@@ -39,6 +51,8 @@ export class ItemBehaviorRegistry {
   private readonly behaviors: ItemBehavior[] = [];
   private readonly commandOwners = new Map<string, ItemBehavior>();
   private readonly packetOwners = new Map<IncomingMessage['type'], ItemBehavior>();
+  private readonly modeOwners = new Map<GameMode, ItemBehavior>();
+  private readonly sessionOwners = new Map<string, { behavior: ItemBehavior; modes: readonly GameMode[] }>();
   private ownsResources = true;
 
   constructor(deps: ItemBehaviorDeps, plugins: readonly ItemBehaviorPlugin[] = Object.values(packages).map((entry) => entry.itemBehaviorPlugin)) {
@@ -46,12 +60,17 @@ export class ItemBehaviorRegistry {
       for (const plugin of orderedBehaviorPlugins(plugins)) {
         const behavior = plugin.create(deps);
         this.behaviors.push(behavior);
-        if (plugin.packets?.length && !behavior.onIncomingMessage) throw new Error(`Missing packet handler: ${plugin.id}`);
+        if ((plugin.packets?.length || plugin.sessionKinds?.length) && !behavior.onIncomingMessage) throw new Error(`Missing packet handler: ${plugin.id}`);
         if (plugin.commands?.length && !behavior.runModeCommand) throw new Error(`Missing command handler: ${plugin.id}`);
         for (const packet of plugin.packets ?? []) this.packetOwners.set(packet, behavior);
         for (const command of plugin.commands ?? []) this.commandOwners.set(command, behavior);
+        for (const mode of plugin.modes ?? []) this.modeOwners.set(mode, behavior);
+        for (const kind of plugin.sessionKinds ?? []) this.sessionOwners.set(kind, { behavior, modes: plugin.modes ?? [] });
       }
-      this.behaviors.push(createInteractionBehavior(deps));
+      const interaction = createInteractionBehavior(deps);
+      this.behaviors.push(interaction);
+      for (const mode of interactionModes) this.modeOwners.set(mode, interaction);
+      this.sessionOwners.set('interaction', { behavior: interaction, modes: interactionModes });
     } catch (error) {
       try { this.cleanup(); } catch (cleanup) { throw new AggregateError([error, cleanup], 'Item construction failed'); }
       throw error;
@@ -113,7 +132,7 @@ export class ItemBehaviorRegistry {
 
   /** Gives item behaviors first chance to handle mode input. */
   handleModeInput(mode: GameMode, input: ModeInput): boolean {
-    for (const behavior of this.behaviors) {
+    for (const behavior of this.behaviorsForMode(mode)) {
       if (behavior.handleModeInput?.(mode, input)) {
         return true;
       }
@@ -123,7 +142,7 @@ export class ItemBehaviorRegistry {
 
   /** Gives item behaviors first chance to handle mode key-up events. */
   handleModeKeyUp(mode: GameMode, input: Pick<ModeInput, 'code' | 'shiftKey'>): boolean {
-    for (const behavior of this.behaviors) {
+    for (const behavior of this.behaviorsForMode(mode)) {
       if (behavior.handleModeKeyUp?.(mode, input)) {
         return true;
       }
@@ -140,7 +159,7 @@ export class ItemBehaviorRegistry {
 
   /** Returns whether any item-owned mode supports opening the command palette. */
   canOpenModeCommandPalette(mode: GameMode): boolean {
-    for (const behavior of this.behaviors) {
+    for (const behavior of this.behaviorsForMode(mode)) {
       if (behavior.canOpenModeCommandPalette?.(mode)) {
         return true;
       }
@@ -161,13 +180,13 @@ export class ItemBehaviorRegistry {
 
   /** Returns palette-visible commands for the active item-owned mode, if any. */
   onModeCommandsOpen(mode: GameMode): void {
-    for (const behavior of this.behaviors) behavior.onModeCommandsOpen?.(mode);
+    for (const behavior of this.behaviorsForMode(mode)) behavior.onModeCommandsOpen?.(mode);
   }
 
   /** Returns the most recently accepted commands for the active item-owned mode. */
   getModeCommands(mode: GameMode): Array<CommandDescriptor & { run?: () => void }> {
     const commands: Array<CommandDescriptor & { run?: () => void }> = [];
-    for (const behavior of this.behaviors) {
+    for (const behavior of this.behaviorsForMode(mode)) {
       const next = behavior.getModeCommands?.(mode);
       if (next && next.length > 0) {
         commands.push(...next);
@@ -194,7 +213,7 @@ export class ItemBehaviorRegistry {
   runModeCommand(mode: GameMode, commandId: string): boolean {
     const owner = this.commandOwners.get(commandId);
     if (owner) return owner.runModeCommand?.(mode, commandId) ?? false;
-    for (const behavior of this.behaviors) {
+    for (const behavior of this.behaviorsForMode(mode)) {
       if (behavior.runModeCommand?.(mode, commandId)) {
         return true;
       }
@@ -204,6 +223,10 @@ export class ItemBehaviorRegistry {
 
   /** Gives item behaviors a chance to consume custom incoming packets. */
   onIncomingMessage(message: IncomingMessage): boolean {
+    if (message.type === 'item_session_closed' || message.type === 'item_interaction_result') {
+      const kind = message.type === 'item_session_closed' ? message.kind : message.sessionKind;
+      return this.sessionOwners.get(kind)?.behavior.onIncomingMessage?.(message) ?? false;
+    }
     const owner = this.packetOwners.get(message.type);
     if (owner) return owner.onIncomingMessage?.(message) ?? false;
     for (const behavior of this.behaviors) {
@@ -212,6 +235,16 @@ export class ItemBehaviorRegistry {
       }
     }
     return false;
+  }
+
+  /** Return the navigation modes owned by the package handling this session. */
+  sessionModes(kind: string): readonly GameMode[] {
+    return this.sessionOwners.get(kind)?.modes ?? [];
+  }
+
+  private behaviorsForMode(mode: GameMode): readonly ItemBehavior[] {
+    const owner = this.modeOwners.get(mode);
+    return owner ? [owner] : this.behaviors;
   }
 
   /** Notifies behaviors that a peer left so they can release sender-owned runtime state. */

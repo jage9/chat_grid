@@ -434,7 +434,7 @@ describe('ordinary interaction routing', () => {
     const behavior = createInteractionBehavior({state,updateStatus,signalingSend:vi.fn(),audio:{sfxUiBlip:vi.fn(),sfxUiCancel:vi.fn()},confirm:vi.fn(),closeConfirmation:vi.fn(),applyTextInputEdit:vi.fn(),setReplaceTextOnNextType:vi.fn()} as unknown as ItemBehaviorDeps);
     const playLocateToneAt=vi.fn();
     const handler=createOnMessageHandler({...deps,handleItemBehaviorIncomingMessage:message=>behavior.onIncomingMessage?.(message)??false,playLocateToneAt});
-    await handler(incomingMessageSchema.parse({type:'item_interaction_result',ok:true,itemId:'any-kind',view:{id:'choices',kind:'list',title:'Choices',rows:[{id:'one',label:'First',tooltip:'Help',action:{id:'select'}}]}}));
+    await handler(incomingMessageSchema.parse({type:'item_interaction_result',sessionKind:'interaction',ok:true,itemId:'any-kind',view:{id:'choices',kind:'list',title:'Choices',rows:[{id:'one',label:'First',tooltip:'Help',action:{id:'select'}}]}}));
     expect(state.mode).toBe('itemInteraction');
     expect(updateStatus).toHaveBeenLastCalledWith('First');
     expect(pushChatMessage).not.toHaveBeenCalled();

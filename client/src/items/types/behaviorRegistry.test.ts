@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { orderedBehaviorPlugins } from './behaviorRegistry';
 import type { ItemBehaviorPlugin } from './runtimeShared';
+import { itemBehaviorPlugin as panel } from './examples/displayPanel';
+import { incomingMessageSchema } from '../../network/protocol';
+import panelFlow from '../../network/fixtures/itemSessionPanel.json';
+import { closeItemSessionUi } from '../../input/itemSessionLifecycle';
+import type { GameMode } from '../../state/gameState';
 
 const plugin = (id: string, order: number): ItemBehaviorPlugin => ({ id, order, create: () => ({}) });
 
@@ -16,12 +21,53 @@ describe('item behavior package registration', () => {
       { ...plugin('a', 1), modes: ['pianoUse'] }, { ...plugin('b', 2), modes: ['pianoUse'] },
     ])).toThrow('Duplicate item mode owner');
   });
+  it('rejects invalid or conflicting session kinds and foreign mode namespaces before construction', () => {
+    for (const kind of ['', ' ', 'x'.repeat(97), 'interaction']) {
+      expect(() => orderedBehaviorPlugins([{ ...panel, sessionKinds: [kind] }])).toThrow('session kind');
+    }
+    expect(() => orderedBehaviorPlugins([panel, { ...plugin('other', 1), sessionKinds: panel.sessionKinds }])).toThrow('session kind');
+    expect(() => orderedBehaviorPlugins([{ ...panel, modes: ['item:other/panel'] }])).toThrow('namespace');
+  });
 });
 import { vi } from 'vitest';
 import { ItemBehaviorRegistry } from './behaviorRegistry';
 import type { ItemBehaviorDeps } from './runtimeShared';
 
 vi.mock('./interactionBehavior', () => ({ createInteractionBehavior: () => ({}) }));
+
+it('routes the installed panel’s server packets, Escape and matching overlay closure to its owner', () => {
+  const opened = incomingMessageSchema.parse(panelFlow[0]);
+  const closed = incomingMessageSchema.parse(panelFlow[1]);
+  if (opened.type !== 'item_interaction_result' || closed.type !== 'item_session_closed') throw new Error('Invalid panel fixture');
+  const other = vi.fn(() => true);
+  const state = { mode: 'normal' as GameMode, items: new Map([['panel', { type: 'display_panel' }]]) };
+  const send = vi.fn();
+  const status = vi.fn();
+  const registry = new ItemBehaviorRegistry({ state, signalingSend: send, updateStatus: status } as unknown as ItemBehaviorDeps, [
+    { ...plugin('other', 1), create: () => ({ onIncomingMessage: other, handleModeInput: other }) },
+    panel,
+  ]);
+  expect(registry.onIncomingMessage({ ...opened, sessionKind: 'uninstalled' })).toBe(false);
+  expect(registry.onIncomingMessage({ ...opened, itemId: 'other' })).toBe(false);
+  expect(registry.onIncomingMessage(opened)).toBe(true);
+  expect(state.mode).toBe('item:display_panel/readout');
+  expect(status).toHaveBeenLastCalledWith('Panel location: 3, 4, 0.');
+  expect(registry.handleModeInput(state.mode, { code: 'Escape', key: 'Escape', ctrlKey: false, shiftKey: false })).toBe(true);
+  expect(send).toHaveBeenCalledWith({ type: 'item_session_exit', itemId: 'panel', sessionId: 'panel-session' });
+  expect(state.mode).toBe('normal');
+  expect(registry.onIncomingMessage(opened)).toBe(true);
+  const modes = registry.sessionModes(closed.kind);
+  const routes = { mode: 'commandPalette' as const, commandPaletteReturnMode: state.mode, helpViewerReturnMode: state.mode };
+  state.mode = 'commandPalette';
+  for (const stale of [{ ...closed, itemId: 'other' }, { ...closed, sessionId: 'old' }, { ...closed, kind: 'uninstalled' }]) {
+    expect(closeItemSessionUi(routes, modes, registry.onIncomingMessage(stale))).toEqual(routes);
+  }
+  expect(closeItemSessionUi(routes, modes, registry.onIncomingMessage(closed))).toEqual({
+    mode: 'normal', commandPaletteReturnMode: 'normal', helpViewerReturnMode: 'normal',
+  });
+  expect(status).toHaveBeenLastCalledWith(closed.reason);
+  expect(other).not.toHaveBeenCalled();
+});
 
 it('rejects exclusive packet and command ownership conflicts', () => {
   expect(() => orderedBehaviorPlugins([

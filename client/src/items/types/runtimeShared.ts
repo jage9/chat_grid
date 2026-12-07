@@ -43,6 +43,7 @@ export type ItemBehaviorPlugin = {
   id: string;
   order: number;
   modes?: readonly GameMode[];
+  sessionKinds?: readonly string[];
   packets?: readonly IncomingMessage['type'][];
   commands?: readonly string[];
   create: (deps: ItemBehaviorDeps) => ItemBehavior;

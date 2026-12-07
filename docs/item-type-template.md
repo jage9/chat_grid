@@ -36,6 +36,13 @@ owns destination checks, timing, position publication, and cleanup. The
 
 ## Reference Sample Folder
 
+The [display panel example](examples/item-session-panel/README.md) opens a
+package-owned browser mode through an authorized item use. Its server view
+declares a `sessionKind`. The browser package registers the same kind in
+`sessionKinds` and declares an `item:<package>/<mode>` identifier in `modes`.
+The matching result supplies the item and session IDs. Keep both until the
+session closes, and verify both before releasing the mode or its return routes.
+
 See `docs/examples/item-type-sample/` for a complete copyable folder.
 
 ## Minimal `plugin.py` Example

@@ -121,6 +121,9 @@ class ItemInteractionRow(BaseModel):
     shortcut: str = ""
 
 
+ItemSessionKind = Annotated[str, Field(min_length=1, max_length=96, pattern=r"\S")]
+
+
 class ItemInteractionView(BaseModel):
     """Common list, text entry and default-No confirmation presentation."""
 
@@ -138,6 +141,7 @@ class ItemInteractionView(BaseModel):
     submitLabel: str = "Save"
     label: str = "Text"
     requiresProximity: bool = Field(default=True, exclude=True)
+    sessionKind: ItemSessionKind = Field(default="interaction", exclude=True)
 
 
 class ItemInteractionPacket(BasePacket):
@@ -162,6 +166,7 @@ class ItemInteractionResultPacket(BasePacket):
     view: ItemInteractionView | None = None
     close: bool = False
     sessionId: str | None = None
+    sessionKind: ItemSessionKind = "interaction"
 
 
 class ItemSessionExitPacket(BasePacket):
@@ -178,7 +183,7 @@ class ItemSessionClosedPacket(BasePacket):
     type: Literal["item_session_closed"] = "item_session_closed"
     itemId: str
     sessionId: str
-    kind: Literal["interaction", "piano"]
+    kind: ItemSessionKind
     reason: str = ""
 
 

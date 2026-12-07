@@ -16,7 +16,7 @@ function setup(kind = 'whiteboard') {
   const controller = createInteractionController({ state, send, status, confirm: confirmation.open, closeConfirmation: confirmation.close, blip: vi.fn(), cancel: vi.fn(), applyTextInputEdit, setReplaceTextOnNextType: vi.fn() });
   const show = (view: unknown, requestId?: string, ok = true, message = '') => {
     const projected = view ? itemInteractionViewSchema.parse(view) : null;
-    controller.result({ type: 'item_interaction_result', itemId: 'item', requestId, ok, message, sessionId: 'session', view: projected, close: false });
+    controller.result({ type: 'item_interaction_result', sessionKind: 'interaction', itemId: 'item', requestId, ok, message, sessionId: 'session', view: projected, close: false });
     return projected;
   };
   const input = (code: string, key = '', shiftKey = false) => controller.handleInput(state.mode, { code, key, shiftKey, ctrlKey: false });
@@ -141,8 +141,8 @@ describe('authoritative interaction lifecycle', () => {
     const t = setup(); t.show(list); t.state.mode = mode;
     const routes = { mode, commandPaletteReturnMode: 'itemInteraction' as const, helpViewerReturnMode: 'itemInteraction' as const };
     const packet = { type: 'item_session_closed' as const, kind: 'interaction' as const, itemId: 'item', sessionId: 'old', reason: '' };
-    expect(closeItemSessionUi(routes, 'interaction', t.controller.closed(packet))).toEqual(routes);
-    const closed = closeItemSessionUi(routes, 'interaction', t.controller.closed({ ...packet, sessionId: 'session' }));
+    expect(closeItemSessionUi(routes, ['itemInteraction'], t.controller.closed(packet))).toEqual(routes);
+    const closed = closeItemSessionUi(routes, ['itemInteraction'], t.controller.closed({ ...packet, sessionId: 'session' }));
     expect(handleListControlKey('Escape', '', [row], 0, entry => entry.label).type).toBe('cancel');
     expect(mode === 'commandPalette' ? closed.commandPaletteReturnMode : closed.helpViewerReturnMode).toBe('normal');
     expect(closed.mode).toBe(mode === 'commandPalette' ? 'normal' : 'helpView');

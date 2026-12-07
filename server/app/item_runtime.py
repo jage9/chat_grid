@@ -1742,7 +1742,7 @@ class ItemRuntime:
             session is None
             or session.id != packet.sessionId
             or session.item_id != packet.itemId
-            or session.kind != "interaction"
+            or not session.accepts_interaction
         ):
             await self.delivery.send(
                 client,
@@ -1804,12 +1804,19 @@ class ItemRuntime:
             except ValueError as exc:
                 error = str(exc)
         session_id = session.id if session is not None else None
+        session_kind = (
+            session.kind
+            if session and session.item_id == packet.itemId
+            else "interaction"
+        )
         if result is not None and error is None:
+            session_kind = result.view.sessionKind
             session_id = await self.item_sessions.open(
                 client,
                 packet.itemId,
-                "interaction",
+                session_kind,
                 requires_proximity=result.view.requiresProximity,
+                accepts_interaction=True,
             )
             if session_id is None:
                 error = "The item is no longer available here."
@@ -1825,6 +1832,7 @@ class ItemRuntime:
                 view=result.view if result and error is None else None,
                 close=unavailable,
                 sessionId=session_id,
+                sessionKind=session_kind,
             ),
         )
 
@@ -2350,8 +2358,9 @@ class ItemRuntime:
             session_id = await self.item_sessions.open(
                 client,
                 item_id,
-                "interaction",
+                interaction.sessionKind,
                 requires_proximity=interaction.requiresProximity,
+                accepts_interaction=True,
                 renew=True,
             )
             await self.delivery.send(
@@ -2366,6 +2375,7 @@ class ItemRuntime:
                     else "",
                     view=interaction if session_id is not None else None,
                     sessionId=session_id,
+                    sessionKind=interaction.sessionKind,
                 ),
             )
             return
