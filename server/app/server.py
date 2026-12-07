@@ -583,11 +583,11 @@ class SignalingServer:
         )
         self.builder_domain.register(self._world_handlers)
         self._door_action_snapshots: dict[str, list[dict]] = {}
-        self.delivery.register_projection(
+        self.delivery.register_ordered_projection(
             (ItemUpsertPacket, ItemRemovePacket, WorldRestoredPacket),
             self._project_command_access,
         )
-        self.delivery.register_projection(
+        self.delivery.register_ordered_projection(
             (
                 BroadcastPositionPacket,
                 BroadcastTeleportCompletePacket,
@@ -602,7 +602,7 @@ class SignalingServer:
             ),
             self._project_door_actions,
         )
-        self.delivery.register_projection(
+        self.delivery.register_ordered_projection(
             (
                 BroadcastPositionPacket,
                 WelcomePacket,
@@ -625,7 +625,7 @@ class SignalingServer:
             ),
             self.item_runtime.item_sessions.project,
         )
-        self.delivery.register_projection(
+        self.delivery.register_ordered_projection(
             (
                 BroadcastPositionPacket,
                 BroadcastTeleportCompletePacket,
@@ -646,14 +646,14 @@ class SignalingServer:
             self.transient_acoustics.decorate,
             self.transient_acoustics.delivery_result,
         )
-        self.delivery.register_projection(
+        self.delivery.register_ordered_projection(
             (WelcomePacket,),
             self.transient_acoustics.project_cleanup,
         )
-        self.delivery.register_projection(
+        self.delivery.register_ordered_projection(
             WorldAcoustics.EVENTS, self.world_acoustics.project
         )
-        self.delivery.register_projection(
+        self.delivery.register_ordered_projection(
             (
                 WelcomePacket,
                 BroadcastPositionPacket,

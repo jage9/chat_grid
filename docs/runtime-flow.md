@@ -519,6 +519,9 @@ recipient or awaiting runtime observers. Overlapping writes project current
 owners and consume only the receiving listener's pending paths. Environment
 changes can reuse transmission plans when no pending geometry change affected
 that path. World restore also clears prior playback leases at the commit boundary.
+Each connection writes the original event and its synchronous state projections
+in order. Runtime callbacks can send additional events, and other recipients
+can progress while one connection waits.
 
 `world_acoustics` applies `upserts` and `removedIds` by stable acoustic anchor ID;
 `reset` replaces state on welcome and world restoration. Item emission (including

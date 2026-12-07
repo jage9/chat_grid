@@ -161,25 +161,40 @@ async def test_reopening_during_recovery_keeps_rider_broadcasts(
             _fail_position_write()
 
     record = transport.deliver
-    reopened = False
+    reopening: asyncio.Task[None] | None = None
+    committed_open = asyncio.Event()
+    prepare = server.delivery.prepare_projection
+
+    def prepare_projection(packet: object) -> None:
+        if prepare is not None:
+            prepare(packet)
+        if (
+            isinstance(packet, ItemUpsertPacket)
+            and packet.item.id == elevator.id
+            and packet.item.params.get("state") == "opening"
+        ):
+            committed_open.set()
 
     async def deliver(client, packet) -> None:
-        nonlocal reopened
-        if failed and not reopened:
-            reopened = True
-            await asyncio.create_task(runtime.use(rider, elevator))
+        nonlocal reopening
+        if failed and reopening is None:
+            reopening = asyncio.create_task(runtime.use(rider, elevator))
+            await committed_open.wait()
         await record(client, packet)
 
     monkeypatch.setattr(asyncio, "sleep", immediate_sleep)
     monkeypatch.setattr(server.auth_service, "set_last_position", fail_once)
     monkeypatch.setattr(transport, "deliver", deliver)
+    monkeypatch.setattr(server.delivery, "prepare_projection", prepare_projection)
 
-    runtime._restart_task(elevator.id)
-    await asyncio.gather(*list(runtime._tasks.values()), return_exceptions=True)
-    while runtime._tasks:
+    async with asyncio.timeout(2):
+        runtime._restart_task(elevator.id)
         await asyncio.gather(*list(runtime._tasks.values()), return_exceptions=True)
+        assert reopening is not None
+        await reopening
+        while runtime._tasks:
+            await asyncio.gather(*list(runtime._tasks.values()), return_exceptions=True)
 
-    assert reopened
     second_positions = [
         packet.z
         for packet in transport.packets_of_type(observer, BroadcastPositionPacket)

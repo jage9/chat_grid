@@ -15,26 +15,38 @@ from app.models import (
 
 
 async def overlap(world, monkeypatch, slow, old, newer: Callable[[], object]):
-    """Pause one old write while the newer canonical mutation reaches both peers."""
+    """Pause one write while the newer mutation reaches an independent recipient."""
     waiting = asyncio.Event()
     resume = asyncio.Event()
+    fast_received = asyncio.Event()
     deliver = world.transport.deliver
+    latest = None
 
     async def blocked(client, packet):
         if client is slow and packet is old:
             waiting.set()
             await resume.wait()
-        return await deliver(client, packet)
+        delivered = await deliver(client, packet)
+        if client is not slow and packet is latest:
+            fast_received.set()
+        return delivered
 
     with monkeypatch.context() as transport:
         transport.setattr(world.transport, "deliver", blocked)
-        pending = asyncio.create_task(world.server.delivery.broadcast(old))
+        older_write = asyncio.create_task(world.server.delivery.broadcast(old))
+        newer_write = None
         try:
             await asyncio.wait_for(waiting.wait(), 2)
-            await world.server.delivery.broadcast(newer())
+            latest = newer()
+            newer_write = asyncio.create_task(world.server.delivery.broadcast(latest))
+            await asyncio.wait_for(fast_received.wait(), 2)
+            assert latest not in world.transport.packets_to(slow)
         finally:
             resume.set()
-            await asyncio.wait_for(pending, 2)
+            await asyncio.wait_for(older_write, 2)
+            if newer_write is not None:
+                await asyncio.wait_for(newer_write, 2)
+    assert world.transport.packets_of_type(slow, type(old))[-2:] == [old, latest]
 
 
 async def test_older_item_delivery_cannot_close_a_newer_open_enclosure(

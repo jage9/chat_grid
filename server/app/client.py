@@ -30,6 +30,7 @@ class ClientConnection:
     websocket: ServerConnection
     id: str
     admission_barrier: asyncio.Event | None = field(default=None, repr=False)
+    delivery_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     authenticated: bool = False
     revoked: bool = False
     session_replaced: bool = False

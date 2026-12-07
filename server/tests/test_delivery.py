@@ -8,7 +8,7 @@ from websockets.asyncio.server import ServerConnection
 
 from app.client import ClientConnection
 from app.delivery import Delivery, RecordingTransport, WebsocketTransport
-from app.models import BroadcastChatMessagePacket, PongPacket
+from app.models import AuthResultPacket, BroadcastChatMessagePacket, PongPacket
 
 
 def _client(client_id: str) -> ClientConnection:
@@ -252,3 +252,110 @@ def test_admission_releases_barrier_before_a_projection_sends() -> None:
     assert [
         packet.clientSentAt for packet in transport.packets_of_type(client, PongPacket)
     ] == [0, 1]
+
+
+async def test_awaiting_an_observer_preserves_raw_and_ordered_projection_sequence():
+    client = _client("listener")
+    transport = RecordingTransport()
+    delivery = Delivery(transport, {client.websocket: client})
+    observing = asyncio.Event()
+    finish = asyncio.Event()
+    older, newer = (PongPacket(type="pong", clientSentAt=number) for number in (1, 2))
+
+    async def observe(packet):
+        if packet is older:
+            observing.set()
+            await finish.wait()
+
+    delivery.committed_observer = observe
+    delivery.register_ordered_projection(
+        (PongPacket,), lambda _, packet: {"follows": packet.clientSentAt}
+    )
+    async with asyncio.timeout(2):
+        pending = asyncio.create_task(delivery.broadcast(older))
+        try:
+            await observing.wait()
+            await delivery.send(client, newer)
+        finally:
+            finish.set()
+            await pending
+    assert transport.packets_to(client) == [
+        older,
+        {"follows": 1},
+        newer,
+        {"follows": 2},
+    ]
+
+
+async def test_admission_queues_one_update_after_the_snapshot_projection():
+    client = _client("joining")
+    client.admission_barrier = asyncio.Event()
+    projecting = asyncio.Event()
+    resume = asyncio.Event()
+    observed = asyncio.Event()
+    snapshot = PongPacket(type="pong", clientSentAt=0)
+    update = PongPacket(type="pong", clientSentAt=1)
+    projection = {"initial": True}
+
+    class DelayedProjectionTransport(RecordingTransport):
+        async def deliver(self, recipient, packet):
+            if packet is projection:
+                projecting.set()
+                await resume.wait()
+            return await super().deliver(recipient, packet)
+
+    transport = DelayedProjectionTransport()
+    delivery = Delivery(transport, {})
+    delivery.pending_admissions[client.websocket] = client
+    delivery.register_ordered_projection(
+        (PongPacket,), lambda _, packet: projection if packet is snapshot else None
+    )
+
+    async def observe(_packet):
+        observed.set()
+
+    delivery.committed_observer = observe
+    async with asyncio.timeout(2):
+        admitting = asyncio.create_task(delivery.admit(client, snapshot))
+        await projecting.wait()
+        fanout = asyncio.create_task(delivery.broadcast(update))
+        try:
+            await observed.wait()
+            assert transport.packets_to(client) == [snapshot]
+        finally:
+            resume.set()
+        assert await admitting
+        await fanout
+
+    assert transport.packets_to(client) == [snapshot, projection, update]
+
+
+async def test_queued_writes_recheck_revocation_and_allow_terminal_auth_failure():
+    client = _client("listener")
+    waiting = asyncio.Event()
+    resume = asyncio.Event()
+    first, queued = (PongPacket(type="pong", clientSentAt=number) for number in (1, 2))
+
+    class BlockedTransport(RecordingTransport):
+        async def deliver(self, recipient, packet):
+            if packet is first:
+                waiting.set()
+                await resume.wait()
+            return await super().deliver(recipient, packet)
+
+    transport = BlockedTransport()
+    delivery = Delivery(transport, {client.websocket: client})
+    delivery.register_ordered_projection((PongPacket,), lambda *_: {"stale": True})
+    failure = AuthResultPacket(type="auth_result", ok=False, message="Account disabled")
+
+    async with asyncio.timeout(2):
+        pending = asyncio.create_task(delivery.broadcast(first))
+        await waiting.wait()
+        stale = asyncio.create_task(delivery.try_send(client, queued))
+        await asyncio.sleep(0)
+        client.revoked = True
+        resume.set()
+        assert not await stale
+        await pending
+        assert await delivery.try_send(client, failure)
+    assert transport.packets_to(client) == [first, failure]
