@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 import inspect
-from collections.abc import Awaitable, Coroutine, Sequence
+from collections.abc import Awaitable, Coroutine, Iterable, Sequence
 from typing import Callable, Protocol, TypeVar
 
 from pydantic import BaseModel
@@ -154,18 +154,29 @@ class Delivery:
                 Callable[[ClientConnection, object, bool], None] | None,
             ],
         ] = {}
+        self._recipient_selectors: dict[
+            type, Callable[[object], Iterable[ClientConnection]]
+        ] = {}
 
     def register_transform(
         self,
         packet_types: tuple[type, ...],
         transform: Callable[[ClientConnection, object], object | None],
         on_result: Callable[[ClientConnection, object, bool], None] | None = None,
+        *,
+        recipients: Callable[[object], Iterable[ClientConnection]] | None = None,
     ) -> None:
-        """Decorate or suppress an event before its recipient write and projections."""
+        """Decorate an event, optionally preselecting its broadcast recipients.
+
+        Selection reserves work; the transform still authorizes the eventual write.
+        Targeted sends retain their explicit recipient.
+        """
         for packet_type in packet_types:
             if packet_type in self._transforms:
                 raise ValueError("A packet type already has an outgoing transform.")
             self._transforms[packet_type] = transform, on_result
+            if recipients is not None:
+                self._recipient_selectors[packet_type] = recipients
 
     def register_projection(
         self,
@@ -197,7 +208,7 @@ class Delivery:
     ) -> None:
         """Deliver successive packets without waiting on other recipients."""
         for packet in packets:
-            self._prepare(packet)
+            self.prepare(packet)
         await asyncio.create_task(self._queued_write(client, packets))
 
     def _queued_write(
@@ -247,7 +258,7 @@ class Delivery:
 
     async def try_send(self, client: ClientConnection, packet: object) -> bool:
         """Report whether a packet was handled, including intentional suppression."""
-        self._prepare(packet)
+        self.prepare(packet)
         return await asyncio.create_task(self._queued_write(client, (packet,)))
 
     def _eligible(
@@ -285,19 +296,19 @@ class Delivery:
         barrier = client.admission_barrier
         if barrier is None:
             raise RuntimeError("Reserve admission before delivering its snapshot.")
-        self._prepare(packet)
+        self.prepare(packet)
         delivered = False
         try:
             if not client.revoked and not client.session_replaced:
                 delivered = await self.transport.deliver(client, packet)
         finally:
             client.world_ready = delivered and not client.revoked
-            self.pending_admissions.pop(client.websocket, None)
             try:
                 if client.world_ready:
                     self.roster[client.websocket] = client
                     await self._project_ordered(client, packet, True)
             finally:
+                self.pending_admissions.pop(client.websocket, None)
                 client.admission_barrier = None
                 barrier.set()
         if delivered and client.world_ready:
@@ -328,7 +339,8 @@ class Delivery:
                     if self._eligible(client, projected, roster_member):
                         await self.transport.deliver(client, projected)
 
-    def _prepare(self, packet: object) -> None:
+    def prepare(self, packet: object) -> None:
+        """Commit canonical projections synchronously before publication can yield."""
         if self.prepare_projection is not None:
             self.prepare_projection(packet)
 
@@ -340,18 +352,55 @@ class Delivery:
         following: Sequence[object] = (),
     ) -> None:
         """Deliver concurrently while preserving this packet order per recipient."""
-        self._prepare(packet)
+        self.prepare(packet)
         for next_packet in following:
-            self._prepare(next_packet)
-        recipients = [
-            client
-            for client in (*self.roster.values(), *self.pending_admissions.values())
-            if client is not exclude
-        ]
+            self.prepare(next_packet)
         packets = (packet, *following)
+        batches: Iterable[tuple[ClientConnection, Sequence[object]]]
+        if not any(type(outgoing) in self._recipient_selectors for outgoing in packets):
+            # Keep ordinary broadcasts on the shared-packet path.
+            roster = (
+                *self.roster.values(),
+                *(
+                    client
+                    for socket, client in self.pending_admissions.items()
+                    if self.roster.get(socket) is not client
+                ),
+            )
+            batches = ((client, packets) for client in roster if client is not exclude)
+        else:
+            selected: dict[int, tuple[ClientConnection, list[object]]] = {}
+            roster = None
+            for outgoing in packets:
+                selector = self._recipient_selectors.get(type(outgoing))
+                recipients: Iterable[ClientConnection]
+                if selector is None:
+                    if roster is None:
+                        roster = (
+                            *self.roster.values(),
+                            *self.pending_admissions.values(),
+                        )
+                    recipients = roster
+                else:
+                    recipients = selector(outgoing)
+                seen: set[int] = set()
+                for client in recipients:
+                    identity = id(client)
+                    if client is exclude or identity in seen:
+                        continue
+                    seen.add(identity)
+                    if selector is not None and (
+                        self.roster.get(client.websocket) is not client
+                        and self.pending_admissions.get(client.websocket) is not client
+                    ):
+                        continue
+                    if identity not in selected:
+                        selected[identity] = client, []
+                    selected[identity][1].append(outgoing)
+            batches = selected.values()
         async with asyncio.TaskGroup() as writers:
-            for client in recipients:
-                writers.create_task(self._queued_write(client, packets))
+            for client, batch in batches:
+                writers.create_task(self._queued_write(client, batch))
             await self._observe(packet)
 
     async def _observe(self, packet: object) -> None:

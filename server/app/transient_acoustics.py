@@ -25,6 +25,7 @@ from .world_audio_sources import (
     item_source_bounds,
     item_sources,
     sound_source_id,
+    expanded,
 )
 
 if TYPE_CHECKING:
@@ -84,6 +85,53 @@ class TransientAcoustics:
             if ticket.expires_at > now:
                 break
             del session.pending[identity]
+
+    def recipients(self, event: object) -> list[ClientConnection]:
+        """Use indexed geometry at emission; queued writes still recheck eligibility."""
+        if not isinstance(
+            event, (ItemUseSoundPacket, ItemClockAnnouncePacket, WorldSoundPacket)
+        ):
+            raise TypeError("Sound recipient selection requires a sound event.")
+        source = self._source(None, event)
+        bounds = source.bounds
+        if isinstance(event, WorldSoundPacket) and event.doorOrientation:
+            # A door chooses its near-side point separately for each listener.
+            bounds = Bounds(
+                bounds.min_x - (event.doorOrientation == "vertical"),
+                bounds.min_y - (event.doorOrientation == "horizontal"),
+                bounds.min_z,
+                bounds.max_x,
+                bounds.max_y,
+                bounds.max_z,
+            )
+        nearby = self.server.world_acoustics.listener_candidates(
+            expanded(bounds, source.radius)
+        )
+        # Admission stays reserved through Welcome projections, even after promotion.
+        nearby.extend(self.server.delivery.pending_admissions.values())
+        if isinstance(event, WorldSoundPacket) and event.actorId:
+            actor = self.server.world_acoustics.listeners.get(event.actorId)
+            if actor is not None:
+                nearby.append(actor)
+        result = []
+        seen: set[int] = set()
+        for client in nearby:
+            if id(client) in seen:
+                continue
+            seen.add(id(client))
+            if not client.authenticated or client.revoked or client.session_replaced:
+                continue
+            if isinstance(event, WorldSoundPacket) and event.actorId == client.id:
+                result.append(client)
+                continue
+            placement = (
+                self._source(client, event)
+                if isinstance(event, WorldSoundPacket) and event.doorOrientation
+                else source
+            )
+            if placement.admission_point(acoustic_point(client)) is not None:
+                result.append(client)
+        return result
 
     def decorate(self, client: ClientConnection, event: object) -> object | None:
         """Attach initial plans and skip out-of-range deliveries."""
@@ -176,11 +224,11 @@ class TransientAcoustics:
 
     def _source(
         self,
-        client: ClientConnection,
+        client: ClientConnection | None,
         event: ItemUseSoundPacket | ItemClockAnnouncePacket | WorldSoundPacket,
     ) -> WorldAudioSource:
         x, y, z = event.x, event.y, event.z
-        if isinstance(event, WorldSoundPacket):
+        if isinstance(event, WorldSoundPacket) and client is not None:
             if event.doorOrientation == "horizontal" and client.y < y:
                 y -= 1
             elif event.doorOrientation == "vertical" and client.x < x:

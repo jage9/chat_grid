@@ -202,15 +202,25 @@ class PlatformBuilder:
                     platform=rectangle_editor.public_entity(self.services, platform),
                 )
             )
+            positions = {
+                occupant.id: client_position_packet(occupant)
+                for occupant in (*retained_players, *relocated)
+            }
+            for position in positions.values():
+                self.services.delivery.prepare(position)
+
+            def current_position(occupant):
+                current = client_position_packet(occupant)
+                prepared = positions[occupant.id]
+                return prepared if prepared == current else current
+
             await self.services.delivery.broadcast(broadcast)
             # A client may cancel list travel after this geometry change even
             # when its authoritative standing cell still exists.
             for occupant in retained_players:
-                await self.services.delivery.send(
-                    occupant, client_position_packet(occupant)
-                )
+                await self.services.delivery.send(occupant, current_position(occupant))
             for occupant in relocated:
-                await self.services.delivery.broadcast(client_position_packet(occupant))
+                await self.services.delivery.broadcast(current_position(occupant))
                 await self.services.sync_carried(occupant)
             message = (
                 f"Deleted {platform.name}."

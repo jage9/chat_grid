@@ -612,6 +612,16 @@ arrives, without a ticket; neither it nor denied events send begin/release
 requests. An accepted event that cannot play (muted layer, unavailable asset)
 does release its pending ticket.
 
+Broadcast sounds query the existing spatial listener index before reserving
+recipient delivery work. The query covers the complete package-owned source
+footprint and both door-side placements; exact geometric admission selects the
+sound-start audience. Actor feedback and pending welcome admissions remain
+eligible. A mixed position/sound broadcast still publishes positions to everyone,
+attaching sounds only to the selected recipients. The ordered writer rechecks
+current connection ownership and range before issuing any ticket. Listener
+placement is committed before walking, rider or platform publication can yield,
+and a joining recipient remains reserved through its welcome projections.
+
 Claims are scoped to an authenticated current connection and an ID actually
 issued to it. Repeated begin/release are idempotent. A connection may own 4096
 issued pending plus active leases. At this limit only new admission is denied;

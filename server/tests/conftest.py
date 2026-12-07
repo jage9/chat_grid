@@ -64,6 +64,8 @@ class World:
             setattr(client, name, value)
         self.server.authenticated_clients[client.websocket] = client
         self.server.clients[client.websocket] = client
+        if self.server.world_acoustics._loaded:
+            self.server.world_acoustics.register_listener(client)
         return client
 
 

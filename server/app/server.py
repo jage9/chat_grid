@@ -645,6 +645,7 @@ class SignalingServer:
             TransientAcoustics.EVENTS,
             self.transient_acoustics.decorate,
             self.transient_acoustics.delivery_result,
+            recipients=self.transient_acoustics.recipients,
         )
         self.delivery.register_ordered_projection(
             (WelcomePacket,),
@@ -1829,6 +1830,7 @@ class SignalingServer:
             boarded=boarded,
             climbed=incline_step is not None,
         )
+        self.delivery.prepare(position_packet)
         # Keep the scheduling boundary while sharing one fanout with actor feedback.
         await asyncio.create_task(
             self.delivery.broadcast(position_packet, following=movement_audio)
