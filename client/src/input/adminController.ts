@@ -2,7 +2,7 @@ import { createMenuCursor } from './menuCursor';
 import { createFieldEditorSession } from './fieldEditorSession';
 import type { MobileTextEntry } from './mobileController';
 import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import { formatPropertyRow, formatPropertyValue } from './propertyControls';
 import { createPendingAnnouncement } from './pendingAnnouncement';
 

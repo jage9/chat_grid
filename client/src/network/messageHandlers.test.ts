@@ -205,9 +205,9 @@ it('uses live grants for direct commands and dismisses an add menu when eligibil
   await handler(incomingMessageSchema.parse({ type: 'command_access', commandAccess: accessCases.granted }));
   add();
   expect(run).toHaveBeenCalledOnce();
-  state.mode = 'addItem';
+  state.ui.mode = 'addItem';
   await handler(incomingMessageSchema.parse({ type: 'command_access', commandAccess: accessCases.atQuota }));
-  expect(state.mode).toBe('normal');
+  expect(state.ui.mode).toBe('normal');
   expect(updateStatus).toHaveBeenCalledExactlyOnceWith(accessCases.atQuota.addItem);
   add();
   expect(denied).toHaveBeenLastCalledWith(accessCases.atQuota.addItem);
@@ -437,7 +437,7 @@ describe('ordinary interaction routing', () => {
     const playLocateToneAt=vi.fn();
     const handler=createOnMessageHandler({...deps,handleItemBehaviorIncomingMessage:message=>behavior.onIncomingMessage?.(message)??false,playLocateToneAt});
     await handler(incomingMessageSchema.parse({type:'item_interaction_result',ok:true,itemId:'any-kind',view:{id:'choices',kind:'list',title:'Choices',rows:[{id:'one',label:'First',tooltip:'Help',action:{id:'select'}}]}}));
-    expect(state.mode).toBe('itemInteraction');
+    expect(state.ui.mode).toBe('itemInteraction');
     expect(updateStatus).toHaveBeenLastCalledWith('First');
     expect(pushChatMessage).not.toHaveBeenCalled();
     expect(playLocateToneAt).not.toHaveBeenCalled();
@@ -457,7 +457,7 @@ describe('item property update announcements', () => {
     };
     state.items.set(item.id, item);
     state.selectedItemId = item.id;
-    state.mode = 'itemProperties';
+    state.ui.mode = 'itemProperties';
     state.itemPropertyKeys = ['floorZs'];
     await handler({ type: 'item_upsert', item: { ...item, params: { floorZs: [20, 40], currentZ: 20 } } });
     expect(updateStatus).toHaveBeenLastCalledWith('20,40. Car parked at height 20.');
@@ -465,7 +465,7 @@ describe('item property update announcements', () => {
 
   it('replaces the authored world after a restore and drops stale selection', async () => {
     const { handler, state } = setupRemoteMovement();
-    state.mode = 'itemProperties';
+    state.ui.mode = 'itemProperties';
     state.selectedItemId = 'gone';
     state.itemPropertyKeys = ['title'];
     state.elevatorItemId = 'gone';
@@ -475,7 +475,7 @@ describe('item property update announcements', () => {
     expect(state.selectedItemId).toBeNull();
     expect(state.itemPropertyKeys).toEqual([]);
     expect(state.elevatorItemId).toBeNull();
-    expect(state.mode).toBe('normal');
+    expect(state.ui.mode).toBe('normal');
     expect(state.peers.has('peer-1')).toBe(true);
   });
 
@@ -494,7 +494,7 @@ describe('item property update announcements', () => {
     const item = selectedItem();
     state.items.set(item.id, item);
     state.selectedItemId = item.id;
-    state.mode = 'itemProperties';
+    state.ui.mode = 'itemProperties';
     state.itemPropertyKeys = ['volume'];
 
     await handler({ type: 'item_upsert', item: { ...item, title: 'Renamed radio', version: 2 } });
@@ -508,7 +508,7 @@ describe('item property update announcements', () => {
     const item = selectedItem();
     state.items.set(item.id, item);
     state.selectedItemId = item.id;
-    state.mode = 'itemProperties';
+    state.ui.mode = 'itemProperties';
     state.itemPropertyKeys = ['volume'];
     shouldAnnounceItemPropertyEcho.mockReturnValue(false);
 
@@ -529,7 +529,7 @@ describe('item duplication results', () => {
     expect(pushChatMessage).toHaveBeenCalledWith(message);
     expect(audioUiConfirm).toHaveBeenCalledOnce();
     expect(audioUiCancel).not.toHaveBeenCalled();
-    expect(state.mode).toBe('normal');
+    expect(state.ui.mode).toBe('normal');
     expect(state.selectedItemId).toBeNull();
   });
 
@@ -543,7 +543,7 @@ describe('item duplication results', () => {
     expect(pushChatMessage).toHaveBeenCalledWith(message);
     expect(audioUiCancel).toHaveBeenCalledOnce();
     expect(audioUiConfirm).not.toHaveBeenCalled();
-    expect(state.mode).toBe('normal');
+    expect(state.ui.mode).toBe('normal');
   });
 });
 

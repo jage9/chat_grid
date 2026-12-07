@@ -1,3 +1,4 @@
+import { InterfaceState } from '../state/interfaceState';
 import type { CoordinateEditorRequest } from '../input/coordinateEditor';
 import { createMenuCursor } from '../input/menuCursor';
 import { applyTextInput, mapTextInputKey, shouldReplaceCurrentText } from '../input/textInput';
@@ -54,9 +55,11 @@ function setup(overrides: Partial<Parameters<typeof createItemPropertyEditor>[0]
       { id: 'doorOpenSeconds', value: 5, displayValue: '5' }, { id: 'title', value: 'Studio elevator', displayValue: 'Studio elevator' },
     ],
   };
+  const ui = new InterfaceState();
+  ui.mode = 'itemProperties';
   const state = {
-    mode: 'itemProperties', selectedItemId: item.id, editingPropertyKey: null as string | null,
-    itemPropertyKeys: ['speed', 'enabled', 'doorOpenSeconds'], nicknameInput: '', cursorPos: 0,
+    ui, selectedItemId: item.id, editingPropertyKey: null as string | null,
+    itemPropertyKeys: ['speed', 'enabled', 'doorOpenSeconds'],
     items: new Map([[item.id, item]]),
   };
   const signalingSend = vi.fn();
@@ -64,7 +67,7 @@ function setup(overrides: Partial<Parameters<typeof createItemPropertyEditor>[0]
   const sfxUiCancel = vi.fn();
   const sfxUiBlip = vi.fn();
   let coordinateRequest: CoordinateEditorRequest | null = null;
-  const openCoordinates = vi.fn((request: CoordinateEditorRequest) => { coordinateRequest = request; state.mode = 'coordinateEditor'; });
+  const openCoordinates = vi.fn((request: CoordinateEditorRequest) => { coordinateRequest = request; state.ui.mode = 'coordinateEditor'; });
   let replace = false;
   const editor = createItemPropertyEditor({
     propertyNavigation: createMenuCursor(),
@@ -78,8 +81,8 @@ function setup(overrides: Partial<Parameters<typeof createItemPropertyEditor>[0]
     getItemPropertyMetadata,
     applyTextInputEdit: (code, key, limit) => {
       const decision = shouldReplaceCurrentText(code, key, replace); replace = decision.replaceTextOnNextType;
-      const typed = decision.shouldReplace ? { newString: key, newCursorPos: key.length } : applyTextInput(mapTextInputKey(code, key), state.nicknameInput, state.cursorPos, limit);
-      state.nicknameInput = typed.newString; state.cursorPos = typed.newCursorPos;
+      const typed = decision.shouldReplace ? { newString: key, newCursorPos: key.length } : applyTextInput(mapTextInputKey(code, key), state.ui.nicknameInput, state.ui.cursorPos, limit);
+      state.ui.nicknameInput = typed.newString; state.ui.cursorPos = typed.newCursorPos;
     }, setReplaceTextOnNextType: value => { replace = value; },
     ...overrides,
   });
@@ -112,9 +115,9 @@ describe('accepted item property feedback', () => {
     const t = setup({ openEffects: (_id, close) => { back = close; return lease; } });
     applyServerItemUiDefinitions({ itemTypes: [{ type: 'widget', editableProperties: ['emitEffects'], propertyMetadata: { emitEffects: { valueType: 'effects' } } }] });
     t.item.type = 'widget'; t.item.editorFields = [{ id: 'emitEffects', value: 0 }]; t.state.itemPropertyKeys = ['emitEffects'];
-    t.editor.handleItemPropertiesModeInput('Enter', 'Enter'); t.state.mode = 'effectSelect'; expect(t.editor.ownsCurrentScreen()).toBe(true);
-    t.editor.reset(); t.state.mode = 'normal'; t.updateStatus.mockClear(); back!();
-    expect(release).toHaveBeenCalledOnce(); expect(t.state.mode).toBe('normal'); expect(t.updateStatus).not.toHaveBeenCalled();
+    t.editor.handleItemPropertiesModeInput('Enter', 'Enter'); t.state.ui.mode = 'effectSelect'; expect(t.editor.ownsCurrentScreen()).toBe(true);
+    t.editor.reset(); t.state.ui.mode = 'normal'; t.updateStatus.mockClear(); back!();
+    expect(release).toHaveBeenCalledOnce(); expect(t.state.ui.mode).toBe('normal'); expect(t.updateStatus).not.toHaveBeenCalled();
   });
 
   it('normalizes typed fractions through the shared item entry policy and reads the accepted result once', () => {
@@ -131,11 +134,11 @@ describe('accepted item property feedback', () => {
 
   it('keeps a queued typed draft after an earlier relative acknowledgment and stale denial', () => {
     const t = setup(); t.editor.handleItemPropertiesModeInput('ArrowRight', 'ArrowRight');
-    t.editor.handleItemPropertiesModeInput('Enter', 'Enter'); t.state.nicknameInput = '20.333'; t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
+    t.editor.handleItemPropertiesModeInput('Enter', 'Enter'); t.state.ui.nicknameInput = '20.333'; t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(t.signalingSend).toHaveBeenCalledOnce(); t.item.version = 2; t.reply(true, { speed: 10.1 });
     expect(t.signalingSend.mock.lastCall![0].fieldEdit).toMatchObject({ field: 'speed', value: 20.3, expectedVersion: 1 });
     t.reply(false, {}, 'Item changed.');
-    expect(t.state.mode).toBe('itemPropertyEdit'); expect(t.editor.getTextEntry()?.value).toBe('20.333');
+    expect(t.state.ui.mode).toBe('itemPropertyEdit'); expect(t.editor.getTextEntry()?.value).toBe('20.333');
     expect(t.updateStatus).toHaveBeenLastCalledWith('Item changed. Current value: 10.1. Your draft: 20.333.');
     t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(t.signalingSend.mock.lastCall![0].fieldEdit.expectedVersion).toBe(2);
@@ -143,17 +146,17 @@ describe('accepted item property feedback', () => {
 
   it('rechecks live scalar limits and field withdrawal without writing from the old editor', () => {
     const t = setup(); t.editor.handleItemPropertiesModeInput('Enter', 'Enter');
-    getItemPropertyMetadata('elevator', 'speed')!.range!.max = 11; t.state.nicknameInput = '12';
+    getItemPropertyMetadata('elevator', 'speed')!.range!.max = 11; t.state.ui.nicknameInput = '12';
     t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(t.signalingSend).not.toHaveBeenCalled(); expect(t.updateStatus).toHaveBeenLastCalledWith('speed must be between 0.1 and 11.');
     t.item.editorFields = []; t.editor.reconcile();
-    expect(t.state.mode).toBe('itemProperties'); expect(t.editor.getTextEntry()).toBeNull();
+    expect(t.state.ui.mode).toBe('itemProperties'); expect(t.editor.getTextEntry()).toBeNull();
     expect(t.updateStatus).toHaveBeenLastCalledWith('This property is no longer editable.');
   });
 
   it('drops only the older rejected field session and preserves a newly queued absolute draft', () => {
-    const t = setup(); t.editor.handleItemPropertiesModeInput('Enter', 'Enter'); t.state.nicknameInput = '11'; t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
-    t.editor.handleItemPropertiesModeInput('Enter', 'Enter'); t.state.nicknameInput = '12'; t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
+    const t = setup(); t.editor.handleItemPropertiesModeInput('Enter', 'Enter'); t.state.ui.nicknameInput = '11'; t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
+    t.editor.handleItemPropertiesModeInput('Enter', 'Enter'); t.state.ui.nicknameInput = '12'; t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     t.reply(false, {}, 'Old rejection.');
     expect(t.signalingSend).toHaveBeenCalledTimes(2); expect(t.signalingSend.mock.lastCall![0].fieldEdit.value).toBe(12);
     t.reply(false, {}, 'Current rejection.'); expect(t.editor.getTextEntry()?.value).toBe('12');
@@ -166,7 +169,7 @@ describe('accepted item property feedback', () => {
     item.editorFields = [{ id: 'destination', value: '0, 0, 0', displayValue: '0, 0, 0' }];
     state.itemPropertyKeys = ['destination'];
     editor.handleItemPropertiesModeInput('Enter', 'Enter');
-    state.nicknameInput = '+041, 6, 40';
+    state.ui.nicknameInput = '+041, 6, 40';
     updateStatus.mockClear();
     editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     const request = signalingSend.mock.lastCall![0];
@@ -177,7 +180,7 @@ describe('accepted item property feedback', () => {
       itemId: item.id, requestId: request.requestId,
       acceptedField: { id: 'destination', value: '41, 6, 40', displayValue: '41, 6, 40' },
     });
-    expect(state.mode).toBe('itemProperties');
+    expect(state.ui.mode).toBe('itemProperties');
     expect(updateStatus.mock.calls).toEqual([['41, 6, 40']]);
   });
 
@@ -186,14 +189,14 @@ describe('accepted item property feedback', () => {
     state.itemPropertyKeys = ['title'];
     item.editorFields = [{ id: 'title', value: item.title }];
     editor.handleItemPropertiesModeInput('Enter', 'Enter');
-    state.nicknameInput = 'My draft';
+    state.ui.nicknameInput = 'My draft';
     item.title = 'Another editor';
     item.editorFields = [{ id: 'title', value: item.title, displayValue: item.title }];
     item.version++;
     editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(signalingSend.mock.lastCall![0].fieldEdit.expectedVersion).toBe(1);
     reply(false, {}, 'Item changed.');
-    expect(state.nicknameInput).toBe('My draft');
+    expect(state.ui.nicknameInput).toBe('My draft');
     expect(updateStatus.mock.lastCall![0]).toContain('Another editor');
     expect(signalingSend).toHaveBeenCalledTimes(1);
     editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
@@ -327,7 +330,7 @@ describe('accepted item property feedback', () => {
   it('submits typed values through the same acknowledgement path', () => {
     const { editor, state, signalingSend, updateStatus, reply } = setup();
     editor.handleItemPropertiesModeInput('Enter', 'Enter');
-    state.nicknameInput = '12.3';
+    state.ui.nicknameInput = '12.3';
     updateStatus.mockClear();
     editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(signalingSend.mock.lastCall![0].fieldEdit).toEqual({ field: 'speed', operation: 'set', value: 12.3, expectedVersion: 1 });
@@ -351,11 +354,11 @@ describe('accepted item property feedback', () => {
     expect(updateStatus).toHaveBeenLastCalledWith(expect.stringContaining('expanding north'));
     editor.handleItemPropertiesModeInput('ArrowUp', 'ArrowUp');
     editor.handleItemPropertiesModeInput('Enter', 'Enter');
-    expect(state.nicknameInput).toBe('6');
+    expect(state.ui.nicknameInput).toBe('6');
     editor.handleItemPropertyEditModeInput('ArrowUp', 'ArrowUp', false);
-    expect(state.nicknameInput).toBe('7');
+    expect(state.ui.nicknameInput).toBe('7');
     expect(signalingSend).not.toHaveBeenCalled();
-    state.nicknameInput = '8';
+    state.ui.nicknameInput = '8';
     updateStatus.mockClear();
     editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(signalingSend.mock.lastCall![0].fieldEdit).toEqual({ field: 'width', operation: 'set', value: 8, expectedVersion: 1 });
@@ -378,7 +381,7 @@ describe('accepted item property feedback', () => {
     expect(sfxUiCancel).toHaveBeenCalledOnce();
     signalingSend.mockClear();
     editor.handleItemPropertiesModeInput('Enter', 'Enter');
-    state.nicknameInput = '0';
+    state.ui.nicknameInput = '0';
     editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(updateStatus).toHaveBeenLastCalledWith(expect.stringContaining('between 1 and 1000'));
     expect(signalingSend).not.toHaveBeenCalled();
@@ -389,7 +392,7 @@ describe('accepted item property feedback', () => {
 describe('contextual property shortcuts', () => {
   it('serializes shortcuts against accepted canonical values and keeps rejection unchanged', () => {
     const { item, state, editor, signalingSend, reply, updateStatus } = setup();
-    state.mode = 'pianoUse';
+    state.ui.mode = 'pianoUse';
     const onAccepted = vi.fn();
     const context = { isCurrent: () => true, onAccepted };
     editor.requestPropertyChange({ itemId: item.id, key: 'speed', code: 'ArrowRight', context });
@@ -408,7 +411,7 @@ describe('contextual property shortcuts', () => {
 
   it('ignores an old context acknowledgement without consuming a newer request', () => {
     const { item, state, editor, signalingSend, reply } = setup();
-    state.mode = 'pianoUse';
+    state.ui.mode = 'pianoUse';
     let current = true;
     const oldAccepted = vi.fn();
     editor.requestPropertyChange({ itemId: item.id, key: 'speed', value: 20,
@@ -472,7 +475,7 @@ it('closes an owned coordinate draft when its item is deleted and ignores its co
   test.editor.handleItemPropertiesModeInput('Enter', 'Enter');
   const owner = test.openCoordinates.mock.lastCall![0]; const complete = vi.fn(); owner.onSubmit('1, 2, 0', complete);
   const request = test.signalingSend.mock.lastCall![0]; test.state.items.delete(test.item.id); test.editor.reconcile();
-  expect(test.state.mode).toBe('normal');
+  expect(test.state.ui.mode).toBe('normal');
   test.editor.handleActionResult({ type: 'item_action_result', action: 'update', ok: true, message: 'Old', itemId: test.item.id, requestId: request.requestId });
   expect(complete).not.toHaveBeenCalled(); expect(test.editor.ownsCurrentScreen()).toBe(false);
 });

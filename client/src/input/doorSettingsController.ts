@@ -1,6 +1,7 @@
 import type { BuilderField } from '../state/builderCatalog';
 import type { BuilderAuthoring, DoorAction, IncomingMessage } from '../network/protocol';
-import type { GameMode, WallDoor, WallStructure } from '../state/gameState';
+import type { WallDoor, WallStructure } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import type { OptionSelectorRequest } from './optionSelector';
 import type { ConfirmationRequest } from './confirmationController';
 import type { MobileTextEntry } from './mobileController';

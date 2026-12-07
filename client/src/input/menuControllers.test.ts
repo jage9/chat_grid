@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import { createConfirmationController } from './confirmationController';
 import { createOptionSelector } from './optionSelector';
 

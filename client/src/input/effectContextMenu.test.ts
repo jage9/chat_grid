@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { createEffectEditor } from './effectEditor';
 import { setupKeyboardInputHandlers } from './keyboardController';
 import { incomingMessageSchema, type OutgoingMessage } from '../network/protocol';
-import type { GameMode } from '../state/gameState';
+import { InterfaceState } from '../state/interfaceState';
 
 it.each([
   ['Applications', 'ContextMenu', false],
@@ -13,7 +13,8 @@ it.each([
 ] as const)('opens the selected effect commands through %s and preserves selection', (_name, code, shiftKey) => {
   document.body.innerHTML = '<canvas tabindex="0"></canvas><div></div><button></button><dialog></dialog>';
   const canvas = document.querySelector('canvas')!;
-  const state = { running: true, mode: 'effectSelect' as GameMode, keysPressed: {}, nicknameInput: '', cursorPos: 0 };
+  const state = new InterfaceState();
+  state.mode = 'effectSelect';
   const send = vi.fn<(packet: Extract<OutgoingMessage, { type: 'effect_editor' }>) => void>();
   const preview = vi.fn(), status = vi.fn();
   const editor = createEffectEditor({ enter: () => { state.mode = 'effectSelect'; }, active: () => state.mode === 'effectSelect',
@@ -38,7 +39,7 @@ it.each([
   const listeners = vi.spyOn(document, 'addEventListener'), windowListeners = vi.spyOn(window, 'addEventListener');
   setupKeyboardInputHandlers({
     dom: { canvas, settingsModal: document.querySelector('div')!, settingsButton: document.querySelector('button')!, mobileCommandDialog: document.querySelector('dialog')! },
-    state, canOpenCommandPaletteInMode: mode => mode === 'effectSelect' || mode === 'commandPalette', openCommandPalette,
+    ui: state, isRunning: () => true, canOpenCommandPaletteInMode: mode => mode === 'effectSelect' || mode === 'commandPalette', openCommandPalette,
     onPointerContextMenu: event => { event.preventDefault(); openCommandPalette(); },
     handleModeInput: input => editor.key(input.code, input.key, input.shiftKey, input.ctrlKey),
     isTextEditingMode: () => false, closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,

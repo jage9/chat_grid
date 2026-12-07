@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import { createAdminController } from './adminController';
 import { adminRolesListSchema } from '../network/protocol';
 

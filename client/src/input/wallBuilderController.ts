@@ -37,13 +37,13 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
     deps.send({ ...packet, requestId });
   }
 
-  const fieldEditor = createFieldEditorSession({ state: deps.state, status: deps.updateStatus,
+  const fieldEditor = createFieldEditorSession({ state: deps.state.ui, status: deps.updateStatus,
     cue: ok => ok ? deps.confirm() : deps.cancel(), setReplace: deps.setReplaceTextOnNextType,
-    text: deps.applyTextInputEdit, enter: () => { deps.state.mode = 'worldBuilderPropertyEdit'; } });
+    text: deps.applyTextInputEdit, enter: () => { deps.state.ui.mode = 'worldBuilderPropertyEdit'; } });
   function allowed(): boolean { return builderCategoryPresent(deps.state.builderCatalog, 'wall'); }
   function ensureAccess(): boolean {
     if (allowed()) return true;
-    reset(); deps.state.mode = 'normal'; deps.updateStatus('World Builder permission required.'); deps.cancel(); return false;
+    reset(); deps.state.ui.mode = 'normal'; deps.updateStatus('World Builder permission required.'); deps.cancel(); return false;
   }
   const fields = createBuilderFieldSession({ send: deps.send, status: deps.updateStatus, cue: (ok) => ok ? deps.confirm() : deps.cancel() });
   function sendSetting(property: string, value: string | number | boolean, expectedRevision: string | undefined): boolean {
@@ -73,7 +73,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
     navigation.reset();
     fields.open('wall', wall.id, undefined, () => {
       navigation.open(wallActionEntries(selectedWall()));
-      deps.state.mode = 'worldBuilderWallActions';
+      deps.state.ui.mode = 'worldBuilderWallActions';
       deps.announceMenuEntry(wall.title, wallActionEntries(selectedWall())[0].label);
     });
   }
@@ -94,25 +94,25 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
     if (!keepRequests) wallRequests.reset();
     if (!deps.state.serverCapabilities.includes('builder_action_ids')) {
       deps.updateStatus('Update this server to edit walls.');
-      deps.state.mode = 'normal';
+      deps.state.ui.mode = 'normal';
       deps.cancel();
       return;
     }
     if (!builderField(deps.state.builderCatalog, 'wall', 'add')) {
       deps.updateStatus('Wall builder definitions are unavailable. Reconnect to update them.');
-      deps.state.mode = 'normal';
+      deps.state.ui.mode = 'normal';
       deps.cancel();
       return;
     }
     navigation.reset();
     refreshWallRows(focusId);
-    deps.state.mode = 'worldBuilderWallList';
+    deps.state.ui.mode = 'worldBuilderWallList';
     deps.announceMenuEntry('Walls', wallRows[navigation.index].label);
   }
 
   function reconcileWalls(): void {
-    if (deps.state.mode === 'worldBuilderWallList') refreshWallRows();
-    else if (['worldBuilderWallActions', 'worldBuilderPropertyList', 'worldBuilderPropertyEdit'].includes(deps.state.mode)
+    if (deps.state.ui.mode === 'worldBuilderWallList') refreshWallRows();
+    else if (['worldBuilderWallActions', 'worldBuilderPropertyList', 'worldBuilderPropertyEdit'].includes(deps.state.ui.mode)
       && selectedWallId && !deps.state.structures.has(selectedWallId)) openWallList(selectedWallId);
     else if (selectedWallId) fields.refresh();
   }
@@ -146,7 +146,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
       selectedPreset = entries[navigation.index];
       navigation.reset();
       navigation.open(directions());
-      deps.state.mode = 'worldBuilderDirection';
+      deps.state.ui.mode = 'worldBuilderDirection';
       deps.announceMenuEntry('Wall side', directions()[0].label);
     }, 'Wall presets', openWallList);
   }
@@ -160,7 +160,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
       sendWall({ type: 'structure_add_wall', preset: selectedPreset.id, direction });
     }, 'Wall side', () => {
       navigation.reset();
-      deps.state.mode = 'worldBuilderPreset';
+      deps.state.ui.mode = 'worldBuilderPreset';
       deps.announceMenuEntry('Wall presets', getPropertyOptions(typeMetadata())[0]?.label ?? 'No presets');
     });
   }
@@ -172,7 +172,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
       if (id === 'add') {
         if (!getPropertyOptions(typeMetadata()).length) { deps.updateStatus('No wall presets are configured.'); deps.cancel(); return; }
         navigation.reset();
-        deps.state.mode = 'worldBuilderPreset';
+        deps.state.ui.mode = 'worldBuilderPreset';
         deps.announceMenuEntry('Wall presets', getPropertyOptions(typeMetadata())[0].label);
         return;
       }
@@ -195,7 +195,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
       const wall = selectedWall();
       if (!wall) {
         deps.updateStatus('Wall no longer exists.');
-        deps.state.mode = 'normal';
+        deps.state.ui.mode = 'normal';
         deps.cancel();
         return;
       }
@@ -207,7 +207,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
       if (action === 'properties') {
         navigation.reset();
         navigation.open(propertyEntries(wall));
-        deps.state.mode = 'worldBuilderPropertyList';
+        deps.state.ui.mode = 'worldBuilderPropertyList';
         deps.announceMenuEntry(`${wall.title} properties`, propertyRows()[0].label);
         return;
       }
@@ -220,7 +220,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
           deps.openOptionSelector(request); return () => { deps.closeOptionSelector?.(request); };
         }, select: value => {
           if (!selectedWall()) { openWallList(selectedWallId ?? undefined); return; }
-          deps.state.mode = 'worldBuilderWallActions';
+          deps.state.ui.mode = 'worldBuilderWallActions';
           fieldEditor.submitChoice({ id: action, value, revision: expectedRevision, active: () => allowed(), submit: () => sendSetting(action, value, expectedRevision) });
         }, cancel: () => returnToMenu('worldBuilderWallActions') });
         return;
@@ -250,7 +250,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
   function returnToMenu(mode: 'worldBuilderWallActions' | 'worldBuilderPropertyList'): void {
     if (!selectedWall()) { openWallList(selectedWallId ?? undefined); return; }
     const rows = mode === 'worldBuilderWallActions' ? wallActionEntries(selectedWall()) : propertyEntries(selectedWall());
-    navigation.reconcile(rows); deps.state.mode = mode;
+    navigation.reconcile(rows); deps.state.ui.mode = mode;
     deps.announceMenuEntry(mode === 'worldBuilderWallActions' ? 'Wall actions' : 'Wall properties', rows[navigation.index]?.label ?? 'No properties available.');
   }
 
@@ -271,7 +271,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
           if (opened) return () => { deps.closeSoundPicker?.(request); };
         }, select: value => {
           if (!selectedWall()) { openWallList(selectedWallId ?? undefined); return; }
-          deps.state.mode = 'worldBuilderPropertyList';
+          deps.state.ui.mode = 'worldBuilderPropertyList';
           fieldEditor.submitChoice({ id: property, value, revision: expectedRevision, active: () => allowed(), submit: () => sendSetting(property, value, expectedRevision) });
         }, cancel: () => returnToMenu('worldBuilderPropertyList') });
         if (opened) return;
@@ -282,7 +282,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
           return field && property === 'contactSound' ? { ...field, valueType: 'text' } : field;
         }, active: () => allowed() && !!selectedWall(),
         submit: (value, revision) => sendSetting(property, value, revision),
-        submitted: () => { deps.state.mode = 'worldBuilderPropertyList'; }, cancel: () => returnToMenu('worldBuilderPropertyList') });
+        submitted: () => { deps.state.ui.mode = 'worldBuilderPropertyList'; }, cancel: () => returnToMenu('worldBuilderPropertyList') });
     }, 'Wall properties', () => { navigation.reset(); returnToMenu('worldBuilderWallActions'); },
     entry => describePropertyHelp(fields.field(entry.id)?.label ?? entry.label, fields.field(entry.id), true));
   }
@@ -303,9 +303,9 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
       const operation = wallRequests.takeResult(message.requestId);
       if (!operation) return;
       if (operation.objectId && operation.objectId !== selectedWallId) return;
-      const inEditor = ['worldBuilderWallActions', 'worldBuilderPropertyList', 'worldBuilderPropertyEdit'].includes(deps.state.mode);
-      if (operation.kind === 'add' ? deps.state.mode !== 'worldBuilderDirection'
-        : operation.kind === 'delete' ? deps.state.mode !== 'worldBuilderWallList' : !inEditor) return;
+      const inEditor = ['worldBuilderWallActions', 'worldBuilderPropertyList', 'worldBuilderPropertyEdit'].includes(deps.state.ui.mode);
+      if (operation.kind === 'add' ? deps.state.ui.mode !== 'worldBuilderDirection'
+        : operation.kind === 'delete' ? deps.state.ui.mode !== 'worldBuilderWallList' : !inEditor) return;
       const newer = wallRequests.operations.some((entry) => entry.objectId === operation.objectId
         && entry.property === operation.property && entry.sequence > operation.sequence);
       if (newer) return;

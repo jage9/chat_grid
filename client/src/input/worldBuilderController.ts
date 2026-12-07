@@ -46,7 +46,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
   const navigation = createMenuCursor();
   const issueNavigation = createMenuCursor();
   let issueLines: string[] = [];
-  const issueReadout = createWorldReadouts({ send: deps.send, context: () => `${deps.state.mode}:${deps.state.player.id}` });
+  const issueReadout = createWorldReadouts({ send: deps.send, context: () => `${deps.state.ui.mode}:${deps.state.player.id}` });
   let activeCategory: string | null = null;
   let closeOwnedPrompt: (() => boolean) | undefined;
   function openOptionSelector(request: OptionSelectorRequest): void {
@@ -100,7 +100,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
 
   /** Close an editor immediately when a pushed builder projection revokes its category. */
   function reconcileAccess(): void {
-    const mode = deps.state.mode;
+    const mode = deps.state.ui.mode;
     if (activeCategory && builderCategoryPresent(deps.state.builderCatalog, activeCategory)) {
       if (activeCategory === 'checkpoints') checkpointController.reconcileAccess();
       if (activeCategory === 'platform') platformBuilderController.reconcileWorld();
@@ -125,7 +125,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     activeCategory = null;
     if (!closedPrompt && !mode.startsWith('worldBuilder') && !mode.startsWith('checkpoint')
       && mode !== 'doorSettings' && mode !== 'doorSettingsEdit') return;
-    deps.state.mode = 'normal';
+    deps.state.ui.mode = 'normal';
     deps.updateStatus('World Builder access changed.');
     deps.cancel();
   }
@@ -141,7 +141,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
       return;
     }
     navigation.open(rootActions());
-    deps.state.mode = 'worldBuilder';
+    deps.state.ui.mode = 'worldBuilder';
     deps.announceMenuEntry('World Builder', rootActions()[navigation.index].label);
   }
 
@@ -174,7 +174,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
       if (entry === 'worldIssues') {
         issueLines = [];
         issueNavigation.reset();
-        deps.state.mode = 'worldBuilderIssues';
+        deps.state.ui.mode = 'worldBuilderIssues';
         issueReadout.request('worldIssues', result => {
           issueLines = result.issues?.length ? result.issues : [result.text];
           issueNavigation.open(issueEntries());
@@ -197,7 +197,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
       if (entry === 'region') regionBuilderController.openList();
       if (entry === 'ambiance') ambianceBuilderController.openList();
       if (entry === 'wall') walls.openList();
-    }, 'World Builder', () => { deps.state.mode = 'normal'; });
+    }, 'World Builder', () => { deps.state.ui.mode = 'normal'; });
   }
 
   return {
@@ -225,7 +225,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
       if (code === 'Escape') {
         issueReadout.reset();
         activeCategory = null;
-        deps.state.mode = 'worldBuilder';
+        deps.state.ui.mode = 'worldBuilder';
         navigation.reconcile(rootActions(), 'worldIssues');
         deps.announceMenuEntry('World Builder', rootActions()[navigation.index].label);
         deps.cancel();
@@ -256,7 +256,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     travelators,
     inclines,
     /** The travelator or incline builder whose text editor owns this mode, if any. */
-    draftTextEditor: (mode: GameState['mode']) => draftBuilders.find((builder) => builder.ownsTextEntry(mode)),
+    draftTextEditor: (mode: GameMode) => draftBuilders.find((builder) => builder.ownsTextEntry(mode)),
     resetDraftEditors: () => { for (const builder of draftBuilders) builder.reset(); },
     reconcileDraftEditors: () => { for (const builder of draftBuilders) builder.reconcileWorld(); },
     handlePlatformList: platformBuilderController.handleList,
@@ -290,3 +290,4 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     },
   };
 }
+import type { GameMode } from '../state/interfaceState';

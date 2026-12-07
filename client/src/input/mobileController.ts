@@ -1,6 +1,6 @@
 import { isContextMenuShortcut, opensActionMenu, type ModeInput } from './commandTypes';
 import { createKeyboardContextMenuGuard, isKeyboardContextMenu } from './contextMenuController';
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 
 type DirectionCode = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 

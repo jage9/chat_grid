@@ -22,7 +22,7 @@ function setup(floors = [0, 20, 40]) {
   const announceMenuEntry = vi.fn();
   const updateStatus = vi.fn();
   const send = vi.fn();
-  const selector = createOptionSelector({ state, announceMenuEntry, updateStatus, blip: vi.fn(), cancel: vi.fn() });
+  const selector = createOptionSelector({ state: state.ui, announceMenuEntry, updateStatus, blip: vi.fn(), cancel: vi.fn() });
   const controls = createElevatorControls({ state, choose: selector.open, closeChoice: selector.close, refreshChoice: selector.refresh, send, updateStatus });
   return { state, item, controls, selector, announceMenuEntry, updateStatus, send, project };
 }
@@ -36,7 +36,7 @@ describe('elevator floor controls', () => {
     expect(updateStatus).toHaveBeenLastCalledWith('open air, 40, up');
     selector.handleInput('Enter', 'Enter');
     expect(send).toHaveBeenCalledWith({ type: 'elevator_select_floor', itemId: 'car', z: 40 });
-    expect(state.mode).toBe('normal');
+    expect(state.ui.mode).toBe('normal');
     expect(state.elevatorItemId).toBe('car');
   });
 
@@ -47,7 +47,7 @@ describe('elevator floor controls', () => {
     expect(state.elevatorItemId).toBe('car');
     expect(send).not.toHaveBeenCalled();
     controls.open();
-    expect(state.mode).toBe('optionSelect');
+    expect(state.ui.mode).toBe('optionSelect');
   });
 
   it('does not open a two-stop selection automatically', () => {
@@ -129,7 +129,7 @@ describe('elevator floor controls', () => {
     controls.open();
     state.elevatorItemId = null;
     controls.reconcile();
-    expect(state.mode).toBe('normal');
+    expect(state.ui.mode).toBe('normal');
     selector.handleInput('Enter', 'Enter');
     expect(send).not.toHaveBeenCalled();
     state.elevatorItemId = 'car';
@@ -137,6 +137,6 @@ describe('elevator floor controls', () => {
     selector.open({ title: 'Another selector', options: [{ id: 'other', label: 'Other' }], onSelect: vi.fn(), onCancel: vi.fn() });
     state.elevatorItemId = null;
     controls.reconcile();
-    expect(state.mode).toBe('optionSelect');
+    expect(state.ui.mode).toBe('optionSelect');
   });
 });

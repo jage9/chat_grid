@@ -2,7 +2,8 @@ import { fieldRegistry } from './fieldRegistry';
 import { createFieldEditorSession } from './fieldEditorSession';
 import { createAuthoringRequests } from './authoringRequests';
 import { compareBuilderSortKeys } from './builderSort';
-import type { GameMode, GameState, Incline, Travelator } from '../state/gameState';
+import type { GameState, Incline, Travelator } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import { builderCategoryPresent, builderField, builderListEntry } from './builderDefinitions';
 import type { BuilderField, BuilderListEntry } from '../state/builderCatalog';
 import type { WorldBuilderDeps } from './worldBuilderController';
@@ -81,9 +82,9 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   let comparedCanonical: string | undefined;
   const requests = createAuthoringRequests<string>(spec.kind);
   let entities: Entity[] = [];
-  const fieldEditor = createFieldEditorSession({ state: deps.state, status: deps.updateStatus,
+  const fieldEditor = createFieldEditorSession({ state: deps.state.ui, status: deps.updateStatus,
     cue: ok => ok ? deps.blip() : deps.cancel(), setReplace: deps.setReplaceTextOnNextType,
-    text: deps.applyTextInputEdit, enter: () => { deps.state.mode = modes.edit; } });
+    text: deps.applyTextInputEdit, enter: () => { deps.state.ui.mode = modes.edit; } });
 
 
   function reset(): void {
@@ -129,7 +130,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   function textLimit(): number { return fieldEditor.maxLength(); }
 
   function deny(message: string): false {
-    deps.state.mode = 'normal';
+    deps.state.ui.mode = 'normal';
     deps.updateStatus(message);
     deps.cancel();
     return false;
@@ -172,7 +173,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
    * projection and speaks only if the same row still has focus.
    */
   function returnToActions(cue: boolean, announce: () => void): boolean {
-    deps.state.mode = modes.actions;
+    deps.state.ui.mode = modes.actions;
     const outcome = reconcile(cue);
     if (outcome === 'gone') return false;
     if (outcome === 'refreshing') deferredAnnouncement = { rowId: entries()[navigation.index]?.id, announce };
@@ -189,7 +190,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   function openActions(notice = ''): void {
     const entity = current();
     if (!entity) { openList(); return; }
-    deps.state.mode = modes.actions;
+    deps.state.ui.mode = modes.actions;
     const rows = entries(); navigation.reconcile(rows);
     const label = rows[navigation.index]?.label ?? 'No properties available.';
     deps.announceMenuEntry(draft ? `New ${spec.singular}` : entity.name, notice ? `${notice} ${label}` : label);
@@ -205,7 +206,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     entities = sortedEntities();
     navigation.reset();
     navigation.open(listEntries());
-    deps.state.mode = modes.list;
+    deps.state.ui.mode = modes.list;
     const title = deps.state.builderCatalog.root?.find((entry) => entry.id === spec.kind)?.label ?? capitalize(spec.plural);
     deps.announceMenuEntry(title, listEntries()[0].label);
   }
@@ -219,15 +220,15 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   /** Follow canonical world changes into whichever builder screen is open. */
   function reconcile(cue: boolean): 'gone' | 'refreshing' | 'current' {
     const existing = spec.entities(deps.state);
-    if (deps.state.mode === modes.list) {
+    if (deps.state.ui.mode === modes.list) {
       entities = sortedEntities();
       navigation.reconcile(listEntries());
-    } else if ((deps.state.mode === modes.actions || deps.state.mode === modes.edit) && selectedId && !existing.has(selectedId)
+    } else if ((deps.state.ui.mode === modes.actions || deps.state.ui.mode === modes.edit) && selectedId && !existing.has(selectedId)
       && !(requests.pending?.kind === 'delete' && requests.pending.objectId === selectedId)) {
       // The grid broadcasts our own deletion before its result; only another builder's removal is a surprise.
       reportMissing(cue);
       return 'gone';
-    } else if (selectedId && projected && !requests.pending && deps.state.mode === modes.actions) {
+    } else if (selectedId && projected && !requests.pending && deps.state.ui.mode === modes.actions) {
       const canonical = existing.get(selectedId) as Record<string, unknown> | undefined;
       const keys = Object.keys(projected);
       const snapshot = canonical && JSON.stringify(keys.map((key) => canonical[key]));
@@ -308,7 +309,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
       },
       select: value => {
         if (selectedId && !spec.entities(deps.state).has(selectedId)) { reportMissing(true); return; }
-        deps.state.mode = modes.actions;
+        deps.state.ui.mode = modes.actions;
         fieldEditor.submitChoice({ id: property, value, revision: expectedRevision,
           active: () => objectId === selectedId && allowed(), submit: () => setProperty(property, value, expectedRevision) });
       },
@@ -322,7 +323,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
       active: () => allowed() && !!current() && (!selectedId || spec.entities(deps.state).has(selectedId)),
       submit: (value, expectedRevision) => setProperty(property, value, expectedRevision),
       cancel: () => returnToActions(true, () => deps.updateStatus(entries()[navigation.index].label)),
-      submitted: () => { deps.state.mode = modes.actions; },
+      submitted: () => { deps.state.ui.mode = modes.actions; },
     });
   }
 
@@ -334,7 +335,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     deps.openConfirmation({ prompt: entries()[navigation.index].confirmation ?? entries()[navigation.index].label, onConfirm: () => {
       if (confirmationSession !== requests.session || !allowed() || requests.pending) return;
       if (!spec.entities(deps.state).has(id)) { reportMissing(true); return; }
-      deps.state.mode = modes.actions;
+      deps.state.ui.mode = modes.actions;
       deps.send(spec.remove(id, expectedRevision, beginRequest('delete')));
     }, onCancel: () => { if (confirmationSession === requests.session) returnToActions(false, openActions); } });
   }
@@ -389,7 +390,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     if (!operation) return;
     const deferred = operation.kind === 'update' && !operation.property ? deferredAnnouncement : null;
     if (deferred) deferredAnnouncement = null;
-    const inEditor = deps.state.mode === modes.actions || deps.state.mode === modes.edit;
+    const inEditor = deps.state.ui.mode === modes.actions || deps.state.ui.mode === modes.edit;
     if (operation.session !== requests.session || !inEditor) { requests.clearSteps(); return; }
     if (!message.ok) {
       requests.clearSteps();
@@ -402,7 +403,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
       if ((operation.objectId ?? null) !== selectedId) { requests.clearSteps(); return; }
       if (operation.property) {
         fieldEditor.confirm(displayValue(operation.property), !!current() && propertyAtIndex() === operation.property);
-      } else if (deferred && deps.state.mode === modes.actions && entries()[navigation.index]?.id === deferred.rowId) deferred.announce();
+      } else if (deferred && deps.state.ui.mode === modes.actions && entries()[navigation.index]?.id === deferred.rowId) deferred.announce();
       sendQueuedStep();
     } else if (operation.kind === 'add' && createdId) {
       selectedId = createdId;

@@ -95,7 +95,7 @@ export function runDisconnectFlow(deps: ConnectFlowDeps, terminalReason?: string
   deps.emitCleanupAll();
 
   deps.state.running = false;
-  deps.state.keysPressed = {};
+  deps.state.ui.resetNavigation();
   deps.state.peers.clear();
   deps.state.items.clear();
   deps.state.structures.clear();
@@ -105,7 +105,6 @@ export function runDisconnectFlow(deps: ConnectFlowDeps, terminalReason?: string
   deps.state.travelators.clear();
   deps.state.inclines.clear();
   deps.state.elevatorItemId = null;
-  deps.state.mode = 'normal';
   deps.state.selectedItemIds = [];
   deps.state.selectionContext = null;
   deps.state.selectedItemId = null;

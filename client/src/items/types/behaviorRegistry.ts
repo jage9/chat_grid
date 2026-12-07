@@ -1,5 +1,6 @@
 import { type IncomingMessage } from '../../network/protocol';
-import { type GameMode, type WorldItem } from '../../state/gameState';
+import { type WorldItem } from '../../state/gameState';
+import type { GameMode } from '../../state/interfaceState';
 import { type CommandDescriptor, type ModeInput } from '../../input/commandTypes';
 import { createInteractionBehavior } from './interactionBehavior';
 import type { MobileTextEntry } from '../../input/mobileController';

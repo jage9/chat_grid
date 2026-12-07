@@ -1,6 +1,6 @@
 import type { CoordinateEditorRequest } from './coordinateEditor';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import { gridSettingsResultSchema } from '../network/protocol';
 import { createAdminController } from './adminController';
 import { createGridSettingsController } from './gridSettingsController';

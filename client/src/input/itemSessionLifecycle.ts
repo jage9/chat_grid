@@ -1,4 +1,4 @@
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 
 type Routes = { mode: GameMode; commandPaletteReturnMode: GameMode; helpViewerReturnMode: GameMode };
 

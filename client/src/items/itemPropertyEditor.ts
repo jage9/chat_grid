@@ -34,12 +34,10 @@ type EditorDeps = {
   isCoordinatesActive?: (request: CoordinateEditorRequest) => boolean;
   openEffects?: (id: string, back: () => void) => EffectEditorLease;
   state: {
-    mode: string;
+    ui: Pick<InterfaceState, 'mode' | 'nicknameInput' | 'cursorPos'>;
     selectedItemId: string | null;
     editingPropertyKey: string | null;
     itemPropertyKeys: string[];
-    nicknameInput: string;
-    cursorPos: number;
     items: Map<string, WorldItem>;
   };
   signalingSend: (message: unknown) => void;
@@ -84,17 +82,17 @@ export function createItemPropertyEditor(deps: EditorDeps): {
   let pending: (LocalChange & { requestId: string }) | null = null;
   let requestSequence = 0;
   let child: { field: string; active: () => boolean } | null = null;
-  const fieldEditor = createFieldEditorSession({ state: deps.state, status: deps.updateStatus,
+  const fieldEditor = createFieldEditorSession({ state: deps.state.ui, status: deps.updateStatus,
     cue: ok => ok ? deps.sfxUiBlip() : deps.sfxUiCancel(), text: deps.applyTextInputEdit,
     setReplace: deps.setReplaceTextOnNextType, enter: () => {
-      deps.state.mode = 'itemPropertyEdit'; deps.state.editingPropertyKey = fieldEditor.field ?? null;
+      deps.state.ui.mode = 'itemPropertyEdit'; deps.state.editingPropertyKey = fieldEditor.field ?? null;
     } });
 
   function reset(): void { fieldEditor.reset(); child = null; deps.propertyNavigation.reset(); queued.length = 0; pending = null; }
   function rows() { return deps.state.itemPropertyKeys.map(id => ({ id })); }
   function reconcileSelection(): void { deps.propertyNavigation.reconcile(rows()); }
   function selectedPropertyKey(): string | undefined { reconcileSelection(); return deps.propertyNavigation.selectedId; }
-  function ownsCurrentScreen(): boolean { return child?.active() || deps.state.mode === 'itemProperties' || deps.state.mode === 'itemPropertyEdit'; }
+  function ownsCurrentScreen(): boolean { return child?.active() || deps.state.ui.mode === 'itemProperties' || deps.state.ui.mode === 'itemPropertyEdit'; }
   function isEditing(itemId: string): boolean { return deps.state.selectedItemId === itemId && ownsCurrentScreen(); }
   function isCurrent(change: Change): boolean { return change.context ? change.context.isCurrent() : isEditing(change.itemId); }
   function metadata(item: WorldItem, key: string) {
@@ -105,8 +103,8 @@ export function createItemPropertyEditor(deps: EditorDeps): {
   function returnToProperties(key?: string): void {
     child = null;
     const item = deps.state.selectedItemId ? deps.state.items.get(deps.state.selectedItemId) : undefined;
-    if (!item) { reset(); deps.state.mode = 'normal'; deps.state.editingPropertyKey = null; deps.updateStatus('Item no longer exists.'); return; }
-    deps.state.mode = 'itemProperties'; deps.state.editingPropertyKey = null; reconcileSelection();
+    if (!item) { reset(); deps.state.ui.mode = 'normal'; deps.state.editingPropertyKey = null; deps.updateStatus('Item no longer exists.'); return; }
+    deps.state.ui.mode = 'itemProperties'; deps.state.editingPropertyKey = null; reconcileSelection();
     const selected = key ?? selectedPropertyKey();
     if (selected) deps.updateStatus(formatPropertyRow(deps.itemPropertyLabel(selected), deps.getItemPropertyValue(item, selected)));
   }
@@ -115,7 +113,7 @@ export function createItemPropertyEditor(deps: EditorDeps): {
     const ownsField = change.fieldGeneration !== undefined && change.fieldGeneration === fieldEditor.generation;
     if (ownsField && item && deps.isItemPropertyEditable(item, change.key)
       && fieldEditor.reject(message, String(item.version), deps.getItemPropertyValue(item, change.key))) return;
-    if (ownsField) { fieldEditor.reset(); deps.state.mode = 'itemProperties'; deps.state.editingPropertyKey = null; }
+    if (ownsField) { fieldEditor.reset(); deps.state.ui.mode = 'itemProperties'; deps.state.editingPropertyKey = null; }
     if (ownsField || change.fieldGeneration === undefined) { deps.updateStatus(message); deps.sfxUiCancel(); }
   }
   function sendNext(): void {
@@ -163,7 +161,7 @@ export function createItemPropertyEditor(deps: EditorDeps): {
     const value = accepted?.displayValue ?? deps.getItemPropertyValue(item, change.key);
     deps.onPreviewPropertyChange?.(item, change.key, accepted?.value ?? item.params[change.key] ?? value);
     if (change.context) { change.context.onAccepted(item, value); deps.sfxUiBlip(); }
-    else if (deps.state.mode === 'itemProperties' && selectedPropertyKey() === change.key) {
+    else if (deps.state.ui.mode === 'itemProperties' && selectedPropertyKey() === change.key) {
       if (ownsField) fieldEditor.confirm(value);
       else announcePropertyAdjustment({ updateStatus: deps.updateStatus, cue: ok => ok ? deps.sfxUiBlip() : deps.sfxUiCancel() }, value);
     } else if (ownsField) fieldEditor.accepted();
@@ -171,13 +169,13 @@ export function createItemPropertyEditor(deps: EditorDeps): {
   }
   function handleItemPropertiesModeInput(code: string, key: string): void {
     const itemId = deps.state.selectedItemId, item = itemId ? deps.state.items.get(itemId) : undefined;
-    if (!itemId || !item) { reset(); deps.state.mode = 'normal'; deps.state.editingPropertyKey = null; if (itemId) { deps.updateStatus('Item no longer exists.'); deps.sfxUiCancel(); } return; }
+    if (!itemId || !item) { reset(); deps.state.ui.mode = 'normal'; deps.state.editingPropertyKey = null; if (itemId) { deps.updateStatus('Item no longer exists.'); deps.sfxUiCancel(); } return; }
     const control = deps.propertyNavigation.handle(code, key, rows(), { label: row => formatPropertyRow(deps.itemPropertyLabel(row.id), deps.getItemPropertyValue(item, row.id)),
       searchLabel: row => row.id, tooltip: row => deps.describeItemPropertyHelp(item, row.id), updateStatus: deps.updateStatus, blip: deps.sfxUiBlip, helpBlip: deps.sfxUiBlip });
     if (control.type === 'move' || code === 'Space') return;
     const selectedKey = selectedPropertyKey();
     if (control.type === 'cancel') {
-      reset(); deps.state.mode = 'normal'; deps.state.selectedItemId = null; deps.state.itemPropertyKeys = []; deps.state.editingPropertyKey = null;
+      reset(); deps.state.ui.mode = 'normal'; deps.state.selectedItemId = null; deps.state.itemPropertyKeys = []; deps.state.editingPropertyKey = null;
       deps.updateStatus('Closed item properties.'); deps.sfxUiCancel(); return;
     }
     if (!selectedKey) return;
@@ -197,8 +195,8 @@ export function createItemPropertyEditor(deps: EditorDeps): {
         const request: SoundPickerRequest = { title: `Select ${deps.itemPropertyLabel(selectedKey)}`, purpose: field.soundPurpose ?? 'continuous',
           current: String(item.editorFields?.find(row => row.id === selectedKey)?.value ?? ''), allowNone: true, onSelect, onCancel };
         opened = deps.openSoundPicker?.(request) ?? false;
-        if (opened) { child = { field: selectedKey, active: () => deps.isSoundPickerActive?.(request) ?? deps.state.mode === 'soundLibrary' }; return () => { deps.closeSoundPicker?.(request); child = null; }; }
-      }, select: value => { child = null; deps.state.mode = 'itemProperties'; fieldEditor.submitChoice({ id: selectedKey, value, revision: String(expectedVersion), active: () => isEditing(itemId),
+        if (opened) { child = { field: selectedKey, active: () => deps.isSoundPickerActive?.(request) ?? deps.state.ui.mode === 'soundLibrary' }; return () => { deps.closeSoundPicker?.(request); child = null; }; }
+      }, select: value => { child = null; deps.state.ui.mode = 'itemProperties'; fieldEditor.submitChoice({ id: selectedKey, value, revision: String(expectedVersion), active: () => isEditing(itemId),
         submit: () => enqueue({ itemId, key: selectedKey, value, expectedVersion, fieldGeneration: fieldEditor.generation }) }); }, cancel: () => returnToProperties(selectedKey) });
       if (opened) return;
     }
@@ -217,16 +215,16 @@ export function createItemPropertyEditor(deps: EditorDeps): {
             } } }), onClose };
         child = { field: selectedKey, active: () => deps.isCoordinatesActive?.(request) ?? false }; deps.openCoordinates!(request);
         return () => { deps.closeCoordinates?.(request); child = null; };
-      }, select: saved => { child = null; deps.state.mode = 'itemProperties'; if (!saved) returnToProperties(selectedKey); }, cancel: () => returnToProperties(selectedKey) }); return;
+      }, select: saved => { child = null; deps.state.ui.mode = 'itemProperties'; if (!saved) returnToProperties(selectedKey); }, cancel: () => returnToProperties(selectedKey) }); return;
     }
     const options = getPropertyOptions(field);
     if (options.length) {
       fieldEditor.delegate<string>({ active: () => deps.state.selectedItemId === itemId, open: (onSelect, onCancel) => {
         const request: OptionSelectorRequest = { title: `Select ${deps.itemPropertyLabel(selectedKey)}`, options, selectedId: String(item.editorFields?.find(row => row.id === selectedKey)?.value ?? ''),
           propertyHelp: () => deps.describeItemPropertyHelp(item, selectedKey), onSelect, onCancel };
-        child = { field: selectedKey, active: () => deps.isOptionSelectorActive?.(request) ?? deps.state.mode === 'optionSelect' }; deps.openOptionSelector(request);
+        child = { field: selectedKey, active: () => deps.isOptionSelectorActive?.(request) ?? deps.state.ui.mode === 'optionSelect' }; deps.openOptionSelector(request);
         return () => { deps.closeOptionSelector?.(request); child = null; };
-      }, select: value => { child = null; deps.state.mode = 'itemProperties'; deps.state.editingPropertyKey = null;
+      }, select: value => { child = null; deps.state.ui.mode = 'itemProperties'; deps.state.editingPropertyKey = null;
         fieldEditor.submitChoice({ id: selectedKey, value, revision: String(expectedVersion), active: () => isEditing(itemId),
           submit: () => enqueue({ itemId, key: selectedKey, value, expectedVersion, fieldGeneration: fieldEditor.generation }) });
       }, cancel: () => returnToProperties(selectedKey) }); return;
@@ -239,26 +237,27 @@ export function createItemPropertyEditor(deps: EditorDeps): {
       submit: (value, revision) => {
         const version = Number(revision); if (!Number.isSafeInteger(version) || version < 0) { deps.updateStatus('Refresh this item before editing.'); deps.sfxUiCancel(); return false; }
         return enqueue({ itemId, key: selectedKey, value, expectedVersion: version, fieldGeneration: fieldEditor.generation });
-      }, submitted: () => { deps.state.mode = 'itemProperties'; deps.state.editingPropertyKey = null; },
-      cancel: () => { deps.state.mode = 'itemProperties'; deps.state.editingPropertyKey = null; deps.updateStatus('Cancelled.'); } });
+      }, submitted: () => { deps.state.ui.mode = 'itemProperties'; deps.state.editingPropertyKey = null; },
+      cancel: () => { deps.state.ui.mode = 'itemProperties'; deps.state.editingPropertyKey = null; deps.updateStatus('Cancelled.'); } });
     deps.sfxUiBlip();
   }
   function reconcile(): void {
     if (!ownsCurrentScreen()) return;
     const itemId = deps.state.selectedItemId;
     if (itemId && !deps.state.items.has(itemId)) {
-      reset(); deps.state.mode = 'normal'; deps.state.editingPropertyKey = null; deps.updateStatus('Item no longer exists.'); deps.sfxUiCancel();
+      reset(); deps.state.ui.mode = 'normal'; deps.state.editingPropertyKey = null; deps.updateStatus('Item no longer exists.'); deps.sfxUiCancel();
     } else {
       reconcileSelection();
       const item = itemId ? deps.state.items.get(itemId) : undefined;
       if (child && item && !deps.isItemPropertyEditable(item, child.field)) {
         const label = deps.itemPropertyLabel(child.field); fieldEditor.reset(); child = null; returnToProperties();
         deps.updateStatus(`${label} is not editable.`); deps.sfxUiCancel();
-      } else if (deps.state.mode === 'itemPropertyEdit') fieldEditor.reconcile();
+      } else if (deps.state.ui.mode === 'itemPropertyEdit') fieldEditor.reconcile();
     }
   }
-  function handleItemPropertyEditModeInput(code: string, key: string, ctrlKey: boolean): void { reconcile(); if (deps.state.mode === 'itemPropertyEdit') fieldEditor.handle(code, key, ctrlKey); }
+  function handleItemPropertyEditModeInput(code: string, key: string, ctrlKey: boolean): void { reconcile(); if (deps.state.ui.mode === 'itemPropertyEdit') fieldEditor.handle(code, key, ctrlKey); }
   return { handleItemPropertiesModeInput, handleItemPropertyEditModeInput, reset, requestPropertyChange: enqueue,
     shouldAnnounceEcho: itemId => pending?.itemId !== itemId, handleActionResult, ownsCurrentScreen, reconcile,
-    getTextEntry: () => deps.state.mode === 'itemPropertyEdit' ? fieldEditor.getTextEntry() : null, selectedPropertyKey };
+    getTextEntry: () => deps.state.ui.mode === 'itemPropertyEdit' ? fieldEditor.getTextEntry() : null, selectedPropertyKey };
 }
+import type { InterfaceState } from '../state/interfaceState';

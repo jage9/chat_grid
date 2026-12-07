@@ -1,4 +1,4 @@
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import type { ModeInput } from './commandTypes';
 
 type ModeHandler = (input: ModeInput) => void;

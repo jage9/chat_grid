@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { createCommandComposeController } from './commandComposeController';
 import { createCommandText } from './commandText';
 import { incomingMessageSchema, type OutgoingMessage } from '../network/protocol';
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 
 it('applies a grid prompt and retains a private chat draft through denial and retry', () => {
   const state = { mode: 'listUsers' as GameMode, nicknameInput: '', cursorPos: 0 };

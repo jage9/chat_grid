@@ -43,10 +43,10 @@ export function createElevatorControls(deps: ElevatorControlsDeps) {
     return {
       title: controls!.title,
       options,
-      onCancel: () => { reset(); deps.state.mode = 'normal'; },
+      onCancel: () => { reset(); deps.state.ui.mode = 'normal'; },
       onSelect: (value) => {
         reset();
-        deps.state.mode = 'normal';
+        deps.state.ui.mode = 'normal';
         if (deps.state.elevatorItemId !== item.id) {
           deps.updateStatus('You are no longer in this elevator.');
           return;

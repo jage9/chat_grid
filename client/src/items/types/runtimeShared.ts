@@ -1,6 +1,7 @@
 import type { ItemPropertyChange } from '../itemPropertyEditor';
 import { type IncomingMessage, type OutgoingMessage } from '../../network/protocol';
-import { type GameMode, type WorldItem } from '../../state/gameState';
+import { type WorldItem } from '../../state/gameState';
+import type { GameMode, InterfaceState } from '../../state/interfaceState';
 import { type CommandDescriptor, type ModeInput } from '../../input/commandTypes';
 import type { AcousticMix } from '../../audio/acoustics';
 import type { SpatialAudioPosition } from '../../audio/audioEngine';
@@ -10,9 +11,7 @@ import type { MobileTextEntry } from '../../input/mobileController';
 /** Shared dependencies made available to all client item behavior modules. */
 export type ItemBehaviorDeps = {
   state: {
-    mode: GameMode;
-    nicknameInput: string;
-    cursorPos: number;
+    ui: Pick<InterfaceState, 'mode' | 'nicknameInput' | 'cursorPos'>;
     items: Map<string, WorldItem>;
     peers: ReadonlyMap<string, { acousticZoneId: string }>;
     player: { id: string | null; x: number; y: number; z: number; acousticZoneId: string };

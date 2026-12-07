@@ -7,7 +7,7 @@ import { getUserActions } from './userActions';
 import { createMovementController } from './movementController';
 import { climbCommand } from './mainCommandRouter';
 import { runGridCommand } from './mainModeCommands';
-import type { GameMode } from '../state/gameState';
+import { InterfaceState, type GameMode } from '../state/interfaceState';
 
 function element<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -50,9 +50,8 @@ function setupHarness(privateMessageAction = false, requestCommands?: (apply: (c
     </section>
   `;
 
-  let mode: GameMode = 'normal';
+  const ui = new InterfaceState();
   let muted = false;
-  let textValue = '';
   let customTextEntry: MobileTextEntry | null = null;
   let selectedUserLabel: string | null = null;
   const peer = { id: 'alex', nickname: 'Alex', x: 0, y: 0, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' };
@@ -90,10 +89,10 @@ function setupHarness(privateMessageAction = false, requestCommands?: (apply: (c
       textCancel: element('textCancel'),
     },
     getRunning: () => true,
-    getMode: () => mode,
+    getMode: () => ui.mode,
     getMuted: () => muted,
     getCommands: () =>
-      mode === 'normal'
+      ui.mode === 'normal'
         ? normalCommands?.() ?? [
             {
               id: 'test-command',
@@ -103,7 +102,7 @@ function setupHarness(privateMessageAction = false, requestCommands?: (apply: (c
               run: () => { dispatched.push('run:test-command'); },
             },
           ]
-        : mode === 'listUsers'
+        : ui.mode === 'listUsers'
           ? privateMessageAction ? getUserActions(peer.id, {
               actions: [{ id: 'message', label: 'Send private message' }],
               teleport: vi.fn(),
@@ -111,7 +110,7 @@ function setupHarness(privateMessageAction = false, requestCommands?: (apply: (c
               isMuted: () => false,
               toggleMute: vi.fn(),
               announce: vi.fn(),
-              sendPrivateMessage: () => { mode = 'chat'; },
+              sendPrivateMessage: () => { ui.mode = 'chat'; },
             }) : [{
               id: 'mute-user',
               label: 'Mute voice for me',
@@ -125,24 +124,24 @@ function setupHarness(privateMessageAction = false, requestCommands?: (apply: (c
     getSelectedUserLabel: () => selectedUserLabel,
     dispatchInput: (input) => {
       dispatched.push(input.code);
-      if (mode === 'chat' && (input.code === 'Enter' || input.code === 'Escape')) mode = 'normal';
+      if (ui.mode === 'chat' && (input.code === 'Enter' || input.code === 'Escape')) ui.mode = 'normal';
     },
     pressDirection: (code) => dispatched.push(`press:${code}`),
     releaseDirection: (code) => dispatched.push(`release:${code}`),
     openChat: () => {
-      mode = 'chat';
+      ui.mode = 'chat';
     },
     focusGrid: () => element('canvas').focus(),
     toggleMute: () => {
       muted = !muted;
     },
     getTextEntry: (): MobileTextEntry | null => {
-      if (mode === 'doorSettingsEdit' || mode === 'worldBuilderInclineEdit') return customTextEntry;
-      if (mode === 'chat') return { label: 'Chat message', value: textValue, maxLength: 500, inputMode: 'text', submitLabel: 'Send' };
+      if (ui.mode === 'doorSettingsEdit' || ui.mode === 'worldBuilderInclineEdit') return customTextEntry;
+      if (ui.mode === 'chat') return { label: 'Chat message', value: ui.nicknameInput, maxLength: 500, inputMode: 'text', submitLabel: 'Send' };
       return null;
     },
-    setTextEntry: (value) => {
-      textValue = value;
+    setTextEntry: (value, cursor) => {
+      ui.setDraft(value, cursor);
       if (customTextEntry) customTextEntry = { ...customTextEntry, value };
     },
     loadEnabled: () => true,
@@ -153,14 +152,15 @@ function setupHarness(privateMessageAction = false, requestCommands?: (apply: (c
 
   return {
     controller,
+    ui,
     dispatched,
     savedEnabled,
     savedExpanded,
-    getMode: () => mode,
+    getMode: () => ui.mode,
     setMode: (value: GameMode) => {
-      mode = value;
+      ui.mode = value;
     },
-    getTextValue: () => textValue,
+    getTextValue: () => ui.nicknameInput,
     setCustomTextEntry: (value: MobileTextEntry) => { customTextEntry = value; },
     setSelectedUser: (label: string | null) => { selectedUserLabel = label; },
   };
@@ -318,7 +318,8 @@ describe('mobile controls', () => {
   });
 
   it('queues a touch palette climb at movement cadence and drops it if the grant is withdrawn', () => {
-    const state = { keysPressed: { ArrowUp: true } as Record<string, boolean>, player: { lastMoveTime: 0 } };
+    const state = { ui: new InterfaceState(), player: { lastMoveTime: 0 } };
+    state.ui.setKeyPressed('ArrowUp', true);
     let now = 1000, granted = true;
     const send = vi.fn();
     const movement = createMovementController({
@@ -334,7 +335,7 @@ describe('mobile controls', () => {
     }]);
     element('canvas').focus();
     movement.update();
-    state.keysPressed.ArrowUp = false;
+    state.ui.setKeyPressed('ArrowUp', false);
     const selectClimb = () => {
       element('commands').click();
       element('commandList').querySelector('button')!.click();
@@ -346,15 +347,15 @@ describe('mobile controls', () => {
     expect(send).toHaveBeenCalledTimes(1);
     now = 1200; movement.update();
     expect(send).toHaveBeenLastCalledWith({ type: 'climb', direction: 'up' });
-    expect(state.keysPressed.PageUp).toBeUndefined();
+    expect(state.ui.keysPressed.PageUp).toBeUndefined();
     now = 2200; movement.update();
     expect(send).toHaveBeenCalledTimes(2);
 
     now = 2300;
     element('canvas').focus();
-    state.keysPressed.ArrowUp = true;
+    state.ui.setKeyPressed('ArrowUp', true);
     movement.update();
-    state.keysPressed.ArrowUp = false;
+    state.ui.setKeyPressed('ArrowUp', false);
     now = 2350;
     selectClimb();
     granted = false;
@@ -446,13 +447,8 @@ describe('mobile controls', () => {
         settingsButton: element('settingsButton'),
         mobileCommandDialog: element('commandDialog'),
       },
-      state: {
-        running: true,
-        get mode() { return harness.getMode(); },
-        keysPressed: {},
-        nicknameInput: '',
-        cursorPos: 0,
-      },
+      ui: harness.ui,
+      isRunning: () => true,
       handleModeInput,
       isTextEditingMode: (mode) => mode === 'chat',
       closeSettings: vi.fn(),

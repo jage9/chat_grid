@@ -54,7 +54,7 @@ type MessageHandlerDeps = {
     regions: Map<string, NamedRegion>;
     travelators: Map<string, Travelator>;
     inclines: Map<string, Incline>;
-    mode: string;
+    ui: Pick<InterfaceState, 'mode'>;
     selectedItemId: string | null;
     itemPropertyKeys: string[];
     elevatorItemId: string | null;
@@ -141,10 +141,10 @@ type MessageHandlerDeps = {
 export function createOnMessageHandler(deps: MessageHandlerDeps): (message: IncomingMessage) => Promise<void> {
   function applyCommandAccess(access: CommandAccess | undefined): void {
     deps.state.commandAccess = access;
-    if (deps.state.mode === 'addItem') {
+    if (deps.state.ui.mode === 'addItem') {
       const reason = gridCommandDenial(access, 'addItem');
       if (reason) {
-        deps.state.mode = 'normal';
+        deps.state.ui.mode = 'normal';
         deps.updateStatus(reason);
         deps.audioUiCancel();
       }
@@ -254,7 +254,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.state.selectedItemId = null;
         deps.state.itemPropertyKeys = [];
         deps.state.elevatorItemId = null;
-        deps.state.mode = 'normal';
+        deps.state.ui.mode = 'normal';
         await deps.refreshAudioSubscriptions(true);
         break;
       case 'door_action_result':
@@ -590,7 +590,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
           carrierId: message.item.carrierId ?? null,
         });
         deps.recomputeActiveItemPropertyKeys(message.item.id);
-        if (deps.state.mode === 'itemProperties' && deps.state.selectedItemId === message.item.id) {
+        if (deps.state.ui.mode === 'itemProperties' && deps.state.selectedItemId === message.item.id) {
           const key = deps.getSelectedItemPropertyKey();
           const value = key ? deps.getItemPropertyValue(message.item, key) : '';
           if (
@@ -694,3 +694,4 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
     }
   };
 }
+import type { InterfaceState } from '../state/interfaceState';

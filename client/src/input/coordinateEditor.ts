@@ -1,4 +1,4 @@
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import { createMenuSession } from './menuSession';
 import { parseCoordinateTuple, coordinateMetadata } from './coordinateControls';
 import { parseFieldInput } from './fieldRegistry';

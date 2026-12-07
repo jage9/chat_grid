@@ -1,3 +1,4 @@
+import type { InterfaceState } from '../state/interfaceState';
 import markers from './itemMarkers.json';
 import { GRID_SIZE, type GameState, type PeerState, type WorldItem } from '../state/gameState';
 import { hasItemBounds, itemBounds, isItemOnFloor } from '../items/itemGeometry';
@@ -163,10 +164,10 @@ export class CanvasRenderer {
     this.drawObject(state.player, '#34d399', state.player.nickname);
     ctx.restore();
 
-    if (state.mode === 'nickname' || state.mode === 'chat' || state.mode === 'itemPropertyEdit' || state.mode === 'worldBuilderAmbianceEdit' || state.mode === 'worldBuilderRegionEdit' || state.mode === 'worldBuilderPlatformEdit' || state.mode === 'worldBuilderTravelatorEdit' || state.mode === 'worldBuilderInclineEdit') {
+    if (state.ui.mode === 'nickname' || state.ui.mode === 'chat' || state.ui.mode === 'itemPropertyEdit' || state.ui.mode === 'worldBuilderAmbianceEdit' || state.ui.mode === 'worldBuilderRegionEdit' || state.ui.mode === 'worldBuilderPlatformEdit' || state.ui.mode === 'worldBuilderTravelatorEdit' || state.ui.mode === 'worldBuilderInclineEdit') {
       const label =
-        state.mode === 'nickname' ? 'New Nickname' : state.mode === 'chat' ? 'Message' : 'Property Value';
-      this.drawTextOverlay(state, label);
+        state.ui.mode === 'nickname' ? 'New Nickname' : state.ui.mode === 'chat' ? 'Message' : 'Property Value';
+      this.drawTextOverlay(state.ui, label);
     }
   }
 
@@ -191,7 +192,7 @@ export class CanvasRenderer {
     this.ctx.fillText(name, drawX + this.squarePixelSize / 2, drawY - 5);
   }
 
-  private drawTextOverlay(state: GameState, label: string): void {
+  private drawTextOverlay(ui: InterfaceState, label: string): void {
     const { ctx } = this;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
     ctx.fillRect(0, this.canvas.height / 2 - 30, this.canvas.width, 60);
@@ -199,14 +200,14 @@ export class CanvasRenderer {
     ctx.font = '24px Courier New';
     ctx.textAlign = 'center';
 
-    const text = `${label}: ${state.nicknameInput}`;
+    const text = `${label}: ${ui.nicknameInput}`;
     const textMetrics = ctx.measureText(text);
-    const preCursorText = `${label}: ${state.nicknameInput.substring(0, state.cursorPos)}`;
+    const preCursorText = `${label}: ${ui.nicknameInput.substring(0, ui.cursorPos)}`;
     const preCursorWidth = ctx.measureText(preCursorText).width;
     const textX = this.canvas.width / 2;
 
     ctx.fillText(text, textX, this.canvas.height / 2);
-    if (state.cursorVisible) {
+    if (ui.isCursorVisible()) {
       ctx.fillRect(textX - textMetrics.width / 2 + preCursorWidth, this.canvas.height / 2 - 20, 2, 24);
     }
   }

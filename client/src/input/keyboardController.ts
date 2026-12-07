@@ -1,4 +1,4 @@
-import type { GameMode } from '../state/gameState';
+import type { GameMode, InterfaceState } from '../state/interfaceState';
 import { CLIMBING_KEYS, WALKING_LETTERS } from './movement';
 import { isContextMenuShortcut, opensActionMenu, type ModeInput } from './commandTypes';
 import { setupGridContextMenu } from './contextMenuController';
@@ -10,13 +10,8 @@ type KeyboardControllerDeps = {
     mobileCommandDialog: HTMLDialogElement;
     canvas: HTMLCanvasElement;
   };
-  state: {
-    running: boolean;
-    mode: GameMode;
-    keysPressed: Record<string, boolean>;
-    nicknameInput: string;
-    cursorPos: number;
-  };
+  ui: InterfaceState;
+  isRunning: () => boolean;
   isTextEditingMode: (mode: GameMode) => boolean;
   closeSettings: () => void;
   hasBlockedArrowTeleport: (code: string, shiftKey: boolean) => boolean;
@@ -42,7 +37,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
   const focusShortcutKeysDown = new Set<string>();
   const armContextMenuGuard = setupGridContextMenu(
     deps.dom.canvas,
-    () => deps.state.running && deps.canOpenCommandPaletteInMode(deps.state.mode),
+    () => deps.isRunning() && deps.canOpenCommandPaletteInMode(deps.ui.mode),
     deps.onPointerContextMenu,
   );
 
@@ -116,7 +111,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
     if (event.altKey && !hasShortcutModifier && !event.shiftKey && !event.getModifierState('AltGraph')
       && !event.isComposing && !event.defaultPrevented && !settingsOpen && !deps.dom.mobileCommandDialog.open) {
       const target = code === 'KeyS' ? deps.dom.settingsButton
-        : code === 'Digit1' && deps.state.running ? deps.dom.canvas : null;
+        : code === 'Digit1' && deps.isRunning() ? deps.dom.canvas : null;
       if (target) {
         event.preventDefault();
         if (!event.repeat) {
@@ -141,44 +136,43 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
       return;
     }
 
-    if (!deps.state.running) return;
+    if (!deps.isRunning()) return;
     if (document.activeElement !== deps.dom.canvas) return;
     if (event.altKey) return;
-    if (hasShortcutModifier && !deps.isTextEditingMode(deps.state.mode)) return;
+    if (hasShortcutModifier && !deps.isTextEditingMode(deps.ui.mode)) return;
     if (deps.hasBlockedArrowTeleport(code, event.shiftKey)) {
       event.preventDefault();
       return;
     }
 
-    const isNativePasteShortcut = hasShortcutModifier && deps.isTextEditingMode(deps.state.mode) && code === 'KeyV';
-    if ((deps.state.mode !== 'normal' || !code.startsWith('Arrow')) && !isNativePasteShortcut) {
+    const isNativePasteShortcut = hasShortcutModifier && deps.isTextEditingMode(deps.ui.mode) && code === 'KeyV';
+    if ((deps.ui.mode !== 'normal' || !code.startsWith('Arrow')) && !isNativePasteShortcut) {
       event.preventDefault();
     }
 
-    if (hasShortcutModifier && deps.isTextEditingMode(deps.state.mode)) {
+    if (hasShortcutModifier && deps.isTextEditingMode(deps.ui.mode)) {
       if (code === 'KeyV') {
         return;
       }
       if (code === 'KeyC') {
-        const text = deps.state.nicknameInput;
+        const text = deps.ui.nicknameInput;
         internalClipboardText = text;
         void navigator.clipboard?.writeText(text).catch(() => undefined);
         deps.updateStatus('copied');
         return;
       }
       if (code === 'KeyX') {
-        const text = deps.state.nicknameInput;
+        const text = deps.ui.nicknameInput;
         internalClipboardText = text;
         void navigator.clipboard?.writeText(text).catch(() => undefined);
-        deps.state.nicknameInput = '';
-        deps.state.cursorPos = 0;
+        deps.ui.setDraft('');
         deps.setReplaceTextOnNextType(false);
         deps.updateStatus('cut');
         return;
       }
     }
 
-    const isAudioToggle = deps.state.mode === 'normal' && /^Digit[1-5]$/.test(code);
+    const isAudioToggle = deps.ui.mode === 'normal' && /^Digit[1-5]$/.test(code);
     const isActivation = code === 'Enter' || code === 'Escape';
     if (isActivation && (event.repeat || keysDown.has(code))) return;
     if (isAudioToggle && event.repeat) return;
@@ -187,36 +181,36 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
     keysDown.add(code);
 
     const opensCommandPalette =
-      deps.canOpenCommandPaletteInMode(deps.state.mode) &&
+      deps.canOpenCommandPaletteInMode(deps.ui.mode) &&
       opensActionMenu(code, event.shiftKey);
     if (opensCommandPalette) {
       if (isContextMenuShortcut(code, event.shiftKey)) armContextMenuGuard();
       deps.openCommandPalette();
-      deps.state.keysPressed[code] = true;
+      deps.ui.setKeyPressed(code, true);
       return;
     }
 
     const walkingAlias = WALKING_LETTERS.has(code);
-    const startedInNormal = deps.state.mode === 'normal';
+    const startedInNormal = deps.ui.mode === 'normal';
     const canWalk = startedInNormal && !event.shiftKey && !hasShortcutModifier;
     deps.handleModeInput(input);
     if (CLIMBING_KEYS.has(code)) {
       // Page keys climb only from a fresh press in normal mode. A page jump held in a menu,
       // or one that closes the menu, stays in the menu.
       if (freshPress) {
-        deps.state.keysPressed[code] = canWalk && deps.state.mode === 'normal';
-        if (deps.state.keysPressed[code]) deps.onClimbKeyDown?.(code === 'PageUp' ? 'up' : 'down');
+        deps.ui.setKeyPressed(code, canWalk && deps.ui.mode === 'normal');
+        if (deps.ui.keysPressed[code]) deps.onClimbKeyDown?.(code === 'PageUp' ? 'up' : 'down');
       }
       return;
     }
-    deps.state.keysPressed[code] = !walkingAlias || (canWalk && deps.state.mode === 'normal');
+    deps.ui.setKeyPressed(code, !walkingAlias || (canWalk && deps.ui.mode === 'normal'));
   });
 
   document.addEventListener('keyup', (event) => {
     const code = normalizeInputCode(event);
     if (focusShortcutKeysDown.delete(code)) return;
     keysDown.delete(code);
-    const keyUpMode = deps.getModeKeyUpTarget(deps.state.mode);
+    const keyUpMode = deps.getModeKeyUpTarget(deps.ui.mode);
     if (code && keyUpMode) {
       deps.onModeKeyUp(keyUpMode, {
         code,
@@ -224,18 +218,16 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
       });
     }
     if (code) {
-      deps.state.keysPressed[code] = false;
+      deps.ui.setKeyPressed(code, false);
     }
     if (event.code && event.code !== code) {
-      deps.state.keysPressed[event.code] = false;
+      deps.ui.setKeyPressed(event.code, false);
     }
   });
 
   function releaseGridKeys(): void {
     keysDown.clear();
-    for (const code of Object.keys(deps.state.keysPressed)) {
-      deps.state.keysPressed[code] = false;
-    }
+    deps.ui.releaseKeys();
     deps.onReleaseAllKeys();
   }
 
@@ -252,7 +244,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
 
   document.addEventListener('paste', (event) => {
     if (document.activeElement !== deps.dom.canvas) return;
-    if (!deps.state.running) return;
+    if (!deps.isRunning()) return;
     const pasted = event.clipboardData?.getData('text') ?? internalClipboardText;
     if (!deps.pasteIntoActiveTextInput(pasted)) return;
     event.preventDefault();

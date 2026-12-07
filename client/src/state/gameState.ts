@@ -1,3 +1,4 @@
+import { InterfaceState } from './interfaceState';
 import defaultHearingRadius from '../../../server/app/default_hearing_radius.json';
 import type { BuilderProjection } from './builderCatalog';
 import type { DoorActionTarget } from './doorActions';
@@ -115,71 +116,6 @@ export type StructurePreset = Omit<WallStructure, 'id' | 'floorZ' | 'startX' | '
 
 export type SelectionContext = 'pickupDrop' | 'delete' | 'edit' | 'use' | 'secondaryUse' | 'inspect' | 'manage' | null;
 
-export type GameMode =
-  | 'coordinateEditor'
-  | 'coordinateAxisEdit'
-  | 'normal'
-  | 'commandPalette'
-  | 'helpView'
-  | 'nickname'
-  | 'chat'
-  | 'itemInteraction'
-  | 'itemInteractionText'
-  | 'micGainEdit'
-  | 'effectSelect'
-  | 'soundLibrary'
-  | 'listUsers'
-  | 'listItems'
-  | 'addItem'
-  | 'selectItem'
-  | 'itemProperties'
-  | 'itemPropertyEdit'
-  | 'optionSelect'
-  | 'itemManageOptions'
-  | 'itemManageTransferUser'
-  | 'confirmYesNo'
-  | 'adminMenu'
-  | 'adminGridSettings'
-  | 'adminGridSettingsEdit'
-  | 'adminRoleList'
-  | 'adminRolePermissionList'
-  | 'adminRoleDeleteReplacement'
-  | 'adminUserList'
-  | 'adminUserRoleSelect'
-  | 'adminUserDeleteConfirm'
-  | 'adminRoleNameEdit'
-  | 'worldBuilder'
-  | 'checkpointMenu'
-  | 'checkpointLabel'
-  | 'checkpointList'
-  | 'checkpointPreview'
-  | 'worldBuilderPreset'
-  | 'worldBuilderDirection'
-  | 'worldBuilderWallList'
-  | 'worldBuilderIssues'
-  | 'worldBuilderWallActions'
-  | 'worldBuilderPropertyList'
-  | 'worldBuilderPropertyEdit'
-  | 'doorSettings'
-  | 'doorSettingsEdit'
-  | 'doorKeypad'
-  | 'worldBuilderRegionList'
-  | 'worldBuilderRegionActions'
-  | 'worldBuilderRegionEdit'
-  | 'worldBuilderTravelatorList'
-  | 'worldBuilderTravelatorActions'
-  | 'worldBuilderTravelatorEdit'
-  | 'worldBuilderInclineList'
-  | 'worldBuilderInclineActions'
-  | 'worldBuilderInclineEdit'
-  | 'worldBuilderPlatformList'
-  | 'worldBuilderPlatformActions'
-  | 'worldBuilderPlatformEdit'
-  | 'worldBuilderAmbianceList'
-  | 'worldBuilderAmbianceActions'
-  | 'worldBuilderAmbianceEdit'
-  | 'pianoUse';
-
 export type Player = {
   id: string | null;
   nickname: string;
@@ -221,11 +157,7 @@ export type GameState = {
   builderCatalog: import('./builderCatalog').BuilderCatalog;
   checkpointUi?: import('../network/protocol').CheckpointUi;
   running: boolean;
-  mode: GameMode;
-  keysPressed: Record<string, boolean>;
-  nicknameInput: string;
-  cursorPos: number;
-  cursorVisible: boolean;
+  readonly ui: InterfaceState;
   selectedItemIds: string[];
   selectionContext: SelectionContext;
   selectedItemId: string | null;
@@ -247,11 +179,7 @@ export type GameState = {
 export function createInitialState(): GameState {
   return {
     running: false,
-    mode: 'normal',
-    keysPressed: {},
-    nicknameInput: '',
-    cursorPos: 0,
-    cursorVisible: true,
+    ui: new InterfaceState(),
     selectedItemIds: [],
     selectionContext: null,
     selectedItemId: null,
