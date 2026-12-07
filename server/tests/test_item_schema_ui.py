@@ -26,19 +26,34 @@ def test_platform_builder_catalog_matches_validation_and_installed_sounds(
         "footstepSet",
         "teleportable",
         "travelTimeMs",
+        "environmentPriority",
+        "effects",
         "create",
         "delete",
     ]
     assert fields["name"]["maxLength"] == schema["name"]["maxLength"]
-    for key in ("startX", "startY", "endX", "endY", "z", "travelTimeMs"):
+    for key in (
+        "startX",
+        "startY",
+        "endX",
+        "endY",
+        "z",
+        "travelTimeMs",
+        "environmentPriority",
+    ):
         assert fields[key]["range"] == {
             "min": schema[key]["minimum"],
             "max": schema[key]["maximum"],
             "step": 1,
             "anchor": 0,
         }
-    for key in ("footstepSet", "teleportable", "travelTimeMs"):
+    for key in ("footstepSet", "teleportable", "travelTimeMs", "environmentPriority"):
         assert fields[key]["default"] == schema[key]["default"]
+    assert fields["environmentPriority"]["valueType"] == "number"
+    assert fields["effects"]["valueType"] == "effects"
+    assert fields["effects"]["context"] == "existing"
+    assert "empty chain" in fields["effects"]["tooltip"]
+    assert schema["effects"]["maxItems"] == 12
     assert fields["footstepSet"]["options"] == [
         {"id": s.id, "label": s.title}
         for s in world.server.platform_service.footstep_sets
