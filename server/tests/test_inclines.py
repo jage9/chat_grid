@@ -5,6 +5,7 @@ import json
 import pytest
 
 import app.world_state as storage
+from app.acoustic_zones import client_position_packet
 from app.builder_authoring import revision
 from app.command_palette import command_access, project
 from app.world_readouts import item_label
@@ -670,6 +671,7 @@ async def test_endpoint_edge_walls_block_sound_and_read_on_their_floor(grid):
     walker = grid.join("Walker", 5, 10)
     listener = grid.builder
     listener.x, listener.y, listener.z = 5, 10, 0
+    await grid.server.delivery.broadcast(client_position_packet(listener))
 
     def heard(sound, mover_z, wall_z):
         """The mover hears a wall at their own height, others on the wall's floor."""
@@ -685,11 +687,13 @@ async def test_endpoint_edge_walls_block_sound_and_read_on_their_floor(grid):
     assert sounds() == heard("brick", 0, 0) and position(walker) == (5, 10, 0)
     walker.x, walker.z = 25, 40
     listener.x, listener.y, listener.z = 25, 10, 40
+    await grid.server.delivery.broadcast(client_position_packet(listener))
     await grid.page(walker, "down")
     assert sounds() == heard("brick", 40, 40) and position(walker) == (25, 10, 40)
 
     walker.x, walker.y, walker.z = 5, 12, 0
     listener.x, listener.y, listener.z = 5, 12, 0
+    await grid.server.delivery.broadcast(client_position_packet(listener))
     await grid.page(walker, "up")
     assert sounds() == heard("curtain", 2, 0) and position(walker) == (6, 12, 2)
     assert (await grid.location(walker)) == (
@@ -705,6 +709,7 @@ async def test_endpoint_edge_walls_block_sound_and_read_on_their_floor(grid):
         "15, 12, 20, Lobby, Back stairs"
     )
     listener.x, listener.y = 15, 12
+    await grid.server.delivery.broadcast(client_position_packet(listener))
     assert (await grid.location(listener)) == (
         "15, 12, 0, Lobby, Ground floor. Structures: Brick north."
     )
@@ -713,6 +718,7 @@ async def test_endpoint_edge_walls_block_sound_and_read_on_their_floor(grid):
         "24, 12, 38, Back stairs. Structures: Brick east."
     )
     listener.x, listener.y, listener.z = 24, 12, 40
+    await grid.server.delivery.broadcast(client_position_packet(listener))
     await grid.page(walker, "up")
     assert sounds() == heard("brick", 38, 40) and position(walker) == (24, 12, 38)
     await grid.flight(walker, "down", 20)
@@ -722,6 +728,7 @@ async def test_endpoint_edge_walls_block_sound_and_read_on_their_floor(grid):
 
     walker.x, walker.y = 5, 14
     listener.x, listener.y, listener.z = 25, 14, 40
+    await grid.server.delivery.broadcast(client_position_packet(listener))
     await grid.flight(walker, "up", 19)
     await grid.page(walker, "up")
     assert sounds() == heard("curtain", 40, 40) and position(walker) == (25, 14, 40)

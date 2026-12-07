@@ -8,12 +8,16 @@ and the earlier #244 audio reference are preserved.
 The comparison base is `cdeb38ce45e12aa2b6befb40537c8129374e5afd` (main, including
 #232). Architectural completion was recorded at `f88113f1`, including the
 copied-world exercise and native UI audit at its identical client checkpoint.
-Subsequent focused refinements are preserved in PRs #294, #295 and #296.
+Subsequent focused refinements are preserved in PRs #294, #295, #296 and #297.
 Repeated movement/traffic measurements use `3068d1489aebb948ba2468b3ff91f279d5fef705`,
-server app tree `2e6d2453bd2daa5f90059c03db7adeccf0d14ed5`. Final code
+server app tree `2e6d2453bd2daa5f90059c03db7adeccf0d14ed5`. Follow-up
 `94f61d0edace5acb250e6f0087f1e419205d6df3` additionally suppresses out-of-range
 events when the recipient is already at the 4,096-ticket budget. That branch
 was not reached in either measured workload; its regression passes separately.
+Final indexed delivery is `0162bf161f3f2eac449fa71b390fa52de17524fd`, server app
+tree `cf5a61e276ca42a32da81ce5949bd7526535e221`. The indexed comparisons below
+measure that exact source. Its later fixture correction publishes an observer's
+manual position changes and does not alter application code.
 
 ## Acceptance assessment
 
@@ -195,6 +199,62 @@ snapshots, asset downloads, device work and network latency. Saved sanitized
 vectors, profile counts and reproduction scripts are in the local ignored
 `plans/movement-refinement-3068d148-final.zip` evidence bundle.
 
+### Indexed recipients before scheduling
+
+PR #297 queries the existing spatial listener index before reserving sound
+delivery work. Exact range checks cover package-owned item footprints, served
+elevations and both door-side placements. Actor feedback and pending admissions
+remain eligible. Mixed batches still send positions to everyone, attaching audio
+only for nearby recipients. Ordered writes recheck current range and connection
+ownership. Walk, rider and platform placement commits before asynchronous
+publication, using the same prepared event so indexes update once. Joining
+clients stay reserved through their welcome projections.
+
+The sparse fixture has 48 accounts in twelve four-player clusters, 80 cells
+apart. A listener inside the query box but outside the sphere checks exact
+admission. A standalone wave emits 48 sounds; a mixed wave submits 48 concurrent
+moves. Instrumented count runs verify the same recipients, plans, feedback and
+position-before-sound order. Separate timed runs alternate ten process pairs,
+with two warmup and ten measured waves per phase and no concurrent local builds.
+
+| Work per sparse wave | Previous | Indexed |
+| --- | ---: | ---: |
+| Standalone recipient writer tasks | 2,304 | 120 |
+| Mixed position writer tasks | 2,304 | 2,304 |
+| Mixed writer bundles carrying sound | 2,304 | 120 |
+| Exact admission calculations, either phase | 2,256 | 216 |
+| Remote plans / local feedback, either phase | 72 / 48 | 72 / 48 |
+
+Each indexed wave makes 48 index queries returning 192 broad candidates before
+exact selection. Standalone writer tasks fall **94.8%**. Position-only writers
+remain necessary in mixed broadcasts.
+
+| Sparse dispatch, ms per 48-player wave | Previous median | Indexed median | Paired median difference [95% interval] |
+| --- | ---: | ---: | ---: |
+| Standalone sounds | 29.579 | 5.457 | -24.249 [-32.252, -20.338] |
+| Mixed movement and sound | 68.590 | 45.495 | -18.154 [-23.662, -12.470] |
+
+Both sparse phases improve in all ten pairs. The repeated dense 24-player,
+500-item, 2,000-region fixture still needs all position recipients. Its paired
+dispatch difference is +2.696 ms [-1.250, +4.998], slower in six pairs; this does
+not establish a dense latency improvement or regression. Encoding and output
+are unchanged within measurement variance. These dispatch timings exclude
+serialization, compression, browser work and network latency.
+
+The full bidirectional lease replay, using the same footstep seed in both
+revisions, matches every count and plan: 3,515 messages, 494,944 JSON bytes and
+61,270 compressed frame bytes (15,637 inbound, 45,633 outbound). It preserves
+566 initial admissions, 31 active changes and 566 release removals. This
+optimization saves recipient work rather than further changing the protocol.
+The earlier unseeded 61,361-byte replay remains a separate sample.
+
+Sparse enumeration guards, concurrent boundary crossings, delayed range checks,
+gain-zero starts, admission, relocation and blocked elevator publication are
+covered in `test_indexed_sound_recipients.py`,
+`test_indexed_recipient_lifecycle.py` and `test_elevator_sound_recipients.py`.
+The complete sanitized vectors, counters and reproduction scripts are in the
+local ignored `plans/spatial-delivery-0162bf16.zip` bundle.
+
 Consolidation also removes central dispatch and duplicate state rather than
 renaming files alone. Against main, `server.py` falls from 5,179 to 3,965 lines,
 `main.ts` from 3,373 to 3,069, and the old 2,336-line packet-model file becomes a
@@ -237,6 +297,9 @@ The later full-budget range guard passes 32 focused server cases locally, with
 1,098 browser lease/wire/stale-socket tests also passing; its final CI is recorded
 in the PR. Earlier copied-world/package and muted interaction evidence is reused
 where these transient protocol/copy changes do not alter persistence or controls.
+The final indexed-delivery slice passes its focused geometry, ordering,
+admission and relocation cases plus repository hooks. Its final complete
+server/client/security/Docker CI results are recorded in PR #269 before merge.
 Local Windows uses Python 3.13.13, Node 26.13.0 and TypeScript 5.9.3 with the
 checkout's unchanged locks; client CI also validates its declared Node 26.5.1.
 The final PR records Linux server/security, client and Docker results.
