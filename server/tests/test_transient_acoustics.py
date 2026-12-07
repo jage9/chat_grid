@@ -657,7 +657,8 @@ async def test_positional_door_sound_reuses_the_admitted_point_and_freezes_its_s
 
     monkeypatch.setattr(WorldAudioSource, "point", count)
     await world.server.delivery.broadcast(packet)
-    assert len(resolved) == 2
+    # Preselection checks each side once; final admission resolves it once again.
+    assert len(resolved) == 4
     for listener, expected in ((first_listener, near_side), (other_listener, (4, 4))):
         event = world.transport.last_packet_of_type(listener, WorldSoundPacket)
         plan = event.acousticPlan

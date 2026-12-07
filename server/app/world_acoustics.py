@@ -260,6 +260,20 @@ class WorldAcoustics:
             )
         )
 
+    def listener_candidates(self, bounds: Bounds) -> list[ClientConnection]:
+        """Select nearby indexed connections before scheduling recipient writes."""
+        self._ensure_loaded()
+        return [
+            self.listeners[identity]
+            for identity in self.listener_index.intersecting(bounds)
+        ]
+
+    def register_listener(self, listener: ClientConnection) -> None:
+        """Enroll a connection's position and any source it already owns."""
+        self._ensure_loaded()
+        self._index_listener(listener)
+        self._replace(f"peer:{listener.id}", self._peer_sources(listener))
+
     def _item_sources(self, item: WorldItem) -> tuple[WorldAudioSource, ...]:
         sources = item_sources(item)
         if any(source.enclosure is not None for source in sources):
@@ -526,8 +540,7 @@ class WorldAcoustics:
             event, (WelcomePacket, WorldRestoredPacket)
         )
         if listener.id not in self.listeners:
-            self._index_listener(listener)
-            self._replace(f"peer:{listener.id}", self._peer_sources(listener))
+            self.register_listener(listener)
         if reset:
             self._mark_listener_sources(listener)
         if not reset and listener.id not in self.dirty:

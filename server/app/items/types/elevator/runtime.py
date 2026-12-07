@@ -21,6 +21,7 @@ from .geometry import parse_stops, validate_shaft_support
 from ....runtime_tasks import RuntimeTasks
 from ....item_mutations import record_runtime_mutation
 from ....acoustic_zones import (
+    client_acoustic_zone_id,
     client_position_packet,
     floor_acoustic_zone_id,
 )
@@ -34,6 +35,7 @@ from ....protocol_models.items import (
     ItemElevatorStatusPacket,
     WorldItem,
 )
+from ....protocol_models.player import BroadcastPositionPacket
 
 ELEVATOR_DOOR_OPEN_SECONDS = 5.0
 ELEVATOR_DOOR_OPEN_SOUND_SECONDS = 2.563107
@@ -368,13 +370,14 @@ class ElevatorRuntime:
             client.x, client.y, client.z = item.x, item.y, landing_z
             client.last_position_update_ms = self.callbacks.now_ms()
             self.callbacks.persist_client_position(client)
+            position = self._prepare_rider_position(client)
             for carried in self.callbacks.find_carried_items(client.id):
                 move_item(carried, client.x, client.y, client.z)
                 carried.updatedAt = self.callbacks.now_ms()
                 carried.updatedBy = client.user_id or client.id
                 carried.updatedByName = client.username or client.nickname
                 await self.callbacks.broadcast_item(carried)
-            await self.delivery.broadcast(client_position_packet(client))
+            await self._broadcast_rider_position(client, position)
             await self._announce_passenger(client, item, "left", current_z)
             await self.delivery.send(
                 client,
@@ -674,6 +677,36 @@ class ElevatorRuntime:
         await self._broadcast_opening_sounds(item, current_z)
         self._restart_task(item.id)
 
+    def _prepare_rider_position(
+        self, rider: ClientConnection
+    ) -> BroadcastPositionPacket:
+        """Commit placement before another sound can query the listener index."""
+        position = client_position_packet(rider)
+        self.delivery.prepare(position)
+        return position
+
+    async def _broadcast_rider_position(
+        self, rider: ClientConnection, position: BroadcastPositionPacket
+    ) -> None:
+        """Publish the prepared position, refreshing it if the rider moved again."""
+        if (
+            position.x,
+            position.y,
+            position.z,
+            position.facingDeg,
+            position.acousticZoneId,
+            position.ridingTravelatorId,
+        ) != (
+            rider.x,
+            rider.y,
+            rider.z,
+            rider.facing_deg,
+            client_acoustic_zone_id(rider),
+            rider.riding_travelator_id,
+        ):
+            position = client_position_packet(rider)
+        await self.delivery.broadcast(position)
+
     async def _move_occupants(self, item: WorldItem, destination_z: int) -> None:
         """Place riders and carried items at the landing as the doors start opening."""
 
@@ -695,13 +728,13 @@ class ElevatorRuntime:
                 carried.updatedBy = rider.user_id or rider.id
                 carried.updatedByName = rider.username or rider.nickname
                 carried_items.append(carried)
+        positions = [self._prepare_rider_position(rider) for rider in riders]
         for carried in carried_items:
             if self.callbacks.get_item(carried.id) is carried:
                 await self.callbacks.broadcast_item(carried)
-        for rider in riders:
-            if rider.elevator_id != item.id:
-                continue
-            await self.delivery.broadcast(client_position_packet(rider))
+        for rider, position in zip(riders, positions, strict=True):
+            if rider.elevator_id == item.id:
+                await self._broadcast_rider_position(rider, position)
 
     async def _announce_arrival(self, item: WorldItem, destination_z: int) -> None:
         """Tell passengers when the fully open car can be exited."""
@@ -766,11 +799,12 @@ class ElevatorRuntime:
             rider.x = item.x
             rider.y = item.y
             rider.z = travel_z
+            position = self._prepare_rider_position(rider)
             carried_items = self.callbacks.find_carried_items(rider.id)
             for carried in carried_items:
                 move_item(carried, rider.x, rider.y, rider.z)
                 await self.callbacks.broadcast_item(carried)
-            await self.delivery.broadcast(client_position_packet(rider))
+            await self._broadcast_rider_position(rider, position)
             await self.delivery.send(
                 rider,
                 ItemElevatorStatusPacket(
@@ -827,14 +861,15 @@ class ElevatorRuntime:
             for carried in self.callbacks.find_carried_items(rider.id):
                 move_item(carried, rider.x, rider.y, rider.z)
                 carried_items.append(carried)
+        positions = [self._prepare_rider_position(rider) for rider in riders]
         await self.callbacks.broadcast_item(item)
         # Items and riders can leave during these awaits; don't resurrect them.
         for carried in carried_items:
             if self.callbacks.get_item(carried.id) is carried:
                 await self.callbacks.broadcast_item(carried)
-        for rider in riders:
+        for rider, position in zip(riders, positions, strict=True):
             if any(client is rider for client in self.callbacks.iter_clients()):
-                await self.delivery.broadcast(client_position_packet(rider))
+                await self._broadcast_rider_position(rider, position)
                 if rider in ejected and rider.elevator_id is None:
                     await self._announce_passenger(rider, item, "left", landing_z)
                     await self.delivery.send(
