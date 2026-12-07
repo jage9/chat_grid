@@ -1,0 +1,82 @@
+import { expect, type Page } from '@playwright/test';
+
+export const adminPassword = process.env.CHGRID_E2E_PASSWORD!;
+
+type Packet = { type: string } & Record<string, unknown>;
+
+/**
+ * Records what a player hears through the status live region and what the page
+ * sends to the grid. Both are read from the outside; the app is not modified.
+ */
+export async function watch(page: Page) {
+  const errors: string[] = [];
+  const sent: Packet[] = [];
+  const received: Packet[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('websocket', socket => {
+    socket.on('framesent', ({ payload }) => { if (typeof payload === 'string') sent.push(JSON.parse(payload)); });
+    socket.on('framereceived', ({ payload }) => { if (typeof payload === 'string') received.push(JSON.parse(payload)); });
+  });
+  await page.addInitScript(() => {
+    const spoken: string[] = [];
+    (window as unknown as { spoken: string[] }).spoken = spoken;
+    let last = '';
+    // The app clears the region before each announcement, so a repeat shows up as a new change.
+    new MutationObserver(() => {
+      const text = document.querySelector('#status')?.textContent ?? '';
+      if (text !== last && text) spoken.push(text);
+      last = text;
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  return {
+    errors,
+    sent: (type: string) => sent.filter(packet => packet.type === type),
+    received: (type: string) => received.filter(packet => packet.type === type),
+    spoken: () => page.evaluate(() => (window as unknown as { spoken: string[] }).spoken),
+  };
+}
+
+export const status = (page: Page) => page.locator('#status');
+
+/** Logs in through the real form and waits for the grid to take keyboard focus. */
+export async function login(page: Page, username = 'tester', password = adminPassword) {
+  await page.goto('/');
+  await expect(page.locator('#gridTitle')).toHaveText('Browser test grid');
+  await page.getByLabel('Username').first().fill(username);
+  await page.getByLabel('Password').first().fill(password);
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await expect(page.locator('#gameCanvas')).toBeFocused({ timeout: 15_000 });
+}
+
+/** Registers a new account through the form; the grid admits it directly. */
+export async function register(page: Page, username: string, password = 'player-password') {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Register' }).click();
+  await page.locator('#registerUsername').fill(username);
+  await page.locator('#registerPassword').fill(password);
+  await page.locator('#registerPasswordConfirm').fill(password);
+  await page.locator('#connectButton').click();
+  await expect(page.locator('#gameCanvas')).toBeFocused({ timeout: 15_000 });
+}
+
+/**
+ * Counts audio the page is actually playing: buffer sources that have not ended
+ * and media elements that are not paused. Wraps the browser APIs from outside.
+ */
+export async function trackAudio(page: Page) {
+  await page.addInitScript(() => {
+    const sources = new Set<AudioBufferSourceNode>();
+    const media = new Set<HTMLMediaElement>();
+    const createBufferSource = BaseAudioContext.prototype.createBufferSource;
+    BaseAudioContext.prototype.createBufferSource = function () {
+      const node = createBufferSource.call(this);
+      sources.add(node);
+      node.addEventListener('ended', () => sources.delete(node));
+      return node;
+    };
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () { media.add(this); return play.call(this); };
+    (window as unknown as { playing(): number }).playing = () => sources.size + [...media].filter(element => !element.paused).length;
+  });
+  return () => page.evaluate(() => (window as unknown as { playing(): number }).playing());
+}

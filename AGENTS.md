@@ -18,6 +18,7 @@
 ## Build, Test, and Development Commands
 - Client dev: `cd client && npm install && npm run dev -- --host 0.0.0.0 --port 5173`
 - Client build: `cd client && npm run build`
+- Client browser tests: `cd client && npm run test:browser` (needs `uv sync` in `server/` and `npx playwright install chromium`; see `client/README.md`)
 - Server run: `cd server && cp config.example.toml config.toml && uv run python main.py --config config.toml`
 - Server tests: `cd server && uv run --extra dev pytest`
 
