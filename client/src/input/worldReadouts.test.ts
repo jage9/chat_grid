@@ -18,7 +18,7 @@ describe('canonical opening-time readouts', () => {
   it('keeps the server item-first order when presenting platform connections', () => {
     const arrival = locationArrivalSchema.parse(fixture.itemBeforeExit);
     expect(presentArrival(arrival, true)).toEqual({
-      text: 'Cabinet (widget), Gallery, exit east',
+      text: 'Cabinet (widget), Gallery, east',
       directions: [{ dx: 1, dy: 0, dz: 0 }],
     });
     expect(presentArrival(arrival, false)).toEqual({ text: 'Cabinet (widget)', directions: [] });
@@ -26,7 +26,7 @@ describe('canonical opening-time readouts', () => {
   it('reads and pings a linked platform exit only with Navigation enabled', () => {
     const arrival = locationArrivalSchema.parse(fixture.platformExit);
     expect(presentArrival(arrival, true)).toEqual({
-      text: 'Gallery, exit east',
+      text: 'Gallery, east',
       directions: [{ dx: 1, dy: 0, dz: 0 }],
     });
     expect(presentArrival(arrival, false)).toEqual({ text: '', directions: [] });
