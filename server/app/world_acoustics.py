@@ -124,14 +124,13 @@ class _PrivateSources:
 class WorldAcoustics:
     """Index sources, listeners and subscribed paths; serialize only changed entries."""
 
-    EVENTS = ENVIRONMENT_EVENTS + (
+    COMMIT_EVENTS = ENVIRONMENT_EVENTS + (
         WelcomePacket,
         WorldRestoredPacket,
         BroadcastPositionPacket,
         BroadcastTeleportCompletePacket,
         ItemUpsertPacket,
         ItemRemovePacket,
-        ItemElevatorStatusPacket,
         AmbianceUpsertPacket,
         AmbianceRemovePacket,
         ElevatorPositionPacket,
@@ -139,6 +138,7 @@ class WorldAcoustics:
         StructureRemovePacket,
         UserLeftPacket,
     )
+    EVENTS = COMMIT_EVENTS + (ItemElevatorStatusPacket,)
 
     def __init__(self, server: SignalingServer) -> None:
         """Bind the world without taking ownership of its data or transport."""
@@ -345,7 +345,7 @@ class WorldAcoustics:
 
     def commit(self, event: object) -> bool:
         """Update shared acoustic state before any recipient can await its write."""
-        if not isinstance(event, self.EVENTS):
+        if not isinstance(event, self.COMMIT_EVENTS):
             return False
         identity = id(event)
         if identity in self._committed:
@@ -384,9 +384,7 @@ class WorldAcoustics:
                     if item is not None:
                         self._replace(f"item:{owner}", self._item_sources(item))
                 self._mark_listener_sources(listener)
-        elif isinstance(
-            event, (ItemUpsertPacket, ItemRemovePacket, ItemElevatorStatusPacket)
-        ):
+        elif isinstance(event, (ItemUpsertPacket, ItemRemovePacket)):
             item_id = (
                 event.item.id if isinstance(event, ItemUpsertPacket) else event.itemId
             )
@@ -523,9 +521,7 @@ class WorldAcoustics:
         if listener.id not in self.listeners:
             self._index_listener(listener)
             self._replace(f"peer:{listener.id}", self._peer_sources(listener))
-        if isinstance(event, ItemElevatorStatusPacket):
-            self._index_listener(listener)
-        if reset or isinstance(event, ItemElevatorStatusPacket):
+        if reset:
             self._mark_listener_sources(listener)
         if not reset and listener.id not in self.dirty:
             return None

@@ -3,6 +3,9 @@
 from app.acoustic_zones import client_position_packet
 from app.items.types.elevator.runtime import set_elevator_membership
 from app.models import (
+    BroadcastPositionPacket,
+    ElevatorPositionPacket,
+    ItemElevatorStatusPacket,
     ItemRemovePacket,
     ItemUpsertPacket,
     StructureRemovePacket,
@@ -23,6 +26,7 @@ from app.world_audio_sources import (
     sound_source_id,
 )
 import json
+import asyncio
 from importlib import import_module
 from pathlib import Path
 import sys
@@ -38,6 +42,169 @@ def emitter(world, actor, *, x=2, y=0):
 
 def initialize(world, listener):
     return world.server.world_acoustics.project(listener, object())
+
+
+async def test_cabin_travel_replaces_shared_source_once_for_multiple_riders(
+    make_world, monkeypatch
+):
+    world = make_world(
+        livekit_url="wss://voice.example.test",
+        livekit_api_key="test-key",
+        livekit_api_secret="test-secret-of-sufficient-length",
+    )
+    server = world.server
+    outside = world.join("Outside", x=1, y=0)
+    riders = [world.join(f"Rider {i}", x=2, y=0) for i in range(3)]
+    cabin = server.item_service.default_item(riders[0], "elevator")
+    cabin.x, cabin.y = 2, 0
+    cabin.params.update(currentZ=0, targetZ=40, state="moving")
+    server.item_service.add_item(cabin)
+    for rider in riders:
+        set_elevator_membership(rider, cabin.id)
+    for recipient in (outside, *riders):
+        await server._send_welcome(recipient)
+    voice_before = {
+        rider.id: len(world.transport.packets_of_type(rider, VoiceAcousticsPacket))
+        for rider in riders
+    }
+
+    catalog = server.world_acoustics.catalog
+    replace = catalog.replace
+    heights = []
+
+    def replace_cabin(owner, sources):
+        if owner == f"item:{cabin.id}":
+            heights.append(sources[0].bounds.min_z)
+        return replace(owner, sources)
+
+    monkeypatch.setattr(catalog, "replace", replace_cabin)
+    runtime = server.item_runtime.runtimes["elevator"]
+    await runtime._broadcast_travel_position(cabin, 3)
+
+    assert heights == [3]
+    for rider in riders:
+        packets = world.transport.packets_to(rider)
+        height, status = (
+            next(i for i, packet in enumerate(packets) if isinstance(packet, kind))
+            for kind in (ElevatorPositionPacket, ItemElevatorStatusPacket)
+        )
+        assert height < status
+        assert rider.z == packets[status].z == 3
+        assert (
+            len(world.transport.packets_of_type(rider, VoiceAcousticsPacket))
+            == voice_before[rider.id]
+        )
+        voice = world.transport.last_packet_of_type(rider, VoiceAcousticsPacket)
+        assert set(voice.allowedListenerIds) == {
+            outside.id,
+            *(peer.id for peer in riders if peer is not rider),
+        }
+        assert all(
+            not entry.barriers for entry in voice.sources if entry.id != outside.id
+        )
+
+
+async def test_arrival_publishes_open_door_before_targeted_status_and_exit(
+    make_world, monkeypatch
+):
+    world = make_world(
+        livekit_url="wss://voice.example.test",
+        livekit_api_key="test-key",
+        livekit_api_secret="test-secret-of-sufficient-length",
+    )
+    server = world.server
+    outside = world.join("Outside", x=1, y=0)
+    riders = [world.join(f"Rider {i}", x=2, y=0) for i in range(2)]
+    cabin = server.item_service.default_item(riders[0], "elevator")
+    cabin.x, cabin.y = 2, 0
+    cabin.params.update(currentZ=0, state="arriving", doorOpen=False)
+    server.item_service.add_item(cabin)
+    runtime = server.item_runtime.runtimes["elevator"]
+    runtime._begin_phase(cabin, "arriving", 1)
+    for rider in riders:
+        set_elevator_membership(rider, cabin.id)
+    for recipient in (outside, *riders):
+        await server._send_welcome(recipient)
+    world.transport.clear()
+
+    opened = asyncio.Event()
+    status_waiting = asyncio.Event()
+    release_status = asyncio.Event()
+    exit_at_observer = asyncio.Event()
+    first, second = riders
+    record = world.transport.deliver
+
+    async def delayed_arrival(recipient, packet):
+        if (
+            recipient is first
+            and isinstance(packet, ItemElevatorStatusPacket)
+            and packet.event == "arrived"
+        ):
+            status_waiting.set()
+            await release_status.wait()
+        delivered = await record(recipient, packet)
+        if (
+            recipient is outside
+            and isinstance(packet, BroadcastPositionPacket)
+            and packet.id == first.id
+            and packet.acousticZoneId == "floor:0"
+        ):
+            exit_at_observer.set()
+        return delivered
+
+    async def advance_opening(_seconds):
+        if cabin.params["state"] == "door_open":
+            opened.set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(runtime._work, "sleep", advance_opening)
+    monkeypatch.setattr(world.transport, "deliver", delayed_arrival)
+    job = asyncio.create_task(runtime.run_cycle(cabin.id))
+    exiting = None
+    try:
+        await asyncio.wait_for(status_waiting.wait(), 2)
+        zone = f"elevator:{cabin.id}"
+        assert server.world_acoustics.catalog.enclosures[zone].enclosure.is_open
+        exiting = asyncio.create_task(runtime.use(first, cabin))
+        await asyncio.wait_for(exit_at_observer.wait(), 2)
+        assert first.acoustic_enclosure_zone_id is None
+        assert second.acoustic_enclosure_zone_id == zone
+        release_status.set()
+        await asyncio.wait_for(exiting, 2)
+        await asyncio.wait_for(opened.wait(), 2)
+        for rider in riders:
+            packets = world.transport.packets_to(rider)
+            open_item = next(
+                i
+                for i, packet in enumerate(packets)
+                if isinstance(packet, ItemUpsertPacket)
+                and packet.item.params["state"] == "door_open"
+            )
+            status = next(
+                i
+                for i, packet in enumerate(packets)
+                if isinstance(packet, ItemElevatorStatusPacket)
+                and packet.event == "arrived"
+            )
+            assert open_item < status
+        assert [
+            packet.event
+            for packet in world.transport.packets_of_type(
+                first, ItemElevatorStatusPacket
+            )
+        ] == ["arrived", "exited"]
+        voice = world.transport.last_packet_of_type(first, VoiceAcousticsPacket)
+        assert set(voice.allowedListenerIds) == {outside.id, second.id}
+        sources = {source.id: source for source in voice.sources}
+        assert sources[outside.id].barriers == []
+        assert sources[second.id].barriers[0].strength == 0
+    finally:
+        release_status.set()
+        if exiting is not None and not exiting.done():
+            exiting.cancel()
+            await asyncio.gather(exiting, return_exceptions=True)
+        job.cancel()
+        await job
 
 
 async def test_blocked_sources_stay_subscribed_and_refresh_on_wall_removal(make_world):
