@@ -2192,7 +2192,8 @@ async def test_wall_contact_broadcasts_world_sound(
         }
     )
     server, transport = world.server, world.transport
-    observer = world.join("observer", x=40, y=40)
+    observer = world.join("observer", x=5, y=6)
+    distant_observer = world.join("distant observer", x=40, y=40)
     client = world.join("tester", x=5, y=5, client_id="u1")
     server.structure_service.add_wall(client, preset_id=preset_id, direction="east")
 
@@ -2203,6 +2204,7 @@ async def test_wall_contact_broadcasts_world_sound(
     assert sound.sound == "/sounds/wall.ogg"
     assert (sound.x, sound.y, sound.z) == (sound_x, 5, 0)
     assert sound.acousticZoneId == "floor:0"
+    assert not transport.packets_of_type(distant_observer, WorldSoundPacket)
 
 
 @pytest.mark.asyncio
@@ -2675,7 +2677,8 @@ async def test_move_contact_sound_reaches_actor_and_observer(
         }
     )
     client = world.join("walker", x=5, y=5)
-    observer = world.join("observer")
+    observer = world.join("observer", x=6, y=5)
+    distant_observer = world.join("distant observer", x=40, y=40)
     world.server.structure_service.add_wall(client, preset_id="wall", direction="east")
     packet = {"type": "move", "dx": 1, "dy": 0}
     await world.server._handle_message(client, json.dumps(packet))
@@ -2685,6 +2688,7 @@ async def test_move_contact_sound_reaches_actor_and_observer(
     assert [
         p.sound for p in world.transport.packets_of_type(observer, WorldSoundPacket)
     ].count("/sounds/wall.ogg") == 1
+    assert not world.transport.packets_of_type(distant_observer, WorldSoundPacket)
     assert len(world.transport.packets_of_type(client, BroadcastPositionPacket)) == 1
 
 

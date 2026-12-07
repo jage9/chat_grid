@@ -283,7 +283,8 @@ async def test_clock_use_reports_time_without_use_sound_packet(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     server, transport = world.server, world.transport
-    observer = world.join("observer", x=40, y=40)
+    observer = world.join("observer", x=6, y=6)
+    distant_observer = world.join("distant observer", x=40, y=40)
     client = world.join("tester", x=5, y=6, permissions={"item.use"}, client_id="u1")
     item = server.item_service.default_item(client, "clock")
     server.item_service.add_item(item)
@@ -299,6 +300,8 @@ async def test_clock_use_reports_time_without_use_sound_packet(
     assert not transport.packets_of_type(observer, ItemUseSoundPacket)
     clock_packet = transport.packets_of_type(observer, ItemClockAnnouncePacket)[0]
     assert getattr(clock_packet, "acousticZoneId") == "floor:0"
+    assert not transport.packets_of_type(distant_observer, ItemClockAnnouncePacket)
+    assert not transport.packets_of_type(distant_observer, ItemUseSoundPacket)
 
 
 @pytest.mark.asyncio
@@ -443,7 +446,7 @@ async def test_widget_update_and_use(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     server, transport = world.server, world.transport
-    observer = world.join("observer", x=40, y=40)
+    observer = world.join("observer", x=6, y=6)
     client = world.join(
         "tester", x=5, y=6, permissions={"item.edit.own", "item.use"}, client_id="u1"
     )
@@ -562,7 +565,7 @@ async def test_carried_item_use_sound_uses_carrier_position(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     server, transport = world.server, world.transport
-    observer = world.join("observer", x=40, y=40)
+    observer = world.join("observer", x=10, y=11)
     client = world.join("tester", x=5, y=6, permissions={"item.use"}, client_id="u1")
     item = server.item_service.default_item(client, "widget")
     item.params["useSound"] = "sounds/test.ogg"
