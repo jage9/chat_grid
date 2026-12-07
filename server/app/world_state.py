@@ -16,12 +16,13 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Protocol, cast
+from typing import cast
+from .world_dataset import DatasetWarnings, DurableService
 import re
 import uuid
 
 from .ambiance_service import AmbianceService
-from .item_service import ItemService
+from .item_service import ItemService, MissingItemTypeError, parse_item_records
 from .region_service import RegionService
 from .travelator_service import TravelatorService
 from .incline_service import InclineService
@@ -55,6 +56,7 @@ class WorldDataset:
     apply: Callable[[object], None]
     set_path: Callable[[Path], None]
     writable: Callable[[], bool]
+    warnings: DatasetWarnings | None = None
 
 
 def _encoded(value: object) -> bytes:
@@ -65,20 +67,6 @@ def _encoded(value: object) -> bytes:
 
 def _digest(value: object) -> str:
     return hashlib.sha256(_encoded(value)).hexdigest()
-
-
-class DurableService(Protocol):
-    """Service boundary shared by live storage and checkpoint codecs."""
-
-    state_file: Path | None
-
-    def dump_state(self) -> list[dict]:
-        """Encode authored state."""
-        ...
-
-    def restore_state(self, raw: object) -> None:
-        """Validate and apply authored state."""
-        ...
 
 
 class WorldStateStore:
@@ -174,14 +162,17 @@ class WorldStateStore:
     def register(self, dataset: WorldDataset) -> None:
         """Register a dataset for live persistence, capture, and restore."""
 
-        if (
-            dataset.name in self.datasets
-            or Path(dataset.filename).name != dataset.filename
-        ):
-            raise ValueError("Dataset name or filename is invalid or duplicated.")
-        if any(entry.filename == dataset.filename for entry in self.datasets.values()):
-            raise ValueError("Dataset filenames must be unique.")
+        self._check_dataset(dataset.name, dataset.filename)
         self.datasets[dataset.name] = dataset
+
+    def _check_dataset(self, name: str, filename: str) -> None:
+        if name in self.datasets or Path(filename).name != filename:
+            raise ValueError("Dataset name or filename is invalid or duplicated.")
+        if any(
+            entry.filename.casefold() == filename.casefold()
+            for entry in self.datasets.values()
+        ):
+            raise ValueError("Dataset filenames must be unique.")
 
     def bind_services(
         self,
@@ -265,21 +256,18 @@ class WorldStateStore:
                 SoundLibrary(state_file=None, blob_dir=None),
             )
 
-        def songs(value: object) -> object:
-            item_copy.restore_piano_songs(value)
-            return item_copy.dump_piano_songs()
-
-        self.register(
-            WorldDataset(
-                "piano_songs",
-                "piano_songs.json",
-                items.dump_piano_songs,
-                songs,
-                items.restore_piano_songs,
-                lambda path: setattr(items, "piano_songs_file", path),
-                lambda: items.piano_songs_file is not None,
+        # Validate every package path against the configured world before any
+        # package codec opens a file, including its corrupt-file recovery.
+        for spec in items.dataset_specs:
+            self._check_dataset(spec.name, spec.filename)
+        for spec in items.dataset_specs:
+            self._register_service(
+                spec.name,
+                spec.filename,
+                items.dataset(spec),
+                item_copy.dataset(spec),
+                warnings=spec.warnings,
             )
-        )
 
         if self.using_generation and self.active_directory is not None:
             manifest = json.loads(
@@ -327,7 +315,13 @@ class WorldStateStore:
             sounds.migrate_radios(items)
 
     def _register_service(
-        self, name: str, filename: str, service: DurableService, staged: DurableService
+        self,
+        name: str,
+        filename: str,
+        service: DurableService,
+        staged: DurableService,
+        *,
+        warnings: DatasetWarnings | None = None,
     ) -> None:
         def normalize(value: object) -> object:
             staged.restore_state(value)
@@ -351,6 +345,7 @@ class WorldStateStore:
                 service.restore_state,
                 set_path,
                 lambda: service.state_file is not None,
+                warnings,
             )
         )
 
@@ -407,6 +402,8 @@ class WorldStateStore:
                     ):
                         raise ValueError("Checkpoint item has no platform support.")
             return normalized
+        except MissingItemTypeError:
+            raise
         except (ValueError, TypeError, KeyError) as exc:
             raise CheckpointError("Checkpoint contains invalid world data.") from exc
 
@@ -514,9 +511,15 @@ class WorldStateStore:
                 for name, dataset in self.datasets.items()
                 if name in saved_names
             }
-            if manifest.get("checksums") != {
-                name: _digest(value) for name, value in data.items()
-            }:
+            checksums = {name: _digest(value) for name, value in data.items()}
+            if (
+                saved_names - data.keys()
+                and "items" in data
+                and checksums["items"] == manifest["checksums"]["items"]
+            ):
+                # A missing package can remove both a type and its companion dataset.
+                parse_item_records(data["items"])
+            if manifest.get("checksums") != checksums:
                 raise CheckpointError("Checkpoint checksum validation failed.")
             self._summary(manifest)
             if manifest["counts"] != {
@@ -532,6 +535,8 @@ class WorldStateStore:
                 if name in self.datasets and name not in data:
                     data[name] = []
             return manifest, self._validate(data)
+        except MissingItemTypeError as exc:
+            raise CheckpointError(str(exc)) from exc
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise CheckpointError(
                 "Checkpoint is missing, corrupt, or incompatible."
@@ -615,17 +620,9 @@ class WorldStateStore:
             warnings.extend(
                 f"Missing ambiance sound: {sound_id}." for sound_id in missing
             )
-        songs = candidate.get("piano_songs", {})
-        items = candidate.get("items", [])
-        if isinstance(items, list) and isinstance(songs, dict):
-            for item in items:
-                song_id = str(item.get("params", {}).get("songId", ""))
-                if (
-                    item.get("type") == "piano"
-                    and song_id.startswith("item:")
-                    and song_id not in songs
-                ):
-                    warnings.append(f"Missing recorded song for {item['title']}.")
+        for dataset in self.datasets.values():
+            if dataset.warnings is not None:
+                warnings.extend(dataset.warnings(candidate))
         return warnings
 
     @staticmethod

@@ -3,11 +3,39 @@
 from __future__ import annotations
 
 from math import isfinite
+from typing import TYPE_CHECKING
 
 from ....elevator_geometry import parse_stops
 from ....protocol_models.items import WorldItem
+from ....elevator_geometry import validate_shaft_support
 from ...helpers import keep_only_known_params
 from .definition import PARAM_KEYS
+
+if TYPE_CHECKING:
+    from ....platform_service import PlatformService
+
+
+def occupied_elevations(item: WorldItem) -> tuple[int, ...]:
+    """Locate the shaft on its authored stops in authored order."""
+    stops = item.params.get("floorZs", [0, 40])
+    return tuple(stops) if isinstance(stops, list) else ()
+
+
+def hydrate_placement(item: WorldItem, geometry: PlatformService | None) -> None:
+    """Park a restored elevator at a valid stop and retire transient travel state."""
+    from ....item_type_handlers import get_item_type_handler
+
+    item.params = get_item_type_handler(item.type).validate_update(item, item.params)
+    stops = parse_stops(item.params["floorZs"])
+    parked = int(item.params.get("currentZ", 0))
+    if parked not in stops:
+        parked = min(stops, key=lambda z: abs(z - parked))
+    item.z = min(stops)
+    item.params.update(
+        currentZ=parked, targetZ=None, requestedZs=[], state="idle", doorOpen=False
+    )
+    if geometry is not None:
+        validate_shaft_support(item, geometry)
 
 
 def _validate_duration(

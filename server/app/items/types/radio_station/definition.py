@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 LABEL = "radio"
+INSPECT_PROPERTIES = ("stationName", "nowPlaying")
 TOOLTIP = "Play a recording, live station or playlist for nearby listeners."
 EDITABLE_PROPERTIES: tuple[str, ...] = (
     "title",

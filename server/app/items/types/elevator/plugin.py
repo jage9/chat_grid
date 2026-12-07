@@ -16,6 +16,8 @@ ITEM_TYPE_PLUGIN = {
         definition,
         capabilities=(emitter_capability(definition),),
         validate_update=validator.validate_update,
+        hydrate_placement=validator.hydrate_placement,
+        occupied_elevations=validator.occupied_elevations,
         use_item=actions.use_item,
         secondary_use_item=actions.secondary_use_item,
     ),

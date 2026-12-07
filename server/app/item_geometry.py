@@ -28,11 +28,25 @@ def item_bounds(item: WorldItem) -> tuple[int, int, int, int, int, int]:
     )
 
 
+def _occupied_elevations(item: WorldItem) -> tuple[int, ...] | None:
+    from .item_type_handlers import get_item_type_handler
+
+    project = get_item_type_handler(item.type).occupied_elevations
+    return project(item) if project is not None else None
+
+
+def supports_dimensions(item: WorldItem) -> bool:
+    """Return whether the package declares an editable rectangular footprint."""
+    from .item_type_handlers import get_item_type_handler
+
+    return get_item_type_handler(item.type).variable_bounds
+
+
 def item_on_elevation(item: WorldItem, z: int) -> bool:
     """Use the shaft's configured stops or the item's inclusive vertical extent."""
-    if item.type == "elevator":
-        stops = item.params.get("floorZs", [0, 40])
-        return isinstance(stops, list) and z in stops
+    elevations = _occupied_elevations(item)
+    if elevations is not None:
+        return z in elevations
     return item.z <= z <= (item.endZ if item.endZ is not None else item.z)
 
 
@@ -43,7 +57,7 @@ def nearest_item_cell(
     if not item_on_elevation(item, z) or (platform and platform.z != z):
         return None
     start_x, start_y, _, end_x, end_y, _ = item_bounds(item)
-    if item.type == "widget" and any(
+    if supports_dimensions(item) and any(
         getattr(item, field) is not None for field in END_COORDINATES
     ):
         if platform:
@@ -69,11 +83,11 @@ def list_item_point(
     """Return the nearest occupied point for the item list and its command offer."""
     if item.carrierId:
         return None
-    if item.type == "elevator":
-        stops = item.params.get("floorZs", [0, 40])
-        if not isinstance(stops, list) or not stops:
+    elevations = _occupied_elevations(item)
+    if elevations is not None:
+        if not elevations:
             return None
-        elevation = min(stops, key=lambda stop: abs(stop - z))
+        elevation = min(elevations, key=lambda stop: abs(stop - z))
     else:
         elevation = max(item.z, min(z, item.endZ if item.endZ is not None else item.z))
     cell = nearest_item_cell(item, x, y, elevation)
@@ -94,8 +108,8 @@ def validate_item_bounds(item: WorldItem) -> None:
             )
         if end - start + 1 > ITEM_SPAN_LIMIT:
             raise ValueError("Item dimensions cannot exceed 1000 cells on any axis.")
-    if item.type != "widget" and starts != ends:
-        raise ValueError("Only widgets support editable dimensions.")
+    if starts != ends and not supports_dimensions(item):
+        raise ValueError("This item does not support editable dimensions.")
 
 
 def move_item(item: WorldItem, x: int, y: int, z: int) -> None:

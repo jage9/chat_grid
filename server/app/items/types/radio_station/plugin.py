@@ -20,6 +20,7 @@ ITEM_TYPE_PLUGIN = {
             timed_capability(),
         ),
         validate_update=validator.validate_update,
+        hydrate=validator.hydrate,
         secondary_use_item=actions.secondary_use_item,
     ),
 }

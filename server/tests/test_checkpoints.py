@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import app.server as server_module
+from app.items.types.piano.songs import PIANO_SONGS
 from app.models import CheckpointResultPacket, WorldRestoredPacket
 from app.checkpoint_ui import checkpoint_ui
 
@@ -172,7 +173,9 @@ async def test_permissions_and_stale_restore_are_enforced(make_world, tmp_path: 
             worldRevision=preview.preview.worldRevision,
         )
     ).ok
-    world.server.item_service.piano_songs["new-song"] = {"title": "New song"}
+    world.server.item_service.dataset(PIANO_SONGS).songs["new-song"] = {
+        "title": "New song"
+    }
     world.server._request_state_save()
     pending_save = world.server._pending_state_save_handle
     failed = await request(
@@ -185,7 +188,7 @@ async def test_permissions_and_stale_restore_are_enforced(make_world, tmp_path: 
     assert not failed.ok
     assert failed.preview is not None
     assert failed.preview.worldRevision != preview.preview.worldRevision
-    assert "new-song" in world.server.item_service.piano_songs
+    assert "new-song" in world.server.item_service.dataset(PIANO_SONGS).songs
     assert world.server._pending_state_save_handle is pending_save
     assert not world.transport.packets_of_type(admin, WorldRestoredPacket)
 

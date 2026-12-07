@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from dataclasses import replace
 
 import pytest
 
+from app.items.types.piano.songs import PIANO_SONGS
+from app.items import registry
+from app.world_dataset import ItemDataset
 from app.ambiance_service import AmbianceService
-from app.item_service import ItemService
+from app.item_catalog import ITEM_DEFINITIONS
+from app.item_service import ItemService, MissingItemTypeError
 from app.models import AmbianceRegion, NamedRegion, WallDoor, WallStructure
 from app.region_service import RegionService
 from app.structure_service import StructureService
@@ -34,6 +39,159 @@ def create_store(path: Path):
     return store, items, structures, ambiances, regions
 
 
+def test_disabling_a_package_leaves_its_legacy_dataset_untouched(tmp_path, monkeypatch):
+    old = tmp_path / "piano_songs.json"
+    old.write_text("existing package data", encoding="utf-8")
+    monkeypatch.setattr(
+        registry,
+        "ITEM_PLUGINS",
+        tuple(plugin for plugin in registry.ITEM_PLUGINS if plugin.type != "piano"),
+    )
+    store, items, *_ = create_store(tmp_path / "items.json")
+    assert "piano_songs" not in store.datasets
+    with pytest.raises(KeyError, match="Unregistered"):
+        items.dataset(PIANO_SONGS)
+    saved = store.capture("World without piano", "Builder")
+    assert "piano_songs" not in saved["counts"]
+    store.save()
+    assert old.read_text(encoding="utf-8") == "existing package data"
+
+
+def disable_package(monkeypatch, item_type):
+    monkeypatch.delitem(ITEM_DEFINITIONS, item_type)
+    monkeypatch.setattr(
+        registry,
+        "ITEM_PLUGINS",
+        tuple(plugin for plugin in registry.ITEM_PLUGINS if plugin.type != item_type),
+    )
+
+
+def test_missing_item_type_preserves_startup_files_for_package_reinstall(
+    tmp_path, make_world, monkeypatch
+):
+    path = tmp_path / "items.json"
+    world = make_world(state_file=path)
+    builder = world.connect("Builder")
+    items = world.server.item_service
+    for item_type in ("dice", "piano"):
+        items.add_item(items.default_item(builder, item_type))
+    recordings = {"lesson": {"notes": []}}
+    items.dataset(PIANO_SONGS).songs.update(recordings)
+    world.server.world_store.save()
+    before = {f.name: f.read_bytes() for f in tmp_path.glob("*.json")}
+    unopened_db = tmp_path / "missing-type.db"
+    with monkeypatch.context() as unavailable:
+        disable_package(unavailable, "piano")
+        with pytest.raises(MissingItemTypeError, match="'piano'"):
+            make_world(state_file=path, auth_db_path=unopened_db)
+    assert not unopened_db.exists()
+    assert {f.name: f.read_bytes() for f in tmp_path.glob("*.json")} == before
+    assert not list(tmp_path.glob("*.unreadable*"))
+    restored = make_world(state_file=path).server.item_service
+    assert restored.dump_state() == items.dump_state()
+    assert restored.dataset(PIANO_SONGS).songs == recordings
+
+
+@pytest.mark.parametrize("item_type", ["piano", "widget"])
+def test_checkpoint_requiring_missing_type_preserves_live_world(
+    tmp_path, world, monkeypatch, item_type
+):
+    path = tmp_path / "items.json"
+    store, items, *_ = create_store(path)
+    builder = world.connect("Builder")
+    dice = items.default_item(builder, "dice")
+    items.add_item(dice)
+    optional = items.default_item(builder, item_type)
+    items.add_item(optional)
+    captured = store.capture("With optional type", "Builder")
+    items.remove_item(optional.id)
+    store.save()
+    disable_package(monkeypatch, item_type)
+    live, reloaded, *_ = create_store(path)
+    revision = live.fingerprint()
+    with pytest.raises(CheckpointError, match=f"'{item_type}'"):
+        live.preview(captured["id"])
+    with pytest.raises(CheckpointError, match=f"'{item_type}'"):
+        live.restore(captured["id"], revision, "Builder")
+    assert live.fingerprint() == revision
+    assert set(reloaded.items) == {dice.id}
+    assert not live.generations.exists()
+
+
+def test_missing_recording_warning_reads_staged_songs_not_live_data(tmp_path, world):
+    store, items, *_ = create_store(tmp_path / "items.json")
+    piano = items.default_item(world.connect("Builder"), "piano")
+    piano.title = "Practice piano"
+    piano.params["songId"] = "item:missing"
+    items.add_item(piano)
+    saved = store.capture("Missing recording", "Builder")
+    songs = items.dataset(PIANO_SONGS)
+    songs.songs["item:missing"] = {"notes": []}
+    assert store.preview(saved["id"])["warnings"] == [
+        "Missing recorded song for Practice piano."
+    ]
+    assert songs.songs == {"item:missing": {"notes": []}}
+
+
+def test_declared_dataset_follows_the_selected_generation_and_warns(
+    tmp_path, monkeypatch
+):
+    extra = ItemDataset(
+        "widget_values",
+        PIANO_SONGS.create,
+        lambda data: (
+            ["Review the staged value."] if "reading" in data["widget_values"] else []
+        ),
+    )
+    monkeypatch.setattr(
+        registry,
+        "ITEM_PLUGINS",
+        tuple(
+            replace(plugin, datasets=(extra,)) if plugin.type == "widget" else plugin
+            for plugin in registry.ITEM_PLUGINS
+        ),
+    )
+    path = tmp_path / "items.json"
+    store, items, *_ = create_store(path)
+    values = items.dataset(extra)
+    values.songs["reading"] = {"value": 7}
+    saved = store.capture("With reading", "Builder")
+    values.songs.clear()
+    preview = store.preview(saved["id"])
+    assert "Review the staged value." in preview["warnings"]
+    assert not values.songs
+    store.restore(saved["id"], preview["worldRevision"], "Builder")
+    assert values.songs == {"reading": {"value": 7}}
+    assert values.state_file == store.active_directory / "widget_values.json"
+    _, reloaded, *_ = create_store(path)
+    assert reloaded.dataset(extra).songs == values.songs
+
+
+def test_dataset_name_collision_fails_before_opening_any_package_file(
+    tmp_path, monkeypatch
+):
+    opened = []
+
+    def construct(path):
+        opened.append(path)
+        return PIANO_SONGS.create(path)
+
+    collision = ItemDataset("structures", construct)
+    monkeypatch.setattr(
+        registry,
+        "ITEM_PLUGINS",
+        tuple(
+            replace(plugin, datasets=(collision,))
+            if plugin.type == "widget"
+            else plugin
+            for plugin in registry.ITEM_PLUGINS
+        ),
+    )
+    with pytest.raises(ValueError, match="duplicated"):
+        create_store(tmp_path / "items.json")
+    assert not opened
+
+
 def test_checkpoint_restores_all_authored_datasets_and_generation_survives_restart(
     tmp_path, world
 ):
@@ -46,7 +204,7 @@ def test_checkpoint_restores_all_authored_datasets_and_generation_survives_resta
     piano.carrierId = "builder"
     piano.params["songId"] = "item:recording"
     items.items[piano.id] = piano
-    items.piano_songs["item:recording"] = {"notes": []}
+    items.dataset(PIANO_SONGS).songs["item:recording"] = {"notes": []}
     wall = WallStructure(
         id="wall",
         floorZ=0,
@@ -92,7 +250,7 @@ def test_checkpoint_restores_all_authored_datasets_and_generation_survives_resta
     }
     assert "private-verifier" not in json.dumps(checkpoint)
     items.items.clear()
-    items.piano_songs.clear()
+    items.dataset(PIANO_SONGS).songs.clear()
     structures.restore_state([])
     regions.regions.clear()
     ambiances.ambiances.clear()
@@ -104,7 +262,7 @@ def test_checkpoint_restores_all_authored_datasets_and_generation_survives_resta
     assert items.items[piano.id].carrierId is None
     assert structures.door_pins["door"] == "$argon2id$private-verifier"
     assert regions.regions["region"].name == "Studio"
-    assert items.piano_songs == {"item:recording": {"notes": []}}
+    assert items.dataset(PIANO_SONGS).songs == {"item:recording": {"notes": []}}
     items.items[piano.id].title = "Restored piano"
     store.save()
     reloaded, loaded_items, loaded_walls, _, loaded_regions = create_store(path)

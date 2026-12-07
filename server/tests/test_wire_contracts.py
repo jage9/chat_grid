@@ -22,6 +22,23 @@ def test_generated_wire_artifacts_match_installed_runtime_registry(world):
         )
 
 
+def test_generated_playback_defaults_are_repeatable_and_real_instances_stay_unique():
+    from app.protocol_models.audio import WorldSoundPacket
+
+    values = dict(
+        type="world_sound",
+        sound="/sounds/wall.ogg",
+        x=0,
+        y=0,
+        z=0,
+        acousticZoneId="floor:0",
+    )
+    assert (
+        WorldSoundPacket(**values).playbackId != WorldSoundPacket(**values).playbackId
+    )
+    assert serialized_cases() == serialized_cases()
+
+
 async def test_actual_session_wire_artifact_covers_admission_builder_items_permissions_and_reconnect(
     world,
 ):

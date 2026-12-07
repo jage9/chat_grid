@@ -2,11 +2,33 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any, TYPE_CHECKING
+from ...emitter_capability import hydrate_effects
+
+if TYPE_CHECKING:
+    from ....platform_service import PlatformService
+
 from ....network_security import validate_media_reference
 from ....protocol_models.items import WorldItem
 from ...sound_policy import enforce_max_length, normalize_sound_reference
 from ...helpers import keep_only_known_params
 from .definition import CHANNEL_OPTIONS, PARAM_KEYS
+
+
+def hydrate(
+    item: WorldItem, raw: Mapping[str, Any], geometry: PlatformService | None
+) -> None:
+    """Restore authored radio sources, volume and effect aliases on a staged item."""
+    hydrate_effects(item, raw, legacy_key="mediaEffect")
+    for old_key, new_key in (("streamUrl", "emitSound"), ("mediaVolume", "emitVolume")):
+        unset = new_key not in raw or (
+            new_key == "emitSound"
+            and str(raw[new_key] or "").strip().lower() in {"", "none", "off"}
+        )
+        if old_key in item.params and unset:
+            item.params[new_key] = item.params[old_key]
+        item.params.pop(old_key, None)
 
 
 def validate_update(item: WorldItem, next_params: dict) -> dict:

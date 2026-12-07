@@ -459,6 +459,19 @@ fresh announcement after leaving and returning. The same reachable platform exit
 
 ### Item capability mutations and property drafts
 
+Item restoration runs package-owned hydration on staged item instances. Editor
+inspection reads each package's declared readout order, and location queries
+use its occupied elevations or its ordinary height extent.
+
+The piano package supplies the durable recorded-song service. The grid
+registers its live instance and isolated staging instance alongside the other
+world datasets. Previewing a checkpoint validates its recorded songs and
+reports missing references without changing the current recordings. Restoring
+the checkpoint redirects subsequent saves to the selected generation.
+If saved items require an unavailable type, startup or checkpoint restore
+stops and names the missing type. Reinstalling its package makes the original
+world and recordings available again.
+
 Delete offers and submitted delete intents both ask the package for its current
 denial. For an elevator this checks riders and travel state. A previously open
 menu receives the same package-authored reason if the item becomes unavailable.

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from typing import Any
+from collections.abc import Mapping
 from .capabilities import ItemCapability, Metadata
 from .emit_validation import validate_emit_direction, validate_emit_properties
 from .playback_capability import playback_runtime
 from ..protocol_models.items import WorldItem
+from ..protocol_models.audio import EffectStage
 
 SHARED_EMIT_EDITABLE_PROPERTIES: tuple[str, ...] = (
     "emitSound",
@@ -21,6 +23,22 @@ SHARED_EMIT_EDITABLE_PROPERTIES: tuple[str, ...] = (
     "facing",
 )
 SHARED_EMIT_PARAM_KEYS: tuple[str, ...] = SHARED_EMIT_EDITABLE_PROPERTIES
+
+
+def hydrate_effects(
+    item: WorldItem, raw: Mapping[str, Any], *, legacy_key: str
+) -> None:
+    """Validate the saved chain or restore the package's former single effect."""
+    old = item.params.pop(legacy_key, "off")
+    amount = item.params.pop(legacy_key + "Value", 50)
+    stages = raw.get(
+        "emitEffects", [] if old == "off" else [{"effect": old, "value": amount}]
+    )
+    if not isinstance(stages, list) or len(stages) > 12:
+        raise ValueError("Invalid emitted effect chain.")
+    item.params["emitEffects"] = [
+        EffectStage.model_validate(stage).model_dump() for stage in stages
+    ]
 
 
 def _shared_emit_metadata() -> dict[str, dict[str, object]]:
@@ -162,6 +180,9 @@ def emitter_capability(
         metadata=_shared_emit_metadata(),
         editable=SHARED_EMIT_EDITABLE_PROPERTIES,
         validate=validate,
+        hydrate=lambda item, raw, geometry: hydrate_effects(
+            item, raw, legacy_key="emitEffect"
+        ),
         configure_metadata=lambda metadata: _conditional_metadata(
             metadata, always_visible_keys=always_visible
         ),

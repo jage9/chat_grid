@@ -175,6 +175,33 @@ def enum_variants(schema: dict, definitions: dict, full: Any) -> list[tuple[str,
     return variants
 
 
+def stable_wire_defaults(packet: BaseModel, raw: dict) -> dict:
+    """Canonicalize generated UUID defaults while retaining supplied identities.
+
+    Real playback instances still receive unique IDs. Contract specimens with an
+    omitted UUID factory need a stable value so freshness checks measure schema
+    changes rather than randomness; supplied request/correlation values stay exact.
+    """
+    from uuid import UUID
+
+    wire = packet.model_dump(mode="json", exclude_none=True)
+    for name, field in type(packet).model_fields.items():
+        if name in raw or field.default_factory is None:
+            continue
+        value = getattr(packet, name)
+        if not isinstance(value, str):
+            continue
+        try:
+            identity = UUID(value)
+        except ValueError:
+            continue
+        if identity.version is not None:
+            fixed = UUID(int=0, version=identity.version)
+            key = field.serialization_alias or field.alias or name
+            wire[key] = str(fixed) if "-" in value else fixed.hex
+    return wire
+
+
 def serialized_cases(
     request_models: dict[str, type[BaseModel]] | None = None,
 ) -> list[dict]:
@@ -202,7 +229,7 @@ def serialized_cases(
                     packet = model.model_validate(raw)
                 except Exception as error:
                     raise ValueError(f"{name} {variant}: {error}") from error
-                wire = packet.model_dump(mode="json", exclude_none=True)
+                wire = stable_wire_defaults(packet, raw)
                 key = json.dumps(wire, sort_keys=True)
                 if variant not in {"minimal", "populated"} and key in seen:
                     continue

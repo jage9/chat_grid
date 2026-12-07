@@ -10,22 +10,41 @@ from copy import deepcopy
 from collections.abc import Callable
 from pathlib import Path
 from .client import ClientConnection
-from .item_catalog import composes_capability, get_item_definition
+from types import MappingProxyType
+from inspect import isawaitable, iscoroutine
+from typing import cast
+from .items.registry import item_datasets
+from .world_dataset import DurableService, ItemDataset, Store
+from .item_catalog import get_item_definition, is_known_item_type
 from .item_geometry import (
     item_bounds,
     move_item,
     nearest_item_cell,
     validate_item_bounds,
 )
-from .elevator_geometry import parse_stops, validate_shaft_support
-from .protocol_models.audio import EffectStage
 from .protocol_models.items import PersistedWorldItem, WorldItem
 from .item_type_handlers import get_item_type_handler
-from .items.destination_capability import format_destination, parse_destination
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
 LOGGER = logging.getLogger("chgrid.server")
+
+
+class MissingItemTypeError(ValueError):
+    """A saved item requires a package that is unavailable on this grid."""
+
+
+def parse_item_records(raw: object) -> list[PersistedWorldItem]:
+    """Decode saved records and require their definitions before hydration."""
+    if not isinstance(raw, list):
+        raise ValueError("Item state must be a list.")
+    records = [PersistedWorldItem.model_validate(entry) for entry in raw]
+    for record in records:
+        if not is_known_item_type(record.type):
+            raise MissingItemTypeError(
+                f"Saved items require the missing item type '{record.type}'."
+            )
+    return records
 
 
 class ItemService:
@@ -38,15 +57,40 @@ class ItemService:
 
         self.state_file = state_file
         self.geometry = geometry
-        self.piano_songs_file = (
-            state_file.with_name("piano_songs.json") if state_file else None
-        )
+        self.dataset_specs = item_datasets()
+        self._dataset_directory = state_file.parent if state_file is not None else None
+        if state_file and any(
+            spec.filename.casefold() == state_file.name.casefold()
+            for spec in self.dataset_specs
+        ):
+            raise ValueError("A package dataset conflicts with the item state file.")
+        self._package_data: dict[ItemDataset, DurableService] = {}
         self.items: dict[str, WorldItem] = {}
         self.resting_positions: dict[str, tuple[int, int, int]] = {}
         self.drop_placement: Callable[[WorldItem], tuple[int, int, int]] | None = None
-        self.piano_songs: dict[str, dict] = {}
         self.load_state()
-        self.load_piano_songs()
+
+    def dataset(self, spec: ItemDataset[Store]) -> Store:
+        """Resolve one installed package's store at the current live or staging path."""
+        if spec not in self.dataset_specs:
+            raise KeyError(f"Unregistered item dataset: {spec.name}.")
+        if spec not in self._package_data:
+            path = (
+                self._dataset_directory / spec.filename
+                if self._dataset_directory
+                else None
+            )
+            service = spec.create(path)
+            if isawaitable(service):
+                if iscoroutine(service):
+                    service.close()
+                raise TypeError(
+                    "Package dataset constructors must return a synchronous durable service."
+                )
+            if not isinstance(service, DurableService):
+                raise TypeError("Package datasets require a durable service.")
+            self._package_data[spec] = service
+        return cast(Store, self._package_data[spec])
 
     @staticmethod
     def now_ms() -> int:
@@ -157,6 +201,8 @@ class ItemService:
             LOGGER.info(
                 "loaded %d persisted items from %s", len(self.items), self.state_file
             )
+        except MissingItemTypeError:
+            raise
         except Exception as exc:
             if not set_aside_unreadable(self.state_file, exc):
                 self.state_file = None
@@ -164,11 +210,8 @@ class ItemService:
     def restore_state(self, raw: object) -> None:
         """Validate and hydrate a complete item dataset before replacing it."""
 
-        if not isinstance(raw, list):
-            raise ValueError("Item state must be a list.")
         loaded: dict[str, WorldItem] = {}
-        for entry in raw:
-            persisted = PersistedWorldItem.model_validate(entry)
+        for persisted in parse_item_records(raw):
             item_def = get_item_definition(persisted.type)
             item = WorldItem(
                 id=persisted.id,
@@ -192,63 +235,20 @@ class ItemService:
                 capabilities=list(item_def.capabilities),
                 useSound=item_def.use_sound,
                 emitSound=item_def.emit_sound,
-                params={**deepcopy(item_def.default_params), **persisted.params},
+                params=deepcopy({**item_def.default_params, **persisted.params}),
                 carrierId=persisted.carrierId,
                 occupiedOffsets=[
                     {"x": offset_x, "y": offset_y}
                     for offset_x, offset_y in item_def.occupied_offsets
                 ],
             )
-            if "emitEffects" in item_def.default_params:
-                key = "mediaEffect" if item.type == "radio_station" else "emitEffect"
-                old = item.params.pop(key, "off")
-                amount = item.params.pop(key + "Value", 50)
-                stages = persisted.params.get(
-                    "emitEffects",
-                    [] if old == "off" else [{"effect": old, "value": amount}],
+            handler = get_item_type_handler(item.type)
+            if handler.hydrate is not None:
+                handler.hydrate(
+                    item, MappingProxyType(deepcopy(persisted.params)), self.geometry
                 )
-                if not isinstance(stages, list) or len(stages) > 12:
-                    raise ValueError("Invalid emitted effect chain.")
-                item.params["emitEffects"] = [
-                    EffectStage.model_validate(s).model_dump() for s in stages
-                ]
-            if composes_capability(item.type, "destination"):
-                item.params["destination"] = format_destination(
-                    parse_destination(item.params["destination"])
-                )
-            if item.type == "radio_station":
-                for old_key, new_key in (
-                    ("streamUrl", "emitSound"),
-                    ("mediaVolume", "emitVolume"),
-                ):
-                    unset = new_key not in persisted.params or (
-                        new_key == "emitSound"
-                        and str(persisted.params[new_key] or "").strip().lower()
-                        in {"", "none", "off"}
-                    )
-                    if old_key in item.params and unset:
-                        item.params[new_key] = item.params[old_key]
-                    item.params.pop(old_key, None)
-            if item.type == "elevator":
-                item.params = get_item_type_handler(item.type).validate_update(
-                    item, item.params
-                )
-                floor_zs = parse_stops(item.params["floorZs"])
-                current_z = int(item.params.get("currentZ", 0))
-                if current_z not in floor_zs:
-                    current_z = min(floor_zs, key=lambda z: (abs(z - current_z), z))
-                item.z = min(floor_zs)
-                item.params.update(
-                    {
-                        "currentZ": current_z,
-                        "targetZ": None,
-                        "requestedZs": [],
-                        "state": "idle",
-                        "doorOpen": False,
-                    }
-                )
-                if self.geometry is not None:
-                    validate_shaft_support(item, self.geometry)
+            if handler.hydrate_placement is not None:
+                handler.hydrate_placement(item, self.geometry)
             elif item.carrierId is not None:
                 item.carrierId = None
                 geometry = self.geometry or PlatformService(state_file=None)
@@ -276,45 +276,6 @@ class ItemService:
         self.resting_positions = {
             item.id: (item.x, item.y, item.z) for item in loaded.values()
         }
-
-    def load_piano_songs(self) -> None:
-        """Load persisted piano song registry used by piano items."""
-
-        if not self.piano_songs_file:
-            return
-        try:
-            text = read_state_text(self.piano_songs_file)
-            if text is None:
-                return
-            raw = json.loads(text)
-            self.restore_piano_songs(raw)
-            LOGGER.info(
-                "loaded %d persisted piano songs from %s",
-                len(self.piano_songs),
-                self.piano_songs_file,
-            )
-        except Exception as exc:
-            if not set_aside_unreadable(self.piano_songs_file, exc):
-                self.piano_songs_file = None
-
-    def restore_piano_songs(self, raw: object) -> None:
-        """Validate a complete durable piano song registry before replacing it."""
-
-        if not isinstance(raw, dict):
-            raise ValueError("Piano song state must be an object.")
-        loaded: dict[str, dict] = {}
-        for song_id, payload in raw.items():
-            if not isinstance(song_id, str) or not song_id.strip():
-                raise ValueError("Piano song ids must be non-empty text.")
-            if not isinstance(payload, dict):
-                raise ValueError(f"Piano song {song_id} must be an object.")
-            loaded[song_id] = payload
-        self.piano_songs = loaded
-
-    def dump_piano_songs(self) -> dict[str, dict]:
-        """Encode the song registry shared by live saves and checkpoints."""
-
-        return deepcopy(self.piano_songs)
 
     def dump_state(self) -> list[dict]:
         """Encode the durable item dataset shared by live saves and checkpoints."""
@@ -366,17 +327,3 @@ class ItemService:
             LOGGER.warning(
                 "failed to persist item state to %s: %s", self.state_file, exc
             )
-
-    def save_piano_songs(self) -> bool:
-        """Persist songs, returning False on failure and True for memory-only worlds."""
-
-        if not self.piano_songs_file:
-            return True
-        try:
-            write_json_atomic(self.piano_songs_file, self.dump_piano_songs())
-            return True
-        except Exception as exc:
-            LOGGER.warning(
-                "failed to persist piano songs to %s: %s", self.piano_songs_file, exc
-            )
-            return False

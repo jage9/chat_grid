@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from app.items.types.piano.songs import PIANO_SONGS
 
 from .conftest import World
 
@@ -60,7 +61,7 @@ def save_everything(world: World) -> None:
     """Run the same saves the server performs after world and piano edits."""
 
     world.server._flush_state_save()
-    world.server.item_service.save_piano_songs()
+    world.server.item_service.dataset(PIANO_SONGS).save()
 
 
 def change_everything(world: World) -> None:
@@ -95,7 +96,9 @@ def change_everything(world: World) -> None:
             "heightChangeTenths": 20,
         }
     )
-    server.item_service.piano_songs[f"song-{uuid.uuid4().hex}"] = {"notes": []}
+    server.item_service.dataset(PIANO_SONGS).songs[f"song-{uuid.uuid4().hex}"] = {
+        "notes": []
+    }
     server.sound_library.restore_state(
         [
             *server.sound_library.dump_state(),
@@ -155,7 +158,7 @@ def test_readable_state_files_are_not_set_aside(
     assert len(reloaded.server.ambiance_service.ambiances) == 2
     assert len(reloaded.server.travelator_service.travelators) == 2
     assert len(reloaded.server.incline_service.inclines) == 2
-    assert len(reloaded.server.item_service.piano_songs) == 2
+    assert len(reloaded.server.item_service.dataset(PIANO_SONGS).songs) == 2
     assert len(reloaded.server.sound_library.resources) == 2
 
 
@@ -288,7 +291,7 @@ def test_symlinked_state_file_keeps_its_link(
     assert len(reloaded.server.ambiance_service.ambiances) == 1
     assert len(reloaded.server.travelator_service.travelators) == 1
     assert len(reloaded.server.incline_service.inclines) == 1
-    assert len(reloaded.server.item_service.piano_songs) == 1
+    assert len(reloaded.server.item_service.dataset(PIANO_SONGS).songs) == 1
     assert len(reloaded.server.sound_library.resources) == 1
 
 

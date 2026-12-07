@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from app.items.types.piano.songs import PIANO_SONGS
 from app.models import ItemPianoNoteBroadcastPacket, ItemPianoStatusPacket
 
 
@@ -69,7 +70,7 @@ async def test_demo_reaches_performer_and_peer_without_replacing_recorded_song(
 ):
     actor, peer, item = await setup(world)
     item.params["songId"] = "recorded"
-    world.server.item_service.piano_songs["recorded"] = song(10)
+    world.server.item_service.dataset(PIANO_SONGS).songs["recorded"] = song(10)
     monkeypatch.setattr("app.items.types.piano.runtime.demo_song", lambda: song())
     await action(world, actor, item, "demo")
     await asyncio.wait_for(
@@ -81,7 +82,7 @@ async def test_demo_reaches_performer_and_peer_without_replacing_recorded_song(
         assert notes[0].senderId == notes[1].senderId
         assert notes[0].senderId.startswith(f"item:{item.id}:playback:")
     assert item.params["songId"] == "recorded"
-    assert world.server.item_service.piano_songs["recorded"] == song(10)
+    assert world.server.item_service.dataset(PIANO_SONGS).songs["recorded"] == song(10)
     assert (
         world.transport.last_packet_of_type(actor, ItemPianoStatusPacket).event
         == "playback_stopped"

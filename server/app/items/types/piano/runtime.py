@@ -16,6 +16,7 @@ import uuid
 from typing import Literal, Protocol, TypedDict
 
 from .demo import demo_song
+from .songs import PIANO_SONGS
 from ....runtime_tasks import RuntimeTasks
 from ....item_mutations import AuthoredSnapshot, commit_item_mutation
 from ....client import ClientConnection, RateLimitName, ItemSession
@@ -127,6 +128,7 @@ class PianoRuntime:
 
         self._work = RuntimeTasks()
         self.host = host
+        self.recordings = host.item_service.dataset(PIANO_SONGS)
         self.delivery = host.delivery
         self.active_keys_by_client: dict[str, dict[tuple[str, str, str], int]] = {}
         self.recording_state_by_item: dict[str, PianoRecordingSession] = {}
@@ -170,9 +172,7 @@ class PianoRuntime:
                     session is None
                     and action == "playback"
                     and not isinstance(
-                        self.item_service.piano_songs.get(
-                            str(item.params.get("songId", ""))
-                        ),
+                        self.recordings.songs.get(str(item.params.get("songId", ""))),
                         dict,
                     )
                 ):
@@ -258,12 +258,6 @@ class PianoRuntime:
         """Return the current authoritative item mapping."""
 
         return self.host.items
-
-    @property
-    def item_service(self) -> ItemService:
-        """Return item persistence used for stored recordings."""
-
-        return self.host.item_service
 
     @staticmethod
     def pitch_map(item: WorldItem) -> list[int]:
@@ -581,7 +575,7 @@ class PianoRuntime:
             payload = (
                 demo_song()
                 if packet.action == "demo"
-                else self.item_service.piano_songs.get(song_id)
+                else self.recordings.songs.get(song_id)
             )
             has_song = isinstance(payload, dict)
             if not has_song:
@@ -901,7 +895,7 @@ class PianoRuntime:
             )
         compact_events.sort(key=lambda row: row[0])
         first_state = states[0] if states else ["piano", "poly", 15, 45, 35, 55, 15]
-        self.item_service.piano_songs[song_id] = {
+        self.recordings.songs[song_id] = {
             "meta": {
                 "instrument": first_state[0],
                 "voiceMode": first_state[1],
@@ -916,7 +910,7 @@ class PianoRuntime:
             "states": states,
             "events": compact_events,
         }
-        self.item_service.save_piano_songs()
+        self.recordings.save()
         owner_id = str(session.get("ownerClientId", ""))
         owner = self.host.get_client_by_id(owner_id) if owner_id else None
         before = AuthoredSnapshot.capture(item)
@@ -926,7 +920,7 @@ class PianoRuntime:
         commit_item_mutation(
             item,
             before,
-            now_ms=self.item_service.now_ms(),
+            now_ms=self.host.item_service.now_ms(),
             actor=(
                 owner.user_id if owner and owner.user_id else "system",
                 owner.username if owner and owner.username else "system",
@@ -985,7 +979,7 @@ class PianoRuntime:
         song_payload = (
             payload
             if payload is not None
-            else self.item_service.piano_songs.get(song_id)
+            else self.recordings.songs.get(song_id)
             if song_id
             else None
         )
@@ -1300,13 +1294,13 @@ class PianoRuntime:
         and world items intact.
         """
         source_song_id = str(item.params.get("songId", ""))
-        song = deepcopy(self.item_service.piano_songs.get(source_song_id))
+        song = deepcopy(self.recordings.songs.get(source_song_id))
         item.params["songId"] = str(uuid.uuid4()) if song is not None else ""
         if song is None:
             return
-        self.item_service.piano_songs[item.params["songId"]] = song
-        if not self.item_service.save_piano_songs():
-            self.item_service.piano_songs.pop(item.params["songId"], None)
+        self.recordings.songs[item.params["songId"]] = song
+        if not self.recordings.save():
+            self.recordings.songs.pop(item.params["songId"], None)
             raise ValueError("Could not save the copied recording. Please try again.")
 
     def packet_handlers(self, services: RuntimeServices) -> dict:
@@ -1362,9 +1356,9 @@ class PianoRuntime:
             if isinstance(auto_stop_task, asyncio.Task) and not auto_stop_task.done():
                 auto_stop_task.cancel()
         song_id = str(item.params.get("songId", "")).strip()
-        if song_id and song_id in self.item_service.piano_songs:
-            self.item_service.piano_songs.pop(song_id, None)
-            self.item_service.save_piano_songs()
+        if song_id and song_id in self.recordings.songs:
+            self.recordings.songs.pop(song_id, None)
+            self.recordings.save()
 
     async def client_disconnected(self, client: ClientConnection) -> None:
         """Release active keys and finalize recordings owned by a client."""
