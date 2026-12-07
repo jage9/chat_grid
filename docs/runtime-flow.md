@@ -548,6 +548,8 @@ reverse subscription, cabin zone and path bounds indexes limit movement and
 geometry updates to affected links. Equivalent plans are compared before packet
 construction; unchanged links produce no serialized acoustic entries. Microphone
 eligibility and forwarding authorization remain in `VoiceAcoustics`.
+Reciprocal voice paths are shared by both peers. Movement retires cached paths
+outside the hearing radius through the moved peer's current links.
 
 Delivery commits shared acoustic indexes synchronously before writing to any
 recipient or awaiting runtime observers. Overlapping writes project current

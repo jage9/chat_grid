@@ -54,6 +54,68 @@ def latest(world, listener):
     return world.transport.last_packet_of_type(listener, VoiceAcousticsPacket)
 
 
+async def test_long_traversal_releases_distant_paths_and_both_forwarding_grants(
+    make_world, monkeypatch
+):
+    world = make_world(
+        grid_size=1200,
+        hearing_radius=10,
+        livekit_url="wss://voice.example.test",
+        livekit_api_key="test-key",
+        livekit_api_secret="test-secret-of-sufficient-length",
+    )
+    mover = world.join("Traveler", x=0, y=0)
+    neighbors = [world.join(f"Neighbor {i}", x=25 + i * 30, y=0) for i in range(32)]
+    await publish(world, mover)
+    service = world.server.voice_acoustics
+
+    class NoFullPathScan(dict):
+        def __iter__(self):
+            pytest.fail("Movement scanned cached paths for unrelated peers")
+
+        items = keys = values = __iter__
+
+    monkeypatch.setattr(service, "_paths", NoFullPathScan(service._paths))
+    prior = None
+    for neighbor in neighbors:
+        mover.x, mover.y = neighbor.x + 7, 7
+        await publish(world, mover)
+        assert latest(world, mover).allowedListenerIds == [neighbor.id]
+        assert latest(world, neighbor).allowedListenerIds == [mover.id]
+        if prior:
+            assert latest(world, prior).allowedListenerIds == []
+        assert len(service._paths) <= 2
+        assert (
+            service._paths[mover.id][neighbor.id]
+            is service._paths[neighbor.id][mover.id]
+        )
+        prior = neighbor
+
+    # Stay inside the candidate cube while leaving the spherical hearing range.
+    mover.x += 1
+    mover.y += 1
+    await publish(world, mover)
+    assert latest(world, mover).allowedListenerIds == []
+    assert latest(world, neighbors[-1]).allowedListenerIds == []
+    assert not service._paths
+
+
+async def test_disconnect_retires_only_departing_voice_links(voice_world):
+    world, listener, source = voice_world
+    staying = world.join("Staying", x=4, y=0)
+    await publish(world, listener)
+    service = world.server.voice_acoustics
+    stable = service._paths[listener.id][staying.id]
+
+    await world.server._disconnect_client(source)
+
+    assert source.id not in service._paths
+    assert service._paths[listener.id] == {staying.id: stable}
+    assert service._paths[staying.id][listener.id] is stable
+    assert latest(world, listener).allowedListenerIds == [staying.id]
+    assert latest(world, staying).allowedListenerIds == [listener.id]
+
+
 async def test_wall_door_and_removal_reconcile_both_subscription_directions(
     voice_world,
 ):

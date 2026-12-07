@@ -51,7 +51,7 @@ class VoiceAcoustics:
         self.server = server
         self._evaluator: AcousticEvaluator | None = None
         self._sampled_at = 0
-        self._paths: dict[tuple[str, str], _Path] = {}
+        self._paths: dict[str, dict[str, _Path]] = {}
         self._geometry_revision = 0
         self._projected_geometry: dict[str, int] = {}
         self._snapshots: dict[str, tuple] = {}
@@ -83,10 +83,31 @@ class VoiceAcoustics:
             ),
         )
 
+    def _remove_path(self, first: str, second: str) -> None:
+        for owner, other in ((first, second), (second, first)):
+            paths = self._paths.get(owner)
+            if paths is None:
+                continue
+            paths.pop(other, None)
+            if not paths:
+                self._paths.pop(owner)
+
+    def _prune_moved_peer(self, peer: ClientConnection) -> None:
+        point = acoustic_point(peer)
+        for identity in tuple(self._paths.get(peer.id, ())):
+            other = self._peers.get(identity)
+            if other is None or not AcousticEvaluator.in_hearing_range(
+                point, acoustic_point(other), self.server.hearing_radius
+            ):
+                self._remove_path(peer.id, identity)
+
     def _update_candidates(self, event: object) -> None:
+        radius_changed = self._indexed_radius != self.server.hearing_radius
+        if radius_changed:
+            self._paths.clear()
         if (
             self._roster_size != len(self.server.clients)
-            or self._indexed_radius != self.server.hearing_radius
+            or radius_changed
             or isinstance(event, WorldRestoredPacket)
         ):
             self._peers = {peer.id: peer for peer in self.server.clients.values()}
@@ -101,6 +122,7 @@ class VoiceAcoustics:
             moved_peer = self._peers.get(event.id)
             if moved_peer is not None:
                 self._index_peer(moved_peer)
+                self._prune_moved_peer(moved_peer)
         elif isinstance(event, UserLeftPacket):
             self._peers.pop(event.id, None)
             self._volumes.remove(event.id)
@@ -119,9 +141,8 @@ class VoiceAcoustics:
             self._paths.clear()
             self._geometry_revision += 1
         if isinstance(event, UserLeftPacket):
-            self._paths = {
-                ids: path for ids, path in self._paths.items() if event.id not in ids
-            }
+            for identity in tuple(self._paths.get(event.id, ())):
+                self._remove_path(event.id, identity)
             self._snapshots.pop(event.id, None)
             self._projected_geometry.pop(event.id, None)
             self._environment_recipients.discard(event.id)
@@ -143,17 +164,18 @@ class VoiceAcoustics:
         evaluator: AcousticEvaluator,
     ) -> _Path | None:
         left, right = sorted((first, second), key=lambda client: client.id)
-        key = (left.id, right.id)
         points = (acoustic_point(left), acoustic_point(right))
         if not evaluator.in_hearing_range(
             points[0], points[1], self.server.hearing_radius
         ):
+            self._remove_path(left.id, right.id)
             return None
-        cached = self._paths.get(key)
+        cached = self._paths.get(left.id, {}).get(right.id)
         if cached is None or cached.points != points:
             plan = evaluator.plan(*points)
             cached = _Path(points, plan, plan.can_transmit)
-            self._paths[key] = cached
+            self._paths.setdefault(left.id, {})[right.id] = cached
+            self._paths.setdefault(right.id, {})[left.id] = cached
         return cached if cached.connected else None
 
     def snapshot(self, listener: ClientConnection) -> VoiceAcousticsPacket:
