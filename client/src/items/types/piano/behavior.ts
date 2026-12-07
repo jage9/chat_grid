@@ -70,8 +70,8 @@ export function createPianoBehavior(deps: ItemBehaviorDeps): ItemBehavior {
         return controller.onSessionClosed(message);
       }
       if (message.type === 'item_piano_note') {
-        if (!deps.isItemAudioEnabled()) return true;
         if (message.on) {
+          if (!deps.isItemAudioEnabled()) return true;
           controller.playRemoteNote({
             itemId: message.itemId,
             senderId: message.senderId,

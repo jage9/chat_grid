@@ -5,17 +5,20 @@ import type { AcousticMix } from '../../../audio/acoustics';
 import type { PianoSpatialSource } from '../../../audio/pianoSynth';
 import type { SpatialAudioPosition } from '../../../audio/audioEngine';
 import type { WorldItem } from '../../../state/gameState';
+import { createPianoBehavior } from './behavior';
+import type { ItemBehaviorDeps } from '../runtimeShared';
 import { PianoController } from './runtime';
 import controls from './controls.fixture.json';
 import deniedControls from './denied-controls.fixture.json';
 import projectedPitches from './pitch-map.fixture.json';
-import { itemPianoStatusSchema } from '../../../network/protocol';
+import { itemPianoNoteSchema, itemPianoStatusSchema } from '../../../network/protocol';
 
 const piano = vi.hoisted(() => {
   class MockPianoSynth {
     static instances: MockPianoSynth[] = [];
     noteOn = vi.fn();
     noteOff = vi.fn();
+    stopAll = vi.fn();
     updateSpatialAudio = vi.fn();
 
     constructor() {
@@ -56,7 +59,7 @@ function setup() {
   const listener: SpatialAudioPosition = { x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' };
   const transmission: AcousticMix = { gain: 0.25, lowpassHz: 900 };
   const audio = {
-    ensureContext: vi.fn(async () => undefined),
+    ensureContext: vi.fn(async (): Promise<void> => {}),
     context: {} as AudioContext,
     getOutputDestinationNode: vi.fn(() => ({} as AudioNode)),
     resolveSpatialTransmission: vi.fn((_source: SpatialAudioPosition, _listener: SpatialAudioPosition) => transmission),
@@ -97,6 +100,29 @@ afterEach(() => {
 });
 
 describe('PianoController spatial audio', () => {
+  it('releases a remote piano note when the Item layer was muted after note-on', async () => {
+    const { audio, item, listener, state } = setup();
+    let enabled = true;
+    const behavior = createPianoBehavior({
+      audio, state, listener: () => listener, isItemAudioEnabled: () => enabled,
+    } as unknown as ItemBehaviorDeps);
+    const synth = piano.MockPianoSynth.instances.at(-1)!;
+    const note = itemPianoNoteSchema.parse({
+      type: 'item_piano_note', itemId: item.id, senderId: 'remote', keyId: 'KeyA',
+      midi: 60, on: true, instrument: 'organ', voiceMode: 'poly', octave: 0,
+      attack: 10, decay: 50, release: 20, brightness: 50,
+      x: item.x, y: item.y, z: item.z, emitRange: 10,
+    });
+
+    await behavior.onIncomingMessage?.(note);
+    enabled = false;
+    await behavior.onIncomingMessage?.({ ...note, on: false });
+    await behavior.onIncomingMessage?.(note);
+
+    expect(synth.noteOn).toHaveBeenCalledOnce();
+    expect(synth.noteOff).toHaveBeenCalledExactlyOnceWith(`remote:${item.id}:KeyA`);
+  });
+
   it('routes remote notes across floors through the shared transmission resolver', () => {
     const { audio, controller, item, listener, transmission } = setup();
     controller.playRemoteNote({
@@ -178,6 +204,48 @@ describe('PianoController spatial audio', () => {
     spatial = synth.noteOn.mock.calls[synth.noteOn.mock.calls.length - 1]?.[10] as PianoSpatialSource;
     expect(spatial.localFeedback).toBe(true);
     expect(spatial.useTransmission).toBe(false);
+  });
+
+  it('releases a playing preview and clears its timer on cleanup', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    try {
+      const { controller, item } = setup();
+      const synth = piano.MockPianoSynth.instances[0]!;
+      controller.onPreviewPropertyChange(item, 'attack', 30);
+      await Promise.resolve();
+      expect(synth.noteOn).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(1);
+
+      controller.cleanup();
+
+      expect(synth.stopAll).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores previews that resume after a newer preview or cleanup', async () => {
+    const { audio, controller, item } = setup();
+    const synth = piano.MockPianoSynth.instances[0]!;
+    let resumeEarlier!: () => void;
+    let resumePending!: () => void;
+    audio.ensureContext.mockReturnValueOnce(new Promise<void>(resolve => { resumeEarlier = resolve; }));
+    controller.onPreviewPropertyChange(item, 'attack', 30);
+    controller.onPreviewPropertyChange(item, 'attack', 60);
+    await Promise.resolve();
+    resumeEarlier();
+    await Promise.resolve();
+    expect(synth.noteOn).toHaveBeenCalledOnce();
+    expect(synth.noteOn.mock.calls[0]?.[5]).toBe(60);
+
+    audio.ensureContext.mockReturnValueOnce(new Promise<void>(resolve => { resumePending = resolve; }));
+    controller.onPreviewPropertyChange(item, 'attack', 90);
+    controller.cleanup();
+    resumePending();
+    await Promise.resolve();
+    expect(synth.noteOn).toHaveBeenCalledOnce();
   });
 });
 

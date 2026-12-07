@@ -192,6 +192,30 @@ it('cancels held, releasing and drum resources when the source owner is released
   expect(spatial.disconnectSpatialPanner).toHaveBeenCalledTimes(2);
 });
 
+it('releases every piano resource immediately while preserving an independent synth', () => {
+  const context = createContext();
+  const synth = new PianoSynth();
+  const sibling = new PianoSynth();
+  const play = (owner: PianoSynth, key: string, instrument: 'organ' | 'drum_kit') =>
+    owner.noteOn(key, key, 60, instrument, 'poly', 1, 22, 12, 68,
+      { audioCtx: context, destination: context.destination }, { x: 1, y: 0, z: 0, range: 20 });
+  play(synth, 'preview', 'organ');
+  play(synth, 'released', 'organ');
+  play(synth, 'drum', 'drum_kit');
+  play(sibling, 'sibling', 'organ');
+  synth.noteOff('released');
+  expect(sourceRegistry(context).sources.size).toBe(4);
+
+  synth.stopAll();
+  synth.stopAll();
+
+  expect(sourceRegistry(context).sources.size).toBe(1);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(spatial.disconnectSpatialPanner).toHaveBeenCalledTimes(3);
+  sibling.stopAll();
+  expect(sourceRegistry(context).sources.size).toBe(0);
+});
+
 it('shares co-located held, releasing and drum voices while preserving independent envelopes and owners', () => {
   const context = createContext(); const synth = new PianoSynth();
   const position = { x: 2, y: 0, z: 0, acousticZoneId: 'floor:0', acousticAnchorId: 'item:piano:instrument' };
