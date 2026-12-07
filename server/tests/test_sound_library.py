@@ -314,7 +314,7 @@ async def test_retry_and_replacement_recheck_live_sound_state(
     assert renamed.ok
     release.set()
     rejected = await pending
-    assert not rejected.ok and "changed while you were editing" in rejected.message
+    assert not rejected.ok and rejected.message == "Sound changed. Review and retry."
     assert library.find(source.soundId).name == "Current"
     assert library.find(source.soundId).url == "https://example.com/live"
 

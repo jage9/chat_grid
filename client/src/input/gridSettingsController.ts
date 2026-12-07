@@ -20,14 +20,13 @@ export function createGridSettingsController(deps: {
   status: (message: string) => void;
   blip: () => void;
   cue: (success: boolean) => void;
-  back: () => void;
+  back: (announce?: boolean) => void;
   focusGrid: () => void;
   applyTextInputEdit: (code: string, key: string, maxLength: number, ctrlKey?: boolean, replace?: boolean) => void;
   setReplaceTextOnNextType: (replace: boolean) => void;
 }) {
   let available = false;
   let activeCoordinates: CoordinateEditorRequest | null = null;
-  let coordinateDraft = '';
   let coordinateCompletion: ((ok: boolean, message: string) => void) | null = null;
   let projection: Result | null = null;
   const navigation = createMenuCursor();
@@ -83,7 +82,7 @@ export function createGridSettingsController(deps: {
 
   function value(field: Field): string { return projection?.values[field.id] ?? ''; }
   function validRevision(value: number | undefined): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0; }
-  const revisionUnavailable = 'Grid settings revision is unavailable. Reopen settings before retrying.';
+  const revisionUnavailable = 'Grid settings revision unavailable. Reopen settings.';
 
   function result(message: Result) {
     if (!pending || message.requestId !== pending.id || deps.state.mode !== pending.mode) return;
@@ -97,7 +96,7 @@ export function createGridSettingsController(deps: {
     if (coordinateCompletion && (!offeredField || offeredField.editable === false)) {
       fieldEditor.reset(); activeCoordinates = null; coordinateCompletion = null;
       if (message.fields.length) deps.state.mode = 'adminGridSettings';
-      else { reset(); deps.back(); }
+      else { reset(); deps.back(false); }
       deps.status(message.message || 'This property is no longer editable.'); deps.cue(message.ok); return;
     }
     if (message.fields.length && !validRevision(message.revision)) {
@@ -105,22 +104,19 @@ export function createGridSettingsController(deps: {
         const complete = coordinateCompletion; coordinateCompletion = null;
         complete(false, revisionUnavailable); deps.cue(false); return;
       }
-      if (editing && fieldEditor.reject(`${revisionUnavailable} Your draft: ${deps.state.nicknameInput}.`, fieldEditor.revision)) return;
+      if (editing && fieldEditor.reject(revisionUnavailable, fieldEditor.revision)) return;
       deps.status(revisionUnavailable); deps.cue(false); return;
     }
     if (coordinateCompletion && message.fields.length && message.revision !== undefined) {
       const complete = coordinateCompletion; coordinateCompletion = null;
       if (!message.ok && stale) coordinateRevision = message.revision;
-      const feedback = !message.ok && stale
-        ? `${message.message} Current coordinates: ${message.values[fieldId ?? ''] ?? ''}. Your draft: ${coordinateDraft}.`
-        : message.message;
-      complete(message.ok, message.ok ? message.values[fieldId ?? ''] ?? message.message : feedback);
+      complete(message.ok, message.ok ? message.values[fieldId ?? ''] ?? message.message : message.message);
       deps.cue(message.ok);
       return;
     }
     if (!message.fields.length || message.revision === undefined) {
       reset();
-      deps.back();
+      deps.back(false);
       deps.status(message.message);
       deps.cue(false);
       return;
@@ -131,7 +127,7 @@ export function createGridSettingsController(deps: {
       if (field && field.editable !== false && fieldEditor.reject(message.message, String(message.revision), value(field))) return;
       fieldEditor.reset(); clearEditing();
       deps.state.mode = 'adminGridSettings';
-      deps.status(`${message.message} ${field ? formatPropertyRow(field.label, value(field), ', ') : ''}`.trim());
+      deps.status(message.message);
       deps.focusGrid(); deps.cue(false); return;
     }
     const accepted = fieldId ? message.values[fieldId] : '';
@@ -180,7 +176,7 @@ export function createGridSettingsController(deps: {
               if (!offered || offered.editable === false) { complete(false, 'This property is no longer editable.'); return; }
               const id = `grid-settings-${++sequence}`;
               pending = { id, action: 'set', mode: deps.state.mode, field: field.id, revision: coordinateRevision };
-              coordinateDraft = draft; coordinateCompletion = complete;
+              coordinateCompletion = complete;
               deps.send({ type: 'grid_settings', action: 'set', requestId: id, field: field.id, value: draft, expectedRevision: coordinateRevision });
             }, onClose: onSelect };
           activeCoordinates = request; deps.openCoordinates!(request);

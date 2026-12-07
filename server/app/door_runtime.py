@@ -211,7 +211,7 @@ class DoorRuntime:
         wall, door = self._find(packet.structureId, packet.doorId)
         side = self.structures.door_side(wall, door, client)
         if packet.revision is not None and packet.revision != door.revision:
-            raise StructureError("Door changed. Try again.")
+            raise StructureError("Door changed. Review and retry.")
         if packet.action == "interact":
             if packet.manualLock:
                 operation = "unlock" if door.isLocked else "lock"
@@ -228,7 +228,7 @@ class DoorRuntime:
                     else session.opening_request_id
                 )
                 if not supplied or supplied != expected:
-                    raise StructureError("Keypad session changed. Try again.")
+                    raise StructureError("Keypad session changed. Reopen the keypad.")
                 del self.sessions[door.id]
             return self._result(packet, "Cancelled.", session_id=packet.keypadSessionId)
         if packet.action == "keypad_digit":
@@ -345,13 +345,13 @@ class DoorRuntime:
                 "Start keypad entry first." if session is None else "Keypad in use."
             )
         if packet.keypadSessionId != session.session_id:
-            raise StructureError("Keypad session changed. Try again.")
+            raise StructureError("Keypad session changed. Reopen the keypad.")
         if (
             not client.authenticated
             or not client.world_ready
             or session.revision != door.revision
         ):
-            raise StructureError("Door or keypad session changed. Try again.")
+            raise StructureError("Door or keypad session changed. Reopen controls.")
         if session.checking:
             raise StructureError("PIN submission is already being checked.")
         return session
@@ -425,7 +425,7 @@ class DoorRuntime:
             or not client.authenticated
             or not client.world_ready
         ):
-            raise StructureError("Door or keypad session changed. Try again.")
+            raise StructureError("Door or keypad session changed. Reopen controls.")
         self.sessions.pop(door.id, None)
         self.structures.door_side(wall, door, client)
         if session.action == "lock" and door.isOpen:
@@ -465,7 +465,7 @@ class DoorRuntime:
         else:
             _, original = self._find(wall.id, packet.doorId)
             if packet.revision is not None and packet.revision != original.revision:
-                raise StructureError("Door changed. Try again.")
+                raise StructureError("Door changed. Review and retry.")
             door = next(door for door in updated.doors if door.id == packet.doorId)
         if packet.action == "remove":
             updated.doors.remove(door)
@@ -527,7 +527,7 @@ class DoorRuntime:
                 verifier = await asyncio.to_thread(self._hasher.hash, packet.pin)
         current = self.structures.structures.get(wall.id)
         if not can_edit() or current is not wall or wall.model_dump() != before:
-            raise StructureError("Wall or permission changed. Try again.")
+            raise StructureError("Wall or permission changed. Review and retry.")
         if packet.action == "remove":
             self.structures.door_pins.pop(door.id, None)
         elif packet.pin is not None:

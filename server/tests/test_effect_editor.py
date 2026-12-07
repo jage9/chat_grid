@@ -338,7 +338,7 @@ async def test_environment_effects_use_shared_editor_and_recheck_revision_permis
     stale = await edit(
         world, actor, target, entity.id, "0", "remove", opened["revision"]
     )
-    assert stale["message"] == "Effects changed. Review the current chain."
+    assert stale["message"] == "Effects changed. Review and retry."
     assert len(entity.effects) == 1
     actor.permissions = set()
     denied = await edit(

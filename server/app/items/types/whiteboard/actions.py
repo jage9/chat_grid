@@ -39,7 +39,7 @@ def change_entries(
     if (action == "replace" or expected_text is not None) and entries[index][
         "text"
     ] != expected_text:
-        raise ValueError("That message has changed. Read it again and retry.")
+        raise ValueError("Message changed. Review and retry.")
     if action == "replace":
         entries[index] = {**entries[index], "text": cleaned_text}
     else:
@@ -127,7 +127,7 @@ def interact(
     if entry is None:
         raise ValueError("That message has already been erased.")
     if entry["text"] != action.data.get("expectedText"):
-        raise ValueError("That message has changed. Read it again and retry.")
+        raise ValueError("Message changed. Review and retry.")
     context = action.data
     back = Action(id="entry", data=context)
     if action.id == "entry":

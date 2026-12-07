@@ -275,7 +275,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
             select: value => {
               if (!current()) { openList(); deps.updateStatus('Platform no longer exists.'); deps.cancel(); return; }
               deps.state.ui.mode = 'worldBuilderPlatformActions';
-              fieldEditor.submitChoice({ id: property, value, revision, active: () => objectId === selectedId && allowed(),
+              fieldEditor.submitChoice({ id: property, active: () => objectId === selectedId && allowed(),
                 submit: () => setProperty(property, value, revision) });
               if (draft) fieldEditor.accepted();
             },

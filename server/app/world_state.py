@@ -715,9 +715,7 @@ class WorldStateStore:
 
         manifest, candidate = self._read(identifier)
         if fingerprint != self.fingerprint():
-            raise CheckpointError(
-                "The world changed since preview. Preview this checkpoint again."
-            )
+            raise CheckpointError("World changed. Preview again.")
         backup = self.capture("Before restore", creator)
         if self.generations is None:
             raise CheckpointError("Persistent world storage is unavailable.")

@@ -93,9 +93,7 @@ async def handle(
                 raise error(f"Choose {_article(noun)} {noun} to inspect.")
         elif packet.action == "set":
             if entity is not None and packet.expectedRevision != revision(entity):
-                raise error(
-                    f"This {noun} changed. Review its current values and try again."
-                )
+                raise error(f"{title} changed. Review and retry.")
             base = entity or kind.candidate(packet.draft or {})
             if entity is None:
                 entity = base
@@ -177,9 +175,7 @@ async def delete(
         if current is None:
             raise kind.error(f"{kind.noun.capitalize()} not found.")
         if expected_revision != revision(current):
-            raise kind.error(
-                "This object changed. Review its current values and try again."
-            )
+            raise kind.error(f"{kind.noun.capitalize()} changed. Review and retry.")
         kind.guard(current, None)
         removed = kind.remove(entity_id)
         services.save()

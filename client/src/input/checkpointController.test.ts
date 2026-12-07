@@ -150,9 +150,17 @@ describe('manual checkpoint controls', () => {
     test.confirmation.handleInput('ArrowDown', 'ArrowDown');
     test.confirmation.handleInput('Enter', 'Enter');
     expect(test.send).toHaveBeenLastCalledWith({ type: 'checkpoint_action', requestId: expect.any(String), action: 'restore', checkpointId: 'saved', worldRevision: 'current-revision' });
-    test.result({ type: 'checkpoint_result', ok: false, action: 'restore', message: 'World changed. Review the new preview.', preview: { ...preview, worldRevision: 'new-revision' } });
+    const refreshed = { ...preview, worldRevision: 'new-revision', summary: 'A new item will be removed.' };
+    test.updateStatus.mockClear();
+    test.result({ type: 'checkpoint_result', ok: false, action: 'restore', message: 'World changed. Review and retry.', preview: refreshed });
     expect(test.state.ui.mode).toBe('checkpointPreview');
-    expect(test.updateStatus).toHaveBeenLastCalledWith('World changed. Review the new preview.');
+    expect(test.updateStatus).toHaveBeenCalledExactlyOnceWith('World changed. Review and retry.');
+    test.key('ArrowUp'); test.key('Space', ' ');
+    expect(test.updateStatus).toHaveBeenLastCalledWith(refreshed.summary);
+    test.key('ArrowDown'); test.key('Enter');
+    test.confirmation.handleInput('ArrowDown', 'ArrowDown');
+    test.confirmation.handleInput('Enter', 'Enter');
+    expect(test.send.mock.lastCall![0]).toMatchObject({ action: 'restore', worldRevision: 'new-revision' });
   });
   it('pages explicitly and hides capture and restore from view-only users', () => {
     const test = setup(['view']);

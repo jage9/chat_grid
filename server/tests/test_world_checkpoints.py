@@ -455,7 +455,7 @@ def test_stale_preview_and_corrupt_checkpoint_preserve_live_world(tmp_path):
     regions.regions["new"] = NamedRegion(
         id="new", name="New", floorZ=0, startX=1, startY=1, endX=2, endY=2
     )
-    with pytest.raises(CheckpointError, match="world changed"):
+    with pytest.raises(CheckpointError, match=r"World changed\. Preview again\."):
         store.restore(checkpoint["id"], preview["worldRevision"], "builder")
     assert len(regions.regions) == 1
     assert store.root is not None

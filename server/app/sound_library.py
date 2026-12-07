@@ -439,9 +439,7 @@ class SoundLibrary:
                 replacement = await self._linked_resource(request, resource)
                 self._require(capabilities()[0])
                 if self.find(resource.id) != resource:
-                    raise SoundSourceError(
-                        "The sound changed while you were editing it."
-                    )
+                    raise SoundSourceError("Sound changed. Review and retry.")
                 if replacement.kind != resource.kind and usages(resource.id):
                     raise SoundSourceError(
                         "Choose the same source type while this sound is in use."
@@ -452,9 +450,7 @@ class SoundLibrary:
                 replacement = await self._test(resource, keep_invalid=True)
                 self._require(self._can_modify(resource, capabilities()))
                 if self.find(resource.id) != resource:
-                    raise SoundSourceError(
-                        "The sound changed while it was being tested."
-                    )
+                    raise SoundSourceError("Sound changed. Review and retry.")
                 result.message = replacement.warning or "Sound source is available."
                 result.ok = replacement.warning is None
                 if replacement == resource:
@@ -630,7 +626,7 @@ class SoundLibrary:
             upload.previous is not None
             and self.find(upload.previous.id) != upload.previous
         ):
-            raise SoundSourceError("The sound changed while you were uploading.")
+            raise SoundSourceError("Sound changed. Review and retry.")
         identifier = upload.previous.id if upload.previous else uuid4().hex
         if upload.filename.lower().endswith((".m3u", ".m3u8", ".pls")):
             with upload.path.open("rb") as stream:

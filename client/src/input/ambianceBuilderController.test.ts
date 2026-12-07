@@ -126,8 +126,8 @@ describe('ambiance field projections', () => {
     test.controller.handleAmbianceActions('ArrowRight', 'ArrowRight');
     expect(test.send.mock.lastCall![0]).toMatchObject({ field: 'floorZ', operation: 'next', expectedRevision: '2' });
     test.area.floorZ = -20;
-    test.reply(false, 'This object changed. Review its current values and try again.');
-    expect(test.status).toHaveBeenLastCalledWith('This object changed. Review its current values and try again.');
+    test.reply(false, 'Ambiance changed. Review and retry.');
+    expect(test.status).toHaveBeenLastCalledWith('Ambiance changed. Review and retry.');
     test.controller.handleAmbianceActions('Enter', 'Enter');
     expect(test.state.ui.nicknameInput).toBe('-20');
   });

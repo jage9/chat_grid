@@ -166,7 +166,7 @@
     "type": "item_action_result",
     "ok": false,
     "action": "update",
-    "message": "Item changed. Review the current value and try again.",
+    "message": "Item changed. Review and retry.",
     "itemId": "switch-item"
   },
   "retry": {

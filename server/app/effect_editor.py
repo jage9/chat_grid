@@ -337,7 +337,7 @@ async def handle(
         }
         edits = bool(packet.action and not packet.action.startswith("open:"))
         if packet.action and packet.revision != token and not quick_voice_adjustment:
-            reply["message"] = "Effects changed. Review the current chain."
+            reply["message"] = "Effects changed. Review and retry."
             page = "chain"
         else:
             if edits and not server._consume_rate_limit(actor, "item_updates"):

@@ -310,7 +310,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
       select: value => {
         if (selectedId && !spec.entities(deps.state).has(selectedId)) { reportMissing(true); return; }
         deps.state.ui.mode = modes.actions;
-        fieldEditor.submitChoice({ id: property, value, revision: expectedRevision,
+        fieldEditor.submitChoice({ id: property,
           active: () => objectId === selectedId && allowed(), submit: () => setProperty(property, value, expectedRevision) });
       },
       cancel: () => { returnToActions(false, () => deps.updateStatus(entries()[navigation.index].label)); },

@@ -312,9 +312,7 @@ async def handle(
                 raise StructureError("Wall not found.")
             expected = revision(parent)
             if packet.expectedRevision != expected:
-                raise StructureError(
-                    "This wall changed. Review its current values and try again."
-                )
+                raise StructureError("Wall changed. Review and retry.")
             position = packet.value
             start = (
                 parent.startX if parent.orientation == "horizontal" else parent.startY
@@ -355,7 +353,7 @@ async def handle(
             if packet.action == "set":
                 if packet.expectedRevision != revision(entity, parent):
                     raise StructureError(
-                        "This object changed. Review its current values and try again."
+                        f"{packet.kind.capitalize()} changed. Review and retry."
                     )
                 row = next(
                     (

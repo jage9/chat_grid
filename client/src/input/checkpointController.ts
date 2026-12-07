@@ -48,13 +48,13 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
   }
 
   const menuRows = () => rowsFor('home');
-  function open() {
+  function open(announce = true) {
     reset();
     const rows = menuRows();
     homeNavigation.open(rows);
     if (!rows.length) { back(); return; }
     deps.state.ui.mode = 'checkpointMenu';
-    deps.announceMenuEntry(title('home'), rows[0].label);
+    if (announce) deps.announceMenuEntry(title('home'), rows[0].label);
   }
   function label(checkpoint: CheckpointSummary): string {
     const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' }).format(checkpoint.createdAt);
@@ -85,10 +85,10 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
   function previewRows(): Row[] {
     return rowsFor('preview').map(row => row.id === 'summary' ? { ...row, tooltip: preview?.summary ?? row.tooltip } : row);
   }
-  function showPreview() {
+  function showPreview(announce = true) {
     deps.state.ui.mode = 'checkpointPreview';
     previewNavigation.reconcile(previewRows());
-    if (preview) deps.updateStatus(summary(preview));
+    if (preview && announce) deps.updateStatus(summary(preview));
   }
   function handleInput(code: string, key: string, ctrlKey = false) {
     if (deps.state.ui.mode === 'checkpointLabel') {
@@ -166,7 +166,7 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
     waiting = false;
     if (!message.ok) {
       if (message.action === 'capture' && fieldEditor.reject(message.message)) return;
-      if (message.preview) { preview = message.preview; showPreview(); }
+      if (message.preview) { preview = message.preview; showPreview(false); }
       deps.updateStatus(message.message);
       deps.cancel();
       return;
@@ -191,12 +191,12 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
     if (restoreDialog && !allowed('restore')) {
       fieldEditor.reset();
       restoreDialog = null;
-      if (allowed('preview')) showPreview();
+      if (allowed('preview')) showPreview(false);
     }
     if (pending && !allowed(pending.action)) reset();
     const mode = deps.state.ui.mode;
     if ((mode === 'checkpointLabel' && !allowed('capture'))
-      || ((mode === 'checkpointList' || mode === 'checkpointPreview') && !allowed('preview'))) open();
+      || ((mode === 'checkpointList' || mode === 'checkpointPreview') && !allowed('preview'))) open(false);
     else if (mode === 'checkpointMenu' && !menuRows().length) { reset(); back(); }
     if (deps.state.ui.mode === 'checkpointMenu') homeNavigation.reconcile(menuRows());
   }

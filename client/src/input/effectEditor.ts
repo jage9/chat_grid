@@ -36,6 +36,7 @@ export function createEffectEditor(deps: {
   let pendingAdjustment = false;
   let owner = 0;
   let editing = false;
+  let retainedDraft: { page: string; effect: EffectStage['effect']; field: string; value: string } | undefined;
   let quickPending = false;
   const quickQueue: Array<{ stage: number; direction: 'next' | 'previous' }> = [];
 
@@ -48,7 +49,7 @@ export function createEffectEditor(deps: {
     deps.send({ type: 'effect_editor', target, targetId: id, page, action, revision,
       requestId, ...(value === undefined ? {} : { value }), ...(target === 'voice' ? { voice: deps.voice() } : {}) });
   }
-  function reset() { owner += 1; deps.stopPreview(); requests.reset(); pendingAdjustment = false; result = undefined; chainNavigation.reset(); fieldNavigation.reset(); fieldEditor?.reset(); editing = false; quickPending = false; quickQueue.length = 0; }
+  function reset() { owner += 1; deps.stopPreview(); requests.reset(); pendingAdjustment = false; result = undefined; chainNavigation.reset(); fieldNavigation.reset(); fieldEditor?.reset(); retainedDraft = undefined; editing = false; quickPending = false; quickQueue.length = 0; }
   function sendQuick() {
     const next = quickQueue.shift();
     if (!next) return;
@@ -124,13 +125,19 @@ export function createEffectEditor(deps: {
         const currentField = message.rows.find(row => row.id === fieldEditor?.field);
         if (last?.page === message.page && currentField?.edit && message.revision && fieldEditor?.submitted) {
           result = message; navigation().reconcile(message.rows);
-          if (fieldEditor.reject(message.message, message.revision, currentField.displayValue)) return;
+          if (fieldEditor.reject(message.message, message.revision, currentField.value)) return;
         }
         reset(); close(); deps.status(message.message); deps.cancel(); return;
       }
-      const chainReview = adjusted && !!message.message && last?.page !== 'chain' && message.page === 'chain';
-      if (chainReview) requests.clearSteps();
-      const unsavedDraft = chainReview && fieldEditor?.submitted ? deps.text?.state.nicknameInput : undefined;
+      const chainReview = Boolean(message.message) && message.page === 'chain';
+      if (chainReview) {
+        requests.clearSteps();
+        const stage = last?.chain[Number(last.page)];
+        const field = fieldEditor?.field;
+        if (last && stage && field && fieldEditor?.submitted && deps.text) {
+          retainedDraft = { page: last.page, effect: stage.effect, field, value: deps.text.state.nicknameInput };
+        }
+      }
       result = message;
       if (last?.page === message.page || message.page === 'chain') navigation().reconcile(message.rows);
       else navigation().open(message.rows);
@@ -138,14 +145,14 @@ export function createEffectEditor(deps: {
 
       if (target === 'voice') deps.applyVoice(message.chain, /^\d+$/.test(message.page) ? Number(message.page) : undefined);
       deps.updatePreview(message.chain);
+      if (chainReview) { fieldEditor?.accepted(); deps.status(message.message); deps.cancel(); return; }
       const row = message.rows[navigation().index];
       if (adjusted && !message.message && last?.page === message.page && row?.displayValue !== undefined) {
         if (fieldEditor) fieldEditor.confirm(row.displayValue);
         else announcePropertyAdjustment({ updateStatus: deps.status, cue: () => deps.blip() }, row.displayValue);
       } else {
         fieldEditor?.accepted();
-        const draftReview = unsavedDraft === undefined ? '' : `Your unsaved draft: ${unsavedDraft}. Review the current chain before editing again.`;
-        deps.status([message.message, draftReview, last?.page === message.page ? '' : message.title, row?.label].filter(Boolean).join(', '));
+        deps.status([message.message, last?.page === message.page ? '' : message.title, row?.label].filter(Boolean).join(', '));
       }
       sendQueuedStep();
       if (!pending() && quickQueue.length) sendQuick();
@@ -172,7 +179,11 @@ export function createEffectEditor(deps: {
       const row = result.rows[navigation().index];
       if (code === 'Enter' && row?.edit && fieldEditor) {
         const page = result.page, fieldId = row.id, opened = owner;
+        const retry = retainedDraft?.page === page && retainedDraft.field === fieldId
+          && retainedDraft.effect === result.chain[Number(page)]?.effect ? retainedDraft : undefined;
+        if (retry) retainedDraft = undefined;
         fieldEditor.open({ id: fieldId, label: row.name ?? row.label, value: row.value ?? '', revision: result.revision,
+          initialText: retry?.value,
           metadata: () => result?.page === page ? result.rows.find(field => field.id === fieldId) : undefined,
           active: () => opened === owner && deps.active() && result?.page === page,
           submit: (value, revision) => {

@@ -205,9 +205,7 @@ class BuilderDomain:
                     "Use the current door controls or property editor."
                 )
             if packet.action in {"interact", "remove"} and packet.revision is None:
-                raise StructureError(
-                    "Door changed. Review its current controls and try again."
-                )
+                raise StructureError("Door changed. Review and retry.")
             if not self.services.consume(client, "item_updates"):
                 raise StructureError("You are changing doors too quickly. Please wait.")
             result = await self.services.door_runtime.handle(
@@ -303,9 +301,7 @@ class BuilderDomain:
             if current is None:
                 raise StructureError("Wall not found.")
             if packet.expectedRevision != builder_authoring.revision(current):
-                raise StructureError(
-                    "This object changed. Review its current values and try again."
-                )
+                raise StructureError("Wall changed. Review and retry.")
             removed = service.remove(current.id)
             return _Change(
                 removed.id,
@@ -369,9 +365,7 @@ class BuilderDomain:
             if current is None:
                 raise AmbianceError("Ambiance not found.")
             if packet.expectedRevision != builder_authoring.revision(current):
-                raise AmbianceError(
-                    "This object changed. Review its current values and try again."
-                )
+                raise AmbianceError("Ambiance changed. Review and retry.")
             removed = service.remove(current.id)
             return _Change(
                 removed.id,
