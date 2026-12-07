@@ -40,6 +40,57 @@ async def interest(world, listener, playback_id, action="begin"):
     return world.transport.last_packet_of_type(listener, WorldSoundInterestResultPacket)
 
 
+async def test_empty_index_and_distant_wall_deliver_identical_acoustic_packets(
+    make_world,
+):
+    async def packets(with_wall):
+        world = make_world(structure_presets={"solid": {"soundTransmission": 0}})
+        server = world.server
+        listener = world.join("Listener", client_id="listener", x=0, y=0)
+        cabin = server.item_service.default_item(listener, "elevator")
+        cabin.id, cabin.x, cabin.y = "car", 2, 0
+        cabin.params.update(currentZ=0, state="idle")
+        server.item_service.add_item(cabin)
+        if with_wall:
+            builder = world.join("Builder", x=20, y=20)
+            server.structure_service.add_wall(
+                builder, preset_id="solid", direction="east"
+            )
+
+        emitted = []
+        for idx, (zone, z, x) in enumerate(
+            [
+                ("floor:0", 0, 2),
+                ("elevator:car", 0, 2),
+                ("floor:1", 1, 2),
+                ("floor:0", 0, 1000),
+            ]
+        ):
+            packet = WorldSoundPacket(
+                type="world_sound",
+                sound="/sounds/test.ogg",
+                playbackId=f"sound-{idx}",
+                x=x,
+                y=0,
+                z=z,
+                acousticZoneId=zone,
+            )
+            await server.delivery.send(listener, packet)
+            emitted.append(
+                world.transport.last_packet_of_type(listener, WorldSoundPacket)
+            )
+        assert [event.acousticAdmission for event in emitted] == [
+            "accepted",
+            "accepted",
+            "accepted",
+            "denied",
+        ]
+        assert emitted[1].acousticPlan.barriers[0].soundTransmission == 0.25
+        return [event.model_dump_json(exclude_none=True) for event in emitted]
+
+    assert await packets(with_wall=False) == await packets(with_wall=True)
+
+
 async def test_more_than_128_overlaps_survive_five_minutes_and_wall_transition(
     make_world, monkeypatch
 ):

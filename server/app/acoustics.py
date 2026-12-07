@@ -177,7 +177,7 @@ class AcousticEvaluator:
 
     def wall_mix(self, listener: AcousticPoint, source: AcousticPoint) -> AcousticMix:
         """Trace reciprocal cell-center rays, preserving grazes and closed corners."""
-        if listener.z != source.z:
+        if listener.z != source.z or not self._structures.has_wall_edges:
             return AcousticMix()
         # Math.round in the browser rounds negative halves toward positive infinity.
         x, y = floor(listener.x + 0.5), floor(listener.y + 0.5)

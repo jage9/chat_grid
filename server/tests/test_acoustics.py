@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app.acoustics import AcousticEvaluator, AcousticMix, AcousticPoint
+from app.acoustics import AcousticEvaluator, AcousticMix, AcousticPoint, EnclosurePlan
 from app.models import ElevatorAcousticPhase, WallDoor, WallStructure, WorldItem
 from app.structure_service import StructureService
 from app.world_audio_sources import WorldAudioCatalog, item_sources
@@ -86,6 +86,43 @@ def test_two_curtains_multiply_and_a_fully_blocking_edge_stops_the_path():
     assert evaluator_for(walls, {}).evaluate(a, b) == AcousticMix(0.125, 2200)
     walls[1].soundTransmission = 0
     assert not evaluator_for(walls, {}).can_transmit(a, b)
+
+
+def test_empty_wall_index_skips_tracing_but_tracks_live_walls_and_enclosures(
+    make_world, monkeypatch
+):
+    world = make_world(
+        structure_presets={
+            "curtain": {"soundTransmission": 0.5, "occlusionLowpassHz": 2200}
+        }
+    )
+    actor = world.join("Builder", x=2, y=2)
+    structures = world.server.structure_service
+    zone = "cabin:test"
+    evaluator = AcousticEvaluator(structures, {zone: EnclosurePlan(zone, 0.25, 800, 1)})
+    listener, floor, cabin = point(2, 2), point(4, 2), point(4, 2, zone=zone)
+
+    def empty_index():
+        def unexpected_edge(*args):
+            pytest.fail("An empty wall index must not perform a ray edge lookup")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(structures, "acoustic_wall_at", unexpected_edge)
+            assert evaluator.evaluate(listener, floor) == AcousticMix()
+            assert evaluator.evaluate(listener, cabin) == AcousticMix(0.25, 800)
+            assert evaluator.hearing_plan(listener, cabin, 2) is not None
+            assert evaluator.hearing_plan(listener, cabin, 1) is None
+            assert (
+                evaluator.hearing_plan(listener, point(4, 2, zone="cabin:missing"), 2)
+                is None
+            )
+
+    empty_index()
+    wall = structures.add_wall(actor, preset_id="curtain", direction="east")
+    assert evaluator.evaluate(listener, floor) == AcousticMix(0.5, 2200)
+    assert evaluator.evaluate(listener, cabin) == AcousticMix(0.125, 800)
+    structures.remove(wall.id)
+    empty_index()
 
 
 def test_door_inherits_wall_material_and_opening_removes_its_edge():

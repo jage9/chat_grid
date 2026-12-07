@@ -58,6 +58,11 @@ class StructureService:
         self.door_pins: dict[str, str] = {}
         self.load_state()
 
+    @property
+    def has_wall_edges(self) -> bool:
+        """Return whether the canonical index contains any wall geometry."""
+        return bool(self._edges)
+
     def preset_snapshot(self) -> list[dict[str, object]]:
         """Return deterministic client-safe World Builder preset definitions."""
 
