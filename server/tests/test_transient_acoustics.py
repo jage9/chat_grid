@@ -386,6 +386,19 @@ async def test_budget_denies_new_admission_without_evicting_old_active(make_worl
     await interest(world, listener, first.playbackId)
     for _ in range(4095):
         assert (await issue(world, listener)).acousticAdmission == "accepted"
+    before = world.transport.packets_to(listener)
+    await world.server.delivery.send(
+        listener,
+        WorldSoundPacket(
+            type="world_sound",
+            sound="/sounds/test.ogg",
+            x=1000,
+            y=0,
+            z=0,
+            acousticZoneId="floor:0",
+        ),
+    )
+    assert world.transport.packets_to(listener) == before
     denied = await issue(world, listener)
     assert denied.acousticAdmission == "denied" and denied.acousticPlan is None
     session = world.server.transient_acoustics.sessions[listener.id]

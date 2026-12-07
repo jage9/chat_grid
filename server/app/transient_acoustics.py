@@ -143,6 +143,11 @@ class TransientAcoustics:
                 update={"acousticAdmission": "accepted", "acousticPlan": plan}
             )
         if len(session.pending) + len(session.active) >= MAX_ISSUED:
+            if (
+                self._source(client, event).admission_point(acoustic_point(client))
+                is None
+            ):
+                return None
             return event.model_copy(
                 update={"acousticAdmission": "denied", "acousticPlan": None}
             )
