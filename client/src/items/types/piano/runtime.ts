@@ -1,4 +1,5 @@
 import { itemAudioId } from '../../../audio/worldAudioIdentity';
+import { sourceRegistry } from '../../../audio/sourceRegistry';
 import type { ItemPropertyChange } from '../../itemPropertyEditor';
 import keyboard from './keyboard.json';
 import {
@@ -86,7 +87,7 @@ export class PianoController {
   private readonly activePianoCommandKeys = new Set<string>();
   private readonly activePianoKeyMidi = new Map<string, number>();
   private readonly activePianoHeldOrder: string[] = [];
-  private readonly activeRemotePianoKeys = new Set<string>();
+  private readonly activeRemotePianoKeys = new Map<string, { senderId: string; itemId: string }>();
 
   private helpViewerLines: string[] = [];
   private activePianoItemId: string | null = null;
@@ -95,8 +96,8 @@ export class PianoController {
   private activePianoMonophonicKey: string | null = null;
   private activePianoDemoItemId: string | null = null;
   private controls: PianoControl[] = [];
-  private pianoPreviewTimeoutId: number | null = null;
-  private previewRequest = 0;
+  private previewTimeout: { itemId: string; id: number } | null = null;
+  private pendingPreview: { itemId: string } | null = null;
 
   constructor(deps: PianoControllerDeps) {
     this.deps = deps;
@@ -342,6 +343,7 @@ export class PianoController {
       ? this.deps.audio.resolveSpatialTransmission(initial, listener)
       : { gain: 1, lowpassHz: 20_000 };
     return {
+      ownerId: item.id,
       x: initial.x - listener.x,
       y: initial.y - listener.y,
       z: initial.z - listener.z,
@@ -371,6 +373,7 @@ export class PianoController {
     };
     const acoustic = this.deps.audio.resolveSpatialTransmission(initial, listener);
     return {
+      ownerId: item.id,
       x: initial.x - listener.x,
       y: initial.y - listener.y,
       z: initial.z - listener.z,
@@ -413,7 +416,7 @@ export class PianoController {
     if (note.voiceMode === 'mono') {
       this.stopRemoteNotesForSource(note.senderId, note.itemId);
     }
-    this.activeRemotePianoKeys.add(runtimeKey);
+    this.activeRemotePianoKeys.set(runtimeKey, { senderId: note.senderId, itemId: item.id });
     const listener = this.getListenerPosition();
     const spatial = this.getRemoteSpatialSource(note, item, listener);
     this.pianoSynth.noteOn(
@@ -440,9 +443,8 @@ export class PianoController {
 
   /** Stops all currently active remote piano notes for a sender id. */
   stopAllRemoteNotesForSender(senderId: string): void {
-    const prefix = `${senderId}:`;
-    for (const runtimeKey of Array.from(this.activeRemotePianoKeys)) {
-      if (!runtimeKey.startsWith(prefix)) continue;
+    for (const [runtimeKey, owner] of this.activeRemotePianoKeys) {
+      if (owner.senderId !== senderId) continue;
       this.activeRemotePianoKeys.delete(runtimeKey);
       this.pianoSynth.noteOff(runtimeKey);
     }
@@ -522,14 +524,29 @@ export class PianoController {
 
   /** Stops local/remote piano runtime state and timers, used during disconnect cleanup. */
   cleanup(): void {
-    this.previewRequest += 1;
+    this.cancelPreview();
     this.stopUseMode(false);
     this.activeRemotePianoKeys.clear();
-    if (this.pianoPreviewTimeoutId !== null) {
-      window.clearTimeout(this.pianoPreviewTimeoutId);
-      this.pianoPreviewTimeoutId = null;
-    }
     this.pianoSynth.stopAll();
+  }
+
+  /** Retire the removed piano's notes and previews through their shared owner. */
+  removeItem(itemId: string): void {
+    this.cancelPreview(itemId);
+    const context = this.deps.audio.context;
+    if (context) sourceRegistry(context).releaseOwner(itemId, itemAudioId(itemId, 'instrument'));
+    if (this.activePianoItemId === itemId) this.stopUseMode(false, false);
+    for (const [key, owner] of this.activeRemotePianoKeys) {
+      if (owner.itemId === itemId) this.activeRemotePianoKeys.delete(key);
+    }
+  }
+
+  private cancelPreview(itemId?: string): void {
+    if (itemId === undefined || this.pendingPreview?.itemId === itemId) this.pendingPreview = null;
+    if (this.previewTimeout && (itemId === undefined || this.previewTimeout.itemId === itemId)) {
+      window.clearTimeout(this.previewTimeout.id);
+      this.previewTimeout = null;
+    }
   }
 
   private buildHelpLines(help: HelpData): string[] {
@@ -707,9 +724,11 @@ export class PianoController {
     overrides: Partial<{ instrument: PianoInstrumentId; octave: number; attack: number; decay: number; release: number; brightness: number }>,
   ): Promise<void> {
     if (item.type !== 'piano') return;
-    const request = ++this.previewRequest;
+    const request = { itemId: item.id };
+    this.pendingPreview = request;
     await this.deps.audio.ensureContext();
-    if (request !== this.previewRequest) return;
+    if (this.pendingPreview !== request) return;
+    this.pendingPreview = null;
     const ctx = this.deps.audio.context;
     const destination = this.deps.audio.getOutputDestinationNode();
     if (!ctx || !destination) return;
@@ -736,19 +755,17 @@ export class PianoController {
       { audioCtx: ctx, destination },
       this.getLocalSpatialSource(item, current.emitRange, listener, false),
     );
-    if (this.pianoPreviewTimeoutId !== null) {
-      window.clearTimeout(this.pianoPreviewTimeoutId);
-    }
-    this.pianoPreviewTimeoutId = window.setTimeout(() => {
+    if (this.previewTimeout) window.clearTimeout(this.previewTimeout.id);
+    const id = window.setTimeout(() => {
       this.pianoSynth.noteOff(previewKeyId);
-      this.pianoPreviewTimeoutId = null;
+      this.previewTimeout = null;
     }, 320);
+    this.previewTimeout = { itemId: item.id, id };
   }
 
   private stopRemoteNotesForSource(senderId: string, itemId: string): void {
-    const prefix = `${senderId}:${itemId}:`;
-    for (const runtimeKey of Array.from(this.activeRemotePianoKeys)) {
-      if (!runtimeKey.startsWith(prefix)) continue;
+    for (const [runtimeKey, owner] of this.activeRemotePianoKeys) {
+      if (owner.senderId !== senderId || owner.itemId !== itemId) continue;
       this.activeRemotePianoKeys.delete(runtimeKey);
       this.pianoSynth.noteOff(runtimeKey);
     }

@@ -33,9 +33,10 @@ export class SourceRegistry {
     };
   }
 
-  releaseOwner(ownerId: string): void {
+  /** Release the owner's sources, optionally limited to a single acoustic anchor. */
+  releaseOwner(ownerId: string, acousticAnchorId?: string): void {
     for (const source of [...this.sources.values()]) {
-      if (source.ownerId === ownerId) {
+      if (source.ownerId === ownerId && (acousticAnchorId === undefined || source.acousticAnchorId === acousticAnchorId)) {
         try {
           source.release();
         } catch (error) {

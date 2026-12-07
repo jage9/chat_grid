@@ -217,8 +217,18 @@ export class ItemBehaviorRegistry {
       if (errors.length) console.error('Item audio cleanup failed', new AggregateError(errors));
     } else if (change.collection === 'items') {
       this.updateCarrier(change.id, change.previous?.carrierId, change.current?.carrierId);
-      if (change.current) this.indexAudioItem(change.current);
-      else for (const owner of this.audioIndex.remove(change.id)) owner.runtime.cleanup(change.id);
+      if (change.kind === 'remove') {
+        const errors: unknown[] = [];
+        for (const owner of this.audioIndex.remove(change.id)) {
+          try { owner.runtime.cleanup(change.id); } catch (error) { errors.push(error); }
+        }
+        for (const behavior of this.behaviors) {
+          try { behavior.onItemRemoved?.(change.id); } catch (error) { errors.push(error); }
+        }
+        if (errors.length) console.error('Item audio removal failed', change.id, new AggregateError(errors));
+      } else if (change.current) {
+        this.indexAudioItem(change.current);
+      }
     } else if (change.collection === 'peers'
       && (change.previous?.x !== change.current?.x || change.previous?.y !== change.current?.y)) {
       for (const id of this.carriedAudioItems.get(change.id) ?? []) {
