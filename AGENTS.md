@@ -20,6 +20,17 @@
 - Client build: `cd client && npm run build`
 - Server run: `cd server && cp config.example.toml config.toml && uv run python main.py --config config.toml`
 - Server tests: `cd server && uv run --extra dev pytest`
+- Client tests: `cd client && npm test`. One file: `npx vitest run src/input/gridSettingsController.test.ts`. One server file: `uv run --extra dev pytest tests/test_grid_settings.py`. The same commands work in PowerShell and bash.
+
+## Testing
+Commands, coverage and the latest audit are in [docs/testing.md](docs/testing.md).
+- For new behavior or a bug you can reproduce, write the test first and watch it fail for the reason you expect. Then make it pass and tidy up.
+- Not every change needs a new test. Extend an existing scenario when one already covers the area. A pure refactor should normally pass the existing behavior tests unchanged.
+- Assert what a player, another client or the stored world would notice: announcements, state changes, refusals, saved data and packets on the wire. Don't assert which internal function was called unless that call is the contract, such as a LiveKit permission or a delivery to a client.
+- Use the cheapest layer that would catch the failure. Keep a deliberate check at each boundary, like the generated wire fixtures and the browser suite, but don't repeat the same full assertions at every layer.
+- Keep regression tests for real bugs and important edge cases. Remove a test only because it is redundant or tests behavior that no longer exists, never to hit a number. Never weaken an assertion to get CI green.
+- Prefer real cooperating components when they are cheap. Fake the network, clocks, timers, audio devices and other nondeterministic edges.
+- Before relying on a new test, break the code it guards on purpose and confirm the test fails with a useful message.
 
 ## Coding Style & Naming Conventions
 - TypeScript: strict typing, `camelCase`, small focused modules.
