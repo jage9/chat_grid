@@ -8,7 +8,8 @@ not what a well-behaved browser chooses to play.
 The test drives it with one JSON command per stdin line and reads one JSON
 reply per stdout line:
 
-- ``{"cmd": "frames"}`` returns audible frame counts by publisher identity.
+- ``{"cmd": "frames"}`` returns, by publisher identity, every frame received
+  (``total``) and the frames carrying sound (``audible``).
 - ``{"cmd": "participants"}`` lists the identities LiveKit shows in the room.
 - ``{"cmd": "walk", "x": 30}`` walks east or west until the grid confirms
   that column, and returns the confirmed position.
@@ -37,7 +38,8 @@ def reply(value: object) -> None:
 
 async def main() -> None:
     """Log in, join voice, then serve commands until stdin closes."""
-    frames: Counter[str] = Counter()
+    total: Counter[str] = Counter()
+    audible: Counter[str] = Counter()
     waiters: dict[str, asyncio.Future[dict]] = {}
     room = rtc.Room()
     readers: list[asyncio.Task[None]] = []
@@ -87,8 +89,9 @@ async def main() -> None:
             stream = rtc.AudioStream(track)
             try:
                 async for event in stream:
+                    total[identity] += 1
                     if max(event.frame.data, default=0) > 500:
-                        frames[identity] += 1
+                        audible[identity] += 1
             finally:
                 await stream.aclose()
 
@@ -121,7 +124,12 @@ async def main() -> None:
             while line := await asyncio.to_thread(sys.stdin.readline):
                 command = json.loads(line)
                 if command["cmd"] == "frames":
-                    reply(dict(frames))
+                    reply(
+                        {
+                            identity: {"total": total[identity], "audible": count}
+                            for identity, count in (total | audible).items()
+                        }
+                    )
                     continue
                 if command["cmd"] == "participants":
                     reply(list(room.remote_participants))

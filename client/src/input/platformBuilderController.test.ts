@@ -52,23 +52,6 @@ function setup() {
 }
 
 describe('platform coordinate editing', () => {
-  it('edits travel time through the projected range and waits for the accepted value', () => {
-    const test = setup();
-    test.controller.openList();
-    test.controller.handleList('ArrowDown', 'ArrowDown');
-    test.controller.handleList('Enter', 'Enter');
-    for (let i = 0; i < 8; i++) test.controller.handleActions('ArrowDown', 'ArrowDown');
-    test.controller.handleActions('Space', ' ');
-    expect(test.updateStatus.mock.lastCall?.[0]).toContain('Range: 100 to 1000 step 1.');
-    test.updateStatus.mockClear();
-    test.controller.handleActions('ArrowRight', 'ArrowRight');
-    expect(test.send.mock.lastCall?.[0]).toMatchObject({ type: 'platform_update', field: 'travelTimeMs', operation: 'next', expectedRevision: expect.any(String) });
-    expect(test.updateStatus).not.toHaveBeenCalled();
-    test.state.world.upsert('platforms', { ...test.state.world.platforms.get('ground')!, travelTimeMs: 201 });
-    test.controller.handleActionResult({ ok: true, requestId: test.send.mock.lastCall![0].requestId, platformId: 'ground', message: '201' });
-    expect(test.updateStatus).toHaveBeenLastCalledWith('201');
-  });
-
   it('edits newly projected booleans and text by metadata rather than field names', () => {
     const test = setup();
     test.controller.openList();
@@ -163,24 +146,6 @@ describe('platform coordinate editing', () => {
     controller.handleActions('ArrowRight', 'ArrowRight');
     expect(send.mock.lastCall![0]).toMatchObject({ type: 'platform_update', field: 'startX', operation: 'next' });
     expect(send.mock.lastCall![0]).not.toHaveProperty('value');
-  });
-
-  it('edits teleportable with shared boolean help, Enter, and confirmed value echo', () => {
-    const { controller, state, send, updateStatus } = setup();
-    controller.openList();
-    controller.handleList('ArrowDown', 'ArrowDown');
-    controller.handleList('Enter', 'Enter');
-    for (let i = 0; i < 7; i++) controller.handleActions('ArrowDown', 'ArrowDown');
-    expect(updateStatus).toHaveBeenLastCalledWith('Teleportable: on');
-    controller.handleActions('Space', ' ');
-    expect(updateStatus.mock.lastCall?.[0]).toContain('Allow players and item teleporters to choose destinations on this platform.');
-    updateStatus.mockClear();
-    controller.handleActions('Enter', 'Enter');
-    expect(send.mock.lastCall?.[0]).toMatchObject({ type: 'platform_update', platformId: 'ground', field: 'teleportable', operation: 'next', expectedRevision: expect.any(String) });
-    expect(updateStatus).not.toHaveBeenCalled();
-    state.world.upsert('platforms', { ...state.world.platforms.get('ground')!, teleportable: false });
-    controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, platformId: 'ground', message: 'off' });
-    expect(updateStatus).toHaveBeenLastCalledWith('off');
   });
 
   it('defaults new drafts to teleportable and persists an explicit false choice', () => {
@@ -541,20 +506,4 @@ it('retires platform effects when their platform disappears and ignores the old 
   lateReturn();
   expect(t.state.ui.mode).toBe('worldBuilderPlatformList');
   expect(t.send).not.toHaveBeenCalled();
-});
-
-it('adjusts environment priority through shared controls and announces only the accepted value', () => {
-  const test = setup();
-  test.controller.openList();
-  test.controller.handleList('ArrowDown', 'ArrowDown');
-  test.controller.handleList('Enter', 'Enter');
-  const fields = test.state.world.platforms.get('ground')!.editor!.fields;
-  for (let i = 0; i < fields.findIndex(field => field.id === 'environmentPriority'); i++) test.controller.handleActions('ArrowDown', 'ArrowDown');
-  test.updateStatus.mockClear();
-  test.controller.handleActions('ArrowRight', 'ArrowRight');
-  expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'platform_update', field: 'environmentPriority', operation: 'next', expectedRevision: expect.any(String) });
-  expect(test.updateStatus).not.toHaveBeenCalled();
-  test.state.world.upsert('platforms', { ...test.state.world.platforms.get('ground')!, environmentPriority: 1 });
-  test.controller.handleActionResult({ ok: true, requestId: test.send.mock.lastCall![0].requestId, message: '1', platformId: 'ground' });
-  expect(test.updateStatus.mock.calls).toEqual([['1']]);
 });

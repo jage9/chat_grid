@@ -31,20 +31,21 @@ async function trackSentAudio(page: Page) {
 
 /** LiveKit forwards new audible frames from this publisher within the timeout. */
 async function hears(receiver: Receiver, identity: string) {
-  const before = await receiver.frames(identity);
-  await expect.poll(() => receiver.frames(identity), { timeout: 10_000 }).toBeGreaterThan(before + 20);
+  const before = (await receiver.frames(identity)).audible;
+  await expect.poll(async () => (await receiver.frames(identity)).audible, { timeout: 10_000 }).toBeGreaterThan(before + 20);
 }
 
 /**
- * Nothing new arrives during a quiet window, while the receiver keeps
- * requesting the track. The settle time lets in-flight frames drain first.
+ * LiveKit delivers no frames at all, silent or audible, during a quiet window
+ * while the receiver keeps requesting the track. The settle time lets
+ * in-flight frames drain first. Returns the bytes the browser sent meanwhile.
  */
 async function silent(receiver: Receiver, identity: string, sending: () => Promise<number>) {
   await new Promise(resolve => setTimeout(resolve, 1500));
   const frames = await receiver.frames(identity);
   const sent = await sending();
   await new Promise(resolve => setTimeout(resolve, 2000));
-  expect(await receiver.frames(identity)).toBe(frames);
+  expect(await receiver.frames(identity)).toEqual(frames);
   return (await sending()) - sent;
 }
 
@@ -86,7 +87,7 @@ test('grid range, walls, permissions and sessions decide what LiveKit forwards',
     // Initial denial: the browser publishes, LiveKit forwards nothing.
     await expect.poll(sending).toBeGreaterThan(0);
     expect(await silent(receiver, publisher, sending)).toBeGreaterThan(0);
-    expect(await receiver.frames(publisher)).toBe(0);
+    expect(await receiver.frames(publisher)).toEqual({ total: 0, audible: 0 });
 
     // Grant by walking into range.
     await receiver.walk(x + 3);
@@ -105,13 +106,14 @@ test('grid range, walls, permissions and sessions decide what LiveKit forwards',
     // A blocking wall revokes; removing it regrants.
     barrier = await wall(receiver, 'brick');
     await expect.poll(() => latest(app.received('voice_acoustics'))?.allowedListenerIds).not.toContain(receiver.id);
-    await silent(receiver, publisher, sending);
+    // The browser keeps publishing; only the grid's geometry stops forwarding.
+    expect(await silent(receiver, publisher, sending)).toBeGreaterThan(0);
     await removeWall(receiver, barrier);
     await hears(receiver, publisher);
 
     // Walking out of range revokes; walking back regrants.
     await receiver.walk(x + 12);
-    await silent(receiver, publisher, sending);
+    expect(await silent(receiver, publisher, sending)).toBeGreaterThan(0);
     await receiver.walk(x + 3);
     await hears(receiver, publisher);
 
