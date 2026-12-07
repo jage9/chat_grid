@@ -46,6 +46,8 @@ Client time is mostly environment setup and imports; the tests themselves take u
 - The 306 request cases and 15 recorded sessions each check a distinct request schema or a real server flow.
 - `test_auth_login_uses_hash_offload` checks which function ran, but that is the contract: password hashing must stay off the event loop.
 - The large `test_server_message_handling.py` covers many unrelated handlers. They are not duplicates, so splitting the file would only move code around.
+- The editor and menu controllers each check what their own screen announces on focus, adjustment, confirmation and Space help. That looks repetitive, but AGENTS.md asks for it per screen, because each screen wires the shared controls separately.
+- Only four client tests replace a module: the LiveKit client (an external service), the piano synth inside the piano item runtime (Web Audio), the spatial mixer inside the synth tests, and the interaction behavior in the registry ordering test. Each stands in for something expensive or beside the point of that test.
 
 ### Fault checks
 
