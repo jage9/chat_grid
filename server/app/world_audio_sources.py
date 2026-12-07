@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from math import dist, isfinite
 
 from .acoustics import AcousticEnclosure, AcousticPoint
+from .item_geometry import item_bounds, occupied_elevations
 from .protocol_models.spaces import AmbianceRegion
 from .protocol_models.items import WorldItem
 from .spatial_volumes import Bounds, SpatialVolumes
@@ -92,18 +93,16 @@ class WorldAudioSource:
 
 def item_source_bounds(item: WorldItem) -> tuple[Bounds, tuple[float, ...]]:
     """Share nearest-point placement between continuous and item-use events."""
-    floors = tuple(
-        float(z)
-        for z in item.params.get("floorZs", ())
-        if isinstance(z, (int, float)) and isfinite(z)
-    )
+    levels = occupied_elevations(item)
+    floors = tuple(float(z) for z in levels) if levels is not None else ()
+    start_x, start_y, start_z, end_x, end_y, end_z = item_bounds(item)
     bounds = Bounds(
-        item.x,
-        item.y,
-        min(floors, default=item.z),
-        item.endX if item.endX is not None else item.x,
-        item.endY if item.endY is not None else item.y,
-        max(floors, default=item.endZ if item.endZ is not None else item.z),
+        start_x,
+        start_y,
+        min(floors, default=start_z),
+        end_x,
+        end_y,
+        max(floors, default=end_z),
     )
     return bounds, floors
 
