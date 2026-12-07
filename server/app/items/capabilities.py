@@ -66,8 +66,13 @@ class ItemCapability:
         )
 
 
-def _synchronous(callback: Callable, arity: int, description: str) -> None:
-    if not callable(callback) or iscoroutinefunction(callback):
+def validate_sync_callback(callback: Callable, arity: int, description: str) -> None:
+    """Require a synchronous callable accepting the package contract's arguments."""
+    if (
+        not callable(callback)
+        or iscoroutinefunction(callback)
+        or iscoroutinefunction(getattr(callback, "__call__", None))
+    ):
         raise TypeError(f"{description} must be synchronous and callable.")
     try:
         signature(callback).bind(*(object() for _ in range(arity)))
@@ -113,23 +118,25 @@ def compose_capabilities(
                 )
             owners[key] = capability.name
         if capability.validate is not None:
-            _synchronous(capability.validate, 2, "capability validator")
+            validate_sync_callback(capability.validate, 2, "capability validator")
         if capability.hydrate is not None:
-            _synchronous(capability.hydrate, 3, "capability hydrator")
+            validate_sync_callback(capability.hydrate, 3, "capability hydrator")
             hydrators.append(capability.hydrate)
         if capability.configure_metadata is not None:
-            _synchronous(
+            validate_sync_callback(
                 capability.configure_metadata, 1, "capability metadata adapter"
             )
         if capability.runtime_factory is not None:
-            _synchronous(capability.runtime_factory, 3, "capability runtime factory")
+            validate_sync_callback(
+                capability.runtime_factory, 3, "capability runtime factory"
+            )
         for action in fields(CapabilityActions):
             callback = getattr(capability.actions, action.name)
             if callback is None:
                 continue
             if action.name in actions:
                 raise ValueError(f"Conflicting capability action: {action.name}")
-            _synchronous(
+            validate_sync_callback(
                 callback, 3 if action.name == "interact" else 2, "capability action"
             )
             actions[action.name] = callback
@@ -184,7 +191,7 @@ def compose_capabilities(
     )
     authored_validate: Validator | None = exports["validate_update"]
     if exports.get("hydrate") is not None:
-        _synchronous(exports["hydrate"], 3, "authored hydrator")
+        validate_sync_callback(exports["hydrate"], 3, "authored hydrator")
         hydrators.append(exports["hydrate"])
     if hydrators:
 
@@ -199,16 +206,16 @@ def compose_capabilities(
 
         exports["hydrate"] = hydrate
     if exports.get("occupied_elevations") is not None:
-        _synchronous(exports["occupied_elevations"], 1, "occupied elevations")
+        validate_sync_callback(exports["occupied_elevations"], 1, "occupied elevations")
     if exports.get("hydrate_placement") is not None:
-        _synchronous(exports["hydrate_placement"], 2, "placement hydrator")
+        validate_sync_callback(exports["hydrate_placement"], 2, "placement hydrator")
     if authored_validate is not None:
-        _synchronous(authored_validate, 2, "authored validator")
+        validate_sync_callback(authored_validate, 2, "authored validator")
     elif not any(capability.validate is not None for capability in capabilities):
         raise ValueError("An item must provide authored or capability validation.")
     for name, arity in (("use_item", 2), ("secondary_use_item", 2), ("interact", 3)):
         if exports.get(name) is not None:
-            _synchronous(exports[name], arity, "authored action")
+            validate_sync_callback(exports[name], arity, "authored action")
 
     def validate(item: WorldItem, next_params: dict) -> dict:
         accepted: dict = {}

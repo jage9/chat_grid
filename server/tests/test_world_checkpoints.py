@@ -13,6 +13,7 @@ from app.items import registry
 from app.world_dataset import ItemDataset
 from app.ambiance_service import AmbianceService
 from app.item_catalog import ITEM_DEFINITIONS
+from app.item_type_handlers import ITEM_TYPE_HANDLERS
 from app.item_service import ItemService, MissingItemTypeError
 from app.models import AmbianceRegion, NamedRegion, WallDoor, WallStructure
 from app.region_service import RegionService
@@ -165,6 +166,37 @@ def test_declared_dataset_follows_the_selected_generation_and_warns(
     assert values.state_file == store.active_directory / "widget_values.json"
     _, reloaded, *_ = create_store(path)
     assert reloaded.dataset(extra).songs == values.songs
+
+
+def test_checkpoint_uses_the_packages_staged_placement_validation(
+    tmp_path, make_world, monkeypatch
+):
+    world = make_world(state_file=tmp_path / "items.json")
+    store = world.server.world_store
+    service = world.server.item_service
+    item = service.default_item(world.connect("Builder"), "widget")
+    item.z = -4
+    service.add_item(item)
+    with pytest.raises(CheckpointError, match="invalid world data"):
+        store.capture("Unsupported", "Builder")
+
+    def supported_above(candidate, geometry):
+        if not geometry.contains(candidate.x, candidate.y, candidate.z + 4):
+            raise ValueError("No support above this item.")
+
+    monkeypatch.setitem(
+        ITEM_TYPE_HANDLERS,
+        "widget",
+        replace(ITEM_TYPE_HANDLERS["widget"], hydrate_placement=supported_above),
+    )
+    saved = store.capture("Suspended item", "Builder")
+    service.remove_item(item.id)
+    revision = store.preview(saved["id"])["worldRevision"]
+    store.restore(saved["id"], revision, "Builder")
+    assert service.items[item.id].z == -4
+    service.items[item.id].z = -3
+    with pytest.raises(CheckpointError, match="invalid world data"):
+        store.capture("Invalid package placement", "Builder")
 
 
 def test_dataset_name_collision_fails_before_opening_any_package_file(

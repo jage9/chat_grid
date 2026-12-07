@@ -2,11 +2,17 @@
 
 import json
 from contextlib import contextmanager
+from dataclasses import replace
+from types import SimpleNamespace
+from hashlib import sha256
+import pytest
 
 from app import world_state
+from app.item_type_handlers import ITEM_TYPE_HANDLERS, _legacy_sound_link
+from app.item_types import LegacySoundLink
 from app.item_playback import ItemPlayback
 from app.sound_sources import probe_sound
-from app.sound_library import SoundLibrary, SoundResource, normalize_radio_sources
+from app.sound_library import SoundLibrary, SoundResource, normalize_item_sound_links
 
 
 def seed_radio(world, url, *, title="Old radio"):
@@ -90,7 +96,7 @@ def test_migration_reuses_links_and_keeps_invalid_original_urls():
             params=dict(emitSound="https://audio.example/clip.mp3"),
         ),
     ]
-    items, catalog = normalize_radio_sources(
+    items, catalog = normalize_item_sound_links(
         records, [existing.model_dump(exclude_none=True)]
     )
     assert items[0]["params"]["emitSound"] == "sound:jazz"
@@ -100,13 +106,96 @@ def test_migration_reuses_links_and_keeps_invalid_original_urls():
     assert migrated_http["url"] == "http://audio.example/live"
     recording = next(sound for sound in catalog if sound["url"].endswith("clip.mp3"))
     assert recording["kind"] == "recording"
-    assert normalize_radio_sources(items, catalog) == (items, catalog)
+    assert normalize_item_sound_links(items, catalog) == (items, catalog)
+
+
+def test_another_package_can_link_its_own_field_without_a_radio(
+    make_world, tmp_path, monkeypatch
+):
+    path = tmp_path / "items.json"
+    original = make_world(state_file=path)
+    actor = original.connect("Builder")
+    items = original.server.item_service
+    widget = items.default_item(actor, "widget")
+    target = "https://audio.example/original.ogg"
+    widget.params.update(useSound=target, emitSound="https://audio.example/other")
+    items.add_item(widget)
+    items.save_state()
+    first = make_world(state_file=path).server
+    assert first.items[widget.id].params["useSound"] == target
+    assert not first.sound_library.resources
+
+    def title(record):
+        record["params"]["emitSound"] = "changed while building title"
+        return "Widget recording"
+
+    descriptor = LegacySoundLink("useSound", "widget", title)
+    module = SimpleNamespace(DEFAULT_PARAMS=widget.params, LEGACY_SOUND_LINK=descriptor)
+    monkeypatch.setitem(
+        ITEM_TYPE_HANDLERS,
+        "widget",
+        replace(
+            ITEM_TYPE_HANDLERS["widget"], legacy_sound_link=_legacy_sound_link(module)
+        ),
+    )
+    loaded = make_world(state_file=path).server
+    identifier = "widget-" + sha256(target.encode()).hexdigest()[:32]
+    assert loaded.items[widget.id].params["useSound"] == f"sound:{identifier}"
+    assert loaded.items[widget.id].params["emitSound"] == "https://audio.example/other"
+    sound = loaded.sound_library.find(identifier)
+    assert (sound.name, sound.kind, sound.url) == (
+        "Widget recording",
+        "recording",
+        target,
+    )
+    assert (
+        json.loads(path.read_text())[0]["params"]["useSound"] == f"sound:{identifier}"
+    )
+
+
+def test_resource_collision_and_catalog_limit_preserve_the_original_url(monkeypatch):
+    target = "https://audio.example/legacy.ogg"
+    records = [{"type": "radio_station", "params": {"emitSound": target}}]
+    existing = [
+        dict(
+            id="radio-" + sha256(target.encode()).hexdigest()[:32],
+            name="Existing recording",
+            kind="recording",
+            source="link",
+            url="https://audio.example/other.ogg",
+        )
+    ]
+    assert normalize_item_sound_links(records, existing) == (records, existing)
+    monkeypatch.setattr("app.sound_library.MAX_CATALOG_BYTES", 1)
+    assert normalize_item_sound_links(records, []) == (records, [])
+
+
+def test_malformed_legacy_sound_declarations_fail_at_registration():
+    async def async_title(record):
+        return "Late title"
+
+    class AsyncTitle:
+        __call__ = staticmethod(async_title)
+
+    for descriptor, error in (
+        (LegacySoundLink("absent", "sample", str), ValueError),
+        (LegacySoundLink("source", "../wrong", str), ValueError),
+        (LegacySoundLink("source", "sample", async_title), TypeError),
+        (LegacySoundLink("source", "sample", AsyncTitle()), TypeError),
+        (LegacySoundLink("source", "sample", lambda: "wrong arity"), TypeError),
+    ):
+        with pytest.raises(error):
+            _legacy_sound_link(
+                SimpleNamespace(
+                    DEFAULT_PARAMS={"source": ""}, LEGACY_SOUND_LINK=descriptor
+                )
+            )
 
 
 def test_http_radio_link_survives_catalog_restore_and_remains_playable(world):
     radio = seed_radio(world, "http://bestmidi.com:8000")
     library = world.server.sound_library
-    library.migrate_radios(world.server.item_service)
+    library.migrate_item_sound_links(world.server.item_service)
     reference = world.server.items[radio.id].params["emitSound"]
     assert reference.startswith("sound:radio-")
 
@@ -151,7 +240,7 @@ def test_old_checkpoint_materializes_the_same_library_links_during_restore(
     with monkeypatch.context() as old:
         old.setattr(
             world_state,
-            "normalize_radio_sources",
+            "normalize_item_sound_links",
             lambda items, sounds: (items, sounds),
         )
         checkpoint = store.capture("Before library", "builder")
@@ -175,9 +264,9 @@ def test_failed_catalog_write_leaves_legacy_radio_playable(world, monkeypatch):
 
     with monkeypatch.context() as blocked:
         blocked.setattr(library, "_commit", unavailable)
-        library.migrate_radios(world.server.item_service)
+        library.migrate_item_sound_links(world.server.item_service)
     assert radio.params["emitSound"] == "https://audio.example/live"
     assert library.resources == {}
-    library.migrate_radios(world.server.item_service)
+    library.migrate_item_sound_links(world.server.item_service)
     migrated = world.server.items[radio.id]
     assert library.resolve(migrated.params["emitSound"]) == "https://audio.example/live"

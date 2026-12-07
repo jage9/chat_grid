@@ -6,6 +6,7 @@ import asyncio
 import base64
 import binascii
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -15,6 +16,7 @@ from pathlib import Path, PurePath
 import re
 import time
 from typing import TYPE_CHECKING, Literal
+from types import MappingProxyType
 from uuid import uuid4
 from urllib.parse import urlsplit
 
@@ -85,65 +87,56 @@ class SoundResource(BaseModel):
     mime: str | None = None
 
 
-def normalize_radio_sources(
+def normalize_item_sound_links(
     items: list[dict], sounds: list[dict]
 ) -> tuple[list[dict], list[dict]]:
-    """Materialize existing public radio URLs without contacting their hosts."""
+    """Register package-declared audio URLs without contacting their hosts."""
+    # Packet models import this module before the static item handlers are built.
+    from .item_type_handlers import get_item_type_handler
+
     resources = {entry["id"]: SoundResource.model_validate(entry) for entry in sounds}
     by_url = {
         public_sound_url(resource.url): resource.id
         for resource in resources.values()
         if resource.source == "link" and resource.url
     }
-    normalized = []
-    for original in items:
-        item = original
-        reference = str(original.get("params", {}).get("emitSound", "")).strip()
-        if (
-            original.get("type") == "radio_station"
-            and reference
-            and not reference.startswith("sound:")
-        ):
-            try:
-                url = public_sound_url(reference)
-            except SoundSourceError:
-                normalized.append(item)
+    normalized = list(items)
+    for index, original in enumerate(items):
+        link = get_item_type_handler(original["type"]).legacy_sound_link
+        if link is None:
+            continue
+        reference = str(original.get("params", {}).get(link.parameter, "")).strip()
+        if not reference or reference.startswith("sound:"):
+            continue
+        try:
+            url = public_sound_url(reference)
+        except SoundSourceError:
+            continue
+        identifier = by_url.get(url)
+        if identifier is None:
+            identifier = link.id_prefix + "-" + sha256(url.encode()).hexdigest()[:32]
+            if identifier in resources:
                 continue
-            identifier = by_url.get(url)
-            if identifier is None:
-                identifier = "radio-" + sha256(url.encode()).hexdigest()[:32]
-                if identifier in resources:
-                    normalized.append(item)
-                    continue
-                resource = SoundResource(
-                    id=identifier,
-                    name=str(
-                        original.get("params", {}).get("stationName")
-                        or original.get("title")
-                        or "Radio source"
-                    )[:120],
-                    source="link",
-                    kind="recording"
-                    if urlsplit(url).path.lower().endswith(RECORDING_SUFFIXES)
-                    else "stream",
-                    url=url,
-                )
-                candidate = {**resources, identifier: resource}
-                try:
-                    SoundLibrary._validate_size(candidate)
-                except SoundSourceError:
-                    normalized.append(item)
-                    continue
-                resources = candidate
-                by_url[url] = identifier
-            item = {
-                **original,
-                "params": {
-                    **original.get("params", {}),
-                    "emitSound": f"sound:{identifier}",
-                },
-            }
-        normalized.append(item)
+            resource = SoundResource(
+                id=identifier,
+                name=link.title(MappingProxyType(deepcopy(original)))[:120],
+                source="link",
+                kind="recording"
+                if urlsplit(url).path.lower().endswith(RECORDING_SUFFIXES)
+                else "stream",
+                url=url,
+            )
+            candidate = {**resources, identifier: resource}
+            try:
+                SoundLibrary._validate_size(candidate)
+            except SoundSourceError:
+                continue
+            resources = candidate
+            by_url[url] = identifier
+        normalized[index] = {
+            **original,
+            "params": {**original["params"], link.parameter: f"sound:{identifier}"},
+        }
     return normalized, [
         resource.model_dump(exclude_none=True) for resource in resources.values()
     ]
@@ -266,12 +259,12 @@ class SoundLibrary:
                     self.blob_dir = None
                     self._storage_unreadable = True
 
-    def migrate_radios(self, items: ItemService) -> None:
-        """Persist linked resources before replacing legacy radio assignments."""
+    def migrate_item_sound_links(self, items: ItemService) -> None:
+        """Persist linked resources before replacing legacy item assignments."""
         if self._storage_unreadable:
             return
         current = items.dump_state()
-        normalized, catalog = normalize_radio_sources(current, self.dump_state())
+        normalized, catalog = normalize_item_sound_links(current, self.dump_state())
         if normalized == current:
             return
         # A failure leaves the old URLs playable. A restart repeats this operation
@@ -282,7 +275,7 @@ class SoundLibrary:
             )
         except (OSError, SoundSourceError):
             LOGGER.exception(
-                "Could not register legacy radio sounds; keeping their URLs."
+                "Could not register legacy item sounds; keeping their URLs."
             )
             return
         items.restore_state(normalized)

@@ -6,21 +6,8 @@ from dataclasses import dataclass
 from typing import TypeAlias
 
 from .items.registry import ITEM_MODULES, ITEM_TYPE_ORDER
-from .items.types.clock.definition import (
-    DEFAULT_TIME_ZONE as CLOCK_DEFAULT_TIME_ZONE,
-    TIME_ZONE_OPTIONS as CLOCK_TIME_ZONE_OPTIONS,
-)
-from .items.types.piano.definition import (
-    INSTRUMENT_OPTIONS as PIANO_INSTRUMENT_OPTIONS,
-    VOICE_MODE_OPTIONS as PIANO_VOICE_MODE_OPTIONS,
-)
-from .items.types.radio_station.definition import (
-    CHANNEL_OPTIONS as RADIO_CHANNEL_OPTIONS,
-)
 
 __all__ = [
-    "CLOCK_DEFAULT_TIME_ZONE",
-    "CLOCK_TIME_ZONE_OPTIONS",
     "GLOBAL_ITEM_PROPERTY_METADATA",
     "ITEM_DEFINITIONS",
     "ITEM_TYPE_EDITABLE_PROPERTIES",
@@ -28,9 +15,6 @@ __all__ = [
     "ITEM_TYPE_PROPERTY_METADATA",
     "ITEM_TYPE_SEQUENCE",
     "ITEM_TYPE_TOOLTIPS",
-    "PIANO_INSTRUMENT_OPTIONS",
-    "PIANO_VOICE_MODE_OPTIONS",
-    "RADIO_CHANNEL_OPTIONS",
     "get_item_definition",
     "get_item_global_properties",
     "get_item_interaction_metadata",

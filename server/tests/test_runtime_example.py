@@ -33,6 +33,54 @@ def run_installed_example(tmp_path, sample_name, type_name, script):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_uninstalled_packages_preserve_their_items_and_allow_other_worlds_to_start(
+    tmp_path, make_world
+):
+    path = tmp_path / "items.json"
+    original = make_world(state_file=path)
+    items = original.server.item_service
+    builder = original.connect("Builder")
+    for item_type in ("dice", "piano"):
+        items.add_item(items.default_item(builder, item_type))
+    original.server.world_store.save()
+    before = {f.name: f.read_bytes() for f in tmp_path.glob("*.json")}
+    app = Path(__file__).parents[1] / "app"
+    shutil.copytree(
+        app,
+        tmp_path / "app",
+        ignore=shutil.ignore_patterns("__pycache__", "clock", "piano", "radio_station"),
+    )
+    script = """
+from pathlib import Path
+from app.item_catalog import ITEM_DEFINITIONS
+from app.item_service import MissingItemTypeError
+from app.server import SignalingServer
+assert {'clock', 'piano', 'radio_station'}.isdisjoint(ITEM_DEFINITIONS)
+def start(state_file, auth):
+    return SignalingServer('127.0.0.1', 8765, None, None, state_file=state_file, auth_db_path=Path(auth))
+try:
+    start(Path('items.json'), 'unopened.db')
+except MissingItemTypeError as exc:
+    assert "'piano'" in str(exc)
+else:
+    raise AssertionError("Startup accepted a world with a missing package")
+assert not Path('unopened.db').exists()
+empty = start(None, 'other.db')
+assert 'piano_songs' not in empty.world_store.datasets
+empty.auth_service.close()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert {f.name: f.read_bytes() for f in tmp_path.glob("*.json")} == before
+
+
 def test_discovered_runtime_example_uses_real_dispatch_and_cleanup(tmp_path):
     script = r"""
 import asyncio, json

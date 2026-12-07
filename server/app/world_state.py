@@ -23,11 +23,12 @@ import uuid
 
 from .ambiance_service import AmbianceService
 from .item_service import ItemService, MissingItemTypeError, parse_item_records
+from .item_type_handlers import get_item_type_handler
 from .region_service import RegionService
 from .travelator_service import TravelatorService
 from .incline_service import InclineService
 from .platform_service import PlatformService
-from .sound_library import SoundLibrary, normalize_radio_sources
+from .sound_library import SoundLibrary, normalize_item_sound_links
 from .state_files import _sync_directory, write_json_atomic
 from .structure_service import StructureService
 
@@ -312,7 +313,7 @@ class WorldStateStore:
                 )
 
         if sounds is not None:
-            sounds.migrate_radios(items)
+            sounds.migrate_item_sound_links(items)
 
     def _register_service(
         self,
@@ -384,7 +385,7 @@ class WorldStateStore:
                 name: self.datasets[name].normalize(data[name]) for name in ordered
             }
             if "sounds" in normalized:
-                normalized["items"], normalized["sounds"] = normalize_radio_sources(
+                normalized["items"], normalized["sounds"] = normalize_item_sound_links(
                     cast(list[dict], normalized["items"]),
                     cast(list[dict], normalized["sounds"]),
                 )
@@ -392,8 +393,11 @@ class WorldStateStore:
                 geometry = PlatformService(state_file=None)
                 geometry.restore_state(normalized["platforms"])
                 for item in cast(list[dict], normalized.get("items", [])):
-                    if item["type"] == "elevator":
-                        # ItemService.restore_state validated the shaft against the staged platforms.
+                    if (
+                        get_item_type_handler(item["type"]).hydrate_placement
+                        is not None
+                    ):
+                        # The package validated its placement against the staged platforms.
                         continue
                     end_x = item.get("endX", item["x"])
                     end_y = item.get("endY", item["y"])
