@@ -9,13 +9,14 @@ import type { AudioPosition } from '../../audio/sourceRegistry';
 import type { ConfirmationRequest } from '../../input/confirmationController';
 import type { MobileTextEntry } from '../../input/mobileController';
 import type { OptionSelectorRequest } from '../../input/optionSelector';
+import type { WorldState } from '../../state/worldState';
+import type { AudioAdmissionBounds } from './itemAudioIndex';
 
 /** Shared dependencies made available to all client item behavior modules. */
 export type ItemBehaviorDeps = {
   state: {
     ui: Pick<InterfaceState, 'mode' | 'nicknameInput' | 'cursorPos'>;
-    world: { items: ReadonlyMap<string, WorldItem>;
-      peers: ReadonlyMap<string, { acousticZoneId: string }> };
+    world: Pick<WorldState, 'items' | 'peers' | 'subscribe'>;
     player: { id: string | null; x: number; y: number; z: number; acousticZoneId: string; elevatorItemId: string | null };
   };
   audio: Pick<AudioEngine, 'ensureContext' | 'context' | 'getOutputDestinationNode' | 'registerSpatialUpdater'
@@ -73,6 +74,8 @@ export type ItemLocalAction = CommandDescriptor & { run: () => void };
 export type ItemAudioBehavior = {
   layer: 'item' | 'media';
   runtime: {
+    admissionBounds: (item: WorldItem) => AudioAdmissionBounds | undefined;
+    activeItemIds: () => Iterable<string>;
     setLayerEnabled: (enabled: boolean) => void;
     sync: (items: Iterable<WorldItem>, listener: AudioPosition, isCurrentItem: (item: WorldItem) => boolean) => Promise<void>;
     updateSpatialAudio: (items: ReadonlyMap<string, WorldItem>, listener: AudioPosition) => void;

@@ -1,6 +1,6 @@
 import { itemAudioId } from '../../../audio/worldAudioIdentity';
 import { createMediaAdapter, type MediaAdapter } from '../../../audio/mediaAdapter';
-import { hearingRadius, type WorldItem } from '../../../state/gameState';
+import type { WorldItem } from '../../../state/gameState';
 import type { AudioEngine } from '../../../audio/audioEngine';
 import { ownSourceRenderer, renderSource, createSourceRenderer, disconnectSourceRenderer, sourceRendererInput, } from '../../../audio/sourceRenderer';
 import { audioDiagnostics } from '../../../audio/diagnostics';
@@ -10,6 +10,7 @@ import {
 } from '../../../audio/spatial';
 import { normalizeAcousticMix, type AcousticMix } from '../../../audio/acoustics';
 import { elevatorCarPosition } from './geometry';
+import { playbackRange } from '../../../audio/worldItemPosition';
 
 type ElevatorOutput = {
   adapter: MediaAdapter;
@@ -51,7 +52,7 @@ export function shouldPlayElevatorAmbience(
   if (occupiedElevatorId === item.id) return true;
   const car = elevatorCarPosition(item);
   return Math.hypot(car.x - listenerPosition.x, car.y - listenerPosition.y, car.z - listenerPosition.z)
-    <= Math.max(1, range || hearingRadius) + SUBSCRIBE_PRELOAD_SQUARES;
+    <= playbackRange(range) + SUBSCRIBE_PRELOAD_SQUARES;
 }
 
 /** Plays the built-in elevator cabin ambience for riders and nearby moving or parked cars. */
@@ -67,6 +68,15 @@ export class ElevatorAudioRuntime {
     private readonly getOccupiedElevatorId: () => string | null,
     private readonly getDoorAcousticMix: (item: WorldItem) => AcousticMix,
   ) {}
+
+  admissionBounds(item: WorldItem) {
+    if (item.type !== 'elevator') return;
+    const { x, y } = elevatorCarPosition(item);
+    const reach = playbackRange(this.getSpatialConfig(item).range) + SUBSCRIBE_PRELOAD_SQUARES;
+    return { minX: x - reach, minY: y - reach, maxX: x + reach, maxY: y + reach };
+  }
+
+  activeItemIds(): Iterable<string> { return this.outputs.keys(); }
 
   cleanup(itemId: string): void {
     const output = this.outputs.get(itemId);
@@ -197,7 +207,7 @@ export class ElevatorAudioRuntime {
             dx: car.x - playerPosition.x,
             dy: car.y - playerPosition.y,
             dz: car.z - playerPosition.z,
-            range: Math.max(1, spatialConfig.range || hearingRadius),
+            range: playbackRange(spatialConfig.range),
             nearFieldDistance: 1,
             nearFieldCenterPan: true,
           });
@@ -210,12 +220,11 @@ export class ElevatorAudioRuntime {
     item: WorldItem,
     listenerPosition: { x: number; y: number; z: number },
   ): boolean {
-    const range = Math.max(1, this.getSpatialConfig(item).range || hearingRadius);
     return shouldPlayElevatorAmbience(
       item,
       listenerPosition,
       this.getOccupiedElevatorId(),
-      range,
+      this.getSpatialConfig(item).range,
     );
   }
 }

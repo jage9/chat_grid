@@ -141,6 +141,8 @@ The grid projects each playlist's current entry, elapsed time, repeat mode, and 
 
 The browser's item behavior registry refreshes nearby sources on movement, authoritative item changes, and audio-layer changes. The radio package owns shared stations on the media layer. The elevator package owns cabin ambience on the item layer and applies the grid's cabin movement, passenger notices, and floor choices. The common emitter supplies playback for types without a custom playback owner. Restore and disconnect release package resources and cancel pending refreshes.
 
+The registry indexes each playback source's horizontal footprint and warm preload margin from world updates. Each refresh finds nearby candidates once and includes active sources, local carried items, and the occupied cabin. The runtimes still apply their exact three-dimensional range and hysteresis. A footprint that spans more than 64 index cells uses a direct bounds check. Movement over ordinary footprints does not rescan all world items.
+
 ## Spatial Audio And Facing
 
 - Voice, world samples and locate tones, radios, item emitters, elevator ambience, and piano notes use the same positional renderer in `audio/spatial.ts`.
