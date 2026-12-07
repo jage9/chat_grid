@@ -24,7 +24,7 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - `Use` performs the current primary action; in menus it becomes `Select`.
 - `Back` cancels or exits the current menu.
 - `Chat` opens a native mobile text field and `Commands` opens a visual popup list of available commands.
-- `Mute` and `Unmute` show and change the current microphone state.
+- `Mute` and `Unmute` show and change the same microphone choice as `M`. Replacing the microphone keeps that choice.
 - The control dock can be collapsed without covering the grid.
 
 ## Normal Mode

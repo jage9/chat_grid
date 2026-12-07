@@ -1,5 +1,6 @@
 import { createCoordinateEditor } from './input/coordinateEditor';
 import { configureSourceOutputLayers, refreshSourceOutputLayers } from './audio/sourceOutput';
+import { createAudioLayerPreferences } from './audio/audioLayerPreferences';
 import { configureSourceEnvironments, type EnvironmentSelection } from './audio/environmentGraph';
 import { EnvironmentProfiles } from './audio/environmentProfiles';
 import { itemAudioId, voiceAudioId } from './audio/worldAudioIdentity';
@@ -339,7 +340,6 @@ let statusTimeout: number | null = null;
 let lastAnnouncementText = '';
 let lastAnnouncementAt = 0;
 let chatHistoryGeneration = 0;
-let outputMode = settings.loadOutputMode();
 let activeGridName = DEFAULT_GRID_NAME;
 let receivedGridBranding = false;
 const messageBuffer: string[] = [];
@@ -358,14 +358,8 @@ configureSourceEnvironments((source, position) => {
     listener: environmentProfiles.get(worldAcousticStore.listenerEnvironmentId),
   };
 });
-let audioLayers: AudioLayerState = {
-  voice: true,
-  item: true,
-  media: true,
-  world: true,
-  navigation: true,
-};
-configureSourceOutputLayers(layer => !(layer in audioLayers) || audioLayers[layer as keyof AudioLayerState]);
+const audioLayerPreferences = createAudioLayerPreferences({ settings, apply: applyAudioLayerState });
+configureSourceOutputLayers(audioLayerPreferences.isEnabled);
 const travelatorPresentation = new TravelatorPresentation({
   position: () => state.player,
   startLoop: () => audio.startLoopingSample(TRAVELATOR_SOUNDS.slide, WORLD_FOOTSTEP_GAIN),
@@ -419,7 +413,7 @@ const elevatorAudioRuntime = new ElevatorAudioRuntime(
 const worldAudio = new WorldAudioRouter(
   audio,
   currentListener,
-  () => audioLayers.world,
+  () => audioLayerPreferences.isEnabled('world'),
   resolveWorldAcousticMix,
   {
     sendInterest: (playbackId, action) => signaling.send({ type: 'world_sound_interest', playbackId, action }),
@@ -582,7 +576,7 @@ const teleportTransition = new TeleportTransitionController({
 
 const mediaSession = new MediaSession({
   isVoiceSendAllowed: () => authController.getVoiceSendAllowed(),
-  state,
+  isRunning: () => state.running,
   audio,
   peerManager,
   settings,
@@ -604,10 +598,7 @@ const microphoneCapture = createMicrophoneCapture({
   hasCapture: () => mediaSession.getOutboundStream() !== null,
   preferredInputDeviceId: () => mediaSession.getPreferredInputDeviceId(),
   checkPermission: checkMicPermission,
-  startCapture: async (deviceId) => {
-    await mediaSession.setupLocalMedia(deviceId);
-    authController.applyVoiceSendPermission();
-  },
+  startCapture: (deviceId) => mediaSession.setupLocalMedia(deviceId),
   stopCapture: () => mediaSession.stopLocalMedia(),
   onPermissionRequired: () => setConnectionStatus('Microphone access is required.'),
   onFailure: (error) => {
@@ -630,11 +621,11 @@ const itemBehaviorRegistry = new ItemBehaviorRegistry({
   setReplaceTextOnNextType: (value) => { replaceTextOnNextType = value; },
 });
 
-audio.setOutputMode(outputMode);
+audio.setOutputMode(settings.loadOutputMode());
 audio.setSpatialMode(settings.loadSpatialMode());
 
 audio.setVoiceEffects(settings.loadVoiceEffects());
-loadAudioLayerState();
+audio.setVoiceLayerEnabled(audioLayerPreferences.isEnabled('voice'));
 loadMicInputGain();
 loadMasterVolume();
 void loadHelp();
@@ -673,12 +664,9 @@ const authController = createAuthController({
   initialAuthUsername: settings.loadAuthUsername(),
   isRunning: () => state.running,
   isVoiceConfigured: () => state.serverCapabilities.includes('livekit_voice'),
-  isMuted: () => state.isMuted,
   isConnecting: () => mediaSession.isConnecting(),
   setConnecting: (value) => mediaSession.setConnecting(value),
-  applyMuteToTrack: (muted) => {
-    mediaSession.applyMuteToTrack(muted);
-  },
+  onVoiceGrant: () => mediaSession.applyMicrophonePolicy(),
   signalingSend: (message) => signaling.send(message),
   disconnect,
   saveAuthUsername: (username) => {
@@ -1024,19 +1012,6 @@ function updateConnectAvailability(): void {
   authController.updateConnectAvailability();
 }
 
-/** Restores persisted outbound effect levels from local storage. */
-/** Restores local audio-layer toggles and applies initial voice-layer state. */
-function loadAudioLayerState(): void {
-  audioLayers = settings.loadAudioLayers();
-  ambianceRuntime.update(state.ambiances.values(), currentListener(), audioLayers.world && state.running);
-  audio.setVoiceLayerEnabled(audioLayers.voice);
-}
-
-/** Persists current audio-layer toggles to local storage. */
-function persistAudioLayerState(): void {
-  settings.saveAudioLayers(audioLayers);
-}
-
 /** Clamps microphone input gain to the supported calibration bounds. */
 function clampMicInputGain(value: number): number {
   if (!Number.isFinite(value)) return 1;
@@ -1101,20 +1076,21 @@ function applyConfiguredPeerListenGains(): void {
 }
 
 /** Applies current layer toggles to peer voice, media streams, and item emitters. */
-async function applyAudioLayerState(): Promise<void> {
-  refreshSourceOutputLayers();
-  if (!audioLayers.world) worldAudio.cleanup();
-  ambianceRuntime.update(state.ambiances.values(), currentListener(), audioLayers.world && state.running);
-  audio.setVoiceLayerEnabled(audioLayers.voice);
-  if (audioLayers.voice) {
+async function applyAudioLayerState(layers: Readonly<AudioLayerState>, isCurrent: () => boolean): Promise<void> {
+  if (!layers.world) worldAudio.cleanup();
+  ambianceRuntime.update(state.ambiances.values(), currentListener(), layers.world && state.running);
+  audio.setVoiceLayerEnabled(layers.voice);
+  if (layers.voice) {
     await peerManager.resumeRemoteAudio();
   } else {
     peerManager.suspendRemoteAudio();
   }
-  const listenerPosition = currentListener();
-  await radioRuntime.setLayerEnabled(audioLayers.media, state.items.values(), listenerPosition);
-  await itemEmitRuntime.setLayerEnabled(audioLayers.item, state.items.values(), listenerPosition);
-  await elevatorAudioRuntime.setLayerEnabled(audioLayers.item, state.items.values(), listenerPosition);
+  if (!isCurrent()) return;
+  await radioRuntime.setLayerEnabled(layers.media, state.items.values(), currentListener());
+  if (!isCurrent()) return;
+  await itemEmitRuntime.setLayerEnabled(layers.item, state.items.values(), currentListener());
+  if (!isCurrent()) return;
+  await elevatorAudioRuntime.setLayerEnabled(layers.item, state.items.values(), currentListener());
 }
 
 /** Refresh nearby audio sources as the listener walks or travels past them. */
@@ -1154,10 +1130,12 @@ async function refreshAudioSubscriptions(force = false): Promise<void> {
 
 /** Toggles a single audio layer and applies the change immediately. */
 function toggleAudioLayer(layer: keyof AudioLayerState): void {
-  audioLayers = { ...audioLayers, [layer]: !audioLayers[layer] };
-  persistAudioLayerState();
-  if (layer !== 'navigation') void applyAudioLayerState();
-  updateStatus(`${layer} layer ${audioLayers[layer] ? 'on' : 'off'}.`);
+  const enabled = audioLayerPreferences.toggle(layer);
+  if (layer !== 'navigation') {
+    refreshSourceOutputLayers();
+    void audioLayerPreferences.apply().catch(error => console.error('Could not apply audio layers.', error));
+  }
+  updateStatus(`${layer} layer ${enabled ? 'on' : 'off'}.`);
   audio.sfxUiBlip();
 }
 
@@ -1507,14 +1485,14 @@ function gameLoop(): void {
 
   const canRideTravelator = !activeTeleport && !teleportTransition.isActive() && !state.elevatorItemId;
   if (!canRideTravelator) travelatorPresentation.cleanup();
-  if (canRideTravelator) travelatorPresentation.observe(audioLayers.world);
+  if (canRideTravelator) travelatorPresentation.observe(audioLayerPreferences.isEnabled('world'));
   handleMovement();
   void refreshAudioSubscriptions();
   const listenerPosition = currentListener();
-  peerTravelatorAudio.update(state.peers.values(), listenerPosition, audioLayers.world);
+  peerTravelatorAudio.update(state.peers.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
   peerManager.updateVoiceAcoustics();
   audio.setListenerFacing(state.player.facingDeg);
-  ambianceRuntime.update(state.ambiances.values(), listenerPosition, audioLayers.world);
+  ambianceRuntime.update(state.ambiances.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
   audio.updateSpatialAudio(peerManager.getPeers(), listenerPosition);
   audio.updateSpatialSamples(listenerPosition);
   radioRuntime.updateSpatialAudio(state.items, listenerPosition);
@@ -1847,7 +1825,7 @@ const onAppMessage = createOnMessageHandler({
   handleSoundLibraryResult: soundLibrary.result,
   setSoundLibrary: soundCatalog.replace,
   handleMovementLanding: () => {
-    travelatorPresentation.observe(audioLayers.world);
+    travelatorPresentation.observe(audioLayerPreferences.isEnabled('world'));
     void refreshAudioSubscriptions(true);
   },
   handleWorldReadout: message => {
@@ -1855,7 +1833,7 @@ const onAppMessage = createOnMessageHandler({
     else worldReadouts.handle(message);
   },
   handleLocationArrival: message => {
-    const { text, directions } = presentArrival(message, audioLayers.navigation);
+    const { text, directions } = presentArrival(message, audioLayerPreferences.isEnabled('navigation'));
     audio.sfxTileDiscoveryPing(message.hasItem, directions);
     if (message.hasUser) audio.sfxTileUserPing();
     if (text) updateStatus(text);
@@ -1906,7 +1884,7 @@ const onAppMessage = createOnMessageHandler({
     itemEmitRuntime.cleanup(itemId);
     elevatorAudioRuntime.cleanup(itemId);
   },
-  applyAudioLayerState,
+  applyAudioLayerState: audioLayerPreferences.apply,
   gameLoop,
   environmentProfiles,
   playLocalWorldSound: (url, source) => { void audio.playLocalWorldSample(url, source.gain ?? 1, source, source.localFeedback); },
@@ -1928,7 +1906,7 @@ const onAppMessage = createOnMessageHandler({
     return handled;
   },
   handleItemBehaviorPeerLeft: (senderId) => itemBehaviorRegistry.onPeerLeft(senderId),
-  getAudioLayers: () => audioLayers,
+  getAudioLayers: audioLayerPreferences.getSnapshot,
   pushChatMessage,
   classifySystemMessageSound,
   ACTION_SOUND_URL,
@@ -2093,9 +2071,8 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
 
 /** Toggles local microphone track mute state. */
 function toggleMute(): void {
-  state.isMuted = !state.isMuted;
-  mediaSession.applyMuteToTrack(state.isMuted);
-  updateStatus(state.isMuted ? 'Muted.' : 'Unmuted.');
+  const muted = mediaSession.toggleMuted();
+  updateStatus(muted ? 'Muted.' : 'Unmuted.');
 }
 
 function getUsableInteractionItems(secondary = false): WorldItem[] {
@@ -2109,8 +2086,8 @@ function getUsableInteractionItems(secondary = false): WorldItem[] {
 }
 
 function toggleOutputModeCommand(): void {
-  outputMode = audio.toggleOutputMode();
-  mediaSession.saveOutputMode(outputMode);
+  const outputMode = audio.toggleOutputMode();
+  settings.saveOutputMode(outputMode);
   updateStatus(outputMode === 'mono' ? 'Mono output.' : 'Stereo output.');
   audio.sfxUiBlip();
 }
@@ -2123,7 +2100,7 @@ function toggleHrtfCommand(): void {
   const mode = audio.getSpatialMode() === 'hrtf' ? 'standard' : 'hrtf';
   audio.setSpatialMode(mode);
   settings.saveSpatialMode(mode);
-  updateStatus(mode === 'hrtf' ? (outputMode === 'mono' ? 'HRTF on. Mono output is active.' : 'HRTF on.') : 'HRTF off.');
+  updateStatus(mode === 'hrtf' ? (audio.getOutputMode() === 'mono' ? 'HRTF on. Mono output is active.' : 'HRTF on.') : 'HRTF off.');
   audio.sfxUiBlip();
 }
 
@@ -3132,7 +3109,7 @@ mobileControls = setupMobileControls({
   },
   getRunning: () => state.running,
   getMode: () => state.mode,
-  getMuted: () => state.isMuted,
+  getMuted: () => mediaSession.getMuted(),
   getCommands: getMobileCommands,
   getCommandContext: () => {
     const selected = state.mode === 'listItems' ? selectedReadoutId('items')

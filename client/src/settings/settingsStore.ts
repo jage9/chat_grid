@@ -15,9 +15,7 @@ const MIC_INPUT_GAIN_STORAGE_KEY = 'chatGridMicInputGain';
 const MASTER_VOLUME_STORAGE_KEY = 'chatGridMasterVolume';
 const PEER_LISTEN_GAINS_STORAGE_KEY = 'chatGridPeerListenGains';
 const VOICE_MUTES_STORAGE_KEY = 'chatGridVoiceMutes';
-const NICKNAME_STORAGE_KEY = 'spatialChatNickname';
 const AUTH_USERNAME_STORAGE_KEY = 'chatGridAuthUsername';
-const LEGACY_AUTH_SESSION_TOKEN_STORAGE_KEY = 'chatGridAuthSessionToken';
 const MOBILE_CONTROLS_ENABLED_STORAGE_KEY = 'chatGridMobileControlsEnabled';
 const MOBILE_CONTROLS_EXPANDED_STORAGE_KEY = 'chatGridMobileControlsExpanded';
 
@@ -85,7 +83,7 @@ export class SettingsStore {
     }
   }
 
-  saveAudioLayers(layers: AudioLayerState): void {
+  saveAudioLayers(layers: Readonly<AudioLayerState>): void {
     localStorage.setItem(AUDIO_LAYER_STATE_STORAGE_KEY, JSON.stringify(layers));
   }
 
@@ -130,25 +128,6 @@ export class SettingsStore {
 
   savePeerListenGains(values: Record<string, number>): void {
     localStorage.setItem(PEER_LISTEN_GAINS_STORAGE_KEY, JSON.stringify(values));
-  }
-
-  loadNickname(): string {
-    return localStorage.getItem(NICKNAME_STORAGE_KEY) || '';
-  }
-
-  saveNickname(value: string): void {
-    localStorage.setItem(NICKNAME_STORAGE_KEY, value);
-  }
-
-  loadAuthSessionToken(): string {
-    // Session token now lives in an HttpOnly cookie managed by the server.
-    localStorage.removeItem(LEGACY_AUTH_SESSION_TOKEN_STORAGE_KEY);
-    return '';
-  }
-
-  saveAuthSessionToken(token: string): void {
-    void token;
-    localStorage.removeItem(LEGACY_AUTH_SESSION_TOKEN_STORAGE_KEY);
   }
 
   loadAuthUsername(): string {
@@ -220,5 +199,3 @@ export class SettingsStore {
     localStorage.setItem(AUDIO_OUTPUT_NAME_STORAGE_KEY, name);
   }
 }
-
-export { NICKNAME_STORAGE_KEY };

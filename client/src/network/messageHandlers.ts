@@ -81,7 +81,7 @@ type MessageHandlerDeps = {
   handleItemActionResultStatus: (message: Extract<IncomingMessage, { type: 'item_action_result' }>) => boolean;
   handleItemBehaviorIncomingMessage: (message: IncomingMessage) => boolean;
   handleItemBehaviorPeerLeft: (senderId: string) => void;
-  getAudioLayers: () => { world: boolean; item: boolean };
+  getAudioLayers: () => Readonly<{ world: boolean; item: boolean }>;
   pushChatMessage: (message: string) => void;
   classifySystemMessageSound: (message: string) => 'logon' | 'logout' | 'notify' | null;
   ACTION_SOUND_URL: string;

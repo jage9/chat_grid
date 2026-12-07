@@ -231,7 +231,6 @@ export type GameState = {
   selectedItemId: string | null;
   itemPropertyKeys: string[];
   editingPropertyKey: string | null;
-  isMuted: boolean;
   player: Player;
   peers: Map<string, PeerState>;
   items: Map<string, WorldItem>;
@@ -258,7 +257,6 @@ export function createInitialState(): GameState {
     selectedItemId: null,
     itemPropertyKeys: [],
     editingPropertyKey: null,
-    isMuted: false,
     player: {
       id: null,
       nickname: 'anon',
