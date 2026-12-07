@@ -147,7 +147,6 @@ it('releases and restores real package audio with its layer, item and world life
   await registry.applyAudioLayers({ ...layers, media: false });
   expect(owners()).toEqual(['cabin', 'speaker']);
   state.world.remove('items', 'speaker');
-  registry.removeItemAudio('speaker');
   expect(owners()).toEqual(['cabin']);
   registry.resetWorld();
   expect(owners()).toEqual([]);
@@ -183,11 +182,132 @@ it('does not install a removed station when an awaited audio context becomes rea
   const pending = registry.refreshAudio();
   await Promise.resolve();
   state.world.remove('items', 'station');
-  registry.removeItemAudio('station');
   finish();
   await pending;
   expect(owners()).toEqual([]);
   expect(elements).toHaveLength(0);
+  registry.resetWorld();
+});
+
+it('visits only nearby playback candidates on a movement refresh in a 608-item world', async () => {
+  const { audio } = installMedia();
+  const { state, registry, owners } = setupItemAudio(audio);
+  const sources = [
+    item('speaker', 'widget', { emitSound: '/speaker.ogg' }),
+    item('station', 'radio_station', { emitSound: '/station.ogg' }),
+    item('cabin', 'elevator', { currentZ: 0 }),
+  ];
+  for (let i = 0; i < 608; i++) {
+    const source = sources[i % sources.length];
+    state.world.upsert('items', i < sources.length ? source : {
+      ...source, id: `remote-${i}`, x: 500 + (i % 31) * 5, y: 500 + Math.floor(i / 31) * 5,
+    });
+  }
+  await registry.refreshAudio();
+  const scans = vi.spyOn(state.world.items, 'values');
+  const emitter = vi.spyOn(ItemEmitRuntime.prototype, 'sync');
+  const radio = vi.spyOn(RadioStationRuntime.prototype, 'sync');
+  const elevator = vi.spyOn(ElevatorAudioRuntime.prototype, 'sync');
+  try {
+    const next = { ...listener, x: 2, y: 1 };
+    await registry.refreshAudio(false, next);
+    expect(scans).not.toHaveBeenCalled();
+    const visits = [emitter, radio, elevator].map(runtime => ({
+      ids: Array.from(runtime.mock.lastCall![0], candidate => candidate.id),
+      listener: runtime.mock.lastCall![1],
+    }));
+    expect(visits).toEqual([
+      { ids: ['speaker'], listener: next }, { ids: ['station'], listener: next }, { ids: ['cabin'], listener: next },
+    ]);
+    expect(owners()).toEqual(['cabin', 'speaker', 'station']);
+  } finally {
+    scans.mockRestore(); emitter.mockRestore(); radio.mockRestore(); elevator.mockRestore();
+    registry.resetWorld();
+  }
+});
+
+it('keeps the exact warm and active margins, three-dimensional cabin range and occupied exception', async () => {
+  const { audio } = installMedia();
+  const { state, registry, owners } = setupItemAudio(audio);
+  for (const source of [
+    item('emit', 'widget', { emitSound: '/speaker.ogg', emitRange: 5 }),
+    item('radio', 'radio_station', { emitSound: '/station.ogg', emitRange: 5 }),
+    { ...item('cabin', 'elevator', { currentZ: 0, emitRange: 5 }), elevatorTravelZ: 10 },
+  ]) state.world.upsert('items', { ...source, x: 11 });
+  await registry.refreshAudio();
+  expect(owners()).toEqual([]);
+  await registry.refreshAudio(false, { ...listener, x: 1 });
+  expect(owners()).toEqual(['emit', 'radio']);
+  await registry.refreshAudio(false, { ...listener, x: -2 });
+  expect(owners()).toEqual(['emit', 'radio']);
+  await registry.refreshAudio(false, { ...listener, x: -3 });
+  expect(owners()).toEqual([]);
+  await registry.refreshAudio(false, { ...listener, x: 1, z: 10 });
+  expect(owners()).toEqual(['cabin']);
+  state.player.occupyElevator('cabin');
+  await registry.refreshAudio(false, { ...listener, x: 500, z: 100 });
+  expect(owners()).toEqual(['cabin']);
+  registry.resetWorld();
+});
+
+it('reindexes carried and moved sources and replaces their old admission entries on restore', async () => {
+  const { audio } = installMedia();
+  const { state, registry, owners } = setupItemAudio(audio);
+  const carried = { ...item('carried', 'widget', { emitSound: '/carried.ogg' }), x: 100, carrierId: 'peer' };
+  const peer = { id: 'peer', x: 100, y: 0, z: 0, nickname: 'Carrier', facingDeg: 0, acousticZoneId: 'floor:0' };
+  state.world.upsert('items', carried);
+  state.world.upsert('peers', peer);
+  await registry.refreshAudio();
+  expect(owners()).toEqual([]);
+  const emitter = vi.spyOn(ItemEmitRuntime.prototype, 'sync');
+  try {
+    state.world.upsert('peers', { ...peer, x: 1 });
+    await registry.refreshAudio(true);
+    expect(Array.from(emitter.mock.lastCall![0], candidate => candidate.id)).toEqual(['carried']);
+    expect(owners()).toEqual([]);
+    state.world.upsert('items', { ...carried, x: 1 });
+    await registry.refreshAudio(true);
+    expect(owners()).toEqual(['carried']);
+    state.world.upsert('items', { ...carried, carrierId: null });
+    await registry.refreshAudio(true);
+    expect(owners()).toEqual([]);
+
+    state.player.identify('self');
+    state.world.upsert('items', { ...carried, carrierId: 'self' });
+    await registry.refreshAudio(true);
+    expect(Array.from(emitter.mock.lastCall![0], candidate => candidate.id)).toEqual(['carried']);
+    state.world.replaceSnapshot({ items: [item('replacement', 'widget', { emitSound: '/replacement.ogg' })] }, 'restore');
+    await registry.refreshAudio(true);
+    expect(Array.from(emitter.mock.lastCall![0], candidate => candidate.id)).toEqual(['replacement']);
+    expect(owners()).toEqual(['replacement']);
+    state.world.clear();
+    expect(owners()).toEqual([]);
+  } finally {
+    emitter.mockRestore();
+    registry.resetWorld();
+  }
+});
+
+it('retains an off-range delay across candidate passes and retires it when its item is removed', async () => {
+  const { audio, elements } = installMedia();
+  const { state, registry } = setupItemAudio(audio);
+  const emitter = item('delayed', 'widget', { emitSound: '/delayed.ogg', emitInitialDelay: 5 });
+  const distant = { ...listener, x: 100 };
+  state.world.upsert('items', emitter);
+  await registry.refreshAudio();
+  expect(elements[0].play).not.toHaveBeenCalled();
+  await registry.refreshAudio(false, distant);
+  await vi.advanceTimersByTimeAsync(3000);
+  await registry.refreshAudio(false, distant);
+  await vi.advanceTimersByTimeAsync(3000);
+  await registry.refreshAudio(false, listener);
+  expect(elements[1].play).toHaveBeenCalledOnce();
+
+  await registry.refreshAudio(false, distant);
+  state.world.remove('items', 'delayed');
+  state.world.upsert('items', emitter);
+  await registry.refreshAudio(false, listener);
+  expect(elements[2].play).not.toHaveBeenCalled();
   registry.resetWorld();
 });
 

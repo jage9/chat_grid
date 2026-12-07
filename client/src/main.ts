@@ -2746,8 +2746,6 @@ state.world.subscribe(change => {
   if (change.kind === 'upsert' && change.current) {
     itemInteractionController.recomputeActiveItemPropertyKeys(change.id);
     itemPropertyEditor.handleItemChange(change.previous, change.current);
-  } else if (change.kind === 'remove') {
-    itemBehaviorRegistry.removeItemAudio(change.id);
   }
   itemPropertyEditor.reconcile();
 });

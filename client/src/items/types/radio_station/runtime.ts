@@ -4,7 +4,7 @@ import { updateSourceEffects, disconnectSourceEffects } from '../../../audio/sou
 import { audioDiagnostics } from '../../../audio/diagnostics';
 import { withAudioResources, type AudioResourceScope } from '../../../audio/audioResources';
 import { ownSourceRenderer, renderSource, sourceRendererInput, createSourceRenderer, disconnectSourceRenderer, } from '../../../audio/sourceRenderer';
-import { hearingRadius, type WorldItem } from '../../../state/gameState';
+import type { WorldItem } from '../../../state/gameState';
 import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime, type EffectStage } from '../../../audio/effects';
 import type { AudioEngine } from '../../../audio/audioEngine';
 import { freshRadioPlaybackUrl } from '../../../audio/mediaUrl';
@@ -14,7 +14,7 @@ import {
 import { volumePercentToGain } from '../../../audio/volume';
 import { normalizeAcousticMix, type AcousticMix } from '../../../audio/acoustics';
 import { playbackSourceKey, resolveItemEmitSound, seekToPlaylistPlayhead } from '../../../audio/itemSoundSource';
-import { itemInListenerRange, resolveWorldItemSourcePosition } from '../../../audio/worldItemPosition';
+import { audioAdmissionBounds, itemInListenerRange, playbackRange, resolveWorldItemSourcePosition } from '../../../audio/worldItemPosition';
 
 export const RADIO_CHANNEL_OPTIONS = ['stereo', 'mono', 'left', 'right'] as const;
 export type RadioChannelMode = (typeof RADIO_CHANNEL_OPTIONS)[number];
@@ -148,6 +148,13 @@ export class RadioStationRuntime {
     private readonly reportFailure: (itemId: string) => void = () => {},
   ) {}
 
+  admissionBounds(item: WorldItem) {
+    if (item.type !== 'radio_station' || item.params.enabled === false || !resolveItemEmitSound(item)) return;
+    return audioAdmissionBounds(item, playbackRange(this.getSpatialConfig(item).range) + SUBSCRIBE_PRELOAD_SQUARES);
+  }
+
+  activeItemIds(): Iterable<string> { return this.itemRadioOutputs.keys(); }
+
   cleanup(itemId: string): void {
     const output = this.itemRadioOutputs.get(itemId);
     if (!output) return;
@@ -260,7 +267,7 @@ export class RadioStationRuntime {
         dx: sourcePosition.x - playerPosition.x,
         dy: sourcePosition.y - playerPosition.y,
         dz: sourcePosition.z - playerPosition.z,
-        range: Math.max(1, spatialConfig.range || hearingRadius),
+        range: playbackRange(spatialConfig.range),
         baseGain: normalizedVolume,
         nearFieldDistance: 1,
         nearFieldGain: 1,
@@ -498,8 +505,7 @@ export class RadioStationRuntime {
     if (!sound || item.params.enabled === false) {
       return false;
     }
-    const spatialConfig = this.getSpatialConfig(item);
-    const baseRange = Math.max(1, spatialConfig.range || hearingRadius);
+    const baseRange = playbackRange(this.getSpatialConfig(item).range);
     const threshold = baseRange + (currentlyActive ? UNSUBSCRIBE_HYSTERESIS_SQUARES : SUBSCRIBE_PRELOAD_SQUARES);
     return itemInListenerRange(item, listener, threshold);
   }

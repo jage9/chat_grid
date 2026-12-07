@@ -5,7 +5,7 @@ import { audioDiagnostics } from './diagnostics';
 import { withAudioResources } from './audioResources';
 import { ownSourceRenderer, renderSource, sourceRendererInput, createSourceRenderer, disconnectSourceRenderer, } from './sourceRenderer';
 import { resolveEmitRates as resolveRates } from './emitRates';
-import { hearingRadius, type WorldItem } from '../state/gameState';
+import type { WorldItem } from '../state/gameState';
 import { getItemTypeGlobalProperties } from '../items/itemRegistry';
 import type { AudioEngine } from './audioEngine';
 import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime } from './effects';
@@ -18,7 +18,7 @@ import {
 } from './spatial';
 import { volumePercentToGain } from './volume';
 import { normalizeAcousticMix, type AcousticMix } from './acoustics';
-import { itemInListenerRange, resolveWorldItemSourcePosition } from './worldItemPosition';
+import { audioAdmissionBounds, itemInListenerRange, playbackRange, resolveWorldItemSourcePosition } from './worldItemPosition';
 
 type EmitOutput = {
   adapter: MediaAdapter;
@@ -104,6 +104,13 @@ export class ItemEmitRuntime {
     private readonly reportFailure: (itemId: string) => void = () => {},
   ) {}
 
+  admissionBounds(item: WorldItem) {
+    if (!this.ownsPlayback(item) || !isItemEmitPlaybackEligible(item)) return;
+    return audioAdmissionBounds(item, playbackRange(this.getSpatialConfig(item).range) + SUBSCRIBE_PRELOAD_SQUARES);
+  }
+
+  activeItemIds(): Iterable<string> { return this.outputs.keys(); }
+
   cleanup(itemId: string, options?: { preserveSchedule?: boolean }): void {
     const preserveSchedule = options?.preserveSchedule === true;
     const output = this.outputs.get(itemId);
@@ -172,11 +179,9 @@ export class ItemEmitRuntime {
     if (!this.layerEnabled) return;
     const generation = this.generation;
     const validIds = new Set<string>();
-    const seenItemIds = new Set<string>();
     let audioCtx = this.audio.context;
 
     for (const item of items) {
-      seenItemIds.add(item.id);
       if (!this.ownsPlayback(item) || !isItemEmitPlaybackEligible(item)) {
         this.cleanup(item.id);
         continue;
@@ -307,16 +312,6 @@ export class ItemEmitRuntime {
       }
     }
 
-    for (const itemId of Array.from(this.nextEmitStartAtMs.keys())) {
-      if (!seenItemIds.has(itemId)) {
-        this.nextEmitStartAtMs.delete(itemId);
-      }
-    }
-    for (const itemId of Array.from(this.resumeStateByItemId.keys())) {
-      if (!seenItemIds.has(itemId)) {
-        this.resumeStateByItemId.delete(itemId);
-      }
-    }
   }
 
   private createOutput(audioCtx: AudioContext, item: WorldItem, soundUrl: string, sourceKey: string) {
@@ -410,7 +405,7 @@ export class ItemEmitRuntime {
         dx: sourcePosition.x - playerPosition.x,
         dy: sourcePosition.y - playerPosition.y,
         dz: sourcePosition.z - playerPosition.z,
-        range: Math.max(1, spatialConfig.range || hearingRadius),
+        range: playbackRange(spatialConfig.range),
         baseGain: ITEM_EMIT_BASE_GAIN,
         nearFieldDistance: 1,
         nearFieldGain: 1,
@@ -434,8 +429,7 @@ export class ItemEmitRuntime {
     listener: { x: number; y: number; z: number },
     currentlyActive: boolean,
   ): boolean {
-    const spatialConfig = this.getSpatialConfig(item);
-    const baseRange = Math.max(1, spatialConfig.range || hearingRadius);
+    const baseRange = playbackRange(this.getSpatialConfig(item).range);
     const threshold = baseRange + (currentlyActive ? UNSUBSCRIBE_HYSTERESIS_SQUARES : SUBSCRIBE_PRELOAD_SQUARES);
     return itemInListenerRange(item, listener, threshold);
   }

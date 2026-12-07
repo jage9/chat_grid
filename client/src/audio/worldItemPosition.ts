@@ -1,5 +1,6 @@
-import type { WorldItem } from '../state/gameState';
-import { getNearestItemPosition, hasItemBounds, nearestItemFloor } from '../items/itemGeometry';
+import { hearingRadius, type WorldItem } from '../state/gameState';
+import { getNearestItemPosition, hasItemBounds, itemBounds, nearestItemFloor } from '../items/itemGeometry';
+import type { AudioAdmissionBounds } from '../items/types/itemAudioIndex';
 
 export type WorldItemSourcePosition = {
   x: number;
@@ -24,4 +25,17 @@ export function resolveWorldItemSourcePosition(
 export function itemInListenerRange(item: WorldItem, listener: WorldItemSourcePosition, range: number): boolean {
   const source = resolveWorldItemSourcePosition(item, listener.z, listener.x, listener.y);
   return Math.hypot(source.x - listener.x, source.y - listener.y, source.z - listener.z) <= range;
+}
+
+export function playbackRange(range: number): number {
+  return Math.max(1, range || hearingRadius);
+}
+
+/** Expand the source's horizontal footprint for conservative audio candidate lookup. */
+export function audioAdmissionBounds(item: WorldItem, reach: number): AudioAdmissionBounds {
+  const { startX, startY, endX, endY } = itemBounds(item);
+  return {
+    minX: Math.min(startX, endX) - reach, minY: Math.min(startY, endY) - reach,
+    maxX: Math.max(startX, endX) + reach, maxY: Math.max(startY, endY) + reach,
+  };
 }
