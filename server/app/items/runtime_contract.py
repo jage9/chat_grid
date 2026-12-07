@@ -41,7 +41,7 @@ class RuntimeHooks:
     prepare_duplicate: Callable[[ClientConnection, WorldItem], None] | None = None
     commit_duplicate: Callable[[WorldItem], None] | None = None
     placement_position: Callable[[WorldItem], tuple[int, int, int]] | None = None
-    is_busy: Callable[[WorldItem], bool] | None = None
+    delete_error: Callable[[WorldItem], str | None] | None = None
     project_item: Callable[[WorldItem], dict] | None = None
     handle_use: Callable[[ClientConnection, WorldItem], Awaitable[None]] | None = None
     after_use: (
@@ -82,7 +82,7 @@ def bind_runtime_hooks(runtime: object) -> RuntimeHooks:
         "prepare_duplicate": 2,
         "commit_duplicate": 1,
         "placement_position": 1,
-        "is_busy": 1,
+        "delete_error": 1,
         "project_item": 1,
         "handle_use": 2,
         "after_use": 3,

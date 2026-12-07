@@ -95,11 +95,13 @@ class ElevatorRuntime:
         """Validate all served shaft landings against proposed platform geometry."""
         validate_shaft_support(item, geometry)
 
-    def is_busy(self, item: WorldItem) -> bool:
+    def delete_error(self, item: WorldItem) -> str | None:
         """Keep occupied or traveling cars unavailable for removal."""
-        return item.params.get("state") == "moving" or any(
+        if item.params.get("state") == "moving" or any(
             client.elevator_id == item.id for client in self.callbacks.iter_clients()
-        )
+        ):
+            return "The elevator cannot be deleted while moving or occupied."
+        return None
 
     def commit_update(self, current: WorldItem, candidate: WorldItem) -> str | None:
         """Commit accepted shaft placement and describe a changed resting stop."""
