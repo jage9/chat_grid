@@ -1,8 +1,10 @@
-import { createMenuCursor, type MenuCursor } from '../input/menuCursor';
+import type { SelectionContext } from './itemSelection';
+import { ItemSelection } from './itemSelection';
+import { createMenuCursor } from '../input/menuCursor';
 import { createOwnedInteraction } from '../input/ownedInteraction';
 import type { ConfirmationRequest } from '../input/confirmationController';
 import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
-import type { SelectionContext, WorldItem } from '../state/gameState';
+import type { WorldItem } from '../state/gameState';
 import type { GameMode, InterfaceState } from '../state/interfaceState';
 import type { ItemAction } from './itemActionRequests';
 
@@ -33,15 +35,9 @@ type ItemTargetResponse =
   | Extract<IncomingMessage, { type: 'item_hand_targets' }>;
 
 type ItemControllerDeps = {
-  propertyNavigation: MenuCursor;
   onBeginProperties?: () => void;
   state: {
     ui: Pick<InterfaceState, 'mode'>;
-    selectionContext: SelectionContext;
-    selectedItemIds: string[];
-    selectedItemId: string | null;
-    itemPropertyKeys: string[];
-    editingPropertyKey: string | null;
     world: { items: ReadonlyMap<string, WorldItem>;
       peers: ReadonlyMap<string, unknown> };
     player: { id: string | null };
@@ -69,6 +65,7 @@ type ItemControllerDeps = {
  * Creates the shared item selection/management/property flow controller.
  */
 export function createItemInteractionController(deps: ItemControllerDeps): {
+  selection: ItemSelection;
   reset: () => void;
   beginItemSelection: (context: Exclude<SelectionContext, null>, items: WorldItem[]) => void;
   beginItemManagement: (item: WorldItem) => void;
@@ -86,6 +83,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   let itemManagementSelectedItemId: string | null = null;
   let itemManagementOptions: ItemManagementOption[] = [];
   const managementNavigation = createMenuCursor(), targetNavigation = createMenuCursor(), selectionNavigation = createMenuCursor();
+  const selection = new ItemSelection();
   const ownership = createOwnedInteraction();
   let itemManagementTransferTargets: ItemTransferTarget[] = [];
   let itemManagementTargetAction: ItemManagementTargetAction | null = null;
@@ -94,9 +92,9 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
 
   const managementRows = () => itemManagementOptions.map(option => ({ ...option, id: option.action }));
   const targetRows = () => itemManagementTransferTargets.map(target => ({ ...target, id: target.userId, label: transferTargetLabel(target) }));
-  const selectionRows = () => deps.state.selectedItemIds.flatMap(id => {
+  const selectionRows = () => selection.selectedItemIds.flatMap(id => {
     const item = deps.state.world.items.get(id);
-    return item ? [{ id, label: deps.state.selectionContext ? selectionItemLabel(item, deps.state.selectionContext) : deps.itemLabel(item) }] : [];
+    return item ? [{ id, label: selection.selectionContext ? selectionItemLabel(item, selection.selectionContext) : deps.itemLabel(item) }] : [];
   });
   function getManagementOptions(item: WorldItem): ItemManagementOption[] {
     return deps.getActions(item.id)
@@ -179,8 +177,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       return;
     }
     deps.state.ui.mode = 'selectItem';
-    deps.state.selectionContext = context;
-    deps.state.selectedItemIds = items.map((item) => item.id);
+    selection.selectCandidates(context, items.map(item => item.id));
     selectionNavigation.open(selectionRows());
     deps.announceMenuEntry('Select item', selectionItemLabel(items[0], context));
   }
@@ -259,26 +256,23 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   function openItemProperties(item: WorldItem, showAll: boolean): void {
     deps.onBeginProperties?.();
     itemPropertiesShowAll = showAll;
-    deps.state.selectedItemId = item.id;
+    selection.openProperties(item.id, showAll ? deps.getInspectItemPropertyKeys(item) : deps.getEditableItemPropertyKeys(item));
     deps.state.ui.mode = 'itemProperties';
-    deps.state.editingPropertyKey = null;
-    deps.state.itemPropertyKeys = showAll ? deps.getInspectItemPropertyKeys(item) : deps.getEditableItemPropertyKeys(item);
-    deps.propertyNavigation.open(deps.state.itemPropertyKeys.map(id => ({ id })));
-    if (deps.state.itemPropertyKeys.length === 0) {
+    if (selection.itemPropertyKeys.length === 0) {
       deps.updateStatus('No properties available.');
       deps.sfxUiCancel();
       deps.state.ui.mode = 'normal';
-      deps.state.selectedItemId = null;
+      selection.clearProperties();
       return;
     }
-    const key = deps.state.itemPropertyKeys[0];
+    const key = selection.itemPropertyKeys[0];
     const value = deps.getItemPropertyValue(item, key);
     deps.updateStatus(`${deps.itemPropertyLabel(key)}: ${value}`);
     deps.sfxUiBlip();
   }
 
   function recomputeActiveItemPropertyKeys(itemId: string): void {
-    if (deps.state.selectedItemId !== itemId) {
+    if (selection.selectedItemId !== itemId) {
       return;
     }
     const item = deps.state.world.items.get(itemId);
@@ -286,20 +280,17 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       return;
     }
     const nextKeys = itemPropertiesShowAll ? deps.getInspectItemPropertyKeys(item) : deps.getEditableItemPropertyKeys(item);
-    deps.state.itemPropertyKeys = nextKeys;
-    deps.propertyNavigation.reconcile(nextKeys.map(id => ({ id })));
+    selection.setPropertyKeys(nextKeys);
   }
 
   function reconcileAccess(): void {
-    const itemId = deps.state.selectedItemId;
+    const itemId = selection.selectedItemId;
     if (!itemId || !['itemProperties', 'itemPropertyEdit', 'optionSelect', 'coordinateEditor', 'coordinateAxisEdit'].includes(deps.state.ui.mode)) return;
     const action = itemPropertiesShowAll ? 'inspect' : 'edit';
     deps.requestActions(itemId, () => {
-      if (deps.state.selectedItemId !== itemId || deps.getActions(itemId).some(row => row.id === action)) return;
+      if (selection.selectedItemId !== itemId || deps.getActions(itemId).some(row => row.id === action)) return;
       deps.onBeginProperties?.();
-      deps.state.selectedItemId = null;
-      deps.state.editingPropertyKey = null;
-      deps.state.itemPropertyKeys = [];
+      selection.clearProperties();
       deps.state.ui.mode = 'normal';
       deps.updateStatus('This item action is no longer available.');
       deps.sfxUiCancel();
@@ -338,9 +329,9 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   }
 
   function handleSelectItemModeInput(code: string, key: string): void {
-    if (deps.state.selectedItemIds.length === 0) {
+    if (selection.selectedItemIds.length === 0) {
       deps.state.ui.mode = 'normal';
-      deps.state.selectionContext = null;
+      selection.clearCandidates();
       return;
     }
     const previous = selectionNavigation.selectedId, rows = selectionRows();
@@ -354,12 +345,12 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       const selected = deps.state.world.items.get(selectionNavigation.selectedId ?? '');
       if (!selected) {
         deps.state.ui.mode = 'normal';
-        deps.state.selectionContext = null;
+        selection.clearCandidates();
         return;
       }
-      const context = deps.state.selectionContext;
+      const context = selection.selectionContext;
       deps.state.ui.mode = 'normal';
-      deps.state.selectionContext = null;
+      selection.clearCandidates();
       if (context === 'pickupDrop') {
         deps.pickupDropItem(selected);
         return;
@@ -391,7 +382,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     }
     if (control.type === 'cancel') {
       deps.state.ui.mode = 'normal';
-      deps.state.selectionContext = null;
+      selection.clearCandidates();
       deps.updateStatus('Cancelled.');
       deps.sfxUiCancel();
     }
@@ -503,7 +494,8 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   }
 
   return {
-    reset: () => { ownership.reset(); selectionNavigation.reset(); deps.propertyNavigation.reset(); resetItemManagementState(); },
+    selection,
+    reset: () => { selection.reset(); ownership.reset(); selectionNavigation.reset(); resetItemManagementState(); },
     beginItemSelection,
     beginItemManagement,
     beginItemProperties,

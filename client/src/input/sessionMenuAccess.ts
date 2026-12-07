@@ -8,8 +8,10 @@ export function bindSessionMenuAccess(
   ui: { mode: GameMode },
   denied: (reason: string) => void,
 ): () => void {
-  return session.subscribe(() => {
+  return session.subscribe(change => {
     if (ui.mode !== 'addItem') return;
+    if (change.kind === 'reset') { ui.mode = 'normal'; return; }
+    if (change.kind !== 'commands' && change.kind !== 'permissions') return;
     const reason = gridCommandDenial(session.commandAccess, 'addItem');
     if (!reason) return;
     ui.mode = 'normal';

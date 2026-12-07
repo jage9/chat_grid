@@ -115,8 +115,6 @@ export type StructurePreset = Omit<WallStructure, 'id' | 'floorZ' | 'startX' | '
   id: string;
 };
 
-export type SelectionContext = 'pickupDrop' | 'delete' | 'edit' | 'use' | 'secondaryUse' | 'inspect' | 'manage' | null;
-
 export type PeerState = {
   id: string;
   userId?: string | null;
@@ -131,11 +129,6 @@ export type PeerState = {
 
 export type GameState = {
   readonly ui: InterfaceState;
-  selectedItemIds: string[];
-  selectionContext: SelectionContext;
-  selectedItemId: string | null;
-  itemPropertyKeys: string[];
-  editingPropertyKey: string | null;
   readonly player: PlayerState;
   readonly world: WorldState;
   readonly session: SessionState;
@@ -144,11 +137,6 @@ export type GameState = {
 export function createInitialState(): GameState {
   return {
     ui: new InterfaceState(),
-    selectedItemIds: [],
-    selectionContext: null,
-    selectedItemId: null,
-    itemPropertyKeys: [],
-    editingPropertyKey: null,
     player: new PlayerState(),
     world: new WorldState(),
     session: new SessionState(),

@@ -1,3 +1,4 @@
+import { ItemSelection } from './itemSelection';
 import { InterfaceState } from '../state/interfaceState';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fixture from './fixtures/composed-switch.json';
@@ -8,7 +9,6 @@ import {
   getItemPropertyOptionValues, itemPropertyLabel,
 } from './itemRegistry';
 import { incomingMessageSchema } from '../network/protocol';
-import { createMenuCursor } from '../input/menuCursor';
 import type { WorldItem } from '../state/gameState';
 
 afterEach(() => { applyServerItemUiDefinitions(undefined); });
@@ -24,31 +24,30 @@ describe('composed item capabilities through normal property controls', () => {
     };
     const ui = new InterfaceState();
     ui.mode = 'itemProperties';
+    const selection = new ItemSelection(); selection.openProperties(item.id, getEditableItemPropertyKeys(item));
     const state = {
-      ui, selectedItemId: item.id, editingPropertyKey: null as string | null,
-      itemPropertyKeys: getEditableItemPropertyKeys(item),
+      ui, selection,
       world: { items: new Map([[item.id, item]]) },
     };
     const signalingSend = vi.fn();
     const updateStatus = vi.fn();
     const sfxUiCancel = vi.fn();
     const editor = createItemPropertyEditor({
-      propertyNavigation: createMenuCursor(),
+      selection,
       state, signalingSend, updateStatus, sfxUiCancel, sfxUiBlip: vi.fn(),
       ...createItemPropertyPresentation(), getItemPropertyMetadata,
       getItemPropertyOptionValues, itemPropertyLabel, openOptionSelector: vi.fn(),
       applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(),
     });
 
-    expect(state.itemPropertyKeys).toContain('enabled');
-    expect(state.itemPropertyKeys).not.toContain('emitVolume');
+    expect(state.selection.itemPropertyKeys).toContain('enabled');
+    expect(state.selection.itemPropertyKeys).not.toContain('emitVolume');
     editor.handleItemPropertiesModeInput('Enter', 'Enter');
     expect(state.ui.mode).toBe('itemPropertyEdit');
     state.ui.nicknameInput = fixture.draft.value;
     Object.assign(item, structuredClone(fixture.afterAction));
     editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(signalingSend.mock.lastCall![0].fieldEdit).toEqual(fixture.draft);
-    expect(editor.shouldAnnounceEcho(item.id)).toBe(false);
 
     const denied = incomingMessageSchema.parse({
       ...fixture.denied, requestId: signalingSend.mock.lastCall![0].requestId,
@@ -75,7 +74,6 @@ describe('composed item capabilities through normal property controls', () => {
     updateStatus.mockClear();
     editor.handleActionResult(accepted);
     expect(updateStatus.mock.calls).toEqual([[fixture.draft.value]]);
-    expect(editor.shouldAnnounceEcho(item.id)).toBe(true);
     expect(item.params.enabled).toBe(false);
   });
 });

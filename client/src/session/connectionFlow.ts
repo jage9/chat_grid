@@ -98,11 +98,6 @@ export function runDisconnectFlow(deps: ConnectFlowDeps, terminalReason?: string
   deps.state.ui.resetNavigation();
   deps.state.world.clear();
   deps.state.player.clearSession();
-  deps.state.selectedItemIds = [];
-  deps.state.selectionContext = null;
-  deps.state.selectedItemId = null;
-  deps.state.itemPropertyKeys = [];
-  deps.state.editingPropertyKey = null;
 
   deps.mediaSetConnecting(false);
   deps.dom.connectButton.classList.remove('hidden');

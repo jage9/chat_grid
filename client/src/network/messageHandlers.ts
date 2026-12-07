@@ -4,7 +4,6 @@ import { setGridHearingRadius } from '../state/gameState';
 import { legacyPlatforms } from '../state/platformGeometry';
 import { type AmbianceType, type StructurePreset, type WorldItem } from '../state/gameState';
 import { type WorldSoundSource } from '../audio/worldAudio';
-import { announcePropertyValue } from '../input/propertyControls';
 import type { WorldState } from '../state/worldState';
 import type { PlayerState } from '../state/playerState';
 import type { SessionState } from '../state/sessionState';
@@ -41,8 +40,6 @@ type MessageHandlerDeps = {
     world: WorldState;
     session: SessionState;
     ui: Pick<InterfaceState, 'mode'>;
-    selectedItemId: string | null;
-    itemPropertyKeys: string[];
   };
   dom: {
     connectButton: HTMLElement;
@@ -58,7 +55,6 @@ type MessageHandlerDeps = {
     removePeer: (id: string) => void;
   };
   refreshAudioSubscriptions: (force?: boolean) => Promise<void>;
-  cleanupItemAudio: (itemId: string) => void;
   applyAudioLayerState: () => Promise<void>;
   gameLoop: () => void;
   playWorldSound: (url: string, source: WorldSoundSource) => void;
@@ -78,12 +74,7 @@ type MessageHandlerDeps = {
   audioUiBlip: () => void;
   audioUiConfirm: () => void;
   audioUiCancel: () => void;
-  recomputeActiveItemPropertyKeys: (itemId: string) => void;
-  getItemPropertyValue: (item: WorldItem, key: string) => string;
   getItemById: (itemId: string) => WorldItem | undefined;
-  shouldAnnounceItemPropertyEcho: (itemId: string) => boolean;
-  formatItemPropertyEcho?: (previous: WorldItem, item: WorldItem, field: string, value: string) => string;
-  getSelectedItemPropertyKey: () => string | undefined;
   playLocateToneAt: (x: number, y: number, z: number) => void;
   resolveIncomingSoundUrl: (url: string) => string;
   handleAuthRequired: (message: Extract<IncomingMessage, { type: 'auth_required' }>) => void;
@@ -213,8 +204,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.state.world.replaceSnapshot(message, 'restore');
         deps.environmentProfiles?.reset(deps.state.world.platforms.values(), deps.state.world.regions.values());
         deps.handleTravelatorGeometryChanged?.();
-        deps.state.selectedItemId = null;
-        deps.state.itemPropertyKeys = [];
         deps.state.player.occupyElevator(null);
         deps.state.ui.mode = 'normal';
         await deps.refreshAudioSubscriptions(true);
@@ -486,19 +475,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
       }
 
       case 'item_upsert': {
-        const previousItem = deps.state.world.upsert('items', message.item);
-        deps.recomputeActiveItemPropertyKeys(message.item.id);
-        if (deps.state.ui.mode === 'itemProperties' && deps.state.selectedItemId === message.item.id) {
-          const key = deps.getSelectedItemPropertyKey();
-          const value = key ? deps.getItemPropertyValue(message.item, key) : '';
-          if (
-            key && previousItem &&
-            value !== deps.getItemPropertyValue(previousItem, key) &&
-            deps.shouldAnnounceItemPropertyEcho(message.item.id)
-          ) {
-            announcePropertyValue(deps.updateStatus, deps.formatItemPropertyEcho?.(previousItem, message.item, key, value) ?? value);
-          }
-        }
+        deps.state.world.upsert('items', message.item);
         await deps.refreshAudioSubscriptions(true);
         break;
       }
@@ -527,7 +504,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
 
       case 'item_remove': {
         deps.state.world.remove('items', message.itemId);
-        deps.cleanupItemAudio(message.itemId);
         await deps.refreshAudioSubscriptions(true);
         break;
       }
