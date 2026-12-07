@@ -1,12 +1,15 @@
-"""Teleporter item validation and normalization."""
+"""Compose an editable destination with the grid's ordinary teleport action."""
 
 from __future__ import annotations
 
 import re
 
-from ....models import COORDINATE_LIMIT, WorldItem
-from ...helpers import keep_only_known_params
-from .definition import DEFAULT_DESTINATION, MAX_DESTINATION_LENGTH, PARAM_KEYS
+from ..models import COORDINATE_LIMIT, WorldItem
+from ..item_types import ItemUseResult
+from .capabilities import CapabilityActions, ItemCapability
+
+DEFAULT_DESTINATION = "0, 0, 0"
+MAX_DESTINATION_LENGTH = 100
 
 _DESTINATION_PATTERN = re.compile(
     r"\s*([+-]?[0-9]+)\s*,\s*([+-]?[0-9]+)\s*,\s*([+-]?[0-9]+)\s*"
@@ -46,5 +49,34 @@ def validate_update(item: WorldItem, next_params: dict) -> dict:
         "destination", item.params.get("destination", DEFAULT_DESTINATION)
     )
     destination = parse_destination(raw_destination)
-    next_params["destination"] = format_destination(destination)
-    return keep_only_known_params(next_params, PARAM_KEYS)
+    return {"destination": format_destination(destination)}
+
+
+def use_destination(item: WorldItem, nickname: str) -> ItemUseResult:
+    """Request the shared transition to the item's current authored destination."""
+    destination = parse_destination(item.params.get("destination", DEFAULT_DESTINATION))
+    text = format_destination(destination)
+    return ItemUseResult(
+        self_message=f"You teleport to {text}.",
+        others_message=f"{nickname} teleports to {text}.",
+        teleport_destination=destination,
+    )
+
+
+def destination_capability() -> ItemCapability:
+    """Own destination metadata, syntax and primary use while the grid checks the landing."""
+    return ItemCapability(
+        "destination",
+        defaults={"destination": DEFAULT_DESTINATION},
+        editable=("destination",),
+        metadata={
+            "destination": {
+                "valueType": "text",
+                "label": "Destination",
+                "tooltip": "Destination coordinates as x, y, z.",
+                "maxLength": MAX_DESTINATION_LENGTH,
+            }
+        },
+        validate=validate_update,
+        actions=CapabilityActions(use_item=use_destination),
+    )

@@ -50,7 +50,9 @@ class ItemCapability:
     validate: Validator | None = None
     actions: CapabilityActions = field(default_factory=CapabilityActions)
     configure_metadata: Callable[[Metadata], Metadata] | None = None
-    runtime_factory: Callable[[RuntimeServices, str], RuntimeHooks] | None = None
+    runtime_factory: Callable[[RuntimeServices, str, object], RuntimeHooks] | None = (
+        None
+    )
 
     @property
     def owned_fields(self) -> tuple[str, ...]:
@@ -114,7 +116,7 @@ def compose_capabilities(
                 capability.configure_metadata, 1, "capability metadata adapter"
             )
         if capability.runtime_factory is not None:
-            _synchronous(capability.runtime_factory, 2, "capability runtime factory")
+            _synchronous(capability.runtime_factory, 3, "capability runtime factory")
         for action in fields(CapabilityActions):
             callback = getattr(capability.actions, action.name)
             if callback is None:

@@ -58,6 +58,7 @@ class RuntimeServices:
     floor_name: Callable[[int, int, int], str]
     persist_client_position: Callable[[ClientConnection], None]
     has_listener_in_range: Callable[[WorldItem], bool]
+    is_listener_in_range: Callable[[ClientConnection, WorldItem], bool]
     sound_playback: Callable[[WorldItem], ItemSoundPlayback | None]
     playback_source_failed: Callable[[WorldItem, int], Coroutine[Any, Any, None]]
     playback_duration_verified: Callable[
@@ -109,6 +110,7 @@ def runtime_services(host: ItemRuntime) -> RuntimeServices:
             client, force=True
         ),
         has_listener_in_range=host.has_listener_in_range,
+        is_listener_in_range=host.is_listener_in_range,
         sound_playback=host.sound_playback,
         playback_source_failed=host.playback_source_failed,
         playback_duration_verified=host.playback_duration_verified,

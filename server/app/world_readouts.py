@@ -10,13 +10,13 @@ from .builder_catalog import builder_menu
 from .movement import COMPASS_NAMES, COMPASS_STEPS
 from .client import ClientConnection
 from .door_actions import available_actions
-from .item_catalog import ITEM_TYPE_LABELS
+from .item_catalog import ITEM_TYPE_LABELS, composes_capability
 from .incline_service import Place
 from .platform_exits import reachable_incline_entries, reachable_platform_exits
 from .locate import distance_squared, locatable_items, locatable_users
 from .item_targets import nearby_items
 from .sound_library_actions import resource_issues
-from .items.types.teleporter.validator import format_destination, parse_destination
+from .items.destination_capability import format_destination, parse_destination
 from .models import (
     BroadcastPositionPacket,
     CARDINAL_VECTORS,
@@ -187,7 +187,11 @@ def _world_issues(server: SignalingServer) -> list[str]:
             issues.append(
                 f"{region.name}, named region: no platform at elevation {region.floorZ}."
             )
-    devices = (item for item in server.items.values() if item.type == "teleporter")
+    devices = (
+        item
+        for item in server.items.values()
+        if composes_capability(item.type, "destination")
+    )
     for device in sorted(devices, key=lambda i: (i.title.casefold(), i.id)):
         landing = parse_destination(device.params["destination"])
         if not geometry.contains(*landing):

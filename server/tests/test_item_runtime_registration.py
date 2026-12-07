@@ -8,6 +8,8 @@ import pytest
 from app.items import registry
 from app.item_runtime import ItemRuntime
 from app.items.runtime_contract import RuntimeHooks
+from app.items.types.clock.runtime import ClockRuntime
+from app.items.types.radio_station.runtime import RadioRuntime
 
 
 @pytest.mark.parametrize(
@@ -77,11 +79,11 @@ def test_invalid_capability_composition_rolls_back_construction(
     async def result(services, client, item):
         return True
 
-    def first(services, kind):
+    def first(services, kind, authored):
         services.registration.own(lambda: released.append("first"))
         return RuntimeHooks(shutdown=shutdown, after_use=result)
 
-    def second(services, kind):
+    def second(services, kind, authored):
         services.registration.own(lambda: released.append("second"))
         if failure == "invalid_record":
             return object()
@@ -148,8 +150,8 @@ async def test_declared_runtime_order_explicit_result_override_and_cleanup(
         runtime_factory="create_runtime",
         module=SimpleNamespace(
             RUNTIME_CAPABILITIES=(
-                ("first", lambda services, kind: hooks("first")),
-                ("second", lambda services, kind: hooks("second")),
+                ("first", lambda services, kind, authored: hooks("first")),
+                ("second", lambda services, kind, authored: hooks("second")),
             ),
             OVERRIDE_RUNTIME_HOOKS=("after_use",),
         ),
@@ -186,3 +188,48 @@ async def test_declared_runtime_order_explicit_result_override_and_cleanup(
     ]
     assert "example failure" in caplog.text
     assert "first removal failed" in caplog.text
+
+
+async def test_timed_clock_and_radio_own_one_periodic_action_each(
+    make_world, monkeypatch
+):
+    ticks, waits = [], []
+    observed = asyncio.Event()
+
+    async def tick(runtime):
+        ticks.append(runtime)
+
+    async def sleep(work, delay):
+        waits.append(delay)
+        if len(waits) % 3 == 0:
+            observed.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(ClockRuntime, "_tick", tick)
+    monkeypatch.setattr(RadioRuntime, "refresh_once", tick)
+    monkeypatch.setattr("app.runtime_tasks.RuntimeTasks.sleep", sleep)
+    monkeypatch.setattr(
+        registry,
+        "ITEM_PLUGINS",
+        tuple(
+            plugin
+            for plugin in registry.ITEM_PLUGINS
+            if plugin.type in {"clock", "radio_station"}
+        ),
+    )
+    runtime = make_world().server.item_runtime
+    assert not ticks
+    try:
+        for cycle in range(2):
+            observed.clear()
+            await runtime.start()
+            await runtime.start()
+            await asyncio.wait_for(observed.wait(), 2)
+            assert ticks == [
+                runtime.runtimes["clock"],
+                runtime.runtimes["radio_station"],
+            ] * (cycle + 1)
+            assert sorted(waits[-3:]) == [0.25, 1, 10]
+            await runtime.shutdown()
+    finally:
+        await runtime.dispose()

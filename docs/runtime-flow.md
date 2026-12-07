@@ -454,6 +454,12 @@ fresh announcement after leaving and returning. The same reachable platform exit
 
 ### Item capability mutations and property drafts
 
+Clock announcements and radio metadata polling use the same periodic runtime
+hooks. Each package supplies its interval, action and error policy. Idle
+construction starts no work, and shutdown joins the scheduled action before
+the next world starts. An armed proximity use runs through the ordinary
+versioned intent when its actor enters the indexed source square.
+
 Item actions capture a deep snapshot of raw authored values before calling the
 package action. The shared mutation commit compares fields visible before or
 after the action, including complete effect chains, and advances the item version

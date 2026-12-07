@@ -7,17 +7,33 @@ import subprocess
 import sys
 
 
-def test_discovered_runtime_example_uses_real_dispatch_and_cleanup(tmp_path):
+def run_installed_example(tmp_path, sample_name, type_name, script):
     server = Path(__file__).parents[1]
     shutil.copytree(
         server / "app", tmp_path / "app", ignore=shutil.ignore_patterns("__pycache__")
     )
-    sample = server.parent / "docs/examples/item-type-sample"
+    sample = server.parent / "docs/examples" / sample_name
     shutil.copytree(
         sample,
-        tmp_path / "app/items/types/counter",
+        tmp_path / "app/items/types" / type_name,
         ignore=shutil.ignore_patterns("__pycache__"),
     )
+    environment = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join((str(tmp_path), str(server))),
+    }
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_discovered_runtime_example_uses_real_dispatch_and_cleanup(tmp_path):
     script = r"""
 import asyncio, json
 from pathlib import Path
@@ -134,16 +150,118 @@ async def run():
 
 asyncio.run(run())
 """
-    environment = {
-        **os.environ,
-        "PYTHONPATH": os.pathsep.join((str(tmp_path), str(server))),
-    }
-    result = subprocess.run(
-        [sys.executable, "-c", script],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=30,
+    run_installed_example(tmp_path, "item-type-sample", "counter", script)
+
+
+def test_installed_waypoints_follow_one_authorized_source_and_travel(tmp_path):
+    run_installed_example(
+        tmp_path,
+        "listening-waypoint",
+        "listening_waypoint",
+        "import asyncio; from tests.test_runtime_example import exercise_waypoints; asyncio.run(exercise_waypoints())",
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+
+
+async def exercise_waypoints():
+    """Run against the temporary installed package in its own Python process."""
+    import asyncio
+    import json
+    from app.delivery import RecordingTransport
+    from app.models import ItemActionResultPacket
+    from app.server import SignalingServer
+    from tests.conftest import World
+    from tests.test_item_playback import playlist
+
+    transport = RecordingTransport()
+    server = SignalingServer(
+        "127.0.0.1",
+        8765,
+        None,
+        None,
+        transport=transport,
+        auth_db_path=Path("waypoints.db"),
+    )
+    world = World(server, transport)
+    actor = world.join("Listener")
+    source = server.item_service.default_item(actor, "widget")
+    source.params["emitSound"] = playlist(world)
+    server.item_service.add_item(source)
+    now = 1_000
+    server.item_service.now_ms = lambda: now
+
+    async def send(item, packet_type, **fields):
+        await server._handle_message(
+            actor, json.dumps(dict(type=packet_type, itemId=item.id, **fields))
+        )
+        return transport.last_packet_of_type(actor, ItemActionResultPacket)
+
+    waypoints = []
+    for _ in range(2):
+        receiver = server.item_service.default_item(actor, "listening_waypoint")
+        server.item_service.add_item(receiver)
+        edited = await send(
+            receiver,
+            "item_update",
+            fieldEdit=dict(
+                field="sourceItemId",
+                operation="set",
+                value=source.id,
+                expectedVersion=receiver.version,
+            ),
+        )
+        assert edited.ok
+        waypoints.append(receiver)
+
+    initial = server.item_runtime.sound_playback(source)
+    now += 3_000
+    for receiver in waypoints:
+        assert (
+            await send(receiver, "item_secondary_use")
+        ).message == "Entry 1, 3 seconds elapsed."
+    assert (
+        await send(
+            source,
+            "item_playback_action",
+            action="next",
+            expectedRevision=initial.actionRevision,
+        )
+    ).ok
+    for receiver in waypoints:
+        assert (
+            await send(receiver, "item_secondary_use")
+        ).message == "Entry 2, 0 seconds elapsed."
+    # Reception is local to this actor and public source even after a prior successful read.
+    receiver = waypoints[0]
+    source.x += 40
+    assert "No linked playlist" in (await send(receiver, "item_secondary_use")).message
+    source.x -= 40
+    source.carrierId = actor.id
+    assert "No linked playlist" in (await send(receiver, "item_secondary_use")).message
+    source.carrierId = None
+    actor.permissions = set()
+    assert not (await send(receiver, "item_secondary_use")).ok
+    actor.permissions = set(server.auth_service.list_all_permissions())
+    await send(source, "item_delete")
+    assert "No linked playlist" in (await send(receiver, "item_secondary_use")).message
+
+    # The same authored destination goes through normal syntax, landing and transition checks.
+    changed = await send(
+        receiver,
+        "item_update",
+        fieldEdit=dict(
+            field="destination",
+            operation="set",
+            value="  +023, 24, 0 ",
+            expectedVersion=receiver.version,
+        ),
+    )
+    assert changed.ok and receiver.params["destination"] == "23, 24, 0"
+    server.platform_service.platforms["ground"].teleportable = False
+    assert not (await send(receiver, "item_use")).ok
+    server.platform_service.platforms["ground"].teleportable = True
+    server.item_runtime.teleport._sleep = lambda delay: asyncio.sleep(0)
+    assert (await send(receiver, "item_use")).ok
+    await asyncio.gather(*tuple(server.item_runtime.teleport._tasks.values()))
+    assert (actor.x, actor.y, actor.z) == (23, 24, 0)
+    await server.item_runtime.dispose()
+    server.auth_service.close()

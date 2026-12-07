@@ -5,8 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .items.types.teleporter.definition import MAX_DESTINATION_LENGTH
-from .items.types.teleporter.validator import format_destination, parse_destination
+from .items.destination_capability import (
+    MAX_DESTINATION_LENGTH,
+    format_destination,
+    parse_destination,
+)
 from .platform_service import PlatformService
 from .state_files import read_state_text, write_json_atomic
 

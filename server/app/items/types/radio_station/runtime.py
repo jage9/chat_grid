@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from ...runtime_services import RuntimeServices
 
 import asyncio
-from collections.abc import Mapping, Awaitable
+from collections.abc import Mapping
 from http.client import HTTPException, HTTPResponse
 from io import BytesIO
 import logging
@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 from mutagen import File as audio_file, MutagenError  # type: ignore[import-untyped]
 
-from ....runtime_tasks import RuntimeTasks
+from ...timed_capability import PeriodicAction
 from ....item_mutations import AuthoredSnapshot, commit_item_mutation
 from ....item_service import ItemService
 from ....models import ItemSoundPlayback, WorldItem
@@ -81,9 +81,14 @@ class RadioRuntime:
     def __init__(self, host: RadioRuntimeHost) -> None:
         """Create an idle radio runtime bound to authoritative item state."""
 
-        self._work = RuntimeTasks()
         self.host = host
-        self._task: asyncio.Task[None] | None = None
+        self.periodic_action = PeriodicAction(
+            RADIO_METADATA_POLL_INTERVAL_S,
+            self.refresh_once,
+            on_error=lambda error: LOGGER.error(
+                "radio metadata polling cycle failed", exc_info=error
+            ),
+        )
         self._metadata_semaphore = asyncio.Semaphore(RADIO_METADATA_MAX_CONCURRENCY)
         self._confirmed_recordings: dict[str, int] = {}
 
@@ -158,27 +163,9 @@ class RadioRuntime:
                 )
         return False
 
-    def start(self) -> None:
-        """Start background metadata polling."""
-
-        if self._task is None or self._task.done():
-            self._task = self._work.periodic(
-                "metadata",
-                RADIO_METADATA_POLL_INTERVAL_S,
-                self.refresh_once,
-                first="immediate",
-                cadence="fixed_delay",
-                on_error=lambda error: LOGGER.error(
-                    "radio metadata polling cycle failed", exc_info=error
-                ),
-            )
-
-    def shutdown(self) -> Awaitable[None]:
-        """Cancel and await background metadata polling."""
-
-        self._task = None
+    async def shutdown(self) -> None:
+        """Discard recording probes when the world stops."""
         self._confirmed_recordings.clear()
-        return self._work.close()
 
     def source_url(self, item: WorldItem) -> str:
         """Return the current stream URL, if the item needs station metadata."""

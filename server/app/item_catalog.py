@@ -275,3 +275,8 @@ def get_item_interaction_metadata(item_type: ItemType) -> dict[str, int | bool]:
         **getattr(module, "INTERACTION_METADATA", {}),
         "secondaryUse": getattr(module, "secondary_use_item", None) is not None,
     }
+
+
+def composes_capability(item_type: ItemType, name: str) -> bool:
+    """Check installed package behavior independently of the public action grants."""
+    return name in getattr(ITEM_MODULES[item_type], "COMPOSED_CAPABILITIES", ())

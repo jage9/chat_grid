@@ -106,7 +106,7 @@ type with its own sound fields, such as radio, can use `playback_capability()`
 directly. The first active package starts the clock and the last one stops it.
 Playback state belongs to each item and deletion releases its playhead.
 
-A capability's synchronous `runtime_factory(services, kind)` acquires idle
+A capability's synchronous `runtime_factory(services, kind, authored)` acquires idle
 resources through `services.registration` and returns a `RuntimeHooks` record.
 Start and item removal run in declared capability order followed by the authored
 runtime. Shutdown drains all owners in reverse order. Other hooks require a
@@ -114,10 +114,22 @@ single provider. Use `override_runtime_hooks` to explicitly replace one
 capability hook with the type's authored hook. The grid checks these contracts
 when constructing the package and rolls back idle registrations on failure.
 
-For reactive or timed behavior, declare `runtime_factory` and return typed
-`event_subscriptions` from the runtime. Use `RuntimeTasks` for owned delays and
-cadence, and `services.proximity.watch` for indexed enter/exit transitions. Event
-callbacks observe committed state and schedule actions; `perform_item_use`
-rechecks current session, version and ordinary action rules under the world gate.
-The executable counter sample composes all three APIs. See
-[event ordering and ownership](runtime-flow.md) before adding a trigger.
+For a periodic action, compose `timed_capability()` and give the authored runtime
+a `periodic_action = PeriodicAction(interval, tick, on_error=...)`. The grid
+constructs that runtime before its capability hooks. Startup calls the first
+tick immediately and waits the full interval after each completion. The clock
+supplies its one-second announcement check. The radio supplies its ten-second
+metadata poll and its own error handler. Both retain their own cache cleanup.
+
+For an actor who explicitly arms a nearby item, `watch_item_use` registers the
+source and actor with the indexed proximity service. Keep its release handle
+and own its scheduled use until deletion, disconnect or shutdown. The counter
+example checks the current offer before arming. On entry, `perform_item_use`
+rechecks session, item version and ordinary use rules under the world gate.
+Package event subscriptions observe committed changes. [Event ordering and ownership](runtime-flow.md)
+
+`destination_capability()` supplies the editable coordinates and primary use.
+The ordinary teleport handler checks the current landing and moves the player.
+The optional listening waypoint composes this same capability with a linked
+playlist readout on secondary use. It resolves the operator and the public
+source again for each request. [Listening waypoint example](examples/listening-waypoint/README.md)

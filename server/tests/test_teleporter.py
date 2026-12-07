@@ -7,13 +7,15 @@ import json
 import pytest
 
 from app.item_service import ItemService
-from app.items.types.teleporter.actions import use_item
+from app.items.destination_capability import (
+    DEFAULT_DESTINATION,
+    use_destination,
+    validate_update,
+)
 from app.items.types.teleporter.definition import (
     CAPABILITIES,
-    DEFAULT_DESTINATION,
     DEFAULT_TITLE,
 )
-from app.items.types.teleporter.validator import validate_update
 from app.models import ItemActionResultPacket
 
 
@@ -92,7 +94,7 @@ def test_teleporter_use_returns_server_teleport_intent(world) -> None:
     item = service.default_item(world.connect("tester"), "teleporter")
     item.params["destination"] = "4, 5, 40"
 
-    result = use_item(item, "tester")
+    result = use_destination(item, "tester")
 
     assert result.teleport_destination == (4, 5, 40)
     assert result.self_message == "You teleport to 4, 5, 40."

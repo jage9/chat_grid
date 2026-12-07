@@ -12,7 +12,9 @@ if TYPE_CHECKING:
     from .runtime_contract import RuntimeHooks
 
 
-def playback_runtime(services: RuntimeServices, kind: str) -> RuntimeHooks:
+def playback_runtime(
+    services: RuntimeServices, kind: str, authored: object
+) -> RuntimeHooks:
     """Acquire idle registration; active ownership follows the existing lifecycle."""
     from .runtime_contract import RuntimeHooks
 

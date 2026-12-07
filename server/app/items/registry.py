@@ -176,26 +176,6 @@ def create_item_runtimes(host: RuntimeServices) -> RuntimePackages:
                 RuntimeRegistration("runtime:" + plugin.type)
             )
             packages.services[plugin.type] = services
-            if capability_factories:
-                hooks = []
-                for name, factory in capability_factories:
-                    if not callable(factory) or iscoroutinefunction(factory):
-                        raise TypeError(
-                            "Capability factories must construct idle hooks synchronously."
-                        )
-                    value = factory(services, plugin.type)
-                    if isawaitable(value):
-                        if iscoroutine(value):
-                            value.close()
-                        raise TypeError(
-                            "Capability factories must return idle hook records."
-                        )
-                    hooks.append((name, value))
-                packages.compose_hooks[plugin.type] = partial(
-                    compose_runtime_hooks,
-                    tuple(hooks),
-                    overrides=overrides,
-                )
             runtime: object
             if plugin.runtime_factory is not None:
                 module = import_module(f"{__package__}.types.{plugin.type}.runtime")
@@ -217,6 +197,24 @@ def create_item_runtimes(host: RuntimeServices) -> RuntimePackages:
                     raise RuntimeError(f"runtime {plugin.type} requires shutdown()")
             else:
                 runtime = RuntimeHooks(shutdown=idle_shutdown)
+            if capability_factories:
+                hooks = []
+                for name, factory in capability_factories:
+                    if not callable(factory) or iscoroutinefunction(factory):
+                        raise TypeError(
+                            "Capability factories must construct idle hooks synchronously."
+                        )
+                    value = factory(services, plugin.type, runtime)
+                    if isawaitable(value):
+                        if iscoroutine(value):
+                            value.close()
+                        raise TypeError(
+                            "Capability factories must return idle hook records."
+                        )
+                    hooks.append((name, value))
+                packages.compose_hooks[plugin.type] = partial(
+                    compose_runtime_hooks, tuple(hooks), overrides=overrides
+                )
             packages.bind(plugin.type, runtime)
             packages.runtimes[plugin.type] = cast(ItemRuntimePlugin, runtime)
     except BaseException:

@@ -8,7 +8,7 @@ from pydantic import Field, StrictInt
 from ....models import BasePacket, WorldItem, ItemInteractionResultPacket
 from ....client import ClientConnection
 from ....runtime_tasks import RuntimeTasks, cancel_and_join
-from ....acoustics import AcousticPoint
+from ...proximity_use import watch_item_use
 from ....world_events import WorldEvent, RuntimeSubscription
 from ...runtime_services import RuntimeServices
 from ...runtime_packets import RuntimePacket
@@ -89,35 +89,8 @@ class CounterRuntime:
         if previous is not None:
             previous()
 
-        def point() -> AcousticPoint | None:
-            current = self.services.items.get(item.id)
-            return (
-                AcousticPoint(*self.services.get_sound_source(current))
-                if current is not None
-                else None
-            )
-
-        async def crossed(event: WorldEvent) -> None:
-            if event.kind == "enter" and event.entity_id == actor.id:
-                self._work.spawn(
-                    key,
-                    self.services.perform_item_use(
-                        actor, item.id, packet.expectedVersion
-                    ),
-                )
-
-        self.triggers[key] = self.services.proximity.watch(
-            "session:" + actor.id,
-            "counter:" + item.id + ":" + actor.id,
-            source_id=item.id,
-            point=point,
-            radius=0,
-            callback=crossed,
-            source_actor=lambda: (
-                self.services.items[item.id].carrierId
-                if item.id in self.services.items
-                else None
-            ),
+        self.triggers[key] = watch_item_use(
+            self.services, self._work, actor, item, packet.expectedVersion
         )
         await self.services.send_result(
             actor,

@@ -10,7 +10,7 @@ from copy import deepcopy
 from collections.abc import Callable
 from pathlib import Path
 from .client import ClientConnection
-from .item_catalog import get_item_definition
+from .item_catalog import composes_capability, get_item_definition
 from .item_geometry import (
     item_bounds,
     move_item,
@@ -19,7 +19,7 @@ from .item_geometry import (
 )
 from .elevator_geometry import parse_stops, validate_shaft_support
 from .item_type_handlers import get_item_type_handler
-from .items.types.teleporter.validator import format_destination, parse_destination
+from .items.destination_capability import format_destination, parse_destination
 from .models import EffectStage, PersistedWorldItem, WorldItem
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
@@ -211,7 +211,7 @@ class ItemService:
                 item.params["emitEffects"] = [
                     EffectStage.model_validate(s).model_dump() for s in stages
                 ]
-            if item.type == "teleporter":
+            if composes_capability(item.type, "destination"):
                 item.params["destination"] = format_destination(
                     parse_destination(item.params["destination"])
                 )

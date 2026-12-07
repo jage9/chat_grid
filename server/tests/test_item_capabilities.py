@@ -42,7 +42,7 @@ def test_existing_items_share_actual_switch_action_and_emitter_validation(world)
     widget, radio = ITEM_MODULES["widget"], ITEM_MODULES["radio_station"]
     assert widget.use_item is toggle_enabled and radio.use_item is toggle_enabled
     assert widget.COMPOSED_CAPABILITIES == ("emitter", "switch")
-    assert radio.COMPOSED_CAPABILITIES == ("switch", "playback")
+    assert radio.COMPOSED_CAPABILITIES == ("switch", "playback", "timed")
     actor = world.join("Builder")
     for kind in ("widget", "radio_station"):
         item = world.server.item_service.default_item(actor, kind)

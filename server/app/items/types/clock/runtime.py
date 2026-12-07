@@ -7,13 +7,12 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from ...runtime_services import RuntimeServices
 
-import asyncio
-from collections.abc import Mapping, Awaitable
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
-from ....runtime_tasks import RuntimeTasks
+from ...timed_capability import PeriodicAction
 from ....delivery import Delivery
 from ....client import ClientConnection
 from ....item_catalog import CLOCK_DEFAULT_TIME_ZONE, CLOCK_TIME_ZONE_OPTIONS
@@ -43,10 +42,11 @@ class ClockRuntime:
     def __init__(self, host: ClockRuntimeHost) -> None:
         """Create an idle clock runtime bound to authoritative item state."""
 
-        self._work = RuntimeTasks()
         self.host = host
         self.delivery = host.delivery
-        self._task: asyncio.Task[None] | None = None
+        self.periodic_action = PeriodicAction(
+            CLOCK_ANNOUNCE_POLL_INTERVAL_S, self._tick
+        )
         self._top_of_hour_markers: dict[str, str] = {}
         self._alarm_markers: dict[str, str] = {}
 
@@ -63,26 +63,10 @@ class ClockRuntime:
         await self.broadcast_announcement(item, top_of_hour=False, alarm=False)
         return True
 
-    def start(self) -> None:
-        """Start scheduled clock announcement polling."""
-
-        if self._task is None or self._task.done():
-            self._task = self._work.periodic(
-                "clock",
-                CLOCK_ANNOUNCE_POLL_INTERVAL_S,
-                self._tick,
-                first="immediate",
-                cadence="fixed_delay",
-                on_error=None,
-            )
-
-    def shutdown(self) -> Awaitable[None]:
-        """Cancel and await scheduled clock announcement polling."""
-
-        self._task = None
+    async def shutdown(self) -> None:
+        """Forget announcement markers before reloading the world."""
         self._alarm_markers.clear()
         self._top_of_hour_markers.clear()
-        return self._work.close()
 
     @classmethod
     def _build_clock_time_sounds(cls, params: dict) -> list[str]:
