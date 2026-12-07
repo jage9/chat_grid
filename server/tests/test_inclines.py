@@ -1506,7 +1506,9 @@ async def test_a_failed_elevator_landing_still_drops_carried_items(grid, monkeyp
         raise RuntimeError("landing failed")
 
     monkeypatch.setattr(
-        grid.server.item_runtime.elevator, "restore_rider_to_landing", broken_landing
+        grid.server.item_runtime.runtimes["elevator"],
+        "restore_rider_to_landing",
+        broken_landing,
     )
     await grid.server._disconnect_client(rider)
     assert (box.carrierId, box.x, box.y, box.z) == (None, 5, 2, 0)

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import sys
 from collections import deque
-from contextlib import suppress
 from dataclasses import replace
 from getpass import getpass
 import ipaddress
@@ -99,6 +99,7 @@ from .config import (
     resolve_storage_paths,
 )
 from .runtime_tasks import RuntimeTasks
+from .server_lifecycle import stop_server
 from .world_events import WorldEvents
 from .world_runtime_events import WorldRuntimeEvents
 from .proximity import Proximity
@@ -469,7 +470,16 @@ class SignalingServer:
         )
         self.world_events = WorldEvents()
         self.proximity = Proximity()
-        self.item_runtime = ItemRuntime(self)
+        try:
+            self.item_runtime = ItemRuntime(self)
+        except BaseException:
+            try:
+                self.auth_service.close()
+            except Exception:
+                LOGGER.exception(
+                    "authorization storage close failed during constructor rollback"
+                )
+            raise
         self.runtime_events = WorldRuntimeEvents(self)
         self.delivery.committed_observer = self.runtime_events.observe
         self.teleport_targets = TeleportTargetRuntime(
@@ -830,9 +840,8 @@ class SignalingServer:
             if now_ms - last_saved_ms < POSITION_PERSIST_DEBOUNCE_MS:
                 return
         position = (
-            self.item_runtime.elevator.recovery_position(client)
-            if client.elevator_id
-            else self.incline_service.recovery_landing(client)
+            self.item_runtime.recovery_position(client)
+            or self.incline_service.recovery_landing(client)
             or (client.x, client.y, client.z)
         )
         self.auth_service.set_last_position(
@@ -1133,7 +1142,7 @@ class SignalingServer:
                 adminMenuActions=self._build_admin_menu_actions_for_client(client),
             ),
         )
-        await self.item_runtime.piano.refresh_controls(client)
+        await self.item_runtime.refresh_controls(client)
         # A publisher's role change alters every listener's permitted source set.
         event = object()
         for listener in list(self.clients.values()):
@@ -1904,11 +1913,11 @@ class SignalingServer:
         LOGGER.info(
             "starting signaling server on %s://%s:%d", protocol, self.host, self.port
         )
-        self.item_runtime.start()
-        self.door_runtime.start()
-        self.travelator_runtime.start()
-        self.media_authorization.start()
         try:
+            await self.item_runtime.start()
+            self.door_runtime.start()
+            self.travelator_runtime.start()
+            self.media_authorization.start()
             async with serve(
                 self._handle_client,
                 self.host,
@@ -1920,25 +1929,15 @@ class SignalingServer:
             ):
                 await asyncio.Future()
         finally:
-            await self._world_tasks.close()
-            self.world_events.clear()
-            self.proximity.reset()
-            await self.media_authorization.stop()
-            for retirement in list(self._session_retirement_tasks):
-                retirement.cancel()
-            await asyncio.gather(
-                *self._session_retirement_tasks, return_exceptions=True
-            )
-            await self.travelator_runtime.stop()
-            await self.door_runtime.stop()
-            await self.item_runtime.shutdown()
-            if self._pending_reboot_task is not None:
-                self._pending_reboot_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await self._pending_reboot_task
-                self._pending_reboot_task = None
-            self._flush_state_save()
-            self.auth_service.close()
+            cause = sys.exception()
+            try:
+                await stop_server(self)
+            except BaseException:
+                if cause is None:
+                    raise
+                LOGGER.exception(
+                    "server teardown interrupted while preserving original stop cause"
+                )
 
     async def _handle_client(self, websocket: ServerConnection) -> None:
         """Handle one websocket client's connect/message/disconnect lifecycle."""

@@ -5,11 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
+from inspect import iscoroutine, iscoroutinefunction, isawaitable
 from collections.abc import Awaitable
 from typing import TYPE_CHECKING, Callable, Protocol, cast
 
 from ..item_types import ItemUseResult
 from ..models import WorldItem
+from .runtime_registration import RuntimeRegistration
 
 if TYPE_CHECKING:
     from .runtime_services import RuntimeServices
@@ -44,10 +46,8 @@ class ItemModule(Protocol):
     DEFAULT_PARAMS: dict
     PROPERTY_METADATA: dict[str, dict[str, object]]
     validate_update: Callable[[WorldItem, dict], dict]
-    use_item: Callable[[WorldItem, str, Callable[[dict], str]], ItemUseResult]
-    secondary_use_item: (
-        Callable[[WorldItem, str, Callable[[dict], str]], ItemUseResult] | None
-    )
+    use_item: Callable[[WorldItem, str], ItemUseResult]
+    secondary_use_item: Callable[[WorldItem, str], ItemUseResult] | None
 
 
 @dataclass(frozen=True)
@@ -124,21 +124,56 @@ ITEM_MODULES: dict[str, ItemModule] = {
 }
 
 
-def create_item_runtimes(host: RuntimeServices) -> dict[str, ItemRuntimePlugin]:
-    """Create package-owned runtimes after catalog initialization, in type order."""
+@dataclass
+class RuntimePackages:
+    """Constructed idle packages and the synchronous ownership behind their services."""
 
-    runtimes: dict[str, ItemRuntimePlugin] = {}
-    for plugin in ITEM_PLUGINS:
-        if plugin.runtime_factory is not None:
-            module = import_module(f"{__package__}.types.{plugin.type}.runtime")
-            factory = getattr(module, plugin.runtime_factory, None)
-            if not callable(factory):
-                raise RuntimeError(f"missing runtime factory for {plugin.type}")
-            runtime = factory(host)
-            if not callable(getattr(runtime, "shutdown", None)):
-                raise RuntimeError(f"runtime {plugin.type} requires shutdown()")
-            from .runtime_contract import bind_runtime_hooks
+    runtimes: dict[str, ItemRuntimePlugin]
+    services: dict[str, RuntimeServices]
 
-            bind_runtime_hooks(runtime)
-            runtimes[plugin.type] = cast(ItemRuntimePlugin, runtime)
-    return runtimes
+    def seal(self) -> None:
+        """Complete registration without disposing resources needed after restoration."""
+        for services in self.services.values():
+            services.registration.seal()
+
+    def dispose(self) -> None:
+        """Release idle resources deterministically on constructor failure or final disposal."""
+        for services in reversed(tuple(self.services.values())):
+            services.registration.close()
+
+
+def create_item_runtimes(host: RuntimeServices) -> RuntimePackages:
+    """Construct idle packages, rolling back every acquired registration on failure."""
+    packages = RuntimePackages({}, {})
+    try:
+        for plugin in ITEM_PLUGINS:
+            if plugin.runtime_factory is not None:
+                module = import_module(f"{__package__}.types.{plugin.type}.runtime")
+                factory = getattr(module, plugin.runtime_factory, None)
+                if not callable(factory):
+                    raise RuntimeError(f"missing runtime factory for {plugin.type}")
+                if iscoroutinefunction(factory):
+                    raise TypeError(
+                        "Runtime factories must construct idle objects synchronously."
+                    )
+                services = host.for_registration(
+                    RuntimeRegistration("runtime:" + plugin.type)
+                )
+                packages.services[plugin.type] = services
+                runtime = factory(services)
+                if isawaitable(runtime):
+                    if iscoroutine(runtime):
+                        runtime.close()
+                    raise TypeError(
+                        "Runtime factories must return idle objects, not awaitables."
+                    )
+                if not callable(getattr(runtime, "shutdown", None)):
+                    raise RuntimeError(f"runtime {plugin.type} requires shutdown()")
+                from .runtime_contract import bind_runtime_hooks
+
+                bind_runtime_hooks(runtime)
+                packages.runtimes[plugin.type] = cast(ItemRuntimePlugin, runtime)
+    except BaseException:
+        packages.dispose()
+        raise
+    return packages

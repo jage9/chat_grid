@@ -30,17 +30,19 @@ async def test_restore_cancels_old_work_before_it_runs_and_releases_riders(world
         rider.x = 30
 
     # This runnable already occupies a place on the loop's ready queue.
-    old_task = server.item_runtime.elevator._work.spawn("removed-car", stale_move())
-    server.item_runtime.elevator._tasks["removed-car"] = old_task
-    server.item_runtime.piano.active_keys_by_client[rider.id] = {
+    old_task = server.item_runtime.runtimes["elevator"]._work.spawn(
+        "removed-car", stale_move()
+    )
+    server.item_runtime.runtimes["elevator"]._tasks["removed-car"] = old_task
+    server.item_runtime.runtimes["piano"].active_keys_by_client[rider.id] = {
         ("piano", "expired-session", "C4"): 60
     }
     server.door_runtime.start()
-    server.item_runtime.start()
+    await server.item_runtime.start()
     try:
         await reconcile_world_restore(server, {})
         assert old_task.cancelled() and not ran
-        assert not server.item_runtime.piano.active_keys_by_client
+        assert not server.item_runtime.runtimes["piano"].active_keys_by_client
         assert rider.elevator_id is None
         assert (rider.x, rider.y, rider.z) == (3, 4, 40)
         assert server.item_runtime.running and server.door_runtime.running

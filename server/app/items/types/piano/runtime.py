@@ -17,7 +17,7 @@ from typing import Literal, Protocol, TypedDict
 
 from .demo import demo_song
 from ....runtime_tasks import RuntimeTasks
-from ....client import ClientConnection, RateLimitName
+from ....client import ClientConnection, RateLimitName, ItemSession
 from ....delivery import Delivery
 from ....item_service import ItemService
 from ....models import (
@@ -1368,6 +1368,13 @@ class PianoRuntime:
         for item_id, session in list(self.recording_state_by_item.items()):
             if session.get("ownerClientId") == client.id:
                 await self._finalize_piano_recording(item_id)
+
+    async def session_closed(
+        self, client: ClientConnection, session: ItemSession
+    ) -> None:
+        """Release this package's session state after the shared identity is retired."""
+        if session.kind == "piano":
+            await self.release_client_item(client, session.item_id, session.id)
 
     async def release_client_item(
         self, client: ClientConnection, item_id: str, session_id: str

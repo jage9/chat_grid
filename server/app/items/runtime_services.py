@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Coroutine, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 from types import MappingProxyType
 from websockets.asyncio.server import ServerConnection
@@ -13,8 +13,11 @@ from ..item_service import ItemService
 from ..item_sessions import ItemSessions
 from ..models import ItemActionDescriptor, ItemSoundPlayback, WorldItem
 from ..platform_service import PlatformService
-from ..proximity import Proximity
-from ..world_events import WorldEvents
+from .runtime_registration import (
+    RuntimeRegistration,
+    RegisteredEvents,
+    RegisteredProximity,
+)
 
 if TYPE_CHECKING:
     from ..item_runtime import ItemRuntime
@@ -29,8 +32,9 @@ class RuntimeServices:
     """
 
     delivery: Delivery
-    events: WorldEvents
-    proximity: Proximity
+    registration: RuntimeRegistration
+    events: RegisteredEvents
+    proximity: RegisteredProximity
     perform_item_use: Callable[[ClientConnection, str, int], Coroutine[Any, Any, None]]
     item_service: ItemService
     item_sessions: ItemSessions
@@ -64,13 +68,24 @@ class RuntimeServices:
         """Read the current mapping after restoration, rather than retaining an old world."""
         return MappingProxyType(self.item_service.items)
 
+    def for_registration(self, registration: RuntimeRegistration) -> RuntimeServices:
+        """Give one package its own registration ownership without retaining old world maps."""
+        return replace(
+            self,
+            registration=registration,
+            events=self.events.scoped(registration),
+            proximity=self.proximity.scoped(registration),
+        )
+
 
 def runtime_services(host: ItemRuntime) -> RuntimeServices:
     """Bind the dispatcher once; packages receive only the explicit operations above."""
+    registration = RuntimeRegistration("item-runtime")
     return RuntimeServices(
         delivery=host.delivery,
-        events=host.host.world_events,
-        proximity=host.host.proximity,
+        registration=registration,
+        events=RegisteredEvents(host.host.world_events, registration),
+        proximity=RegisteredProximity(host.host.proximity, registration),
         perform_item_use=host.perform_item_use,
         item_service=host.item_service,
         item_sessions=host.item_sessions,

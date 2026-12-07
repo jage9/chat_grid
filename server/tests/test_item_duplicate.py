@@ -68,7 +68,7 @@ async def test_duplicate_piano_song_is_independent_and_persisted(make_world, tmp
     service.piano_songs[copy_song]["notes"][0]["midi"] = 72
     assert service.piano_songs["original-song"]["notes"][0]["midi"] == 60
     # Removing the source and its recording must leave the new recording intact.
-    world.server.item_runtime.piano.remove_item(source)
+    world.server.item_runtime.runtimes["piano"].remove_item(source)
     service.remove_item(source.id)
     world.server._flush_state_save()
     reloaded = ItemService(path)

@@ -2,20 +2,19 @@
 
 from __future__ import annotations
 
-import asyncio
 import math
 import logging
 from copy import deepcopy
 from collections.abc import Awaitable, Callable
 from functools import partial
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Literal, Protocol, cast
+from typing import Literal, Protocol
 
 from websockets.asyncio.server import ServerConnection
 
 from .auth_service import AuthService
 from .acoustic_zones import client_acoustic_zone_id, floor_acoustic_zone_id
-from .client import ClientConnection, RateLimitName
+from .client import ClientConnection, RateLimitName, ItemSession
 from .delivery import Delivery
 from .item_catalog import (
     get_item_definition,
@@ -41,7 +40,8 @@ from .platform_service import PlatformService
 from .incline_service import InclineService
 from .sound_library import SoundLibrary
 from .items.runtime_packets import RuntimePacketRegistry
-from .items.runtime_services import runtime_services
+from .items.runtime_services import RuntimeServices, runtime_services
+from .items.runtime_lifecycle import RuntimeLifecycle
 from .world_events import WorldEvent, WorldEvents
 from .proximity import Proximity
 from .world_gate import WorldMutationGate
@@ -80,6 +80,7 @@ from .models import (
     ItemUpsertPacket,
     ItemUsePacket,
     ItemUseSoundPacket,
+    ElevatorAcousticPhase,
     WorldItem,
     ItemInteractionView,
     ItemInteractionPacket,
@@ -88,12 +89,6 @@ from .models import (
 )
 
 LOGGER = logging.getLogger("chgrid.server")
-
-if TYPE_CHECKING:
-    from .items.types.clock.runtime import ClockRuntime
-    from .items.types.elevator.runtime import ElevatorRuntime
-    from .items.types.piano.runtime import PianoRuntime
-    from .items.types.radio_station.runtime import RadioRuntime
 
 _ACTION_TEXT = {
     "inspect": ("Inspect", "Read all item properties."),
@@ -155,60 +150,87 @@ class ItemRuntime:
     def __init__(self, host: ItemRuntimeHost) -> None:
         """Compose generic and type-specific item runtimes."""
 
-        self.running = False
         self.host = host
         self.delivery = host.delivery
-        host.item_service.drop_placement = lambda item: self._disconnect_drop_position(
-            item, self.get_client_by_id(item.carrierId or "")
-        )
         self.item_last_use_ms: dict[str, int] = {}
         self.item_sessions = ItemSessions(self)
         self.playback = ItemPlayback(host.sound_library)
         self.runtime_services = runtime_services(self)
-        self.runtimes = create_item_runtimes(self.runtime_services)
+        self._packages = create_item_runtimes(self.runtime_services)
+        self.runtimes = self._packages.runtimes
         self._runtime_hooks: dict[str, tuple[object, RuntimeHooks]] = {}
-        self.piano = cast("PianoRuntime", self.runtimes["piano"])
-        self.radio = cast("RadioRuntime", self.runtimes["radio_station"])
-        self.clock = cast("ClockRuntime", self.runtimes["clock"])
-        self.elevator = cast("ElevatorRuntime", self.runtimes["elevator"])
+        self._event_releases: dict[str, list[Callable[[], None]]] = {}
+        try:
+            self._register_packets()
+            self.teleport = TeleportRuntime(
+                TeleportRuntimeCallbacks(
+                    delivery=self.delivery,
+                    landing_error=lambda x, y, z: (
+                        self.host.platform_service.teleport_landing_error(x, y, z)
+                    ),
+                    persist_client_position=lambda client: (
+                        self.host._persist_client_position(client, force=True)
+                    ),
+                    sync_carried_items=lambda client: self.sync_carried_items(client),
+                    now_ms=lambda: self.item_service.now_ms(),
+                    is_client_connected=lambda client: any(
+                        active is client for active in self.clients.values()
+                    ),
+                    landing_audio=lambda client, origin: (
+                        self.host._publish_movement_audio(client, origin)
+                    ),
+                )
+            )
+            self.bind_event_subscriptions()
+        except BaseException:
+            self._packages.dispose()
+            self.runtime_services.registration.close()
+            raise
+        self._lifecycle = RuntimeLifecycle(
+            packages=lambda: tuple((kind, self._hooks(kind)) for kind in self.runtimes),
+            before_start=self.bind_event_subscriptions,
+            stop_shared=self._stop_shared,
+            dispose=self._dispose_registrations,
+        )
+        previous_drop = host.item_service.drop_placement
+
+        def drop(item: WorldItem) -> tuple[int, int, int]:
+            return self._disconnect_drop_position(
+                item, self.get_client_by_id(item.carrierId or "")
+            )
+
+        host.item_service.drop_placement = drop
+
+        def release_drop() -> None:
+            if host.item_service.drop_placement is drop:
+                host.item_service.drop_placement = previous_drop
+
+        self.runtime_services.registration.own(release_drop)
+        self.runtime_services.registration.seal()
+        self._packages.seal()
+
+    def _services(self, kind: str) -> RuntimeServices:
+        return self._packages.services.get(kind, self.runtime_services)
+
+    def _register_packets(self) -> None:
         self.runtime_packet_handlers: dict[
             type, Callable[[ClientConnection, ClientPacket], Awaitable[None]]
         ] = {}
         self.packet_schemas = RuntimePacketRegistry()
-        self.bind_event_subscriptions()
         for kind in self.runtimes:
             runtime = self._hooks(kind)
             if runtime.custom_packets is not None:
-                for packet in runtime.custom_packets(self.runtime_services):
+                for packet in runtime.custom_packets(self._services(kind)):
                     self.packet_schemas.register(packet)
             register = runtime.packet_handlers
             for packet_type, callback in (
-                register(self.runtime_services) if register is not None else {}
+                register(self._services(kind)) if register is not None else {}
             ).items():
                 if packet_type in self.runtime_packet_handlers:
                     raise ValueError(
                         f"duplicate item packet handler: {packet_type.__name__}"
                     )
                 self.runtime_packet_handlers[packet_type] = callback
-        self.teleport = TeleportRuntime(
-            TeleportRuntimeCallbacks(
-                delivery=self.delivery,
-                landing_error=lambda x, y, z: (
-                    self.host.platform_service.teleport_landing_error(x, y, z)
-                ),
-                persist_client_position=lambda client: (
-                    self.host._persist_client_position(client, force=True)
-                ),
-                sync_carried_items=lambda client: self.sync_carried_items(client),
-                now_ms=lambda: self.item_service.now_ms(),
-                is_client_connected=lambda client: any(
-                    active is client for active in self.clients.values()
-                ),
-                landing_audio=lambda client, origin: self.host._publish_movement_audio(
-                    client, origin
-                ),
-            )
-        )
 
     @property
     def auth_service(self) -> AuthService:
@@ -249,40 +271,54 @@ class ItemRuntime:
 
         return self.item_service.items
 
-    def start(self) -> None:
-        """Start all item background runtimes."""
+    @property
+    def running(self) -> bool:
+        """Whether all registered startup hooks completed successfully."""
+        return self._lifecycle.running
 
-        self.running = True
-        self.bind_event_subscriptions()
-        for kind in self.runtimes:
-            runtime = self._hooks(kind)
-            start = runtime.start
-            if start is not None:
-                start()
+    async def start(self) -> None:
+        """Start packages atomically, rolling back partial startup before raising."""
+        await self._lifecycle.start()
 
     async def shutdown(self) -> None:
-        """Stop all item tasks owned by generic and type-specific runtimes."""
+        """Drain all work while retaining idle registrations for restoration."""
+        await self._lifecycle.shutdown()
 
-        self.running = False
-        for kind in self.runtimes:
-            self.host.world_events.release("runtime:" + kind)
+    async def dispose(self) -> None:
+        """Permanently retire work and constructor ownership at server exit."""
+        await self._lifecycle.dispose()
+
+    def _stop_shared(self) -> Awaitable[None]:
+        for kind in tuple(self._event_releases):
+            self._release_events(kind)
         self.item_last_use_ms.clear()
         self.playback.clear()
-        await asyncio.gather(
-            self.teleport.shutdown(),
-            *(self._hooks(kind).shutdown() for kind in self.runtimes),
-        )
+        return self.teleport.shutdown()
+
+    def _dispose_registrations(self) -> None:
+        self._packages.dispose()
+        self.runtime_services.registration.close()
+
+    def _release_events(self, kind: str) -> None:
+        for release in self._event_releases.pop(kind, ()):
+            try:
+                release()
+            except Exception:
+                LOGGER.exception("runtime subscription release failed kind=%s", kind)
 
     def bind_event_subscriptions(self) -> None:
         """Bind declared observers idempotently for initial composition or restoration."""
         for kind in self.runtimes:
             owner = "runtime:" + kind
-            self.host.world_events.release(owner)
+            self._release_events(kind)
+            releases = self._event_releases[kind] = []
             register = self._hooks(kind).event_subscriptions
             if register is not None:
-                for subscription in register(self.runtime_services):
-                    self.host.world_events.subscribe(
-                        owner, subscription.kinds, subscription.callback
+                for subscription in register(self._services(kind)):
+                    releases.append(
+                        self._services(kind).events.subscribe(
+                            owner, subscription.kinds, subscription.callback
+                        )
                     )
 
     async def perform_item_use(
@@ -324,13 +360,64 @@ class ItemRuntime:
     async def prepare_client_disconnect(self, client: ClientConnection) -> None:
         """Release per-client item runtime state before position persistence."""
 
-        await self.item_sessions.close(client, notify=False)
-        await self.teleport.client_disconnected(client)
+        try:
+            await self.item_sessions.close(client, notify=False)
+        except Exception:
+            LOGGER.exception("disconnect item session release failed id=%s", client.id)
+        try:
+            await self.teleport.client_disconnected(client)
+        except Exception:
+            LOGGER.exception("disconnect transition release failed id=%s", client.id)
         for kind in self.runtimes:
-            runtime = self._hooks(kind)
-            callback = runtime.client_disconnected
+            callback = self._hooks(kind).client_disconnected
             if callback is not None:
-                await callback(client)
+                try:
+                    await callback(client)
+                except Exception:
+                    LOGGER.exception(
+                        "disconnect runtime release failed kind=%s id=%s",
+                        kind,
+                        client.id,
+                    )
+
+    async def release_item_session(
+        self, client: ClientConnection, session: ItemSession
+    ) -> None:
+        """Release every interested package after the shared session identity is retired."""
+        for kind in self.runtimes:
+            callback = self._hooks(kind).session_closed
+            if callback is not None:
+                try:
+                    await callback(client, session)
+                except Exception:
+                    LOGGER.exception(
+                        "item session release failed kind=%s id=%s", kind, client.id
+                    )
+
+    def recovery_position(
+        self, client: ClientConnection
+    ) -> tuple[int, int, int] | None:
+        """Ask registered position owners for a supported saved placement."""
+        for kind in self.runtimes:
+            callback = self._hooks(kind).recovery_position
+            if callback is not None and (position := callback(client)) is not None:
+                return position
+        return None
+
+    async def refresh_controls(self, client: ClientConnection) -> None:
+        """Refresh package-owned controls after effective capabilities change."""
+        for kind in self.runtimes:
+            callback = self._hooks(kind).refresh_controls
+            if callback is not None:
+                try:
+                    await callback(client)
+                except Exception:
+                    LOGGER.exception("runtime controls refresh failed kind=%s", kind)
+
+    def acoustic_phase(self, item: WorldItem) -> ElevatorAcousticPhase | None:
+        """Resolve an item's package-owned moving acoustic barrier, when present."""
+        callback = self._hooks(item.type).acoustic_phase
+        return callback(item) if callback is not None else None
 
     def release_carried_items(self, client: ClientConnection) -> list[WorldItem]:
         """Land an elevator rider and drop everything they carry, without awaiting.
@@ -340,11 +427,17 @@ class ItemRuntime:
         carried square, which can be under a ramp or inside a cabin.
         """
 
-        try:
-            self.elevator.restore_rider_to_landing(client)
-        except Exception:
-            # The drop below must still release the items from this carrier.
-            LOGGER.exception("disconnect elevator landing failed id=%s", client.id)
+        for kind in self.runtimes:
+            callback = self._hooks(kind).prepare_disconnect
+            if callback is not None:
+                try:
+                    callback(client)
+                except Exception:
+                    LOGGER.exception(
+                        "disconnect position recovery failed kind=%s id=%s",
+                        kind,
+                        client.id,
+                    )
         return self.item_service.drop_carried_items_for_disconnect(
             client, lambda item: self._disconnect_drop_position(item, client)
         )
@@ -1411,9 +1504,7 @@ class ItemRuntime:
             )
             return
         try:
-            use_result = handler.use(
-                use_item, client.nickname, self.clock.format_display_time
-            )
+            use_result = handler.use(use_item, client.nickname)
         except ValueError as exc:
             await self.send_result(client, False, "use", str(exc), use_item.id)
             return
@@ -1481,7 +1572,7 @@ class ItemRuntime:
             await self._play_item_use_sound(use_item)
         after_use = runtime.after_use
         if after_use is not None and not await after_use(
-            self.runtime_services, client, use_item
+            self._services(use_item.type), client, use_item
         ):
             return
         await self.send_result(
@@ -1541,7 +1632,7 @@ class ItemRuntime:
             return
         secondary_hook = self._hooks(secondary_item.type).before_secondary_use
         if secondary_hook is not None and await secondary_hook(
-            self.runtime_services, client, secondary_item
+            self._services(secondary_item.type), client, secondary_item
         ):
             return
         handler = get_item_type_handler(secondary_item.type)
@@ -1558,7 +1649,6 @@ class ItemRuntime:
             secondary_result = handler.secondary_use(
                 secondary_item,
                 client.nickname,
-                self.clock.format_display_time,
             )
         except ValueError as exc:
             await self.send_result(
@@ -1828,7 +1918,10 @@ class ItemRuntime:
                 validate_runtime = self._hooks(update_item.type).validate_update
                 if validate_runtime is not None:
                     validate_runtime(
-                        self.runtime_services, current_item, update_item, next_params
+                        self._services(current_item.type),
+                        current_item,
+                        update_item,
+                        next_params,
                     )
             except ValueError as exc:
                 await send_result(client, False, "update", str(exc), update_item.id)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Callable
 
 from ....item_types import ItemUseResult
 from ....models import WorldItem
@@ -10,9 +9,7 @@ from .definition import DEFAULT_DESTINATION
 from .validator import format_destination, parse_destination
 
 
-def use_item(
-    item: WorldItem, nickname: str, _clock_formatter: Callable[[dict], str]
-) -> ItemUseResult:
+def use_item(item: WorldItem, nickname: str) -> ItemUseResult:
     """Request a teleport to the item's configured destination."""
 
     destination = parse_destination(item.params.get("destination", DEFAULT_DESTINATION))

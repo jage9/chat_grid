@@ -50,9 +50,9 @@ async def test_multi_stop_riders_choose_unique_fifo_destinations(world, monkeypa
     elevator.params.update(floorZs=[0, 20, 40], doorOpen=True, state="door_open")
     world.server.item_service.add_item(elevator)
     monkeypatch.setattr(
-        world.server.item_runtime.elevator, "_restart_task", lambda _: None
+        world.server.item_runtime.runtimes["elevator"], "_restart_task", lambda _: None
     )
-    runtime = world.server.item_runtime.elevator
+    runtime = world.server.item_runtime.runtimes["elevator"]
     await runtime.use(rider, elevator)
     await runtime.use(other, elevator)
     assert elevator.params["requestedZs"] == []
@@ -76,7 +76,7 @@ async def test_away_call_does_not_depart_before_open_door_finishes(world):
     elevator = world.server.item_service.default_item(caller, "elevator")
     elevator.params.update(currentZ=0, doorOpen=True, state="door_open")
     world.server.item_service.add_item(elevator)
-    await world.server.item_runtime.elevator.use(caller, elevator)
+    await world.server.item_runtime.runtimes["elevator"].use(caller, elevator)
     assert elevator.params["state"] == "door_open"
     assert elevator.params["doorOpen"] is True
     assert elevator.params["requestedZs"] == [40]
@@ -96,7 +96,7 @@ async def test_open_air_exit_lands_on_highest_surface_and_carries_items(world):
     held = world.server.item_service.default_item(rider, "widget")
     held.carrierId = rider.id
     world.server.item_service.add_item(held)
-    await world.server.item_runtime.elevator.use(rider, elevator)
+    await world.server.item_runtime.runtimes["elevator"].use(rider, elevator)
     assert rider.z == held.z == 40
     assert rider.elevator_id is None
     packet = world.transport.last_packet_of_type(observer, BroadcastPositionPacket)
@@ -112,7 +112,7 @@ async def test_open_air_exit_with_no_surface_keeps_rider_aboard(world):
     )
     world.server.item_service.add_item(elevator)
     rider.elevator_id = elevator.id
-    await world.server.item_runtime.elevator.use(rider, elevator)
+    await world.server.item_runtime.runtimes["elevator"].use(rider, elevator)
     assert rider.z == -20 and rider.elevator_id == elevator.id
     assert (
         "no platform below"
@@ -131,14 +131,16 @@ async def test_travel_time_scales_with_distance_and_speed(world, monkeypatch):
         sleeps.append(seconds)
 
     monkeypatch.setattr(asyncio, "sleep", record_sleep)
-    await world.server.item_runtime.elevator.advance_travel(elevator, 0, 40)
+    await world.server.item_runtime.runtimes["elevator"].advance_travel(elevator, 0, 40)
     assert sum(sleeps) == pytest.approx(4)
     sleeps.clear()
-    await world.server.item_runtime.elevator.advance_travel(elevator, 40, -40)
+    await world.server.item_runtime.runtimes["elevator"].advance_travel(
+        elevator, 40, -40
+    )
     assert sum(sleeps) == pytest.approx(8)
     sleeps.clear()
     elevator.params["speed"] = 0.1
-    await world.server.item_runtime.elevator.advance_travel(elevator, 0, 1)
+    await world.server.item_runtime.runtimes["elevator"].advance_travel(elevator, 0, 1)
     assert sleeps == [10]
 
 
@@ -148,7 +150,7 @@ def test_open_air_recovery_uses_supported_landing_or_spawn(world):
     elevator.params.update(floorZs=[0, 80], currentZ=80)
     world.server.item_service.add_item(elevator)
     rider.elevator_id = elevator.id
-    runtime = world.server.item_runtime.elevator
+    runtime = world.server.item_runtime.runtimes["elevator"]
     assert runtime.recovery_position(rider) == (10, 10, 40)
     elevator.params["currentZ"] = -20
     assert runtime.recovery_position(rider) == (0, 0, 0)
@@ -162,7 +164,7 @@ async def test_failed_trip_ejection_clears_browser_cabin_state(world):
     elevator.params.update(floorZs=[0, 80], currentZ=80, state="moving", targetZ=0)
     world.server.item_service.add_item(elevator)
     rider.elevator_id = elevator.id
-    await world.server.item_runtime.elevator._return_to_idle(elevator.id)
+    await world.server.item_runtime.runtimes["elevator"]._return_to_idle(elevator.id)
     assert rider.elevator_id is None and rider.z == 40
     packet = world.transport.last_packet_of_type(rider, ItemElevatorStatusPacket)
     assert packet.event == "exited" and packet.z == 40
@@ -182,7 +184,7 @@ async def test_arrival_sets_all_riders_before_exits_and_does_not_send_stale_arri
     held = world.server.item_service.default_item(rider, "widget")
     held.carrierId = rider.id
     world.server.item_service.add_item(held)
-    runtime = world.server.item_runtime.elevator
+    runtime = world.server.item_runtime.runtimes["elevator"]
     original = runtime.callbacks.broadcast_item
     exited = False
 
@@ -338,7 +340,7 @@ def test_elevator_secondary_use_reports_simple_car_state(
     elevator = server.item_service.default_item(client, "elevator")
     elevator.params.update(params)
 
-    assert server.item_runtime.elevator.status(elevator) == expected
+    assert server.item_runtime.runtimes["elevator"].status(elevator) == expected
 
 
 @pytest.mark.asyncio
@@ -355,7 +357,7 @@ async def test_elevator_opens_then_second_use_enters(
     elevator.z = 0
     server.item_service.add_item(elevator)
 
-    await server.item_runtime.elevator.use(client, elevator)
+    await server.item_runtime.runtimes["elevator"].use(client, elevator)
     assert elevator.params["state"] == "opening"
     assert elevator.params["doorOpen"] is False
     assert client.elevator_id is None
@@ -379,13 +381,13 @@ async def test_elevator_opens_then_second_use_enters(
     )
     assert opening_index < first_sound_index
 
-    await server.item_runtime.elevator.use(client, elevator)
+    await server.item_runtime.runtimes["elevator"].use(client, elevator)
     assert client.elevator_id is None
     result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert result.message == "The elevator door is opening."
 
     elevator.params["state"] = "closing"
-    await server.item_runtime.elevator.use(client, elevator)
+    await server.item_runtime.runtimes["elevator"].use(client, elevator)
     assert client.elevator_id is None
     result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert result.message == "The elevator door is closing."
@@ -393,7 +395,7 @@ async def test_elevator_opens_then_second_use_enters(
     elevator.params["state"] = "door_open"
     elevator.params["doorOpen"] = True
     elevator.params["doorOpenSeconds"] = 8.2
-    await server.item_runtime.elevator.use(client, elevator)
+    await server.item_runtime.runtimes["elevator"].use(client, elevator)
     assert client.elevator_id == elevator.id
     assert elevator.params["requestedZs"] == [40]
     assert any(
@@ -405,12 +407,12 @@ async def test_elevator_opens_then_second_use_enters(
     result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert result.message == "You enter Elevator. The door will close in 8.2 seconds."
 
-    await server.item_runtime.elevator.use(client, elevator)
+    await server.item_runtime.runtimes["elevator"].use(client, elevator)
     assert client.elevator_id is None
     exit_presence = transport.last_packet_of_type(observer, BroadcastPositionPacket)
     assert exit_presence.acousticZoneId == "floor:0"
 
-    await server.item_runtime.elevator.cancel(elevator.id)
+    await server.item_runtime.runtimes["elevator"].cancel(elevator.id)
 
 
 @pytest.mark.asyncio
@@ -427,15 +429,15 @@ async def test_absent_elevator_is_called_and_moving_calls_are_queued(
     elevator.params["currentZ"] = 40
     server.item_service.add_item(elevator)
 
-    await server.item_runtime.elevator.use(ground_client, elevator)
+    await server.item_runtime.runtimes["elevator"].use(ground_client, elevator)
     assert elevator.params["state"] == "moving"
     assert elevator.params["targetZ"] == 0
     assert ground_client.elevator_id is None
 
-    await server.item_runtime.elevator.use(second_client, elevator)
+    await server.item_runtime.runtimes["elevator"].use(second_client, elevator)
     assert elevator.params["requestedZs"] == [40]
 
-    await server.item_runtime.elevator.cancel(elevator.id)
+    await server.item_runtime.runtimes["elevator"].cancel(elevator.id)
 
 
 @pytest.mark.asyncio
@@ -451,7 +453,7 @@ async def test_opposite_landing_call_is_queued_while_door_is_closing(
     elevator.params.update({"currentZ": 0, "state": "closing", "doorOpen": False})
     server.item_service.add_item(elevator)
 
-    await server.item_runtime.elevator.use(client, elevator)
+    await server.item_runtime.runtimes["elevator"].use(client, elevator)
 
     assert client.elevator_id is None
     assert elevator.params["state"] == "closing"
@@ -476,14 +478,14 @@ async def test_multiple_elevators_keep_independent_state(
     server.item_service.add_item(first)
     server.item_service.add_item(second)
 
-    await server.item_runtime.elevator.use(client, first)
+    await server.item_runtime.runtimes["elevator"].use(client, first)
 
     assert first.params["state"] == "opening"
     assert first.params["doorOpen"] is False
     assert second.params["doorOpen"] is False
     assert second.params["state"] == "idle"
 
-    await server.item_runtime.elevator.cancel(first.id)
+    await server.item_runtime.runtimes["elevator"].cancel(first.id)
 
 
 @pytest.mark.asyncio
@@ -527,7 +529,7 @@ async def test_elevator_arrival_moves_rider_and_carried_item(
 
     monkeypatch.setattr(asyncio, "sleep", immediate_sleep)
 
-    await server.item_runtime.elevator.run_cycle(elevator.id)
+    await server.item_runtime.runtimes["elevator"].run_cycle(elevator.id)
 
     assert elevator.params["currentZ"] == 40
     assert elevator.params["state"] == "idle"
@@ -585,7 +587,7 @@ async def test_middle_stop_opening_chime(world, monkeypatch, queue, direction) -
     elevator = world.server.item_service.default_item(client, "elevator")
     elevator.params.update(floorZs=[-10, 20, 40], currentZ=20, requestedZs=queue.copy())
     rider = world.join("rider", x=10, y=10, z=20, elevator_id=elevator.id)
-    runtime = world.server.item_runtime.elevator
+    runtime = world.server.item_runtime.runtimes["elevator"]
     monkeypatch.setattr(runtime, "_restart_task", lambda _: None)
 
     await runtime.use(client, elevator)
@@ -638,9 +640,11 @@ async def test_elevator_waits_for_closing_sound_before_travel(
         raise asyncio.CancelledError
 
     monkeypatch.setattr(asyncio, "sleep", immediate_sleep)
-    monkeypatch.setattr(server.item_runtime.elevator, "advance_travel", stop_at_travel)
+    monkeypatch.setattr(
+        server.item_runtime.runtimes["elevator"], "advance_travel", stop_at_travel
+    )
 
-    await server.item_runtime.elevator.run_cycle(elevator.id)
+    await server.item_runtime.runtimes["elevator"].run_cycle(elevator.id)
 
     assert travel_started is True
     assert elevator.params["state"] == "moving"
@@ -674,11 +678,11 @@ async def test_editable_elevator_durations_drive_runtime_timing(
 
     monkeypatch.setattr(asyncio, "sleep", immediate_sleep)
 
-    await server.item_runtime.elevator.run_cycle(elevator.id)
+    await server.item_runtime.runtimes["elevator"].run_cycle(elevator.id)
     assert sleeps[:2] == [7.5, ELEVATOR_DOOR_CLOSE_SOUND_SECONDS]
 
     sleeps.clear()
-    await server.item_runtime.elevator.advance_travel(elevator, 0, 0)
+    await server.item_runtime.runtimes["elevator"].advance_travel(elevator, 0, 0)
     assert sleeps == [0.0]
 
 
@@ -699,7 +703,7 @@ async def test_stopped_rider_waits_for_reopened_door_before_exiting(
     elevator.params["currentZ"] = 40
     server.item_service.add_item(elevator)
 
-    await server.item_runtime.elevator.use(client, elevator)
+    await server.item_runtime.runtimes["elevator"].use(client, elevator)
 
     assert client.elevator_id == elevator.id
     assert elevator.params["state"] == "opening"
@@ -717,19 +721,19 @@ async def test_stopped_rider_waits_for_reopened_door_before_exiting(
         "/sounds/elevator_open.ogg",
     ]
 
-    await server.item_runtime.elevator.use(client, elevator)
+    await server.item_runtime.runtimes["elevator"].use(client, elevator)
     assert client.elevator_id == elevator.id
 
     elevator.params["state"] = "door_open"
     elevator.params["doorOpen"] = True
-    await server.item_runtime.elevator.use(client, elevator)
+    await server.item_runtime.runtimes["elevator"].use(client, elevator)
     assert client.elevator_id is None
     assert any(
         packet.event == "exited"
         for packet in transport.packets_of_type(client, ItemElevatorStatusPacket)
     )
 
-    await server.item_runtime.elevator.cancel(elevator.id)
+    await server.item_runtime.runtimes["elevator"].cancel(elevator.id)
 
 
 @pytest.mark.asyncio
@@ -748,7 +752,7 @@ async def test_rider_gets_accurate_status_while_elevator_moves_or_arrives(
     elevator.params.update({"state": "moving", "targetZ": 40})
     server.item_service.add_item(elevator)
 
-    await server.item_runtime.elevator.use(client, elevator)
+    await server.item_runtime.runtimes["elevator"].use(client, elevator)
 
     assert client.elevator_id == elevator.id
     assert not any(
@@ -759,7 +763,7 @@ async def test_rider_gets_accurate_status_while_elevator_moves_or_arrives(
     assert result.message == "The elevator is moving."
 
     elevator.params["state"] = "arriving"
-    await server.item_runtime.elevator.use(client, elevator)
+    await server.item_runtime.runtimes["elevator"].use(client, elevator)
     result = transport.packets_of_type(client, ItemActionResultPacket)[-1]
     assert result.message == "The elevator door is opening."
 
@@ -795,7 +799,9 @@ async def test_elevator_travel_height_progresses_between_acoustic_floors(
 
     monkeypatch.setattr(asyncio, "sleep", immediate_sleep)
 
-    await server.item_runtime.elevator.advance_travel(elevator, origin_z, destination_z)
+    await server.item_runtime.runtimes["elevator"].advance_travel(
+        elevator, origin_z, destination_z
+    )
 
     heights = [
         packet.z
@@ -838,7 +844,7 @@ def test_disconnecting_rider_returns_to_last_landing(make_world) -> None:
     elevator.params["state"] = "moving"
     server.item_service.add_item(elevator)
 
-    server.item_runtime.elevator.restore_rider_to_landing(client)
+    server.item_runtime.runtimes["elevator"].restore_rider_to_landing(client)
 
     assert (client.x, client.y, client.z) == (10, 10, 0)
     assert client.elevator_id is None

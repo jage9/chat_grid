@@ -171,7 +171,7 @@ async def test_failed_restore_recovers_movement_membership_and_proximity(
     from app.acoustics import AcousticPoint
 
     server = world.server
-    server.item_runtime.start()
+    await server.item_runtime.start()
     server.door_runtime.start()
     server.travelator_runtime.start()
     actor = world.join("Actor", x=10, y=10)

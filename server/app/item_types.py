@@ -27,15 +27,13 @@ class ItemTypeHandler:
     """Validation and use handlers for one item type."""
 
     validate_update: Callable[[WorldItem, dict], dict]
-    use: Callable[[WorldItem, str, Callable[[dict], str]], ItemUseResult]
+    use: Callable[[WorldItem, str], ItemUseResult]
     project_display: Callable[[WorldItem], dict[str, str]] | None = None
     interact: (
         Callable[[WorldItem, ItemInteractionAction, str | None], ItemInteractionResult]
         | None
     ) = None
-    secondary_use: (
-        Callable[[WorldItem, str, Callable[[dict], str]], ItemUseResult] | None
-    ) = None
+    secondary_use: Callable[[WorldItem, str], ItemUseResult] | None = None
 
 
 @dataclass(frozen=True)

@@ -96,7 +96,7 @@ class VoiceAcoustics:
             self._evaluator = AcousticEvaluator(
                 self.server.structure_service,
                 self.server.items,
-                self.server.item_runtime.elevator.acoustic_phase,
+                self.server.item_runtime.acoustic_phase,
             )
             self._sampled_at = self.server.item_service.now_ms()
         return self._evaluator

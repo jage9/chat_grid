@@ -10,7 +10,7 @@ When adding a new item type:
 - Add `server/app/items/types/<item_type>/` with:
   - `definition.py` for metadata/constants
   - `validator.py` for `validate_update(item, next_params)`
-  - `actions.py` for `use_item(item, nickname, clock_formatter)`
+  - `actions.py` for `use_item(item, nickname)`
   - `plugin.py` for registration
 
 2. Server plugin file

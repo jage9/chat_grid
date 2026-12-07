@@ -92,7 +92,7 @@ def test_teleporter_use_returns_server_teleport_intent(world) -> None:
     item = service.default_item(world.connect("tester"), "teleporter")
     item.params["destination"] = "4, 5, 40"
 
-    result = use_item(item, "tester", lambda _params: "")
+    result = use_item(item, "tester")
 
     assert result.teleport_destination == (4, 5, 40)
     assert result.self_message == "You teleport to 4, 5, 40."

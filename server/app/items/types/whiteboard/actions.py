@@ -1,6 +1,5 @@
 """Whiteboard operations preserve existing messages using stable entry IDs."""
 
-from typing import Callable
 from uuid import uuid4
 
 from ....item_types import ItemInteractionResult, ItemUseResult
@@ -13,9 +12,7 @@ from ....models import (
 from .definition import MAX_ENTRIES, MAX_MESSAGE_LENGTH
 
 
-def use_item(
-    item: WorldItem, nickname: str, clock_formatter: Callable[[dict], str]
-) -> ItemUseResult:
+def use_item(item: WorldItem, nickname: str) -> ItemUseResult:
     """Keep reading private to the reader; the runtime opens its controls."""
 
     return ItemUseResult(
@@ -66,9 +63,7 @@ def change_entries(
     return entries
 
 
-def secondary_use_item(
-    item: WorldItem, nickname: str, clock_formatter: Callable[[dict], str]
-) -> ItemUseResult:
+def secondary_use_item(item: WorldItem, nickname: str) -> ItemUseResult:
     """Open the same server-authored writer as the list shortcut."""
 
     return ItemUseResult(

@@ -235,20 +235,6 @@ class ClockRuntime:
                 return False
         return None
 
-    @classmethod
-    def format_display_time(cls, params: dict) -> str:
-        """Render current clock text based on item timezone/format params."""
-
-        tz_name = cls._normalize_clock_timezone(params.get("timeZone"))
-        use_24_hour = cls._parse_clock_use_24_hour(params.get("use24Hour"))
-        if use_24_hour is None:
-            use_24_hour = False
-        now = datetime.now(ZoneInfo(tz_name))
-        if use_24_hour:
-            return now.strftime("%H:%M")
-        hour_12 = now.hour % 12 or 12
-        return f"{hour_12}:{now.minute:02d} {'AM' if now.hour < 12 else 'PM'}"
-
 
 def create_runtime(host: RuntimeServices) -> ClockRuntime:
     """Bind this package runtime to shared authoritative item services."""

@@ -559,9 +559,13 @@ async def test_radio_metadata_refresh_updates_station_and_title(
         assert url == "http://example.com/stream"
         return ("Test Station", "Test Song")
 
-    monkeypatch.setattr(server.item_runtime.radio, "_fetch_stream_metadata", fake_fetch)
+    monkeypatch.setattr(
+        server.item_runtime.runtimes["radio_station"],
+        "_fetch_stream_metadata",
+        fake_fetch,
+    )
 
-    await server.item_runtime.radio.refresh_once()
+    await server.item_runtime.runtimes["radio_station"].refresh_once()
 
     assert radio.params["stationName"] == "Test Station"
     assert radio.params["nowPlaying"] == "Test Song"
@@ -591,9 +595,13 @@ async def test_radio_metadata_refresh_skips_when_no_listener_in_range(
         called = True
         return ("X", "Y")
 
-    monkeypatch.setattr(server.item_runtime.radio, "_fetch_stream_metadata", fake_fetch)
+    monkeypatch.setattr(
+        server.item_runtime.runtimes["radio_station"],
+        "_fetch_stream_metadata",
+        fake_fetch,
+    )
 
-    await server.item_runtime.radio.refresh_once()
+    await server.item_runtime.runtimes["radio_station"].refresh_once()
 
     assert called is False
 
@@ -681,9 +689,13 @@ async def test_radio_metadata_refresh_continues_after_one_stream_fails(
             raise RuntimeError("upstream disconnected")
         return ("Working Station", "Working Song")
 
-    monkeypatch.setattr(server.item_runtime.radio, "_fetch_stream_metadata", fake_fetch)
+    monkeypatch.setattr(
+        server.item_runtime.runtimes["radio_station"],
+        "_fetch_stream_metadata",
+        fake_fetch,
+    )
 
-    await server.item_runtime.radio.refresh_once()
+    await server.item_runtime.runtimes["radio_station"].refresh_once()
 
     assert working_radio.params["stationName"] == "Working Station"
     assert working_radio.params["nowPlaying"] == "Working Song"
@@ -742,7 +754,11 @@ async def test_item_secondary_use_radio_fetches_missing_now_playing(
         assert url == "https://radio.example/stream"
         return ("Station X", "Song Y")
 
-    monkeypatch.setattr(server.item_runtime.radio, "_fetch_stream_metadata", fake_fetch)
+    monkeypatch.setattr(
+        server.item_runtime.runtimes["radio_station"],
+        "_fetch_stream_metadata",
+        fake_fetch,
+    )
 
     await server._handle_message(
         client, json.dumps({"type": "item_secondary_use", "itemId": radio.id})
@@ -782,16 +798,16 @@ def test_clock_alarm_announcement_sequence_shape(make_world) -> None:
     server = world.server
     params = {"timeZone": "America/Detroit", "use24Hour": False}
 
-    alarm_sounds = server.item_runtime.clock._build_clock_announcement_sounds(
-        params, top_of_hour=False, alarm=True
-    )
+    alarm_sounds = server.item_runtime.runtimes[
+        "clock"
+    ]._build_clock_announcement_sounds(params, top_of_hour=False, alarm=True)
     assert alarm_sounds
     assert alarm_sounds[0] == "/sounds/clock/el640/announcement.ogg"
     assert alarm_sounds[-1] == "/sounds/clock/el640/alarm.ogg"
 
-    top_of_hour_sounds = server.item_runtime.clock._build_clock_announcement_sounds(
-        params, top_of_hour=True, alarm=False
-    )
+    top_of_hour_sounds = server.item_runtime.runtimes[
+        "clock"
+    ]._build_clock_announcement_sounds(params, top_of_hour=True, alarm=False)
     assert top_of_hour_sounds
     assert top_of_hour_sounds[0] == "/sounds/clock/el640/hour1.ogg"
     assert top_of_hour_sounds[-1] == "/sounds/clock/el640/hour2.ogg"

@@ -142,7 +142,7 @@ async def reconcile_world_restore(
         if not reconciled:
             await server.runtime_events.abort_restore()
         if items_running:
-            server.item_runtime.start()
+            await server.item_runtime.start()
         if doors_running:
             server.door_runtime.start()
         if travelators_running:

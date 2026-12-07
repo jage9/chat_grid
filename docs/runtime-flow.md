@@ -343,6 +343,20 @@ tick, so slow work never overlaps or catches up in a burst. The scheduler also
 offers explicit fixed-rate deadlines that skip missed intervals. Wall-clock clock
 announcements and external radio metadata deadlines retain their own domain time.
 
+Item runtime construction is synchronous and idle. Per-package registration scopes
+own synchronous releases, including constructor subscriptions, so validation failure
+can roll back immediately. Async startup and shutdown share a lifecycle lock;
+partial startup drains every started package, including the failing one. Temporary
+shutdown remains reusable for restoration, while permanent disposal also releases
+constructor resources. Package cleanup failures cannot skip another package, and
+cancellation waits for the cleanup already in progress. Position recovery, item
+session release, control refresh and acoustic phases use typed optional hooks.
+Server teardown drains the websocket context and outstanding connection work,
+then stops services in dependency order. It flushes durable world state before
+disposing constructor registrations and closes authorization storage last. A
+cleanup failure is logged without masking the original startup or stop cause or
+skipping a later cleanup step.
+
 Revision-bound World Builder projections adapt the existing wall, door and ambiance catalogs to live entities. The grid applies geometry changes through the current inspection and checks the displayed revision before an absolute edit or deletion. Permission checks precede inspection, mutations consume their normal world-edit budget, and post-broadcast replies refresh from current canonical state. Door PIN writes continue through DoorRuntime, with hashing and final permission/parent checks before publication.
 
 Piano item use enters a dedicated keyboard mode in the browser client. Shared

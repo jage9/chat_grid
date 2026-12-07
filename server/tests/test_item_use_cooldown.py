@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from typing import cast
+from app.items.types.piano.runtime import PianoRuntime
 
 import pytest
 
@@ -848,7 +850,12 @@ async def test_piano_recording_toggle_and_save(
         == "record_started"
     )
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
-    assert item.id in server.item_runtime.piano.recording_state_by_item
+    assert (
+        item.id
+        in cast(
+            PianoRuntime, server.item_runtime.runtimes["piano"]
+        ).recording_state_by_item
+    )
 
     await server._handle_message(
         client,
@@ -894,7 +901,12 @@ async def test_piano_recording_toggle_and_save(
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is True
     assert item_result.message == "Recording paused."
-    assert item.id in server.item_runtime.piano.recording_state_by_item
+    assert (
+        item.id
+        in cast(
+            PianoRuntime, server.item_runtime.runtimes["piano"]
+        ).recording_state_by_item
+    )
 
     await server._handle_message(
         client,
@@ -914,7 +926,12 @@ async def test_piano_recording_toggle_and_save(
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is True
     assert item_result.message == "Recording stopped."
-    assert item.id not in server.item_runtime.piano.recording_state_by_item
+    assert (
+        item.id
+        not in cast(
+            PianoRuntime, server.item_runtime.runtimes["piano"]
+        ).recording_state_by_item
+    )
     song_id = item.params.get("songId")
     assert isinstance(song_id, str)
     payload = server.item_service.piano_songs.get(song_id)
@@ -964,7 +981,9 @@ async def test_piano_playback_starts_task(
         playback_started.append(current_item.id)
 
     monkeypatch.setattr(
-        server.item_runtime.piano, "_start_piano_playback", fake_start_playback
+        cast(PianoRuntime, server.item_runtime.runtimes["piano"]),
+        "_start_piano_playback",
+        fake_start_playback,
     )
 
     await server._handle_message(
@@ -983,7 +1002,9 @@ async def test_piano_playback_starts_task(
         == "playback_started"
     )
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
-    task = server.item_runtime.piano.playback_tasks_by_item.get(item.id)
+    task = cast(
+        PianoRuntime, server.item_runtime.runtimes["piano"]
+    ).playback_tasks_by_item.get(item.id)
     assert task is not None
     await task
     assert playback_started == [item.id]

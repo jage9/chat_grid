@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, fields
 from inspect import signature, iscoroutinefunction
-from ..client import ClientConnection
-from ..models import ClientPacket, WorldItem
+from ..client import ClientConnection, ItemSession
+from ..models import ClientPacket, WorldItem, ElevatorAcousticPhase
 from ..item_types import ItemUseResult
 from ..platform_service import PlatformService
 from .runtime_services import RuntimeServices
@@ -25,8 +25,17 @@ class RuntimeHooks:
     event_subscriptions: (
         Callable[[RuntimeServices], tuple[RuntimeSubscription, ...]] | None
     ) = None
-    start: Callable[[], None] | None = None
+    start: Callable[[], Awaitable[None] | None] | None = None
+    prepare_disconnect: Callable[[ClientConnection], None] | None = None
+    recovery_position: (
+        Callable[[ClientConnection], tuple[int, int, int] | None] | None
+    ) = None
+    refresh_controls: Callable[[ClientConnection], Awaitable[None]] | None = None
+    acoustic_phase: Callable[[WorldItem], ElevatorAcousticPhase | None] | None = None
     client_disconnected: Callable[[ClientConnection], Awaitable[None]] | None = None
+    session_closed: (
+        Callable[[ClientConnection, ItemSession], Awaitable[None]] | None
+    ) = None
     item_removed: Callable[[WorldItem], Awaitable[None]] | None = None
     prepare_add: Callable[[ClientConnection, WorldItem], None] | None = None
     prepare_duplicate: Callable[[ClientConnection, WorldItem], None] | None = None
@@ -62,7 +71,12 @@ def bind_runtime_hooks(runtime: object) -> RuntimeHooks:
         "event_subscriptions": 1,
         "shutdown": 0,
         "start": 0,
+        "prepare_disconnect": 1,
+        "recovery_position": 1,
+        "refresh_controls": 1,
+        "acoustic_phase": 1,
         "client_disconnected": 1,
+        "session_closed": 2,
         "item_removed": 1,
         "prepare_add": 2,
         "prepare_duplicate": 2,
@@ -82,6 +96,8 @@ def bind_runtime_hooks(runtime: object) -> RuntimeHooks:
     }
     async_hooks = {
         "client_disconnected",
+        "session_closed",
+        "refresh_controls",
         "item_removed",
         "handle_use",
         "after_use",

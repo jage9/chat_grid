@@ -227,14 +227,22 @@ class ElevatorRuntime:
 
         if not client.elevator_id:
             return
-        client.x, client.y, client.z = self.recovery_position(client)
+        position = self.recovery_position(client)
+        if position is not None:
+            client.x, client.y, client.z = position
         client.elevator_id = None
 
-    def recovery_position(self, client: ClientConnection) -> tuple[int, int, int]:
+    def prepare_disconnect(self, client: ClientConnection) -> None:
+        """Settle this runtime's riders before shared disconnect placement runs."""
+        self.restore_rider_to_landing(client)
+
+    def recovery_position(
+        self, client: ClientConnection
+    ) -> tuple[int, int, int] | None:
         """Find supported saved placement for a rider at the car's last stop."""
-        item = (
-            self.callbacks.get_item(client.elevator_id) if client.elevator_id else None
-        )
+        if not client.elevator_id:
+            return None
+        item = self.callbacks.get_item(client.elevator_id)
         if item is not None and item.type == "elevator":
             current_z = int(item.params.get("currentZ", item.z))
             landing = self.callbacks.landing_position(item.x, item.y, current_z)

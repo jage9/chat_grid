@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Callable
 
 from ....item_types import ItemUseResult
 from ....models import WorldItem
 
 
-def use_item(
-    item: WorldItem, _nickname: str, _clock_formatter: Callable[[dict], str]
-) -> ItemUseResult:
+def use_item(item: WorldItem, _nickname: str) -> ItemUseResult:
     """Read the sign only to the person using it."""
 
     return ItemUseResult(

@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Callable
 
 from ....item_types import ItemUseResult
 from ....models import WorldItem
 from ...helpers import toggle_bool_param
 
 
-def use_item(
-    item: WorldItem, nickname: str, _clock_formatter: Callable[[dict], str]
-) -> ItemUseResult:
+def use_item(item: WorldItem, nickname: str) -> ItemUseResult:
     """Toggle enabled state for widget."""
 
     next_enabled = toggle_bool_param(item.params, "enabled", default=True)

@@ -35,8 +35,11 @@ async def run():
     actor = world.join('Builder')
     item = server.item_service.default_item(actor, 'counter')
     server.item_service.add_item(item)
+    await server.item_runtime.start()
+    assert server.item_runtime.running
     runtime = server.item_runtime.runtimes['counter']
     assert not hasattr(runtime.services, 'host')
+    assert runtime.services is not server.item_runtime.runtime_services
     assert 'counter_pulse' in server.item_runtime.packet_schemas.models
     async def send(client, **changes):
         payload = dict(type='counter_pulse', itemId=item.id, expectedVersion=item.version, requestId='pulse')
@@ -111,6 +114,7 @@ async def run():
     assert not runtime.tasks
     await send(actor)
     await reconcile_world_restore(server, {})
+    assert server.item_runtime.running
     assert not runtime.tasks and not runtime.triggers and not server.proximity._watches
     assert 'counter' in server.item_runtime.runtimes
     await send(actor)
@@ -118,7 +122,9 @@ async def run():
     await server._handle_message(actor, json.dumps(dict(type='item_delete', itemId=item.id)))
     assert item.id not in server.items and not runtime.tasks
     release.set()
-    await server.item_runtime.shutdown()
+    await server.item_runtime.dispose()
+    assert server.item_service.drop_placement is None
+    assert not server.world_events._listeners
     server.auth_service.close()
 
 asyncio.run(run())

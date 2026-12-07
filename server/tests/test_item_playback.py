@@ -234,17 +234,19 @@ async def test_radio_skips_only_a_server_confirmed_failure(world, monkeypatch):
         return None
 
     monkeypatch.setattr(
-        server.item_runtime.radio, "fetch_metadata_safely", unavailable_metadata
+        server.item_runtime.runtimes["radio_station"],
+        "fetch_metadata_safely",
+        unavailable_metadata,
     )
     monkeypatch.setattr(radio_runtime, "probe_sound", lambda _url, _kind: (None, []))
-    await server.item_runtime.radio.refresh_once()
+    await server.item_runtime.runtimes["radio_station"].refresh_once()
     assert server.item_runtime.sound_playback(radio).sequence == initial.sequence
 
     def unavailable_source(_url, _kind):
         raise SoundSourceUnavailable("The audio host is temporarily unavailable.")
 
     monkeypatch.setattr(radio_runtime, "probe_sound", unavailable_source)
-    await server.item_runtime.radio.refresh_once()
+    await server.item_runtime.runtimes["radio_station"].refresh_once()
     assert server.item_runtime.sound_playback(radio).entryName == "Entry 2"
 
 

@@ -13,7 +13,7 @@ async def test_public_snapshots_sample_current_phase_for_late_join_and_reconnect
     world, monkeypatch
 ):
     rider = world.join("Rider")
-    runtime = world.server.item_runtime.elevator
+    runtime = world.server.item_runtime.runtimes["elevator"]
     clock = [10000]
     runtime.callbacks = replace(runtime.callbacks, now_ms=lambda: clock[0])
     monkeypatch.setattr(runtime, "_restart_task", lambda _: None)
@@ -36,7 +36,7 @@ async def test_public_snapshots_sample_current_phase_for_late_join_and_reconnect
 async def test_passenger_notice_targets_cabin_and_departure_landing_once(
     world, monkeypatch, doorway_z, destination_z
 ):
-    runtime = world.server.item_runtime.elevator
+    runtime = world.server.item_runtime.runtimes["elevator"]
     monkeypatch.setattr(runtime, "_restart_task", lambda _: None)
     rider = world.join("Rider", x=10, y=10, z=doorway_z)
     cabin = world.join("Cabin", x=10, y=10, z=doorway_z)
@@ -70,7 +70,7 @@ async def test_passing_cabin_position_is_public_and_never_changes_saved_landing(
     world, monkeypatch, origin, destination
 ):
     rider = world.join("Rider", x=10, y=10, z=origin)
-    runtime = world.server.item_runtime.elevator
+    runtime = world.server.item_runtime.runtimes["elevator"]
     car = world.server.item_service.default_item(rider, "elevator")
     car.params.update(
         currentZ=origin, targetZ=destination, state="moving", floorZs=[0, 40, 80]
