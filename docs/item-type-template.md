@@ -114,6 +114,12 @@ single provider. Use `override_runtime_hooks` to explicitly replace one
 capability hook with the type's authored hook. The grid checks these contracts
 when constructing the package and rolls back idle registrations on failure.
 
+A runtime can supply `delete_error(item)` to withhold Delete and return the
+same current reason when a player submits an older offer. An elevator checks
+its riders and motion here. Its `validate_placement` checks shaft support at
+the configured stops. Generic items validate their occupied cells at their own
+elevation.
+
 For a periodic action, compose `timed_capability()` and give the authored runtime
 a `periodic_action = PeriodicAction(interval, tick, on_error=...)`. The grid
 constructs that runtime before its capability hooks. Startup calls the first

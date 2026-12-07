@@ -454,6 +454,10 @@ fresh announcement after leaving and returning. The same reachable platform exit
 
 ### Item capability mutations and property drafts
 
+Delete offers and submitted delete intents both ask the package for its current
+denial. For an elevator this checks riders and travel state. A previously open
+menu receives the same package-authored reason if the item becomes unavailable.
+
 Clock announcements and radio metadata polling use the same periodic runtime
 hooks. Each package supplies its interval, action and error policy. Idle
 construction starts no work, and shutdown joins the scheduled action before

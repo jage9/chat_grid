@@ -744,7 +744,7 @@ class ItemRuntime:
                 and self.client_has_permission(client, definition["ownPermission"])
             )
             if action == "delete":
-                allowed = allowed and nearby and not self._item_busy(item)
+                allowed = allowed and nearby and self._delete_error(item) is None
             elif action == "hand":
                 allowed = (
                     allowed
@@ -774,9 +774,9 @@ class ItemRuntime:
             and self.client_has_permission(client, f"item.{action}.own")
         )
 
-    def _item_busy(self, item: WorldItem) -> bool:
-        query = self._hooks(item.type).is_busy
-        return bool(query(item)) if query is not None else False
+    def _delete_error(self, item: WorldItem) -> str | None:
+        query = self._hooks(item.type).delete_error
+        return query(item) if query is not None else None
 
     async def _handle_add(
         self, client: ClientConnection, packet: ItemAddPacket
@@ -1100,12 +1100,13 @@ class ItemRuntime:
                 delete_item.id,
             )
             return
-        if self._item_busy(delete_item):
+        delete_error = self._delete_error(delete_item)
+        if delete_error is not None:
             await self.send_result(
                 client,
                 False,
                 "delete",
-                "The elevator cannot be deleted while moving or occupied.",
+                delete_error,
                 delete_item.id,
             )
             return
@@ -2324,12 +2325,12 @@ class ItemRuntime:
             return self.host.platform_service.covers_rectangle(
                 item.x, item.y, bounds[3], bounds[4], item.z
             )
-        floors = item.params.get("floorZs", [item.z])
         return all(
             self.host.platform_service.contains(
-                item.x + int(offset.get("x", 0)), item.y + int(offset.get("y", 0)), z
+                item.x + int(offset.get("x", 0)),
+                item.y + int(offset.get("y", 0)),
+                item.z,
             )
-            for z in floors
             for offset in item.occupiedOffsets
         )
 
