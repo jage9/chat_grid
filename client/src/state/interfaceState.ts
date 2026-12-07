@@ -1,4 +1,5 @@
 export type GameMode =
+  | `item:${string}/${string}`
   | 'coordinateEditor'
   | 'coordinateAxisEdit'
   | 'normal'

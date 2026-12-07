@@ -1,6 +1,7 @@
 """An installed example package participates in real discovery and validated dispatch."""
 
 import os
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -79,6 +80,65 @@ empty.auth_service.close()
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert {f.name: f.read_bytes() for f in tmp_path.glob("*.json")} == before
+
+
+def test_installed_panel_opens_and_closes_through_real_authorized_controls(tmp_path):
+    script = """
+import asyncio, json
+from pathlib import Path
+from tests.conftest import World
+from app.acoustic_zones import client_position_packet
+from app.server import SignalingServer
+from app.delivery import RecordingTransport
+from app.protocol_models.items import ItemInteractionResultPacket, ItemSessionClosedPacket
+from app.protocol_models.session import AuthPermissionsPacket
+
+async def run():
+    transport = RecordingTransport()
+    server = SignalingServer('127.0.0.1', 8765, None, None, transport=transport, auth_db_path=Path('panel.db'))
+    world = World(server, transport)
+    actor = world.join('Builder', x=3, y=4)
+    panel = server.item_service.default_item(actor, 'display_panel')
+    panel.id = 'panel'
+    server.item_service.add_item(panel)
+    async def use():
+        await server._handle_message(actor, json.dumps(dict(type='item_use', itemId=panel.id)))
+    await use()
+    opened = transport.last_packet_of_type(actor, ItemInteractionResultPacket)
+    assert opened.ok and opened.view.message == 'Panel location: 3, 4, 0.'
+    assert opened.sessionId == actor.item_session.id
+    actor.x += 3
+    await server.delivery.broadcast(client_position_packet(actor))
+    closed = transport.last_packet_of_type(actor, ItemSessionClosedPacket)
+    assert closed.sessionId == opened.sessionId and closed.itemId == panel.id
+    assert closed.kind == opened.sessionKind == 'item:display_panel/readout'
+    assert actor.item_session is None
+    rows = [dict(packet.model_dump(mode='json', exclude_none=True), sessionId='panel-session') for packet in (opened, closed)]
+    Path('panel-flow.json').write_text(json.dumps(rows), encoding='utf-8')
+    actor.x -= 3
+    server.item_runtime.item_last_use_ms.clear()
+    await use()
+    renewed = actor.item_session.id
+    assert renewed != opened.sessionId
+    await server._handle_message(actor, json.dumps(dict(type='item_session_exit', itemId=panel.id, sessionId=opened.sessionId)))
+    assert actor.item_session.id == renewed
+    actor.permissions = set()
+    await server.delivery.send(actor, AuthPermissionsPacket(type='auth_permissions', role='user', voiceSendAllowed=False))
+    revoked = transport.last_packet_of_type(actor, ItemSessionClosedPacket)
+    assert revoked.sessionId == renewed and revoked.kind == opened.sessionKind and 'allowed' in revoked.reason
+    await use()
+    assert actor.item_session is None
+    await server.item_runtime.dispose()
+    server.auth_service.close()
+asyncio.run(run())
+"""
+    run_installed_example(tmp_path, "item-session-panel", "display_panel", script)
+    fixture = (
+        Path(__file__).parents[2] / "client/src/network/fixtures/itemSessionPanel.json"
+    )
+    assert json.loads((tmp_path / "panel-flow.json").read_text()) == json.loads(
+        fixture.read_text()
+    )
 
 
 def test_discovered_runtime_example_uses_real_dispatch_and_cleanup(tmp_path):

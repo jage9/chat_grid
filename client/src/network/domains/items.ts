@@ -156,14 +156,17 @@ export type ItemInteractionView = z.infer<typeof itemInteractionViewSchema>;
 
 export type ItemInteractionAction = z.infer<typeof itemInteractionActionSchema>;
 
+export const itemSessionKindSchema = z.string().regex(/\S/).refine(kind => Array.from(kind).length <= 96);
+
 export const itemInteractionResultSchema = z.object({
+  sessionKind: itemSessionKindSchema,
   type:z.literal('item_interaction_result'),itemId:z.string(),requestId:z.string().nullish(),ok:z.boolean(),message:z.string().default(''),
   view:itemInteractionViewSchema.nullish(),close:z.boolean().default(false),sessionId:z.string().nullish(),
 });
 
 export const itemSessionClosedSchema = z.object({
   type: z.literal('item_session_closed'), itemId: z.string(), sessionId: z.string(),
-  kind: z.enum(['interaction', 'piano']), reason: z.string().default(''),
+  kind: itemSessionKindSchema, reason: z.string().default(''),
 });
 
 export const itemsMessages = [itemInteractionResultSchema, itemSessionClosedSchema, itemUpsertSchema, itemRemoveSchema, itemActionsResultSchema, itemActionResultSchema, itemTransferTargetsSchema, itemHandTargetsSchema, itemPianoStatusSchema, itemElevatorStatusSchema, elevatorPositionSchema, elevatorPassengerSchema] as const;

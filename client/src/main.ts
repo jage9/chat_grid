@@ -1890,7 +1890,7 @@ const onAppMessage = createOnMessageHandler({
   handleItemBehaviorIncomingMessage: (message) => {
     const handled = itemBehaviorRegistry.onIncomingMessage(message);
     if (message.type === 'item_session_closed') {
-      const routes = closeItemSessionUi({ mode: ui.mode, commandPaletteReturnMode, helpViewerReturnMode }, message.kind, handled);
+      const routes = closeItemSessionUi({ mode: ui.mode, commandPaletteReturnMode, helpViewerReturnMode }, itemBehaviorRegistry.sessionModes(message.kind), handled);
       ui.mode = routes.mode;
       commandPaletteReturnMode = routes.commandPaletteReturnMode;
       helpViewerReturnMode = routes.helpViewerReturnMode;

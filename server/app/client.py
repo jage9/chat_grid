@@ -9,18 +9,20 @@ from typing import Literal
 from websockets.asyncio.server import ServerConnection
 
 from .protocol_models.common import FacingDeg
+from .protocol_models.items import ItemSessionKind
 
 RateLimitName = Literal["chat", "piano", "item_changes", "item_updates"]
 
 
 @dataclass(frozen=True)
 class ItemSession:
-    """One server-issued interaction or piano session owned by this connection."""
+    """One server-issued item session owned by this connection."""
 
     id: str
     item_id: str
-    kind: Literal["interaction", "piano"]
+    kind: ItemSessionKind
     requires_proximity: bool = True
+    accepts_interaction: bool = False
 
 
 @dataclass

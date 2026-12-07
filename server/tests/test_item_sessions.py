@@ -45,6 +45,16 @@ def setup(world, kind="widget"):
     return actor, item, world.server.item_runtime.item_sessions
 
 
+@pytest.mark.parametrize("invalid", ["", "   ", "x" * 97])
+async def test_invalid_package_kind_cannot_retire_an_opened_session(world, invalid):
+    actor, item, sessions = setup(world)
+    identity = await sessions.open(actor, item.id, "interaction")
+    with pytest.raises(ValueError):
+        await sessions.open(actor, item.id, invalid)
+    assert actor.item_session.id == identity
+    assert not world.transport.packets_of_type(actor, ItemSessionClosedPacket)
+
+
 @pytest.mark.asyncio
 async def test_multisquare_session_survives_inner_step_and_closes_once_on_leaving(
     world,
