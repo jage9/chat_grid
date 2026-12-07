@@ -6,11 +6,14 @@ The focused PRs and their merge history remain intact. The original #226 branch
 and the earlier #244 audio reference are preserved.
 
 The comparison base is `cdeb38ce45e12aa2b6befb40537c8129374e5afd` (main, including
-#232). Final code is `f88113f1ef91cff8b24dc220adbf5b08dc4e2135`, with server app
-tree `7f2c35edec4af9517566f814f625c85c394f7798`. The native UI/client audit ran at
-`d55d5d02d5d848e78e7dfd7bb41a1581f0e771bf`; its complete client tree is identical
-to the final code. The final performance comparison and copied-world exercise
-use the final server tree.
+#232). Architectural completion was recorded at `f88113f1`, including the
+copied-world exercise and native UI audit at its identical client checkpoint.
+Subsequent focused refinements are preserved in PRs #294, #295 and #296.
+Repeated movement/traffic measurements use `3068d1489aebb948ba2468b3ff91f279d5fef705`,
+server app tree `2e6d2453bd2daa5f90059c03db7adeccf0d14ed5`. Final code
+`94f61d0edace5acb250e6f0087f1e419205d6df3` additionally suppresses out-of-range
+events when the recipient is already at the 4,096-ticket budget. That branch
+was not reached in either measured workload; its regression passes separately.
 
 ## Acceptance assessment
 
@@ -82,11 +85,12 @@ silently recreate lost data.
 
 ## Measured workloads
 
-These are synthetic, reproducible comparisons with the same locked dependencies,
-using real in-process dispatch/recording transport and mocked Web Audio. They do
-not measure websocket/LiveKit traffic, device latency, decoding or sound quality.
+The architectural comparisons below use real in-process dispatch/recording
+transport and mocked Web Audio with the same locked dependencies. The later
+movement/traffic measurements distinguish dispatch, serialization and compressed
+WebSocket frames. None measures production latency, decoding or sound quality.
 
-| Metric | Main | Final code |
+| Metric | Main | Completed architecture |
 | --- | ---: | ---: |
 | Voice candidate checks for 20 warm moves, 128 clients/608 items | 327,680 | 3,680 |
 | Full voice snapshots dumped for change detection in those moves | 2,560 | 0 |
@@ -96,7 +100,6 @@ not measure websocket/LiveKit traffic, device latency, decoding or sound quality
 | Panners/spatial updates for eight organ voices plus four drum hits | 12 | 1 |
 | Timers / connected oscillators immediately after synth teardown | 12 / 24 | 0 / 0 |
 | Median batch of 512 lookups across 2,000 regions | 38.300 ms | 0.851 ms |
-| 24-player open-area movement tick median | 32.047 ms | 33.732 ms |
 
 The sparse movement fixture preserves voice packet counts/bytes while adding
 authoritative world plans. Across five cabin ticks with three riders, total
@@ -107,22 +110,90 @@ share one listener bus; crossing briefly uses two, and teardown returns to zero.
 Among 2,000 proximity watches, 512 movements sample 512 providers and produce 128
 entries/exits.
 
-The open-area workload used two warmups and ten measured batches, 24 clients, 500
-widgets and 2,000 regions. Both revisions delivered 5,760 positions, 5,760 world
-sounds and 240 arrivals, with identical final coordinates. World-sound JSON grew
-from 1,041,096 to 1,970,896 bytes with authoritative metadata. Main/final movement
-p95 was 205.353/169.367 ms, and aggregate process CPU was 375.000/359.375 ms.
-These short in-process samples do not establish an overall throughput improvement.
-
 An earlier integrated run showed a material movement-cost increase. Profiling
 identified 50,400 unnecessary edge lookups through empty geometry; the final
 constant-time index guard reduces these to zero while preserving 2,580 accepted
-hearing plans. In a controlled immediate before/after run, open-area movement
-median was 41.792/33.732 ms. A separate 256-wall fixture retains tracing and
-produces the same hearing-plan digest before/after; its timing variation is not
-evidence of a dense-wall speedup. Independent arrival and carried-item queries
-still enumerate items; exact-cell rejection avoids unnecessary package geometry
-calls. Additional authoritative world-sound metadata remains a wire-size cost.
+hearing plans. A separate 256-wall fixture retains tracing and produces the same
+hearing-plan digest before/after. Independent arrival and carried-item queries
+still enumerate items; exact-cell rejection avoids unnecessary package geometry.
+
+### Repeated movement and traffic refinement
+
+The original single-run movement median, 32.047 ms on main versus 33.732 ms on
+the completed refactor, was followed by three independent comparisons of ten
+process pairs each. Every process registered 24 accounts in a fresh database,
+loaded 500 widgets and 2,000 regions, warmed twice and measured ten concurrent
+24-player ticks. Pair order alternated. No concurrent local builds/tests ran
+during the final two comparisons. Bootstrap intervals resample whole pairs
+20,000 times; absolute medians vary substantially between process windows.
+
+The first repeated main/refactor comparison found a paired median dispatch
+increase of 4.885 ms (95% interval +0.530 to +9.047). The refinements remove
+duplicate fanout coordination, nonactor arrival geometry queries, repeated
+source placement, unnecessary packet copies and sound delivery outside range.
+
+| Metric, ms | Completed refactor to refined: paired change [95% interval] | Main to refined: paired change [95% interval] |
+| --- | ---: | ---: |
+| Median dispatch tick | -5.719 [-16.808, +0.395] | +3.425 [-2.488, +10.387] |
+| CPU across ten dispatch ticks | -117.188 [-234.375, -7.813] | +62.500 [0.000, +93.750] |
+| Median production JSON encoding/byte accounting per tick | -3.651 [-5.029, -3.145] | -2.582 [-3.097, -2.398] |
+| Synthetic sequential dispatch plus encoding | -9.632 [-22.296, -2.958] | +0.768 [-6.255, +8.189] |
+
+The last row sums each tick's measured dispatch and separate encoding pass,
+then computes process medians and paired differences. It excludes compression,
+transport waits, lease requests and browser processing; it is not an end-to-end
+latency result. A latency improvement over main is unestablished. Dispatch alone
+was slower than main in eight pairs and faster than the completed refactor in
+eight pairs. Authoritative admission/plans remain an additional CPU cost.
+
+The profile reduces tasks from 6,480 to 6,240, gathers from 250 to 10, source
+point resolutions from 8,100 to 5,520 and model copies from 5,760 to 2,820 over
+ten ticks. The 6,240 uncontended lock acquisitions take about 1.1 ms total;
+locks are not the bottleneck in this fixture. The remaining 5,520 nonlocal
+admission checks and 2,580 initial plans preserve geometry and silent starts.
+All position traces, 5,760 position deliveries, 240 arrivals, 120 item discoveries
+and 240 local feedback events agree. All admitted plans match by normalized
+content. The recording-only fixture writes 8,820 rather than 11,760 packets;
+it does not model browser playback claims.
+
+A separate two-wave, 24-client replay keeps the first sounds active across a
+wall transmission change, routes actual begin/release intents through the grid
+and measures every packet in both directions. The production JSON serializer
+feeds 24 negotiated WebSocket protocol pairs with permessage-deflate, 12-bit
+windows, context takeover and masked client frames. Compression dictionaries
+are warmed and every frame round-trips through its peer decoder.
+
+| Both-direction exchange | Messages | JSON bytes | Compressed WebSocket frame bytes |
+| --- | ---: | ---: | ---: |
+| Main `cdeb38ce` | 2,496 | 404,352 | 43,152 |
+| Completed refactor `0e7f335a` | 7,355 | 1,259,788 | 268,116 |
+| Refined `3068d148` | 3,515 | 494,929 | 61,361 |
+
+Compressed traffic falls **77.1%** against the completed refactor, remaining
+**42.2% above main**, which has no transient acoustic lease protocol. Final
+traffic is 15,637 frame bytes inbound and 45,724 outbound. It includes 1,132
+begin/release requests, all 566 admitted initial plans, 31 changed active plans
+and 566 ordered release removals. Every plan matches the prior contract and all
+leases/indexes clear. The 730 releases for unissued IDs, 1,862 positive replies
+and 566 duplicate begin plans disappear in this non-phase fixture. Changed
+plans, live phases, resets and denied begins retain required feedback.
+
+Compact JSON and process-unique short IDs reduce bytes without a catalog or
+additional cache layer. Metadata sensitivity on the exact final compressed
+stream found only 0.63% total savings from transparent defaults, 3.35% from
+derived inline IDs and 4.25% from equal coordinates/zones. Removing URLs entirely
+saved at most 2.62%, before reference/catalog costs. These are separate,
+nonadditive counterfactuals. The implementation retains canonical event origins,
+recipient-resolved placement, explicit environment replacement/clearing and
+direct asset URLs. Actor-local IDs also identify owned local playback. The
+bounded pending ticket temporarily retains its delivered plan for claim
+comparison; activation clears that reference and uses the existing projection
+cache. Active removal packets prevent older queued upserts resurrecting anchors.
+
+Frame totals exclude TLS/TCP overhead, handshakes, control frames, login,
+snapshots, asset downloads, device work and network latency. Saved sanitized
+vectors, profile counts and reproduction scripts are in the local ignored
+`plans/movement-refinement-3068d148-final.zip` evidence bundle.
 
 Consolidation also removes central dispatch and duplicate state rather than
 renaming files alone. Against main, `server.py` falls from 5,179 to 3,965 lines,
@@ -148,14 +219,24 @@ Enter, cancellation and Space help passed. Background connection reset no longer
 adds an unnecessary denial/cancel announcement. Detailed instructions remain in
 on-demand help.
 
+The final stale-edit audit additionally exercised concurrent item and grid
+settings edits against a real muted browser/grid. Each rejection announced one
+short notice, such as `Item changed. Review and retry.` Drafts, canonical values
+and revisions remain internal; retry uses current authority. Coordinate drafts
+and effect drafts survive rejection. Checkpoint and menu background refreshes
+stay silent; accepted property adjustments announce only their value.
+
 ## Validation scope
 
-The combined client passes 2,265 tests, lint, type checking and production build.
+The combined client passes 2,266 tests, lint, type checking and production build.
 Protocol artifact freshness and serialized wire parity are checked separately.
 The full Windows checkpoint passed 1,359 server tests with three platform skips
-and three privileged-symlink exclusions. The final wall-index guard additionally
-passes its focused acoustic/transient/ordering regressions; final Linux CI covers
-the complete suite on the release head.
+and three privileged-symlink exclusions. The refined `3068d148` Linux CI passes
+all 1,382 server tests, lint/format, typing, security, client and Docker jobs.
+The later full-budget range guard passes 32 focused server cases locally, with
+1,098 browser lease/wire/stale-socket tests also passing; its final CI is recorded
+in the PR. Earlier copied-world/package and muted interaction evidence is reused
+where these transient protocol/copy changes do not alter persistence or controls.
 Local Windows uses Python 3.13.13, Node 26.13.0 and TypeScript 5.9.3 with the
 checkout's unchanged locks; client CI also validates its declared Node 26.5.1.
 The final PR records Linux server/security, client and Docker results.
