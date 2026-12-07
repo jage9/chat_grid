@@ -1624,9 +1624,6 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
       activeTeleport = null;
       ambianceRuntime.cleanup();
     },
-    playLogoutSound: () => {
-      void audio.playSample(SYSTEM_SOUND_URLS.logout, 1);
-    },
   };
 }
 
@@ -1657,6 +1654,8 @@ function cancelReconnect(): void {
 
 /** Tears down active session state, media, peers, and UI back to pre-connect mode. */
 function disconnect(terminalReason?: string): void {
+  // Read before the reset below, so only leaving a live session plays the cue.
+  const wasConnected = state.session.running;
   audio.cleanupLocalWorldAudio();
   worldAudio.cleanup();
   worldAcousticStore.clear();
@@ -1684,6 +1683,7 @@ function disconnect(terminalReason?: string): void {
   connectionAbort = null;
   stopHeartbeat();
   runDisconnectFlow(getConnectionFlowDeps(), terminalReason);
+  if (wasConnected) void audio.playSample(SYSTEM_SOUND_URLS.logout, 1);
   pendingEscapeDisconnect = false;
   microphoneGain.reset(false);
   stopTeleportLoopAudio();
