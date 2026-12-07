@@ -4,7 +4,7 @@ import { AudioEngine } from './audioEngine';
 import { WorldAcousticStore } from './worldAcoustics';
 import { WorldAudioRouter } from './worldAudio';
 import { sourceRegistry } from './sourceRegistry';
-import { itemClockAnnounceSchema } from '../network/protocol';
+import { itemClockAnnounceSchema, worldSoundSchema } from '../network/protocol';
 
 function setup() {
   const parameter = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn() });
@@ -77,6 +77,27 @@ it('never starts an abandoned pending decode and releases an active graph on can
   await playing;
   expect(active.source.stop).toHaveBeenCalledOnce();
   expect(active.source.disconnect).toHaveBeenCalledOnce();
+});
+
+it.each(['factory', 'connect', 'render', 'start'])('releases a leased playback when buffer %s fails', async failure => {
+  const { audio, context, source } = setup();
+  const store = new WorldAcousticStore(() => 0);
+  const leases = { sendInterest: vi.fn(() => true), applyPlans: (message: Parameters<WorldAcousticStore['apply']>[0]) => store.apply(message) };
+  const resolve = vi.fn(() => store.mix('sound:one'));
+  const router = new WorldAudioRouter(audio, () => listener, () => true, resolve, leases);
+  const fail = () => { throw new Error('Playback graph failed'); };
+  if (failure === 'factory') context.createBufferSource.mockReset().mockImplementationOnce(fail);
+  if (failure === 'connect') source.connect.mockImplementationOnce(fail);
+  if (failure === 'render') resolve.mockImplementationOnce(fail);
+  if (failure === 'start') source.start.mockImplementationOnce(fail);
+
+  await router.playSequence(['/owned.ogg'], worldSoundSchema.parse(initialEvent));
+  expect(leases.sendInterest.mock.calls).toEqual([['one', 'begin'], ['one', 'release']]);
+  expect(source.disconnect).toHaveBeenCalledTimes(failure === 'factory' ? 0 : 1);
+  expect(sourceRegistry(context as unknown as AudioContext).sources.size).toBe(0);
+  resolve.mockClear();
+  audio.updateSpatialSamples(listener);
+  expect(resolve).not.toHaveBeenCalled();
 });
 
 it('preserves item ownership from a leased event and completes the lease when its registry owner is released', async () => {

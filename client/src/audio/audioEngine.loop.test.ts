@@ -72,7 +72,8 @@ it('keeps overlapping buffer instances independent and completes only the matchi
   const listener = { x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' };
   const loop = await audio.startLoopingSpatialSample('/same.ogg', listener, listener);
   let completed = false;
-  const oneShot = audio.playSpatialSampleAndWait('/same.ogg', listener, listener).then(() => { completed = true; });
+  const oneShot = audio.playOwnedSpatialSample('/same.ogg', listener, listener, 1, 15, new AbortController().signal)
+    .then(() => { completed = true; });
   await Promise.resolve(); await Promise.resolve();
   expect(sources).toHaveLength(2); expect(completed).toBe(false);
   sources[1].onended?.(); await oneShot;

@@ -1,10 +1,10 @@
-import { createMediaAdapter, type MediaAdapter } from './mediaAdapter';
+import type { MediaAdapter } from './mediaAdapter';
 import { connectEffectStages, disconnectEffectRuntime, type EffectRuntime, type EffectStage } from './effects';
 import type { AudioEngine } from './audioEngine';
 
 /** One local audition, routed through the selected output and master volume. */
 export class EffectPreview {
-  private active?: { adapter: MediaAdapter; element: HTMLAudioElement; source: MediaElementAudioSourceNode; runtime: EffectRuntime; url: string };
+  private active?: { adapter: MediaAdapter; element: HTMLAudioElement; source: MediaElementAudioSourceNode; runtime: EffectRuntime | null; url: string };
   private sequence = 0;
   private requested = '';
   private stages: EffectStage[] = [];
@@ -40,15 +40,21 @@ export class EffectPreview {
     this.requested = url;
     this.stages = stages;
     const seq = this.sequence;
-    let adapter: MediaAdapter | undefined;
+    let adapter: MediaAdapter | null = null;
+    let runtime: EffectRuntime | null = null;
     try {
-      await this.audio.ensureContext();
-      if (seq !== this.sequence) return;
-      const ctx = this.audio.context, output = this.audio.getUiOutputDestinationNode();
-      if (!ctx || !output) throw new Error('Audio unavailable');
-      adapter = createMediaAdapter(ctx, url, { loop: false, reset: true });
+      adapter = await this.audio.createUiMedia(url, {
+        route: (source, output) => {
+          if (seq === this.sequence) runtime = connectEffectStages(source.context as AudioContext, source, output, this.stages);
+        },
+      });
+      if (seq !== this.sequence) {
+        adapter?.dispose();
+        disconnectEffectRuntime(runtime);
+        return;
+      }
+      if (!adapter) throw new Error('Audio unavailable');
       const { element, source } = adapter;
-      const runtime = connectEffectStages(ctx, source, output, this.stages);
       this.active = { adapter, element, source, runtime, url };
       element.onended = () => this.stop();
       element.onerror = () => { this.stop(); this.report('This sound could not be previewed.'); };

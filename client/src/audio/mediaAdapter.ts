@@ -9,19 +9,33 @@ export type MediaAdapter = {
   dispose: () => void;
 };
 
-export function createMediaAdapter(context: AudioContext, url: string, options: { loop: boolean; preload?: 'none' | 'metadata' | 'auto'; reset?: boolean }): MediaAdapter {
+type ElementOptions = { loop?: boolean; preload?: 'none' | 'metadata' | 'auto'; reset?: boolean };
+
+/** Configure URL and stream elements before assigning their media resource. */
+export function createAudioElement(media: string | MediaStream, options: ElementOptions = {}) {
   const element = new Audio();
-  element.crossOrigin = 'anonymous';
   element.preload = options.preload ?? 'none';
-  element.loop = options.loop;
-  element.src = url;
-  let disposed = false;
-  const clearElement = () => {
+  element.loop = options.loop ?? false;
+  if (typeof media === 'string') {
+    element.crossOrigin = 'anonymous';
+    element.src = media;
+  } else {
+    element.muted = true;
+    element.srcObject = media;
+  }
+  const dispose = () => {
     element.pause();
-    if (options.reset) {
+    if (typeof media !== 'string') element.srcObject = null;
+    else if (options.reset) {
       try { element.removeAttribute('src'); element.load(); } catch { /* Browser may already have detached the element. */ }
     } else element.src = '';
   };
+  return { element, dispose };
+}
+
+export function createMediaAdapter(context: AudioContext, url: string, options: ElementOptions): MediaAdapter {
+  const { element, dispose: clearElement } = createAudioElement(url, options);
+  let disposed = false;
   let source: MediaElementAudioSourceNode;
   try { source = context.createMediaElementSource(element); } catch (error) { clearElement(); throw error; }
   return {

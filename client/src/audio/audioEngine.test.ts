@@ -15,10 +15,10 @@ class FakeAudioContext {
   createPanner() {
     const set = function (this: { value: number }, value: number) { this.value = value; };
     const param = () => ({ value: 0, setTargetAtTime: vi.fn(set), setValueAtTime: vi.fn(set), cancelScheduledValues: vi.fn() });
-    return { context: this, positionX: param(), positionY: param(), positionZ: param(), connect: vi.fn() };
+    return { context: this, positionX: param(), positionY: param(), positionZ: param(), connect: vi.fn(), disconnect: vi.fn() };
   }
   setSinkId = vi.fn(async (_id: string) => undefined);
-  createBiquadFilter() { return { type: 'lowpass', frequency: { value: 20_000 }, connect: vi.fn(node => node), disconnect: vi.fn() }; }
+  createBiquadFilter() { return { type: 'lowpass', frequency: { value: 20_000, setTargetAtTime: vi.fn() }, connect: vi.fn(node => node), disconnect: vi.fn() }; }
   createGain() {
     const param = () => ({
       value: 1,
@@ -28,7 +28,7 @@ class FakeAudioContext {
       exponentialRampToValueAtTime: vi.fn(),
       linearRampToValueAtTime: vi.fn(function (this: { value: number }, value: number) { this.value = value; }),
     });
-    return { gain: param(), connect: vi.fn(node => node) };
+    return { gain: param(), connect: vi.fn(node => node), disconnect: vi.fn() };
   }
 }
 
@@ -66,7 +66,7 @@ describe('tile discovery cues', () => {
         return panner;
       }
       createOscillator() {
-        return { frequency: { setValueAtTime: scheduleFrequency }, connect: vi.fn(), start: vi.fn(), stop: vi.fn() };
+        return { frequency: { setValueAtTime: scheduleFrequency }, connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn() };
       }
     }
     vi.stubGlobal('window', { AudioContext: CueContext });
@@ -97,7 +97,11 @@ describe('AudioEngine output device', () => {
     await Promise.resolve();
     expect(element.play).toHaveBeenCalledOnce();
     if (reason === 'subscription ended') attached = false;
-    else audio.cleanupPeerAudio(peer);
+    else {
+      audio.cleanupPeerAudio(peer);
+      expect(pause).toHaveBeenCalledOnce();
+      expect(element.srcObject).toBeNull();
+    }
     finishPlay();
     await pending;
     expect(pause).toHaveBeenCalledOnce();
@@ -137,6 +141,25 @@ describe('AudioEngine output device', () => {
     expect(worldOutput.gain.cancelScheduledValues).toHaveBeenCalledWith(0);
     expect(worldOutput.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.5);
     expect(worldOutput.gain.value).toBe(0);
+  });
+
+  it('routes media auditions through the selected device and releases their element', async () => {
+    const media = { connect: vi.fn(), disconnect: vi.fn() };
+    const element = { pause: vi.fn(), removeAttribute: vi.fn(), load: vi.fn() };
+    class PreviewContext extends FakeAudioContext {
+      createMediaElementSource = vi.fn(() => media);
+    }
+    vi.stubGlobal('window', { AudioContext: PreviewContext });
+    vi.stubGlobal('Audio', class { constructor() { return element; } });
+    const audio = new AudioEngine();
+    await audio.setOutputDevice('headset');
+    const adapter = await audio.createUiMedia('/preview.ogg', { preload: 'metadata' });
+    expect((audio.context as unknown as PreviewContext).setSinkId).toHaveBeenCalledWith('headset');
+    expect(media.connect).toHaveBeenCalledExactlyOnceWith(audio.getUiOutputDestinationNode());
+    expect(media.connect).not.toHaveBeenCalledWith(audio.getOutputDestinationNode());
+    adapter?.dispose();
+    expect(element.removeAttribute).toHaveBeenCalledOnce();
+    expect(media.disconnect).toHaveBeenCalledOnce();
   });
 
   it('starts the destination fade from silence even if an inactive bus reports stale gain', async () => {

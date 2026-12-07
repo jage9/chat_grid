@@ -5,6 +5,8 @@ import { sourceRegistry } from './sourceRegistry';
 import { audioDiagnostics } from './diagnostics';
 import { createSourceRenderer, disconnectSourceRenderer, sourceRendererInput, ownSourceRenderer, renderSource, type SourceRenderer } from './sourceRenderer';
 import { DecodedAssets } from './decodedAssets';
+import { startBufferPlayback } from './bufferPlayback';
+import { createAudioElement, createMediaAdapter, type MediaAdapter } from './mediaAdapter';
 import { hearingRadius } from '../state/gameState';
 import VOICE_PRESENTATION from './voicePresentation.json';
 import {
@@ -17,7 +19,6 @@ import {
 import {
   applySpatialMixToNodes,
   configureSpatialAudio,
-  disconnectSpatialPanner,
   resolveSpatialMix,
   updateSpatialPanner,
   type SpatialMode,
@@ -70,17 +71,10 @@ const ONE_SHOT_ATTACK_SECONDS = 0.02;
 type SpatialSamplePlayback = SpatialSampleLoop & { finished: Promise<void> };
 
 type ActiveSpatialSampleRuntime = {
-  sourceX: number;
-  sourceY: number;
-  sourceZ: number;
-  sourceAcousticZoneId: string;
-  acousticAnchorId?: string;
+  position: SpatialAudioPosition;
   range: number;
   baseGain: number;
-  gainNode: GainNode;
-  occlusionFilter: BiquadFilterNode;
-  pannerNode: PannerNode | null;
-  sourceNode: AudioBufferSourceNode;
+  renderer: SourceRenderer;
 };
 
 export class AudioEngine {
@@ -94,7 +88,7 @@ export class AudioEngine {
   private readonly decodedAssets = new DecodedAssets();
   private localPlaybackGeneration = 0;
   private readonly activeSpatialSamples = new Set<ActiveSpatialSampleRuntime>();
-  private readonly peerAttachments = new WeakMap<SpatialPeerRuntime, symbol>();
+  private readonly peerAttachments = new WeakMap<SpatialPeerRuntime, () => void>();
   private readonly spatialUpdaters = new Set<() => void>();
   private spatialTransmissionResolver: SpatialTransmissionResolver = () => ({ gain: 1, lowpassHz: 20_000 });
 
@@ -148,6 +142,23 @@ export class AudioEngine {
   /** Routes non-positional UI audio around the shared world transition gain. */
   getUiOutputDestinationNode(): AudioNode | null {
     return this.masterGainNode ?? this.audioCtx?.destination ?? null;
+  }
+
+  /** Route local media auditions through the shared output device and master gain. */
+  async createUiMedia(url: string, options: { preload?: 'none' | 'metadata'; route?: (source: AudioNode, output: AudioNode) => void } = {}): Promise<MediaAdapter | null> {
+    await this.ensureContext();
+    const context = this.audioCtx;
+    const output = this.getUiOutputDestinationNode();
+    if (!context || !output) return null;
+    const adapter = createMediaAdapter(context, url, { preload: options.preload, reset: true });
+    try {
+      if (options.route) options.route(adapter.source, output);
+      else adapter.source.connect(output);
+      return adapter;
+    } catch (error) {
+      adapter.dispose();
+      throw error;
+    }
   }
 
   /** Schedules a shared fade for all positional/world audio. */
@@ -337,47 +348,55 @@ export class AudioEngine {
     stream: MediaStream,
     canAttach: () => boolean = () => true,
   ): Promise<void> {
-    const attachment = Symbol();
-    this.peerAttachments.set(peer, attachment);
-    await this.ensureContext();
-    if (!this.audioCtx || !canAttach() || this.peerAttachments.get(peer) !== attachment) return;
     this.cleanupPeerAudio(peer);
-    this.peerAttachments.set(peer, attachment);
-
-    const audioElement = new Audio();
-    audioElement.srcObject = stream;
-    audioElement.muted = true;
-
-    await audioElement.play().catch(() => undefined);
-    if (!canAttach() || this.peerAttachments.get(peer) !== attachment) {
-      audioElement.pause();
-      audioElement.srcObject = null;
-      return;
-    }
-    document.body.appendChild(audioElement);
-
-    const sourceNode = this.audioCtx.createMediaStreamSource(stream);
-    const identity = peer.id ? `voice:${peer.id}` : sourceRegistry(this.audioCtx).allocateId();
-    const preferenceGain = this.audioCtx.createGain();
-    preferenceGain.gain.value = peer.voiceMuted ? 0 : peer.listenGain ?? 1;
-    preferenceGain.connect(this.worldGainNode ?? this.masterGainNode ?? this.audioCtx.destination);
-    let renderer: SourceRenderer;
+    let media: ReturnType<typeof createAudioElement> | undefined;
+    let sourceNode: MediaStreamAudioSourceNode | undefined;
+    let preferenceGain: GainNode | undefined;
+    let renderer: SourceRenderer | undefined;
+    let appended = false;
+    let attached = false;
+    const release = () => {
+      if (this.peerAttachments.get(peer) !== release) return;
+      this.peerAttachments.delete(peer);
+      media?.dispose();
+      if (appended) media?.element.remove();
+      sourceNode?.disconnect();
+      if (renderer) disconnectSourceRenderer(renderer);
+      preferenceGain?.disconnect();
+      peer.audioElement = peer.sourceNode = peer.preferenceGain = undefined;
+      peer.gain = peer.occlusionFilter = peer.panner = undefined;
+    };
+    this.peerAttachments.set(peer, release);
+    const isCurrent = () => this.peerAttachments.get(peer) === release && this.voiceLayerEnabled && canAttach();
     try {
-      renderer = createSourceRenderer(this.audioCtx, preferenceGain, undefined, { id: identity, ownerId: peer.id ?? identity, timelineId: identity, acousticAnchorId: peer.id ? voiceAudioId(peer.id) : undefined, layer: 'voice' });
+      await this.ensureContext();
+      const context = this.audioCtx;
+      if (!context || !isCurrent()) return;
+      media = createAudioElement(stream);
+      await media.element.play().catch(() => undefined);
+      if (!isCurrent()) return;
+      document.body.appendChild(media.element);
+      appended = true;
+      sourceNode = context.createMediaStreamSource(stream);
+      const identity = peer.id ? `voice:${peer.id}` : sourceRegistry(context).allocateId();
+      preferenceGain = context.createGain();
+      preferenceGain.gain.value = peer.voiceMuted ? 0 : peer.listenGain ?? 1;
+      preferenceGain.connect(this.worldGainNode ?? this.masterGainNode ?? context.destination);
+      renderer = createSourceRenderer(context, preferenceGain, undefined, { id: identity, ownerId: peer.id ?? identity, timelineId: identity, acousticAnchorId: peer.id ? voiceAudioId(peer.id) : undefined, layer: 'voice' });
+      sourceNode.connect(sourceRendererInput(renderer.gain));
+      ownSourceRenderer(renderer, release);
+      peer.audioElement = media.element;
+      peer.sourceNode = sourceNode;
+      peer.preferenceGain = preferenceGain;
+      peer.gain = renderer.gain;
+      peer.occlusionFilter = renderer.occlusionFilter;
+      peer.panner = renderer.panner;
+      attached = true;
     } catch (error) {
-      preferenceGain.disconnect(); sourceNode.disconnect(); audioElement.remove();
-      throw error;
+      audioDiagnostics.report({ sourceId: peer.id ?? peer.nickname, kind: 'playback', detail: String(error) });
+    } finally {
+      if (!attached) release();
     }
-    peer.preferenceGain = preferenceGain;
-    const { gain: gainNode, occlusionFilter, panner: pannerNode } = renderer;
-    sourceNode.connect(sourceRendererInput(gainNode, this.audioCtx));
-    if (!this.voiceLayerEnabled) pannerNode.disconnect();
-    peer.sourceNode = sourceNode;
-    ownSourceRenderer(renderer, () => this.cleanupPeerAudio(peer));
-    peer.audioElement = audioElement;
-    peer.gain = gainNode;
-    peer.occlusionFilter = occlusionFilter;
-    peer.panner = pannerNode;
   }
 
   updateSpatialAudio(peers: Iterable<SpatialPeerRuntime>, playerPosition: { x: number; y: number; z: number }): void {
@@ -450,16 +469,6 @@ export class AudioEngine {
     this.playSound({ freq: 880, duration: 0.12, type: 'sine', gain: 0.45 });
   }
 
-  async playSpatialSample(
-    url: string,
-    sourcePosition: SpatialSamplePosition,
-    playerPosition: SpatialAudioPosition,
-    gain = 1,
-    range = hearingRadius,
-  ): Promise<void> {
-    await this.startSpatialSample(url, sourcePosition, playerPosition, gain, range, false);
-  }
-
   /** Loop one world sample while allowing its source to follow a moving peer. */
   async startLoopingSpatialSample(
     url: string,
@@ -487,56 +496,31 @@ export class AudioEngine {
     try {
       const buffer = await this.getSampleBuffer(url);
       if (signal?.aborted) return null;
-      const source = audioCtx.createBufferSource();
-      source.buffer = buffer;
-      source.loop = loop;
       const instanceId = sourceRegistry(audioCtx).allocateId();
       const renderer = createSourceRenderer(audioCtx, this.worldGainNode ?? sfxGainNode, sourcePosition.itemId ? 'item' : undefined, { id: instanceId, ownerId: sourcePosition.itemId ?? 'world', assetId: url, timelineId: instanceId, acousticAnchorId: sourcePosition.acousticAnchorId, environmentSelection: sourcePosition.environmentSelection, layer: 'world' });
-      const { gain: gainNode, occlusionFilter, panner: pannerNode } = renderer;
-      gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
-      source.connect(sourceRendererInput(gainNode));
       const runtime: ActiveSpatialSampleRuntime = {
-        sourceX: sourcePosition.x,
-        sourceY: sourcePosition.y,
-        sourceZ: sourcePosition.z,
-        sourceAcousticZoneId: sourcePosition.acousticZoneId,
-        acousticAnchorId: sourcePosition.acousticAnchorId,
+        position: sourcePosition,
         range: Math.max(1, range),
         baseGain: gain,
-        gainNode,
-        occlusionFilter,
-        pannerNode,
-        sourceNode: source,
+        renderer,
       };
-      this.activeSpatialSamples.add(runtime);
-      this.applySpatialSampleRuntime(runtime, playerPosition, true);
-      let completed = false;
-      let resolveEnded = () => {};
-      const finished = new Promise<void>(resolve => { resolveEnded = resolve; });
-      const finish = () => {
-        if (completed) return;
-        completed = true;
-        signal?.removeEventListener('abort', stop);
-        this.activeSpatialSamples.delete(runtime);
-        try { source.disconnect(); }
-        finally { try { disconnectSourceRenderer(renderer); } finally { resolveEnded(); } }
-      };
-      const stop = () => { if (!completed) { try { source.stop(); } finally { finish(); } } };
-      source.onended = finish;
-      ownSourceRenderer(renderer, stop);
-      signal?.addEventListener('abort', stop, { once: true });
-      try { source.start(); } catch (error) { finish(); throw error; }
-
-      return {
-        finished,
-        updateSource: (position) => {
-          runtime.sourceX = position.x;
-          runtime.sourceY = position.y;
-          runtime.sourceZ = position.z;
-          runtime.sourceAcousticZoneId = position.acousticZoneId;
-          runtime.acousticAnchorId = position.acousticAnchorId;
+      const playback = startBufferPlayback(audioCtx, buffer, sourceRendererInput(renderer.gain), {
+        loop, signal,
+        prepare: () => {
+          renderer.gain.gain.setValueAtTime(0, audioCtx.currentTime);
+          this.applySpatialSampleRuntime(runtime, playerPosition, true);
+          this.activeSpatialSamples.add(runtime);
         },
-        stop,
+        release: () => {
+          this.activeSpatialSamples.delete(runtime);
+          disconnectSourceRenderer(renderer);
+        },
+      });
+      if (!playback) return null;
+      ownSourceRenderer(renderer, playback.stop);
+      return {
+        ...playback,
+        updateSource: position => { runtime.position = position; },
       };
     } catch (error) {
       audioDiagnostics.report({ sourceId: sourcePosition.itemId ?? url, resource: url, kind: 'playback', detail: String(error) });
@@ -553,14 +537,6 @@ export class AudioEngine {
   }
 
   /** Plays one spatial sample and resolves when playback finishes. */
-  async playSpatialSampleAndWait(
-    url: string, sourcePosition: SpatialAudioPosition, playerPosition: SpatialAudioPosition,
-    gain = 1, range = hearingRadius,
-  ): Promise<void> {
-    const playback = await this.startSpatialSample(url, sourcePosition, playerPosition, gain, range, false);
-    await playback?.finished;
-  }
-
   async playSample(url: string, gain = 1, fadeInMs = 0, waitForEnd = false): Promise<void> {
     await this.ensureContext();
     const { audioCtx, sfxGainNode } = this;
@@ -569,23 +545,20 @@ export class AudioEngine {
 
     try {
       const buffer = await this.getSampleBuffer(url);
-      const source = audioCtx.createBufferSource();
-      source.buffer = buffer;
       const gainNode = audioCtx.createGain();
       const safeFadeMs = Number.isFinite(fadeInMs) ? Math.max(0, fadeInMs) : 0;
-      if (safeFadeMs > 0) {
-        gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
-        gainNode.gain.linearRampToValueAtTime(gain, audioCtx.currentTime + safeFadeMs / 1000);
-      } else {
-        gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
-        gainNode.gain.setTargetAtTime(gain, audioCtx.currentTime, ONE_SHOT_ATTACK_SECONDS);
-      }
-      source.connect(gainNode).connect(sfxGainNode);
-      const ended = waitForEnd ? new Promise<void>((resolve) => { source.onended = () => resolve(); }) : null;
-      source.start();
-      if (ended) await ended;
-    } catch {
-      // Ignore sample decode/load errors.
+      const playback = startBufferPlayback(audioCtx, buffer, gainNode, {
+        prepare: () => {
+          gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
+          if (safeFadeMs > 0) gainNode.gain.linearRampToValueAtTime(gain, audioCtx.currentTime + safeFadeMs / 1000);
+          else gainNode.gain.setTargetAtTime(gain, audioCtx.currentTime, ONE_SHOT_ATTACK_SECONDS);
+          gainNode.connect(sfxGainNode);
+        },
+        release: () => gainNode.disconnect(),
+      });
+      if (waitForEnd) await playback?.finished;
+    } catch (error) {
+      audioDiagnostics.report({ sourceId: 'ui', resource: url, kind: 'playback', detail: String(error) });
     }
   }
 
@@ -625,28 +598,24 @@ export class AudioEngine {
     try {
       const buffer = await this.getSampleBuffer(url);
       if (generation !== this.localPlaybackGeneration) return null;
-      const source = audioCtx.createBufferSource();
-      source.buffer = buffer;
-      source.loop = loop;
       const instanceId = sourceRegistry(audioCtx).allocateId();
       const renderer = createSourceRenderer(audioCtx, sfxGainNode, undefined, { ...identity, id: instanceId, assetId: url, timelineId: instanceId });
-      source.connect(sourceRendererInput(renderer.gain));
       const update = () => renderSource(renderer, audioCtx, { dx: 0, dy: 0, dz: 0, distance: 0, gain, pan: 0 }, { gain: 1, lowpassHz: 20_000 });
-      const unregister = this.registerSpatialUpdater(update);
-      let stopped = false;
-      const finish = () => {
-        if (stopped) return;
-        stopped = true;
-        unregister();
-        source.disconnect();
-        disconnectSourceRenderer(renderer);
-      };
-      const stop = () => { if (!stopped) { try { source.stop(); } finally { finish(); } } };
-      source.onended = finish;
-      ownSourceRenderer(renderer, stop);
-      update();
-      try { source.start(); } catch (error) { finish(); throw error; }
-      return stop;
+      let unregister = () => {};
+      const playback = startBufferPlayback(audioCtx, buffer, sourceRendererInput(renderer.gain), {
+        loop,
+        prepare: () => {
+          update();
+          unregister = this.registerSpatialUpdater(update);
+        },
+        release: () => {
+          unregister();
+          disconnectSourceRenderer(renderer);
+        },
+      });
+      if (!playback) return null;
+      ownSourceRenderer(renderer, playback.stop);
+      return playback.stop;
     } catch (error) {
       audioDiagnostics.report({ sourceId: identity.ownerId, resource: url, kind: 'playback', detail: String(error) });
       return null;
@@ -654,22 +623,7 @@ export class AudioEngine {
   }
 
   cleanupPeerAudio(peer: SpatialPeerRuntime): void {
-    this.peerAttachments.delete(peer);
-    if (peer.audioElement) {
-      peer.audioElement.pause();
-      peer.audioElement.srcObject = null;
-      peer.audioElement.remove();
-    }
-    peer.sourceNode?.disconnect();
-    peer.sourceNode = undefined;
-    if (peer.gain && peer.occlusionFilter && peer.panner) disconnectSourceRenderer({ gain: peer.gain, occlusionFilter: peer.occlusionFilter, panner: peer.panner });
-    else { peer.gain?.disconnect(); peer.occlusionFilter?.disconnect(); disconnectSpatialPanner(peer.panner); }
-    peer.preferenceGain?.disconnect();
-    peer.preferenceGain = undefined;
-    peer.audioElement = undefined;
-    peer.gain = undefined;
-    peer.occlusionFilter = undefined;
-    peer.panner = undefined;
+    this.peerAttachments.get(peer)?.();
   }
 
   private rebuildOutboundEffectGraph(): void {
@@ -716,34 +670,43 @@ export class AudioEngine {
 
     if (finalGain <= 0) return;
 
-    const startTime = audioCtx.currentTime + (spec.delay ?? 0);
-    const oscillator = audioCtx.createOscillator();
-    oscillator.type = spec.type ?? 'sine';
-    oscillator.frequency.setValueAtTime(spec.freq, startTime);
-
-    const gainNode = audioCtx.createGain();
-    gainNode.gain.setValueAtTime(finalGain, startTime);
-    gainNode.gain.exponentialRampToValueAtTime(0.001, startTime + spec.duration);
-
-    oscillator.connect(gainNode);
-    let renderer: SourceRenderer | null = null;
-    if (spec.spatialMix) {
-      renderer = createSourceRenderer(audioCtx, this.worldGainNode ?? sfxGainNode);
-      renderer.gain.gain.value = 1;
-      updateSpatialPanner(renderer.panner, spec.spatialMix, true);
-      gainNode.connect(sourceRendererInput(renderer.gain));
-    } else gainNode.connect(sfxGainNode);
+    let oscillator: OscillatorNode | undefined;
+    let gainNode: GainNode | undefined;
+    let renderer: SourceRenderer | undefined;
     let finished = false;
     const finish = () => {
       if (finished) return;
       finished = true;
-      oscillator.disconnect(); gainNode.disconnect();
+      oscillator?.disconnect(); gainNode?.disconnect();
       if (renderer) disconnectSourceRenderer(renderer);
     };
-    oscillator.onended = finish;
-    if (renderer) ownSourceRenderer(renderer, () => { try { oscillator.stop(); } finally { finish(); } });
+    const startTime = audioCtx.currentTime + (spec.delay ?? 0);
+    try {
+      oscillator = audioCtx.createOscillator();
+      oscillator.type = spec.type ?? 'sine';
+      oscillator.frequency.setValueAtTime(spec.freq, startTime);
+      gainNode = audioCtx.createGain();
+      gainNode.gain.setValueAtTime(finalGain, startTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.001, startTime + spec.duration);
+      oscillator.connect(gainNode);
+      if (spec.spatialMix) {
+        renderer = createSourceRenderer(audioCtx, this.worldGainNode ?? sfxGainNode, undefined, {
+          id: sourceRegistry(audioCtx).allocateId(), ownerId: 'local-world', layer: 'local-feedback', environmentMode: 'listener',
+        });
+        renderer.gain.gain.value = 1;
+        renderSource(renderer, audioCtx, { ...spec.spatialMix, gain: 1 }, { gain: 1, lowpassHz: 20_000 });
+        updateSpatialPanner(renderer.panner, spec.spatialMix, true);
+        gainNode.connect(sourceRendererInput(renderer.gain));
+        ownSourceRenderer(renderer, () => { try { oscillator?.stop(); } finally { finish(); } });
+      } else gainNode.connect(sfxGainNode);
 
-    try { oscillator.start(startTime); oscillator.stop(startTime + spec.duration); } catch (error) { finish(); audioDiagnostics.report({ sourceId: 'world:oscillator', kind: 'playback', detail: String(error) }); }
+      oscillator.onended = finish;
+      oscillator.start(startTime);
+      oscillator.stop(startTime + spec.duration);
+    } catch (error) {
+      finish();
+      audioDiagnostics.report({ sourceId: spec.spatialMix ? 'local-world' : 'ui', kind: 'playback', detail: String(error) });
+    }
   }
 
   private applySpatialSampleRuntime(
@@ -752,22 +715,13 @@ export class AudioEngine {
     initial = false,
   ): void {
     if (!this.audioCtx) return;
-    const acoustic = this.resolveSpatialTransmission(
-      {
-        x: sample.sourceX,
-        y: sample.sourceY,
-        z: sample.sourceZ,
-        acousticZoneId: sample.sourceAcousticZoneId,
-        acousticAnchorId: sample.acousticAnchorId,
-      },
-      playerPosition,
-    );
+    const { position, renderer } = sample;
+    const acoustic = this.resolveSpatialTransmission(position, playerPosition);
     const baseMix = resolveSpatialMix({
-      dx: sample.sourceX - playerPosition.x, dy: sample.sourceY - playerPosition.y,
-      dz: sample.sourceZ - playerPosition.z, range: sample.range, baseGain: sample.baseGain,
+      dx: position.x - playerPosition.x, dy: position.y - playerPosition.y,
+      dz: position.z - playerPosition.z, range: sample.range, baseGain: sample.baseGain,
     });
-    renderSource({ gain: sample.gainNode, occlusionFilter: sample.occlusionFilter, panner: sample.pannerNode! },
-      this.audioCtx, baseMix, acoustic, initial ? ONE_SHOT_ATTACK_SECONDS : undefined, { x: sample.sourceX, y: sample.sourceY, z: sample.sourceZ, acousticZoneId: sample.sourceAcousticZoneId });
+    renderSource(renderer, this.audioCtx, baseMix, acoustic, initial ? ONE_SHOT_ATTACK_SECONDS : undefined, position);
   }
 
   private async getSampleBuffer(url: string): Promise<AudioBuffer> {

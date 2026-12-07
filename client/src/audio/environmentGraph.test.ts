@@ -14,6 +14,7 @@ const parameter = (value = 0) => ({ value,
   setValueAtTime: vi.fn(function (this: { value: number }, next: number) { this.value = next; }),
   setTargetAtTime: vi.fn(function (this: { value: number }, next: number) { this.value = next; }),
   cancelScheduledValues: vi.fn(),
+  exponentialRampToValueAtTime: vi.fn(),
 });
 class Node {
   readonly connections = new Set<Node>();
@@ -247,6 +248,54 @@ it('places each voice listen volume and mute after its environmental effects', a
   sourceRegistry(context.audio()).releaseOwner('speaker');
   expect(preference.disconnect).toHaveBeenCalledOnce();
   expect(sourceRegistry(context.audio()).sources.size).toBe(0);
+});
+
+it('clears a partially attached stream and accepts a replacement for the same voice owner', async () => {
+  const audio = new AudioEngine();
+  const failed = new Node(context, 'media');
+  failed.connect.mockImplementationOnce(() => { throw new Error('Track could not connect'); });
+  const replacement = new Node(context, 'media');
+  Object.assign(context, { createMediaStreamSource: vi.fn(() => replacement).mockReturnValueOnce(failed) });
+  vi.spyOn(audio, 'ensureContext').mockResolvedValue();
+  Object.assign(audio, { audioCtx: context, worldGainNode: context.destination });
+  const element = { play: async () => {}, pause: vi.fn(), remove: vi.fn(), srcObject: null };
+  vi.stubGlobal('Audio', class { constructor() { return element; } });
+  vi.stubGlobal('document', { body: { appendChild: vi.fn() } });
+  const peer: SpatialPeerRuntime = { id: 'speaker', nickname: 'Speaker', x: 1, y: 0, z: 0 };
+  await audio.attachRemoteStream(peer, {} as MediaStream);
+  expect(element.srcObject).toBeNull();
+  expect(element.pause).toHaveBeenCalledOnce();
+  expect(element.remove).toHaveBeenCalledOnce();
+  expect(failed.disconnect).toHaveBeenCalledOnce();
+  expect(peer.gain).toBeUndefined();
+  expect(sourceRegistry(context.audio()).sources.size).toBe(0);
+
+  await audio.attachRemoteStream(peer, {} as MediaStream);
+  expect(path(replacement, context.destination)).toBeDefined();
+  sourceRegistry(context.audio()).releaseOwner('speaker');
+  expect(replacement.disconnect).toHaveBeenCalledOnce();
+  expect(peer.audioElement).toBeUndefined();
+});
+
+it('renders local spatial discovery in the listener environment and keeps a UI blip dry', () => {
+  const audio = new AudioEngine();
+  const oscillators: Node[] = [];
+  Object.assign(context, { createOscillator: () => {
+    const oscillator = Object.assign(new Node(context, 'oscillator'), { start: vi.fn(), stop: vi.fn() });
+    oscillators.push(oscillator);
+    return oscillator;
+  } });
+  Object.assign(audio, { audioCtx: context, sfxGainNode: context.destination });
+  configureSourceEnvironments(identity => identity.environmentMode === 'listener'
+    ? { source: profiles.get('region:listener'), listener: profiles.get('region:listener') } : {});
+  audio.sfxTileDiscoveryPing(false, [{ dx: 1, dy: 0, dz: 0 }]);
+  audio.sfxUiBlip();
+  const [discovery, blip] = oscillators.map(oscillator => path(oscillator, context.destination)!);
+  expect(discovery.filter(node => node.kind === 'filter')).toHaveLength(2);
+  expect(discovery.filter(node => node.kind === 'panner')).toHaveLength(1);
+  expect(blip.some(node => node.kind === 'filter' || node.kind === 'panner')).toBe(false);
+  audio.cleanupLocalWorldAudio();
+  expect(path(oscillators[0], context.destination)).toBeUndefined();
 });
 
 
