@@ -3,7 +3,7 @@ import { configureSourceOutputLayers, refreshSourceOutputLayers } from './audio/
 import { createAudioLayerPreferences } from './audio/audioLayerPreferences';
 import { configureSourceEnvironments, type EnvironmentSelection } from './audio/environmentGraph';
 import { EnvironmentProfiles } from './audio/environmentProfiles';
-import { itemAudioId, voiceAudioId } from './audio/worldAudioIdentity';
+import { voiceAudioId } from './audio/worldAudioIdentity';
 import { WorldAcousticStore } from './audio/worldAcoustics';
 import './styles.css';
 import { closeItemSessionUi } from './input/itemSessionLifecycle';
@@ -15,19 +15,11 @@ import { PeerTravelatorAudio } from './audio/peerTravelatorAudio';
 import { AudioEngine, type SpatialAudioPosition } from './audio/audioEngine';
 import { createEffectEditor } from './input/effectEditor';
 import { EffectPreview } from './audio/effectPreview';
-import {
-  RadioStationRuntime,
-} from './audio/radioStationRuntime';
 import { getProxyUrlForMedia, shouldProxyExternalMediaUrl } from './audio/mediaUrl';
 import { withAppBase as withBase } from './appPath';
-import { ItemEmitRuntime } from './audio/itemEmitRuntime';
 import { AmbianceRuntime } from './audio/ambianceRuntime';
 import { TeleportTransitionController, travelPosition, type TeleportTravel } from './audio/teleportTransition';
-import { ElevatorAudioRuntime } from './items/types/elevator/runtime';
-import { elevatorCarPosition } from './items/types/elevator/geometry';
-import { elevatorAcousticZoneId } from './audio/acousticZones';
 import { WorldAudioRouter, WORLD_FOOTSTEP_GAIN } from './audio/worldAudio';
-import { normalizeDegrees } from './audio/spatial';
 import {
   applyPastedText,
   applyTextInput,
@@ -62,7 +54,6 @@ import {
 import { createOptionSelector } from './input/optionSelector';
 import { createSoundLibraryController } from './input/soundLibraryController';
 import { createSoundCatalog } from './state/soundCatalog';
-import { createElevatorControls } from './items/types/elevator/controls';
 import { createConfirmationController } from './input/confirmationController';
 import { formatSteppedNumber } from './input/numeric';
 import { adjustPropertyValue, announcePropertyValue } from './input/propertyControls';
@@ -83,7 +74,6 @@ import {
 import type { GameMode } from './state/interfaceState';
 import {
   applyServerItemUiDefinitions,
-  getItemTypeGlobalProperties,
   getItemTypeSequence,
   getEditableItemPropertyKeys,
   getInspectItemPropertyKeys,
@@ -131,7 +121,6 @@ const MIC_GAIN_METADATA = {
   range: { min: MIC_CALIBRATION_MIN_GAIN, max: MIC_CALIBRATION_MAX_GAIN, step: MIC_INPUT_GAIN_STEP },
 };
 const HEARTBEAT_INTERVAL_MS = 10_000;
-const AUDIO_SUBSCRIPTION_REFRESH_MS = 500;
 const AUTH_POLICY_STORAGE_KEY = 'chgridAuthPolicy';
 
 declare global {
@@ -373,47 +362,12 @@ function resolveWorldAcousticMix(source: SpatialAudioPosition, _listener: Spatia
   return worldAcousticStore.mix(source.acousticAnchorId ?? '');
 }
 
-function itemAcousticMix(item: WorldItem) {
-  return worldAcousticStore.mix(itemAudioId(item.id));
-}
-
 const ambianceRuntime = new AmbianceRuntime(audio, resolveWorldAcousticMix, (reference) => {
   const sound = soundCatalog.find(reference);
   if (!sound?.url || sound.kind === 'playlist') return undefined;
   return { id: sound.id, title: sound.name, url: resolveIncomingSoundUrl(reference), kind: sound.kind };
 });
 
-function reportLocalPlaybackFailure(itemId: string): void {
-  const item = state.world.items.get(itemId);
-  if (item) console.warn('Item audio playback failed', item.id, item.title);
-}
-
-const radioRuntime = new RadioStationRuntime(
-  audio,
-  getItemSpatialConfig,
-  itemAcousticMix,
-  () => true,
-  resolveIncomingSoundUrl,
-  reportLocalPlaybackFailure,
-);
-const itemEmitRuntime = new ItemEmitRuntime(
-  audio,
-  resolveIncomingSoundUrl,
-  getItemSpatialConfig,
-  itemAcousticMix,
-  () => true,
-  undefined,
-  reportLocalPlaybackFailure,
-);
-const elevatorAudioRuntime = new ElevatorAudioRuntime(
-  audio,
-  resolveIncomingSoundUrl,
-  getItemSpatialConfig,
-  () => state.player.elevatorItemId,
-  (item) => resolveWorldAcousticMix({
-    ...elevatorCarPosition(item), acousticZoneId: elevatorAcousticZoneId(item.id), acousticAnchorId: itemAudioId(item.id, 'cabin'),
-  }, currentListener()),
-);
 const worldAudio = new WorldAudioRouter(
   audio,
   currentListener,
@@ -485,12 +439,6 @@ let connectionAbort: AbortController | null = null;
 let activeServerInstanceId: string | null = null;
 let reloadScheduledForVersionMismatch = false;
 let peerListenGainByNickname = settings.loadPeerListenGains();
-let lastSubscriptionRefreshAt = 0;
-let lastSubscriptionRefreshTileX = Math.round(state.player.x);
-let lastSubscriptionRefreshTileY = Math.round(state.player.y);
-let lastSubscriptionRefreshTileZ = state.player.z;
-let subscriptionRefreshInFlight = false;
-let subscriptionRefreshPending = false;
 let activeTeleportLoopStop: (() => void) | null = null;
 let activeTeleportLoopToken = 0;
 let mobileControls: MobileController | null = null;
@@ -613,6 +561,20 @@ const microphoneCapture = createMicrophoneCapture({
 const itemBehaviorRegistry = new ItemBehaviorRegistry({
   state,
   audio,
+  listener: currentListener,
+  isSessionRunning: () => state.session.running,
+  isItemAudioEnabled: () => audioLayerPreferences.isEnabled('item'),
+  resolveSoundUrl: resolveIncomingSoundUrl,
+  itemAcousticMix: id => worldAcousticStore.mix(id),
+  refreshItemAudio: () => refreshAudioSubscriptions(true),
+  updateWorldItem: item => state.world.upsert('items', item),
+  occupyElevator: id => state.player.occupyElevator(id),
+  pushChatMessage,
+  choices: {
+    open: request => optionSelector.open(request),
+    close: request => optionSelector.close(request),
+    refresh: (active, next) => optionSelector.refresh(active, next),
+  },
   signalingSend: (message) => signaling.sendRegistered(message),
   requestPropertyChange: (change) => itemPropertyEditor.requestPropertyChange(change),
   updateStatus,
@@ -765,14 +727,6 @@ const soundLibrary = createSoundLibraryController({
   blip: () => audio.sfxUiBlip(),
   cue: ok => { if (ok) audio.sfxUiConfirm(); else audio.sfxUiCancel(); },
   createPreview: (url, signal) => audio.createUiMedia(url, { preload: 'metadata', signal }),
-});
-const elevatorControls = createElevatorControls({
-  state,
-  choose: (request) => optionSelector.open(request),
-  closeChoice: (request) => optionSelector.close(request),
-  refreshChoice: (active, next) => optionSelector.refresh(active, next),
-  send: (packet) => signaling.send(packet),
-  updateStatus,
 });
 const confirmationController = createConfirmationController({
   state: ui,
@@ -1083,48 +1037,12 @@ async function applyAudioLayerState(layers: Readonly<AudioLayerState>, isCurrent
   } else {
     peerManager.suspendRemoteAudio();
   }
-  if (!isCurrent()) return;
-  await radioRuntime.setLayerEnabled(layers.media, state.world.items.values(), currentListener());
-  if (!isCurrent()) return;
-  await itemEmitRuntime.setLayerEnabled(layers.item, state.world.items.values(), currentListener());
-  if (!isCurrent()) return;
-  await elevatorAudioRuntime.setLayerEnabled(layers.item, state.world.items.values(), currentListener());
+  if (isCurrent()) await itemBehaviorRegistry.applyAudioLayers(layers);
 }
 
-/** Refresh nearby audio sources as the listener walks or travels past them. */
-async function refreshAudioSubscriptions(force = false): Promise<void> {
-  if (!state.session.running) return;
-  const now = Date.now();
-  const listener = currentListener();
-  const tileX = Math.round(listener.x);
-  const tileY = Math.round(listener.y);
-  const tileZ = Math.round(listener.z);
-  const moved = tileX !== lastSubscriptionRefreshTileX || tileY !== lastSubscriptionRefreshTileY || tileZ !== lastSubscriptionRefreshTileZ;
-  if (!force && !moved && now - lastSubscriptionRefreshAt < AUDIO_SUBSCRIPTION_REFRESH_MS) {
-    return;
-  }
-  if (subscriptionRefreshInFlight) {
-    subscriptionRefreshPending = true;
-    return;
-  }
-  subscriptionRefreshInFlight = true;
-  lastSubscriptionRefreshAt = now;
-  lastSubscriptionRefreshTileX = tileX;
-  lastSubscriptionRefreshTileY = tileY;
-  lastSubscriptionRefreshTileZ = tileZ;
-  try {
-    await radioRuntime.sync(state.world.items.values(), listener);
-    await itemEmitRuntime.sync(state.world.items.values(), listener);
-    await elevatorAudioRuntime.sync(state.world.items.values(), listener);
-  } finally {
-    subscriptionRefreshInFlight = false;
-    if (subscriptionRefreshPending) {
-      subscriptionRefreshPending = false;
-      void refreshAudioSubscriptions(true);
-    }
-  }
+function refreshAudioSubscriptions(force = false): Promise<void> {
+  return itemBehaviorRegistry.refreshAudio(force);
 }
-
 
 /** Toggles a single audio layer and applies the change immediately. */
 function toggleAudioLayer(layer: keyof AudioLayerState): void {
@@ -1275,19 +1193,6 @@ function updateDeviceSummary(): void {
 /** Returns a user-facing item label including type information. */
 function itemLabel(item: WorldItem): string {
   return `${item.title} (${itemTypeLabel(item.type)})`;
-}
-
-/** Resolves effective spatial audio configuration for an item, with global fallbacks. */
-function getItemSpatialConfig(item: WorldItem): { range: number; directional: boolean; facingDeg: number } {
-  const global = getItemTypeGlobalProperties(item.type);
-  const rawParamRange = Number(item.params.emitRange);
-  const rawGlobalRange = Number(global.emitRange);
-  const rawRange = Number.isFinite(rawParamRange) && rawParamRange > 0 ? rawParamRange : rawGlobalRange;
-  const range = Number.isFinite(rawRange) && rawRange > 0 ? rawRange : 15;
-  const directional = typeof item.params.directional === 'boolean' ? item.params.directional : global.directional === true;
-  const rawFacing = Number(item.params.facing ?? 0);
-  const facingDeg = Number.isFinite(rawFacing) ? normalizeDegrees(rawFacing) : 0;
-  return { range, directional, facingDeg };
 }
 
 /** Enters help-view mode and announces the first help line. */
@@ -1465,7 +1370,7 @@ function stopTeleportLoopAudio(): void {
 function currentListener(): SpatialAudioPosition {
   return activeTeleport
     ? { ...travelPosition(activeTeleport, performance.now()), acousticZoneId: state.player.acousticZoneId }
-    : state.player;
+    : state.player.snapshot;
 }
 
 
@@ -1482,17 +1387,14 @@ function gameLoop(): void {
   if (!canRideTravelator) travelatorPresentation.cleanup();
   if (canRideTravelator) travelatorPresentation.observe(audioLayerPreferences.isEnabled('world'));
   handleMovement();
-  void refreshAudioSubscriptions();
   const listenerPosition = currentListener();
+  void itemBehaviorRegistry.refreshAudio(false, listenerPosition);
   peerTravelatorAudio.update(state.world.peers.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
   peerManager.updateVoiceAcoustics();
   audio.setListenerFacing(state.player.facingDeg);
   ambianceRuntime.update(state.world.ambiances.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
   audio.updateSpatialAudio(peerManager.getPeers(), listenerPosition);
   audio.updateSpatialSamples(listenerPosition);
-  radioRuntime.updateSpatialAudio(state.world.items, listenerPosition);
-  itemEmitRuntime.updateSpatialAudio(state.world.items, listenerPosition);
-  elevatorAudioRuntime.updateSpatialAudio(state.world.items, listenerPosition);
   renderer.draw(state, activeTeleport ? { ...state.player.snapshot, ...listenerPosition } : state.player.snapshot);
   requestAnimationFrame(gameLoop);
 }
@@ -1715,8 +1617,8 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
       peerManager.cleanupAll();
       voiceMutes.clearSession();
     },
-    radioCleanupAll: () => radioRuntime.cleanupAll(),
-    emitCleanupAll: () => {
+    cleanupWorldAudio: () => {
+      itemBehaviorRegistry.resetWorld();
       worldAudio.cleanup();
       travelatorPresentation.cleanup();
       peerTravelatorAudio.cleanup();
@@ -1725,8 +1627,6 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
       activeTeleportLoopToken += 1;
       activeTeleport = null;
       ambianceRuntime.cleanup();
-      itemEmitRuntime.cleanupAll();
-      elevatorAudioRuntime.cleanupAll();
     },
     playLogoutSound: () => {
       void audio.playSample(SYSTEM_SOUND_URLS.logout, 1);
@@ -1781,7 +1681,6 @@ function disconnect(terminalReason?: string): void {
   commandPaletteNavigation.reset();
   coordinateEditor.reset();
   itemPropertyEditor.reset();
-  elevatorControls.reset();
   worldBuilderController.resetDraftEditors();
   worldBuilderController.resetPlatformEditor();
   cancelReconnect();
@@ -1791,16 +1690,10 @@ function disconnect(terminalReason?: string): void {
   runDisconnectFlow(getConnectionFlowDeps(), terminalReason);
   pendingEscapeDisconnect = false;
   microphoneGain.reset(false);
-  subscriptionRefreshPending = false;
-  subscriptionRefreshInFlight = false;
-  lastSubscriptionRefreshAt = 0;
-  lastSubscriptionRefreshTileX = Math.round(state.player.x);
-  lastSubscriptionRefreshTileY = Math.round(state.player.y);
   stopTeleportLoopAudio();
   activeTeleport = null;
   itemInteractionController.reset();
   worldBuilderController.resetCheckpoints();
-  itemBehaviorRegistry.cleanup();
 }
 
 /** Connects the authenticated browser to its LiveKit voice room. */
@@ -1873,11 +1766,7 @@ const onAppMessage = createOnMessageHandler({
   dom,
   peerManager,
   refreshAudioSubscriptions,
-  cleanupItemAudio: (itemId) => {
-    radioRuntime.cleanup(itemId);
-    itemEmitRuntime.cleanup(itemId);
-    elevatorAudioRuntime.cleanup(itemId);
-  },
+  cleanupItemAudio: (itemId) => itemBehaviorRegistry.removeItemAudio(itemId),
   applyAudioLayerState: audioLayerPreferences.apply,
   gameLoop,
   environmentProfiles,
@@ -1887,14 +1776,14 @@ const onAppMessage = createOnMessageHandler({
     void worldAudio.playSequence(urls, source);
   },
   handleItemActionResultStatus: (message) => itemPropertyEditor.handleActionResult(message) || itemBehaviorRegistry.onActionResultStatus(message),
-  handleItemBehaviorIncomingMessage: (message) => {
-    const handled = itemBehaviorRegistry.onIncomingMessage(message);
+  handleItemBehaviorIncomingMessage: async (message) => {
+    const handled = await itemBehaviorRegistry.onIncomingMessage(message);
     if (message.type === 'item_session_closed') {
       const routes = closeItemSessionUi({ mode: ui.mode, commandPaletteReturnMode, helpViewerReturnMode }, message.kind, handled);
       ui.mode = routes.mode;
       commandPaletteReturnMode = routes.commandPaletteReturnMode;
       helpViewerReturnMode = routes.helpViewerReturnMode;
-    } else if (handled && ui.mode === 'commandPalette' && itemBehaviorRegistry.canOpenModeCommandPalette(commandPaletteReturnMode)) {
+    } else if (handled && ui.mode === 'commandPalette' && itemBehaviorRegistry.shouldRefreshModeCommands(commandPaletteReturnMode, message)) {
       refreshCommandPalette();
     }
     return handled;
@@ -1937,7 +1826,6 @@ const onAppMessage = createOnMessageHandler({
   handleCommandText: commandText.result,
   handleDoorResult: doorControls.result,
   handleCheckpointResult: (message) => worldBuilderController.handleCheckpointResult(message),
-  handleElevatorStatus: (message) => elevatorControls.handleStatus(message),
   handlePeerTeleport: () => {},
   handleWorldRestored: () => {
     audio.cleanupLocalWorldAudio();
@@ -1954,7 +1842,6 @@ const onAppMessage = createOnMessageHandler({
     peerTravelatorAudio.cleanup();
     coordinateEditor.reset();
     itemPropertyEditor.reset();
-    elevatorControls.reset();
     worldBuilderController.resetDraftEditors();
     worldBuilderController.resetPlatformEditor();
     worldBuilderController.resetCheckpoints(true);
@@ -1963,12 +1850,9 @@ const onAppMessage = createOnMessageHandler({
     stopTeleportLoopAudio();
     activeTeleportLoopToken += 1;
     activeTeleport = null;
-    radioRuntime.cleanupAll();
     ambianceRuntime.cleanup();
-    itemEmitRuntime.cleanupAll();
-    elevatorAudioRuntime.cleanupAll();
+    itemBehaviorRegistry.resetWorld();
     itemInteractionController.reset();
-    itemBehaviorRegistry.cleanup();
     ui.resetNavigation();
     state.editingPropertyKey = null;
     movementInput.reset();
@@ -2044,7 +1928,6 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
   }
   itemBehaviorRegistry.onUseResultMessage(message);
   itemBehaviorRegistry.onWorldUpdate();
-  elevatorControls.reconcile();
   worldBuilderController.reconcileDraftEditors();
   worldBuilderController.reconcilePlatforms();
   if (message.type === 'structure_upsert' || message.type === 'structure_remove') {
@@ -2377,7 +2260,7 @@ function escapeCommand(): void {
   audio.sfxUiCancel();
 }
 
-const mainModeCommandHandlers: Record<MainModeCommand, () => void> = {
+const mainModeCommandHandlers: Record<MainModeCommand, () => void> & Partial<Record<MainPaletteCommand, () => void>> = {
   climbUp: () => movementInput.requestClimb('up'),
   climbDown: () => movementInput.requestClimb('down'),
   editNickname: () => requestTextCommand('editNickname'),
@@ -2428,7 +2311,9 @@ const mainModeCommandHandlers: Record<MainModeCommand, () => void> = {
 };
 
 function itemContextActions(itemId: string | undefined) {
-  if (!itemId || !state.world.items.has(itemId)) return [];
+  if (!itemId) return [];
+  const item = state.world.items.get(itemId);
+  if (!item) return [];
   const offered = itemActionRequests.get(itemId);
   const actions = getItemActions(offered, (action) => {
     const packet = playlistAction(action, itemId, offered.find(entry => entry.id === action)?.expectedRevision);
@@ -2452,14 +2337,7 @@ function itemContextActions(itemId: string | undefined) {
       }
     });
   });
-  const runtime = state.world.items.get(itemId)?.type === 'radio_station' ? radioRuntime : itemEmitRuntime;
-  if (runtime.canRetry(itemId)) actions.push({
-    id: 'retry_audio', label: 'Retry audio', shortcut: '', section: 'Item actions',
-    tooltip: 'Retry playback on this device.', run: () => {
-      runtime.retry(itemId);
-      updateStatus('Retrying audio.');
-    },
-  });
+  actions.push(...itemBehaviorRegistry.getLocalItemActions(item));
   return actions;
 }
 
@@ -2587,7 +2465,7 @@ function executeCommandPaletteSelection(): void {
 function executeGridCommand(command: MainPaletteCommand): void {
   commandText.cancel();
   runGridCommand(state.session.commandAccess, command,
-    command === 'chooseElevatorFloor' ? elevatorControls.open : mainModeCommandHandlers[command],
+    mainModeCommandHandlers[command] ?? (() => itemBehaviorRegistry.runModeCommand('normal', command)),
     reason => { updateStatus(reason); audio.sfxUiCancel(); },
   );
 }

@@ -12,12 +12,14 @@ import { sourceRegistry } from './sourceRegistry';
 import { AmbianceRuntime } from './ambianceRuntime';
 import { ItemEmitRuntime } from './itemEmitRuntime';
 import { PianoSynth } from './pianoSynth';
-import { RadioStationRuntime } from './radioStationRuntime';
+import { RadioStationRuntime } from '../items/types/radio_station/runtime';
 import { ElevatorAudioRuntime } from '../items/types/elevator/runtime';
-import type { AmbianceRegion, WorldItem } from '../state/gameState';
+import { createInitialState, type AmbianceRegion, type WorldItem } from '../state/gameState';
 import { itemAudioId } from './worldAudioIdentity';
 import { audioDiagnostics } from './diagnostics';
 import { TravelatorPresentation } from '../input/travelatorMovement';
+import { ItemBehaviorRegistry } from '../items/types/behaviorRegistry';
+import type { ItemBehaviorDeps } from '../items/types/runtimeShared';
 
 const parameter = (value = 0) => ({ value,
   setValueAtTime: vi.fn(function (this: { value: number }, next: number) { this.value = next; }),
@@ -91,10 +93,12 @@ class TestMedia extends EventTarget {
   removeAttribute = vi.fn(() => { this.src = ''; });
 }
 
-function installMedia() {
+function installMedia(prepare?: (element: TestMedia) => void) {
   const elements: TestMedia[] = [];
   const sources: Node[] = [];
-  vi.stubGlobal('Audio', class extends TestMedia { constructor() { super(); elements.push(this); } });
+  vi.stubGlobal('Audio', class extends TestMedia {
+    constructor() { super(); prepare?.(this); elements.push(this); }
+  });
   vi.stubGlobal('window', { setTimeout, clearTimeout, location: { origin: 'https://grid.example' } });
   Object.assign(context, { createMediaElementSource: () => {
     const source = new Node(context, 'media');
@@ -106,6 +110,86 @@ function installMedia() {
   Object.assign(audio, { audioCtx: context, worldGainNode: context.destination });
   return { audio, elements, sources };
 }
+
+function setupItemAudio(audio: AudioEngine) {
+  const state = createInitialState();
+  state.session.setConnected(true);
+  state.player.applyPosition({ ...state.player.snapshot, ...listener });
+  const updateStatus = vi.fn();
+  const registry = new ItemBehaviorRegistry({
+    state, audio, updateStatus,
+    listener: () => state.player.snapshot,
+    isSessionRunning: () => state.session.running,
+    resolveSoundUrl: (url: string) => url,
+    itemAcousticMix: () => ({ gain: 1, lowpassHz: 20_000 }),
+  } as unknown as ItemBehaviorDeps);
+  const owners = () => [...sourceRegistry(context.audio()).sources.values()].map(source => source.ownerId).sort();
+  return { state, registry, owners, updateStatus };
+}
+
+it('releases and restores real package audio with its layer, item and world lifecycle', async () => {
+  const { audio, elements } = installMedia();
+  const { state, registry, owners } = setupItemAudio(audio);
+  for (const source of [
+    item('speaker', 'widget', { emitSound: '/speaker.ogg' }),
+    item('station', 'radio_station', { emitSound: '/station.ogg' }),
+    item('twin', 'radio_station', { emitSound: '/station.ogg' }),
+    item('cabin', 'elevator', { currentZ: 0 }),
+  ]) state.world.upsert('items', source);
+  const layers = { item: true, media: true, world: true, voice: true, navigation: true };
+  await registry.applyAudioLayers(layers);
+  expect(owners()).toEqual(['cabin', 'speaker', 'station', 'twin']);
+  expect(elements).toHaveLength(3);
+
+  const movedListener = { ...listener, x: 2, y: 1 };
+  audio.updateSpatialSamples(movedListener);
+  expect(sourceRegistry(context.audio()).listeners.get('local')).toBe(movedListener);
+  await registry.applyAudioLayers({ ...layers, media: false });
+  expect(owners()).toEqual(['cabin', 'speaker']);
+  state.world.remove('items', 'speaker');
+  registry.removeItemAudio('speaker');
+  expect(owners()).toEqual(['cabin']);
+  registry.resetWorld();
+  expect(owners()).toEqual([]);
+  await registry.applyAudioLayers(layers);
+  expect(owners()).toEqual(['cabin', 'station', 'twin']);
+  registry.resetWorld();
+  expect(owners()).toEqual([]);
+});
+
+it('retries failed playback locally and ignores an action captured before layer teardown', async () => {
+  const { audio, elements } = installMedia(element => element.play.mockRejectedValueOnce(new Error('Temporary playback failure')));
+  const { state, registry, updateStatus } = setupItemAudio(audio);
+  const source = item('speaker', 'widget', { emitSound: '/speaker.ogg' });
+  state.world.upsert('items', source);
+  await registry.refreshAudio(true);
+  const [action] = registry.getLocalItemActions(source);
+  expect(action?.id).toBe('retry_audio');
+  action!.run();
+  expect(elements[0].play).toHaveBeenCalledTimes(2);
+  expect(updateStatus).toHaveBeenCalledExactlyOnceWith('Retrying audio.');
+  await registry.applyAudioLayers({ item: false, media: true, world: true, voice: true, navigation: true });
+  action!.run();
+  expect(elements[0].play).toHaveBeenCalledTimes(2);
+  expect(updateStatus).toHaveBeenCalledOnce();
+});
+
+it('does not install a removed station when an awaited audio context becomes ready', async () => {
+  const { audio, elements } = installMedia();
+  const { state, registry, owners } = setupItemAudio(audio);
+  state.world.upsert('items', item('station', 'radio_station', { emitSound: '/station.ogg' }));
+  let finish = () => {};
+  vi.mocked(audio.ensureContext).mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+  const pending = registry.refreshAudio();
+  await Promise.resolve();
+  state.world.remove('items', 'station');
+  registry.removeItemAudio('station');
+  finish();
+  await pending;
+  expect(owners()).toEqual([]);
+  expect(elements).toHaveLength(0);
+  registry.resetWorld();
+});
 
 function installOscillators() {
   const oscillators: Array<Node & { start: () => void; stop: () => void }> = [];
@@ -191,12 +275,13 @@ it('abandons elevator playback when the item layer closes during context startup
   const runtime = new ElevatorAudioRuntime(audio, url => url, spatialConfig, () => null, () => ({ gain: 1, lowpassHz: 20_000 }));
   const cabin = item('cab', 'elevator', { currentZ: 0 });
   const pending = runtime.sync([cabin], listener);
-  await runtime.setLayerEnabled(false, [cabin], listener);
+  runtime.setLayerEnabled(false);
   Object.assign(audio, { audioCtx: context });
   finishContext();
   await pending;
   expect(elements).toHaveLength(0);
-  await runtime.setLayerEnabled(true, [cabin], listener);
+  runtime.setLayerEnabled(true);
+  await runtime.sync([cabin], listener);
   expect(elements).toHaveLength(1);
 });
 

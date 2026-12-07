@@ -126,11 +126,6 @@ describe('generic item emit playback eligibility', () => {
     }
   });
 
-  it('does not overlay radio items, including malformed persisted emit params', () => {
-    const radio = item('radio_station', { emitSound: 'sounds/legacy.ogg' }, 'sounds/legacy.ogg');
-    expect(isItemEmitPlaybackEligible(radio)).toBe(false);
-  });
-
   it('accepts ordinary emitting items only when they have an enabled sound', () => {
     expect(isItemEmitPlaybackEligible(item('widget', { emitSound: '' }))).toBe(false);
     expect(isItemEmitPlaybackEligible(item('widget', { emitSound: 'off' }))).toBe(false);
@@ -143,7 +138,7 @@ describe('generic item emit playback eligibility', () => {
     expect(resolveItemEmitSound(item('clock', { emitSound: '' }, 'sounds/clock.ogg'))).toBe('');
   });
 
-  it('does not create radio overlays and fully clears disabled emitter schedules', async () => {
+  it('defers to a custom playback owner and fully clears disabled emitter schedules', async () => {
     const context = new FakeAudioContext();
     const audio = makeAudio(context);
     const mediaInstall = installMedia();
@@ -152,9 +147,11 @@ describe('generic item emit playback eligibility', () => {
         audio,
         (soundPath) => `/assets/${soundPath}`,
         () => ({ range: 15, directional: false, facingDeg: 0 }),
+        undefined,
+        (item) => item.type !== 'custom',
       );
-      const radio = item('radio_station', { emitSound: 'sounds/legacy.ogg' }, 'sounds/legacy.ogg');
-      await runtime.sync([radio], { x: 1, y: 1, z: 0 });
+      const custom = item('custom', { emitSound: 'sounds/legacy.ogg' }, 'sounds/legacy.ogg');
+      await runtime.sync([custom], { x: 1, y: 1, z: 0 });
       expect(mediaInstall.media).toHaveLength(0);
 
       const emitting = item('widget', { emitSound: 'sounds/beacon.ogg', emitInitialDelay: 5 });

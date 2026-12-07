@@ -2,7 +2,7 @@ import { sourceRegistry } from './sourceRegistry';
 import { describe, expect, it, vi } from 'vitest';
 import type { WorldItem } from '../state/gameState';
 import { AudioEngine } from './audioEngine';
-import { RadioStationRuntime } from './radioStationRuntime';
+import { RadioStationRuntime } from '../items/types/radio_station/runtime';
 import { playbackSourceKey, resolveItemEmitSound, seekToPlaylistPlayhead } from './itemSoundSource';
 
 function item(overrides: Partial<WorldItem> = {}): WorldItem {
@@ -108,7 +108,7 @@ describe('radio station subscription range', () => {
       const pauses = media.pause.mock.calls.length;
       sourceRegistry(context as unknown as AudioContext).releaseOwner(radio.id);
       expect(media.pause.mock.calls.length).toBe(pauses);
-      await runtime.setLayerEnabled(false, [radio], listener);
+      runtime.setLayerEnabled(false);
       expect(media.src).toBe('');
       media.dispatchEvent(new Event('waiting'));
       expect(vi.getTimerCount()).toBe(0);

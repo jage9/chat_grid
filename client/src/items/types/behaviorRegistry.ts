@@ -3,9 +3,13 @@ import { type WorldItem } from '../../state/gameState';
 import type { GameMode } from '../../state/interfaceState';
 import { type CommandDescriptor, type ModeInput } from '../../input/commandTypes';
 import { createInteractionBehavior } from './interactionBehavior';
+import { createItemEmitterBehavior } from './itemAudio';
+import type { AudioLayerState } from '../../types/audio';
+import type { SpatialAudioPosition } from '../../audio/audioEngine';
 import type { MobileTextEntry } from '../../input/mobileController';
-import { type ItemBehavior, type ItemBehaviorDeps, type ItemBehaviorPlugin } from './runtimeShared';
+import { type ItemBehavior, type ItemBehaviorDeps, type ItemBehaviorPlugin, type ItemLocalAction } from './runtimeShared';
 
+const AUDIO_REFRESH_MS = 500;
 const packages = import.meta.glob<{ itemBehaviorPlugin: ItemBehaviorPlugin }>('./*/plugin.ts', { eager: true });
 const installedPlugins = indexPlugins(Object.values(packages).map(entry => entry.itemBehaviorPlugin));
 
@@ -52,13 +56,19 @@ export class ItemBehaviorRegistry {
   private readonly commandOwners = new Map<string, ItemBehavior>();
   private readonly packetOwners = new Map<IncomingMessage['type'], ItemBehavior>();
   private ownsResources = true;
+  private audioGeneration = 0;
+  private audioRefresh: Promise<void> | undefined;
+  private audioRefreshPending = false;
+  private lastAudioRefreshAt = -Infinity;
+  private lastAudioTile = '';
+  private stopSpatialUpdates: (() => void) | undefined;
 
-  constructor(deps: ItemBehaviorDeps, plugins?: readonly ItemBehaviorPlugin[]) {
+  constructor(private readonly deps: ItemBehaviorDeps, plugins?: readonly ItemBehaviorPlugin[]) {
     this.plugins = plugins ? indexPlugins(plugins) : installedPlugins;
     try {
       for (const plugin of this.plugins.values()) {
         if (!plugin.create) {
-          if (plugin.modes?.length || plugin.packets?.length || plugin.commands?.length) {
+          if (plugin.modes?.length || plugin.packets?.length || plugin.commands?.length || plugin.ownsItemPlayback) {
             throw new Error(`Missing item runtime: ${plugin.id}`);
           }
           continue;
@@ -67,9 +77,11 @@ export class ItemBehaviorRegistry {
         this.behaviors.push(behavior);
         if (plugin.packets?.length && !behavior.onIncomingMessage) throw new Error(`Missing packet handler: ${plugin.id}`);
         if (plugin.commands?.length && !behavior.runModeCommand) throw new Error(`Missing command handler: ${plugin.id}`);
+        if (plugin.ownsItemPlayback && !behavior.audio) throw new Error(`Missing item playback runtime: ${plugin.id}`);
         for (const packet of plugin.packets ?? []) this.packetOwners.set(packet, behavior);
         for (const command of plugin.commands ?? []) this.commandOwners.set(command, behavior);
       }
+      this.behaviors.push(createItemEmitterBehavior(deps, item => !this.plugins.get(item.type)?.ownsItemPlayback));
       this.behaviors.push(createInteractionBehavior(deps));
     } catch (error) {
       try { this.cleanup(); } catch (cleanup) { throw new AggregateError([error, cleanup], 'Item construction failed'); }
@@ -98,11 +110,80 @@ export class ItemBehaviorRegistry {
   cleanup(): void {
     if (!this.ownsResources) return;
     this.ownsResources = false;
+    this.resetWorld();
+  }
+
+  /** Release session resources before disconnect or replacing the world snapshot. */
+  resetWorld(): void {
+    this.audioGeneration++;
+    this.audioRefresh = undefined;
+    this.audioRefreshPending = false;
+    this.lastAudioRefreshAt = -Infinity;
+    this.lastAudioTile = '';
+    this.stopSpatialUpdates?.();
+    this.stopSpatialUpdates = undefined;
     const errors: unknown[] = [];
     for (const behavior of [...this.behaviors].reverse()) {
+      try { behavior.audio?.runtime.cleanupAll(); } catch (error) { errors.push(error); }
       try { behavior.onCleanup?.(); } catch (error) { errors.push(error); }
     }
     if (errors.length) console.error('Item cleanup failed', new AggregateError(errors, 'Item cleanup failed'));
+  }
+
+  /** Reconcile source admission after movement, item changes, and layer changes. */
+  refreshAudio(force = false, listener = this.deps.listener()): Promise<void> {
+    if (!this.deps.isSessionRunning()) return Promise.resolve();
+    const now = Date.now();
+    const tile = `${Math.round(listener.x)},${Math.round(listener.y)},${Math.round(listener.z)}`;
+    if (!force && tile === this.lastAudioTile && now - this.lastAudioRefreshAt < AUDIO_REFRESH_MS) {
+      return Promise.resolve();
+    }
+    if (this.audioRefresh) {
+      this.audioRefreshPending = true;
+      return this.audioRefresh;
+    }
+    this.stopSpatialUpdates ??= this.deps.audio.registerSpatialUpdater(position => this.updateSpatialAudio(position));
+    const generation = this.audioGeneration;
+    this.lastAudioTile = tile;
+    this.lastAudioRefreshAt = now;
+    const isCurrentItem = (item: WorldItem) => generation === this.audioGeneration && this.deps.state.world.items.get(item.id) === item;
+    this.audioRefresh = Promise.resolve().then(async () => {
+      for (const { audio } of this.behaviors) {
+        if (generation !== this.audioGeneration) return;
+        if (audio) await audio.runtime.sync(this.deps.state.world.items.values(), listener, isCurrentItem);
+      }
+    }).finally(() => {
+      if (generation !== this.audioGeneration) return;
+      this.audioRefresh = undefined;
+      if (!this.audioRefreshPending) return;
+      this.audioRefreshPending = false;
+      return this.refreshAudio(true);
+    });
+    return this.audioRefresh;
+  }
+
+  private updateSpatialAudio(listener: SpatialAudioPosition): void {
+    const { items } = this.deps.state.world;
+    for (const { audio, onSpatialAudio } of this.behaviors) {
+      audio?.runtime.updateSpatialAudio(items, listener);
+      onSpatialAudio?.(listener);
+    }
+  }
+
+  /** Apply the device's latest layer snapshot before refreshing active sources. */
+  async applyAudioLayers(layers: Readonly<AudioLayerState>): Promise<void> {
+    for (const { audio } of this.behaviors) {
+      if (audio) audio.runtime.setLayerEnabled(layers[audio.layer]);
+    }
+    await this.refreshAudio(true);
+  }
+
+  removeItemAudio(itemId: string): void {
+    for (const { audio } of this.behaviors) audio?.runtime.cleanup(itemId);
+  }
+
+  getLocalItemActions(item: WorldItem): ItemLocalAction[] {
+    return this.behaviors.flatMap(behavior => behavior.getLocalItemActions?.(item) ?? []);
   }
 
   /** Forwards incoming messages to behavior-specific use-result hooks. */
@@ -173,6 +254,12 @@ export class ItemBehaviorRegistry {
     return false;
   }
 
+  /** Refresh an open palette only for packets that belong to its active behavior. */
+  shouldRefreshModeCommands(mode: GameMode, message: IncomingMessage): boolean {
+    const owner = this.packetOwners.get(message.type);
+    return owner ? owner.canOpenModeCommandPalette?.(mode) ?? false : this.canOpenModeCommandPalette(mode);
+  }
+
   /** Resolves an optional suspended mode that still wants key-up events while another overlay is active. */
   getModeKeyUpTarget(activeMode: GameMode, returnMode: GameMode): GameMode | null {
     for (const behavior of this.behaviors) {
@@ -228,11 +315,11 @@ export class ItemBehaviorRegistry {
   }
 
   /** Gives item behaviors a chance to consume custom incoming packets. */
-  onIncomingMessage(message: IncomingMessage): boolean {
+  async onIncomingMessage(message: IncomingMessage): Promise<boolean> {
     const owner = this.packetOwners.get(message.type);
-    if (owner) return owner.onIncomingMessage?.(message) ?? false;
+    if (owner?.onIncomingMessage) return owner.onIncomingMessage(message);
     for (const behavior of this.behaviors) {
-      if (behavior.onIncomingMessage?.(message)) {
+      if (behavior.onIncomingMessage && await behavior.onIncomingMessage(message)) {
         return true;
       }
     }

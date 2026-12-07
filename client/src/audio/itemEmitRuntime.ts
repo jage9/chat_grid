@@ -7,7 +7,7 @@ import { ownSourceRenderer, renderSource, sourceRendererInput, createSourceRende
 import { resolveEmitRates as resolveRates } from './emitRates';
 import { hearingRadius, type WorldItem } from '../state/gameState';
 import { getItemTypeGlobalProperties } from '../items/itemRegistry';
-import { AudioEngine } from './audioEngine';
+import type { AudioEngine } from './audioEngine';
 import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime } from './effects';
 import { playbackSourceKey, resolveItemEmitSound, seekToPlaylistPlayhead } from './itemSoundSource';
 import { freshRadioPlaybackUrl } from './mediaUrl';
@@ -55,7 +55,7 @@ type EmitSpatialConfig = {
 
 /** Returns whether an item belongs in the generic emitted-audio runtime. */
 export function isItemEmitPlaybackEligible(item: WorldItem): boolean {
-  return item.type !== 'radio_station' && item.params.enabled !== false && resolveItemEmitSound(item) !== '';
+  return item.params.enabled !== false && resolveItemEmitSound(item) !== '';
 }
 
 const ITEM_EMIT_BASE_GAIN = 1;
@@ -94,15 +94,13 @@ export class ItemEmitRuntime {
   private readonly emitStartFailureCount = new Map<string, number>();
   private layerEnabled = true;
   private generation = 0;
-  private listenerPositions: Array<{ x: number; y: number; z: number }> = [];
 
   constructor(
-    private readonly audio: AudioEngine,
+    private readonly audio: Pick<AudioEngine, 'context' | 'ensureContext' | 'getOutputDestinationNode'>,
     private readonly resolveSoundUrl: (soundPath: string) => string,
     private readonly getSpatialConfig: (item: WorldItem) => EmitSpatialConfig,
     private readonly getAcousticMix: (item: WorldItem) => AcousticMix = () => ({ gain: 1, lowpassHz: 20_000 }),
-    private readonly isAcousticallyReachable: (item: WorldItem) => boolean = () => true,
-    private readonly isPlaybackAllowed: (item: WorldItem) => boolean = () => true,
+    private readonly ownsPlayback: (item: WorldItem) => boolean = () => true,
     private readonly reportFailure: (itemId: string) => void = () => {},
   ) {}
 
@@ -121,8 +119,6 @@ export class ItemEmitRuntime {
           durationSeconds: Number.isFinite(duration) && duration > 0 ? duration : null,
           wasPlaying: !output.element.paused,
         });
-      } else {
-        this.resumeStateByItemId.delete(itemId);
       }
       output.element.removeEventListener('ended', output.onEnded);
       output.releasePlayhead();
@@ -133,6 +129,7 @@ export class ItemEmitRuntime {
     }
     this.pendingEmitStarts.delete(itemId);
     if (!preserveSchedule) {
+      this.resumeStateByItemId.delete(itemId);
       this.nextEmitStartAtMs.delete(itemId);
     }
     this.emitStartFailureCount.delete(itemId);
@@ -157,36 +154,22 @@ export class ItemEmitRuntime {
     for (const itemId of Array.from(this.outputs.keys())) {
       this.cleanup(itemId);
     }
+    this.resumeStateByItemId.clear();
+    this.nextEmitStartAtMs.clear();
   }
 
-  async setLayerEnabled(
-    enabled: boolean,
-    items: Iterable<WorldItem>,
-    listenerPosition: { x: number; y: number; z: number } | null = null,
-  ): Promise<void> {
+  setLayerEnabled(enabled: boolean): void {
+    if (enabled === this.layerEnabled) return;
     this.layerEnabled = enabled;
-    this.listenerPositions = listenerPosition ? [{ ...listenerPosition }] : [];
-    if (!enabled) {
-      this.cleanupAll();
-      return;
-    }
-    await this.sync(items, this.listenerPositions);
+    if (!enabled) this.cleanupAll();
   }
 
   async sync(
     items: Iterable<WorldItem>,
-    listenerPositions: Array<{ x: number; y: number; z: number }> | { x: number; y: number; z: number } | null = null,
+    listener: { x: number; y: number; z: number },
+    isCurrentItem: (item: WorldItem) => boolean = () => true,
   ): Promise<void> {
-    if (!this.layerEnabled) {
-      this.cleanupAll();
-      return;
-    }
-    if (Array.isArray(listenerPositions)) {
-      this.listenerPositions = listenerPositions.map((listener) => ({ ...listener }));
-    } else if (listenerPositions) {
-      this.listenerPositions = [{ ...listenerPositions }];
-    }
-    const listeners = this.listenerPositions;
+    if (!this.layerEnabled) return;
     const generation = this.generation;
     const validIds = new Set<string>();
     const seenItemIds = new Set<string>();
@@ -194,12 +177,8 @@ export class ItemEmitRuntime {
 
     for (const item of items) {
       seenItemIds.add(item.id);
-      if (!isItemEmitPlaybackEligible(item)) {
+      if (!this.ownsPlayback(item) || !isItemEmitPlaybackEligible(item)) {
         this.cleanup(item.id);
-        continue;
-      }
-      if (!this.isPlaybackAllowed(item)) {
-        this.cleanup(item.id, { preserveSchedule: true });
         continue;
       }
       const soundUrl = this.resolveSoundUrl(resolveItemEmitSound(item));
@@ -207,7 +186,7 @@ export class ItemEmitRuntime {
         this.cleanup(item.id);
         continue;
       }
-      if (!this.shouldKeepRuntime(item, listeners, this.outputs.has(item.id))) {
+      if (!this.shouldKeepRuntime(item, listener, this.outputs.has(item.id))) {
         this.cleanup(item.id, { preserveSchedule: true });
         continue;
       }
@@ -226,7 +205,7 @@ export class ItemEmitRuntime {
         if (!this.layerEnabled || generation !== this.generation) return;
         audioCtx = this.audio.context;
       }
-      if (!audioCtx) {
+      if (!audioCtx || !isCurrentItem(item)) {
         continue;
       }
       const playback = this.createOutput(audioCtx, item, soundUrl, sourceKey);
@@ -397,7 +376,7 @@ export class ItemEmitRuntime {
 
     for (const [itemId, output] of this.outputs.entries()) {
       const item = items.get(itemId);
-      if (!item) {
+      if (!item || !this.ownsPlayback(item)) {
         renderSource(output, audioCtx, null, { gain: 1, lowpassHz: 20_000 }, 0.05 / 3);
         continue;
       }
@@ -452,15 +431,13 @@ export class ItemEmitRuntime {
 
   private shouldKeepRuntime(
     item: WorldItem,
-    listenerPositions: Array<{ x: number; y: number; z: number }>,
+    listener: { x: number; y: number; z: number },
     currentlyActive: boolean,
   ): boolean {
-    if (listenerPositions.length === 0) return false;
-    if (!this.isAcousticallyReachable(item)) return false;
     const spatialConfig = this.getSpatialConfig(item);
     const baseRange = Math.max(1, spatialConfig.range || hearingRadius);
     const threshold = baseRange + (currentlyActive ? UNSUBSCRIBE_HYSTERESIS_SQUARES : SUBSCRIBE_PRELOAD_SQUARES);
-    return listenerPositions.some((listener) => itemInListenerRange(item, listener, threshold));
+    return itemInListenerRange(item, listener, threshold);
   }
 
   private tryStartEmitPlayback(itemId: string, element: HTMLAudioElement): void {

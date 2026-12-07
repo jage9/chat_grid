@@ -3,7 +3,11 @@ import type { IncomingMessage, OutgoingMessage } from '../../../network/protocol
 import type { GameState } from '../../../state/gameState';
 
 type ElevatorControlsDeps = {
-  state: GameState;
+  state: {
+    world: Pick<GameState['world'], 'items'>;
+    player: Pick<GameState['player'], 'elevatorItemId'>;
+    ui: Pick<GameState['ui'], 'mode'>;
+  };
   choose: (request: OptionSelectorRequest) => void;
   closeChoice: (request: OptionSelectorRequest) => boolean;
   refreshChoice: (active: OptionSelectorRequest, next: OptionSelectorRequest) => boolean;
@@ -49,6 +53,11 @@ export function createElevatorControls(deps: ElevatorControlsDeps) {
         deps.state.ui.mode = 'normal';
         if (deps.state.player.elevatorItemId !== item.id) {
           deps.updateStatus('You are no longer in this elevator.');
+          return;
+        }
+        const offered = deps.state.world.items.get(item.id)?.elevatorControls?.options;
+        if (!offered?.some(option => option.id === value)) {
+          deps.updateStatus('This elevator stop is no longer available.');
           return;
         }
         deps.send({ type: 'elevator_select_floor', itemId: item.id, z: Number(value) });

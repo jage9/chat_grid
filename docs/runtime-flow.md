@@ -129,8 +129,7 @@ Each frame:
   server-owned last-seen timestamp. Database writes are debounced to 30 seconds,
   with immediate updates on grid activation and disconnect.
 - Update spatial voice audio.
-- Update spatial radio audio.
-- Update spatial item emit audio.
+- Update sampled and item-package audio using the same frame's listener position, including the interpolated listener during travel.
 - Trace intervening wall edges for positional audio, multiply their transmission gains, and apply the lowest crossed low-pass cutoff.
 - Recompute active sampled world sounds through the shared world-audio router using source/listener acoustic zones, wall transmission, range, distance, and 3D source direction.
 - A ray grazing the actual endpoint of a wall run applies half-strength occlusion; exact corners inside a continuing run or formed by two walls remain fully occluded. Corner checks inspect edges on both sides of the vertex so attenuation and muffling are consistent when source and listener are exchanged.
@@ -139,6 +138,8 @@ Each frame:
 Radio metadata polling is limited to stations near a listener, deduplicated by stream URL, and uses bounded concurrent fetches. A failed standalone station fetch preserves the last known title. The grid can advance a playlist after confirming a source failure. Requesting now-playing triggers one immediate fetch when no metadata has been collected yet.
 
 The grid projects each playlist's current entry, elapsed time, repeat mode, and shuffle state on its item snapshot. The item action list offers the current playback controls. The apply handler checks the operator's present permission, proximity, and action revision. All playback-capable packages share one 250 ms grid clock. An emitter's finite playlist advances even when the radio package is absent or no listeners are connected. The clock uses a declared or server-measured recording duration. When neither is available, the current selection remains available for manual Next or Previous. Clients seek to the projected finite playhead when entering range and after buffering. A browser playback failure can be retried locally.
+
+The browser's item behavior registry refreshes nearby sources on movement, authoritative item changes, and audio-layer changes. The radio package owns shared stations on the media layer. The elevator package owns cabin ambience on the item layer and applies the grid's cabin movement, passenger notices, and floor choices. The common emitter supplies playback for types without a custom playback owner. Restore and disconnect release package resources and cancel pending refreshes.
 
 ## Spatial Audio And Facing
 

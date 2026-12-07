@@ -21,7 +21,6 @@ type MessageHandlerDeps = {
   handleLocalPosition?: (message: Extract<IncomingMessage, { type: 'update_position' }>) => void;
   handleMovementLanding?: (movement: 'walk' | 'travelator') => void;
   handleChatSubmitResult?: (message: Extract<IncomingMessage, { type: 'chat_submit_result' }>) => void;
-  handleElevatorStatus?: (message: Extract<IncomingMessage, { type: 'item_elevator_status' }>) => void;
   getWorldGridSize: () => number;
   setWorldGridSize: (size: number) => void;
   setStructurePresets: (presets: StructurePreset[]) => void;
@@ -64,9 +63,9 @@ type MessageHandlerDeps = {
   playWorldSound: (url: string, source: WorldSoundSource) => void;
   playWorldSoundSequence: (urls: string[], source: WorldSoundSource) => void;
   handleItemActionResultStatus: (message: Extract<IncomingMessage, { type: 'item_action_result' }>) => boolean;
-  handleItemBehaviorIncomingMessage: (message: IncomingMessage) => boolean;
+  handleItemBehaviorIncomingMessage: (message: IncomingMessage) => boolean | Promise<boolean>;
   handleItemBehaviorPeerLeft: (senderId: string) => void;
-  getAudioLayers: () => Readonly<{ world: boolean; item: boolean }>;
+  getAudioLayers: () => Readonly<{ world: boolean }>;
   pushChatMessage: (message: string) => void;
   classifySystemMessageSound: (message: string) => 'logon' | 'logout' | 'notify' | null;
   ACTION_SOUND_URL: string;
@@ -503,38 +502,11 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         break;
       }
 
-      case 'elevator_position': {
-        const item = deps.state.world.items.get(message.itemId);
-        if (item?.type === 'elevator') {
-          deps.state.world.upsert('items', { ...item, elevatorTravelZ: message.z });
-          await deps.refreshAudioSubscriptions(true);
-        }
-        break;
-      }
-      case 'elevator_passenger':
-        deps.pushChatMessage(message.message);
-        break;
-      case 'item_elevator_status': {
-        const previousElevatorItemId = deps.state.player.elevatorItemId;
-        deps.state.player.occupyElevator(message.event === 'exited' ? null : message.itemId);
-        if (message.message) deps.updateStatus(message.message);
-        deps.handleElevatorStatus?.(message);
-        if (previousElevatorItemId !== deps.state.player.elevatorItemId) {
-          await deps.refreshAudioSubscriptions(true);
-        }
-        break;
-      }
 
       case 'item_remove': {
         deps.state.world.remove('items', message.itemId);
         deps.cleanupItemAudio(message.itemId);
         await deps.refreshAudioSubscriptions(true);
-        break;
-      }
-
-      case 'item_session_closed':
-      case 'item_interaction_result': {
-        deps.handleItemBehaviorIncomingMessage(message);
         break;
       }
 
@@ -550,7 +522,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
               deps.pushChatMessage(text);
             }
             const item = message.itemId ? deps.getItemById(message.itemId) : null;
-            if (message.action === 'use' && !item?.useSound && item && item.type !== 'piano') {
+            if (message.action === 'use' && item && !item.useSound) {
               deps.playLocateToneAt(item.x, item.y, item.z);
             }
           } else if (message.action !== 'update') {
@@ -574,21 +546,13 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         break;
       }
 
-      case 'item_piano_note': {
-        if (!deps.getAudioLayers().item) break;
-        deps.handleItemBehaviorIncomingMessage(message);
-        break;
-      }
-
       case 'item_clock_announce': {
         deps.playWorldSoundSequence(message.sounds.map(deps.resolveIncomingSoundUrl), message);
         break;
       }
 
-      case 'item_piano_status': {
-        deps.handleItemBehaviorIncomingMessage(message);
-        break;
-      }
+      default:
+        await deps.handleItemBehaviorIncomingMessage(message);
     }
   };
 }

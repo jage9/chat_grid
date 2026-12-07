@@ -59,14 +59,14 @@ it('rolls back all constructed resources when initialization fails, despite clea
   report.mockRestore();
 });
 
-it('routes exclusively owned packets only to their registered handler', () => {
+it('routes exclusively owned packets only to their registered handler', async () => {
   const owner = vi.fn(() => true); const unrelated = vi.fn(() => true);
   const registry = new ItemBehaviorRegistry({} as ItemBehaviorDeps, [
     { ...plugin('a', 1), create: () => ({ onIncomingMessage: unrelated }) },
     { ...plugin('b', 2), packets: ['pong'], create: () => ({ onIncomingMessage: owner }) },
   ]);
   const message = { type: 'pong' as const, clientSentAt: 1 };
-  expect(registry.onIncomingMessage(message)).toBe(true);
+  await expect(registry.onIncomingMessage(message)).resolves.toBe(true);
   expect(owner).toHaveBeenCalledWith(message);
   expect(unrelated).not.toHaveBeenCalled();
 });
@@ -96,4 +96,20 @@ it('releases earlier packages when later construction fails', () => {
     { ...plugin('b', 2), create: () => { throw new Error('factory'); } },
   ])).toThrow('factory');
   expect(cleanup).toHaveBeenCalledOnce();
+});
+
+it('requires a registered runtime for types that reserve their own playback', () => {
+  expect(() => new ItemBehaviorRegistry({} as ItemBehaviorDeps, [
+    { ...plugin('custom', 1), ownsItemPlayback: true },
+  ])).toThrow('Missing item playback runtime: custom');
+});
+
+it('keeps an unrelated item packet from refreshing an open package palette', () => {
+  const registry = new ItemBehaviorRegistry({} as ItemBehaviorDeps, [
+    { ...plugin('piano', 1), packets: ['item_piano_status'],
+      create: () => ({ onIncomingMessage: () => true, canOpenModeCommandPalette: mode => mode === 'pianoUse' }) },
+    { ...plugin('elevator', 2), packets: ['elevator_position'], create: () => ({ onIncomingMessage: () => true }) },
+  ]);
+  expect(registry.shouldRefreshModeCommands('pianoUse', { type: 'elevator_position', itemId: 'car', z: 20 })).toBe(false);
+  expect(registry.shouldRefreshModeCommands('pianoUse', { type: 'item_piano_status', itemId: 'instrument', event: 'controls' })).toBe(true);
 });

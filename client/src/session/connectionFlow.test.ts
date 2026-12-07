@@ -88,8 +88,7 @@ function setupHarness(options: HarnessOptions = {}) {
     signalingDisconnect,
     onMessage: options.onMessage ?? defaultOnMessage,
     peerManagerCleanupAll: vi.fn(),
-    radioCleanupAll: vi.fn(),
-    emitCleanupAll: vi.fn(),
+    cleanupWorldAudio: vi.fn(),
     playLogoutSound: vi.fn(),
   };
 

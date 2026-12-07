@@ -25,7 +25,8 @@ When adding a new item type:
 
 4. Client runtime behavior (optional)
 - Default: no item-specific client module needed.
-- Add `client/src/items/types/<item_type>/behavior.ts` only if this item needs custom client runtime UX/audio logic (for example piano mode).
+- If the item needs custom client behavior, export `itemBehaviorPlugin` from `client/src/items/types/<item_type>/plugin.ts`. Declare the packet and command ids the package handles and construct its runtime in the package.
+- Items with ordinary emitted sounds or playlists use the common emitter. A package that provides its own playback can declare `ownsItemPlayback` and return its runtime and layer. The registry supplies the listener position, layer changes, and teardown through the shared audio engine.
 
 That is enough for a first working item type.
 
