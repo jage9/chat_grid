@@ -1,6 +1,7 @@
 """Project ordered editable item fields and resolve edits against live world state."""
 
-from typing import Any
+from typing import Any, cast
+import math
 
 from .item_catalog import (
     ITEM_TYPE_EDITABLE_PROPERTIES,
@@ -9,7 +10,7 @@ from .item_catalog import (
 )
 from .item_geometry import ITEM_DIMENSIONS, item_bounds
 from .models import ItemFieldEdit, WorldItem
-from .property_controls import resolve_adjustment, stepped_number
+from .property_controls import resolve_adjustment, stepped_number, validate_field_value
 
 
 def _visible(values: dict, conditions: dict) -> bool:
@@ -120,27 +121,30 @@ def resolve_edit(item: WorldItem, edit: ItemFieldEdit) -> str | bool | int | flo
     if edit.field == "emitEffects":
         raise ValueError("Open the Effects menu to change this chain.")
     current = field["value"]
-    options = metadata.get("options", [])
     kind = metadata.get("valueType", "text")
     if edit.operation == "set":
         if edit.expectedVersion != item.version:
             raise ValueError("Item changed. Review the current value and try again.")
         value = edit.value
-        if value is None or (options and value not in options):
+        if value is None:
             raise ValueError("Invalid item field value.")
-        if kind == "boolean" and type(value) is not bool:
-            raise ValueError("Choose on or off.")
-        if kind in ("text", "list", "sound") and not isinstance(value, str):
-            raise ValueError("Enter text for this field.")
-        if (
-            isinstance(value, str)
-            and "maxLength" in metadata
-            and len(value) > metadata["maxLength"]
-        ):
-            raise ValueError("Text is too long.")
+        row = {"id": edit.field, "valueType": kind, **metadata}
         if kind == "number":
-            if not isinstance(value, (float, int)) or isinstance(value, bool):
-                raise ValueError("Enter a number for this field.")
-            return stepped_number(value, metadata.get("range", {}))
+            # Item number controls normalize fractions to the projected step.
+            validate_field_value(
+                {
+                    **row,
+                    "valueType": "decimal",
+                    "range": {
+                        "min": -math.inf,
+                        "max": math.inf,
+                        **metadata.get("range", {}),
+                    },
+                },
+                value,
+            )
+            return stepped_number(cast(int | float, value), metadata.get("range", {}))
+        row.setdefault("maxLength", math.inf)
+        validate_field_value(row, value)
         return value
     return resolve_adjustment(current, metadata, edit.operation)

@@ -58,7 +58,8 @@ export const fieldRegistry = new FieldRegistry()
   .register('readonly', specialized('readonly')).register('action', specialized('action'));
 
 /** Parse a projected field using the registered shared editor semantics. */
-export function parseFieldInput(label: string, raw: string, metadata: PropertyControlMetadata, policy: { numericAuthority?: 'server' } = {}): FieldParseResult {
+export function parseFieldInput(label: string, raw: string, metadata: PropertyControlMetadata, policy: { numericAuthority?: 'server'; numericEntry?: 'stepped' } = {}): FieldParseResult {
   if (policy.numericAuthority === 'server' && fieldRegistry.resolve(metadata).editor === 'number') return parsePropertyNumber(label, raw);
+  if (policy.numericEntry === 'stepped' && metadata.valueType === 'number') return validateNumericPropertyInput(label, raw, metadata, false);
   return fieldRegistry.resolve(metadata).parse(label, raw, metadata);
 }

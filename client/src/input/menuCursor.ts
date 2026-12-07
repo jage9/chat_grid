@@ -1,5 +1,7 @@
 import { handleMenuRowKey, restoreMenuRowIndex } from './listController';
 
+export type MenuCursor = ReturnType<typeof createMenuCursor>;
+
 /** Stable selection shared by menus with domain-owned transactions. Rows are snapshotted before refresh. */
 export function createMenuCursor() {
   let index = 0;

@@ -9,6 +9,7 @@ import { announcePropertyAdjustment, announcePropertyValue, describePropertyHelp
 type Request = Extract<OutgoingMessage, { type: 'effect_editor' }>;
 type Result = Extract<IncomingMessage, { type: 'effect_editor_result' }>;
 export type EffectTarget = Request['target'];
+export type EffectEditorLease = (() => void) & { isActive: () => boolean };
 
 export function createEffectEditor(deps: {
   enter(): void; active(): boolean; send(packet: Request): void; status(text: string): void; blip(): void; cancel(): void;
@@ -90,7 +91,7 @@ export function createEffectEditor(deps: {
     open(kind: EffectTarget, targetId: string, onClose: () => void) {
       reset(); target = kind; id = targetId; close = onClose; deps.enter(); send('chain');
       const opened = owner;
-      return () => { if (opened === owner) reset(); };
+      return Object.assign(() => { if (opened === owner) reset(); }, { isActive: () => opened === owner && deps.active() });
     },
     receive(message: Result) {
       if (!requests.takeResult(message.requestId)) return;

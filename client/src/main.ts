@@ -92,6 +92,7 @@ import {
 } from './items/itemRegistry';
 import { createItemInteractionController } from './items/itemInteractionController';
 import { createItemPropertyEditor } from './items/itemPropertyEditor';
+import { createMenuCursor } from './input/menuCursor';
 import { createItemPropertyPresentation } from './items/itemPropertyPresentation';
 import { ItemBehaviorRegistry } from './items/types/behaviorRegistry';
 import { SettingsStore } from './settings/settingsStore';
@@ -676,7 +677,6 @@ const itemPropertyPresentation = createItemPropertyPresentation();
 const getItemPropertyValue = itemPropertyPresentation.getItemPropertyValue;
 const isItemPropertyEditable = itemPropertyPresentation.isItemPropertyEditable;
 const describeItemPropertyHelp = itemPropertyPresentation.describeItemPropertyHelp;
-const validateNumericItemPropertyInput = itemPropertyPresentation.validateNumericItemPropertyInput;
 const authController = createAuthController({
   dom,
   authPolicyStorageKey: AUTH_POLICY_STORAGE_KEY,
@@ -858,7 +858,9 @@ const worldReadouts = createWorldReadouts({
   send: (packet) => signaling.send(packet),
   context: () => `${state.mode}:${state.player.id}:${state.running}`,
 });
+const itemPropertyNavigation = createMenuCursor();
 const itemInteractionController = createItemInteractionController({
+  propertyNavigation: itemPropertyNavigation,
   onBeginProperties: () => itemPropertyEditor.reset(),
   state,
   signalingSend: (message) => signaling.send(message),
@@ -877,6 +879,7 @@ const itemInteractionController = createItemInteractionController({
   pickupDropItem,
   secondaryUseItem: (item) => secondaryUseItem(item),
   openConfirmation: (request) => confirmationController.open(request),
+  closeConfirmation: request => confirmationController.close(request),
 });
 
 /** Toggles updates panel visibility and syncs associated ARIA state. */
@@ -1383,9 +1386,7 @@ function textInputMaxLengthForMode(mode: typeof state.mode): number | null {
   if (mode === 'nickname') return state.textPolicy?.nicknameInputMaxLength ?? 0;
   if (mode === 'chat') return (privateChatTarget ? state.textPolicy?.messageMaxLength : state.textPolicy?.composeMaxLength) ?? 0;
   if (mode === 'itemPropertyEdit') {
-    const item = state.selectedItemId ? state.items.get(state.selectedItemId) : undefined;
-    const key = state.editingPropertyKey;
-    return item && key ? getItemPropertyMetadata(item.type, key)?.maxLength ?? 500 : 500;
+    return itemPropertyEditor.getTextEntry()?.maxLength ?? null;
   }
   if (mode === 'micGainEdit') return 8;
   if (mode === 'effectSelect') return effectEditor.getTextEntry()?.maxLength ?? null;
@@ -1957,6 +1958,7 @@ const onAppMessage = createOnMessageHandler({
   getItemPropertyValue,
   getItemById: (itemId) => state.items.get(itemId),
   shouldAnnounceItemPropertyEcho: (itemId) => itemPropertyEditor.shouldAnnounceEcho(itemId),
+  getSelectedItemPropertyKey: () => itemPropertyNavigation.selectedId,
   playLocateToneAt: (x, y, z) => audio.sfxLocate({ x: x - state.player.x, y: y - state.player.y, z: z - state.player.z }),
   resolveIncomingSoundUrl,
   handleAuthRequired,
@@ -2970,6 +2972,7 @@ function handleAdminRoleNameEditModeInput(code: string, key: string, ctrlKey: bo
 }
 
 const itemPropertyEditor = createItemPropertyEditor({
+  propertyNavigation: itemPropertyNavigation,
   openCoordinates: request => coordinateEditor.open(request),
   closeCoordinates: request => coordinateEditor.close(request),
   isCoordinatesActive: request => coordinateEditor.isActive(request),
@@ -2991,7 +2994,7 @@ const itemPropertyEditor = createItemPropertyEditor({
   closeOptionSelector: (request) => optionSelector.close(request),
   isOptionSelectorActive: (request) => optionSelector.isActive(request),
   getItemPropertyMetadata,
-  validateNumericItemPropertyInput,
+  isSoundPickerActive: request => soundLibrary.isActive(request),
   applyTextInputEdit,
   setReplaceTextOnNextType: (value) => {
     replaceTextOnNextType = value;
@@ -3171,14 +3174,7 @@ function getMobileTextEntry(): MobileTextEntry | null {
     return { label: activeCommandPrompt?.label ?? 'Nickname', value: state.nicknameInput, maxLength, inputMode: 'text', submitLabel: activeCommandPrompt?.submitLabel ?? 'Save' };
   }
   if (state.mode === 'itemPropertyEdit') {
-    const key = state.editingPropertyKey;
-    return {
-      label: key ? itemPropertyLabel(key) : 'Property value',
-      value: state.nicknameInput,
-      maxLength,
-      inputMode: 'text',
-      submitLabel: 'Save',
-    };
+    return itemPropertyEditor.getTextEntry();
   }
   if (state.mode === 'micGainEdit') {
     return { label: 'Microphone gain', value: state.nicknameInput, maxLength, inputMode: 'decimal', submitLabel: 'Save' };

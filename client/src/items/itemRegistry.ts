@@ -9,6 +9,8 @@ export type ItemPropertyMetadata = {
   label?: string;
   tooltip?: string;
   maxLength?: number;
+  minLength?: number;
+  soundPurpose?: 'one-shot' | 'continuous';
   options?: string[];
   visibleWhen?: Record<string, string | number | boolean>;
   range?: {
@@ -102,6 +104,8 @@ function normalizePropertyMetadataRecord(raw: Record<string, unknown> | undefine
         metadata.maxLength = Math.floor(maxLength);
       }
     }
+    if (typeof valueObj.minLength === 'number' && Number.isSafeInteger(valueObj.minLength) && valueObj.minLength >= 0) metadata.minLength = valueObj.minLength;
+    if (valueObj.soundPurpose === 'one-shot' || valueObj.soundPurpose === 'continuous') metadata.soundPurpose = valueObj.soundPurpose;
     if (Array.isArray(valueObj.options)) {
       const options = valueObj.options.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0);
       if (options.length > 0) {

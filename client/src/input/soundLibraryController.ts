@@ -410,6 +410,7 @@ export function createSoundLibraryController(deps: Dependencies) {
   }
 
   return { open, close, result, key, getContextCommands,
+    isActive: (request: SoundPickerRequest) => picker === request,
     getTextEntry: () => view === 'text' && text ? { label: text.label, value: deps.state.nicknameInput, maxLength: text.maxLength, inputMode: 'text' as const, submitLabel: 'Save' } : null,
     reconcileAccess: () => { if (picker && view === 'list') void refresh(selectedId); },
   };

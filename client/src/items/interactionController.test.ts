@@ -14,7 +14,11 @@ function setup(kind = 'whiteboard') {
   const status = vi.fn(), send = vi.fn(), applyTextInputEdit = vi.fn();
   const confirmation = createConfirmationController({ state, announceMenuEntry: status, updateStatus: status, blip: vi.fn(), cancel: vi.fn() });
   const controller = createInteractionController({ state, send, status, confirm: confirmation.open, closeConfirmation: confirmation.close, blip: vi.fn(), cancel: vi.fn(), applyTextInputEdit, setReplaceTextOnNextType: vi.fn() });
-  const show = (view: unknown, requestId?: string, ok = true, message = '') => controller.result({ type: 'item_interaction_result', itemId: 'item', requestId, ok, message, sessionId: 'session', view: view ? itemInteractionViewSchema.parse(view) : null, close: false });
+  const show = (view: unknown, requestId?: string, ok = true, message = '') => {
+    const projected = view ? itemInteractionViewSchema.parse(view) : null;
+    controller.result({ type: 'item_interaction_result', itemId: 'item', requestId, ok, message, sessionId: 'session', view: projected, close: false });
+    return projected;
+  };
   const input = (code: string, key = '', shiftKey = false) => controller.handleInput(state.mode, { code, key, shiftKey, ctrlKey: false });
   return { state, item, status, send, controller, show, input, confirmation, applyTextInputEdit };
 }
@@ -23,6 +27,32 @@ const row = { id: 'add', label: 'Add message', tooltip: 'Write a message.', acti
 const list = { id: 'messages', kind: 'list', title: 'Notes', rows: [row], commands: [row] };
 const editor = { id: 'draft', kind: 'text', title: 'Message', maxLength: 17, submit: { id: 'save', data: { expected: 'original' } }, back: { id: 'read' }, value: 'Original', submitLabel: 'Write' };
 describe('server-authored ordinary interactions', () => {
+  it('preserves raw interaction text and consumes live limits through shared entry', () => {
+    const t = setup(), projected = t.show({ ...editor, value: '  raw  ' })!;
+    expect(t.controller.textEntry()?.value).toBe('  raw  '); projected.maxLength = 5;
+    t.input('Enter'); expect(t.send).not.toHaveBeenCalled();
+    expect(t.status).toHaveBeenLastCalledWith('Message must contain 0 to 5 characters.');
+    projected.maxLength = 17; t.input('Enter');
+    expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ action: editor.submit, value: '  raw  ' }));
+  });
+
+  it('keeps action identity on in-place reorder and refuses a removed selection', () => {
+    const t = setup(), second = { ...row, id: 'second', action: { id: 'second' } };
+    const projected = t.show({ ...list, rows: [row, second] })!; t.input('ArrowDown'); projected.rows.reverse(); t.input('Enter');
+    expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ action: { id: 'second', data: {} } }));
+    t.show({ ...list, rows: [row, second] }, 'interaction-1'); t.input('ArrowDown');
+    // Current selection was retained by ID; remove it before another normal Enter.
+    const current = t.show({ ...list, rows: [row, second] })!; current.rows.splice(current.rows.findIndex(candidate => candidate.id === 'add'), 1);
+    const sent = t.send.mock.calls.length; t.input('Enter');
+    expect(t.send).toHaveBeenCalledTimes(sent); expect(t.status).toHaveBeenLastCalledWith('This action is no longer available.');
+  });
+
+  it('retires the owned interaction confirmation and its old context commands on reset', () => {
+    const t = setup(); t.show(list); const command = t.controller.commands()[0];
+    t.show({ id: 'confirm', kind: 'confirm', title: 'Commit?', submit: { id: 'commit' } }); t.controller.reset(false);
+    t.confirmation.handleInput('ArrowDown', ''); t.confirmation.handleInput('Enter', ''); command.run();
+    expect(t.send).not.toHaveBeenCalled(); expect(t.state.mode).toBe('normal');
+  });
   it.each(['whiteboard', 'second-fixture'])('reuses list, text, confirmation and results for %s', kind => {
     const t = setup(kind);
     t.show(list);

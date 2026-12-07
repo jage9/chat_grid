@@ -1,6 +1,7 @@
 import { parseFieldInput, fieldRegistry, type FieldValue } from './fieldRegistry';
 import { applyNumericPropertyKey, announcePropertyAdjustment, type PropertyControlMetadata } from './propertyControls';
 import type { MobileTextEntry } from './mobileController';
+import { createOwnedInteraction } from './ownedInteraction';
 
 type FieldEdit = {
   id: string; label: string; value: FieldValue; metadata: () => PropertyControlMetadata | undefined;
@@ -9,6 +10,10 @@ type FieldEdit = {
   cancel: () => boolean | void;
   submitted: () => void;
   numericAuthority?: 'server';
+  numericEntry?: 'stepped';
+  trim?: boolean;
+  replace?: boolean;
+  onAdjust?: (value: FieldValue) => void;
 };
 
 /** Own ordinary field entry and delegated return tokens without owning domain commits. */
@@ -20,42 +25,38 @@ export function createFieldEditorSession(deps: {
   enter: () => void;
 }) {
   let edit: FieldEdit | null = null;
-  let epoch = 0;
+  const ownership = createOwnedInteraction();
   let submitted = false;
   let pendingField: { id: string; revision?: string; draft: string; text: boolean; active: () => boolean } | null = null;
-  let releaseDelegate: (() => void) | undefined;
   function limit(): number {
     const metadata = edit?.metadata();
     if (metadata?.maxLength !== undefined) return metadata.maxLength;
     return metadata?.range ? 64 : 100;
   }
-  function reset() { releaseDelegate?.(); releaseDelegate = undefined; edit = null; submitted = false; pendingField = null; epoch += 1; deps.setReplace(false); }
+  function reset() { ownership.reset(); edit = null; submitted = false; pendingField = null; deps.setReplace(false); }
+  function reconcile(): boolean {
+    if (!edit) return false;
+    const current = edit;
+    if (!current.active()) { reset(); return false; }
+    if (!current.metadata()) { reset(); current.cancel(); deps.status('This property is no longer editable.'); deps.cue(false); return false; }
+    return true;
+  }
   return {
     get field() { return pendingField?.id ?? edit?.id; },
     get revision() { return edit?.revision; },
     get submitted() { return submitted; },
+    get generation() { return ownership.generation; },
     reset,
+    reconcile,
     open(next: FieldEdit): void {
-      releaseDelegate?.(); releaseDelegate = undefined; epoch += 1; edit = next; submitted = false; pendingField = null;
+      ownership.reset(); edit = next; submitted = false; pendingField = null;
       deps.state.nicknameInput = String(next.value); deps.state.cursorPos = deps.state.nicknameInput.length;
-      deps.setReplace(true); deps.enter(); deps.status(`Edit ${next.label}: ${deps.state.nicknameInput}`);
+      deps.setReplace(next.replace ?? true); deps.enter(); deps.status(`Edit ${next.label}: ${deps.state.nicknameInput}`);
     },
     /** Retire callbacks when the owning editor or another delegated interaction replaces them. */
     delegate<Value>(request: { active: () => boolean; open: (select: (value: Value) => void, cancel: () => void) => void | (() => void);
       select: (value: Value) => void; cancel: () => void }): void {
-      releaseDelegate?.(); releaseDelegate = undefined;
-      const owner = ++epoch;
-      function finish(action: () => void): void {
-        if (owner !== epoch) return;
-        const active = request.active();
-        epoch += 1;
-        const release = releaseDelegate; releaseDelegate = undefined;
-        if (active) action();
-        else release?.();
-      }
-      const release = request.open(value => finish(() => request.select(value)), () => finish(request.cancel));
-      if (owner === epoch) releaseDelegate = release ?? undefined;
-      else release?.();
+      ownership.delegate(request);
     },
     submitChoice(request: { id: string; value: FieldValue; revision?: string; active: () => boolean; submit: () => boolean }): boolean {
       if (!request.active() || !request.submit()) return false;
@@ -79,16 +80,18 @@ export function createFieldEditorSession(deps: {
     },
 
     handle(code: string, key: string, ctrlKey = false): void {
-      if (!edit) return;
-      const current = edit;
-      const metadata = current.metadata();
-      if (!current.active()) { reset(); return; }
-      if (!metadata) { reset(); current.cancel(); deps.status('This property is no longer editable.'); deps.cue(false); return; }
+      if (!reconcile()) return;
+      const current = edit!;
+      const metadata = current.metadata()!;
       if (code === 'Escape') { deps.setReplace(false); if (current.cancel() !== false) deps.cue(false); return; }
-      if (fieldRegistry.resolve(metadata).editor === 'number' && applyNumericPropertyKey(code, deps.state, metadata,
-        { setReplaceTextOnNextType: deps.setReplace, updateStatus: deps.status, cue: deps.cue }, current.value)) return;
+      if (fieldRegistry.resolve(metadata).editor === 'number') {
+        const adjusted = applyNumericPropertyKey(code, deps.state, metadata,
+          { setReplaceTextOnNextType: deps.setReplace, updateStatus: deps.status, cue: deps.cue }, current.value);
+        if (adjusted) { current.onAdjust?.(adjusted.value); return; }
+      }
       if (code === 'Enter') {
-        const result = parseFieldInput(current.label, deps.state.nicknameInput.trim(), metadata, { numericAuthority: current.numericAuthority });
+        const result = parseFieldInput(current.label, current.trim === false ? deps.state.nicknameInput : deps.state.nicknameInput.trim(), metadata,
+          { numericAuthority: current.numericAuthority, numericEntry: current.numericEntry });
         if (!result.ok) { deps.status(result.message); deps.cue(false); return; }
         if (!current.submit(result.value, current.revision)) return;
         pendingField = { id: current.id, revision: current.revision, draft: deps.state.nicknameInput, text: true, active: current.active };

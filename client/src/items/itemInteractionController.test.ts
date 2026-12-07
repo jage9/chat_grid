@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { getItemActions } from '../input/itemActions';
 import type { GameMode, SelectionContext, WorldItem } from '../state/gameState';
 import { createItemInteractionController } from './itemInteractionController';
+import { createMenuCursor } from '../input/menuCursor';
+import { createItemPropertyEditor } from './itemPropertyEditor';
 import type { ItemAction } from './itemActionRequests';
 
 const PLAYER_ID = 'player-1';
@@ -36,12 +38,11 @@ function createFixture() {
   ]);
   const state = {
     mode: 'normal' as GameMode,
+    nicknameInput: '', cursorPos: 0,
     selectionContext: null as SelectionContext,
     selectedItemIds: [] as string[],
-    selectedItemIndex: 0,
     selectedItemId: null as string | null,
     itemPropertyKeys: [] as string[],
-    itemPropertyIndex: 0,
     editingPropertyKey: null as string | null,
     items,
     peers: new Map<string, unknown>(),
@@ -64,6 +65,7 @@ function createFixture() {
     ]],
   ]);
   const deps = {
+    propertyNavigation: createMenuCursor(),
     state,
     onBeginProperties: vi.fn(),
     signalingSend: vi.fn(),
@@ -82,6 +84,7 @@ function createFixture() {
     secondaryUseItem: vi.fn(),
     pickupDropItem: vi.fn(),
     openConfirmation: vi.fn(),
+    closeConfirmation: vi.fn(() => true),
   };
   const controller = createItemInteractionController(deps);
   const contextActions = (id: string) => getItemActions(
@@ -93,6 +96,43 @@ function createFixture() {
 }
 
 describe('item interaction controller', () => {
+  it.each(['reset', 'restore'])('retires the actual management confirmation on %s', reason => {
+    const t = createFixture(); t.controller.beginItemManagement(t.ground);
+    t.controller.handleItemManageOptionsModeInput('KeyD', 'd'); t.controller.handleItemManageOptionsModeInput('Enter', 'Enter');
+    const request = t.deps.openConfirmation.mock.lastCall![0]; t.controller.reset();
+    if (reason === 'restore') { t.deps.state.items.clear(); t.deps.state.mode = 'normal'; }
+    expect(t.deps.closeConfirmation).toHaveBeenCalledExactlyOnceWith(request);
+    t.deps.updateStatus.mockClear(); request.onConfirm(); request.onCancel();
+    expect(t.deps.signalingSend).not.toHaveBeenCalled(); expect(t.deps.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('does not reopen management from an action request that completes after reset', () => {
+    const t = createFixture(); let complete: (() => void) | undefined;
+    t.deps.requestActions.mockImplementationOnce((_id, apply) => { complete = apply; });
+    t.controller.beginItemManagement(t.ground); t.controller.reset(); complete!();
+    expect(t.deps.state.mode).toBe('normal'); expect(t.deps.announceMenuEntry).not.toHaveBeenCalled();
+  });
+
+  it('uses one property cursor across inspection refresh and editing after reorder and removal', () => {
+    const t = createFixture(); let keys = ['title', 'other', 'third'];
+    t.ground.params.other = 1; t.ground.params.third = 2;
+    t.deps.getEditableItemPropertyKeys.mockImplementation(() => keys);
+    const editor = createItemPropertyEditor({ propertyNavigation: t.deps.propertyNavigation, state: t.deps.state,
+      signalingSend: t.deps.signalingSend, updateStatus: t.deps.updateStatus, sfxUiBlip: t.deps.sfxUiBlip, sfxUiCancel: t.deps.sfxUiCancel,
+      itemPropertyLabel: key => key, getItemPropertyValue: (item, key) => String(item.params[key]),
+      isItemPropertyEditable: (_item, key) => keys.includes(key), getItemPropertyOptionValues: () => undefined,
+      getItemPropertyMetadata: (_type, key) => key === 'title' ? { valueType: 'text', maxLength: 80 } : { valueType: 'number', range: { min: 0, max: 100, step: 1 } },
+      describeItemPropertyHelp: () => '', openOptionSelector: vi.fn(), applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn() });
+    t.deps.onBeginProperties.mockImplementation(editor.reset); t.controller.beginItemProperties(t.ground);
+    editor.handleItemPropertiesModeInput('ArrowDown', 'ArrowDown');
+    keys = ['third', 'title', 'other']; t.controller.recomputeActiveItemPropertyKeys(t.ground.id);
+    expect(editor.selectedPropertyKey()).toBe('other');
+    editor.handleItemPropertiesModeInput('ArrowRight', 'ArrowRight');
+    expect(t.deps.signalingSend.mock.lastCall![0]).toMatchObject({ fieldEdit: { field: 'other', operation: 'next' } });
+    keys = ['third', 'title']; t.controller.recomputeActiveItemPropertyKeys(t.ground.id);
+    expect(editor.selectedPropertyKey()).toBe('title'); editor.handleItemPropertiesModeInput('Enter', 'Enter');
+    expect(t.deps.state.editingPropertyKey).toBe('title');
+  });
   it('rechecks an open editor against the latest action projection after a role change', () => {
     const { controller, deps, ground, projections } = createFixture();
     controller.beginItemProperties(ground);

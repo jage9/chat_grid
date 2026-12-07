@@ -230,10 +230,8 @@ export type GameState = {
   itemListIndex: number;
   selectedItemIds: string[];
   selectionContext: SelectionContext;
-  selectedItemIndex: number;
   selectedItemId: string | null;
   itemPropertyKeys: string[];
-  itemPropertyIndex: number;
   editingPropertyKey: string | null;
   addItemTypeIndex: number;
   isMuted: boolean;
@@ -264,10 +262,8 @@ export function createInitialState(): GameState {
     itemListIndex: 0,
     selectedItemIds: [],
     selectionContext: null,
-    selectedItemIndex: 0,
     selectedItemId: null,
     itemPropertyKeys: [],
-    itemPropertyIndex: 0,
     editingPropertyKey: null,
       addItemTypeIndex: 0,
     isMuted: false,

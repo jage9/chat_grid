@@ -8,6 +8,7 @@ from app.models import ItemActionResultPacket
 from app.models import ItemFieldEdit
 from app.item_editor import resolve_edit
 from app import item_editor
+from app.item_catalog import ITEM_TYPE_PROPERTY_METADATA
 
 
 def test_item_inspection_and_editing_share_the_canonical_projection(world, monkeypatch):
@@ -35,6 +36,44 @@ def test_decimal_adjustment_can_reach_the_lower_bound(world):
     car.params["speed"] = 0.1
     with pytest.raises(ValueError, match="End of range"):
         resolve_edit(car, step)
+
+
+async def test_shared_scalar_metadata_preserves_item_step_and_title_constraints(world):
+    actor = world.join("owner")
+    grid = world.server
+    item = grid.item_service.default_item(actor, "widget")
+    grid.item_service.add_item(item)
+    metadata = ITEM_TYPE_PROPERTY_METADATA["widget"]
+    assert metadata["title"]["minLength"] == 1
+    assert metadata["title"]["maxLength"] == 80
+    assert metadata["useSound"]["soundPurpose"] == "one-shot"
+    assert metadata["emitSound"]["soundPurpose"] == "continuous"
+
+    async def edit(field, value):
+        await grid._handle_message(
+            actor,
+            json.dumps(
+                {
+                    "type": "item_update",
+                    "itemId": item.id,
+                    "fieldEdit": {
+                        "field": field,
+                        "operation": "set",
+                        "value": value,
+                        "expectedVersion": grid.item_service.items[item.id].version,
+                    },
+                }
+            ),
+        )
+        return world.transport.last_packet_of_type(actor, ItemActionResultPacket)
+
+    accepted = await edit("width", 2.5)
+    assert accepted.ok and accepted.acceptedField["value"] == 3
+    previous = grid.item_service.items[item.id].title
+    assert not (await edit("title", "")).ok
+    assert not (await edit("title", "x" * 81)).ok
+    assert grid.item_service.items[item.id].title == previous
+    assert (await edit("title", "🎵" * 80)).ok
 
 
 async def test_remote_field_intents_validate_visibility_versions_and_permissions(world):

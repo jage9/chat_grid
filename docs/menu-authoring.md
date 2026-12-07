@@ -78,3 +78,18 @@ the draft, while revocation and teardown retire it. Permission feedback announce
 the accepted value once, and denied feedback uses the cancellation cue with the
 current authoritative value. Text constraints count Unicode code points consistently
 with server validation and shared text entry.
+
+Item inspection and property editing share one cursor instance; selected property
+indices are no longer copied into GameState or reconciled by both controllers.
+Item selection, management targets and ordinary interaction pages also use stable
+cursors. Ordinary item fields consume shared entry, explicit stepped-number input,
+captured versions, rejected draft review and accepted feedback. An acknowledgment
+for an older relative edit cannot clear a newer typed draft. The grid's accepted
+field display supplies domain notices such as a relocated elevator car.
+
+`ownedInteraction.ts` supplies nested callback retirement and resource cleanup to
+field sessions and management confirmations. Coordinate, option, sound and effect
+returns use this ownership; teardown retires callbacks before releasing resources.
+Effect leases expose their active owner so an item editor cannot claim a replacement
+effect screen. Ordinary interaction text retains raw whitespace and its opaque
+server conflict context through shared field entry.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TypeAlias
+from .field_metadata import merge_property_metadata
 
 from .items.registry import ITEM_MODULES, ITEM_TYPE_ORDER
 from .items.types.clock.definition import (
@@ -118,6 +119,12 @@ ITEM_TYPE_TOOLTIPS: dict[ItemType, str] = {
 }
 
 GLOBAL_ITEM_PROPERTY_METADATA: dict[str, dict[str, object]] = {
+    "title": {
+        "valueType": "text",
+        "tooltip": "Name this item in menus and location readouts.",
+        "minLength": 1,
+        "maxLength": 80,
+    },
     "type": {
         "valueType": "text",
         "tooltip": "Item type id for this object.",
@@ -175,11 +182,13 @@ GLOBAL_ITEM_PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "useSound": {
         "valueType": "sound",
+        "soundPurpose": "one-shot",
         "tooltip": "One-shot sound played when this item is used successfully.",
         "maxLength": 2048,
     },
     "emitSound": {
         "valueType": "sound",
+        "soundPurpose": "continuous",
         "tooltip": "Audio played from this item while its emitter is enabled.",
         "maxLength": 2048,
     },
@@ -218,10 +227,9 @@ GLOBAL_ITEM_PROPERTY_METADATA: dict[str, dict[str, object]] = {
 }
 
 ITEM_TYPE_PROPERTY_METADATA: dict[ItemType, dict[str, dict[str, object]]] = {
-    item_type: {
-        **GLOBAL_ITEM_PROPERTY_METADATA,
-        **ITEM_MODULES[item_type].PROPERTY_METADATA,
-    }
+    item_type: merge_property_metadata(
+        GLOBAL_ITEM_PROPERTY_METADATA, ITEM_MODULES[item_type].PROPERTY_METADATA
+    )
     for item_type in ITEM_TYPE_SEQUENCE
 }
 

@@ -481,6 +481,12 @@ Platform creation begins with a correlated `platform_new` request. Its
 existing one-square placement behavior.
 Public item snapshots carry ordered `inspectFields` and `editorFields` with current values and their display text. Editor snapshots supply current field visibility and values. The welcome catalog supplies control metadata. A write must select one projected field. To edit, send `item_update.fieldEdit` with a field and operation. Absolute `set` requests include the observed item version and a value. Relative `next`, `previous`, `pageUp`, and `pageDown` operations adjust the current authoritative value. The server checks edit permission, field visibility and validation again when applying the change.
 
+Item property metadata includes text `minLength` and `maxLength`, and sound fields
+declare `soundPurpose` (`one-shot` or `continuous`). Common defaults and plugin
+overrides merge per field before projection. Absolute scalar edits share metadata
+validation before existing domain and geometry rules; item numeric fields retain
+their step-normalization policy, while complete coordinate edits remain atomic.
+
 The browser client sends walking as `move` intents without predicting coordinates or
 rotating against a locally cached heading. Accepted presence updates include
 `movement: "walk" | "travelator"` only when the server actually changes placement
