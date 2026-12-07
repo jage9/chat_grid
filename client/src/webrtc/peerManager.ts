@@ -1,6 +1,7 @@
 import {
   ConnectionState,
   LocalAudioTrack,
+  type ParticipantTrackPermission,
   type RemoteParticipant,
   type RemoteTrack,
   type RemoteTrackPublication,
@@ -433,8 +434,10 @@ export class PeerManager {
     if (!this.room || (this.appliedPublisherPermissionIds !== null
       && ids.length === this.appliedPublisherPermissionIds.length
       && ids.every((id, index) => id === this.appliedPublisherPermissionIds?.[index]))) return;
-    this.room.localParticipant.setTrackSubscriptionPermissions(false, ids.map(id => ({
-      participantIdentity: id, allTracksAllowed: true,
+    // Typed so a misspelled field fails to compile; LiveKit treats a missing
+    // allowAll as no tracks allowed.
+    this.room.localParticipant.setTrackSubscriptionPermissions(false, ids.map((id): ParticipantTrackPermission => ({
+      participantIdentity: id, allowAll: true,
     })));
     this.appliedPublisherPermissionIds = ids;
   }

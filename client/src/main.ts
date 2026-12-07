@@ -651,8 +651,10 @@ const authController = createAuthController({
     dom.status.textContent = '';
   },
   onServerAdminMenuActions: (actions) => {
-    adminController.setServerAdminMenuActions(actions);
+    // Grid settings closes itself first so a withdrawn grant is announced
+    // before the admin menu reconciles the remaining actions.
     gridSettingsController.setAvailable(actions?.some(action => action.id === 'grid_settings') ?? false);
+    adminController.setServerAdminMenuActions(actions);
   },
 });
 const adminController = createAdminController({

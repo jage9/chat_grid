@@ -154,6 +154,7 @@ versus shared timelines, adapter/graph release, synth timers and CORS setup.
 For real Web Audio regression checks, start the client development server and
 open `/tests/audio-tails.html`. **Run audio checks** renders short samples through
 source/listener delay, echo and reverb, checks cancellation and resource cleanup,
-and renders a bundled footstep through a 500 ms delay. **Listen to delayed
-footstep** auditions that rendering on demand. Unit tests separately cover
+stereo position and overlapping playback, and renders a bundled footstep through a 500 ms delay. **Listen to delayed
+footstep** auditions that rendering on demand. `npm run test:browser` runs the
+same cases in headless Chromium on every pull request. Unit tests separately cover
 suspended audio clocks, changing distance delays and gapless sequences.
