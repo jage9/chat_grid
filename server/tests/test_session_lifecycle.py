@@ -8,7 +8,14 @@ import pytest
 
 from websockets.asyncio.server import ServerConnection
 
-from app.models import BroadcastChatMessagePacket, ItemPianoStatusPacket
+from app.models import (
+    BroadcastChatMessagePacket,
+    BroadcastPositionPacket,
+    ItemPianoNoteBroadcastPacket,
+    ItemPianoStatusPacket,
+    WorldSoundInterestResultPacket,
+    WorldSoundPacket,
+)
 from .test_single_session_connections import Socket
 
 
@@ -65,28 +72,60 @@ async def login(world, username):
     return client
 
 
-async def busy_session(world, username):
-    """Log in and start work the world schedules or holds for this session."""
-    server = world.server
+async def busy_session(world, username, observer):
+    """Log in, then confirm each piece of held or scheduled work was accepted."""
+    server, transport = world.server, world.transport
     actor = await login(world, username)
-    await send(world, actor, type="move_intent", direction="north")
+
+    start = actor.x, actor.y
+    await send(world, actor, type="move", dx=1, dy=0)
+    assert (actor.x, actor.y) == (start[0] + 1, start[1]), "the step was refused"
+    seen = transport.last_packet_of_type(observer, BroadcastPositionPacket)
+    assert (seen.id, seen.x) == (actor.id, actor.x)
+
     wheel = server.item_service.default_item(actor, "wheel")
-    piano = server.item_service.default_item(actor, "piano")
     server.item_service.add_item(wheel)
-    server.item_service.add_item(piano)
     await send(world, actor, type="item_use", itemId=wheel.id)
+    spins = server.item_runtime.runtimes["wheel"].tasks
+    assert (wheel.id, actor.id) in spins.values(), "no wheel result was scheduled"
+
+    piano = server.item_service.default_item(actor, "piano")
+    server.item_service.add_item(piano)
     await send(world, actor, type="item_use", itemId=piano.id)
-    assert world.transport.last_packet_of_type(actor, ItemPianoStatusPacket).sessionId
+    session = transport.last_packet_of_type(actor, ItemPianoStatusPacket).sessionId
     await send(
         world,
         actor,
         type="item_piano_note",
         itemId=piano.id,
+        sessionId=session,
         keyId="KeyA",
         midi=60,
         on=True,
     )
-    assert references(server, actor.id), "the session should hold live state"
+    note = transport.last_packet_of_type(observer, ItemPianoNoteBroadcastPacket)
+    assert (note.senderId, note.on) == (actor.id, True), "the note was not held"
+
+    await server.delivery.send(
+        actor,
+        WorldSoundPacket(
+            type="world_sound",
+            sound="/sounds/test.ogg",
+            x=actor.x,
+            y=actor.y,
+            z=0,
+            acousticZoneId="floor:0",
+        ),
+    )
+    playback = transport.last_packet_of_type(actor, WorldSoundPacket).playbackId
+    before = len(transport.packets_of_type(actor, WorldSoundInterestResultPacket))
+    await send(
+        world, actor, type="world_sound_interest", playbackId=playback, action="begin"
+    )
+    assert (
+        len(transport.packets_of_type(actor, WorldSoundInterestResultPacket)) == before
+    ), "the playback lease was refused"
+    assert playback in server.transient_acoustics.sessions[actor.id].active
     return actor
 
 
@@ -97,7 +136,7 @@ async def test_repeated_sessions_leave_no_server_state_behind(world):
     observer = await login(world, "stay")
 
     for cycle in range(3):
-        actor = await busy_session(world, "leave")
+        actor = await busy_session(world, "leave", observer)
         actor.revoked = True
         async with server._world_gate.operation():
             await server._disconnect_client(actor)
@@ -130,7 +169,8 @@ async def test_shutdown_with_a_busy_session_leaves_no_task_running(world, monkey
     serving = asyncio.create_task(server.start())
     await entered.wait()
     server.auth_service.register("busy", "password99")
-    await busy_session(world, "busy")
+    server.auth_service.register("watch", "password99")
+    await busy_session(world, "busy", await login(world, "watch"))
     assert set(asyncio.all_tasks()) - before - {serving}, (
         "scheduled work should be running"
     )

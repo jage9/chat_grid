@@ -20,7 +20,9 @@ export async function startReceiver(username: string) {
   const ready: { id: string; identity: string; x: number } = await next();
   return {
     ...ready,
-    frames: async (identity: string): Promise<number> => (await call({ cmd: 'frames' }))[identity] ?? 0,
+    /** Every frame LiveKit delivered from this publisher, and those carrying sound. */
+    frames: async (identity: string): Promise<{ total: number; audible: number }> =>
+      (await call({ cmd: 'frames' }))[identity] ?? { total: 0, audible: 0 },
     participants: (): Promise<string[]> => call({ cmd: 'participants' }),
     walk: (x: number): Promise<{ x: number; y: number }> => call({ cmd: 'walk', x }),
     send: (packet: Packet, reply: string): Promise<Packet> => call({ cmd: 'send', packet, await: reply }),
