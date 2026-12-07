@@ -100,7 +100,7 @@ async def test_membership_follows_commits_once_before_fanout_and_includes_bounda
         ("region_membership", actor.id, None),
     ]
     # Zone-only changes count as movement even when integer coordinates match.
-    actor.elevator_id = "cabin"
+    actor.acoustic_enclosure_zone_id = "test-enclosure"
     await server.delivery.broadcast(client_position_packet(actor))
     assert received[-1] == ("movement", actor.id, None)
     assert observer.world_ready
