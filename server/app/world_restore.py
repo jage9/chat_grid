@@ -97,7 +97,9 @@ async def reconcile_world_restore(
         corrected = []
         for client in server.clients.values():
             prior = (client.x, client.y, client.z, client.elevator_id)
+            was_enclosed = client.acoustic_enclosure_zone_id is not None
             client.elevator_id = None
+            client.acoustic_enclosure_zone_id = None
             client.motion_generation += 1
             client.incline_id = None
             client.incline_progress = None
@@ -115,14 +117,15 @@ async def reconcile_world_restore(
                 client.x, client.y, client.z = (
                     landing or server.platform_service.spawn()
                 )
-            if (client.x, client.y, client.z, client.elevator_id) != prior:
-                server._persist_client_position(client, force=True)
-            if (
+            position_changed = (
                 client.x,
                 client.y,
                 client.z,
                 client.elevator_id,
-            ) != prior or client.id in previous_riders:
+            ) != prior
+            if position_changed:
+                server._persist_client_position(client, force=True)
+            if position_changed or client.id in previous_riders or was_enclosed:
                 corrected.append(client)
         await server.runtime_events.seed_restore()
         await server.delivery.broadcast(

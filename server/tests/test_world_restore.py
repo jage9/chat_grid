@@ -2,17 +2,20 @@
 
 import pytest
 
+from app.items.types.elevator.runtime import set_elevator_membership
 from app.models import BroadcastPositionPacket, WorldRestoredPacket
 from app.world_restore import reconcile_world_restore
 
 
 @pytest.mark.asyncio
 async def test_restore_releases_midair_rider_to_highest_platform_below(world):
-    rider = world.join("Rider", x=5, y=6, z=63, elevator_id="old-car", facing_deg=135)
+    rider = world.join("Rider", x=5, y=6, z=63, facing_deg=135)
+    set_elevator_membership(rider, "old-car")
 
     await reconcile_world_restore(world.server, {})
 
     assert rider.elevator_id is None
+    assert rider.acoustic_enclosure_zone_id is None
     assert (rider.x, rider.y, rider.z, rider.facing_deg) == (5, 6, 40, 135)
     position = world.transport.last_packet_of_type(rider, BroadcastPositionPacket)
     assert position.acousticZoneId == "floor:40"

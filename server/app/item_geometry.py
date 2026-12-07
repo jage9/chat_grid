@@ -28,7 +28,8 @@ def item_bounds(item: WorldItem) -> tuple[int, int, int, int, int, int]:
     )
 
 
-def _occupied_elevations(item: WorldItem) -> tuple[int, ...] | None:
+def occupied_elevations(item: WorldItem) -> tuple[int, ...] | None:
+    """Return package-defined discrete levels, or None for an ordinary solid extent."""
     from .item_type_handlers import get_item_type_handler
 
     project = get_item_type_handler(item.type).occupied_elevations
@@ -43,8 +44,8 @@ def supports_dimensions(item: WorldItem) -> bool:
 
 
 def item_on_elevation(item: WorldItem, z: int) -> bool:
-    """Use the shaft's configured stops or the item's inclusive vertical extent."""
-    elevations = _occupied_elevations(item)
+    """Use package-defined discrete levels or the item's inclusive vertical extent."""
+    elevations = occupied_elevations(item)
     if elevations is not None:
         return z in elevations
     return item.z <= z <= (item.endZ if item.endZ is not None else item.z)
@@ -83,7 +84,7 @@ def list_item_point(
     """Return the nearest occupied point for the item list and its command offer."""
     if item.carrierId:
         return None
-    elevations = _occupied_elevations(item)
+    elevations = occupied_elevations(item)
     if elevations is not None:
         if not elevations:
             return None

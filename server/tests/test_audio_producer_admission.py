@@ -13,6 +13,7 @@ from app.models import (
     WorldAcousticsPacket,
 )
 from app.acoustic_zones import client_position_packet
+from app.items.types.elevator.runtime import set_elevator_membership
 from app.runtime_tasks import RuntimeTasks
 from app.spatial_volumes import Bounds
 from app.world_audio_sources import item_sources
@@ -30,7 +31,7 @@ async def test_radio_refresh_runs_for_closed_cabin_listener_before_opening(
     cabin = world.server.item_service.default_item(listener, "elevator")
     cabin.params.update(state="idle", currentZ=0)
     world.server.item_service.add_item(cabin)
-    listener.elevator_id = cabin.id
+    set_elevator_membership(listener, cabin.id)
     radio = world.server.item_service.default_item(listener, "radio_station")
     radio.x = 2
     radio.params.update(
@@ -56,14 +57,11 @@ async def test_radio_refresh_runs_for_closed_cabin_listener_before_opening(
     assert radio.params["nowPlaying"] == "Song"
     assert world.server.item_runtime.has_listener_in_range(radio)
     projected = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
-    assert (
-        next(
-            source
-            for source in projected.upserts
-            if source.id == f"item:{radio.id}:emit"
-        ).gain
-        == 0
+    plan = next(
+        source for source in projected.upserts if source.id == f"item:{radio.id}:emit"
     )
+    assert plan.gain == 0
+    assert plan.barriers[0].soundTransmission == 0.25
 
 
 async def test_timed_clock_starts_behind_closed_zero_door_and_existing_lease_recovers(

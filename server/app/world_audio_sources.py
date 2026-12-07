@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import dist, isfinite
 
-from .acoustics import AcousticPoint
+from .acoustics import AcousticEnclosure, AcousticPoint
+from .item_geometry import item_bounds, occupied_elevations
 from .protocol_models.spaces import AmbianceRegion
 from .protocol_models.items import WorldItem
 from .spatial_volumes import Bounds, SpatialVolumes
@@ -54,7 +55,14 @@ class WorldAudioSource:
     floors: tuple[float, ...] = ()
     zone_id: str | None = None
     carrier_id: str | None = None
-    provides_acoustic_zone: bool = False
+    enclosure: AcousticEnclosure | None = None
+
+    def __post_init__(self) -> None:
+        """An enclosure requires an explicit zone distinct from the open floor."""
+        if self.enclosure is not None and (
+            not self.zone_id or self.zone_id.startswith("floor:")
+        ):
+            raise ValueError("An enclosure requires a non-floor acoustic zone ID.")
 
     def point(self, listener: AcousticPoint) -> AcousticPoint:
         """Match browser nearest-rectangle and stable nearest-served-floor rules."""
@@ -85,18 +93,16 @@ class WorldAudioSource:
 
 def item_source_bounds(item: WorldItem) -> tuple[Bounds, tuple[float, ...]]:
     """Share nearest-point placement between continuous and item-use events."""
-    floors = tuple(
-        float(z)
-        for z in item.params.get("floorZs", ())
-        if isinstance(z, (int, float)) and isfinite(z)
-    )
+    levels = occupied_elevations(item)
+    floors = tuple(float(z) for z in levels) if levels is not None else ()
+    start_x, start_y, start_z, end_x, end_y, end_z = item_bounds(item)
     bounds = Bounds(
-        item.x,
-        item.y,
-        min(floors, default=item.z),
-        item.endX if item.endX is not None else item.x,
-        item.endY if item.endY is not None else item.y,
-        max(floors, default=item.endZ if item.endZ is not None else item.z),
+        start_x,
+        start_y,
+        min(floors, default=start_z),
+        end_x,
+        end_y,
+        max(floors, default=end_z),
     )
     return bounds, floors
 
@@ -165,25 +171,54 @@ class WorldAudioCatalog:
         self.volumes: SpatialVolumes[str] = SpatialVolumes()
         self.owners: dict[str, set[str]] = {}
         self.carriers: dict[str, set[str]] = {}
+        self.enclosures: dict[str, WorldAudioSource] = {}
+
+    def enclosure_zones(self, owner: str) -> set[str]:
+        """Find a single owner's enclosure zones through its existing anchor index."""
+        return {
+            source.zone_id
+            for identity in self.owners.get(owner, ())
+            if (source := self.sources[identity]).enclosure is not None
+            and source.zone_id is not None
+        }
 
     def replace(self, owner: str, sources: tuple[WorldAudioSource, ...]) -> set[str]:
         """Replace only one owner's roles, returning old and new affected IDs."""
-        affected = self.owners.pop(owner, set())
+        affected = self.owners.get(owner, set())
+        identities = set()
+        enclosures = {}
+        for source in sources:
+            if source.id in identities or (
+                source.id in self.sources and source.id not in affected
+            ):
+                raise ValueError(f"An audio source already owns anchor {source.id}.")
+            identities.add(source.id)
+            zone = source.zone_id
+            if source.enclosure is None or zone is None:
+                continue
+            existing = self.enclosures.get(zone)
+            if zone in enclosures or (
+                existing is not None and existing.id not in affected
+            ):
+                raise ValueError(f"An acoustic enclosure already owns zone {zone}.")
+            enclosures[zone] = source
+        self.owners.pop(owner, None)
         for identity in affected:
             old = self.sources.pop(identity)
             self.volumes.remove(identity)
+            if old.enclosure is not None and old.zone_id is not None:
+                del self.enclosures[old.zone_id]
             if old.carrier_id:
                 carried = self.carriers[old.carrier_id]
                 carried.discard(identity)
                 if not carried:
                     del self.carriers[old.carrier_id]
-        identities = set()
         for source in sources:
-            identities.add(source.id)
             self.sources[source.id] = source
             self.volumes.upsert(source.id, expanded(source.bounds, source.radius))
             if source.carrier_id:
                 self.carriers.setdefault(source.carrier_id, set()).add(source.id)
         if identities:
             self.owners[owner] = identities
+        self.enclosures.update(enclosures)
         return affected | identities

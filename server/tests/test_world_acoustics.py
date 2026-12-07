@@ -1,6 +1,7 @@
 """Continuous acoustic deltas retain blocked paths and scale with affected links."""
 
 from app.acoustic_zones import client_position_packet
+from app.items.types.elevator.runtime import set_elevator_membership
 from app.models import (
     ItemRemovePacket,
     ItemUpsertPacket,
@@ -10,6 +11,9 @@ from app.models import (
     UserLeftPacket,
     WorldRestoredPacket,
     WorldAcousticSource,
+    VoiceAcousticsPacket,
+    WorldSoundInterestResultPacket,
+    WorldSoundPacket,
     ElevatorPositionPacket,
     ElevatorAcousticPhase,
 )
@@ -20,7 +24,9 @@ from app.world_audio_sources import (
     sound_source_id,
 )
 import json
+from importlib import import_module
 from pathlib import Path
+import sys
 
 
 def emitter(world, actor, *, x=2, y=0):
@@ -286,7 +292,7 @@ async def test_same_cabin_source_listener_zone_membership_is_released_once(make_
     listener = world.join("Rider", x=0, y=0)
     cabin = world.server.item_service.default_item(listener, "elevator")
     world.server.item_service.add_item(cabin)
-    listener.elevator_id = cabin.id
+    set_elevator_membership(listener, cabin.id)
     packet = initialize(world, listener)
     assert packet.upserts[0].barriers == []
     listener.z = 1
@@ -297,41 +303,189 @@ async def test_same_cabin_source_listener_zone_membership_is_released_once(make_
     assert not world.server.world_acoustics.zone_paths
 
 
-def test_discovered_package_adds_audio_anchor_without_catalogue_type_branch(
+async def test_discovered_package_owns_enclosure_paths_and_playback(
     make_world, tmp_path, monkeypatch
 ):
     from app.items import registry
     from app.item_catalog import ITEM_DEFINITIONS
+    from app.item_type_handlers import ITEM_TYPE_HANDLERS
 
     package = tmp_path / "custom_audio_fixture"
-    plugin = package / "bell"
+    plugin = package / "studio"
     plugin.mkdir(parents=True)
     (package / "__init__.py").write_text("")
     (plugin / "__init__.py").write_text("")
     (plugin / "plugin.py").write_text("""
+from app.acoustics import AcousticEnclosure
 from app.items.registry import ITEM_MODULES
 from app.world_audio_sources import WorldAudioSource, item_source_id
 from app.spatial_volumes import Bounds
 def audio_sources(item, radius):
-    return (WorldAudioSource(item_source_id(item.id, "bell"), item.id,
-        Bounds(item.x,item.y,item.z,item.x,item.y,item.z), radius),)
-ITEM_TYPE_PLUGIN = {"type":"bell", "order":1, "module":ITEM_MODULES["radio_station"], "audio_sources":audio_sources}
+    state = item.params.get("panel")
+    return (WorldAudioSource(item_source_id(item.id, "room"), item.id,
+        Bounds(item.x,item.y,item.z,item.x,item.y,item.z), radius, zone_id=item.params["zone"],
+        enclosure=AcousticEnclosure(0, 1200, is_open=state == "open",
+            phase_state="opening" if state == "opening" else None)),)
+ITEM_TYPE_PLUGIN = {"type":"studio", "order":1, "module":ITEM_MODULES["widget"],
+    "audio_sources":audio_sources, "runtime_factory":"create_runtime"}
+""")
+    (plugin / "runtime.py").write_text("""
+from app.acoustic_zones import client_position_packet
+from app.items.runtime_contract import RuntimeHooks
+from app.protocol_models.audio import ElevatorAcousticPhase
+def create_runtime(services):
+    async def shutdown():
+        pass
+    async def enter(client, item):
+        client.acoustic_enclosure_zone_id = item.params["zone"]
+        await services.delivery.broadcast(client_position_packet(client))
+    def acoustic_phase(item):
+        if item.params.get("panel") == "opening":
+            started = item.params["started"]
+            return ElevatorAcousticPhase(id=started, state="opening",
+                elapsedMs=services.item_service.now_ms() - started, durationMs=1000)
+    return RuntimeHooks(shutdown=shutdown, handle_use=enter, acoustic_phase=acoustic_phase)
 """)
     monkeypatch.syspath_prepend(str(tmp_path))
     discovered = registry._load_item_type_plugins(package, "custom_audio_fixture")
     assert len(discovered) == 1
     assert discovered[0].audio_sources is not None
+    monkeypatch.setattr(registry, "ITEM_PLUGINS", (*registry.ITEM_PLUGINS, *discovered))
     monkeypatch.setitem(
-        registry.ITEM_AUDIO_SOURCE_PROVIDERS, "bell", discovered[0].audio_sources
+        sys.modules,
+        "app.items.types.studio.runtime",
+        import_module("custom_audio_fixture.studio.runtime"),
     )
-    monkeypatch.setitem(ITEM_DEFINITIONS, "bell", ITEM_DEFINITIONS["radio_station"])
-    world = make_world()
-    listener = world.join("Listener", x=0, y=0)
-    item = world.server.item_service.default_item(listener, "radio_station")
-    item.type = "bell"
+    monkeypatch.setitem(
+        registry.ITEM_AUDIO_SOURCE_PROVIDERS, "studio", discovered[0].audio_sources
+    )
+    monkeypatch.setitem(ITEM_DEFINITIONS, "studio", ITEM_DEFINITIONS["widget"])
+    monkeypatch.setitem(registry.ITEM_MODULES, "studio", discovered[0].module)
+    monkeypatch.setitem(ITEM_TYPE_HANDLERS, "studio", ITEM_TYPE_HANDLERS["widget"])
+    world = make_world(
+        livekit_url="wss://voice.example.test",
+        livekit_api_key="key",
+        livekit_api_secret="secret",
+    )
+    outside = world.join("Outside", x=0, y=0)
+    inside = world.join("Inside", x=2, y=0)
+    companion = world.join("Companion", x=2, y=0)
+    zone = "room/use-as-an-opaque-id"
+    item = world.server.item_service.default_item(inside, "widget")
+    item.type = "studio"
+    item.params.update(zone=zone, panel="closed")
     world.server.item_service.add_item(item)
-    packet = initialize(world, listener)
-    assert [source.id for source in packet.upserts] == [f"item:{item.id}:bell"]
+    anchor = item_source_id(item.id, "room")
+    acoustics = world.server.world_acoustics
+    now = 1000
+    monkeypatch.setattr(world.server.item_service, "now_ms", lambda: now)
+    packet = initialize(world, outside)
+    assert [source.id for source in packet.upserts] == [anchor]
+    assert acoustics.entries[outside.id][anchor].plan.evaluate().gain == 0
+
+    for occupant in (inside, companion):
+        await world.server._handle_message(
+            occupant, json.dumps({"type": "item_use", "itemId": item.id})
+        )
+        assert occupant.acoustic_enclosure_zone_id == zone
+        assert acoustics.entries[occupant.id][anchor].plan.barriers == ()
+    assert (
+        world.server.voice_acoustics.snapshot(outside, object()).allowedListenerIds
+        == []
+    )
+    same_zone = world.server.voice_acoustics.snapshot(inside, object())
+    assert [(source.id, source.barriers) for source in same_zone.sources] == [
+        (companion.id, [])
+    ]
+
+    await world.server.delivery.send(
+        outside,
+        WorldSoundPacket(
+            type="world_sound",
+            sound="/sounds/test.ogg",
+            x=2,
+            y=0,
+            z=0,
+            acousticZoneId=zone,
+        ),
+    )
+    issued = world.transport.last_packet_of_type(outside, WorldSoundPacket)
+    assert issued.acousticAdmission == "accepted"
+    assert issued.acousticPlan.barriers[0].soundTransmission == 0
+    await world.server._handle_message(
+        outside,
+        json.dumps(
+            dict(
+                type="world_sound_interest",
+                playbackId=issued.playbackId,
+                action="begin",
+            )
+        ),
+    )
+    assert world.transport.last_packet_of_type(
+        outside, WorldSoundInterestResultPacket
+    ).accepted
+    private_anchor = sound_source_id(issued.playbackId)
+    assert acoustics.entries[outside.id][private_anchor].plan.evaluate().gain == 0
+
+    item.params.update(panel="opening", started=750)
+    await world.server.item_runtime.broadcast_item(item)
+    assert acoustics.entries[outside.id][private_anchor].plan.evaluate().gain == 0.25
+    visible = world.transport.last_packet_of_type(outside, VoiceAcousticsPacket)
+    assert set(visible.allowedListenerIds) == {inside.id, companion.id}
+    assert visible.sources[0].barriers[0].phase.elapsedMs == 250
+    now = 1200
+    outside.x = 1
+    moved = client_position_packet(outside)
+
+    class NoScan(dict):
+        def values(self):
+            raise AssertionError("Warm acoustic projection scanned all world items")
+
+    with monkeypatch.context() as warm:
+        warm.setattr(world.server.item_service, "items", NoScan(world.server.items))
+        projected = world.server.voice_acoustics.snapshot(outside, moved)
+        assert projected.sources[0].barriers[0].phase.elapsedMs == 450
+        world.server.world_acoustics.project(outside, moved)
+        ordinary = world.server.item_service.default_item(outside, "widget")
+        ordinary_event = ItemUpsertPacket(type="item_upsert", item=ordinary)
+        assert world.server.voice_acoustics.project(outside, ordinary_event) is None
+        ordinary_remove = ItemRemovePacket(type="item_remove", itemId=ordinary.id)
+        assert world.server.voice_acoustics.project(outside, ordinary_remove) is None
+
+    renamed = "opaque-next-room"
+    item.params["zone"] = renamed
+    changed = ItemUpsertPacket(type="item_upsert", item=item)
+    await world.server.delivery.broadcast(changed)
+    assert acoustics.changed_enclosure_zones(changed) == {zone, renamed}
+    assert acoustics.entries[outside.id][anchor].source.acoustic_zone_id == renamed
+    assert acoustics.entries[outside.id][private_anchor].plan.evaluate().gain == 0
+    assert (
+        world.transport.last_packet_of_type(
+            outside, VoiceAcousticsPacket
+        ).allowedListenerIds
+        == []
+    )
+    item.params["zone"] = zone
+    await world.server.item_runtime.broadcast_item(item)
+    assert set(
+        world.transport.last_packet_of_type(
+            outside, VoiceAcousticsPacket
+        ).allowedListenerIds
+    ) == {inside.id, companion.id}
+
+    world.server.item_service.remove_item(item.id)
+    removed = ItemRemovePacket(type="item_remove", itemId=item.id)
+    await world.server.delivery.broadcast(removed)
+    assert acoustics.changed_enclosure_zones(removed) == {zone}
+    assert anchor not in acoustics.entries[outside.id]
+    assert acoustics.entries[outside.id][private_anchor].plan.evaluate().gain == 0
+    assert (
+        world.transport.last_packet_of_type(
+            outside, VoiceAcousticsPacket
+        ).allowedListenerIds
+        == []
+    )
 
 
 async def test_normal_elevator_use_projects_opening_phase_and_targeted_boarding(

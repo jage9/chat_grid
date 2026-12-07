@@ -182,7 +182,7 @@ class TransientAcoustics:
             if item is not None and not item.carrierId:
                 # Source-owned zones (cabins) publish their own precise event placement.
                 owns_zone = any(
-                    source.provides_acoustic_zone for source in item_sources(item)
+                    source.enclosure is not None for source in item_sources(item)
                 )
                 if not owns_zone:
                     bounds, floors = item_source_bounds(item)

@@ -578,13 +578,18 @@ def audio_sources(item: WorldItem, radius: float) -> tuple[WorldAudioSource, ...
 
 Export it as `"audio_sources": audio_sources` in that package's
 `ITEM_TYPE_PLUGIN`. Discovery registers it alongside the existing module.
-Generic configured emission is added automatically; providers add distinct roles.
-The package owns role names and any source-specific geometry. The descriptor's
-`provides_acoustic_zone` capability declares a source-owned zone; cabin material
-and door phase sampling remain the existing evaluator's acoustic domain. Browser
-renderers pass the same explicit anchor ID; polyphonic playback retains separate
-playback IDs. The custom-package regression exercises discovery and projection
-without adding a catalogue type branch.
+Generic configured emission is added automatically. Providers own additional
+roles and their source geometry. An anchor with an `AcousticEnclosure` supplies
+the material and committed opening state for its opaque `zone_id`. Exactly one
+anchor owns each enclosure. Other sources can reference the same zone. Packages
+set and clear the occupant's server-owned acoustic zone when membership changes.
+`RuntimeHooks.acoustic_phase` supplies a live door timeline when applicable.
+The source catalogue indexes enclosure owners, and item upserts and removals
+invalidate their old and new zones for World and Voice projections. The evaluator
+omits the enclosure barrier when both endpoints share a zone. Browser renderers
+pass the same explicit anchor ID and preserve separate polyphonic playback IDs.
+The discovered Studio package exercises membership, a silent admitted lease,
+voice eligibility and a phase change through the shared paths.
 
 Transient sound delivery runs one registered pre-write transform for all sound
 producers. `TransientAcoustics` issues recipient-scoped pending tickets with the
