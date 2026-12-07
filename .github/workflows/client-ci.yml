@@ -61,7 +61,8 @@ jobs:
         run: uv sync --locked --no-dev
 
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        # The runner image already carries the system libraries Chromium needs.
+        run: npx playwright install chromium
 
       - name: Browser tests
         run: npm run test:browser
