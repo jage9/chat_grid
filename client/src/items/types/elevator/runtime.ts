@@ -4,6 +4,7 @@ import { hearingRadius, type WorldItem } from '../../../state/gameState';
 import { AudioEngine } from '../../../audio/audioEngine';
 import { ownSourceRenderer, renderSource, createSourceRenderer, disconnectSourceRenderer, sourceRendererInput, } from '../../../audio/sourceRenderer';
 import { audioDiagnostics } from '../../../audio/diagnostics';
+import { withAudioResources } from '../../../audio/audioResources';
 import {
   resolveSpatialMix,
 } from '../../../audio/spatial';
@@ -12,7 +13,6 @@ import { normalizeAcousticMix, type AcousticMix } from '../../../audio/acoustics
 type ElevatorOutput = {
   adapter: MediaAdapter;
   element: HTMLAudioElement;
-  source: MediaElementAudioSourceNode;
   gain: GainNode;
   occlusionFilter: BiquadFilterNode;
   panner: PannerNode;
@@ -56,6 +56,7 @@ export function shouldPlayElevatorAmbience(
 export class ElevatorAudioRuntime {
   private readonly outputs = new Map<string, ElevatorOutput>();
   private layerEnabled = true;
+  private generation = 0;
 
   constructor(
     private readonly audio: AudioEngine,
@@ -76,6 +77,7 @@ export class ElevatorAudioRuntime {
   }
 
   cleanupAll(): void {
+    this.generation++;
     for (const itemId of Array.from(this.outputs.keys())) {
       this.cleanup(itemId);
     }
@@ -103,6 +105,7 @@ export class ElevatorAudioRuntime {
       return;
     }
     const validIds = new Set<string>();
+    const generation = this.generation;
     let audioCtx = this.audio.context;
 
     for (const item of items) {
@@ -114,60 +117,59 @@ export class ElevatorAudioRuntime {
       if (this.outputs.has(item.id)) continue;
       if (!audioCtx) {
         await this.audio.ensureContext();
+        if (!this.layerEnabled || generation !== this.generation) return;
         audioCtx = this.audio.context;
       }
       if (!audioCtx) continue;
 
-      const adapter = createMediaAdapter(audioCtx, this.resolveSoundUrl(CABIN_SOUND_PATH), { loop: true, preload: 'metadata' });
-      const { element, source } = adapter;
-      const destination = this.audio.getOutputDestinationNode() ?? audioCtx.destination;
-      const { gain, occlusionFilter, panner } = createSourceRenderer(audioCtx, destination, 'item', {
-        id: `elevator:${item.id}`, ownerId: item.id, assetId: CABIN_SOUND_PATH,
-        timelineId: `elevator:${item.id}`, acousticAnchorId: itemAudioId(item.id, 'cabin'), layer: 'item',
-      });
-      source.connect(sourceRendererInput(gain));
-      const startAtRandomOffset = (): boolean => {
-        const startSeconds = resolveElevatorAmbienceStart(element.duration);
-        if (startSeconds <= 0) return false;
-        try {
-          element.currentTime = startSeconds;
-        } catch {
-          return false;
-        }
-        const output = this.outputs.get(item.id);
-        if (output) output.ready = true;
-        void adapter.play().catch(() => {
-          audioDiagnostics.report({ sourceId: `elevator:${item.id}`, resource: CABIN_SOUND_PATH, kind: 'playback' });
-          // A later sync can retry after browser autoplay permission is available.
-        });
-        return true;
-      };
-      const onCanPlay = () => {
-        startAtRandomOffset();
-      };
-      const onLoadedMetadata = () => {
-        if (!startAtRandomOffset()) {
-          element.addEventListener('canplay', onCanPlay, { once: true });
-        }
-      };
-      element.addEventListener('loadedmetadata', onLoadedMetadata, { once: true });
-      this.outputs.set(item.id, {
-        adapter,
-        element,
-        source,
-        gain,
-        occlusionFilter,
-        panner,
-        onLoadedMetadata,
-        onCanPlay,
-        ready: false,
-      });
-      ownSourceRenderer(this.outputs.get(item.id)!, () => this.cleanup(item.id));
-      element.load();
+      this.createOutput(audioCtx, item);
     }
 
     for (const itemId of Array.from(this.outputs.keys())) {
       if (!validIds.has(itemId)) this.cleanup(itemId);
+    }
+  }
+
+  private createOutput(audioCtx: AudioContext, item: WorldItem): void {
+    const sourceId = `elevator:${item.id}`;
+    try {
+      withAudioResources(sourceId, scope => {
+        const adapter = createMediaAdapter(audioCtx, this.resolveSoundUrl(CABIN_SOUND_PATH), { loop: true, preload: 'metadata' });
+        scope.defer(adapter.dispose);
+        const { element, source } = adapter;
+        const destination = this.audio.getOutputDestinationNode() ?? audioCtx.destination;
+        const renderer = createSourceRenderer(audioCtx, destination, 'item', {
+          id: sourceId, ownerId: item.id, assetId: CABIN_SOUND_PATH, timelineId: sourceId,
+          acousticAnchorId: itemAudioId(item.id, 'cabin'), layer: 'item',
+        });
+        scope.defer(() => disconnectSourceRenderer(renderer));
+        source.connect(sourceRendererInput(renderer.gain));
+        const startAtRandomOffset = () => {
+          const startSeconds = resolveElevatorAmbienceStart(element.duration);
+          if (startSeconds <= 0) return false;
+          try { element.currentTime = startSeconds; } catch { return false; }
+          output.ready = true;
+          void adapter.play().catch(() => {
+            audioDiagnostics.report({ sourceId, resource: CABIN_SOUND_PATH, kind: 'playback' });
+          });
+          return true;
+        };
+        const onCanPlay = () => { startAtRandomOffset(); };
+        const onLoadedMetadata = () => {
+          if (!startAtRandomOffset()) element.addEventListener('canplay', onCanPlay, { once: true });
+        };
+        const output = { ...renderer, adapter, element, onLoadedMetadata, onCanPlay, ready: false };
+        element.addEventListener('loadedmetadata', onLoadedMetadata, { once: true });
+        scope.defer(() => element.removeEventListener('loadedmetadata', onLoadedMetadata));
+        scope.defer(() => element.removeEventListener('canplay', onCanPlay));
+        this.outputs.set(item.id, output);
+        scope.defer(() => this.outputs.delete(item.id));
+        ownSourceRenderer(output, () => this.cleanup(item.id));
+        element.load();
+        scope.commit();
+      });
+    } catch (error) {
+      audioDiagnostics.report({ sourceId, resource: CABIN_SOUND_PATH, kind: 'playback', detail: String(error) });
     }
   }
 

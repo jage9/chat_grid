@@ -112,6 +112,11 @@ the UI output. Instrument envelopes and polyphony remain in the synthesizer.
 AudioContext; listener positions are independent of connection records.
 `ownSourceRenderer` binds runtime/adapter cleanup to graph ownership: deleting an
 owner stops playback, callbacks and synth tail timers, not just its graph.
+During construction, the audio resource scope owns each acquired adapter,
+node, lease and shared input edge. Construction failure releases them in
+reverse order and keeps the initiating error even if cleanup fails. Successful
+construction transfers release to the playback owner. Media and synth
+regressions exercise partial startup with existing sibling routes.
 Releasing one radio output retains its compatible timeline until its final user
 releases it. Rate-limited diagnostics distinguish missing resources and temporary
 playback failures. Regression tests cover overlapping completion, independent

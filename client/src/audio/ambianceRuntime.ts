@@ -1,4 +1,5 @@
 import { createMediaAdapter, type MediaAdapter } from './mediaAdapter';
+import { withAudioResources } from './audioResources';
 import { updateSourceEffects, disconnectSourceEffects } from './sourceEffects';
 import { audioDiagnostics } from './diagnostics';
 import { ownSourceRenderer, renderSource, sourceRendererInput, createSourceRenderer, disconnectSourceRenderer, } from './sourceRenderer';
@@ -310,39 +311,33 @@ export class AmbianceRuntime {
       this.notePlayFailure(type.url);
       return null;
     }
-    let gain: GainNode | null = null;
-    let effectInput: GainNode | null = null;
-    let effectRuntime: EffectRuntime | null = null;
-    let occlusionFilter: BiquadFilterNode | null = null;
-    let panner: PannerNode | null = null;
-    let media: SharedMediaSource | undefined;
+    const sourceId = `ambiance:${region.id}`;
     try {
-      ({ gain, occlusionFilter, panner } = createSourceRenderer(
-        context, this.audio.getOutputDestinationNode() ?? context.destination, 'ambiance',
-        { id: `ambiance:${region.id}`, ownerId: region.id, assetId: type.url, timelineId: type.url, acousticAnchorId: ambianceAudioId(region.id), layer: 'world' },
-      ));
-
-      media = this.mediaSources.get(type.url);
-      if (!media) {
-        const adapter = createMediaAdapter(context, type.kind === 'stream' ? freshRadioPlaybackUrl(type.url) : type.url, { loop: type.kind !== 'stream', reset: true });
-        const { element, source } = adapter;
-        media = { adapter, url: type.url, element, source, references: 0, playPending: false, started: false };
-        this.mediaSources.set(type.url, media);
-      }
-      effectInput = context.createGain();
-      media.source.connect(effectInput);
-      const stages = resolveEffectChain(region.effects);
-      effectRuntime = connectEffectStages(context, effectInput, sourceRendererInput(gain), stages);
-      media.references += 1;
-      return {
-        soundId: region.soundId, url: type.url, gain, occlusionFilter, panner, media,
-        effectInput, effectRuntime, effectKey: JSON.stringify(stages),
-      };
-    } catch {
-      if (media && media.references <= 0) this.releaseMediaSource(media.url);
-      effectInput?.disconnect();
-      disconnectEffectRuntime(effectRuntime);
-      if (gain && occlusionFilter && panner) disconnectSourceRenderer({ gain, occlusionFilter, panner });
+      return withAudioResources(sourceId, scope => {
+        const renderer = createSourceRenderer(context, this.audio.getOutputDestinationNode() ?? context.destination, 'ambiance', {
+          id: sourceId, ownerId: region.id, assetId: type.url, timelineId: type.url, acousticAnchorId: ambianceAudioId(region.id), layer: 'world',
+        });
+        scope.defer(() => disconnectSourceRenderer(renderer));
+        let media = this.mediaSources.get(type.url);
+        if (!media) {
+          const adapter = createMediaAdapter(context, type.kind === 'stream' ? freshRadioPlaybackUrl(type.url) : type.url, { loop: type.kind !== 'stream', reset: true });
+          const { element, source } = adapter;
+          media = { adapter, url: type.url, element, source, references: 0, playPending: false, started: false };
+          this.mediaSources.set(type.url, media);
+          scope.defer(() => this.releaseMediaSource(type.url));
+        }
+        const effectInput = scope.node(context.createGain());
+        scope.connect(media.source, effectInput);
+        const stages = resolveEffectChain(region.effects);
+        const effectRuntime = connectEffectStages(context, effectInput, sourceRendererInput(renderer.gain), stages);
+        scope.defer(() => disconnectEffectRuntime(effectRuntime));
+        const effectKey = JSON.stringify(stages);
+        media.references += 1;
+        scope.commit();
+        return { ...renderer, soundId: region.soundId, url: type.url, media, effectInput, effectRuntime, effectKey };
+      });
+    } catch (error) {
+      audioDiagnostics.report({ sourceId, resource: type.url, kind: 'playback', detail: String(error) });
       this.notePlayFailure(type.url);
       return null;
     }

@@ -2,12 +2,13 @@ import { itemAudioId } from './worldAudioIdentity';
 import { createMediaAdapter, type MediaAdapter } from './mediaAdapter';
 import { updateSourceEffects, disconnectSourceEffects } from './sourceEffects';
 import { audioDiagnostics } from './diagnostics';
+import { withAudioResources } from './audioResources';
 import { ownSourceRenderer, renderSource, sourceRendererInput, createSourceRenderer, disconnectSourceRenderer, } from './sourceRenderer';
 import { resolveEmitRates as resolveRates } from './emitRates';
 import { hearingRadius, type WorldItem } from '../state/gameState';
 import { getItemTypeGlobalProperties } from '../items/itemRegistry';
 import { AudioEngine } from './audioEngine';
-import { connectEffectStages, resolveEffectChain, setEffectDistance, type EffectRuntime } from './effects';
+import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime } from './effects';
 import { playbackSourceKey, resolveItemEmitSound, seekToPlaylistPlayhead } from './itemSoundSource';
 import { freshRadioPlaybackUrl } from './mediaUrl';
 
@@ -26,7 +27,6 @@ type EmitOutput = {
   element: HTMLAudioElement;
   onEnded: () => void;
   releasePlayhead: () => void;
-  source: MediaElementAudioSourceNode;
   effectInput: GainNode;
   effectRuntime: EffectRuntime | null;
   effectKey: string;
@@ -229,40 +229,12 @@ export class ItemEmitRuntime {
       if (!audioCtx) {
         continue;
       }
-      const playback = item.soundPlayback;
-      const managed = playback?.sequence != null;
-      const streaming = (playback?.entryKind ?? playback?.kind) === 'stream';
-      const adapter = createMediaAdapter(audioCtx, streaming ? freshRadioPlaybackUrl(soundUrl) : soundUrl, { loop: false });
-      const { element, source } = adapter;
-      const releasePlayhead = seekToPlaylistPlayhead(element, item);
-      const effectInput = audioCtx.createGain();
-      const { gain, occlusionFilter, panner } = createSourceRenderer(
-        audioCtx, this.audio.getOutputDestinationNode() ?? audioCtx.destination, 'item',
-        { id: `item:${item.id}:emit`, ownerId: item.id, assetId: soundUrl, timelineId: managed ? sourceKey : `emit:${item.id}`, acousticAnchorId: itemAudioId(item.id), layer: 'item' },
-      );
-      source.connect(effectInput);
-      const stages = resolveEffectChain(item.params.emitEffects, item.params.emitEffect, item.params.emitEffectValue);
-      const effectRuntime = connectEffectStages(audioCtx, effectInput, sourceRendererInput(gain), stages);
-      const initialRates = resolveEmitRates(item);
-      adapter.setRate(managed || streaming ? 1 : initialRates.playbackRate, initialRates.preservePitch);
-      const initialDelaySeconds = resolveEmitInitialDelaySeconds(item);
-      const loopDelaySeconds = resolveEmitLoopDelaySeconds(item);
-      element.loop = !managed && !streaming && loopDelaySeconds <= 0;
+      const playback = this.createOutput(audioCtx, item, soundUrl, sourceKey);
+      if (!playback) continue;
+      const { output, managed, streaming } = playback;
+      const { element, initialDelaySeconds } = output;
       const resumeState = this.resumeStateByItemId.get(item.id);
       const matchingResumeState = !managed && !streaming && resumeState && resumeState.soundUrl === soundUrl ? resumeState : null;
-      const onEnded = () => {
-        const current = this.outputs.get(item.id);
-        if (!current || current.element !== element) return;
-        if (playback?.sequence != null) return;
-        const delaySeconds = current.loopDelaySeconds ?? 0;
-        if (delaySeconds <= 0) {
-          this.nextEmitStartAtMs.delete(item.id);
-          this.tryStartEmitPlayback(item.id, element);
-          return;
-        }
-        this.nextEmitStartAtMs.set(item.id, Date.now() + delaySeconds * 1000);
-      };
-      element.addEventListener('ended', onEnded);
       if (matchingResumeState) {
         const nowMs = Date.now();
         const elapsedSeconds = Math.max(0, (nowMs - matchingResumeState.savedAtMs) / 1000);
@@ -341,24 +313,8 @@ export class ItemEmitRuntime {
           }
         }
       }
-      this.outputs.set(item.id, {
-        adapter,
-        soundUrl,
-        sourceKey,
-        element,
-        onEnded,
-        releasePlayhead,
-        source,
-        effectInput,
-        effectRuntime,
-        effectKey: JSON.stringify(stages),
-        initialDelaySeconds,
-        loopDelaySeconds,
-        gain,
-        occlusionFilter,
-        panner,
-      });
-      ownSourceRenderer(this.outputs.get(item.id)!, () => this.cleanup(item.id));
+      this.outputs.set(item.id, output);
+      ownSourceRenderer(output, () => this.cleanup(item.id));
       if (!managed && !matchingResumeState && !this.nextEmitStartAtMs.has(item.id) && initialDelaySeconds > 0) {
         this.nextEmitStartAtMs.set(item.id, Date.now() + initialDelaySeconds * 1000);
       }
@@ -381,6 +337,56 @@ export class ItemEmitRuntime {
       if (!seenItemIds.has(itemId)) {
         this.resumeStateByItemId.delete(itemId);
       }
+    }
+  }
+
+  private createOutput(audioCtx: AudioContext, item: WorldItem, soundUrl: string, sourceKey: string) {
+    const sourceId = `item:${item.id}:emit`;
+    try {
+      return withAudioResources(sourceId, scope => {
+        const playback = item.soundPlayback;
+        const managed = playback?.sequence != null;
+        const streaming = (playback?.entryKind ?? playback?.kind) === 'stream';
+        const adapter = createMediaAdapter(audioCtx, streaming ? freshRadioPlaybackUrl(soundUrl) : soundUrl, { loop: false });
+        scope.defer(adapter.dispose);
+        const { element, source } = adapter;
+        const releasePlayhead = seekToPlaylistPlayhead(element, item);
+        scope.defer(releasePlayhead);
+        const effectInput = scope.node(audioCtx.createGain());
+        const renderer = createSourceRenderer(audioCtx, this.audio.getOutputDestinationNode() ?? audioCtx.destination, 'item', {
+          id: sourceId, ownerId: item.id, assetId: soundUrl, timelineId: managed ? sourceKey : `emit:${item.id}`,
+          acousticAnchorId: itemAudioId(item.id), layer: 'item',
+        });
+        scope.defer(() => disconnectSourceRenderer(renderer));
+        source.connect(effectInput);
+        const stages = resolveEffectChain(item.params.emitEffects, item.params.emitEffect, item.params.emitEffectValue);
+        const effectRuntime = connectEffectStages(audioCtx, effectInput, sourceRendererInput(renderer.gain), stages);
+        scope.defer(() => disconnectEffectRuntime(effectRuntime));
+        const initialRates = resolveEmitRates(item);
+        adapter.setRate(managed || streaming ? 1 : initialRates.playbackRate, initialRates.preservePitch);
+        const initialDelaySeconds = resolveEmitInitialDelaySeconds(item);
+        const loopDelaySeconds = resolveEmitLoopDelaySeconds(item);
+        element.loop = !managed && !streaming && loopDelaySeconds <= 0;
+        const onEnded = () => {
+          const current = this.outputs.get(item.id);
+          if (!current || current.element !== element || managed) return;
+          if (current.loopDelaySeconds <= 0) {
+            this.nextEmitStartAtMs.delete(item.id);
+            this.tryStartEmitPlayback(item.id, element);
+          } else this.nextEmitStartAtMs.set(item.id, Date.now() + current.loopDelaySeconds * 1000);
+        };
+        element.addEventListener('ended', onEnded);
+        scope.defer(() => element.removeEventListener('ended', onEnded));
+        const output: EmitOutput = {
+          ...renderer, adapter, soundUrl, sourceKey, element, onEnded, releasePlayhead,
+          effectInput, effectRuntime, effectKey: JSON.stringify(stages), initialDelaySeconds, loopDelaySeconds,
+        };
+        scope.commit();
+        return { output, managed, streaming };
+      });
+    } catch (error) {
+      audioDiagnostics.report({ sourceId, resource: soundUrl, kind: 'playback', detail: String(error) });
+      return null;
     }
   }
 
