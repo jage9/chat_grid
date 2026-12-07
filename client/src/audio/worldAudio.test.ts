@@ -89,6 +89,7 @@ describe('playback-owned world acoustic leases', () => {
     expect(audio.playOwnedSpatialSample.mock.calls[0][5].aborted).toBe(true);
     finish(false);
     await done;
-    expect(leases.sendInterest).toHaveBeenLastCalledWith('one', 'release');
+    expect(leases.sendInterest.mock.calls).toEqual([['one', 'begin']]);
+    expect(leases.applyPlans).toHaveBeenLastCalledWith({ type: 'world_acoustics', reset: false, upserts: [], removedIds: ['sound:one'] });
   });
 });
