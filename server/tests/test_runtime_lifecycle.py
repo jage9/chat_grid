@@ -109,7 +109,9 @@ async def test_constructor_failure_rolls_back_all_idle_ownership(
         registry,
         "ITEM_PLUGINS",
         tuple(
-            SimpleNamespace(type=name, runtime_factory="create_runtime")
+            SimpleNamespace(
+                type=name, runtime_factory="create_runtime", module=SimpleNamespace()
+            )
             for name in ("first", "second")
         ),
     )
@@ -177,7 +179,13 @@ def test_server_constructor_preserves_factory_error_when_storage_close_also_fail
     monkeypatch.setattr(
         registry,
         "ITEM_PLUGINS",
-        (SimpleNamespace(type="example", runtime_factory="create_runtime"),),
+        (
+            SimpleNamespace(
+                type="example",
+                runtime_factory="create_runtime",
+                module=SimpleNamespace(),
+            ),
+        ),
     )
     monkeypatch.setattr(
         registry,
@@ -221,7 +229,13 @@ async def test_temporary_shutdown_keeps_idle_resources_until_permanent_dispose(
     monkeypatch.setattr(
         registry,
         "ITEM_PLUGINS",
-        (SimpleNamespace(type="example", runtime_factory="create_runtime"),),
+        (
+            SimpleNamespace(
+                type="example",
+                runtime_factory="create_runtime",
+                module=SimpleNamespace(),
+            ),
+        ),
     )
     monkeypatch.setattr(
         registry, "import_module", lambda name: SimpleNamespace(create_runtime=Runtime)

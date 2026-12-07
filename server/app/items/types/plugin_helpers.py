@@ -24,6 +24,7 @@ def build_item_module(
     project_display: Any = None,
     capabilities: tuple[ItemCapability, ...] = (),
     override_actions: tuple[str, ...] = (),
+    override_runtime_hooks: tuple[str, ...] = (),
 ) -> Any:
     """Compose a module with explicit ownership, authored overrides and stable order."""
     exports: dict[str, Any] = {
@@ -39,4 +40,5 @@ def build_item_module(
     if secondary_use_item is not None:
         exports["secondary_use_item"] = secondary_use_item
     compose_capabilities(exports, capabilities, override_actions=override_actions)
+    exports["OVERRIDE_RUNTIME_HOOKS"] = override_runtime_hooks
     return SimpleNamespace(**exports)

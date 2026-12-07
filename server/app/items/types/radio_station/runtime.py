@@ -64,8 +64,6 @@ class RadioRuntimeHost(Protocol):
 
     def sound_playback(self, item: WorldItem) -> ItemSoundPlayback | None: ...
 
-    async def playback_tick(self) -> None: ...
-
     async def playback_source_failed(self, item: WorldItem, sequence: int) -> None: ...
 
     async def playback_duration_verified(
@@ -86,7 +84,6 @@ class RadioRuntime:
         self._work = RuntimeTasks()
         self.host = host
         self._task: asyncio.Task[None] | None = None
-        self._playback_task: asyncio.Task[None] | None = None
         self._metadata_semaphore = asyncio.Semaphore(RADIO_METADATA_MAX_CONCURRENCY)
         self._confirmed_recordings: dict[str, int] = {}
 
@@ -175,23 +172,11 @@ class RadioRuntime:
                     "radio metadata polling cycle failed", exc_info=error
                 ),
             )
-        if self._playback_task is None or self._playback_task.done():
-            self._playback_task = self._work.periodic(
-                "playback",
-                0.25,
-                self.host.playback_tick,
-                first="immediate",
-                cadence="fixed_delay",
-                on_error=lambda error: LOGGER.error(
-                    "playlist playback clock failed", exc_info=error
-                ),
-            )
 
     def shutdown(self) -> Awaitable[None]:
         """Cancel and await background metadata polling."""
 
         self._task = None
-        self._playback_task = None
         self._confirmed_recordings.clear()
         return self._work.close()
 

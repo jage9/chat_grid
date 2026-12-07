@@ -6,11 +6,15 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field, fields
 from inspect import signature, iscoroutinefunction
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 from ..item_types import ItemUseResult, ItemInteractionResult
 from ..field_metadata import merge_property_metadata
 from ..models import WorldItem, ItemInteractionAction
+
+if TYPE_CHECKING:
+    from .runtime_services import RuntimeServices
+    from .runtime_contract import RuntimeHooks
 
 Validator = Callable[[WorldItem, dict], dict]
 UseAction = Callable[[WorldItem, str], ItemUseResult]
@@ -46,6 +50,7 @@ class ItemCapability:
     validate: Validator | None = None
     actions: CapabilityActions = field(default_factory=CapabilityActions)
     configure_metadata: Callable[[Metadata], Metadata] | None = None
+    runtime_factory: Callable[[RuntimeServices, str], RuntimeHooks] | None = None
 
     @property
     def owned_fields(self) -> tuple[str, ...]:
@@ -108,6 +113,8 @@ def compose_capabilities(
             _synchronous(
                 capability.configure_metadata, 1, "capability metadata adapter"
             )
+        if capability.runtime_factory is not None:
+            _synchronous(capability.runtime_factory, 2, "capability runtime factory")
         for action in fields(CapabilityActions):
             callback = getattr(capability.actions, action.name)
             if callback is None:
@@ -161,6 +168,11 @@ def compose_capabilities(
     exports["EDITABLE_PROPERTIES"] = tuple(dict.fromkeys(editable))
     exports["COMPOSED_CAPABILITIES"] = tuple(
         capability.name for capability in capabilities
+    )
+    exports["RUNTIME_CAPABILITIES"] = tuple(
+        (capability.name, capability.runtime_factory)
+        for capability in capabilities
+        if capability.runtime_factory is not None
     )
     authored_validate: Validator | None = exports["validate_update"]
     if authored_validate is not None:

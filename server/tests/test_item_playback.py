@@ -1,5 +1,6 @@
 """Exercise shared radio controls and finite playback through live item packets."""
 
+import asyncio
 from contextlib import contextmanager
 from io import BytesIO
 import json
@@ -8,6 +9,7 @@ import wave
 import pytest
 
 from app.item_service import ItemService
+from app.items import registry
 from app.items.types.radio_station import runtime as radio_runtime
 from app.models import (
     EffectStage,
@@ -103,9 +105,19 @@ async def test_radio_actions_recheck_location_permission_and_selection(world):
     assert not (await perform(outsider, "next", current.actionRevision)).ok
 
 
+@pytest.fixture
+async def radio_playback(world):
+    playback = world.server.item_runtime.playback
+    playback.start_owner("radio_station")
+    try:
+        yield playback
+    finally:
+        await playback.stop_owner("radio_station")
+
+
 @pytest.mark.asyncio
 async def test_recorded_playlist_uses_grid_clock_and_rejects_client_completion(
-    world, monkeypatch
+    world, monkeypatch, radio_playback
 ):
     builder = world.join("Builder")
     server = world.server
@@ -117,10 +129,10 @@ async def test_recorded_playlist_uses_grid_clock_and_rejects_client_completion(
     initial = server.item_runtime.sound_playback(radio)
     assert initial is not None
     now += 1_999
-    await server.item_runtime.playback_tick()
+    await radio_playback.tick()
     assert server.item_runtime.sound_playback(radio).sequence == initial.sequence
     now += 1
-    await server.item_runtime.playback_tick()
+    await radio_playback.tick()
     second = world.transport.last_packet_of_type(
         builder, ItemUpsertPacket
     ).item.soundPlayback
@@ -136,8 +148,70 @@ async def test_recorded_playlist_uses_grid_clock_and_rejects_client_completion(
     await server.item_runtime.playback_duration_verified(radio, second.sequence, 2.1)
     assert server.item_runtime.sound_playback(radio).entryName == "Entry 2"
     now += 100
-    await server.item_runtime.playback_tick()
+    await radio_playback.tick()
     assert server.item_runtime.sound_playback(radio).entryName == "Entry 3"
+
+
+async def test_emitters_share_one_clock_without_radio_and_release_deleted_playhead(
+    make_world, monkeypatch
+):
+    monkeypatch.setattr(
+        registry,
+        "ITEM_PLUGINS",
+        tuple(
+            plugin
+            for plugin in registry.ITEM_PLUGINS
+            if plugin.type in ("widget", "dice")
+        ),
+    )
+    world = make_world()
+    server = world.server
+    runtime = server.item_runtime
+    actor = world.join("Builder")
+    now = 1000
+    monkeypatch.setattr(server.item_service, "now_ms", lambda: now)
+    reference = playlist(world, finite=True)
+    items = [
+        server.item_service.default_item(actor, kind) for kind in ("widget", "dice")
+    ]
+    for item in items:
+        item.params["emitSound"] = reference
+        server.item_service.add_item(item)
+        assert runtime.sound_playback(item).entryName == "Entry 1"
+
+    waits: asyncio.Queue[asyncio.Future] = asyncio.Queue()
+
+    async def sleep(seconds):
+        assert seconds == 0.25
+        wake = asyncio.get_running_loop().create_future()
+        waits.put_nowait(wake)
+        await wake
+
+    monkeypatch.setattr(runtime.playback._work, "sleep", sleep)
+    try:
+        await runtime.start()
+        wake = await asyncio.wait_for(waits.get(), 2)
+        assert waits.empty()
+        now += 2000
+        wake.set_result(None)
+        wake = await asyncio.wait_for(waits.get(), 2)
+        assert [runtime.sound_playback(item).entryName for item in items] == [
+            "Entry 2",
+            "Entry 2",
+        ]
+        await server._handle_message(
+            actor, json.dumps({"type": "item_delete", "itemId": items[0].id})
+        )
+        assert items[0].id not in runtime.items
+        assert items[0].id not in runtime.playback._states
+        assert runtime.sound_playback(items[1]).entryName == "Entry 2"
+        await runtime.shutdown()
+        assert wake.cancelled() and not runtime.playback._states
+        await runtime.start()
+        await asyncio.wait_for(waits.get(), 2)
+        assert runtime.sound_playback(items[1]).entryName == "Entry 1"
+    finally:
+        await runtime.dispose()
 
 
 def test_disabling_shuffle_preserves_previously_selected_entries(world, monkeypatch):

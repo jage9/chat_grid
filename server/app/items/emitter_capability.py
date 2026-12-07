@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 from .capabilities import ItemCapability, Metadata
 from .emit_validation import validate_emit_direction, validate_emit_properties
+from .playback_capability import playback_runtime
 from ..models import WorldItem
 
 SHARED_EMIT_EDITABLE_PROPERTIES: tuple[str, ...] = (
@@ -164,4 +165,5 @@ def emitter_capability(
         configure_metadata=lambda metadata: _conditional_metadata(
             metadata, always_visible_keys=always_visible
         ),
+        runtime_factory=playback_runtime,
     )

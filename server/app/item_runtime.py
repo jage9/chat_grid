@@ -24,7 +24,8 @@ from .item_catalog import (
     is_known_item_type,
 )
 from .item_service import ItemService
-from .item_playback import ItemPlayback, emit_reference
+from .item_playback import emit_reference
+from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
 from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
 from .item_mutations import AuthoredSnapshot, commit_item_mutation
@@ -47,7 +48,7 @@ from .world_events import WorldEvent, WorldEvents
 from .proximity import Proximity
 from .world_gate import WorldMutationGate
 from .items.registry import create_item_runtimes
-from .items.runtime_contract import RuntimeHooks, bind_runtime_hooks
+from .items.runtime_contract import RuntimeHooks
 from .item_type_handlers import get_item_type_handler
 from .teleport_runtime import (
     TeleportDestination,
@@ -155,7 +156,15 @@ class ItemRuntime:
         self.delivery = host.delivery
         self.item_last_use_ms: dict[str, int] = {}
         self.item_sessions = ItemSessions(self)
-        self.playback = ItemPlayback(host.sound_library)
+        self.playback = ItemPlaybackRuntime(
+            host.sound_library,
+            PlaybackCallbacks(
+                items=lambda: self.items,
+                now_ms=lambda: self.item_service.now_ms(),
+                broadcast_item=self.broadcast_item,
+                clear_metadata=self.clear_playing_metadata,
+            ),
+        )
         self.runtime_services = runtime_services(self)
         self._packages = create_item_runtimes(self.runtime_services)
         self.runtimes = self._packages.runtimes
@@ -246,7 +255,7 @@ class ItemRuntime:
             return RuntimeHooks(shutdown=self._no_runtime_shutdown)
         cached = self._runtime_hooks.get(kind)
         if cached is None or cached[0] is not runtime:
-            cached = (runtime, bind_runtime_hooks(runtime))
+            cached = (runtime, self._packages.bind(kind, runtime))
             self._runtime_hooks[kind] = cached
         return cached[1]
 
@@ -293,7 +302,6 @@ class ItemRuntime:
         for kind in tuple(self._event_releases):
             self._release_events(kind)
         self.item_last_use_ms.clear()
-        self.playback.clear()
         return self.teleport.shutdown()
 
     def _dispose_registrations(self) -> None:
@@ -1130,7 +1138,6 @@ class ItemRuntime:
             if callback is not None:
                 await callback(delete_item)
         self.item_service.remove_item(delete_item.id)
-        self.playback.remove(delete_item.id)
         self.item_last_use_ms.pop(delete_item.id, None)
         await self.delivery.broadcast(
             ItemRemovePacket(type="item_remove", itemId=delete_item.id)
@@ -2210,37 +2217,15 @@ class ItemRuntime:
         if clear is not None:
             clear(item)
 
-    async def playback_tick(self) -> None:
-        """Advance scheduled finite playlist tracks independently of listeners."""
-
-        for item in list(self.items.values()):
-            if self.items.get(item.id) is item and self.playback.advance_if_due(
-                item, self.item_service.now_ms()
-            ):
-                self.clear_playing_metadata(item)
-                await self.broadcast_item(item)
-
     async def playback_source_failed(self, item: WorldItem, sequence: int) -> None:
-        """Advance a shared playlist only after a confirmed grid-side failure."""
-
-        if self.items.get(item.id) is item and self.playback.report_failure(
-            item, sequence, self.item_service.now_ms()
-        ):
-            self.clear_playing_metadata(item)
-            await self.broadcast_item(item)
+        """Delegate verified failure handling to shared playback ownership."""
+        await self.playback.source_failed(item, sequence)
 
     async def playback_duration_verified(
         self, item: WorldItem, sequence: int, duration: float
     ) -> None:
-        """Install a verified duration on the active selection without restarting it."""
-
-        now = self.item_service.now_ms()
-        if self.items.get(item.id) is item and self.playback.verify_duration(
-            item, sequence, duration, now
-        ):
-            if self.playback.advance_if_due(item, now):
-                self.clear_playing_metadata(item)
-            await self.broadcast_item(item)
+        """Delegate measured durations to the shared playback service."""
+        await self.playback.duration_verified(item, sequence, duration)
 
     def has_listener_in_range(self, item: WorldItem) -> bool:
         """Return whether any connected user is currently inside item hear range."""

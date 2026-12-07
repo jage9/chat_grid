@@ -12,6 +12,7 @@ from ..delivery import Delivery
 from ..item_service import ItemService
 from ..item_sessions import ItemSessions
 from ..models import ItemActionDescriptor, ItemSoundPlayback, WorldItem
+from ..item_playback_runtime import ItemPlaybackRuntime
 from ..platform_service import PlatformService
 from .runtime_registration import (
     RuntimeRegistration,
@@ -38,6 +39,7 @@ class RuntimeServices:
     perform_item_use: Callable[[ClientConnection, str, int], Coroutine[Any, Any, None]]
     item_service: ItemService
     item_sessions: ItemSessions
+    playback: ItemPlaybackRuntime
     clients: Mapping[ServerConnection, ClientConnection]
     platform_service: PlatformService
     client_has_permission: Callable[[ClientConnection, str], bool]
@@ -57,7 +59,6 @@ class RuntimeServices:
     persist_client_position: Callable[[ClientConnection], None]
     has_listener_in_range: Callable[[WorldItem], bool]
     sound_playback: Callable[[WorldItem], ItemSoundPlayback | None]
-    playback_tick: Callable[[], Coroutine[Any, Any, None]]
     playback_source_failed: Callable[[WorldItem, int], Coroutine[Any, Any, None]]
     playback_duration_verified: Callable[
         [WorldItem, int, float], Coroutine[Any, Any, None]
@@ -89,6 +90,7 @@ def runtime_services(host: ItemRuntime) -> RuntimeServices:
         perform_item_use=host.perform_item_use,
         item_service=host.item_service,
         item_sessions=host.item_sessions,
+        playback=host.playback,
         clients=MappingProxyType(host.clients),
         platform_service=host.host.platform_service,
         client_has_permission=host.client_has_permission,
@@ -108,7 +110,6 @@ def runtime_services(host: ItemRuntime) -> RuntimeServices:
         ),
         has_listener_in_range=host.has_listener_in_range,
         sound_playback=host.sound_playback,
-        playback_tick=host.playback_tick,
         playback_source_failed=host.playback_source_failed,
         playback_duration_verified=host.playback_duration_verified,
     )

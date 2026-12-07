@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..plugin_helpers import build_item_module
 from ...switch_capability import switch_capability
+from ...playback_capability import playback_capability
 from . import actions, definition, validator
 
 ITEM_TYPE_PLUGIN = {
@@ -12,7 +13,7 @@ ITEM_TYPE_PLUGIN = {
     "order": 40,
     "module": build_item_module(
         definition,
-        capabilities=(switch_capability(invalid="reject"),),
+        capabilities=(switch_capability(invalid="reject"), playback_capability()),
         validate_update=validator.validate_update,
         secondary_use_item=actions.secondary_use_item,
     ),

@@ -10,18 +10,18 @@ import logging
 LOGGER = logging.getLogger(__name__)
 
 
-async def drain_cleanup(
+def drain_cleanup(
     callbacks: tuple[tuple[str, Callable[[], Awaitable[None]]], ...],
-) -> None:
+    *,
+    ordered: bool = False,
+) -> Awaitable[None]:
     """Invoke cancellation portions before yielding, then await every cleanup result.
 
-    Independent package cleanup may share a batch. Owners with dependencies call
-    this with one step at a time in their required order. Caller cancellation is
-    propagated only after the batch has completed; callback failures are logged.
+    Independent packages drain concurrently. Ordered observers drain in their
+    declared sequence. Cancellation propagates after all acquired work retires.
     """
-    pending: list[Awaitable[None]] = []
-    owners: list[str] = []
-    failures: list[tuple[str, BaseException]] = []
+    pending: list[tuple[str, Awaitable[None]]] = []
+    interrupted = False
     # Invoke synchronous cancellation portions before the first yield. A
     # runnable queued task must not move an old world during restore.
     for kind, callback in callbacks:
@@ -29,21 +29,39 @@ async def drain_cleanup(
             cleanup = callback()
             if not isawaitable(cleanup):
                 raise TypeError("Runtime shutdown must return an awaitable.")
-            pending.append(cleanup)
-            owners.append(kind)
-        except BaseException as error:
-            failures.append((kind, error))
-    completed = asyncio.gather(*pending, return_exceptions=True)
-    interrupted = False
-    # Cancellation cannot strand another package's cleanup or release the
-    # lifecycle lock while its resources are still being retired.
-    while not completed.done():
-        try:
-            await asyncio.shield(completed)
+            pending.append((kind, cleanup))
         except asyncio.CancelledError:
             interrupted = True
-    for kind, result in (*failures, *zip(owners, completed.result())):
-        if isinstance(result, BaseException):
-            LOGGER.error("runtime shutdown failed kind=%s", kind, exc_info=result)
-    if interrupted:
-        raise asyncio.CancelledError
+        except BaseException as error:
+            LOGGER.error("runtime cleanup failed kind=%s", kind, exc_info=error)
+
+    async def finish(kind: str, cleanup: Awaitable[None]) -> None:
+        nonlocal interrupted
+        try:
+            await cleanup
+        except asyncio.CancelledError:
+            interrupted = True
+        except BaseException as error:
+            LOGGER.error("runtime cleanup failed kind=%s", kind, exc_info=error)
+
+    async def sequence() -> None:
+        for owner, cleanup in pending:
+            await finish(owner, cleanup)
+
+    async def drain() -> None:
+        nonlocal interrupted
+        completed = (
+            asyncio.create_task(sequence())
+            if ordered
+            else asyncio.gather(*(finish(owner, cleanup) for owner, cleanup in pending))
+        )
+        while not completed.done():
+            try:
+                await asyncio.shield(completed)
+            except asyncio.CancelledError:
+                interrupted = True
+        completed.result()
+        if interrupted:
+            raise asyncio.CancelledError
+
+    return drain()

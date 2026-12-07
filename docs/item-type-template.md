@@ -101,6 +101,19 @@ can supply all validation, so a type with no extra domain fields needs no empty
 validator or action module. A package with neither authored nor capability
 validation is rejected.
 
+The emitter capability registers the type with the shared playlist clock. A
+type with its own sound fields, such as radio, can use `playback_capability()`
+directly. The first active package starts the clock and the last one stops it.
+Playback state belongs to each item and deletion releases its playhead.
+
+A capability's synchronous `runtime_factory(services, kind)` acquires idle
+resources through `services.registration` and returns a `RuntimeHooks` record.
+Start and item removal run in declared capability order followed by the authored
+runtime. Shutdown drains all owners in reverse order. Other hooks require a
+single provider. Use `override_runtime_hooks` to explicitly replace one
+capability hook with the type's authored hook. The grid checks these contracts
+when constructing the package and rolls back idle registrations on failure.
+
 For reactive or timed behavior, declare `runtime_factory` and return typed
 `event_subscriptions` from the runtime. Use `RuntimeTasks` for owned delays and
 cadence, and `services.proximity.watch` for indexed enter/exit transitions. Event
