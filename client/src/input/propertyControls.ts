@@ -76,7 +76,7 @@ export function announcePropertyAdjustment(
 /** Step a numeric text editor using the same formatting, cursor, and feedback contract. */
 export function applyNumericPropertyKey(
   code: string,
-  state: { nicknameInput: string; cursorPos: number },
+  state: TextDraft,
   metadata: PropertyControlMetadata | undefined,
   feedback: {
     setReplaceTextOnNextType: (replace: boolean) => void;
@@ -210,3 +210,4 @@ export function validateNumericPropertyInput(
   const anchor = range.anchor ?? range.min;
   return { ok: true, value: Number(formatSteppedNumber(snapNumberToStep(parsed, range.step, anchor), range.step)) };
 }
+import type { TextDraft } from '../state/interfaceState';

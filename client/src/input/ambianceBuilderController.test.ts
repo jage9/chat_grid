@@ -93,7 +93,7 @@ describe('ambiance field projections', () => {
     test.choose.mock.lastCall![0].onCancel();
     test.controller.handleAmbianceActions('ArrowDown', 'ArrowDown');
     test.controller.handleAmbianceActions('Enter', 'Enter');
-    test.state.nicknameInput = 'Garden';
+    test.state.ui.nicknameInput = 'Garden';
     test.controller.handleAmbianceEdit('Enter', 'Enter');
     expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'builder_authoring', action: 'set', field: 'name', value: 'Garden' });
     expect(test.area.name).toBe('Courtyard');
@@ -111,14 +111,14 @@ describe('ambiance field projections', () => {
     test.controller.handleAmbianceActions('Space', ' ');
     expect(test.status).toHaveBeenLastCalledWith(expect.stringContaining('Set the elevation where this ambiance is placed.'));
     test.controller.handleAmbianceActions('Enter', 'Enter');
-    expect(test.state.mode).toBe('worldBuilderAmbianceEdit');
-    expect(test.state.nicknameInput).toBe('40');
-    test.state.nicknameInput = '-25';
+    expect(test.state.ui.mode).toBe('worldBuilderAmbianceEdit');
+    expect(test.state.ui.nicknameInput).toBe('40');
+    test.state.ui.nicknameInput = '-25';
     test.status.mockClear();
     test.controller.handleAmbianceEdit('Enter', 'Enter');
     expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'builder_authoring', kind: 'ambiance', action: 'set',
       field: 'floorZ', value: -25, expectedRevision: '1' });
-    expect(test.state.mode).toBe('worldBuilderAmbianceActions');
+    expect(test.state.ui.mode).toBe('worldBuilderAmbianceActions');
     test.area.floorZ = -25;
     test.reply();
     expect(test.status.mock.calls).toEqual([['-25']]);
@@ -128,7 +128,7 @@ describe('ambiance field projections', () => {
     test.reply(false, 'This object changed. Review its current values and try again.');
     expect(test.status).toHaveBeenLastCalledWith('This object changed. Review its current values and try again.');
     test.controller.handleAmbianceActions('Enter', 'Enter');
-    expect(test.state.nicknameInput).toBe('-20');
+    expect(test.state.ui.nicknameInput).toBe('-20');
   });
 
   it('assigns the resource selected from the library against the inspected ambiance revision', () => {
@@ -153,7 +153,7 @@ describe('ambiance field projections', () => {
     test.openArea();
     test.state.ambiances.clear();
     test.controller.handleAmbianceActions('Enter', 'Enter');
-    expect(test.state.mode).toBe('worldBuilderAmbianceList');
+    expect(test.state.ui.mode).toBe('worldBuilderAmbianceList');
     expect(test.status).toHaveBeenLastCalledWith('Ambiance no longer exists.');
   });
 });

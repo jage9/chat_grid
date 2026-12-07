@@ -32,6 +32,17 @@ it('rejects exclusive packet and command ownership conflicts', () => {
   ])).toThrow('Duplicate item command owner');
 });
 
+it('loads declarations without resources and rejects a runtime claim without a runtime', () => {
+  const formatPropertyEcho = vi.fn(() => 'Package detail');
+  const registry = new ItemBehaviorRegistry({} as ItemBehaviorDeps, [{ id: 'shape', order: 1, formatPropertyEcho }]);
+  const item = { type: 'shape' } as import('../../state/gameState').WorldItem;
+  expect(registry.formatPropertyEcho(item, item, 'height', '4')).toBe('Package detail');
+  const ordinary = { ...item, type: 'ordinary' };
+  expect(registry.formatPropertyEcho(ordinary, ordinary, 'height', '4')).toBe('4');
+  expect(() => new ItemBehaviorRegistry({} as ItemBehaviorDeps, [{ id: 'broken', order: 1, modes: ['pianoUse'] }]))
+    .toThrow('Missing item runtime: broken');
+});
+
 it('rolls back all constructed resources when initialization fails, despite cleanup failure', async () => {
   const report = vi.spyOn(console, 'error').mockImplementation(() => {});
   const released: string[] = [];

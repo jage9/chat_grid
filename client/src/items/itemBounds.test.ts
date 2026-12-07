@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { getNearestItemPosition, isItemOnFloor, itemOccupiesPosition, type WorldItem } from './gameState';
+import type { WorldItem } from '../state/gameState';
+import { getNearestItemPosition, isItemOnFloor, itemOccupiesPosition } from './itemGeometry';
 
 const widget = { x: -5, y: 2, z: 0, endX: 4, endY: 8, endZ: 40, params: {}, occupiedOffsets: [{ x: 0, y: 0 }] } as WorldItem;
 

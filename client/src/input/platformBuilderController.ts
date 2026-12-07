@@ -23,9 +23,9 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
   const requests = createAuthoringRequests<Property>('platform');
   let platforms: Platform[] = [];
   let effectsChild: { field: string; lease: EffectEditorLease } | undefined;
-  const fieldEditor = createFieldEditorSession({ state: deps.state, status: deps.updateStatus,
+  const fieldEditor = createFieldEditorSession({ state: deps.state.ui, status: deps.updateStatus,
     cue: ok => ok ? deps.blip() : deps.cancel(), setReplace: deps.setReplaceTextOnNextType,
-    text: deps.applyTextInputEdit, enter: () => { deps.state.mode = 'worldBuilderPlatformEdit'; } });
+    text: deps.applyTextInputEdit, enter: () => { deps.state.ui.mode = 'worldBuilderPlatformEdit'; } });
   const metadata = (property: Property) => editRows().find((row) => row.id === property)!;
   const editRows = () => selectedId ? deps.state.platforms.get(selectedId)?.editor?.fields ?? [] : draftFields.length ? draftFields : builderRows(deps.state.builderCatalog, 'platform', 'draft');
   function propertyAtIndex(): Property | undefined {
@@ -53,7 +53,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
   function allowed(): boolean {
     if (builderCategoryPresent(deps.state.builderCatalog, 'platform')) return true;
     fieldEditor.reset();
-    deps.state.mode = 'normal';
+    deps.state.ui.mode = 'normal';
     deps.updateStatus('Platform editing permission required.');
     deps.cancel();
     return false;
@@ -83,7 +83,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     if (!platform) { openList(); return; }
     const rows = entries();
     navigation.reconcile(rows);
-    deps.state.mode = 'worldBuilderPlatformActions';
+    deps.state.ui.mode = 'worldBuilderPlatformActions';
     deps.announceMenuEntry(draft ? 'New platform' : platform.name, rows[navigation.index]?.label ?? 'No properties available.');
   }
 
@@ -98,7 +98,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     platforms = [...deps.state.platforms.values()].sort((a, b) => compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
     navigation.reset();
     navigation.open(listEntries());
-    deps.state.mode = 'worldBuilderPlatformList';
+    deps.state.ui.mode = 'worldBuilderPlatformList';
     deps.announceMenuEntry('Platforms', listEntries()[0].label);
   }
 
@@ -125,10 +125,10 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
       }
       return;
     }
-    if (deps.state.mode === 'worldBuilderPlatformList') {
+    if (deps.state.ui.mode === 'worldBuilderPlatformList') {
       platforms = [...deps.state.platforms.values()].sort((a, b) => compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
       navigation.reconcile(listEntries());
-    } else if ((deps.state.mode === 'worldBuilderPlatformActions' || deps.state.mode === 'worldBuilderPlatformEdit')
+    } else if ((deps.state.ui.mode === 'worldBuilderPlatformActions' || deps.state.ui.mode === 'worldBuilderPlatformEdit')
       && selectedId && !deps.state.platforms.has(selectedId)) {
       openList();
       deps.updateStatus('Platform no longer exists.');
@@ -274,7 +274,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
             },
             select: value => {
               if (!current()) { openList(); deps.updateStatus('Platform no longer exists.'); deps.cancel(); return; }
-              deps.state.mode = 'worldBuilderPlatformActions';
+              deps.state.ui.mode = 'worldBuilderPlatformActions';
               fieldEditor.submitChoice({ id: property, value, revision, active: () => objectId === selectedId && allowed(),
                 submit: () => setProperty(property, value, revision) });
               if (draft) fieldEditor.accepted();
@@ -290,8 +290,8 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
           revision: selectedId ? deps.state.platforms.get(selectedId)?.editor?.revision : undefined,
           metadata: () => metadata(property), active: () => allowed() && !!current(),
           submit: (value, revision) => setProperty(property, value, revision),
-          submitted: () => { deps.state.mode = 'worldBuilderPlatformActions'; if (draft) fieldEditor.accepted(); },
-          cancel: () => { deps.state.mode = 'worldBuilderPlatformActions'; navigation.reconcile(entries()); deps.updateStatus(entries()[navigation.index]?.label ?? 'No properties available.'); },
+          submitted: () => { deps.state.ui.mode = 'worldBuilderPlatformActions'; if (draft) fieldEditor.accepted(); },
+          cancel: () => { deps.state.ui.mode = 'worldBuilderPlatformActions'; navigation.reconcile(entries()); deps.updateStatus(entries()[navigation.index]?.label ?? 'No properties available.'); },
         });
       } else if (draft) {
         const requestId = beginRequest('add');
@@ -309,7 +309,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
             deps.cancel();
             return;
           }
-          deps.state.mode = 'worldBuilderPlatformActions';
+          deps.state.ui.mode = 'worldBuilderPlatformActions';
           const requestId = beginRequest('delete');
           deps.send({ type: 'platform_delete', platformId: id, requestId, expectedRevision: revision });
         }, onCancel: () => { if (confirmationSession === requests.session) openActions(); } });
@@ -330,8 +330,8 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     handleActionResult(message: { ok: boolean; message: string; platformId?: string; requestId?: string; draft?: PlatformDraft | null; fields?: BuilderField[] | null }) {
       const operation = requests.takeResult(message.requestId);
       if (!operation) return;
-      const inEditor = deps.state.mode === 'worldBuilderPlatformActions' || deps.state.mode === 'worldBuilderPlatformEdit'
-        || (operation.kind === 'add' && deps.state.mode === 'worldBuilderPlatformList');
+      const inEditor = deps.state.ui.mode === 'worldBuilderPlatformActions' || deps.state.ui.mode === 'worldBuilderPlatformEdit'
+        || (operation.kind === 'add' && deps.state.ui.mode === 'worldBuilderPlatformList');
       if (operation.session !== requests.session || !inEditor) { requests.clearSteps(); return; }
       if (!message.ok) {
         if (operation.kind === 'update') requests.discardProperty(operation.property);

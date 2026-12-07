@@ -9,6 +9,7 @@ import {
   resolveSpatialMix,
 } from '../../../audio/spatial';
 import { normalizeAcousticMix, type AcousticMix } from '../../../audio/acoustics';
+import { elevatorCarPosition } from './geometry';
 
 type ElevatorOutput = {
   adapter: MediaAdapter;
@@ -48,7 +49,8 @@ export function shouldPlayElevatorAmbience(
 ): boolean {
   if (item.type !== 'elevator') return false;
   if (occupiedElevatorId === item.id) return true;
-  return Math.hypot(item.x - listenerPosition.x, item.y - listenerPosition.y, (item.elevatorTravelZ ?? Number(item.params.currentZ)) - listenerPosition.z)
+  const car = elevatorCarPosition(item);
+  return Math.hypot(car.x - listenerPosition.x, car.y - listenerPosition.y, car.z - listenerPosition.z)
     <= Math.max(1, range || hearingRadius) + SUBSCRIBE_PRELOAD_SQUARES;
 }
 
@@ -189,7 +191,7 @@ export class ElevatorAudioRuntime {
         continue;
       }
       const inside = occupiedElevatorId === item.id;
-      const currentZ = (item.elevatorTravelZ ?? Number(item.params.currentZ));
+      const car = elevatorCarPosition(item);
       const spatialConfig = this.getSpatialConfig(item);
       const mix = inside
         ? resolveSpatialMix({
@@ -201,9 +203,9 @@ export class ElevatorAudioRuntime {
             nearFieldCenterPan: true,
           })
         : resolveSpatialMix({
-            dx: item.x - playerPosition.x,
-            dy: item.y - playerPosition.y,
-            dz: currentZ - playerPosition.z,
+            dx: car.x - playerPosition.x,
+            dy: car.y - playerPosition.y,
+            dz: car.z - playerPosition.z,
             range: Math.max(1, spatialConfig.range || hearingRadius),
             nearFieldDistance: 1,
             nearFieldCenterPan: true,

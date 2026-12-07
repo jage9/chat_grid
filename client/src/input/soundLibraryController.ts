@@ -1,4 +1,4 @@
-﻿import type { GameMode } from '../state/gameState';
+﻿import type { GameMode } from '../state/interfaceState';
 import { createAudioElement, type MediaAdapter } from '../audio/mediaAdapter';
 import type { CommandDescriptor } from './commandTypes';
 import type { ConfirmationRequest } from './confirmationController';

@@ -3,7 +3,7 @@ import { movementInterval, resolveMovementIntent, type MovementIntent } from './
 
 type ClimbDirection = 'up' | 'down';
 type Dependencies = {
-  state: { keysPressed: Record<string, boolean>; player: { lastMoveTime: number } };
+  state: { ui: Pick<InterfaceState, 'keysPressed'>; player: { lastMoveTime: number } };
   blocked: () => boolean;
   hasMovementFocus: () => boolean;
   policy: () => MovementPolicy | null;
@@ -27,7 +27,7 @@ export function createMovementController(deps: Dependencies) {
     if (deps.blocked()) { clear(); return; }
     const intent: MovementIntent | null = pendingClimb
       ? { type: 'climb', direction: pendingClimb }
-      : deps.hasMovementFocus() ? resolveMovementIntent(deps.state.keysPressed, deps.relativeToFacing()) : null;
+      : deps.hasMovementFocus() ? resolveMovementIntent(deps.state.ui.keysPressed, deps.relativeToFacing()) : null;
     if (!intent) return;
     if (intent.type === 'climb' && !deps.canClimb(intent.direction)) { clear(); return; }
     const now = deps.now();
@@ -41,7 +41,7 @@ export function createMovementController(deps: Dependencies) {
   }
 
   function requestClimb(direction: ClimbDirection): void {
-    if (deps.hasMovementFocus() && deps.state.keysPressed.PageUp && deps.state.keysPressed.PageDown) { clear(); return; }
+    if (deps.hasMovementFocus() && deps.state.ui.keysPressed.PageUp && deps.state.ui.keysPressed.PageDown) { clear(); return; }
     if (deps.blocked() || !deps.canClimb(direction)) return;
     pendingClimb = direction;
     update();
@@ -51,3 +51,4 @@ export function createMovementController(deps: Dependencies) {
     reset: () => { clear(); previousInterval = 0; deps.state.player.lastMoveTime = 0; },
   };
 }
+import type { InterfaceState } from '../state/interfaceState';

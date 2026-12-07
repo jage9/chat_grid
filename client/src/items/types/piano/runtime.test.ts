@@ -1,3 +1,4 @@
+import { InterfaceState } from '../../../state/interfaceState';
 import { applyServerItemUiDefinitions } from '../../itemRegistry';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AcousticMix } from '../../../audio/acoustics';
@@ -68,7 +69,7 @@ function setup() {
     sfxUiCancel: vi.fn(),
   };
   const state = {
-    mode: 'normal' as const,
+    ui: new InterfaceState(),
     peers: new Map(),
     items,
     player: { id: 'listener', x: listener.x, y: listener.y, z: listener.z, acousticZoneId: listener.acousticZoneId },
@@ -333,10 +334,10 @@ describe('server-owned piano session lifetime', () => {
     const { controller, item, state, signalingSend } = setup();
     await controller.startUseMode(item.id, 'fresh');
     controller.onSessionClosed({ kind: 'piano', itemId: item.id, sessionId: 'old', reason: '' });
-    expect(state.mode).toBe('pianoUse');
-    (state as { mode: string }).mode = 'itemPropertyEdit';
+    expect(state.ui.mode).toBe('pianoUse');
+    state.ui.mode = 'itemPropertyEdit';
     controller.onSessionClosed({ kind: 'piano', itemId: item.id, sessionId: 'fresh', reason: '' });
-    expect(state.mode).toBe('itemPropertyEdit');
+    expect(state.ui.mode).toBe('itemPropertyEdit');
     expect(signalingSend).not.toHaveBeenCalled();
     controller.stopUseMode(); expect(signalingSend).not.toHaveBeenCalled();
   });

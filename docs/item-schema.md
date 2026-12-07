@@ -403,4 +403,9 @@ limits and conflict checks remain server-owned even when a client bypasses UI.
 
 Elevator snapshots may carry `elevatorTravelZ`, the transient server height during travel. It is excluded from persisted item records and checkpoints. The saved `params.currentZ` continues to identify the last completed stop for recovery.
 
+The client item registry supplies the elevator's served floors to the map and
+its nearest stop to placed item audio. Cabin ambience follows the transient
+car position. An accepted stop-list update can announce the new parked height
+alongside the projected list.
+
 Coordinate fields use the shared transactional editor for complete tuple entry and individual axes. Teleporter destination persistence remains the canonical x, y, z string; axis draft edits never mutate persisted state before Save.

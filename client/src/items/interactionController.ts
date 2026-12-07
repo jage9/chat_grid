@@ -6,7 +6,8 @@ import type { MobileTextEntry } from '../input/mobileController';
 import type { IncomingMessage, OutgoingMessage, ItemInteractionView, ItemInteractionAction } from '../network/protocol';
 import { type GameState } from '../state/gameState';
 type Deps = {
-  state: Pick<GameState, 'mode' | 'items' | 'nicknameInput' | 'cursorPos'> & {
+  state: Pick<GameState, 'items'> & {
+    ui: Pick<GameState['ui'], 'mode' | 'nicknameInput' | 'cursorPos'>;
     player: Pick<GameState['player'], 'id' | 'x' | 'y' | 'z'>;
   };
   send: (message: OutgoingMessage) => void;
@@ -30,10 +31,10 @@ export function createInteractionController(deps: Deps) {
     requestId: string;
     text?: string;
   } | null = null;
-  const fieldEditor = createFieldEditorSession({ state: deps.state, status: deps.status,
+  const fieldEditor = createFieldEditorSession({ state: deps.state.ui, status: deps.status,
     cue: ok => ok ? deps.blip() : deps.cancel(), setReplace: deps.setReplaceTextOnNextType,
     text: (code, key, limit, ctrlKey = false) => deps.applyTextInputEdit(code, key, limit, ctrlKey),
-    enter: () => { deps.state.mode = 'itemInteractionText'; } });
+    enter: () => { deps.state.ui.mode = 'itemInteractionText'; } });
   function navigation(next = view): MenuCursor {
     if (!next) throw new Error('No interaction view is open.');
     let cursor = menus.get(next.id);
@@ -51,12 +52,12 @@ export function createInteractionController(deps: Deps) {
     menus.clear();
   }
   function close(notify = true): void {
-    const ownedMode = deps.state.mode === 'itemInteraction' || deps.state.mode === 'itemInteractionText';
+    const ownedMode = deps.state.ui.mode === 'itemInteraction' || deps.state.ui.mode === 'itemInteractionText';
     reset(notify);
     if (ownedMode) {
-      deps.state.mode = 'normal';
-      deps.state.nicknameInput = '';
-      deps.state.cursorPos = 0;
+      deps.state.ui.mode = 'normal';
+      deps.state.ui.nicknameInput = '';
+      deps.state.ui.cursorPos = 0;
     }
   }
   function closed(message: Extract<IncomingMessage, { type: 'item_session_closed' }>): boolean {
@@ -86,7 +87,7 @@ export function createInteractionController(deps: Deps) {
     if (next.kind === 'text') {
       fieldEditor.open({ id: next.id, label: next.title, value: next.value, trim: false, replace: false,
         metadata: () => view === next ? { valueType: 'text', maxLength: next.maxLength } : undefined,
-        active: () => view === next && deps.state.mode === 'itemInteractionText',
+        active: () => view === next && deps.state.ui.mode === 'itemInteractionText',
         submit: value => next.submit ? send(next.submit, String(value)) : false,
         submitted: () => {}, cancel: () => { if (pending) return false; back(); } });
     } else if (next.kind === 'confirm') {
@@ -96,7 +97,7 @@ export function createInteractionController(deps: Deps) {
           deps.confirm(request); return () => { deps.closeConfirmation(request); };
         }, select: () => { if (next.submit) send(next.submit); }, cancel: back });
     } else {
-      fieldEditor.reset(); deps.state.mode = 'itemInteraction';
+      fieldEditor.reset(); deps.state.ui.mode = 'itemInteraction';
       deps.status(next.rows[navigation().index]?.label ?? next.message ?? next.title);
     }
   }
@@ -115,18 +116,18 @@ export function createInteractionController(deps: Deps) {
     }
     if (!message.ok) {
       if (submitted?.text !== undefined && fieldEditor.reject(message.message)) return;
-      if (view?.kind === 'confirm' && deps.state.mode === 'confirmYesNo')
+      if (view?.kind === 'confirm' && deps.state.ui.mode === 'confirmYesNo')
         present(view);
       deps.status(message.message);
       deps.cancel();
       return;
     }
     fieldEditor.accepted();
-    if (submitted?.text !== undefined && deps.state.nicknameInput !== submitted.text) {
+    if (submitted?.text !== undefined && deps.state.ui.nicknameInput !== submitted.text) {
       deps.status(message.message);
       return;
     }
-    const mayPresent = itemId === null || deps.state.mode === 'itemInteraction' || deps.state.mode === 'itemInteractionText' || (view?.kind === 'confirm' && deps.state.mode === 'confirmYesNo');
+    const mayPresent = itemId === null || deps.state.ui.mode === 'itemInteraction' || deps.state.ui.mode === 'itemInteractionText' || (view?.kind === 'confirm' && deps.state.ui.mode === 'confirmYesNo');
     itemId = message.itemId;
     sessionId = message.sessionId ?? null;
     version = deps.state.items.get(itemId)?.version;
@@ -143,7 +144,7 @@ export function createInteractionController(deps: Deps) {
     const item = deps.state.items.get(itemId);
     // Refresh only read-only lists. Text and confirmation retain their original
     // opaque conflict context, even if another visitor changes the item.
-    if (deps.state.mode === 'itemInteraction' && item && view?.kind === 'list' && view.refresh && !pending && item.version !== version) {
+    if (deps.state.ui.mode === 'itemInteraction' && item && view?.kind === 'list' && view.refresh && !pending && item.version !== version) {
       version = item.version;
       send(view.refresh);
     }
@@ -183,7 +184,7 @@ export function createInteractionController(deps: Deps) {
     return true;
   }
   function textEntry(): MobileTextEntry | null {
-    const entry = deps.state.mode === 'itemInteractionText' && view?.kind === 'text' ? fieldEditor.getTextEntry() : null;
+    const entry = deps.state.ui.mode === 'itemInteractionText' && view?.kind === 'text' ? fieldEditor.getTextEntry() : null;
     return entry && view ? { ...entry, submitLabel: view.submitLabel } : null;
   }
   return { reset, result, closed, reconcile, commands, handleInput, textEntry };

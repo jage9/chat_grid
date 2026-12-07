@@ -13,7 +13,8 @@ import type { AcousticMix } from '../../../audio/acoustics';
 import type { SpatialAudioPosition } from '../../../audio/audioEngine';
 import { type CommandDescriptor, type ModeInput } from '../../../input/commandTypes';
 import { type IncomingMessage, type OutgoingMessage } from '../../../network/protocol';
-import { type GameMode, type WorldItem } from '../../../state/gameState';
+import { type WorldItem } from '../../../state/gameState';
+import type { GameMode, InterfaceState } from '../../../state/interfaceState';
 
 
 
@@ -55,7 +56,7 @@ type HelpData = {
 
 type PianoControllerDeps = {
   state: {
-    mode: GameMode;
+    ui: Pick<InterfaceState, 'mode'>;
     items: Map<string, WorldItem>;
     peers: ReadonlyMap<string, { acousticZoneId: string }>;
     player: { id: string | null; x: number; y: number; z: number; acousticZoneId: string };
@@ -130,7 +131,7 @@ export class PianoController {
     this.activePianoHeldOrder.length = 0;
     this.activePianoMonophonicKey = null;
     this.controls = [];
-    this.deps.state.mode = 'pianoUse';
+    this.deps.state.ui.mode = 'pianoUse';
     await this.deps.audio.ensureContext();
     if (this.useSession !== session || this.activePianoItemId !== itemId) return;
     this.deps.updateStatus(`using ${item.title}, press question mark for help.`);
@@ -147,7 +148,7 @@ export class PianoController {
     this.useSession += 1;
     this.activePianoItemId = null;
     this.controls = [];
-    if (this.deps.state.mode === 'pianoUse') this.deps.state.mode = 'normal';
+    if (this.deps.state.ui.mode === 'pianoUse') this.deps.state.ui.mode = 'normal';
     if (announce) {
       this.deps.updateStatus('Stopped piano.');
       this.deps.audio.sfxUiCancel();
@@ -201,7 +202,7 @@ export class PianoController {
     }
     const itemId = this.activePianoItemId;
     if (!itemId) {
-      this.deps.state.mode = 'normal';
+      this.deps.state.ui.mode = 'normal';
       return;
     }
     const item = this.deps.state.items.get(itemId);
@@ -621,7 +622,7 @@ export class PianoController {
   private executeCommand(commandId: PianoModeCommandId): boolean {
     const itemId = this.activePianoItemId;
     if (!itemId) {
-      this.deps.state.mode = 'normal';
+      this.deps.state.ui.mode = 'normal';
       return false;
     }
     if (commandId === 'openHelp') {

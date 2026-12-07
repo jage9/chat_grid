@@ -5,7 +5,7 @@ import type { WallStructure } from '../state/gameState';
 import type { OptionSelectorRequest } from './optionSelector';
 import type { ConfirmationRequest } from './confirmationController';
 import { createDoorSettingsController } from './doorSettingsController';
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import type { MobileTextEntry } from './mobileController';
 import { acceptsPinInput, type PinPolicy } from '../state/pinPolicy';
 import type { DoorActionTarget } from '../state/doorActions';

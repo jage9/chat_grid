@@ -1,6 +1,6 @@
 import type { CoordinateEditorRequest } from './coordinateEditor';
 import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import type { MobileTextEntry } from './mobileController';
 import { createMenuCursor } from './menuCursor';
 import { createFieldEditorSession } from './fieldEditorSession';

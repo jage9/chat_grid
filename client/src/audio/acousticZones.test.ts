@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorldItem } from '../state/gameState';
+import { resolveWorldItemSourcePosition } from './worldItemPosition';
 import {
   worldItemAcousticZoneId,
 } from './acousticZones';
@@ -28,7 +29,7 @@ describe('acoustic placement identities', () => {
     const car = elevator('door_open', 40);
     car.params.floorZs = [0, 40];
     const state = { player: { id: 'local', z: 40, acousticZoneId: 'floor:40' }, peers: new Map() };
-    expect(worldItemAcousticZoneId(car, state)).toBe('floor:40');
+    expect(worldItemAcousticZoneId(car, state, resolveWorldItemSourcePosition(car, state.player.z).z)).toBe('floor:40');
     const carried = { ...car, carrierId: 'rider' };
     state.peers.set('rider', { acousticZoneId: 'elevator:other' });
     expect(worldItemAcousticZoneId(carried, state)).toBe('elevator:other');

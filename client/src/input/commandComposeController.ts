@@ -1,5 +1,5 @@
 import type { OutgoingMessage, TextCommand } from '../network/protocol';
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import { ChatSubmissionController } from './chatSubmission';
 import type { CommandPrompt } from './commandText';
 import { createTextEditorSession, type TextEditorDependencies } from './textEditorSession';

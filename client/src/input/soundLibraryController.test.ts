@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { incomingMessageSchema } from '../network/protocol';
 import type { SoundLibraryRequest, SoundLibraryResult } from '../network/soundLibraryProtocol';
 import { createSoundLibraryController } from './soundLibraryController';
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import { applyTextInput, shouldReplaceCurrentText } from './textInput';
 import type { ConfirmationRequest } from './confirmationController';
 

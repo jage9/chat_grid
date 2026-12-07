@@ -2,7 +2,8 @@ import { createMenuCursor, type MenuCursor } from '../input/menuCursor';
 import { createOwnedInteraction } from '../input/ownedInteraction';
 import type { ConfirmationRequest } from '../input/confirmationController';
 import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
-import type { GameMode, SelectionContext, WorldItem } from '../state/gameState';
+import type { SelectionContext, WorldItem } from '../state/gameState';
+import type { GameMode, InterfaceState } from '../state/interfaceState';
 import type { ItemAction } from './itemActionRequests';
 
 type ItemManagementAction = 'delete' | 'transfer' | 'hand' | 'duplicate';
@@ -35,7 +36,7 @@ type ItemControllerDeps = {
   propertyNavigation: MenuCursor;
   onBeginProperties?: () => void;
   state: {
-    mode: GameMode;
+    ui: Pick<InterfaceState, 'mode'>;
     selectionContext: SelectionContext;
     selectedItemIds: string[];
     selectedItemId: string | null;
@@ -133,7 +134,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   }
 
   function closeItemManagement(returnMode: GameMode = 'normal'): void {
-    deps.state.mode = returnMode;
+    deps.state.ui.mode = returnMode;
     resetItemManagementState();
   }
 
@@ -142,7 +143,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       closeItemManagement(itemManagementReturnMode);
     } else {
       resetItemManagementTargetSelection();
-      deps.state.mode = 'itemManageOptions';
+      deps.state.ui.mode = 'itemManageOptions';
     }
     deps.updateStatus(message ?? managementRows()[managementNavigation.index]?.label ?? 'Cancelled.');
   }
@@ -178,7 +179,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       deps.sfxUiCancel();
       return;
     }
-    deps.state.mode = 'selectItem';
+    deps.state.ui.mode = 'selectItem';
     deps.state.selectionContext = context;
     deps.state.selectedItemIds = items.map((item) => item.id);
     selectionNavigation.open(selectionRows());
@@ -202,7 +203,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     itemManagementSelectedItemId = item.id;
     itemManagementOptions = options;
     managementNavigation.open(managementRows());
-    deps.state.mode = 'itemManageOptions';
+    deps.state.ui.mode = 'itemManageOptions';
     deps.announceMenuEntry('Items', itemManagementOptions[0].label);
   }
 
@@ -218,7 +219,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       return;
     }
     itemManagementTargetAction = action;
-    deps.state.mode = 'itemManageOptions';
+    deps.state.ui.mode = 'itemManageOptions';
     deps.signalingSend(action === 'hand'
       ? { type: 'item_hand_targets', itemId: item.id }
       : { type: 'item_transfer_targets', itemId: item.id });
@@ -236,7 +237,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     const item = getManagementActionItem(itemId, action);
     if (!item) return;
     resetItemManagementState();
-    itemManagementReturnMode = deps.state.mode;
+    itemManagementReturnMode = deps.state.ui.mode;
     itemManagementSelectedItemId = item.id;
     startManagementAction(item, action);
   }
@@ -260,14 +261,14 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     deps.onBeginProperties?.();
     itemPropertiesShowAll = showAll;
     deps.state.selectedItemId = item.id;
-    deps.state.mode = 'itemProperties';
+    deps.state.ui.mode = 'itemProperties';
     deps.state.editingPropertyKey = null;
     deps.state.itemPropertyKeys = showAll ? deps.getInspectItemPropertyKeys(item) : deps.getEditableItemPropertyKeys(item);
     deps.propertyNavigation.open(deps.state.itemPropertyKeys.map(id => ({ id })));
     if (deps.state.itemPropertyKeys.length === 0) {
       deps.updateStatus('No properties available.');
       deps.sfxUiCancel();
-      deps.state.mode = 'normal';
+      deps.state.ui.mode = 'normal';
       deps.state.selectedItemId = null;
       return;
     }
@@ -292,7 +293,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
 
   function reconcileAccess(): void {
     const itemId = deps.state.selectedItemId;
-    if (!itemId || !['itemProperties', 'itemPropertyEdit', 'optionSelect', 'coordinateEditor', 'coordinateAxisEdit'].includes(deps.state.mode)) return;
+    if (!itemId || !['itemProperties', 'itemPropertyEdit', 'optionSelect', 'coordinateEditor', 'coordinateAxisEdit'].includes(deps.state.ui.mode)) return;
     const action = itemPropertiesShowAll ? 'inspect' : 'edit';
     deps.requestActions(itemId, () => {
       if (deps.state.selectedItemId !== itemId || deps.getActions(itemId).some(row => row.id === action)) return;
@@ -300,7 +301,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       deps.state.selectedItemId = null;
       deps.state.editingPropertyKey = null;
       deps.state.itemPropertyKeys = [];
-      deps.state.mode = 'normal';
+      deps.state.ui.mode = 'normal';
       deps.updateStatus('This item action is no longer available.');
       deps.sfxUiCancel();
     });
@@ -308,7 +309,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
 
   function handleItemTargets(action: ItemManagementTargetAction, message: ItemTargetResponse): void {
     if (
-      deps.state.mode !== 'itemManageOptions' ||
+      deps.state.ui.mode !== 'itemManageOptions' ||
       itemManagementSelectedItemId !== message.itemId ||
       itemManagementTargetAction !== action
     ) {
@@ -325,7 +326,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       return;
     }
     targetNavigation.open(targetRows());
-    deps.state.mode = 'itemManageTransferUser';
+    deps.state.ui.mode = 'itemManageTransferUser';
     deps.announceMenuEntry('Users', transferTargetLabel(itemManagementTransferTargets[0]));
   }
 
@@ -339,7 +340,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
 
   function handleSelectItemModeInput(code: string, key: string): void {
     if (deps.state.selectedItemIds.length === 0) {
-      deps.state.mode = 'normal';
+      deps.state.ui.mode = 'normal';
       deps.state.selectionContext = null;
       return;
     }
@@ -353,12 +354,12 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     if (control.type === 'select') {
       const selected = deps.state.items.get(selectionNavigation.selectedId ?? '');
       if (!selected) {
-        deps.state.mode = 'normal';
+        deps.state.ui.mode = 'normal';
         deps.state.selectionContext = null;
         return;
       }
       const context = deps.state.selectionContext;
-      deps.state.mode = 'normal';
+      deps.state.ui.mode = 'normal';
       deps.state.selectionContext = null;
       if (context === 'pickupDrop') {
         deps.pickupDropItem(selected);
@@ -390,7 +391,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       return;
     }
     if (control.type === 'cancel') {
-      deps.state.mode = 'normal';
+      deps.state.ui.mode = 'normal';
       deps.state.selectionContext = null;
       deps.updateStatus('Cancelled.');
       deps.sfxUiCancel();
@@ -406,13 +407,13 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       return;
     }
     if (!itemManagementSelectedItemId) {
-      deps.state.mode = 'normal';
+      deps.state.ui.mode = 'normal';
       resetItemManagementState();
       return;
     }
     const item = deps.state.items.get(itemManagementSelectedItemId);
     if (!item) {
-      deps.state.mode = 'normal';
+      deps.state.ui.mode = 'normal';
       resetItemManagementState();
       deps.updateStatus('Item no longer exists.');
       deps.sfxUiCancel();
@@ -449,7 +450,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       return;
     }
     if (control.type === 'cancel') {
-      deps.state.mode = 'normal';
+      deps.state.ui.mode = 'normal';
       resetItemManagementState();
       deps.updateStatus('Cancelled.');
       deps.sfxUiCancel();
@@ -458,7 +459,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
 
   function handleItemManageTransferUserModeInput(code: string, key: string): void {
     if (
-      deps.state.mode !== 'itemManageTransferUser' ||
+      deps.state.ui.mode !== 'itemManageTransferUser' ||
       !itemManagementSelectedItemId ||
       !itemManagementTargetAction ||
       itemManagementTransferTargets.length === 0
@@ -478,7 +479,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       }
       const targetAction = itemManagementTargetAction;
       if (targetAction === 'hand') {
-        deps.state.mode = 'normal';
+        deps.state.ui.mode = 'normal';
         deps.signalingSend({
           type: 'item_hand',
           itemId: item.id,

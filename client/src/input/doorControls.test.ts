@@ -224,7 +224,7 @@ describe('door controls', () => {
 function interactionSetup() {
   const send = vi.fn();
   const status = vi.fn();
-  let mode: import('../state/gameState').GameMode = 'normal';
+  let mode: import('../state/interfaceState').GameMode = 'normal';
   const setMode = vi.fn((value: typeof mode) => { mode = value; });
   const controls = createDoorControls({ sendBuilder: vi.fn(), getFields: () => sharedDoorFields,
     send, status, setMode, getMode: () => mode,

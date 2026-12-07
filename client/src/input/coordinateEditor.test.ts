@@ -4,7 +4,7 @@ import { createCoordinateEditor, type CoordinateEditorRequest } from './coordina
 import { applyTextInput, shouldReplaceCurrentText } from './textInput';
 
 function setup(metadata?: CoordinateEditorRequest['metadata']) {
-  const state = createInitialState(), status = vi.fn(), submit = vi.fn(), close = vi.fn();
+  const state = createInitialState().ui, status = vi.fn(), submit = vi.fn(), close = vi.fn();
   let replaceOnType = false;
   const replace = vi.fn((value: boolean) => { replaceOnType = value; });
   const focus = vi.fn();

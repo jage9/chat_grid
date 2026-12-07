@@ -12,14 +12,14 @@ function setup(kind = 'whiteboard') {
   const item = { id: 'item', type: kind, title: 'Example', x: state.player.x, y: state.player.y, z: state.player.z, params: {}, version: 1, occupiedOffsets: [{ x: 0, y: 0 }] } as WorldItem;
   state.items.set(item.id, item);
   const status = vi.fn(), send = vi.fn(), applyTextInputEdit = vi.fn();
-  const confirmation = createConfirmationController({ state, announceMenuEntry: status, updateStatus: status, blip: vi.fn(), cancel: vi.fn() });
+  const confirmation = createConfirmationController({ state: state.ui, announceMenuEntry: status, updateStatus: status, blip: vi.fn(), cancel: vi.fn() });
   const controller = createInteractionController({ state, send, status, confirm: confirmation.open, closeConfirmation: confirmation.close, blip: vi.fn(), cancel: vi.fn(), applyTextInputEdit, setReplaceTextOnNextType: vi.fn() });
   const show = (view: unknown, requestId?: string, ok = true, message = '') => {
     const projected = view ? itemInteractionViewSchema.parse(view) : null;
     controller.result({ type: 'item_interaction_result', itemId: 'item', requestId, ok, message, sessionId: 'session', view: projected, close: false });
     return projected;
   };
-  const input = (code: string, key = '', shiftKey = false) => controller.handleInput(state.mode, { code, key, shiftKey, ctrlKey: false });
+  const input = (code: string, key = '', shiftKey = false) => controller.handleInput(state.ui.mode, { code, key, shiftKey, ctrlKey: false });
   return { state, item, status, send, controller, show, input, confirmation, applyTextInputEdit };
 }
 const action = { id: 'write', data: {} };
@@ -51,12 +51,12 @@ describe('server-authored ordinary interactions', () => {
     const t = setup(); t.show(list); const command = t.controller.commands()[0];
     t.show({ id: 'confirm', kind: 'confirm', title: 'Commit?', submit: { id: 'commit' } }); t.controller.reset(false);
     t.confirmation.handleInput('ArrowDown', ''); t.confirmation.handleInput('Enter', ''); command.run();
-    expect(t.send).not.toHaveBeenCalled(); expect(t.state.mode).toBe('normal');
+    expect(t.send).not.toHaveBeenCalled(); expect(t.state.ui.mode).toBe('normal');
   });
   it.each(['whiteboard', 'second-fixture'])('reuses list, text, confirmation and results for %s', kind => {
     const t = setup(kind);
     t.show(list);
-    expect(t.state.mode).toBe('itemInteraction');
+    expect(t.state.ui.mode).toBe('itemInteraction');
     t.input('Space');
     expect(t.status).toHaveBeenLastCalledWith('Write a message.');
     t.input('Enter', '', true);
@@ -65,26 +65,26 @@ describe('server-authored ordinary interactions', () => {
     expect(t.controller.textEntry()?.maxLength).toBe(17);
     t.input('KeyX', 'x');
     expect(t.applyTextInputEdit).toHaveBeenCalledWith('KeyX', 'x', 17, false);
-    t.state.nicknameInput = 'New';
+    t.state.ui.nicknameInput = 'New';
     t.input('Enter');
     expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'New', action: editor.submit }));
     t.show({ id: 'confirm', kind: 'confirm', title: 'Save?', message: 'Confirm this change?', submit: { id: 'commit' }, back: { id: 'read' } }, 'interaction-2');
-    expect(t.state.mode).toBe('confirmYesNo');
+    expect(t.state.ui.mode).toBe('confirmYesNo');
     t.confirmation.handleInput('Enter', ''); // No is the default, so no commit.
     expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ action: { id: 'read', data: {} } }));
     t.show(list, 'interaction-3');
-    expect(t.state.mode).toBe('itemInteraction');
+    expect(t.state.ui.mode).toBe('itemInteraction');
   });
   it('renders the same second-plugin fixture without a new item mode', () => { const t = setup('widget'); t.show(reusableView); t.input('Enter'); expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ action: reusableView.rows[0].action })); });
   it('keeps drafts and opaque conflict context on rejection and ignores stale acknowledgements', () => {
     const t = setup();
     t.show(editor);
-    t.state.nicknameInput = 'My draft';
+    t.state.ui.nicknameInput = 'My draft';
     t.input('Enter');
     t.show(list, 'wrong');
-    expect(t.state.mode).toBe('itemInteractionText');
+    expect(t.state.ui.mode).toBe('itemInteractionText');
     t.show(null, 'interaction-1', false, 'Changed.');
-    expect(t.state.nicknameInput).toBe('My draft');
+    expect(t.state.ui.nicknameInput).toBe('My draft');
     t.input('Enter');
     expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'My draft', action: editor.submit }));
   });
@@ -103,9 +103,9 @@ describe('server-authored ordinary interactions', () => {
     t.show({ id: 'erase', kind: 'confirm', title: 'Erase?', submit: { id: 'erase' } });
     t.state.items.delete('item');
     t.controller.reconcile();
-    expect(t.state.mode).toBe('confirmYesNo');
+    expect(t.state.ui.mode).toBe('confirmYesNo');
     t.controller.closed({ type: 'item_session_closed', kind: 'interaction', itemId: 'item', sessionId: 'session', reason: '' });
-    expect(t.state.mode).toBe('normal');
+    expect(t.state.ui.mode).toBe('normal');
     t.confirmation.handleInput('ArrowDown', '');
     t.confirmation.handleInput('Enter', '');
     expect(t.send).not.toHaveBeenCalled();
@@ -131,14 +131,14 @@ describe('server-authored ordinary interactions', () => {
     expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ action }));
     t.show(list, 'interaction-1');
     t.input('Escape');
-    expect(t.state.mode).toBe('normal');
+    expect(t.state.ui.mode).toBe('normal');
   });
 });
 
 
 describe('authoritative interaction lifecycle', () => {
   it.each(['commandPalette', 'helpView'] as const)('Escape cannot return from %s to an ended session; stale closures preserve it', (mode) => {
-    const t = setup(); t.show(list); t.state.mode = mode;
+    const t = setup(); t.show(list); t.state.ui.mode = mode;
     const routes = { mode, commandPaletteReturnMode: 'itemInteraction' as const, helpViewerReturnMode: 'itemInteraction' as const };
     const packet = { type: 'item_session_closed' as const, kind: 'interaction' as const, itemId: 'item', sessionId: 'old', reason: '' };
     expect(closeItemSessionUi(routes, 'interaction', t.controller.closed(packet))).toEqual(routes);
@@ -152,27 +152,27 @@ describe('authoritative interaction lifecycle', () => {
     t.item.endX = t.item.x + 2;
     t.show(list);
     t.state.player.x++; t.controller.reconcile();
-    expect(t.state.mode).toBe('itemInteraction');
+    expect(t.state.ui.mode).toBe('itemInteraction');
     t.state.player.x += 20; t.controller.reconcile();
-    expect(t.state.mode).toBe('itemInteraction');
+    expect(t.state.ui.mode).toBe('itemInteraction');
     t.controller.closed({ type: 'item_session_closed', kind: 'interaction', itemId: 'item', sessionId: 'old', reason: '' });
-    expect(t.state.mode).toBe('itemInteraction');
+    expect(t.state.ui.mode).toBe('itemInteraction');
     t.controller.closed({ type: 'item_session_closed', kind: 'interaction', itemId: 'item', sessionId: 'session', reason: 'Unavailable.' });
-    expect(t.state.mode).toBe('normal');
+    expect(t.state.ui.mode).toBe('normal');
     expect(t.send).not.toHaveBeenCalled();
     expect(t.status).toHaveBeenLastCalledWith('Unavailable.');
   });
   it('keeps a remote property draft when an older interaction is revoked', () => {
     const t = setup(); t.show(list);
-    t.state.mode = 'itemPropertyEdit'; t.state.nicknameInput = 'Unsaved title'; t.state.cursorPos = 4;
+    t.state.ui.mode = 'itemPropertyEdit'; t.state.ui.nicknameInput = 'Unsaved title'; t.state.ui.cursorPos = 4;
     t.controller.closed({ type: 'item_session_closed', kind: 'interaction', itemId: 'item', sessionId: 'session', reason: '' });
-    expect(t.state.mode).toBe('itemPropertyEdit'); expect(t.state.nicknameInput).toBe('Unsaved title'); expect(t.state.cursorPos).toBe(4);
+    expect(t.state.ui.mode).toBe('itemPropertyEdit'); expect(t.state.ui.nicknameInput).toBe('Unsaved title'); expect(t.state.ui.cursorPos).toBe(4);
   });
   it('does not refresh or reopen a background interaction over a property draft', () => {
     const t = setup(); t.show({ ...list, refresh: { id: 'read' } }); t.input('Enter');
-    t.state.mode = 'itemPropertyEdit'; t.state.nicknameInput = 'Unsaved title';
+    t.state.ui.mode = 'itemPropertyEdit'; t.state.ui.nicknameInput = 'Unsaved title';
     t.show(list, 'interaction-1');
-    expect(t.state.mode).toBe('itemPropertyEdit'); expect(t.state.nicknameInput).toBe('Unsaved title');
+    expect(t.state.ui.mode).toBe('itemPropertyEdit'); expect(t.state.ui.nicknameInput).toBe('Unsaved title');
     t.send.mockClear(); t.item.version++; t.controller.reconcile();
     expect(t.send).not.toHaveBeenCalled();
   });

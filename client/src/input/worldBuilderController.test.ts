@@ -23,7 +23,7 @@ function setup() {
   const send = vi.fn<(packet: OutgoingMessage) => void>();
   const status = vi.fn();
   const announce = vi.fn();
-  const selector = createOptionSelector({ state, announceMenuEntry: announce, updateStatus: status, blip: vi.fn(), cancel: vi.fn() });
+  const selector = createOptionSelector({ state: state.ui, announceMenuEntry: announce, updateStatus: status, blip: vi.fn(), cancel: vi.fn() });
   const choose = vi.fn(selector.open);
   const confirm = vi.fn();
   const controller = createWorldBuilderController({ state, send,
@@ -61,7 +61,7 @@ describe('wall field projections', () => {
   it('keeps direct contact-sound entry when a sound-library picker is unavailable', () => {
     const t = setup(); for (let i = 0; i < 5; i++) t.controller.handleWallActions('ArrowDown', 'ArrowDown');
     t.controller.handleWallActions('Enter', 'Enter'); t.controller.handlePropertyList('ArrowDown', 'ArrowDown'); t.controller.handlePropertyList('ArrowDown', 'ArrowDown');
-    t.controller.handlePropertyList('Enter', 'Enter'); t.state.nicknameInput = '/sounds/contact.ogg'; t.controller.handlePropertyEdit('Enter', 'Enter');
+    t.controller.handlePropertyList('Enter', 'Enter'); t.state.ui.nicknameInput = '/sounds/contact.ogg'; t.controller.handlePropertyEdit('Enter', 'Enter');
     expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'contactSound', value: '/sounds/contact.ogg', expectedRevision: '1' });
   });
 
@@ -69,9 +69,9 @@ describe('wall field projections', () => {
     const t = setup(); for (let i = 0; i < 5; i++) t.controller.handleWallActions('ArrowDown', 'ArrowDown');
     t.controller.handleWallActions('Enter', 'Enter'); t.controller.handlePropertyList('Enter', 'Enter');
     expect(t.controller.getWallTextEntry()).toMatchObject({ label: 'Sound transmission', maxLength: 64 });
-    t.state.nicknameInput = '0.35'; t.controller.handlePropertyEdit('Enter', 'Enter');
+    t.state.ui.nicknameInput = '0.35'; t.controller.handlePropertyEdit('Enter', 'Enter');
     t.state.structures.get('wall')!.soundTransmission = 0.5; t.reply(false, 'Changed.');
-    expect(t.state.mode).toBe('worldBuilderPropertyEdit'); expect(t.state.nicknameInput).toBe('0.35');
+    expect(t.state.ui.mode).toBe('worldBuilderPropertyEdit'); expect(t.state.ui.nicknameInput).toBe('0.35');
     expect(t.status).toHaveBeenLastCalledWith('Changed. Current value: 0.5. Your draft: 0.35.');
     t.controller.handlePropertyEdit('Enter', 'Enter');
     expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'soundTransmission', value: 0.35, expectedRevision: '2' });
@@ -86,7 +86,7 @@ describe('wall field projections', () => {
     t.state.builderCatalog.wall = t.state.builderCatalog.wall.filter(row => row.id !== 'occlusionLowpassHz');
     t.controller.reconcileWalls(); t.reply(); t.send.mockClear(); t.controller.handlePropertyEdit('Enter', 'Enter');
     expect(t.status).toHaveBeenLastCalledWith('This property is no longer editable.');
-    expect(t.state.mode).toBe('worldBuilderPropertyList'); expect(t.send).not.toHaveBeenCalled();
+    expect(t.state.ui.mode).toBe('worldBuilderPropertyList'); expect(t.send).not.toHaveBeenCalled();
   });
 
   it('preserves wall identity through an in-place sort change before normal Enter', () => {
@@ -112,7 +112,7 @@ describe('wall field projections', () => {
     for (let index = 0; index < 5; index++) test.controller.handleWallActions('ArrowDown', 'ArrowDown');
     test.controller.handleWallActions('Enter', 'Enter');
     test.controller.handlePropertyList('Enter', 'Enter');
-    test.state.nicknameInput = '0.35';
+    test.state.ui.nicknameInput = '0.35';
     test.controller.reconcileWalls();
     test.reply();
     test.controller.handlePropertyEdit('Enter', 'Enter');
@@ -122,10 +122,10 @@ describe('wall field projections', () => {
   it('withdraws the open wall choice when the grid removes the category', () => {
     const test = setup();
     test.controller.handleWallActions('Enter', 'Enter');
-    expect(test.state.mode).toBe('optionSelect');
+    expect(test.state.ui.mode).toBe('optionSelect');
     test.state.builderCatalog.root = access.platformOnly;
     test.controller.reconcileAccess();
-    expect(test.state.mode).toBe('normal');
+    expect(test.state.ui.mode).toBe('normal');
     test.selector.handleInput('Enter', 'Enter');
     expect(test.send).not.toHaveBeenCalled();
   });
@@ -137,7 +137,7 @@ describe('wall field projections', () => {
     test.selector.open({ title: 'Audio device', options: [{id: 'headphones', label: 'Headphones'}], onSelect: selected, onCancel: vi.fn() });
     test.state.builderCatalog.root = access.revoked;
     test.controller.reconcileAccess();
-    expect(test.state.mode).toBe('optionSelect');
+    expect(test.state.ui.mode).toBe('optionSelect');
     test.selector.handleInput('Enter', 'Enter');
     expect(selected).toHaveBeenCalledWith('headphones');
     expect(test.send).not.toHaveBeenCalled();
@@ -150,10 +150,10 @@ describe('wall field projections', () => {
     const pending = test.send.mock.lastCall![0] as BuilderAuthoring;
     test.state.builderCatalog.root = [];
     test.controller.reconcileAccess();
-    expect(test.state.mode).toBe('normal');
+    expect(test.state.ui.mode).toBe('normal');
     expect(test.controller.handleAuthoringResult({ type: 'builder_authoring_result', requestId: pending.requestId,
       kind: 'wall', action: 'inspect', ok: true, message: '', targetId: 'wall', revision: 'late' })).toBe(false);
-    expect(test.state.mode).toBe('normal');
+    expect(test.state.ui.mode).toBe('normal');
   });
 
   it('offers Inclines only when the grid projects the incline category', () => {
@@ -167,10 +167,10 @@ describe('wall field projections', () => {
     test.controller.handleRoot('KeyI', 'i');
     expect(test.status).toHaveBeenLastCalledWith('Inclines');
     test.controller.handleRoot('Enter', 'Enter');
-    expect(test.state.mode).toBe('worldBuilderInclineList');
+    expect(test.state.ui.mode).toBe('worldBuilderInclineList');
     expect(test.announce).toHaveBeenLastCalledWith('Inclines', 'Add incline');
     test.controller.inclines.handleList('Escape', 'Escape');
-    expect(test.state.mode).toBe('worldBuilder');
+    expect(test.state.ui.mode).toBe('worldBuilder');
 
     test.state.builderCatalog.root = access.structure.filter((entry) => entry.id !== 'incline');
     test.controller.open();

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { getItemActions } from '../input/itemActions';
-import type { GameMode, SelectionContext, WorldItem } from '../state/gameState';
+import type { SelectionContext, WorldItem } from '../state/gameState';
+import { InterfaceState, type GameMode } from '../state/interfaceState';
 import { createItemInteractionController } from './itemInteractionController';
 import { createMenuCursor } from '../input/menuCursor';
 import { createItemPropertyEditor } from './itemPropertyEditor';
@@ -37,8 +38,7 @@ function createFixture() {
     [ground.id, ground],
   ]);
   const state = {
-    mode: 'normal' as GameMode,
-    nicknameInput: '', cursorPos: 0,
+    ui: new InterfaceState(),
     selectionContext: null as SelectionContext,
     selectedItemIds: [] as string[],
     selectedItemId: null as string | null,
@@ -100,7 +100,7 @@ describe('item interaction controller', () => {
     const t = createFixture(); t.controller.beginItemManagement(t.ground);
     t.controller.handleItemManageOptionsModeInput('KeyD', 'd'); t.controller.handleItemManageOptionsModeInput('Enter', 'Enter');
     const request = t.deps.openConfirmation.mock.lastCall![0]; t.controller.reset();
-    if (reason === 'restore') { t.deps.state.items.clear(); t.deps.state.mode = 'normal'; }
+    if (reason === 'restore') { t.deps.state.items.clear(); t.deps.state.ui.mode = 'normal'; }
     expect(t.deps.closeConfirmation).toHaveBeenCalledExactlyOnceWith(request);
     t.deps.updateStatus.mockClear(); request.onConfirm(); request.onCancel();
     expect(t.deps.signalingSend).not.toHaveBeenCalled(); expect(t.deps.updateStatus).not.toHaveBeenCalled();
@@ -110,7 +110,7 @@ describe('item interaction controller', () => {
     const t = createFixture(); let complete: (() => void) | undefined;
     t.deps.requestActions.mockImplementationOnce((_id, apply) => { complete = apply; });
     t.controller.beginItemManagement(t.ground); t.controller.reset(); complete!();
-    expect(t.deps.state.mode).toBe('normal'); expect(t.deps.announceMenuEntry).not.toHaveBeenCalled();
+    expect(t.deps.state.ui.mode).toBe('normal'); expect(t.deps.announceMenuEntry).not.toHaveBeenCalled();
   });
 
   it('uses one property cursor across inspection refresh and editing after reorder and removal', () => {
@@ -138,7 +138,7 @@ describe('item interaction controller', () => {
     controller.beginItemProperties(ground);
     projections.set(ground.id, []);
     controller.reconcileAccess();
-    expect(deps.state.mode).toBe('normal');
+    expect(deps.state.ui.mode).toBe('normal');
     expect(deps.state.selectedItemId).toBeNull();
     expect(deps.onBeginProperties).toHaveBeenCalledTimes(2);
     expect(deps.updateStatus).toHaveBeenLastCalledWith('This item action is no longer available.');
@@ -164,7 +164,7 @@ describe('item interaction controller', () => {
     controller.handleItemManageOptionsModeInput('Enter', 'Enter');
     expect(deps.signalingSend).toHaveBeenCalledWith({ type: 'item_duplicate', itemId: ground.id });
     expect(deps.state.selectedItemId).toBeNull();
-    expect(deps.state.mode).toBe('normal');
+    expect(deps.state.ui.mode).toBe('normal');
     expect(deps.updateStatus).not.toHaveBeenCalled();
   });
   it('keeps held items distinguishable while selecting use, secondary use, edit, inspect, and manage actions', () => {
@@ -186,7 +186,7 @@ describe('item interaction controller', () => {
 
       expect(fixture.deps.announceMenuEntry).toHaveBeenLastCalledWith('Select item', `${ITEM_TITLE}, held`);
       fixture.controller.handleSelectItemModeInput('Enter', 'Enter');
-      expect(fixture.deps.state.mode).toBe(expectedMode);
+      expect(fixture.deps.state.ui.mode).toBe(expectedMode);
       onSelect?.(fixture);
     }
   });
@@ -274,7 +274,7 @@ describe('item interaction controller', () => {
     expect(deps.signalingSend).toHaveBeenLastCalledWith({ type: 'item_transfer', itemId: ground.id, targetUserId: 'target' });
     duplicate.run();
     expect(deps.signalingSend).toHaveBeenLastCalledWith({ type: 'item_duplicate', itemId: ground.id });
-    expect(deps.state.mode).toBe('normal');
+    expect(deps.state.ui.mode).toBe('normal');
   });
 
   it('rechecks carrier status before remote actions and proximity before confirming deletion', () => {
@@ -298,7 +298,7 @@ describe('item interaction controller', () => {
 
   it('rejects transfer at confirmation when another player picks up the item', () => {
     const { controller, deps, contextActions, ground, projections } = createFixture();
-    deps.state.mode = 'listItems';
+    deps.state.ui.mode = 'listItems';
     contextActions(ground.id)[0].run();
     controller.handleItemTransferTargets({
       type: 'item_transfer_targets', itemId: ground.id, targets: [{ userId: 'target', username: 'Target', online: false }],
@@ -308,17 +308,17 @@ describe('item interaction controller', () => {
     projections.set(ground.id, []);
     deps.openConfirmation.mock.calls[0][0].onConfirm();
     expect(deps.signalingSend).toHaveBeenCalledTimes(1);
-    expect(deps.state.mode).toBe('listItems');
+    expect(deps.state.ui.mode).toBe('listItems');
   });
 
   it('returns to the item list when contextual transfer is cancelled while loading users', () => {
     const { controller, deps, contextActions, ground } = createFixture();
-    deps.state.mode = 'listItems';
+    deps.state.ui.mode = 'listItems';
     contextActions(ground.id)[0].run();
     controller.handleItemManageOptionsModeInput('Enter', 'Enter');
     expect(deps.signalingSend).toHaveBeenCalledTimes(1);
     controller.handleItemManageOptionsModeInput('Escape', 'Escape');
-    expect(deps.state.mode).toBe('listItems');
+    expect(deps.state.ui.mode).toBe('listItems');
   });
 
   it('rechecks actions with the server when activating a menu row', () => {
@@ -396,22 +396,22 @@ describe('item interaction controller', () => {
       itemId: fixture.held.id,
       targets: [{ userId: 'wrong', username: 'Wrong', online: true }],
     });
-    expect(fixture.deps.state.mode).toBe('itemManageOptions');
+    expect(fixture.deps.state.ui.mode).toBe('itemManageOptions');
 
     fixture.controller.handleItemHandTargets({
       type: 'item_hand_targets',
       itemId: fixture.held.id,
       targets: [{ userId: 'nearby', username: 'Nearby', online: true }],
     });
-    expect(fixture.deps.state.mode).toBe('itemManageTransferUser');
+    expect(fixture.deps.state.ui.mode).toBe('itemManageTransferUser');
     fixture.controller.handleItemManageTransferUserModeInput('Escape', 'Escape');
-    expect(fixture.deps.state.mode).toBe('itemManageOptions');
+    expect(fixture.deps.state.ui.mode).toBe('itemManageOptions');
     fixture.controller.handleItemHandTargets({
       type: 'item_hand_targets',
       itemId: fixture.held.id,
       targets: [{ userId: 'late', username: 'Late', online: true }],
     });
-    expect(fixture.deps.state.mode).toBe('itemManageOptions');
+    expect(fixture.deps.state.ui.mode).toBe('itemManageOptions');
   });
 
   it('preserves the server recipient order without applying local eligibility rules', () => {

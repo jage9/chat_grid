@@ -9,7 +9,8 @@ import { applyTextInput, mapTextInputKey } from './textInput';
 import { createDoorSettingsController } from './doorSettingsController';
 import type { BuilderAuthoring, IncomingMessage } from '../network/protocol';
 import type { ProjectedBuilderField } from './builderFieldSession';
-import type { GameMode, WallDoor, WallStructure } from '../state/gameState';
+import type { WallDoor, WallStructure } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 
 function setup(keypad = true, fields = sharedDoorFields) {
   const door: WallDoor = {

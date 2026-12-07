@@ -3,8 +3,9 @@ import {
   getNearestItemPosition,
   isItemOnFloor,
   itemOccupiesPosition,
-  type WorldItem,
-} from './gameState';
+} from './itemGeometry';
+import type { WorldItem } from '../state/gameState';
+import { resolveWorldItemSourcePosition } from '../audio/worldItemPosition';
 
 function multiSquareItem(): WorldItem {
   return {
@@ -39,18 +40,26 @@ describe('floor-aware item footprints', () => {
     expect(itemOccupiesPosition(item, 12, 11, 0)).toBe(false);
   });
 
-  it('uses the nearest occupied cell for locating and distance', () => {
+  it('finds the nearest occupied horizontal cell', () => {
     const item = multiSquareItem();
 
     expect(getNearestItemPosition(item, 12, 11)).toEqual({ x: 11, y: 11 });
   });
 
-  it('recognizes every configured floor for a multi-floor item', () => {
-    const item = multiSquareItem();
-    item.params.floorZs = [0, 40];
+  it('uses elevator stops for floor membership and nearest emitting height', () => {
+    const item = { ...multiSquareItem(), type: 'elevator', z: -40, endZ: 40, params: { floorZs: ['-40', 40, 'invalid', null] } };
 
-    expect(isItemOnFloor(item, 0)).toBe(true);
+    expect(isItemOnFloor(item, -40)).toBe(true);
     expect(isItemOnFloor(item, 40)).toBe(true);
+    expect(isItemOnFloor(item, 0)).toBe(false);
     expect(isItemOnFloor(item, 20)).toBe(false);
+    expect(resolveWorldItemSourcePosition(item, 31).z).toBe(40);
+    expect(resolveWorldItemSourcePosition(item, 0).z).toBe(-40);
+  });
+
+  it('uses compact bounds for an item type without floor hooks', () => {
+    const item = { ...multiSquareItem(), endZ: 40, params: { floorZs: [0, 40] } };
+    expect(isItemOnFloor(item, 20)).toBe(true);
+    expect(resolveWorldItemSourcePosition(item, 12).z).toBe(12);
   });
 });

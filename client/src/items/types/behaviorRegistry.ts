@@ -1,11 +1,18 @@
 import { type IncomingMessage } from '../../network/protocol';
-import { type GameMode, type WorldItem } from '../../state/gameState';
+import { type WorldItem } from '../../state/gameState';
+import type { GameMode } from '../../state/interfaceState';
 import { type CommandDescriptor, type ModeInput } from '../../input/commandTypes';
 import { createInteractionBehavior } from './interactionBehavior';
 import type { MobileTextEntry } from '../../input/mobileController';
 import { type ItemBehavior, type ItemBehaviorDeps, type ItemBehaviorPlugin } from './runtimeShared';
 
 const packages = import.meta.glob<{ itemBehaviorPlugin: ItemBehaviorPlugin }>('./*/plugin.ts', { eager: true });
+const installedPlugins = indexPlugins(Object.values(packages).map(entry => entry.itemBehaviorPlugin));
+
+/** Query the declared geometry without constructing an item's runtime. */
+export function getItemGeometryHooks(type: string) {
+  return installedPlugins.get(type)?.geometry;
+}
 
 /** Validate package ownership before constructing any runtime resources. */
 export function orderedBehaviorPlugins(plugins: readonly ItemBehaviorPlugin[]): ItemBehaviorPlugin[] {
@@ -34,16 +41,28 @@ export function orderedBehaviorPlugins(plugins: readonly ItemBehaviorPlugin[]): 
   return [...plugins].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
 }
 
+function indexPlugins(plugins: readonly ItemBehaviorPlugin[]) {
+  return new Map(orderedBehaviorPlugins(plugins).map(plugin => [plugin.id, plugin]));
+}
+
 /** Runtime registry that composes all per-item client behavior modules. */
 export class ItemBehaviorRegistry {
+  private readonly plugins: ReadonlyMap<string, ItemBehaviorPlugin>;
   private readonly behaviors: ItemBehavior[] = [];
   private readonly commandOwners = new Map<string, ItemBehavior>();
   private readonly packetOwners = new Map<IncomingMessage['type'], ItemBehavior>();
   private ownsResources = true;
 
-  constructor(deps: ItemBehaviorDeps, plugins: readonly ItemBehaviorPlugin[] = Object.values(packages).map((entry) => entry.itemBehaviorPlugin)) {
+  constructor(deps: ItemBehaviorDeps, plugins?: readonly ItemBehaviorPlugin[]) {
+    this.plugins = plugins ? indexPlugins(plugins) : installedPlugins;
     try {
-      for (const plugin of orderedBehaviorPlugins(plugins)) {
+      for (const plugin of this.plugins.values()) {
+        if (!plugin.create) {
+          if (plugin.modes?.length || plugin.packets?.length || plugin.commands?.length) {
+            throw new Error(`Missing item runtime: ${plugin.id}`);
+          }
+          continue;
+        }
         const behavior = plugin.create(deps);
         this.behaviors.push(behavior);
         if (plugin.packets?.length && !behavior.onIncomingMessage) throw new Error(`Missing packet handler: ${plugin.id}`);
@@ -56,6 +75,12 @@ export class ItemBehaviorRegistry {
       try { this.cleanup(); } catch (cleanup) { throw new AggregateError([error, cleanup], 'Item construction failed'); }
       throw error;
     }
+  }
+
+  /** Include a package-specific detail in a property announcement when one applies. */
+  formatPropertyEcho(previous: WorldItem, item: WorldItem, field: string, value: string): string {
+    const plugin = this.plugins.get(item.type);
+    return plugin?.formatPropertyEcho?.(previous, item, field, value) ?? value;
   }
 
   /** Runs per-item initialization hooks after app bootstrap. */

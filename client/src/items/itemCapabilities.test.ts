@@ -1,3 +1,4 @@
+import { InterfaceState } from '../state/interfaceState';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fixture from './fixtures/composed-switch.json';
 import { createItemPropertyEditor } from './itemPropertyEditor';
@@ -21,10 +22,12 @@ describe('composed item capabilities through normal property controls', () => {
       capabilities: ['editable', 'carryable', 'deletable', 'usable'], carrierId: null,
       occupiedOffsets: [{ x: 0, y: 0 }], ...structuredClone(fixture.initial),
     };
+    const ui = new InterfaceState();
+    ui.mode = 'itemProperties';
     const state = {
-      mode: 'itemProperties', selectedItemId: item.id, editingPropertyKey: null as string | null,
+      ui, selectedItemId: item.id, editingPropertyKey: null as string | null,
       itemPropertyKeys: getEditableItemPropertyKeys(item),
-      nicknameInput: '', cursorPos: 0, items: new Map([[item.id, item]]),
+      items: new Map([[item.id, item]]),
     };
     const signalingSend = vi.fn();
     const updateStatus = vi.fn();
@@ -40,8 +43,8 @@ describe('composed item capabilities through normal property controls', () => {
     expect(state.itemPropertyKeys).toContain('enabled');
     expect(state.itemPropertyKeys).not.toContain('emitVolume');
     editor.handleItemPropertiesModeInput('Enter', 'Enter');
-    expect(state.mode).toBe('itemPropertyEdit');
-    state.nicknameInput = fixture.draft.value;
+    expect(state.ui.mode).toBe('itemPropertyEdit');
+    state.ui.nicknameInput = fixture.draft.value;
     Object.assign(item, structuredClone(fixture.afterAction));
     editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(signalingSend.mock.lastCall![0].fieldEdit).toEqual(fixture.draft);
@@ -60,8 +63,8 @@ describe('composed item capabilities through normal property controls', () => {
     expect(item.params.enabled).toBe(false);
     expect(sfxUiCancel).toHaveBeenCalledOnce();
 
-    expect(state.mode).toBe('itemPropertyEdit');
-    expect(state.nicknameInput).toBe(fixture.draft.value);
+    expect(state.ui.mode).toBe('itemPropertyEdit');
+    expect(state.ui.nicknameInput).toBe(fixture.draft.value);
     editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(signalingSend.mock.lastCall![0].fieldEdit).toEqual(fixture.retry);
     Object.assign(item, structuredClone(fixture.afterRetry));

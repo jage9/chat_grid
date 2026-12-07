@@ -1,6 +1,7 @@
 import type { ModeInput } from './commandTypes';
 import { getEditSessionAction } from './editSession';
 import type { MobileTextEntry } from './mobileController';
+import type { TextDraft } from '../state/interfaceState';
 
 type TextEdit = {
   value: string;
@@ -12,7 +13,7 @@ type TextEdit = {
 };
 
 export type TextEditorDependencies = {
-  state: { nicknameInput: string; cursorPos: number };
+  state: TextDraft;
   setReplace: (value: boolean) => void;
   text: (code: string, key: string, maxLength: number, ctrlKey?: boolean, replace?: boolean) => void;
 };

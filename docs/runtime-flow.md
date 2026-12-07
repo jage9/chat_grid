@@ -17,6 +17,11 @@ The grid sends each connected player's normal command grants at welcome and repl
 | Audio devices, HRTF, panning, fades, and piano synthesis | Playback uses the device clock, listener preferences, and audio buffers. The grid supplies sources, geometry, hearing range, and instrument state. |
 | Device preferences and connection recovery | The browser stores local audio and control preferences and recovers when it cannot reach the grid. |
 
+The browser's interface state owns its current mode, draft text and cursor,
+and held keys. Keyboard and touch work against the same state. Field editors
+apply their own projected constraints to that draft. The canvas derives cursor
+blink from the device clock when it draws.
+
 ### Testing a grid rule from the browser
 
 Consider a player who has room for one more item. The grid offers **Add item**. Once the player places that item, the grid withdraws the offer and supplies a reason. A shortcut pressed afterward should announce that reason. A request sent from a menu opened before the quota changed must also be rejected by the server.

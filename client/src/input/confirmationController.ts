@@ -1,4 +1,4 @@
-import type { GameMode } from '../state/gameState';
+import type { GameMode } from '../state/interfaceState';
 import { YES_NO_OPTIONS } from './yesNoMenu';
 import { createMenuSession } from './menuSession';
 

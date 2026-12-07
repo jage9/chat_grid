@@ -1,4 +1,3 @@
-import { type GameState } from '../state/gameState';
 import { AudioEngine } from '../audio/audioEngine';
 import { PeerManager } from '../webrtc/peerManager';
 import { SettingsStore } from '../settings/settingsStore';
@@ -13,7 +12,7 @@ type DeviceDom = {
 };
 
 type SessionOptions = {
-  state: GameState;
+  isRunning: () => boolean;
   audio: AudioEngine;
   peerManager: PeerManager;
   settings: SettingsStore;
@@ -39,6 +38,7 @@ export class MediaSession {
   private outboundStream: MediaStream | null = null;
   private localMediaGeneration = 0;
   private connecting = false;
+  private muted = false;
   private calibratingMicInput = false;
   private preferredInputDeviceId: string;
   private preferredOutputDeviceId: string;
@@ -78,14 +78,16 @@ export class MediaSession {
     return this.preferredInputDeviceId;
   }
 
-  /** Returns browser-selected audio output mode from persisted settings. */
-  loadOutputMode(): 'mono' | 'stereo' {
-    return this.options.settings.loadOutputMode();
+  /** Return the current local microphone mute choice. */
+  getMuted(): boolean {
+    return this.muted;
   }
 
-  /** Persists audio output mode selection. */
-  saveOutputMode(value: 'mono' | 'stereo'): void {
-    this.options.settings.saveOutputMode(value);
+  /** Toggle the local microphone choice and apply the current voice grant. */
+  toggleMuted(): boolean {
+    this.muted = !this.muted;
+    this.applyMicrophonePolicy();
+    return this.muted;
   }
 
   /** Updates stored preferred input device and persists it. */
@@ -217,31 +219,25 @@ export class MediaSession {
     this.localStream = stream;
     const audioTrack = this.localStream.getAudioTracks()[0];
     if (audioTrack) {
-      audioTrack.enabled = this.isMicrophoneEnabled();
       audioTrack.addEventListener('ended', this.onLocalTrackEnded, { once: true });
     }
+    this.applyMicrophonePolicy();
     const outboundStream = await this.options.audio.configureOutboundStream(this.localStream);
     if (generation !== this.localMediaGeneration) return;
     // Reapply the policy after async setup so a fallback cannot publish an
     // enabled track when authorization or mute state changed during capture.
-    if (audioTrack) {
-      audioTrack.enabled = this.isMicrophoneEnabled();
-    }
+    this.applyMicrophonePolicy();
     this.outboundStream = outboundStream;
     await this.options.peerManager.replaceOutgoingTrack(this.outboundStream);
   }
 
-  private isMicrophoneEnabled(): boolean {
-    return this.options.isVoiceSendAllowed() && !this.options.state.isMuted;
-  }
-
   private onLocalTrackEnded = (): void => {
-    if (!this.options.state.running) return;
+    if (!this.options.isRunning()) return;
     this.options.updateStatus('Microphone disconnected. Switching to default microphone.');
     const recovery = this.setupLocalMedia('');
     const generation = this.localMediaGeneration;
     void recovery.catch(() => {
-      if (generation !== this.localMediaGeneration || !this.options.state.running) return;
+      if (generation !== this.localMediaGeneration || !this.options.isRunning()) return;
       this.stopLocalMedia();
       this.options.updateStatus('Microphone unavailable. Check your input device.');
     });
@@ -259,13 +255,10 @@ export class MediaSession {
     this.outboundStream = null;
   }
 
-  /** Applies mute state to active local track when present. */
-  applyMuteToTrack(isMuted: boolean): void {
-    if (!this.localStream) return;
-    const track = this.localStream.getAudioTracks()[0];
-    if (track) {
-      track.enabled = !isMuted;
-    }
+  /** Apply the live authorization and local mute choice to the active input. */
+  applyMicrophonePolicy(): void {
+    const track = this.localStream?.getAudioTracks()[0];
+    if (track) track.enabled = this.options.isVoiceSendAllowed() && !this.muted;
   }
 
   /** Calibrates mic gain from a short speech sample and persists applied value. */
@@ -288,7 +281,7 @@ export class MediaSession {
       updateStatus('Mic calibration already running.');
       return;
     }
-    if (!this.options.state.running || !this.localStream) {
+    if (!this.options.isRunning() || !this.localStream) {
       updateStatus('Connect first, then use Shift+C to calibrate.');
       audio.sfxUiCancel();
       return;

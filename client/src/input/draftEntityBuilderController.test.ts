@@ -39,8 +39,8 @@ function setup(kind: Kind, extraEntities = 0) {
   const confirm = vi.fn();
   const announceMenuEntry = vi.fn();
   const shared = { state, announceMenuEntry, updateStatus, blip: vi.fn(), cancel };
-  const selector = createOptionSelector(shared);
-  const confirmation = createConfirmationController(shared);
+  const selector = createOptionSelector({ ...shared, state: state.ui });
+  const confirmation = createConfirmationController({ ...shared, state: state.ui });
   let replaceText = false;
   const controller = createDraftEntityBuilderController({ ...shared, send, confirm,
     applyTextInputEdit: (code, key, maxLength, _ctrlKey, allowReplace) => {
@@ -49,9 +49,9 @@ function setup(kind: Kind, extraEntities = 0) {
       const mapped = mapTextInputKey(code, key);
       const result = allowReplace && decision.shouldReplace
         ? { newString: key, newCursorPos: key.length }
-        : applyTextInput(mapped, state.nicknameInput, state.cursorPos, maxLength);
-      state.nicknameInput = result.newString;
-      state.cursorPos = result.newCursorPos;
+        : applyTextInput(mapped, state.ui.nicknameInput, state.ui.cursorPos, maxLength);
+      state.ui.nicknameInput = result.newString;
+      state.ui.cursorPos = result.newCursorPos;
     },
     setReplaceTextOnNextType: (replace) => { replaceText = replace; },
     openOptionSelector: selector.open, openConfirmation: confirmation.open,
@@ -105,7 +105,7 @@ describe('shared draft entity builder', () => {
     expect(t.controller.getTextEntry().maxLength).toBe(64);
     if (min < 0) expect(t.controller.getTextEntry().inputMode).toBe('text');
     for (const character of typed) t.controller.handleEdit('', character);
-    expect(t.state.nicknameInput).toBe(typed); expect(t.controller.getTextEntry().value).toBe(typed);
+    expect(t.state.ui.nicknameInput).toBe(typed); expect(t.controller.getTextEntry().value).toBe(typed);
     t.controller.handleEdit('Enter', 'Enter');
     expect(t.send.mock.lastCall![0]).toMatchObject({ field, value: Number(typed) });
   });
@@ -116,15 +116,15 @@ describe('shared draft entity builder', () => {
   ] as const)('opens a new %s draft placed by the grid, ignoring row keys until it arrives', (kind, mode, list, opened) => {
     const t = setup(kind, 12);
     t.controller.openList();
-    expect(t.state.mode).toBe(`${mode}List`);
+    expect(t.state.ui.mode).toBe(`${mode}List`);
     expect(t.announceMenuEntry).toHaveBeenLastCalledWith(...list);
     t.controller.handleList('Enter', 'Enter');
     t.controller.handleList('ArrowUp', 'ArrowUp');
     t.controller.handleList('Enter', 'Enter');
     expect(t.packets()).toEqual([{ type: `${kind}_authoring`, action: 'new', requestId: `${kind}-1` }]);
-    expect(t.state.mode).toBe(`${mode}List`);
+    expect(t.state.ui.mode).toBe(`${mode}List`);
     t.reply();
-    expect(t.state.mode).toBe(`${mode}Actions`);
+    expect(t.state.ui.mode).toBe(`${mode}Actions`);
     expect(t.announceMenuEntry).toHaveBeenLastCalledWith(...opened);
   });
 
@@ -135,7 +135,7 @@ describe('shared draft entity builder', () => {
     const t = setup(kind);
     t.state.serverCapabilities = [];
     t.controller.openList();
-    expect(t.state.mode).toBe('normal');
+    expect(t.state.ui.mode).toBe('normal');
     expect(t.updateStatus).toHaveBeenLastCalledWith(message);
     expect(t.send).not.toHaveBeenCalled();
   });
@@ -153,7 +153,7 @@ describe('shared draft entity builder', () => {
     t.selector.handleInput('ArrowUp', 'ArrowUp');
     expect(t.updateStatus).toHaveBeenLastCalledWith('North');
     t.selector.handleInput('Enter', 'Enter');
-    expect(t.state.mode).toBe(`worldBuilder${kind === 'incline' ? 'Incline' : 'Travelator'}Actions`);
+    expect(t.state.ui.mode).toBe(`worldBuilder${kind === 'incline' ? 'Incline' : 'Travelator'}Actions`);
     expect(t.packets()).toEqual([savedSet(kind, `${kind}-2`, { field: 'direction', value: 'north' })]);
   });
 
@@ -170,10 +170,10 @@ describe('shared draft entity builder', () => {
     t.open(row); t.key('Enter');
     expect(t.updateStatus).toHaveBeenLastCalledWith(prompt);
     expect(t.controller.getTextEntry().inputMode).toBe(inputMode);
-    t.state.nicknameInput = typed;
+    t.state.ui.nicknameInput = typed;
     t.controller.handleEdit('Enter', 'Enter');
     expect(t.packets()).toEqual([savedSet(kind, `${kind}-2`, { field, value: Number(typed) })]);
-    expect(t.state.mode).toBe(`worldBuilder${kind === 'incline' ? 'Incline' : 'Travelator'}Actions`);
+    expect(t.state.ui.mode).toBe(`worldBuilder${kind === 'incline' ? 'Incline' : 'Travelator'}Actions`);
     t.updateStatus.mockClear();
     t.reply({ fields: { [field]: { value } } });
     expect(t.updateStatus.mock.calls).toEqual([[String(value)]]);
@@ -208,10 +208,10 @@ describe('travelator builder', () => {
   it('keeps typed text after a rejection and resubmits against the new revision', () => {
     const t = setup('travelator');
     t.open(1); t.key('Enter');
-    t.state.nicknameInput = '2'; t.controller.handleEdit('Enter', 'Enter');
+    t.state.ui.nicknameInput = '2'; t.controller.handleEdit('Enter', 'Enter');
     t.reply({ ok: false, message: 'Changed by another builder.', revision: 'revision-2' });
-    expect(t.state.mode).toBe('worldBuilderTravelatorEdit');
-    expect(t.state.nicknameInput).toBe('2');
+    expect(t.state.ui.mode).toBe('worldBuilderTravelatorEdit');
+    expect(t.state.ui.nicknameInput).toBe('2');
     t.controller.handleEdit('Enter', 'Enter');
     expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'setStart', expectedRevision: 'revision-2', value: 2 });
   });
@@ -220,8 +220,8 @@ describe('travelator builder', () => {
     const t = setup('travelator');
     t.controller.openList(); t.controller.handleList('Enter', 'Enter');
     t.controller.handleList('Escape', 'Escape');
-    t.state.mode = 'normal'; t.reply();
-    expect(t.state.mode).toBe('normal');
+    t.state.ui.mode = 'normal'; t.reply();
+    expect(t.state.ui.mode).toBe('normal');
   });
 
   it('refreshes a canonical change silently and keeps the selected row', () => {
@@ -275,7 +275,7 @@ describe('incline builder', () => {
     expect(t.updateStatus.mock.calls).toEqual([['Neither end']]);
     t.edit({ entryEnds: 'none' });
     t.key('Enter'); t.selector.handleInput('Escape', 'Escape');
-    expect(t.state.mode).toBe('worldBuilderInclineActions');
+    expect(t.state.ui.mode).toBe('worldBuilderInclineActions');
     expect(t.updateStatus).toHaveBeenLastCalledWith('Entry ends: Neither end');
   });
 
@@ -298,10 +298,10 @@ describe('incline builder', () => {
     t.key('Space', ' ');
     expect(t.updateStatus.mock.lastCall![0]).toContain('Range: -100 to 100 step 0.1.');
     t.key('Enter');
-    expect(t.state.mode).toBe('worldBuilderInclineEdit');
+    expect(t.state.ui.mode).toBe('worldBuilderInclineEdit');
     expect(t.controller.getTextEntry()).toMatchObject({ value: '0.5', inputMode: 'text' });
     t.controller.handleEdit('Minus', '-');
-    expect(t.state.nicknameInput).toBe('-');
+    expect(t.state.ui.nicknameInput).toBe('-');
     for (const [code, key] of [['Digit0', '0'], ['Period', '.'], ['Digit5', '5']]) t.controller.handleEdit(code, key);
     t.controller.handleEdit('Enter', 'Enter');
     const change = { field: 'heightChange', value: -0.5 };
@@ -311,11 +311,11 @@ describe('incline builder', () => {
     t.reply({ ok: false, message: staleMessage, revision: 'revision-2',
       draft: { travelTimeMs: 300 }, fields: { travelTimeMs: { value: 300 } } });
     expect(t.updateStatus).toHaveBeenLastCalledWith(`${staleMessage} Current value: 0.5. Your draft: -0.5.`);
-    expect(t.state.mode).toBe('worldBuilderInclineEdit');
-    expect(t.state.nicknameInput).toBe('-0.5');
+    expect(t.state.ui.mode).toBe('worldBuilderInclineEdit');
+    expect(t.state.ui.nicknameInput).toBe('-0.5');
     t.controller.handleEdit('Enter', 'Enter');
     expect(t.packets()[1]).toEqual({ ...savedSet('incline', 'incline-3', change), expectedRevision: 'revision-2' });
-    expect(t.state.mode).toBe('worldBuilderInclineActions');
+    expect(t.state.ui.mode).toBe('worldBuilderInclineActions');
     t.updateStatus.mockClear();
     t.reply({ revision: 'revision-3', draft: { travelTimeMs: 300, heightChangeTenths: -5 },
       fields: { travelTimeMs: { value: 300 }, heightChange: { value: -0.5 }, endPoint: { displayValue: '10, 0, -5' } } });
@@ -364,9 +364,9 @@ describe('incline builder', () => {
     expect(t.packets()).toEqual([{ type: 'incline_delete', inclineId: 'stairs', expectedRevision: 'revision-1', requestId: 'incline-2' }]);
     t.world.delete('stairs');
     t.controller.reconcileWorld();
-    expect(t.state.mode).toBe('worldBuilderInclineActions');
+    expect(t.state.ui.mode).toBe('worldBuilderInclineActions');
     t.controller.handleActionResult({ ok: true, message: 'Deleted Stairs.', requestId: 'incline-2' });
-    expect(t.state.mode).toBe('worldBuilderInclineList');
+    expect(t.state.ui.mode).toBe('worldBuilderInclineList');
     expect(t.announceMenuEntry).toHaveBeenLastCalledWith('Inclines', 'Add incline');
     expect(t.updateStatus).not.toHaveBeenCalledWith('Incline no longer exists.');
     expect(t.confirm).toHaveBeenCalledOnce();
@@ -387,7 +387,7 @@ describe('incline builder', () => {
     if (row) t.controller.reconcileWorld();
     t.updateStatus.mockClear();
     discover(t);
-    expect(t.state.mode).toBe('worldBuilderInclineList');
+    expect(t.state.ui.mode).toBe('worldBuilderInclineList');
     expect(t.updateStatus.mock.calls).toEqual([['Incline no longer exists.']]);
     expect(t.cancel).toHaveBeenCalledOnce();
     expect(t.send).not.toHaveBeenCalled();

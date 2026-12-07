@@ -6,6 +6,15 @@ The grid emits `world_sound` for confirmed walking, entering a travelator and bo
 ## Audio Domains
 
 - Voice: LiveKit carries microphone streams. The grid authorizes their delivery and projects transmission. The browser positions received voice and owns mute, listen volume and local microphone monitoring.
+
+The audio engine owns the applied output and spatial modes. Browser settings
+store those choices and the layer toggles. Source output gains read the current
+layer snapshot as soon as it changes. Async playback updates run in order and
+skip superseded work before applying the next layer.
+
+The media session owns the outgoing microphone mute choice and device
+selection. Keyboard and touch read the same choice. Capture and track
+replacement apply it together with the grid's current voice grant.
 - Media: radio station streams. HTTPS streams play directly when possible. HTTP
   streams and Dropbox media use the authenticated same-origin proxy to avoid
   mixed-content and download-page restrictions.
