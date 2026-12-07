@@ -30,10 +30,15 @@ describe.each([
   });
   it('preserves a rejected draft, reviews accepted state and retries only with reviewed revision', () => {
     const t = setup(); t.state.nicknameInput = '0.3'; t.editor.handle('Enter', 'Enter');
-    t.editor.reject('Changed.', 'new', 0.4);
+    t.status.mockClear(); t.cue.mockClear();
+    t.editor.reject('Item changed. Review and retry.', 'new', 0.4);
     expect(t.state.nicknameInput).toBe('0.3');
-    expect(t.status).toHaveBeenLastCalledWith('Changed. Current value: 0.4. Your draft: 0.3.');
+    expect(t.status.mock.calls).toEqual([['Item changed. Review and retry.']]);
+    expect(t.cue).toHaveBeenCalledExactlyOnceWith(false);
     t.editor.handle('Enter', 'Enter'); expect(t.submit).toHaveBeenLastCalledWith(0.3, 'new');
+    t.editor.accepted();
+    t.state.nicknameInput = 'invalid'; t.editor.handle('ArrowUp', 'ArrowUp');
+    expect(t.state.nicknameInput).toBe('0.41');
   });
   it('retires deleted fields and delegated callbacks after reset or replacement', () => {
     const t = setup(); t.project(); t.editor.handle('Enter', 'Enter');
@@ -48,9 +53,9 @@ describe.each([
 it('treats a delegated choice as a revision-bound field submission with informed rejection', () => {
   const state = { nicknameInput: '', cursorPos: 0 }, status = vi.fn();
   const editor = createFieldEditorSession({ state, status, cue: vi.fn(), enter: vi.fn(), setReplace: vi.fn(), text: vi.fn() });
-  editor.submitChoice({ id: 'direction', value: 'north', revision: 'old', active: () => true, submit: () => true });
-  expect(editor.field).toBe('direction'); editor.reject('Changed.', 'new', 'south');
-  expect(status).toHaveBeenLastCalledWith('Changed. Current value: south. Your draft: north.');
+  editor.submitChoice({ id: 'direction', active: () => true, submit: () => true });
+  expect(editor.field).toBe('direction'); editor.reject('Door changed. Review and retry.', 'new', 'south');
+  expect(status).toHaveBeenCalledExactlyOnceWith('Door changed. Review and retry.');
   editor.accepted(); expect(editor.reject('Later unrelated error.', 'another', 'east')).toBe(false);
 });
 

@@ -197,7 +197,7 @@ export function createDoorSettingsController(deps: Deps) {
         deps.choose(request); return () => { deps.closeChoice?.(request); };
       }, select: value => {
         if (!door()) { menu(); return; }
-        fieldEditor.submitChoice({ id: property, value, revision: expectedRevision, active: () => selection === owner,
+        fieldEditor.submitChoice({ id: property, active: () => selection === owner,
           submit: () => { fields.set(property, value, undefined, true, expectedRevision); return true; } });
         deps.setMode('doorSettings');
       }, cancel: menu });

@@ -3,7 +3,7 @@ import { createFieldEditorSession } from './fieldEditorSession';
 import type { MobileTextEntry } from './mobileController';
 import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
 import type { GameMode } from '../state/interfaceState';
-import { formatPropertyRow, formatPropertyValue } from './propertyControls';
+import { formatPropertyRow } from './propertyControls';
 import { createPendingAnnouncement } from './pendingAnnouncement';
 
 export type AdminMenuAction = {
@@ -45,7 +45,7 @@ type AdminControllerDeps = {
 export function createAdminController(deps: AdminControllerDeps): {
   setServerAdminMenuActions: (actions: Array<{ id: string; label: string; tooltip?: string }> | null | undefined) => void;
   getAvailableAdminActions: () => AdminMenuAction[];
-  openAdminMenu: () => void;
+  openAdminMenu: (announce?: boolean) => void;
   handleAdminRolesList: (message: Extract<IncomingMessage, { type: 'admin_roles_list' }>) => void;
   handleAdminUsersList: (message: Extract<IncomingMessage, { type: 'admin_users_list' }>) => void;
   handleAdminActionResult: (message: Extract<IncomingMessage, { type: 'admin_action_result' }>) => void;
@@ -152,18 +152,18 @@ export function createAdminController(deps: AdminControllerDeps): {
     return [...serverAdminMenuActions];
   }
 
-  function openAdminMenu(): void {
+  function openAdminMenu(announce = true): void {
     resetPendingLists();
     const actions = getAvailableAdminActions();
     if (actions.length === 0) {
-      deps.updateStatus('No user or admin actions available.');
-      deps.sfxUiCancel();
+      if (announce) { deps.updateStatus('No user or admin actions available.'); deps.sfxUiCancel(); }
+      else deps.state.mode = 'normal';
       return;
     }
     adminMenuActions.splice(0, adminMenuActions.length, ...actions);
     menuNavigation.open(adminMenuActions);
     deps.state.mode = 'adminMenu';
-    deps.announceMenuEntry('Administration', adminMenuActions[0].label);
+    if (announce) deps.announceMenuEntry('Administration', adminMenuActions[0].label);
   }
 
   function handleAdminRolesList(message: Extract<IncomingMessage, { type: 'admin_roles_list' }>): void {
@@ -245,7 +245,7 @@ export function createAdminController(deps: AdminControllerDeps): {
         permissionNavigation.reconcile(permissionRows());
         if (deps.state.mode === 'adminRolePermissionList' && role.id === adminSelectedRoleId
           && permissionNavigation.selectedId === accepted.permission) {
-          if (!message.ok) { deps.updateStatus(`${message.message} Current value: ${formatPropertyValue(accepted.enabled)}.`); deps.sfxUiCancel(); }
+          if (!message.ok) { deps.updateStatus(message.message); deps.sfxUiCancel(); }
           else fieldEditor.confirm(accepted.enabled);
         }
       }

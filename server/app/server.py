@@ -3021,9 +3021,7 @@ class SignalingServer:
                 )
                 if current_preview.worldRevision != packet.worldRevision:
                     result.preview = current_preview
-                    raise CheckpointError(
-                        "The world changed since preview. Review the updated preview and confirm again."
-                    )
+                    raise CheckpointError("World changed. Review and retry.")
                 landings = incline_landings(self)
                 restored = self.world_store.restore(
                     packet.checkpointId,

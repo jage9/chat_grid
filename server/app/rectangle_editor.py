@@ -92,9 +92,8 @@ def public_entity(services: "RectangleServices", entity: Rectangle) -> Rectangle
 def check_revision(entity: Platform | NamedRegion, expected: str | None) -> None:
     """Reject an edit based on another version of the selected rectangle."""
     if expected != revision(entity):
-        raise ValueError(
-            "This object changed. Review its current values and try again."
-        )
+        title = "Platform" if isinstance(entity, Platform) else "Region"
+        raise ValueError(f"{title} changed. Review and retry.")
 
 
 def set_field(

@@ -55,10 +55,7 @@ describe('composed item capabilities through normal property controls', () => {
     if (denied.type !== 'item_action_result') throw new Error('Expected an item action result.');
     updateStatus.mockClear();
     expect(editor.handleActionResult(denied)).toBe(true);
-    expect(updateStatus).toHaveBeenCalledOnce();
-    expect(updateStatus.mock.lastCall![0]).toContain(fixture.denied.message);
-    expect(updateStatus.mock.lastCall![0]).toContain(`Current value: ${fixture.initial.title}`);
-    expect(updateStatus.mock.lastCall![0]).toContain(`Your draft: ${fixture.draft.value}`);
+    expect(updateStatus).toHaveBeenCalledExactlyOnceWith(fixture.denied.message);
     expect(item.params.enabled).toBe(false);
     expect(sfxUiCancel).toHaveBeenCalledOnce();
 

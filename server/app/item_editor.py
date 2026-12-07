@@ -125,7 +125,7 @@ def resolve_edit(item: WorldItem, edit: ItemFieldEdit) -> str | bool | int | flo
     kind = metadata.get("valueType", "text")
     if edit.operation == "set":
         if edit.expectedVersion != item.version:
-            raise ValueError("Item changed. Review the current value and try again.")
+            raise ValueError("Item changed. Review and retry.")
         value = edit.value
         if value is None:
             raise ValueError("Invalid item field value.")

@@ -72,7 +72,7 @@ describe('wall field projections', () => {
     t.state.ui.nicknameInput = '0.35'; t.controller.handlePropertyEdit('Enter', 'Enter');
     t.state.world.upsert('structures', { ...t.state.world.structures.get('wall')!, soundTransmission: 0.5 }); t.reply(false, 'Changed.');
     expect(t.state.ui.mode).toBe('worldBuilderPropertyEdit'); expect(t.state.ui.nicknameInput).toBe('0.35');
-    expect(t.status).toHaveBeenLastCalledWith('Changed. Current value: 0.5. Your draft: 0.35.');
+    expect(t.status).toHaveBeenLastCalledWith('Changed.');
     t.controller.handlePropertyEdit('Enter', 'Enter');
     expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'soundTransmission', value: 0.35, expectedRevision: '2' });
   });

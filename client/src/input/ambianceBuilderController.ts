@@ -276,7 +276,7 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
             return () => { deps.closeOptionSelector?.(request); };
           },
           select: value => {
-            if (fieldEditor.submitChoice({ id: 'type', value, revision: expectedRevision, active: () => hasPermission(),
+            if (fieldEditor.submitChoice({ id: 'type', active: () => hasPermission(),
               submit: () => sendUpdate(current.id, 'soundId', value, expectedRevision) })) deps.state.ui.mode = 'worldBuilderAmbianceActions';
           },
           cancel: () => { if (!selectedAmbiance()) { handleStaleSelection(); return; } deps.state.ui.mode = 'worldBuilderAmbianceActions'; announceCurrentAction(); },

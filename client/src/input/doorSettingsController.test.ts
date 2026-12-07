@@ -75,7 +75,7 @@ function setup(keypad = true, fields = sharedDoorFields) {
         ...(field.id === 'keypadSides' ? { options: [{ id: 'both', label: 'Both' }, { id: 'negative', label: 'South' }, { id: 'positive', label: 'North' }] } : {}) }));
     const reply: Extract<IncomingMessage, { type: 'builder_authoring_result' }> = {
       type: 'builder_authoring_result', requestId: packet.requestId, action: packet.action, kind: 'door',
-      ok, message: ok ? '' : 'The door changed. Try again.', pinSetupRequired, targetId: 'd', parentId: 'w',
+      ok, message: ok ? '' : 'Door changed. Review and retry.', pinSetupRequired, targetId: 'd', parentId: 'w',
       entity: { ...door }, fields: projected, revision: String(++revision),
     };
     controller.handleAuthoringResult(reply);
@@ -91,7 +91,7 @@ describe('native door settings', () => {
     const t = setup(); t.key('Enter'); t.controller.setText('My draft', 8); t.key('Enter');
     t.door.title = 'Current server name'; t.reply(false);
     expect(t.mode()).toBe('doorSettingsEdit'); expect(t.controller.getTextEntry()?.value).toBe('My draft');
-    expect(t.status).toHaveBeenLastCalledWith('The door changed. Try again. Current value: Current server name. Your draft: My draft.');
+    expect(t.status).toHaveBeenLastCalledWith('Door changed. Review and retry.');
     t.key('Enter'); expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'title', value: 'My draft', expectedRevision: '2' });
   });
 
@@ -200,7 +200,7 @@ describe('native door settings', () => {
     expect(test.status.mock.calls).toEqual([['1']]);
     test.key('ArrowRight');
     test.reply(false);
-    expect(test.status).toHaveBeenLastCalledWith('The door changed. Try again.');
+    expect(test.status).toHaveBeenLastCalledWith('Door changed. Review and retry.');
   });
 
   it('delegates public editing shortcuts to the shared text editor', () => {
@@ -226,7 +226,7 @@ describe('native door settings', () => {
       field: 'unlockTimeoutSeconds', operation: 'pageUp', expectedRevision: '3',
     }));
     test.reply(false);
-    expect(test.status).toHaveBeenLastCalledWith('The door changed. Try again.');
+    expect(test.status).toHaveBeenLastCalledWith('Door changed. Review and retry.');
   });
 
   it('uses the builder field policy for PIN length and private input hints', () => {

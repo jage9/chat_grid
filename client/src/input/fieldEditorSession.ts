@@ -29,7 +29,7 @@ export function createFieldEditorSession(deps: TextEditorDependencies & {
   const ownership = createOwnedInteraction();
   const textEditor = createTextEditorSession(deps);
   let submitted = false;
-  let pendingField: { id: string; revision?: string; draft: string; text: boolean; active: () => boolean } | null = null;
+  let pendingField: { id: string; text: boolean; active: () => boolean } | null = null;
   function limit(): number {
     const metadata = edit?.metadata();
     if (metadata?.maxLength !== undefined) return metadata.maxLength;
@@ -50,7 +50,7 @@ export function createFieldEditorSession(deps: TextEditorDependencies & {
       { numericAuthority: current.numericAuthority, numericEntry: current.numericEntry });
     if (!result.ok) { deps.status(result.message); deps.cue(false); return; }
     if (!current.submit(result.value, current.revision)) return;
-    pendingField = { id: current.id, revision: current.revision, draft: raw, text: true, active: current.active };
+    pendingField = { id: current.id, text: true, active: current.active };
     submitted = true; deps.setReplace(false); current.submitted();
   }
   return {
@@ -80,9 +80,9 @@ export function createFieldEditorSession(deps: TextEditorDependencies & {
       select: (value: Value) => void; cancel: () => void }): void {
       ownership.delegate(request);
     },
-    submitChoice(request: { id: string; value: FieldValue; revision?: string; active: () => boolean; submit: () => boolean }): boolean {
+    submitChoice(request: { id: string; active: () => boolean; submit: () => boolean }): boolean {
       if (!request.active() || !request.submit()) return false;
-      pendingField = { id: request.id, revision: request.revision, draft: String(request.value), text: false, active: request.active };
+      pendingField = { id: request.id, text: false, active: request.active };
       submitted = true; return true;
     },
     accepted(): void { submitted = false; pendingField = null; },
@@ -94,10 +94,12 @@ export function createFieldEditorSession(deps: TextEditorDependencies & {
     reject(message: string, revision?: string, currentValue?: FieldValue): boolean {
       const rejected = pendingField;
       if (!rejected || !rejected.active()) return false;
-      const changed = revision !== rejected.revision;
       pendingField = null; submitted = false;
-      if (rejected.text && edit) { edit = { ...edit, revision }; deps.enter(); }
-      deps.status(changed ? `${message} Current value: ${currentValue ?? ''}. Your draft: ${rejected.draft}.` : message);
+      if (rejected.text && edit) {
+        edit = { ...edit, revision, value: currentValue === undefined ? edit.value : currentValue };
+        deps.enter();
+      }
+      deps.status(message);
       deps.cue(false); return true;
     },
 

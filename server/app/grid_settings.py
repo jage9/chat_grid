@@ -150,9 +150,7 @@ class GridSettings:
     def set(self, field: str, value: object, expected_revision: int | None) -> str:
         """Validate and durably accept one edit against its displayed revision."""
         if expected_revision != self.revision:
-            raise ValueError(
-                "Grid settings changed. Review the current values and try again."
-            )
+            raise ValueError("Grid settings changed. Review and retry.")
         normalized = self._normalize(field, value, require_support=True)
         next_values = {**self._overrides, field: normalized}
         next_revision = self.revision + 1

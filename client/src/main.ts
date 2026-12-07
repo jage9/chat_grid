@@ -677,7 +677,7 @@ const gridSettingsController = createGridSettingsController({
   state: ui, send: message => signaling.send(message), status: updateStatus,
   blip: () => audio.sfxUiBlip(),
   cue: success => { if (success) audio.sfxUiBlip(); else audio.sfxUiCancel(); },
-  back: () => adminController.openAdminMenu(), applyTextInputEdit,
+  back: announce => adminController.openAdminMenu(announce), applyTextInputEdit,
   focusGrid: () => dom.canvas.focus({ preventScroll: true }),
   setReplaceTextOnNextType,
 });

@@ -137,9 +137,10 @@ describe('accepted item property feedback', () => {
     t.editor.handleItemPropertiesModeInput('Enter', 'Enter'); t.state.ui.nicknameInput = '20.333'; t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(t.signalingSend).toHaveBeenCalledOnce(); t.item.version = 2; t.reply(true, { speed: 10.1 });
     expect(t.signalingSend.mock.lastCall![0].fieldEdit).toMatchObject({ field: 'speed', value: 20.3, expectedVersion: 1 });
-    t.reply(false, {}, 'Item changed.');
+    t.updateStatus.mockClear();
+    t.reply(false, {}, 'Item changed. Review and retry.');
     expect(t.state.ui.mode).toBe('itemPropertyEdit'); expect(t.editor.getTextEntry()?.value).toBe('20.333');
-    expect(t.updateStatus).toHaveBeenLastCalledWith('Item changed. Current value: 10.1. Your draft: 20.333.');
+    expect(t.updateStatus).toHaveBeenCalledExactlyOnceWith('Item changed. Review and retry.');
     t.editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(t.signalingSend.mock.lastCall![0].fieldEdit.expectedVersion).toBe(2);
   });
@@ -195,9 +196,10 @@ describe('accepted item property feedback', () => {
     item.version++;
     editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(signalingSend.mock.lastCall![0].fieldEdit.expectedVersion).toBe(1);
-    reply(false, {}, 'Item changed.');
+    updateStatus.mockClear();
+    reply(false, {}, 'Item changed. Review and retry.');
     expect(state.ui.nicknameInput).toBe('My draft');
-    expect(updateStatus.mock.lastCall![0]).toContain('Another editor');
+    expect(updateStatus).toHaveBeenCalledExactlyOnceWith('Item changed. Review and retry.');
     expect(signalingSend).toHaveBeenCalledTimes(1);
     editor.handleItemPropertyEditModeInput('Enter', 'Enter', false);
     expect(signalingSend.mock.lastCall![0].fieldEdit).toMatchObject({ value: 'My draft', expectedVersion: 2 });
@@ -443,8 +445,8 @@ it('uses axis entry for a coordinate property and rechecks the captured version 
   test.item.editorFields = [{ id: 'destination', value: '9, 8, 0', displayValue: '9, 8, 0' }];
   request.onSubmit('-3, 4, 40', complete);
   expect(test.signalingSend.mock.lastCall?.[0].fieldEdit.expectedVersion).toBe(1);
-  test.reply(false, {}, 'Item changed.');
-  expect(complete).toHaveBeenCalledWith(false, 'Item changed. Current coordinates: 9, 8, 0. Your draft: -3, 4, 40.');
+  test.reply(false, {}, 'Item changed. Review and retry.');
+  expect(complete).toHaveBeenCalledWith(false, 'Item changed. Review and retry.');
   request.onSubmit('-3, 4, 40', complete);
   expect(test.signalingSend.mock.lastCall?.[0].fieldEdit.expectedVersion).toBe(2);
   test.reply(true, { destination: '-3, 4, 40' });

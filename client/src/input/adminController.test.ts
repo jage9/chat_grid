@@ -95,15 +95,17 @@ it('retains the current admin root offer through a reordered grant update', () =
   expect(deps.signalingSend.mock.lastCall![0].type).toBe('admin_roles_list');
 });
 
-it.each([true, false])('announces one current permission value after reordering and uses the correct cue (accepted=%s)', ok => {
+it.each([true, false])('keeps the current permission after reordering and gives one result (accepted=%s)', ok => {
   const deps = createDeps(), controller = createAdminController(deps), catalog = roleCatalog();
   receiveRoles(controller, deps, catalog); controller.handleAdminRoleListModeInput('Enter', 'Enter');
   controller.handleAdminRolePermissionListModeInput('Enter', 'Enter'); const requestId = deps.signalingSend.mock.lastCall![0].requestId;
   catalog.permissionKeys.reverse(); deps.updateStatus.mockClear(); deps.sfxUiBlip.mockClear(); deps.sfxUiCancel.mockClear();
   controller.handleAdminActionResult({ type: 'admin_action_result', action: 'role_update_permissions', requestId, ok,
-    message: ok ? '' : 'Changed.', permissionValue: { role: 'builder', permission: 'build', enabled: false } });
-  expect(deps.updateStatus.mock.calls).toEqual([[ok ? 'off' : 'Changed. Current value: off.']]);
+    message: ok ? '' : 'Permission changed. Review and retry.', permissionValue: { role: 'builder', permission: 'build', enabled: false } });
+  expect(deps.updateStatus.mock.calls).toEqual([[ok ? 'off' : 'Permission changed. Review and retry.']]);
   expect(deps.sfxUiBlip).toHaveBeenCalledTimes(ok ? 1 : 0); expect(deps.sfxUiCancel).toHaveBeenCalledTimes(ok ? 0 : 1);
+  controller.handleAdminRolePermissionListModeInput('Enter', 'Enter');
+  expect(deps.signalingSend.mock.lastCall![0]).toMatchObject({ permission: 'build', expectedEnabled: false });
 });
 
 it('never restores an older role draft over a later field session', () => {

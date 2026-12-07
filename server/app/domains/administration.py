@@ -339,7 +339,7 @@ class AdministrationDomain:
                 client,
                 ok=False,
                 action="role_update_permissions",
-                message="This permission changed. Review its current value.",
+                message="Permission changed. Review and retry.",
                 request_id=packet.requestId,
                 permission_value=RolePermissionValue(
                     role=role.name, permission=packet.permission, enabled=enabled

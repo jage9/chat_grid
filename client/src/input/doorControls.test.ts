@@ -154,8 +154,8 @@ describe('door controls', () => {
     controls.close();
     controls.result(reply);
     expect(status).not.toHaveBeenCalled();
-    controls.result({ ...reply, ok: false, message: 'The door changed. Try again.' });
-    expect(status).toHaveBeenLastCalledWith('The door changed. Try again.');
+    controls.result({ ...reply, ok: false, message: 'Door changed. Review and retry.' });
+    expect(status).toHaveBeenLastCalledWith('Door changed. Review and retry.');
   });
 
 

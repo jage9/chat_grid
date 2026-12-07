@@ -145,9 +145,9 @@ describe('named region builder', () => {
     expect(send.mock.lastCall![0]).toMatchObject({ type: 'region_update', field: 'floorZ', operation: 'next' });
     const previousRevision = state.world.regions.get(region.id)!.editor!.revision;
     state.world.upsert('regions', { ...region, floorZ: -20 });
-    acknowledge({ ok: false, action: 'update', message: 'This object changed. Review its current values and try again.' });
+    acknowledge({ ok: false, action: 'update', message: 'Region changed. Review and retry.' });
     expect(send.mock.lastCall![0]).toMatchObject({ expectedRevision: previousRevision });
-    expect(updateStatus).toHaveBeenLastCalledWith('This object changed. Review its current values and try again.');
+    expect(updateStatus).toHaveBeenLastCalledWith('Region changed. Review and retry.');
     controller.handleRegionActions('Enter', 'Enter');
     expect(state.ui.nicknameInput).toBe('-20');
   });
@@ -312,7 +312,7 @@ it('keeps a stale region draft for informed retry against the current revision',
   t.state.world.upsert('regions', { ...t.state.world.regions.get('room')!, name: 'Current server name' });
   t.controller.handleRegionActionResult({ ok: false, action: 'update', requestId, message: 'Changed.' });
   expect(t.state.ui.mode).toBe('worldBuilderRegionEdit'); expect(t.state.ui.nicknameInput).toBe('My draft');
-  expect(t.updateStatus).toHaveBeenLastCalledWith('Changed. Current value: Current server name. Your draft: My draft.');
+  expect(t.updateStatus).toHaveBeenLastCalledWith('Changed.');
   t.controller.handleRegionEdit('Enter', 'Enter');
   expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'name', value: 'My draft', expectedRevision: t.state.world.regions.get('room')!.editor!.revision });
 });

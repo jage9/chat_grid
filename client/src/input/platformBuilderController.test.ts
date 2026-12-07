@@ -470,7 +470,7 @@ it('keeps a stale platform draft for informed retry against the current revision
   t.state.world.upsert('platforms', { ...t.state.world.platforms.get('ground')!, name: 'Current server name' });
   t.controller.handleActionResult({ ok: false, requestId, message: 'Changed.' });
   expect(t.state.ui.mode).toBe('worldBuilderPlatformEdit'); expect(t.state.ui.nicknameInput).toBe('My draft');
-  expect(t.updateStatus).toHaveBeenLastCalledWith('Changed. Current value: Current server name. Your draft: My draft.');
+  expect(t.updateStatus).toHaveBeenLastCalledWith('Changed.');
   t.controller.handleEdit('Enter', 'Enter');
   expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'name', value: 'My draft', expectedRevision: t.state.world.platforms.get('ground')!.editor!.revision });
 });

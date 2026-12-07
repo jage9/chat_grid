@@ -18,7 +18,7 @@ function interaction() {
     displayValue: '0.2', edit: 'value:set', right: 'value:next', left: 'value:previous', range: { min: -1, max: 1, step: 0.01 } };
   function reply(rows: unknown[] = [row], revision = '1', page = '0', ok = true, message = '') {
     const result = incomingMessageSchema.parse({ type: 'effect_editor_result', requestId: send.mock.lastCall![0].requestId,
-      page, rows, revision, chain: [], ok, title: 'Effects', message });
+      page, rows, revision, chain: [{ effect: 'delay', value: 0.2, amount: 0.1, bypass: false }], ok, title: 'Effects', message });
     if (result.type !== 'effect_editor_result') throw new Error('Unexpected response');
     editor.receive(result); return result;
   }
@@ -30,21 +30,31 @@ function interaction() {
 it('retains a draft only when rejection returns the same authoritative effect field', () => {
   const t = interaction(); t.key('Enter'); t.type('-0.35');
   expect(t.editor.getTextEntry()).toMatchObject({ inputMode: 'text', maxLength: 64, value: '-0.35' });
-  t.key('Enter'); t.reply([{ ...t.row, value: 0.5, displayValue: '0.5' }], '2', '0', false, 'Changed.');
+  t.key('Enter'); t.status.mockClear();
+  t.reply([{ ...t.row, value: 0.5, displayValue: '0.5' }], '2', '0', false, 'Effects changed. Review and retry.');
   expect(t.editor.getTextEntry()?.value).toBe('-0.35');
-  expect(t.status).toHaveBeenLastCalledWith('Changed. Current value: 0.5. Your draft: -0.35.');
+  expect(t.status).toHaveBeenCalledExactlyOnceWith('Effects changed. Review and retry.');
   t.key('Enter'); expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'value:set', value: -0.35, revision: '2' });
   t.status.mockClear(); t.reply([{ ...t.row, value: -0.35, displayValue: '-0.35' }], '3');
   expect(t.status.mock.calls).toEqual([['-0.35']]); expect(t.blip).toHaveBeenCalledOnce();
 });
 
-it('announces an unsaved effect draft on chain review and discards queued positional edits', () => {
+it('retains the draft for explicit effect review and discards queued positional edits', () => {
   const t = interaction(); t.key('Enter'); t.type('0.35'); t.key('Enter'); t.key('ArrowRight'); t.key('ArrowRight');
   const count = t.send.mock.calls.length;
-  t.reply([{ id: 'open:0', label: 'Current delay stage', tooltip: 'Review this stage.' }], '2', 'chain', true, 'Effects changed. Review the current chain.');
+  t.status.mockClear();
+  t.reply([{ id: 'open:0', label: 'Current delay stage', tooltip: 'Review this stage.' }], '2', 'chain', true, 'Effects changed. Review and retry.');
   expect(t.editor.getTextEntry()).toBeNull(); expect(t.state.nicknameInput).toBe('0.35');
-  expect(t.status).toHaveBeenLastCalledWith(expect.stringContaining('Your unsaved draft: 0.35. Review the current chain before editing again.'));
+  expect(t.status).toHaveBeenCalledExactlyOnceWith('Effects changed. Review and retry.');
   expect(t.blip).not.toHaveBeenCalled(); expect(t.send).toHaveBeenCalledTimes(count);
+  t.state.nicknameInput = 'other prompt';
+  t.key('Enter');
+  expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'open:0', revision: '2' });
+  t.reply([{ ...t.row, value: 0.5, displayValue: '0.5' }], '3');
+  t.key('Enter');
+  expect(t.editor.getTextEntry()?.value).toBe('0.35');
+  t.key('Enter');
+  expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'value:set', value: 0.35, revision: '3' });
 });
 
 it('serializes held effect adjustments against each accepted projection', () => {
@@ -82,11 +92,11 @@ it('drops queued positional voice shortcuts after an external chain review respo
   const replacement = [{ effect: 'delay' as const, value: 20, amount: 0.3, bypass: false }];
   const reply = incomingMessageSchema.parse({ type: 'effect_editor_result', requestId: send.mock.lastCall![0].requestId,
     page: 'chain', rows: [{ id: 'open:0', label: 'Replacement stage', tooltip: '' }], revision: 'changed', chain: replacement,
-    ok: true, title: 'Effects', message: 'Effects changed. Review the current chain.' });
+    ok: true, title: 'Effects', message: 'Effects changed. Review and retry.' });
   if (reply.type !== 'effect_editor_result') throw new Error('Unexpected response');
   editor.receive(reply);
   expect(send).toHaveBeenCalledOnce(); expect(voice).toEqual(replacement); expect(adjusted).not.toHaveBeenCalled();
-  expect(status).toHaveBeenLastCalledWith('Effects changed. Review the current chain.');
+  expect(status).toHaveBeenLastCalledWith('Effects changed. Review and retry.');
   editor.adjustVoice(0, 'previous');
   expect(send.mock.lastCall![0]).toMatchObject({ action: 'value:shortcutPrevious', voice: replacement });
   expect(send).toHaveBeenCalledTimes(2);

@@ -120,7 +120,7 @@ describe('grid settings', () => {
     expect(test.status).toHaveBeenLastCalledWith('Grid settings are no longer available.');
   });
 
-  it('preserves a stale draft and reviews the current value before an explicit retry', () => {
+  it('preserves a stale draft and reuses the latest revision for an explicit retry', () => {
     const test = setup();
     test.controller.setAvailable(true);
     test.controller.open();
@@ -128,9 +128,10 @@ describe('grid settings', () => {
     test.controller.handleInput('Enter', 'Enter');
     test.state.nicknameInput = '9, 9, 0';
     test.controller.handleInput('Enter', 'Enter');
-    test.reply({ action: 'set', ok: false, revision: 4, message: 'Settings changed.', values: { startSquare: '8, 8, 0', motd: '' } });
+    test.status.mockClear();
+    test.reply({ action: 'set', ok: false, revision: 4, message: 'Grid settings changed. Review and retry.', values: { startSquare: '8, 8, 0', motd: '' } });
     expect(test.state.mode).toBe('adminGridSettingsEdit');
-    expect(test.status).toHaveBeenLastCalledWith('Settings changed. Current value: 8, 8, 0. Your draft: 9, 9, 0.');
+    expect(test.status).toHaveBeenCalledExactlyOnceWith('Grid settings changed. Review and retry.');
     const sent = test.send.mock.calls.length;
     test.controller.handleInput('Enter', 'Enter');
     expect(test.send).toHaveBeenCalledTimes(sent + 1);
@@ -166,8 +167,8 @@ it('opens axis entry and retains an atomic start-square draft after a stale resp
   const complete = vi.fn();
   request.onSubmit('-5, 20, 40', complete);
   expect(test.send.mock.lastCall?.[0]).toMatchObject({ field: 'startSquare', value: '-5, 20, 40', expectedRevision: 3 });
-  test.reply({ action: 'set', ok: false, revision: 4, message: 'Settings changed.', values: { startSquare: '8, 8, 0', motd: '' } });
-  expect(complete).toHaveBeenCalledWith(false, 'Settings changed. Current coordinates: 8, 8, 0. Your draft: -5, 20, 40.');
+  test.reply({ action: 'set', ok: false, revision: 4, message: 'Grid settings changed. Review and retry.', values: { startSquare: '8, 8, 0', motd: '' } });
+  expect(complete).toHaveBeenCalledExactlyOnceWith(false, 'Grid settings changed. Review and retry.');
   request.onSubmit('-5, 20, 40', complete);
   expect(test.send.mock.lastCall?.[0].expectedRevision).toBe(4);
   test.reply({ action: 'set', revision: 5, values: { startSquare: '-5, 20, 40', motd: '' } });
@@ -231,13 +232,13 @@ it('keeps a scalar draft but never writes a missing authoritative revision', () 
   const sent = t.send.mock.calls.length; t.controller.handleInput('Enter', 'Enter');
   expect(t.send).toHaveBeenCalledTimes(sent);
   expect(t.send.mock.calls.every(([packet]) => packet.expectedRevision === undefined || Number.isSafeInteger(packet.expectedRevision))).toBe(true);
-  expect(t.status).toHaveBeenLastCalledWith('Grid settings revision is unavailable. Reopen settings before retrying.');
+  expect(t.status).toHaveBeenLastCalledWith('Grid settings revision unavailable. Reopen settings.');
 });
 
 it('never retries coordinates without an authoritative revision', () => {
   const t = setup(true); t.controller.setAvailable(true); t.controller.open(); t.reply(); t.controller.handleInput('Enter', 'Enter');
   const request = t.openCoordinates.mock.lastCall![0], complete = vi.fn(); request.onSubmit('1, 2, 0', complete);
   t.reply({ action: 'set', ok: false, revision: undefined, message: 'Unavailable.' });
-  expect(complete).toHaveBeenLastCalledWith(false, 'Grid settings revision is unavailable. Reopen settings before retrying.');
+  expect(complete).toHaveBeenLastCalledWith(false, 'Grid settings revision unavailable. Reopen settings.');
   const sent = t.send.mock.calls.length; request.onSubmit('2, 2, 0', complete); expect(t.send).toHaveBeenCalledTimes(sent);
 });

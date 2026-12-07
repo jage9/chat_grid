@@ -195,7 +195,7 @@ export function createItemPropertyEditor(deps: EditorDeps): {
           current: String(item.editorFields?.find(row => row.id === selectedKey)?.value ?? ''), allowNone: true, onSelect, onCancel };
         opened = deps.openSoundPicker?.(request) ?? false;
         if (opened) { child = { field: selectedKey, active: () => deps.isSoundPickerActive?.(request) ?? deps.state.ui.mode === 'soundLibrary' }; return () => { deps.closeSoundPicker?.(request); child = null; }; }
-      }, select: value => { child = null; deps.state.ui.mode = 'itemProperties'; fieldEditor.submitChoice({ id: selectedKey, value, revision: String(expectedVersion), active: () => isEditing(itemId),
+      }, select: value => { child = null; deps.state.ui.mode = 'itemProperties'; fieldEditor.submitChoice({ id: selectedKey, active: () => isEditing(itemId),
         submit: () => enqueue({ itemId, key: selectedKey, value, expectedVersion, fieldGeneration: fieldEditor.generation }) }); }, cancel: () => returnToProperties(selectedKey) });
       if (opened) return;
     }
@@ -208,9 +208,8 @@ export function createItemPropertyEditor(deps: EditorDeps): {
           onSubmit: (value, complete) => enqueue({ itemId, key: selectedKey, value, expectedVersion: reviewedVersion, context: {
             isCurrent: () => fieldEditor.generation === generation && selection.selectedItemId === itemId && !!deps.isCoordinatesActive?.(request),
             onAccepted: (_item, accepted) => complete(true, accepted), onRejected: message => {
-              const current = deps.state.world.items.get(itemId), changed = current && current.version !== reviewedVersion;
-              const feedback = changed ? `${message} Current coordinates: ${deps.getItemPropertyValue(current, selectedKey)}. Your draft: ${value}.` : message;
-              reviewedVersion = current?.version ?? reviewedVersion; complete(false, feedback);
+              reviewedVersion = deps.state.world.items.get(itemId)?.version ?? reviewedVersion;
+              complete(false, message);
             } } }), onClose };
         child = { field: selectedKey, active: () => deps.isCoordinatesActive?.(request) ?? false }; deps.openCoordinates!(request);
         return () => { deps.closeCoordinates?.(request); child = null; };
@@ -224,7 +223,7 @@ export function createItemPropertyEditor(deps: EditorDeps): {
         child = { field: selectedKey, active: () => deps.isOptionSelectorActive?.(request) ?? deps.state.ui.mode === 'optionSelect' }; deps.openOptionSelector(request);
         return () => { deps.closeOptionSelector?.(request); child = null; };
       }, select: value => { child = null; deps.state.ui.mode = 'itemProperties';
-        fieldEditor.submitChoice({ id: selectedKey, value, revision: String(expectedVersion), active: () => isEditing(itemId),
+        fieldEditor.submitChoice({ id: selectedKey, active: () => isEditing(itemId),
           submit: () => enqueue({ itemId, key: selectedKey, value, expectedVersion, fieldGeneration: fieldEditor.generation }) });
       }, cancel: () => returnToProperties(selectedKey) }); return;
     }
