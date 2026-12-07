@@ -91,7 +91,7 @@ describe('LiveKit voice recovery', () => {
     const permissions = room.localParticipant.setTrackSubscriptionPermissions;
     expect(permissions.mock.calls).toEqual([
       [false, []],
-      [false, [{ participantIdentity: 'allowed-listener', allTracksAllowed: true }]],
+      [false, [{ participantIdentity: 'allowed-listener', allowAll: true }]],
     ]);
     expect(permissions.mock.invocationCallOrder[1]).toBeLessThan(room.localParticipant.publishTrack.mock.invocationCallOrder[0]);
     expect(room.connect).toHaveBeenCalledWith('wss://voice.test', 'token', { autoSubscribe: false });
