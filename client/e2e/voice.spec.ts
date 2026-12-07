@@ -1,0 +1,144 @@
+import { expect, test, type Page } from '@playwright/test';
+import { login, register, status, watch } from './grid';
+import { startReceiver, type Packet } from './voice';
+
+// Needs a LiveKit server; see client/README.md. Skipped when none is configured.
+test.skip(!process.env.LIVEKIT_URL, 'LIVEKIT_URL is not set');
+test.setTimeout(120_000);
+
+type Receiver = Awaited<ReturnType<typeof startReceiver>>;
+
+/** Bytes of microphone audio the browser has handed to WebRTC. */
+async function trackSentAudio(page: Page) {
+  await page.addInitScript(() => {
+    const connections: RTCPeerConnection[] = [];
+    const Native = window.RTCPeerConnection;
+    window.RTCPeerConnection = class extends Native {
+      constructor(config?: RTCConfiguration) { super(config); connections.push(this); }
+    };
+    (window as unknown as { sentAudio(): Promise<number> }).sentAudio = async () => {
+      let bytes = 0;
+      for (const connection of connections) {
+        (await connection.getStats()).forEach(report => {
+          if (report.type === 'outbound-rtp' && report.kind === 'audio') bytes += report.bytesSent;
+        });
+      }
+      return bytes;
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { sentAudio(): Promise<number> }).sentAudio());
+}
+
+/** LiveKit forwards new audible frames from this publisher within the timeout. */
+async function hears(receiver: Receiver, identity: string) {
+  const before = await receiver.frames(identity);
+  await expect.poll(() => receiver.frames(identity), { timeout: 10_000 }).toBeGreaterThan(before + 20);
+}
+
+/**
+ * Nothing new arrives during a quiet window, while the receiver keeps
+ * requesting the track. The settle time lets in-flight frames drain first.
+ */
+async function silent(receiver: Receiver, identity: string, sending: () => Promise<number>) {
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  const frames = await receiver.frames(identity);
+  const sent = await sending();
+  await new Promise(resolve => setTimeout(resolve, 2000));
+  expect(await receiver.frames(identity)).toBe(frames);
+  return (await sending()) - sent;
+}
+
+async function wall(receiver: Receiver, preset: string): Promise<string> {
+  const result = await receiver.send({ type: 'structure_add_wall', preset, direction: 'west' }, 'structure_action_result');
+  expect(result.ok, String(result.message)).toBe(true);
+  return result.structureId as string;
+}
+
+async function removeWall(receiver: Receiver, id: string) {
+  const current = await receiver.send({ type: 'builder_authoring', requestId: 'inspect', kind: 'wall', action: 'inspect', targetId: id }, 'builder_authoring_result');
+  const result = await receiver.send({ type: 'structure_delete', structureId: id, expectedRevision: current.revision }, 'structure_action_result');
+  expect(result.ok, String(result.message)).toBe(true);
+}
+
+async function setVoiceSend(receiver: Receiver, role: string, enabled: boolean) {
+  const roles = await receiver.send({ type: 'admin_roles_list' }, 'admin_roles_list');
+  const { id } = (roles.roles as { id: number; name: string }[]).find(entry => entry.name === role)!;
+  const result = await receiver.send({ type: 'admin_role_update_permissions', roleId: id, permission: 'voice.send', expectedEnabled: !enabled }, 'admin_action_result');
+  expect(result.ok, String(result.message)).toBe(true);
+}
+
+const latest = (packets: Packet[]) => packets.at(-1) as { allowedListenerIds: string[]; sources: { id: string; gain: number; lowpassHz: number }[] } | undefined;
+
+test('grid range, walls, permissions and sessions decide what LiveKit forwards', async ({ browser }) => {
+  const speaker = `speaker${Date.now() % 1_000_000}`;
+  const page = await browser.newPage();
+  const app = await watch(page);
+  const sending = await trackSentAudio(page);
+  // helper is an admin, so the receiver can also build walls and edit roles.
+  const receiver = await startReceiver('helper');
+  try {
+    // New accounts start on the start square; stand well outside a 6-square range.
+    await receiver.walk(12);
+    await register(page, speaker);
+    const publisher = app.received('welcome').at(-1)!.id as string;
+    const x = (app.received('welcome').at(-1)!.player as { x: number }).x;
+
+    // Initial denial: the browser publishes, LiveKit forwards nothing.
+    await expect.poll(sending).toBeGreaterThan(0);
+    expect(await silent(receiver, publisher, sending)).toBeGreaterThan(0);
+    expect(await receiver.frames(publisher)).toBe(0);
+
+    // Grant by walking into range.
+    await receiver.walk(x + 3);
+    await expect.poll(() => latest(app.received('voice_acoustics'))?.allowedListenerIds).toContain(receiver.id);
+    await hears(receiver, publisher);
+
+    // A partial wall keeps forwarding; the browser renders the barrier.
+    let barrier = await wall(receiver, 'curtain');
+    await expect.poll(() => {
+      const source = latest(app.received('voice_acoustics'))?.sources.find(entry => entry.id === receiver.id);
+      return source && [source.gain, source.lowpassHz];
+    }).toEqual([0.5, 800]);
+    await hears(receiver, publisher);
+    await removeWall(receiver, barrier);
+
+    // A blocking wall revokes; removing it regrants.
+    barrier = await wall(receiver, 'brick');
+    await expect.poll(() => latest(app.received('voice_acoustics'))?.allowedListenerIds).not.toContain(receiver.id);
+    await silent(receiver, publisher, sending);
+    await removeWall(receiver, barrier);
+    await hears(receiver, publisher);
+
+    // Walking out of range revokes; walking back regrants.
+    await receiver.walk(x + 12);
+    await silent(receiver, publisher, sending);
+    await receiver.walk(x + 3);
+    await hears(receiver, publisher);
+
+    // Withdrawing the speaker's voice permission stops forwarding.
+    await setVoiceSend(receiver, 'user', false);
+    await expect(status(page)).toHaveText('Voice send permission revoked.');
+    await silent(receiver, publisher, sending);
+    await setVoiceSend(receiver, 'user', true);
+    await expect(status(page)).toHaveText('Voice send permission granted.');
+    await hears(receiver, publisher);
+
+    // A second login replaces the session; only the new one is heard.
+    const replacement = await browser.newPage();
+    const replacementApp = await watch(replacement);
+    await login(replacement, speaker, 'player-password');
+    const replacing = replacementApp.received('welcome').at(-1)!.id as string;
+    expect(replacing).not.toBe(publisher);
+    await hears(receiver, replacing);
+    await expect.poll(() => receiver.participants()).not.toContain(publisher);
+
+    // Disconnecting leaves the room.
+    await replacement.getByRole('button', { name: 'Disconnect' }).click();
+    await expect.poll(() => receiver.participants()).not.toContain(replacing);
+    expect(app.errors).toEqual([]);
+    expect(replacementApp.errors).toEqual([]);
+  } finally {
+    await receiver.walk(receiver.x); // other specs expect helper where it started
+    await receiver.stop();
+  }
+});
