@@ -83,7 +83,7 @@ async def test_saved_names_are_unique_and_persisted_before_welcome(
     client = world.connect(
         stored, authenticated=True, user_id=session.user.id, username="identity_user"
     )
-    await world.server._send_authenticated_welcome(client)
+    await world.server.admission.send_preflight(client)
     preflight = world.transport.last_packet_of_type(client, WelcomePacket)
     assert preflight.preflight and preflight.player.nickname == expected
     assert preflight.worldConfig is None

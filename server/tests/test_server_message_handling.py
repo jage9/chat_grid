@@ -33,7 +33,7 @@ from app.models import (
     WorldSoundPacket,
     AuthRequiredPacket,
 )
-from app.server import (
+from app.session_admission import (
     AUTH_LOGIN_FAILURE_MESSAGE,
     AUTH_RESUME_FAILURE_MESSAGE,
 )
@@ -198,7 +198,7 @@ async def test_login_and_welcome_publish_the_shared_version(world: World) -> Non
     )
 
     guest = world.connect("guest")
-    await server._send_auth_required(guest)
+    await server.admission.send_auth_required(guest)
     auth = transport.last_packet_of_type(guest, AuthRequiredPacket)
     assert auth.serverVersion == auth.expectedClientRevision == version
 
@@ -828,7 +828,7 @@ async def test_auth_login_uses_hash_offload(
         offload_calls.append(getattr(func, "__name__", "unknown"))
         return func(*args, **kwargs)
 
-    monkeypatch.setattr(server, "_run_auth_hash_task", fake_run_auth_hash_task)
+    monkeypatch.setattr(server.admission, "run_hash", fake_run_auth_hash_task)
 
     await server._handle_message(
         client,
@@ -858,9 +858,11 @@ async def test_auth_rate_limit_blocks_before_hash(
         called_login = True
         raise RuntimeError("unexpected login call")
 
-    monkeypatch.setattr(server, "_sleep_auth_failure_jitter", lambda: asyncio.sleep(0))
+    monkeypatch.setattr(server.admission, "failure_jitter", lambda: asyncio.sleep(0))
     monkeypatch.setattr(server.auth_service, "verify_login", fake_login)
-    monkeypatch.setattr(server, "_is_auth_rate_limited", lambda _client, _packet: True)
+    monkeypatch.setattr(
+        server.admission, "is_rate_limited", lambda _client, _packet: True
+    )
 
     await server._handle_message(
         client,
@@ -884,7 +886,7 @@ async def test_auth_login_failure_message_is_generic(
     server, transport = world.server, world.transport
     client = world.connect("tester", client_id="u1")
 
-    monkeypatch.setattr(server, "_sleep_auth_failure_jitter", lambda: asyncio.sleep(0))
+    monkeypatch.setattr(server.admission, "failure_jitter", lambda: asyncio.sleep(0))
 
     def fake_login(_username: str, _password: str):
         raise AuthError("Account is disabled.")
@@ -1029,7 +1031,7 @@ async def test_auth_resume_failure_message_is_generic(
     server, transport = world.server, world.transport
     client = world.connect("tester", client_id="u1")
 
-    monkeypatch.setattr(server, "_sleep_auth_failure_jitter", lambda: asyncio.sleep(0))
+    monkeypatch.setattr(server.admission, "failure_jitter", lambda: asyncio.sleep(0))
 
     def fake_resume(_token: str):
         raise AuthError("Session has expired.", clear_resume_hint=True)
@@ -1054,7 +1056,7 @@ async def test_transient_resume_failure_does_not_clear_resume_hint(
 ) -> None:
     server, transport = world.server, world.transport
     client = world.connect("tester", client_id="u1")
-    monkeypatch.setattr(server, "_sleep_auth_failure_jitter", lambda: asyncio.sleep(0))
+    monkeypatch.setattr(server.admission, "failure_jitter", lambda: asyncio.sleep(0))
 
     def transient_resume(_token: str):
         raise AuthError("Database temporarily unavailable.")

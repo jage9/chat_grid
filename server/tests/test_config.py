@@ -10,7 +10,7 @@ from app.models import AuthRequiredPacket
 async def test_prelogin_prompt_uses_the_configured_greeting(make_world, greeting):
     world = make_world(welcome_message=greeting)
     guest = world.connect("guest")
-    await world.server._send_auth_required(guest)
+    await world.server.admission.send_auth_required(guest)
     assert (
         world.transport.last_packet_of_type(guest, AuthRequiredPacket).welcomeMessage
         == greeting.strip()
