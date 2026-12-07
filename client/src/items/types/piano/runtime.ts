@@ -95,6 +95,7 @@ export class PianoController {
   private activePianoDemoItemId: string | null = null;
   private controls: PianoControl[] = [];
   private pianoPreviewTimeoutId: number | null = null;
+  private previewRequest = 0;
 
   constructor(deps: PianoControllerDeps) {
     this.deps = deps;
@@ -526,15 +527,14 @@ export class PianoController {
 
   /** Stops local/remote piano runtime state and timers, used during disconnect cleanup. */
   cleanup(): void {
+    this.previewRequest += 1;
     this.stopUseMode(false);
-    for (const key of Array.from(this.activeRemotePianoKeys)) {
-      this.activeRemotePianoKeys.delete(key);
-      this.pianoSynth.noteOff(key);
-    }
+    this.activeRemotePianoKeys.clear();
     if (this.pianoPreviewTimeoutId !== null) {
       window.clearTimeout(this.pianoPreviewTimeoutId);
       this.pianoPreviewTimeoutId = null;
     }
+    this.pianoSynth.stopAll();
   }
 
   private buildHelpLines(help: HelpData): string[] {
@@ -712,7 +712,9 @@ export class PianoController {
     overrides: Partial<{ instrument: PianoInstrumentId; octave: number; attack: number; decay: number; release: number; brightness: number }>,
   ): Promise<void> {
     if (item.type !== 'piano') return;
+    const request = ++this.previewRequest;
     await this.deps.audio.ensureContext();
+    if (request !== this.previewRequest) return;
     const ctx = this.deps.audio.context;
     const destination = this.deps.audio.getOutputDestinationNode();
     if (!ctx || !destination) return;

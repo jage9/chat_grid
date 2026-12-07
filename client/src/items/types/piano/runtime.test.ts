@@ -15,6 +15,7 @@ const piano = vi.hoisted(() => {
     static instances: MockPianoSynth[] = [];
     noteOn = vi.fn();
     noteOff = vi.fn();
+    stopAll = vi.fn();
     updateSpatialAudio = vi.fn();
 
     constructor() {
@@ -56,7 +57,7 @@ function setup() {
   let updateSpatialAudio = () => {};
   const transmission: AcousticMix = { gain: 0.25, lowpassHz: 900 };
   const audio = {
-    ensureContext: vi.fn(async () => undefined),
+    ensureContext: vi.fn(async (): Promise<void> => {}),
     context: {} as AudioContext,
     getOutputDestinationNode: vi.fn(() => ({} as AudioNode)),
     registerSpatialUpdater: vi.fn((update: () => void) => {
@@ -182,6 +183,48 @@ describe('PianoController spatial audio', () => {
     spatial = synth.noteOn.mock.calls[synth.noteOn.mock.calls.length - 1]?.[10] as PianoSpatialSource;
     expect(spatial.localFeedback).toBe(true);
     expect(spatial.useTransmission).toBe(false);
+  });
+
+  it('releases a playing preview and clears its timer on cleanup', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    try {
+      const { controller, item } = setup();
+      const synth = piano.MockPianoSynth.instances[0]!;
+      controller.onPreviewPropertyChange(item, 'attack', 30);
+      await Promise.resolve();
+      expect(synth.noteOn).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(1);
+
+      controller.cleanup();
+
+      expect(synth.stopAll).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores previews that resume after a newer preview or cleanup', async () => {
+    const { audio, controller, item } = setup();
+    const synth = piano.MockPianoSynth.instances[0]!;
+    let resumeEarlier!: () => void;
+    let resumePending!: () => void;
+    audio.ensureContext.mockReturnValueOnce(new Promise<void>(resolve => { resumeEarlier = resolve; }));
+    controller.onPreviewPropertyChange(item, 'attack', 30);
+    controller.onPreviewPropertyChange(item, 'attack', 60);
+    await Promise.resolve();
+    resumeEarlier();
+    await Promise.resolve();
+    expect(synth.noteOn).toHaveBeenCalledOnce();
+    expect(synth.noteOn.mock.calls[0]?.[5]).toBe(60);
+
+    audio.ensureContext.mockReturnValueOnce(new Promise<void>(resolve => { resumePending = resolve; }));
+    controller.onPreviewPropertyChange(item, 'attack', 90);
+    controller.cleanup();
+    resumePending();
+    await Promise.resolve();
+    expect(synth.noteOn).toHaveBeenCalledOnce();
   });
 });
 

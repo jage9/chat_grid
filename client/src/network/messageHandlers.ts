@@ -679,7 +679,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
       }
 
       case 'item_piano_note': {
-        if (!deps.getAudioLayers().item) break;
+        if (message.on && !deps.getAudioLayers().item) break;
         deps.handleItemBehaviorIncomingMessage(message);
         break;
       }

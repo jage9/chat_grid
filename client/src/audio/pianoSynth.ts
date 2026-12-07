@@ -188,22 +188,25 @@ export class PianoSynth {
   private readonly routes = new SharedSourceRoutes();
   private readonly voices = new Map<string, VoiceRuntime>();
   private readonly releasingVoices = new Set<VoiceRuntime>();
-  private readonly transientSpatialVoices = new Set<SpatialVoiceRuntime>();
+  private readonly transientSpatialVoices = new Map<SpatialVoiceRuntime, () => void>();
   private readonly activeVoiceKeysByGroup = new Map<string, Set<string>>();
   private readonly drumNoiseBuffers = new WeakMap<AudioContext, AudioBuffer>();
   private readonly bitNoiseBuffers = new WeakMap<AudioContext, AudioBuffer>();
 
-  /** Stops and disconnects all active notes. */
+  /** Immediately releases held notes, release tails, and drum hits on teardown. */
   stopAll(): void {
-    for (const key of Array.from(this.voices.keys())) {
-      this.noteOff(key);
+    for (const voice of [...this.voices.values(), ...this.releasingVoices]) {
+      this.disposeVoice(voice);
+    }
+    for (const dispose of this.transientSpatialVoices.values()) {
+      dispose();
     }
   }
 
   /** Updates distance, source position, and acoustic transmission for held notes. */
   updateSpatialAudio(listener: SpatialAudioPosition, resolveTransmission?: SpatialTransmissionResolver): void {
     const updated = new Set<GainNode>();
-    for (const voice of [...this.voices.values(), ...this.releasingVoices, ...this.transientSpatialVoices]) {
+    for (const voice of [...this.voices.values(), ...this.releasingVoices, ...this.transientSpatialVoices.keys()]) {
       if (updated.has(voice.spatialGain)) continue;
       updated.add(voice.spatialGain);
       this.updateSpatialVoice(voice, listener, resolveTransmission);
@@ -486,7 +489,7 @@ export class PianoSynth {
     };
     const timer = window.setTimeout(dispose, Math.max(250, Math.round((decaySeconds * 1.4 + releaseSeconds + 0.2) * 1000)));
     scope.defer(() => window.clearTimeout(timer));
-    this.transientSpatialVoices.add(transientVoice);
+    this.transientSpatialVoices.set(transientVoice, dispose);
     route.own(dispose);
     releaseResources = scope.commit();
   }

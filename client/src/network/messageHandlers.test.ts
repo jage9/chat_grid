@@ -94,6 +94,41 @@ it('passes the complete voice acoustic snapshot to the voice presentation', asyn
   expect(setVoiceAcoustics).toHaveBeenCalledWith(packet);
 });
 
+it('releases a remote piano note if the item layer was muted after it started', async () => {
+  const handleItemBehaviorIncomingMessage = vi.fn();
+  const layers = { item: true, world: true };
+  const { handler } = setupRemoteMovement({
+    handleItemBehaviorIncomingMessage,
+    getAudioLayers: () => layers,
+  });
+  const note = {
+    type: 'item_piano_note',
+    itemId: 'piano',
+    senderId: 'peer-1',
+    keyId: 'KeyA',
+    midi: 60,
+    instrument: 'organ',
+    voiceMode: 'poly',
+    octave: 0,
+    attack: 10,
+    decay: 50,
+    release: 20,
+    brightness: 50,
+    x: 1,
+    y: 0,
+    z: 0,
+    emitRange: 10,
+  };
+  const started = incomingMessageSchema.parse({ ...note, on: true });
+  const released = incomingMessageSchema.parse({ ...note, on: false });
+  await handler(started);
+  layers.item = false;
+  await handler(released);
+  await handler(started);
+
+  expect(handleItemBehaviorIncomingMessage.mock.calls).toEqual([[started], [released]]);
+});
+
 it('passes continuous world acoustic deltas through the normal protocol handler', async () => {
   const setWorldAcoustics = vi.fn();
   const { handler } = setupRemoteMovement({ setWorldAcoustics });

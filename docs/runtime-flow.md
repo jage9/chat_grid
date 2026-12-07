@@ -145,7 +145,7 @@ The grid projects each playlist's current entry, elapsed time, repeat mode, and 
 - Positions use listener-relative world coordinates, mapping grid north (`+y`) to audio forward (`-z`) and world height to audio up. Standard-mode arrows retain compass movement; HRTF-mode arrows move relative to facing without changing it. `Q` and `E` turn facing left or right by 45 degrees in either audio mode and announce the confirmed compass direction without a prefix; `F` announces the current facing. Only HRTF uses facing to rotate audio; standard audio remains north-aligned. The shared renderer rotates source coordinates into the listener frame and smooths their positions over roughly 200 ms, keeping the listener fixed for consistent turning. Co-located sounds remain directly centered throughout a turn.
 - `Shift+4` switches active and future sources immediately and saves the listener's preference in browser storage. Standard mode is the default. Mono centers and downmixes positional sources while preserving the HRTF preference for a return to stereo.
 - `Shift+E` opens effect selection in both standard and HRTF modes.
-- Sustained piano notes and release tails update their source position and transmission as the listener or item moves. The shared world transmission resolver also serves voice, sampled world sounds, radio, and emit audio.
+- Sustained piano notes and release tails update their source position and transmission as the listener or item moves. The shared world transmission resolver also serves voice, sampled world sounds, radio, and emit audio. Piano cleanup releases held voices, release tails, and drum hits immediately and cancels pending previews.
 - Co-located held sounds and interior elevator ambience stay centered. Multi-floor item sounds use the appropriate landing height. Elevator landing cues retain their floor source ownership and door transmission rules in both spatial modes.
 - Locate tones provide directional navigation feedback and bypass wall and acoustic-zone attenuation in both modes. UI cues, local footsteps, and microphone monitoring remain non-positional.
 
@@ -170,7 +170,7 @@ Core incoming message effects:
 - `item_remove`: remove item and cleanup runtimes.
 - `item_action_result`: success/error status for actions.
 - `item_use_sound`: route a positional one-shot through the shared world-audio path.
-- `item_piano_note`: start/stop synthesized piano notes from remote users (item layer gated).
+- `item_piano_note`: starts synthesized remote notes when the Item layer is enabled and releases their voices even if the layer is muted afterward.
 - `item_piano_status`: structured piano mode/record/playback transitions (client runtime state).
 - `item_elevator_status`: track local elevator entry, travel, arrival, and exit state.
 - `structure_upsert` / `structure_remove`: apply live wall-run changes used by World Builder and audio rendering.
