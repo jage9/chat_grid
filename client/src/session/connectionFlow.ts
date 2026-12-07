@@ -25,7 +25,6 @@ export type ConnectFlowDeps = {
   onMessage: (message: unknown, onWelcome: () => void) => Promise<void>;
   peerManagerCleanupAll: () => void;
   cleanupWorldAudio: () => void;
-  playLogoutSound: () => void;
 };
 
 /**
@@ -85,8 +84,6 @@ export async function runConnectFlow(deps: ConnectFlowDeps, signal: AbortSignal)
  * Runs disconnect flow and resets client runtime state back to pre-connect UI.
  */
 export function runDisconnectFlow(deps: ConnectFlowDeps, terminalReason?: string): void {
-  const wasRunning = deps.state.session.running;
-
   deps.signalingDisconnect();
   deps.mediaStopLocalMedia();
   deps.peerManagerCleanupAll();
@@ -106,7 +103,4 @@ export function runDisconnectFlow(deps: ConnectFlowDeps, terminalReason?: string
   deps.updateConnectAvailability();
 
   deps.updateStatus(terminalReason || 'Disconnected.');
-  if (wasRunning) {
-    deps.playLogoutSound();
-  }
 }
