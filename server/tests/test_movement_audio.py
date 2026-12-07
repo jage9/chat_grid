@@ -135,8 +135,8 @@ async def test_actor_and_fast_observer_receive_step_before_a_slow_observer_resum
     world, monkeypatch
 ):
     actor = world.join("Walker", x=1, y=0)
-    fast = world.join("Ready")
-    slow = world.join("Stalled")
+    fast = world.join("Ready", x=0, y=0)
+    slow = world.join("Stalled", x=0, y=1)
     resume = asyncio.Event()
     fast_finished = asyncio.Event()
     world.transport.clear()

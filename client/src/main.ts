@@ -1742,7 +1742,6 @@ const onAppMessage = createOnMessageHandler({
   },
   setMovementPolicy: value => { movementPolicy = value; },
   handleWorldSoundInterest: message => worldAudio.interestResult(message.playbackId, message.accepted),
-  releaseWorldSound: playbackId => { signaling.send({ type: 'world_sound_interest', playbackId, action: 'release' }); },
   setWorldAcoustics: message => worldAcousticStore.apply(message),
   setVoiceAcoustics: message => {
     voiceEnvironmentIds.clear();

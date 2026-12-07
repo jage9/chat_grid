@@ -153,9 +153,60 @@ def test_websocket_transport_swallows_failures_and_serializes_packets() -> None:
     asyncio.run(scenario())
 
     assert socket.messages == [
-        json.dumps(packet.model_dump(exclude_none=True)),
-        json.dumps(raw_packet),
+        packet.model_dump_json(exclude_none=True),
+        json.dumps(raw_packet, separators=(",", ":")),
     ]
+
+
+def test_websocket_transport_preserves_unicode_and_escaped_surrogates() -> None:
+    class Socket:
+        async def send(self, data: str) -> None:
+            data.encode("utf-8")
+            messages.append(json.loads(data))
+
+    messages: list[dict[str, object]] = []
+    client = _client("text")
+    client.websocket = cast(ServerConnection, Socket())
+    transport = WebsocketTransport()
+
+    async def scenario() -> None:
+        for text in ("caf\u00e9 \U0001f642", chr(0xD800)):
+            packet = BroadcastChatMessagePacket(type="chat_message", message=text)
+            assert await transport.deliver(client, packet)
+            assert messages[-1] == packet.model_dump(exclude_none=True)
+
+    asyncio.run(scenario())
+
+
+def test_suppressed_event_skips_write_and_projections_without_aborting_following() -> (
+    None
+):
+    client = _client("listener")
+    transport = RecordingTransport()
+    delivery = Delivery(transport, {client.websocket: client})
+    result = []
+    projected = []
+    first = PongPacket(type="pong", clientSentAt=1)
+    last = BroadcastChatMessagePacket(type="chat_message", message="following")
+    delivery.register_transform(
+        (PongPacket,),
+        lambda client, event: None,
+        lambda *args: result.append(args),
+    )
+    delivery.register_ordered_projection(
+        (PongPacket,), lambda client, event: projected.append(event)
+    )
+    delivery.register_projection(
+        (PongPacket,), lambda client, event: projected.append(event)
+    )
+
+    async def scenario() -> None:
+        await delivery.broadcast(first, following=(last,))
+        assert await delivery.try_send(client, first)
+
+    asyncio.run(scenario())
+    assert transport.packets_to(client) == [last]
+    assert projected == result == []
 
 
 def test_stalled_client_is_dropped_so_broadcasts_keep_flowing() -> None:

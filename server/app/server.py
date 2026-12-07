@@ -1829,11 +1829,9 @@ class SignalingServer:
             boarded=boarded,
             climbed=incline_step is not None,
         )
-        await asyncio.gather(
-            self.delivery.send_ordered(client, (position_packet, *movement_audio)),
-            self.delivery.broadcast(
-                position_packet, exclude=client, following=movement_audio
-            ),
+        # Keep the scheduling boundary while sharing one fanout with actor feedback.
+        await asyncio.create_task(
+            self.delivery.broadcast(position_packet, following=movement_audio)
         )
         for crossed_wall in crossed_walls:
             await self._play_wall_contact(crossed_wall, client)

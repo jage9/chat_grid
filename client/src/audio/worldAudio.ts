@@ -38,7 +38,8 @@ export class WorldAudioRouter {
   async playSequence(urls: string[], source: WorldSoundSource): Promise<void> {
     const id = source.playbackId;
     if (!id || this.active.has(id)) return;
-    if (source.acousticAdmission !== 'accepted' || !source.acousticPlan || !this.isWorldLayerEnabled() || !urls[0]) {
+    if (source.acousticAdmission !== 'accepted') return;
+    if (!source.acousticPlan || !this.isWorldLayerEnabled() || !urls[0]) {
       this.sendInterest(id, 'release');
       return;
     }

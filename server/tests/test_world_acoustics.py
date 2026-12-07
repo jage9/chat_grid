@@ -587,9 +587,7 @@ def create_runtime(services):
             )
         ),
     )
-    assert world.transport.last_packet_of_type(
-        outside, WorldSoundInterestResultPacket
-    ).accepted
+    assert not world.transport.packets_of_type(outside, WorldSoundInterestResultPacket)
     private_anchor = sound_source_id(issued.playbackId)
     assert acoustics.entries[outside.id][private_anchor].plan.evaluate().gain == 0
 

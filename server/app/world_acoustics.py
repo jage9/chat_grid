@@ -689,11 +689,8 @@ class WorldAcoustics:
         )
 
     def initial_plan(
-        self, listener: ClientConnection, source: WorldAudioSource
+        self, listener: AcousticPoint, identity: str, source: AcousticPoint
     ) -> WorldAcousticSource:
-        """Include the initial plan in the event, before the browser begins decoding."""
+        """Serialize the admitted point before the browser begins decoding."""
         self._ensure_loaded()
-        point = acoustic_point(listener)
-        return self._serialize(
-            source.id, self._resolve_entry(point, source.point(point))
-        )
+        return self._serialize(identity, self._resolve_entry(listener, source))

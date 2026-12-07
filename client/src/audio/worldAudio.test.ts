@@ -30,15 +30,23 @@ describe('playback-owned world acoustic leases', () => {
     expect(leases.sendInterest.mock.calls).toEqual([['one', 'begin'], ['one', 'release']]);
   });
 
-  it.each(['layer disabled', 'missing plan', 'empty URL', 'denied admission'])('releases a known event with %s immediately without decoding', async reason => {
+  it.each(['layer disabled', 'missing plan', 'empty URL'])('releases an issued event with %s immediately without decoding', async reason => {
     const { audio, leases, router } = setup(reason !== 'layer disabled');
     const event: WorldSoundSource = worldSoundSchema.parse(initialPlan);
     if (reason === 'missing plan') delete event.acousticPlan;
-    if (reason === 'denied admission') event.acousticAdmission = 'denied';
     await router.playSequence([reason === 'empty URL' ? '' : '/one.ogg'], event);
     router.cleanup();
     expect(audio.playOwnedSpatialSample).not.toHaveBeenCalled();
     expect(leases.sendInterest).toHaveBeenCalledExactlyOnceWith('one', 'release');
+  });
+
+  it.each(['denied', undefined] as const)('never releases an unissued event (%s)', async acousticAdmission => {
+    const { audio, leases, router } = setup();
+    await router.playSequence(['/one.ogg'], { ...source(), acousticAdmission, acousticPlan: null });
+    router.cleanup();
+    expect(audio.playOwnedSpatialSample).not.toHaveBeenCalled();
+    expect(leases.sendInterest).not.toHaveBeenCalled();
+    expect(leases.applyPlans).not.toHaveBeenCalled();
   });
 
   it('releases failed decoding immediately and stops the remaining words', async () => {

@@ -83,8 +83,8 @@ class TransientAcoustics:
                 break
             del session.pending[identity]
 
-    def decorate(self, client: ClientConnection, event: object) -> object:
-        """Attach the first plan before sending; deny new admission at the lease budget."""
+    def decorate(self, client: ClientConnection, event: object) -> object | None:
+        """Attach initial plans and skip out-of-range deliveries."""
         if not isinstance(
             event, (ItemUseSoundPacket, ItemClockAnnouncePacket, WorldSoundPacket)
         ):
@@ -129,7 +129,14 @@ class TransientAcoustics:
             event.playbackId
         )
         if existing is not None:
-            plan = self.server.world_acoustics.initial_plan(client, existing.source)
+            listener = acoustic_point(client)
+            source = existing.source
+            position = source.admission_point(listener)
+            if position is None:
+                return None
+            plan = self.server.world_acoustics.initial_plan(
+                listener, source.id, position
+            )
             return event.model_copy(
                 update={"acousticAdmission": "accepted", "acousticPlan": plan}
             )
@@ -138,19 +145,21 @@ class TransientAcoustics:
                 update={"acousticAdmission": "denied", "acousticPlan": None}
             )
         source = self._source(client, event)
-        if source.admission_point(acoustic_point(client)) is None:
-            return event.model_copy(
-                update={"acousticAdmission": "denied", "acousticPlan": None}
+        listener = acoustic_point(client)
+        position = source.admission_point(listener)
+        if position is None:
+            return None
+        plan = self.server.world_acoustics.initial_plan(listener, source.id, position)
+        if not isinstance(event, WorldSoundPacket):
+            # Item geometry may span floors or tiles. Freeze its chosen point for the lease.
+            x, y, z = position.x, position.y, position.z
+            source = WorldAudioSource(
+                source.id,
+                source.owner_id,
+                Bounds(x, y, z, x, y, z),
+                source.radius,
+                zone_id=position.acoustic_zone_id,
             )
-        plan = self.server.world_acoustics.initial_plan(client, source)
-        # Nearest item/door placement is resolved once, just as the previous sample startup.
-        source = WorldAudioSource(
-            source.id,
-            source.owner_id,
-            Bounds(plan.x, plan.y, plan.z, plan.x, plan.y, plan.z),
-            source.radius,
-            zone_id=plan.acousticZoneId,
-        )
         session.pending[event.playbackId] = _Ticket(
             source, self.server.item_service.now_ms() + PENDING_SECONDS * 1000
         )
@@ -196,8 +205,14 @@ class TransientAcoustics:
         self, client: ClientConnection, event: object, delivered: bool
     ) -> None:
         """A failed write cannot leave an unclaimable pending ticket behind."""
-        if not delivered and isinstance(event, WorldSoundEvent):
-            self._session(client).pending.pop(event.playbackId, None)
+        if (
+            not delivered
+            and isinstance(event, WorldSoundEvent)
+            and event.acousticAdmission == "accepted"
+        ):
+            session = self.sessions.get(client.id)
+            if session is not None and session.client is client:
+                session.pending.pop(event.playbackId, None)
 
     def commit(self, event: object) -> None:
         """Abandon retired playback leases before deriving recipient state."""
@@ -216,9 +231,8 @@ class TransientAcoustics:
     async def handle(
         self, client: ClientConnection, packet: WorldSoundInterestPacket
     ) -> None:
-        """Claim without a startup roundtrip; release idempotently at playback completion."""
+        """Claim before decoding and notify the browser only when a begin is denied."""
         session = self.sessions.get(client.id)
-        accepted = False
         if (
             client.authenticated
             and client.world_ready
@@ -239,21 +253,21 @@ class TransientAcoustics:
                             client, ticket.source.id
                         ),
                     )
-                accepted = True
-            elif packet.playbackId in session.active:
-                accepted = True
-            else:
-                ticket = session.pending.pop(packet.playbackId, None)
-                if ticket is not None:
-                    session.active[packet.playbackId] = ticket
-                    self.server.world_acoustics.begin_private(client, ticket.source)
-                    projected = self.server.world_acoustics.project(client, packet)
-                    if projected is not None:
-                        await self.server.delivery.send(client, projected)
-                    accepted = True
-        await self.server.delivery.send(
-            client,
-            WorldSoundInterestResultPacket(
-                playbackId=packet.playbackId, action=packet.action, accepted=accepted
-            ),
-        )
+                return
+            if packet.playbackId in session.active:
+                return
+            ticket = session.pending.pop(packet.playbackId, None)
+            if ticket is not None:
+                session.active[packet.playbackId] = ticket
+                self.server.world_acoustics.begin_private(client, ticket.source)
+                projected = self.server.world_acoustics.project(client, packet)
+                if projected is not None:
+                    await self.server.delivery.send(client, projected)
+                return
+        if packet.action == "begin":
+            await self.server.delivery.send(
+                client,
+                WorldSoundInterestResultPacket(
+                    playbackId=packet.playbackId, action="begin", accepted=False
+                ),
+            )

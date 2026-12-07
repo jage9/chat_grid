@@ -286,21 +286,31 @@ async def test_nearby_targets_prioritize_held_items_and_keep_other_cabins_privat
 
 async def test_delivery_targets_arrival_to_actor_and_keeps_other_motion_cheap(
     make_world,
+    monkeypatch,
 ):
     world, actor = setup_world(make_world)
     observer = world.join("Observer", x=0, y=0)
+    place = world.server.incline_service.place
+    checked = []
+
+    def checked_place(client):
+        checked.append(client.id)
+        return place(client)
+
+    monkeypatch.setattr(world.server.incline_service, "place", checked_place)
     actor.discovery_position = (0, 1, 0, "floor:0", None)
-    await world.server.delivery.broadcast(
-        BroadcastPositionPacket(
-            type="update_position",
-            id=actor.id,
-            x=1,
-            y=1,
-            z=0,
-            facingDeg=0,
-            acousticZoneId="floor:0",
-        )
+    event = BroadcastPositionPacket(
+        type="update_position",
+        id=actor.id,
+        x=1,
+        y=1,
+        z=0,
+        facingDeg=0,
+        acousticZoneId="floor:0",
     )
+    assert project_arrival(world.server, observer, event) is None
+    assert checked == []
+    await world.server.delivery.broadcast(event)
     assert len(world.transport.packets_of_type(actor, LocationArrivalPacket)) == 1
     assert world.transport.packets_of_type(observer, LocationArrivalPacket) == []
     assert observer.discovery_position is None
