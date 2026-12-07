@@ -2146,14 +2146,22 @@ class ItemRuntime:
             z=client.z,
         )
 
+    def validate_package_placement(
+        self, item: WorldItem, geometry: PlatformService
+    ) -> bool:
+        """Apply a package's complete placement rule, returning whether it owns one."""
+        validate = self._hooks(item.type).validate_placement
+        if validate is None:
+            return False
+        validate(item, geometry)
+        return True
+
     def _item_footprint_in_bounds(self, item: WorldItem) -> bool:
         """Return whether every occupied cell is inside the horizontal grid."""
 
         try:
             validate_item_bounds(item)
-            validate = self._hooks(item.type).validate_placement
-            if validate is not None:
-                validate(item, self.host.platform_service)
+            if self.validate_package_placement(item, self.host.platform_service):
                 return True
         except ValueError:
             return False

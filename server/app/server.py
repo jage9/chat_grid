@@ -20,7 +20,7 @@ import ssl
 import time
 import uuid
 from pathlib import Path
-from typing import Literal, TypeAlias, cast
+from typing import Literal, cast
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 from pydantic import ValidationError
@@ -30,7 +30,7 @@ from websockets.http11 import Request as HttpRequest, Response as HttpResponse
 from websockets.typing import Origin
 from websockets.protocol import State
 
-from . import builder_authoring, builder_list, rectangle_editor, command_palette
+from . import builder_list, command_palette
 from .auth_service import AuthError, AuthService, AuthSession, VerifiedLogin
 from .chat_submission import parse_chat_submission
 from .teleport_targets import TeleportTargetRuntime, TeleportTargetCallbacks
@@ -51,8 +51,8 @@ from .acoustic_zones import (
 )
 from .acoustics import cabin_barrier
 from .voice_acoustics import VoiceAcoustics
-from .region_service import RegionError, RegionService
-from .travelator_service import TravelatorError, TravelatorService
+from .region_service import RegionService
+from .travelator_service import TravelatorService
 from .travelator_runtime import TravelatorRuntime
 from .incline_service import (
     InclineError,
@@ -60,33 +60,21 @@ from .incline_service import (
     InclineStep,
     NoInclineInDirection,
 )
-from . import entity_authoring, incline_authoring
 from .movement import FACING_LABELS, resolve_walk_step
 from .locate import locate
 from .protocol_models.builder import (
-    TravelatorAuthoringPacket,
-    TravelatorAddPacket,
-    TravelatorUpdatePacket,
-    TravelatorDeletePacket,
-    TravelatorUpsertPacket,
-    TravelatorActionResultPacket,
-    InclineAuthoringPacket,
-    InclineDeletePacket,
     InclineRemovePacket,
     InclineUpsertPacket,
 )
-from .protocol_models.spaces import Incline
-from .platform_service import PlatformError, PlatformService
+from .platform_service import PlatformService
 from .protocol_models.builder import (
     PlatformAddPacket,
-    PlatformNewPacket,
     PlatformUpdatePacket,
     PlatformDeletePacket,
     PlatformUpsertPacket,
     PlatformRemovePacket,
-    PlatformActionResultPacket,
 )
-from .ambiance_service import AmbianceError, AmbianceService
+from .ambiance_service import AmbianceService
 from .builder_catalog import builder_catalog, builder_menu
 from .checkpoint_ui import checkpoint_ui, project_preview, project_summary
 from .motion_audio import landing_sounds
@@ -119,37 +107,15 @@ from .world_gate import WorldMutationGate
 from .packet_handlers import PacketHandlers
 from .domains.grid_settings import GridSettingsDomain, GridSettingsServices
 from .domains.administration import AdministrationDomain, AdministrationServices
-from . import travelator_authoring
+from .domains.builder import BuilderDomain
+from .domains.builder_services import BuilderServices
 from .protocol_models.audio import WorldSoundPacket
 from .protocol_models.builder import (
-    RegionActionResultPacket,
-    RegionAddPacket,
-    RegionUpdatePacket,
-    RegionResizePacket,
-    RegionSlidePacket,
-    RegionDeletePacket,
-    RegionUpsertPacket,
-    RegionRemovePacket,
-    AmbianceActionResultPacket,
-    AmbianceAddPacket,
-    AmbianceDeletePacket,
-    AmbianceRemovePacket,
-    AmbianceResizePacket,
-    AmbianceSlidePacket,
-    AmbianceUpdatePacket,
-    AmbianceUpsertPacket,
     CheckpointActionPacket,
     CheckpointResultPacket,
     CheckpointPreview,
     CheckpointSummary,
-    StructureActionResultPacket,
-    StructureAddWallPacket,
-    StructureDeletePacket,
     StructureRemovePacket,
-    StructureResizeWallPacket,
-    StructureRotateWallPacket,
-    StructureSlideWallPacket,
-    StructureUpdateWallPacket,
     StructureUpsertPacket,
 )
 from .protocol_models.chat import (
@@ -216,14 +182,11 @@ from .protocol_models.session import (
 )
 from .protocol_models.spaces import Travelator, WallStructure
 from .network_security import normalize_origin
-from .structure_service import StructureError, StructureService
+from .structure_service import StructureService
 from .door_runtime import DoorRuntime
 from .protocol_models.builder import (
-    BuilderAuthoringPacket,
     BuilderAuthoringResultPacket,
-    DoorActionPacket,
     DoorActionsPacket,
-    DoorActionResultPacket,
 )
 from .protocol_models.items import ItemElevatorStatusPacket
 from .protocol_models.player import BroadcastTeleportCompletePacket
@@ -282,9 +245,6 @@ WEBSOCKET_PATH = "ws"
 AUTH_SESSION_COOKIE_CLIENT_HEADER = "X-Chgrid-Auth-Client"
 AUTH_LOGIN_FAILURE_MESSAGE = "We couldn't log you in. Check your details and try again."
 AUTH_RESUME_FAILURE_MESSAGE = "We couldn't restore your session. Please log in again."
-
-RegionActionName: TypeAlias = Literal["add", "update", "resize", "slide", "delete"]
-AmbianceActionName: TypeAlias = Literal["add", "update", "resize", "slide", "delete"]
 
 
 class SignalingServer:
@@ -471,12 +431,6 @@ class SignalingServer:
             publish=self._publish_travelator_position,
             gate=self._world_gate,
         )
-        self.travelator_authoring_kind = travelator_authoring.authored_kind(
-            self.travelator_service
-        )
-        self.incline_authoring_kind = incline_authoring.authored_kind(
-            self.incline_service, guard=self._guard_ridden_incline
-        )
         self.movement_tick_ms = MOVEMENT_TICK_MS
         self.movement_max_steps_per_tick = MOVEMENT_MAX_STEPS_PER_TICK
         self.instance_id = str(uuid.uuid4())
@@ -580,6 +534,36 @@ class SignalingServer:
             notify=self.delivery.send,
             sound=self._play_door_sound,
         )
+        self.builder_domain = BuilderDomain(
+            BuilderServices(
+                delivery=self.delivery,
+                platform_service=self.platform_service,
+                structure_service=self.structure_service,
+                region_service=self.region_service,
+                ambiance_service=self.ambiance_service,
+                travelator_service=self.travelator_service,
+                incline_service=self.incline_service,
+                sound_library=self.sound_library,
+                door_runtime=self.door_runtime,
+                grid_size=self.grid_size,
+                clients=lambda: self.clients.values(),
+                items=lambda: self.items,
+                resting_positions=lambda: self.item_service.resting_positions,
+                validate_item_placement=self.item_runtime.validate_package_placement,
+                active_teleports=lambda: bool(
+                    self.item_runtime.teleport.active_client_ids
+                ),
+                can_edit=self._client_has_permission,
+                consume=lambda client, budget: self._consume_rate_limit(client, budget),
+                save=self._request_state_save,
+                persist_position=lambda client: self._persist_client_position(
+                    client, force=True
+                ),
+                sync_carried=self.item_runtime.sync_carried_items,
+                publish_wall=self._publish_door_wall,
+            )
+        )
+        self.builder_domain.register(self._world_handlers)
         self._door_action_snapshots: dict[str, list[dict]] = {}
         self.delivery.register_projection(
             (ItemUpsertPacket, ItemRemovePacket, WorldRestoredPacket),
@@ -2723,732 +2707,6 @@ class SignalingServer:
             "adminMenu": {"actions": self._build_admin_menu_actions_for_client(client)},
         }
 
-    async def _handle_structure_packet(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> bool:
-        """Handle permission-gated live World Builder mutations."""
-
-        if not isinstance(
-            packet,
-            (
-                StructureAddWallPacket,
-                StructureResizeWallPacket,
-                StructureSlideWallPacket,
-                StructureRotateWallPacket,
-                StructureUpdateWallPacket,
-                StructureDeletePacket,
-            ),
-        ):
-            return False
-        action: Literal["add", "resize", "slide", "rotate", "update", "delete"] = (
-            "add"
-            if isinstance(packet, StructureAddWallPacket)
-            else "resize"
-            if isinstance(packet, StructureResizeWallPacket)
-            else "slide"
-            if isinstance(packet, StructureSlideWallPacket)
-            else "rotate"
-            if isinstance(packet, StructureRotateWallPacket)
-            else "update"
-            if isinstance(packet, StructureUpdateWallPacket)
-            else "delete"
-        )
-        if not self._client_has_permission(client, "world.structure.edit"):
-            await self.delivery.send(
-                client,
-                StructureActionResultPacket(
-                    requestId=packet.requestId,
-                    type="structure_action_result",
-                    ok=False,
-                    action=action,
-                    message="Not authorized to edit world structures.",
-                ),
-            )
-            return True
-        try:
-            if isinstance(packet, StructureAddWallPacket):
-                wall = self.structure_service.add_wall(
-                    client, preset_id=packet.preset, direction=packet.direction
-                )
-                result_message = f"Added {wall.title}."
-            elif isinstance(
-                packet,
-                (
-                    StructureResizeWallPacket,
-                    StructureSlideWallPacket,
-                    StructureRotateWallPacket,
-                    StructureUpdateWallPacket,
-                ),
-            ):
-                raise StructureError("Use the current wall property editor.")
-            else:
-                current = self.structure_service.structures.get(packet.structureId)
-                if current is None:
-                    raise StructureError("Wall not found.")
-                if packet.expectedRevision != builder_authoring.revision(current):
-                    raise StructureError(
-                        "This object changed. Review its current values and try again."
-                    )
-                wall = self.structure_service.remove(packet.structureId)
-                self._request_state_save()
-                await self.delivery.broadcast(
-                    StructureRemovePacket(type="structure_remove", structureId=wall.id)
-                )
-                await self.delivery.send(
-                    client,
-                    StructureActionResultPacket(
-                        requestId=packet.requestId,
-                        type="structure_action_result",
-                        ok=True,
-                        action=action,
-                        message=f"Deleted {wall.title}.",
-                        structureId=wall.id,
-                    ),
-                )
-                return True
-        except StructureError as exc:
-            await self.delivery.send(
-                client,
-                StructureActionResultPacket(
-                    requestId=packet.requestId,
-                    type="structure_action_result",
-                    ok=False,
-                    action=action,
-                    message=str(exc),
-                ),
-            )
-            return True
-
-        self._request_state_save()
-        await self.delivery.broadcast(
-            StructureUpsertPacket(
-                type="structure_upsert",
-                structure=builder_list.public_wall(self.structure_service, wall),
-            )
-        )
-        await self.delivery.send(
-            client,
-            StructureActionResultPacket(
-                requestId=packet.requestId,
-                type="structure_action_result",
-                ok=True,
-                action=action,
-                message=result_message,
-                structureId=wall.id,
-            ),
-        )
-        return True
-
-    async def _handle_ambiance_packet(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> bool:
-        """Handle permission-gated live ambiance region mutations."""
-
-        if not isinstance(
-            packet,
-            (
-                AmbianceAddPacket,
-                AmbianceUpdatePacket,
-                AmbianceResizePacket,
-                AmbianceSlidePacket,
-                AmbianceDeletePacket,
-            ),
-        ):
-            return False
-        action: AmbianceActionName = (
-            "add"
-            if isinstance(packet, AmbianceAddPacket)
-            else "update"
-            if isinstance(packet, AmbianceUpdatePacket)
-            else "resize"
-            if isinstance(packet, AmbianceResizePacket)
-            else "slide"
-            if isinstance(packet, AmbianceSlidePacket)
-            else "delete"
-        )
-        if not self._client_has_permission(client, "world.structure.edit"):
-            await self.delivery.send(
-                client,
-                AmbianceActionResultPacket(
-                    requestId=packet.requestId,
-                    type="ambiance_action_result",
-                    ok=False,
-                    action=action,
-                    message="Not authorized to edit world ambiances.",
-                ),
-            )
-            return True
-
-        try:
-            if isinstance(packet, AmbianceAddPacket):
-                ambiance = self.ambiance_service.add_ambiance(client)
-                result_message = f"Added {ambiance.name}."
-            elif isinstance(
-                packet,
-                (AmbianceUpdatePacket, AmbianceResizePacket, AmbianceSlidePacket),
-            ):
-                raise AmbianceError("Use the current ambiance property editor.")
-            else:
-                current = self.ambiance_service.ambiances.get(packet.ambianceId)
-                if current is None:
-                    raise AmbianceError("Ambiance not found.")
-                if packet.expectedRevision != builder_authoring.revision(current):
-                    raise AmbianceError(
-                        "This object changed. Review its current values and try again."
-                    )
-                removed = self.ambiance_service.remove(packet.ambianceId)
-                self._request_state_save()
-                await self.delivery.broadcast(
-                    AmbianceRemovePacket(type="ambiance_remove", ambianceId=removed.id)
-                )
-                await self.delivery.send(
-                    client,
-                    AmbianceActionResultPacket(
-                        requestId=packet.requestId,
-                        type="ambiance_action_result",
-                        ok=True,
-                        action=action,
-                        message=f"Deleted {removed.name}.",
-                        ambianceId=removed.id,
-                    ),
-                )
-                return True
-        except AmbianceError as exc:
-            await self.delivery.send(
-                client,
-                AmbianceActionResultPacket(
-                    requestId=packet.requestId,
-                    type="ambiance_action_result",
-                    ok=False,
-                    action=action,
-                    message=str(exc),
-                ),
-            )
-            return True
-
-        self._request_state_save()
-        await self.delivery.broadcast(
-            AmbianceUpsertPacket(
-                type="ambiance_upsert",
-                ambiance=builder_list.with_sort_key(ambiance),
-            )
-        )
-        await self.delivery.send(
-            client,
-            AmbianceActionResultPacket(
-                requestId=packet.requestId,
-                type="ambiance_action_result",
-                ok=True,
-                action=action,
-                message=result_message,
-                ambianceId=ambiance.id,
-            ),
-        )
-        return True
-
-    def _validate_platform_world(
-        self, geometry: PlatformService, *, relocate_players: bool
-    ) -> None:
-        """Reject geometry changes that remove required standing or authored support."""
-        if not relocate_players and not geometry.contains(
-            *self.platform_service.spawn()
-        ):
-            raise PlatformError("The world's spawn needs platform support.")
-        for client in self.clients.values():
-            if (
-                not relocate_players
-                and client.elevator_id is None
-                and self.incline_service.position(client) is None
-                and not geometry.contains(client.x, client.y, client.z)
-            ):
-                raise PlatformError(
-                    f"{client.nickname} is standing on the affected platform."
-                )
-        for item in self.items.values():
-            validate = getattr(
-                self.item_runtime.runtimes.get(item.type), "validate_placement", None
-            )
-            if validate is not None:
-                validate(item, geometry)
-                continue
-            end_x = getattr(item, "endX", None)
-            end_y = getattr(item, "endY", None)
-            width = (item.x if end_x is None else end_x) - item.x + 1
-            depth = (item.y if end_y is None else end_y) - item.y + 1
-            if item.carrierId:
-                rest_x, rest_y, rest_z = self.item_service.resting_positions.get(
-                    item.id, (item.x, item.y, item.z)
-                )
-                if not geometry.covers_rectangle(
-                    rest_x, rest_y, rest_x + width - 1, rest_y + depth - 1, rest_z
-                ):
-                    raise PlatformError(
-                        f"{item.title}'s saved resting location needs platform support."
-                    )
-                continue
-            if not geometry.covers_rectangle(
-                item.x, item.y, item.x + width - 1, item.y + depth - 1, item.z
-            ):
-                raise PlatformError(f"{item.title} needs platform support.")
-        staged = StructureService(
-            state_file=None,
-            grid_size=self.grid_size,
-            presets=self.structure_service.presets,
-            geometry=geometry,
-        )
-        staged.restore_state(self.structure_service.dump_state())
-        for belt in self.travelator_service.travelators.values():
-            if not geometry.covers_rectangle(
-                min(belt.startX, belt.endX),
-                min(belt.startY, belt.endY),
-                max(belt.startX, belt.endX),
-                max(belt.startY, belt.endY),
-                belt.floorZ,
-            ):
-                raise PlatformError(f"{belt.name} needs platform support.")
-        if self.item_runtime.teleport.active_client_ids:
-            raise PlatformError(
-                "Wait for active teleports to finish before editing platforms."
-            )
-
-    async def _handle_platform_packet(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> bool:
-        """Apply permission-gated geometry changes after complete support validation."""
-        if not isinstance(
-            packet,
-            (
-                PlatformNewPacket,
-                PlatformAddPacket,
-                PlatformUpdatePacket,
-                PlatformDeletePacket,
-            ),
-        ):
-            return False
-        if not self._client_has_permission(client, "world.platform.edit"):
-            await self.delivery.send(
-                client,
-                PlatformActionResultPacket(
-                    type="platform_action_result",
-                    requestId=packet.requestId,
-                    ok=False,
-                    message="Not authorized to edit platforms.",
-                ),
-            )
-            return True
-        if isinstance(packet, PlatformNewPacket):
-            draft, fields = rectangle_editor.new_platform_draft(
-                self, client.x, client.y, client.z
-            )
-            await self.delivery.send(
-                client,
-                PlatformActionResultPacket(
-                    type="platform_action_result",
-                    requestId=packet.requestId,
-                    ok=True,
-                    message="",
-                    draft=draft,
-                    fields=fields,
-                ),
-            )
-            return True
-        budget: RateLimitName = (
-            "item_updates"
-            if isinstance(packet, PlatformUpdatePacket)
-            else "item_changes"
-        )
-        if not self._consume_rate_limit(client, budget):
-            await self.delivery.send(
-                client,
-                PlatformActionResultPacket(
-                    type="platform_action_result",
-                    requestId=packet.requestId,
-                    ok=False,
-                    message="You are changing platforms too quickly. Please wait a moment.",
-                ),
-            )
-            return True
-        try:
-            values = packet.model_dump(
-                exclude_none=True,
-                exclude={
-                    "type",
-                    "platformId",
-                    "requestId",
-                    "field",
-                    "value",
-                    "operation",
-                    "expectedRevision",
-                },
-            )
-            platform_id = getattr(packet, "platformId", None)
-            removed = isinstance(packet, PlatformDeletePacket)
-            previous = self.platform_service.platforms.get(platform_id or "")
-            if isinstance(packet, PlatformUpdatePacket):
-                if packet.field is None:
-                    raise ValueError("Use the current platform property editor.")
-                if previous is None:
-                    raise ValueError("Platform not found.")
-                values = rectangle_editor.set_field(
-                    self,
-                    previous,
-                    packet.field,
-                    packet.value,
-                    packet.expectedRevision,
-                    packet.operation,
-                )
-            elif isinstance(packet, PlatformDeletePacket):
-                if previous is None:
-                    raise ValueError("Platform not found.")
-                rectangle_editor.check_revision(previous, packet.expectedRevision)
-            relocate_players = previous is not None and (
-                removed or values.get("z", previous.z) == previous.z
-            )
-            platform = self.platform_service.mutate(
-                platform_id,
-                values,
-                delete=removed,
-                validate_world=lambda geometry: self._validate_platform_world(
-                    geometry, relocate_players=relocate_players
-                ),
-            )
-            relocated = []
-            removed_support = previous is not None and (
-                removed
-                or platform.z != previous.z
-                or platform.startX > previous.startX
-                or platform.startY > previous.startY
-                or platform.endX < previous.endX
-                or platform.endY < previous.endY
-            )
-            retained_players = [
-                occupant
-                for occupant in self.clients.values()
-                if removed_support
-                and previous is not None
-                and self.incline_service.position(occupant) is None
-                and previous.contains(occupant.x, occupant.y, occupant.z)
-                and self.platform_service.contains(occupant.x, occupant.y, occupant.z)
-            ]
-            if not removed:
-                for occupant in self.clients.values():
-                    if not platform.contains(occupant.x, occupant.y, occupant.z):
-                        continue
-                    riding = self.incline_service.position(occupant)
-                    if (
-                        riding
-                        and riding[1] in (0, riding[0].length)
-                        and riding[0].is_whole_step(riding[1])
-                    ):
-                        occupant.landed_from_incline_id = riding[0].id
-                        occupant.incline_id = None
-                        occupant.incline_progress = None
-                        self._persist_client_position(occupant, force=True)
-                        retained_players.append(occupant)
-            if previous is not None and relocate_players:
-                destination = self.platform_service.spawn()
-                for occupant in self.clients.values():
-                    if (
-                        occupant.elevator_id is None
-                        and self.incline_service.position(occupant) is None
-                        and previous.contains(occupant.x, occupant.y, occupant.z)
-                        and (
-                            removed
-                            or not platform.contains(occupant.x, occupant.y, occupant.z)
-                        )
-                    ):
-                        occupant.x, occupant.y, occupant.z = destination
-                        self._persist_client_position(occupant, force=True)
-                        relocated.append(occupant)
-            if removed_support:
-                for occupant in self.clients.values():
-                    if (
-                        self.incline_service.position(occupant) is not None
-                        and self.incline_service.nearest_endpoint(occupant) is None
-                    ):
-                        occupant.x, occupant.y, occupant.z = (
-                            self.platform_service.spawn()
-                        )
-                        occupant.incline_id = None
-                        occupant.incline_progress = None
-                        self._persist_client_position(occupant, force=True)
-                        relocated.append(occupant)
-            self._request_state_save()
-            broadcast = (
-                PlatformRemovePacket(type="platform_remove", platformId=platform.id)
-                if removed
-                else PlatformUpsertPacket(
-                    type="platform_upsert",
-                    platform=rectangle_editor.public_entity(self, platform),
-                )
-            )
-            await self.delivery.broadcast(broadcast)
-            # A client may cancel list travel after this geometry change even
-            # when its authoritative standing cell still exists.
-            for occupant in retained_players:
-                await self.delivery.send(occupant, client_position_packet(occupant))
-            for occupant in relocated:
-                await self.delivery.broadcast(client_position_packet(occupant))
-                await self.item_runtime.sync_carried_items(occupant)
-            message = (
-                f"Deleted {platform.name}."
-                if removed
-                else f"Added {platform.name}."
-                if platform_id is None
-                else rectangle_editor.accepted_field_value(
-                    self, platform, packet.field, values.get(packet.field)
-                )
-                if isinstance(packet, PlatformUpdatePacket) and packet.field is not None
-                else ""
-            )
-            await self.delivery.send(
-                client,
-                PlatformActionResultPacket(
-                    type="platform_action_result",
-                    requestId=packet.requestId,
-                    ok=True,
-                    message=message,
-                    platformId=platform.id,
-                ),
-            )
-        except (ValueError, TypeError) as exc:
-            current = self.platform_service.platforms.get(
-                getattr(packet, "platformId", "")
-            )
-            if current is not None:
-                await self.delivery.send(
-                    client,
-                    PlatformUpsertPacket(
-                        type="platform_upsert",
-                        platform=rectangle_editor.public_entity(self, current),
-                    ),
-                )
-            await self.delivery.send(
-                client,
-                PlatformActionResultPacket(
-                    type="platform_action_result",
-                    requestId=packet.requestId,
-                    ok=False,
-                    message=str(exc),
-                    platformId=getattr(packet, "platformId", None),
-                ),
-            )
-        return True
-
-    def _guard_ridden_incline(self, current: Incline, edited: Incline | None) -> None:
-        """Allow presentation and timing edits while preserving occupied geometry."""
-        if edited is not None and edited.geometry() == current.geometry():
-            return
-        riders = self.incline_service.riders(current.id, self.clients.values())
-        if riders:
-            raise InclineError(f"{riders[0].nickname} is on {current.name}.")
-
-    async def _handle_travelator_packet(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> bool:
-        """Apply authorized belt edits through the shared world save schedule."""
-        if isinstance(packet, TravelatorDeletePacket):
-            await entity_authoring.delete(
-                self,
-                client,
-                self.travelator_authoring_kind,
-                entity_id=packet.travelatorId,
-                expected_revision=packet.expectedRevision,
-                request_id=packet.requestId,
-            )
-            return True
-        if not isinstance(packet, (TravelatorAddPacket, TravelatorUpdatePacket)):
-            return False
-        action: Literal["add", "update"] = (
-            "add" if isinstance(packet, TravelatorAddPacket) else "update"
-        )
-        belt_id = getattr(packet, "travelatorId", None)
-        try:
-            if not self._client_has_permission(client, "world.structure.edit"):
-                raise TravelatorError("Not authorized to edit world travelators.")
-            budget: RateLimitName = (
-                "item_updates"
-                if isinstance(packet, TravelatorUpdatePacket)
-                else "item_changes"
-            )
-            if not self._consume_rate_limit(client, budget):
-                raise TravelatorError(
-                    "You are changing travelators too quickly. Please wait a moment."
-                )
-            if isinstance(packet, TravelatorUpdatePacket):
-                raise TravelatorError("Use the current travelator property editor.")
-            values = packet.model_dump(
-                exclude_none=True, exclude={"type", "requestId", "travelatorId"}
-            )
-            belt = self.travelator_service.add(values)
-            message = f"Added {belt.name}."
-            belt_id = belt.id
-            self._request_state_save()
-            await self.delivery.broadcast(
-                TravelatorUpsertPacket(
-                    type="travelator_upsert",
-                    travelator=builder_list.with_sort_key(belt),
-                )
-            )
-        except TravelatorError as exc:
-            await self.delivery.send(
-                client,
-                TravelatorActionResultPacket(
-                    type="travelator_action_result",
-                    ok=False,
-                    action=action,
-                    message=str(exc),
-                    travelatorId=belt_id,
-                    requestId=packet.requestId,
-                ),
-            )
-            return True
-        await self.delivery.send(
-            client,
-            TravelatorActionResultPacket(
-                type="travelator_action_result",
-                ok=True,
-                action=action,
-                message=message,
-                travelatorId=belt_id,
-                requestId=packet.requestId,
-            ),
-        )
-        return True
-
-    async def _handle_region_packet(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> bool:
-        """Handle permission-gated live named region mutations."""
-
-        if not isinstance(
-            packet,
-            (
-                RegionAddPacket,
-                RegionUpdatePacket,
-                RegionResizePacket,
-                RegionSlidePacket,
-                RegionDeletePacket,
-            ),
-        ):
-            return False
-        action: RegionActionName = (
-            "add"
-            if isinstance(packet, RegionAddPacket)
-            else "update"
-            if isinstance(packet, RegionUpdatePacket)
-            else "resize"
-            if isinstance(packet, RegionResizePacket)
-            else "slide"
-            if isinstance(packet, RegionSlidePacket)
-            else "delete"
-        )
-        if not self._client_has_permission(client, "world.structure.edit"):
-            await self.delivery.send(
-                client,
-                RegionActionResultPacket(
-                    requestId=packet.requestId,
-                    type="region_action_result",
-                    ok=False,
-                    action=action,
-                    message="Not authorized to edit world regions.",
-                ),
-            )
-            return True
-
-        try:
-            if isinstance(packet, RegionAddPacket):
-                region = self.region_service.add_region(client)
-                result_message = f"Added {region.name}."
-            elif isinstance(packet, RegionUpdatePacket) and packet.field is not None:
-                current = self.region_service.regions.get(packet.regionId)
-                if current is None:
-                    raise RegionError("Region not found.")
-                values = rectangle_editor.set_field(
-                    self,
-                    current,
-                    packet.field,
-                    packet.value,
-                    packet.expectedRevision,
-                    packet.operation,
-                )
-                region = self.region_service.update_properties(packet.regionId, values)
-                row = next(
-                    row
-                    for row in rectangle_editor.project(self, region).fields
-                    if row["id"] == packet.field
-                )
-                result_message = str(row.get("displayValue", row.get("value", "")))
-            elif isinstance(packet, RegionUpdatePacket):
-                raise RegionError("Use the current region property editor.")
-            elif isinstance(packet, RegionResizePacket):
-                raise RegionError("Use the current region property editor.")
-            elif isinstance(packet, RegionSlidePacket):
-                raise RegionError("Use the current region property editor.")
-            else:
-                current = self.region_service.regions.get(packet.regionId)
-                if current is None:
-                    raise RegionError("Region not found.")
-                rectangle_editor.check_revision(current, packet.expectedRevision)
-                removed = self.region_service.remove(packet.regionId)
-                self._request_state_save()
-                await self.delivery.broadcast(
-                    RegionRemovePacket(type="region_remove", regionId=removed.id)
-                )
-                await self.delivery.send(
-                    client,
-                    RegionActionResultPacket(
-                        requestId=packet.requestId,
-                        type="region_action_result",
-                        ok=True,
-                        action=action,
-                        message=f"Deleted {removed.name}.",
-                        regionId=removed.id,
-                    ),
-                )
-                return True
-        except (ValueError, TypeError) as exc:
-            current = self.region_service.regions.get(getattr(packet, "regionId", ""))
-            if current is not None:
-                await self.delivery.send(
-                    client,
-                    RegionUpsertPacket(
-                        type="region_upsert",
-                        region=rectangle_editor.public_entity(self, current),
-                    ),
-                )
-            await self.delivery.send(
-                client,
-                RegionActionResultPacket(
-                    requestId=packet.requestId,
-                    type="region_action_result",
-                    ok=False,
-                    action=action,
-                    message=str(exc),
-                ),
-            )
-            return True
-
-        self._request_state_save()
-        await self.delivery.broadcast(
-            RegionUpsertPacket(
-                type="region_upsert",
-                region=rectangle_editor.public_entity(self, region),
-            )
-        )
-        await self.delivery.send(
-            client,
-            RegionActionResultPacket(
-                requestId=packet.requestId,
-                type="region_action_result",
-                ok=True,
-                action=action,
-                message=result_message,
-                regionId=region.id,
-            ),
-        )
-        return True
-
     @staticmethod
     def _format_duration(total_seconds: int) -> str:
         """Format a duration value as compact human-readable text."""
@@ -4147,91 +3405,6 @@ class SignalingServer:
             position_packet = client_position_packet(client)
             await self.delivery.send(client, position_packet)
             await self.delivery.broadcast(position_packet, exclude=client)
-            return
-
-        if isinstance(packet, BuilderAuthoringPacket):
-            await builder_authoring.handle(self, client, packet)
-            return
-        if isinstance(packet, DoorActionPacket):
-            try:
-                if packet.action not in {
-                    "interact",
-                    "remove",
-                    "keypad_digit",
-                    "keypad_submit",
-                    "keypad_cancel",
-                }:
-                    raise StructureError(
-                        "Use the current door controls or property editor."
-                    )
-                if packet.action in {"interact", "remove"} and packet.revision is None:
-                    raise StructureError(
-                        "Door changed. Review its current controls and try again."
-                    )
-                if not self._consume_rate_limit(client, "item_updates"):
-                    raise StructureError(
-                        "You are changing doors too quickly. Please wait."
-                    )
-                result = await self.door_runtime.handle(
-                    client,
-                    packet,
-                    can_edit=lambda: self._client_has_permission(
-                        client, "world.structure.edit"
-                    ),
-                )
-            except StructureError as exc:
-                result = DoorActionResultPacket(
-                    type="door_action_result",
-                    ok=False,
-                    action=packet.action,
-                    message=str(exc),
-                    structureId=packet.structureId,
-                    doorId=packet.doorId,
-                    requestId=packet.requestId,
-                    keypadSessionId=packet.keypadSessionId,
-                )
-            await self.delivery.send(client, result)
-            return
-        if await self._handle_structure_packet(client, packet):
-            return
-
-        if await self._handle_region_packet(client, packet):
-            return
-
-        if isinstance(packet, TravelatorAuthoringPacket):
-            await entity_authoring.handle(
-                self,
-                client,
-                self.travelator_authoring_kind,
-                packet,
-                packet.travelatorId,
-            )
-            return
-
-        if isinstance(packet, InclineAuthoringPacket):
-            await entity_authoring.handle(
-                self, client, self.incline_authoring_kind, packet, packet.inclineId
-            )
-            return
-
-        if isinstance(packet, InclineDeletePacket):
-            await entity_authoring.delete(
-                self,
-                client,
-                self.incline_authoring_kind,
-                entity_id=packet.inclineId,
-                expected_revision=packet.expectedRevision,
-                request_id=packet.requestId,
-            )
-            return
-
-        if await self._handle_travelator_packet(client, packet):
-            return
-
-        if await self._handle_platform_packet(client, packet):
-            return
-
-        if await self._handle_ambiance_packet(client, packet):
             return
 
         if isinstance(packet, MovePacket):
