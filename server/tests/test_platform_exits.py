@@ -51,14 +51,14 @@ def test_adjacent_platform_exit_names_direction_once_along_its_boundary(world):
     )
     assert arrival.model_dump(exclude_none=True) == fixture["platformExit"]
     assert [(e.label, e.navigation.dx, e.navigation.dy) for e in arrival.entries] == [
-        ("Gallery, exit east", 1, 0)
+        ("Gallery, east", 1, 0)
     ]
     actor.y = 2
     assert discover(world, actor) is None
     actor.x = 1
     assert discover(world, actor) is None
     actor.x = 2
-    assert [e.label for e in discover(world, actor).entries] == ["Gallery, exit east"]
+    assert [e.label for e in discover(world, actor).entries] == ["Gallery, east"]
 
 
 async def test_wall_blocks_exit_offer_and_actual_crossing(make_world):
@@ -84,7 +84,7 @@ async def test_wall_blocks_exit_offer_and_actual_crossing(make_world):
     assert actor.x == 2
     world.server.structure_service.remove(wall.id)
     assert [e.label for e in reachable_platform_exits(world.server, actor)] == [
-        "Gallery, exit east"
+        "Gallery, east"
     ]
     actor.next_movement_at_ms = 0
     actor.last_movement_at_ms = None
@@ -113,7 +113,7 @@ async def test_ladder_can_leave_and_reenter_an_intermediate_platform(world):
         "Climber", x=5, y=5, z=2, incline_id=ladder.id, incline_progress=2
     )
     assert [e.label for e in reachable_platform_exits(server, actor)] == [
-        "Gallery, exit east"
+        "Gallery, east"
     ]
     await move(world, actor, 1)
     assert (actor.x, actor.z, actor.incline_id) == (6, 2, None)

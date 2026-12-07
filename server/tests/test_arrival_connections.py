@@ -107,7 +107,7 @@ async def test_crossed_exit_and_door_rearm_after_leaving_the_arrival_square(make
     actor.x = 2
     discover(world, actor)
     said = labels(await move(world, actor, 1))
-    assert said == ["Cabinet (widget)", "Studio, exit east", "Door north (Side room)"]
+    assert said == ["Cabinet (widget)", "Studio, east", "Door north (Side room)"]
     assert discover(world, actor) is None
     location = readout(
         world.server,
@@ -116,7 +116,7 @@ async def test_crossed_exit_and_door_rearm_after_leaving_the_arrival_square(make
     )
     assert "Gallery door, west" in location.text
     actor.y = 3
-    assert "Hall, exit west" in labels(discover(world, actor))
+    assert "Hall, west" in labels(discover(world, actor))
     actor.y = 2
     assert "Door west (Gallery door)" in labels(discover(world, actor))
 
@@ -194,7 +194,7 @@ def test_adjacent_teleport_keeps_the_return_exit_announcement(world):
             durationMs=100,
         ),
     )
-    assert "Hall, exit west" in labels(arrival)
+    assert "Hall, west" in labels(arrival)
 
 
 async def test_long_height_changing_climb_suppresses_its_crossed_landing_door(

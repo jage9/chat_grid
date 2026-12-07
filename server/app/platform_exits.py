@@ -23,9 +23,9 @@ class PlatformExit:
 
     @property
     def label(self) -> str:
-        """Name the destination and the direction needed to leave here."""
+        """Name the destination platform and the direction needed to reach it."""
         direction = COMPASS_NAMES[COMPASS_STEPS.index((self.dx, self.dy))]
-        return f"{self.platform.name}, exit {direction}"
+        return f"{self.platform.name}, {direction}"
 
 
 def exact_incline_square(server: SignalingServer, actor: ClientConnection) -> bool:
