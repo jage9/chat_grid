@@ -127,6 +127,7 @@ describe('PianoController spatial audio', () => {
     );
     const synth = piano.MockPianoSynth.instances[0]!;
     const spatial = synth.noteOn.mock.calls[0]?.[10] as PianoSpatialSource;
+    expect(spatial.localFeedback).toBeUndefined();
     expect(spatial.acousticGain).toBe(transmission.gain);
     expect(spatial.occlusionLowpassHz).toBe(transmission.lowpassHz);
     expect(spatial.x).toBe(item.x - listener.x);
@@ -171,6 +172,7 @@ describe('PianoController spatial audio', () => {
     controller.handleModeInput({ code: 'KeyA', key: 'a', ctrlKey: false, shiftKey: false });
     const synth = piano.MockPianoSynth.instances[0]!;
     let spatial = synth.noteOn.mock.calls[synth.noteOn.mock.calls.length - 1]?.[10] as PianoSpatialSource;
+    expect(spatial.localFeedback).toBe(true);
     expect(spatial.useTransmission).toBe(true);
     expect(audio.resolveSpatialTransmission).toHaveBeenCalled();
 
@@ -178,6 +180,7 @@ describe('PianoController spatial audio', () => {
     await Promise.resolve();
     await Promise.resolve();
     spatial = synth.noteOn.mock.calls[synth.noteOn.mock.calls.length - 1]?.[10] as PianoSpatialSource;
+    expect(spatial.localFeedback).toBe(true);
     expect(spatial.useTransmission).toBe(false);
   });
 });
