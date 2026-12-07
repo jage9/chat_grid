@@ -5,8 +5,10 @@ from __future__ import annotations
 from ..plugin_helpers import build_item_module
 from ...emitter_capability import emitter_capability
 from . import actions, definition, validator
+from .songs import PIANO_SONGS
 
 ITEM_TYPE_PLUGIN = {
+    "datasets": (PIANO_SONGS,),
     "runtime_factory": "create_runtime",
     "type": "piano",
     "order": 30,

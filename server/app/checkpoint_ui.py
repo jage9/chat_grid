@@ -2,6 +2,12 @@
 
 from .models import CHECKPOINT_LABEL_MAX_LENGTH, CheckpointPreview, CheckpointSummary
 from .world_state import PAGE_SIZE
+from .items.registry import item_datasets
+
+DATASET_LABELS = {
+    "structures": "walls",
+    **{spec.name: spec.label for spec in item_datasets() if spec.label},
+}
 
 
 def _row(identifier: str, label: str, tooltip: str) -> dict[str, str]:
@@ -101,7 +107,7 @@ def project_summary(value: CheckpointSummary) -> CheckpointSummary:
 
 
 def _dataset(key: str) -> str:
-    return {"structures": "walls", "piano_songs": "recorded songs"}.get(key, key)
+    return DATASET_LABELS.get(key, key)
 
 
 def project_preview(value: CheckpointPreview) -> CheckpointPreview:

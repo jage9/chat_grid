@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from typing import cast
+from app.items.types.piano.songs import PIANO_SONGS
 from app.items.types.piano.runtime import PianoRuntime
 
 import pytest
@@ -934,7 +935,7 @@ async def test_piano_recording_toggle_and_save(
     )
     song_id = item.params.get("songId")
     assert isinstance(song_id, str)
-    payload = server.item_service.piano_songs.get(song_id)
+    payload = server.item_service.dataset(PIANO_SONGS).songs.get(song_id)
     assert isinstance(payload, dict)
     keys = payload.get("keys")
     states = payload.get("states")
@@ -952,7 +953,7 @@ async def test_piano_playback_starts_task(
     client = world.join("tester", x=5, y=6, permissions={"item.use"}, client_id="u1")
     item = server.item_service.default_item(client, "piano")
     item.params["songId"] = "item:test-song"
-    server.item_service.piano_songs["item:test-song"] = {
+    server.item_service.dataset(PIANO_SONGS).songs["item:test-song"] = {
         "meta": {
             "instrument": "piano",
             "voiceMode": "poly",

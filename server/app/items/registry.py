@@ -6,11 +6,12 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from functools import partial
 from pathlib import Path
-from inspect import iscoroutine, iscoroutinefunction, isawaitable
+from inspect import iscoroutine, iscoroutinefunction, isawaitable, signature
 from collections.abc import Awaitable
 from typing import TYPE_CHECKING, Callable, Protocol, cast
 
 from ..item_types import ItemUseResult
+from ..world_dataset import ItemDataset
 from ..models import WorldItem
 from .runtime_registration import RuntimeRegistration
 
@@ -60,6 +61,7 @@ class ItemTypePlugin:
     order: int
     module: ItemModule
     runtime_factory: str | None = None
+    datasets: tuple[ItemDataset, ...] = ()
 
 
 def _load_item_type_plugins() -> list[ItemTypePlugin]:
@@ -103,6 +105,7 @@ def _load_item_type_plugins() -> list[ItemTypePlugin]:
                 order=order,
                 module=module,
                 runtime_factory=runtime_factory,
+                datasets=raw_plugin.get("datasets", ()),
             )
         )
 
@@ -120,6 +123,38 @@ def _load_item_type_plugins() -> list[ItemTypePlugin]:
 
 
 ITEM_PLUGINS: tuple[ItemTypePlugin, ...] = tuple(_load_item_type_plugins())
+
+
+def item_datasets() -> tuple[ItemDataset, ...]:
+    """Validate installed package declarations before constructing any storage."""
+    result: list[ItemDataset] = []
+    names: set[str] = set()
+    for plugin in ITEM_PLUGINS:
+        for spec in getattr(plugin, "datasets", ()):
+            if (
+                not isinstance(spec, ItemDataset)
+                or not isinstance(spec.name, str)
+                or not spec.name.isidentifier()
+                or not callable(spec.create)
+                or iscoroutinefunction(spec.create)
+            ):
+                raise ValueError("Invalid item dataset declaration.")
+            if spec.name.casefold() in {"manifest", "grid_settings"}:
+                raise ValueError(
+                    f"Item dataset conflicts with world metadata: {spec.name}."
+                )
+            if spec.name.casefold() in names:
+                raise ValueError(f"Duplicate item dataset: {spec.name}.")
+            signature(spec.create).bind(None)
+            if spec.warnings is not None:
+                if not callable(spec.warnings) or iscoroutinefunction(spec.warnings):
+                    raise TypeError("Dataset warnings must be synchronous.")
+                signature(spec.warnings).bind({})
+            names.add(spec.name.casefold())
+            result.append(spec)
+    return tuple(result)
+
+
 ITEM_TYPE_ORDER: tuple[str, ...] = tuple(plugin.type for plugin in ITEM_PLUGINS)
 ITEM_MODULES: dict[str, ItemModule] = {
     plugin.type: plugin.module for plugin in ITEM_PLUGINS

@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from app.items.types.piano.songs import PIANO_SONGS
 from app.item_catalog import ITEM_TYPE_SEQUENCE
 from app.item_service import ItemService
 from app.models import ItemActionResultPacket
@@ -56,7 +57,7 @@ async def test_duplicate_piano_song_is_independent_and_persisted(make_world, tmp
     service = world.server.item_service
     source = service.default_item(owner, "piano")
     source.params.update(songId="original-song", instrument="organ")
-    service.piano_songs["original-song"] = {"notes": [{"midi": 60}]}
+    service.dataset(PIANO_SONGS).songs["original-song"] = {"notes": [{"midi": 60}]}
     service.add_item(source)
 
     result = await duplicate(world, copier, source)
@@ -64,16 +65,19 @@ async def test_duplicate_piano_song_is_independent_and_persisted(make_world, tmp
     copy = service.items[result.itemId]
     copy_song = copy.params["songId"]
     assert copy_song != "original-song"
-    assert service.piano_songs[copy_song] == service.piano_songs["original-song"]
-    service.piano_songs[copy_song]["notes"][0]["midi"] = 72
-    assert service.piano_songs["original-song"]["notes"][0]["midi"] == 60
+    assert (
+        service.dataset(PIANO_SONGS).songs[copy_song]
+        == service.dataset(PIANO_SONGS).songs["original-song"]
+    )
+    service.dataset(PIANO_SONGS).songs[copy_song]["notes"][0]["midi"] = 72
+    assert service.dataset(PIANO_SONGS).songs["original-song"]["notes"][0]["midi"] == 60
     # Removing the source and its recording must leave the new recording intact.
     world.server.item_runtime.runtimes["piano"].remove_item(source)
     service.remove_item(source.id)
     world.server._flush_state_save()
     reloaded = ItemService(path)
     assert reloaded.items[copy.id].params["instrument"] == "organ"
-    assert reloaded.piano_songs[copy_song]["notes"][0]["midi"] == 72
+    assert reloaded.dataset(PIANO_SONGS).songs[copy_song]["notes"][0]["midi"] == 72
 
 
 @pytest.mark.asyncio
@@ -107,7 +111,7 @@ async def test_rejected_duplicate_creates_neither_item_nor_song(make_world, reas
     service = world.server.item_service
     source = service.default_item(owner, "piano")
     source.params["songId"] = "song"
-    service.piano_songs["song"] = {"notes": []}
+    service.dataset(PIANO_SONGS).songs["song"] = {"notes": []}
     service.add_item(source)
     if reason == "quota":
         service.add_item(service.default_item(actor, "dice"))
@@ -119,7 +123,7 @@ async def test_rejected_duplicate_creates_neither_item_nor_song(make_world, reas
 
     assert not result.ok
     assert set(service.items) == before
-    assert set(service.piano_songs) == {"song"}
+    assert set(service.dataset(PIANO_SONGS).songs) == {"song"}
 
 
 @pytest.mark.asyncio
@@ -145,10 +149,10 @@ async def test_copied_song_save_failure_rolls_back_before_item_creation(
     service = world.server.item_service
     source = service.default_item(actor, "piano")
     source.params["songId"] = "song"
-    service.piano_songs["song"] = {"notes": []}
+    service.dataset(PIANO_SONGS).songs["song"] = {"notes": []}
     service.add_item(source)
-    monkeypatch.setattr(service, "save_piano_songs", lambda: False)
+    monkeypatch.setattr(service.dataset(PIANO_SONGS), "save", lambda: False)
 
     assert not (await duplicate(world, actor, source)).ok
     assert set(service.items) == {source.id}
-    assert set(service.piano_songs) == {"song"}
+    assert set(service.dataset(PIANO_SONGS).songs) == {"song"}

@@ -371,14 +371,6 @@ class SignalingServer:
         )
         if not auth_secret:
             raise ValueError("CHGRID_AUTH_SECRET is required.")
-        self.auth_service = AuthService(
-            db_path=resolved_auth_db_path,
-            token_hash_secret=auth_secret,
-            password_min_length=password_min_length,
-            password_max_length=password_max_length,
-            username_min_length=username_min_length,
-            username_max_length=username_max_length,
-        )
         self.grid_size = max(1, grid_size)
         self.hearing_radius = hearing_radius
         if max_carried_items <= 0:
@@ -470,6 +462,14 @@ class SignalingServer:
         )
         self.world_events = WorldEvents()
         self.proximity = Proximity()
+        self.auth_service = AuthService(
+            db_path=resolved_auth_db_path,
+            token_hash_secret=auth_secret,
+            password_min_length=password_min_length,
+            password_max_length=password_max_length,
+            username_min_length=username_min_length,
+            username_max_length=username_max_length,
+        )
         try:
             self.item_runtime = ItemRuntime(self)
         except BaseException:

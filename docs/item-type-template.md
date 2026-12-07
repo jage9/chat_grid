@@ -135,6 +135,20 @@ rows. A package with editable rectangular dimensions sets `VARIABLE_BOUNDS`.
 Use `occupied_elevations(item)` to declare discrete levels such as elevator
 stops. Listings, targeting and nearest-cell queries use the same geometry.
 
+For package-owned durable data, declare an `ItemDataset` in the plugin's
+`datasets` tuple. Its name determines the JSON filename. Its synchronous
+constructor accepts a state path for a live world or `None` for staging. The
+service exposes `state_file`, `dump_state()` and `restore_state(raw)`. A package
+can add a display label and reference warnings for checkpoint previews.
+The world store checks dataset identities before opening any package file and
+registers each live/staged pair with the ordinary checkpoint services.
+
+The piano declares `PIANO_SONGS` and resolves the same instance with
+`services.item_service.dataset(PIANO_SONGS)`. Recording, duplication and
+deletion share this store. A failed duplicate save rolls back the copied song.
+Live saves and checkpoint restores keep
+the existing `piano_songs.json` filename and `piano_songs` manifest key.
+
 For a periodic action, compose `timed_capability()` and give the authored runtime
 a `periodic_action = PeriodicAction(interval, tick, on_error=...)`. The grid
 constructs that runtime before its capability hooks. Startup calls the first
