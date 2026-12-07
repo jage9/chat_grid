@@ -509,9 +509,16 @@ class WorldAcoustics:
         self._listener_environments.pop(identity, None)
 
     def project(
-        self, listener: ClientConnection, event: object
+        self,
+        listener: ClientConnection,
+        event: object,
+        *,
+        delivered_plan: WorldAcousticSource | None = None,
     ) -> WorldAcousticsPacket | None:
-        """Publish only affected plans; blocked sources remain subscribed for door changes."""
+        """Publish affected plans while retaining blocked subscriptions.
+
+        A delivered inline plan already supplies an unchanged private upsert.
+        """
         if not self._active_listener(listener):
             return None
         self._ensure_loaded()
@@ -570,7 +577,17 @@ class WorldAcoustics:
                 self.zone_paths.setdefault(zone, set()).add((listener.id, identity))
             if not reset and previous and previous.semantic() == entry.semantic():
                 continue
-            upserts.append(self._serialize(identity, entry))
+            update = self._serialize(identity, entry)
+            if (
+                not reset
+                and delivered_plan is not None
+                and identity == delivered_plan.id
+                and update == delivered_plan
+                # A phase sample establishes a fresh receipt clock even if values match.
+                and not any(barrier.phase is not None for barrier in update.barriers)
+            ):
+                continue
+            upserts.append(update)
         if not reset and not upserts and not removed and not context_changed:
             return None
         return WorldAcousticsPacket(

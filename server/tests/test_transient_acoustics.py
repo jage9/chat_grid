@@ -8,6 +8,8 @@ import pytest
 
 from app.acoustic_zones import client_position_packet
 from app.models import (
+    EffectStage,
+    NamedRegion,
     WorldSoundPacket,
     WorldSoundInterestResultPacket,
     WorldAcousticsPacket,
@@ -53,6 +55,213 @@ async def interest(world, listener, playback_id, action="begin"):
             )
         ]
     return replies[0] if replies else None
+
+
+async def test_unchanged_begin_keeps_the_entry_and_skips_the_already_delivered_plan(
+    make_world,
+):
+    world = make_world(
+        structure_presets={"solid": {"title": "Solid", "soundTransmission": 0}},
+    )
+    server = world.server
+    listener = world.join("Listener", x=0, y=0)
+    wall = server.structure_service.add_wall(
+        listener, preset_id="solid", direction="east"
+    )
+    await server._send_welcome(listener)
+    event = await issue(world, listener)
+    assert event.acousticPlan.gain == 0
+    session = server.transient_acoustics.sessions[listener.id]
+    assert session.pending[event.playbackId].initial_plan == event.acousticPlan
+    world.transport.clear()
+
+    assert await interest(world, listener, event.playbackId) is None
+    assert world.transport.packets_to(listener) == []
+    assert session.active[event.playbackId].initial_plan is None
+    identity = event.acousticPlan.id
+    acoustics = server.world_acoustics
+    assert acoustics.entries[listener.id][identity].plan.evaluate().gain == 0
+    assert (listener.id, identity) in acoustics.paths._entries
+
+    server.structure_service.remove(wall.id)
+    await server.delivery.broadcast(
+        StructureRemovePacket(type="structure_remove", structureId=wall.id)
+    )
+    update = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
+    assert [(source.id, source.gain) for source in update.upserts] == [(identity, 1)]
+
+
+async def test_begin_reset_contains_the_inline_plan_even_when_identical(make_world):
+    world = make_world()
+    listener = world.join("Listener", x=0, y=0)
+    event = await issue(world, listener)
+    assert await interest(world, listener, event.playbackId) is None
+    update = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
+    assert update.reset
+    assert update.upserts == [event.acousticPlan]
+
+
+@pytest.mark.parametrize("move_before_issue", [False, True])
+async def test_begin_supplies_changed_environment_plan_or_listener_context(
+    make_world, move_before_issue
+):
+    world = make_world()
+    server = world.server
+    listener = world.join("Listener", x=0, y=0)
+    region = NamedRegion(
+        id="hall",
+        name="Hall",
+        floorZ=0,
+        startX=4,
+        startY=0,
+        endX=6,
+        endY=1,
+        effects=[EffectStage(effect="low_pass")],
+    )
+    server.region_service.regions[region.id] = region
+    await server._send_welcome(listener)
+    if move_before_issue:
+        listener.x = 5
+    event = await issue(world, listener)
+    assert event.acousticPlan.listenerEnvironmentId == (
+        "region:hall" if move_before_issue else None
+    )
+    if not move_before_issue:
+        listener.x = 5
+        await server.delivery.broadcast(client_position_packet(listener))
+    world.transport.clear()
+
+    assert await interest(world, listener, event.playbackId) is None
+    update = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
+    assert update.listenerContext.environmentId == "region:hall"
+    if move_before_issue:
+        assert update.upserts == []
+        return
+    assert len(update.upserts) == 1
+    assert update.upserts[0].id == event.acousticPlan.id
+    assert update.upserts[0].listenerEnvironmentId == "region:hall"
+    assert update.upserts[0].sourceEnvironmentId is None
+
+
+async def test_reissued_sound_compares_current_geometry_to_its_first_delivered_plan(
+    make_world,
+):
+    world = make_world(
+        structure_presets={"solid": {"title": "Solid", "soundTransmission": 0}}
+    )
+    server = world.server
+    listener = world.join("Listener", x=0, y=0)
+    await server._send_welcome(listener)
+    packet = WorldSoundPacket(
+        type="world_sound",
+        sound="/sounds/test.ogg",
+        x=2,
+        y=0,
+        z=0,
+        acousticZoneId="floor:0",
+    )
+    await server.delivery.send(listener, packet)
+    initial = world.transport.last_packet_of_type(
+        listener, WorldSoundPacket
+    ).acousticPlan
+    assert initial.gain == 1
+    wall = server.structure_service.add_wall(
+        listener, preset_id="solid", direction="east"
+    )
+    await server._publish_door_wall(wall)
+    await server.delivery.send(listener, packet)
+    reissued = world.transport.last_packet_of_type(
+        listener, WorldSoundPacket
+    ).acousticPlan
+    assert reissued.gain == 0
+    world.transport.clear()
+
+    assert await interest(world, listener, packet.playbackId) is None
+    update = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
+    assert update.upserts == [reissued]
+
+
+async def test_begin_resends_an_equal_phase_to_preserve_interpolation_clock(
+    make_world, monkeypatch
+):
+    world = make_world()
+    server = world.server
+    listener = world.join("Listener", x=0, y=0)
+    monkeypatch.setattr(server.item_service, "now_ms", lambda: 1000)
+    cabin = server.item_service.default_item(listener, "elevator")
+    cabin.x, cabin.y = 2, 0
+    server.item_service.add_item(cabin)
+    server.item_runtime.runtimes["elevator"]._begin_phase(cabin, "opening", 1.0)
+    await server._send_welcome(listener)
+    packet = WorldSoundPacket(
+        type="world_sound",
+        sound="/sounds/test.ogg",
+        x=2,
+        y=0,
+        z=0,
+        acousticZoneId=f"elevator:{cabin.id}",
+    )
+    await server.delivery.send(listener, packet)
+    plan = world.transport.last_packet_of_type(listener, WorldSoundPacket).acousticPlan
+    assert plan.barriers[0].phase is not None
+    world.transport.clear()
+
+    assert await interest(world, listener, packet.playbackId) is None
+    update = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
+    assert not update.reset
+    assert update.upserts == [plan]
+
+
+async def test_begin_replans_when_initial_write_has_not_completed(
+    make_world, monkeypatch
+):
+    world = make_world()
+    server = world.server
+    listener = world.join("Listener", x=0, y=0)
+    await server._send_welcome(listener)
+    world.transport.clear()
+    received = asyncio.Event()
+    finish_write = asyncio.Event()
+    claimed = asyncio.Event()
+    deliver = world.transport.deliver
+    begin_private = server.world_acoustics.begin_private
+
+    async def delayed(client, packet):
+        result = await deliver(client, packet)
+        if isinstance(packet, WorldSoundPacket):
+            received.set()
+            await finish_write.wait()
+        return result
+
+    def record_claim(client, source):
+        begin_private(client, source)
+        claimed.set()
+
+    monkeypatch.setattr(world.transport, "deliver", delayed)
+    monkeypatch.setattr(server.world_acoustics, "begin_private", record_claim)
+    packet = WorldSoundPacket(
+        type="world_sound",
+        sound="/sounds/test.ogg",
+        x=2,
+        y=0,
+        z=0,
+        acousticZoneId="floor:0",
+    )
+    async with asyncio.timeout(2):
+        writing = asyncio.create_task(server.delivery.send(listener, packet))
+        try:
+            await received.wait()
+            claim = asyncio.create_task(interest(world, listener, packet.playbackId))
+            await claimed.wait()
+        finally:
+            finish_write.set()
+            await writing
+        assert await claim is None
+    inline = world.transport.last_packet_of_type(
+        listener, WorldSoundPacket
+    ).acousticPlan
+    update = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
+    assert update.upserts == [inline]
 
 
 async def test_empty_index_and_distant_wall_deliver_identical_acoustic_packets(
@@ -450,8 +659,10 @@ async def test_positional_door_sound_reuses_the_admitted_point_and_freezes_its_s
     first_listener.x, first_listener.y = other
     await world.server.delivery.broadcast(client_position_packet(first_listener))
     assert await interest(world, first_listener, packet.playbackId) is None
-    active = world.transport.last_packet_of_type(first_listener, WorldAcousticsPacket)
-    assert [(row.x, row.y, row.z) for row in active.upserts] == [(*near_side, 0)]
+    entry = world.server.world_acoustics.entries[first_listener.id][
+        f"sound:{packet.playbackId}"
+    ]
+    assert (entry.source.x, entry.source.y, entry.source.z) == (*near_side, 0)
 
 
 async def test_restore_invalidates_issued_ids_and_bounded_item_use_has_server_resolved_position(
@@ -486,6 +697,14 @@ async def test_restore_invalidates_issued_ids_and_bounded_item_use_has_server_re
         )
     )
     assert await interest(world, listener, packet.playbackId) is not None
+    fresh = await issue(world, listener, x=listener.x)
+    assert fresh.acousticAdmission == "accepted"
+    assert fresh.playbackId != packet.playbackId
+    session = world.server.transient_acoustics.sessions[listener.id]
+    assert await interest(world, listener, fresh.playbackId) is None
+    assert fresh.playbackId in session.active
+    assert await interest(world, listener, fresh.playbackId, "release") is None
+    assert not session.active
 
 
 async def test_actual_last_disconnect_and_reconnect_cannot_claim_old_playback_ids(

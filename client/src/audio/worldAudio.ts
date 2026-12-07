@@ -71,15 +71,15 @@ export class WorldAudioRouter {
 
   /** A claim can be denied if the connection stalled beyond pending admission lifetime. */
   interestResult(playbackId: string, accepted: boolean): void {
-    if (!accepted) this.release(playbackId);
+    if (!accepted) this.release(playbackId, false);
   }
 
-  private release(id: string): void {
+  private release(id: string, notifyServer = true): void {
     const controller = this.active.get(id);
     if (!controller) return;
     this.active.delete(id);
     controller.abort();
-    this.sendInterest(id, 'release');
+    if (notifyServer) this.sendInterest(id, 'release');
     this.leases.applyPlans({ type: 'world_acoustics', reset: false, upserts: [], removedIds: [soundAudioId(id)] });
   }
 

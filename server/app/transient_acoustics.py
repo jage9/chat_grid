@@ -11,6 +11,7 @@ from .acoustics import AcousticPoint
 from .protocol_models.audio import (
     ItemClockAnnouncePacket,
     ItemUseSoundPacket,
+    WorldAcousticSource,
     WorldSoundPacket,
     WorldSoundEvent,
     WorldSoundInterestPacket,
@@ -37,6 +38,7 @@ PENDING_SECONDS = 60
 class _Ticket:
     source: WorldAudioSource
     expires_at: int
+    initial_plan: WorldAcousticSource | None = None
 
 
 @dataclass
@@ -204,15 +206,23 @@ class TransientAcoustics:
     def delivery_result(
         self, client: ClientConnection, event: object, delivered: bool
     ) -> None:
-        """A failed write cannot leave an unclaimable pending ticket behind."""
+        """Remember the delivered inline plan or discard a failed pending ticket."""
         if (
-            not delivered
-            and isinstance(event, WorldSoundEvent)
-            and event.acousticAdmission == "accepted"
+            not isinstance(event, WorldSoundEvent)
+            or event.acousticAdmission != "accepted"
         ):
-            session = self.sessions.get(client.id)
-            if session is not None and session.client is client:
-                session.pending.pop(event.playbackId, None)
+            return
+        session = self.sessions.get(client.id)
+        if session is None or session.client is not client:
+            return
+        ticket = session.pending.get(event.playbackId)
+        if ticket is None:
+            return
+        if not delivered:
+            session.pending.pop(event.playbackId)
+        elif ticket.initial_plan is None:
+            # The browser can retain the first plan when it receives duplicate events.
+            ticket.initial_plan = event.acousticPlan
 
     def commit(self, event: object) -> None:
         """Abandon retired playback leases before deriving recipient state."""
@@ -258,9 +268,13 @@ class TransientAcoustics:
                 return
             ticket = session.pending.pop(packet.playbackId, None)
             if ticket is not None:
+                initial_plan = ticket.initial_plan
+                ticket.initial_plan = None
                 session.active[packet.playbackId] = ticket
                 self.server.world_acoustics.begin_private(client, ticket.source)
-                projected = self.server.world_acoustics.project(client, packet)
+                projected = self.server.world_acoustics.project(
+                    client, packet, delivered_plan=initial_plan
+                )
                 if projected is not None:
                     await self.server.delivery.send(client, projected)
                 return

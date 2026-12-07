@@ -599,8 +599,11 @@ It sends `world_sound_interest` with `action: begin` before decoding, then
 Only a rejected begin receives `world_sound_interest_result` (`playbackId`,
 `action: begin`, `accepted: false`), cancelling pending or started playback.
 Successful claims and all releases have no acknowledgement. A successful begin
-still projects the current authoritative plan, since geometry can change before
-the claim arrives. Releasing an active lease sends an ordered acoustic removal
+still evaluates and indexes the current authoritative plan, since geometry can
+change before the claim arrives. An unchanged non-phase plan already delivered
+inline needs no second packet. Changed plans, live phases, resets and changed
+listener context still publish. A rejected begin ends local playback without a
+redundant release request. Releasing an active lease sends an ordered acoustic removal
 so that an older queued upsert cannot leave a retired anchor on the device.
 
 Geometrically out-of-range recipients receive no sound event or ticket. In-range
@@ -627,6 +630,13 @@ while the lease remains active through reentry.
 Coordinates never serve as playback identity. Actor-local movement feedback is
 nonspatial device playback and requires no world-spatial lease. Its existing
 layer preference behavior is retained.
+
+Transient IDs are compact hexadecimal process-wide counters shared by all
+transient producers and never reset by checkpoint restoration. They are opaque
+correlation values, not credentials or persistent world IDs. Every claim still
+requires a ticket actually issued to the current connection. Reconnect and grid
+restart retire the connection's old leases; superseded socket callbacks cannot
+enter the new browser session.
 
 WebSocket packets use compact JSON without separator whitespace. Typed packets
 serialize directly; user text containing an isolated Unicode surrogate falls
