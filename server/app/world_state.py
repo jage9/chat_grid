@@ -41,6 +41,10 @@ class CheckpointError(ValueError):
     """Describe an unavailable, invalid, or stale world checkpoint."""
 
 
+class _PackageSetMismatch(CheckpointError):
+    """The operator can reopen this valid checkpoint under its package set."""
+
+
 @dataclass(frozen=True)
 class WorldDataset:
     """One durable dataset registered once for live saves and checkpoints.
@@ -446,7 +450,7 @@ class WorldStateStore:
 
     def _validate(self, data: dict[str, object]) -> dict[str, object]:
         if set(data) != set(self.datasets):
-            raise CheckpointError(
+            raise _PackageSetMismatch(
                 "Checkpoint datasets do not match this world. Restore using the package set that created it."
             )
         try:
@@ -590,7 +594,7 @@ class WorldStateStore:
                     and checksums["items"] == manifest["checksums"]["items"]
                 ):
                     parse_item_records(data["items"])
-                raise CheckpointError(
+                raise _PackageSetMismatch(
                     f"Install the packages for these checkpoint datasets: {', '.join(sorted(unavailable))}."
                 )
             if manifest.get("checksums") != checksums:
@@ -608,7 +612,7 @@ class WorldStateStore:
             return manifest, self._validate(data)
         except MissingItemTypeError as exc:
             raise CheckpointError(str(exc)) from exc
-        except CheckpointError:
+        except _PackageSetMismatch:
             raise
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise CheckpointError(
