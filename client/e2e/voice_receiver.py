@@ -126,8 +126,11 @@ async def main() -> None:
                 if command["cmd"] == "frames":
                     reply(
                         {
-                            identity: {"total": total[identity], "audible": count}
-                            for identity, count in (total | audible).items()
+                            identity: {
+                                "total": total[identity],
+                                "audible": audible[identity],
+                            }
+                            for identity in total
                         }
                     )
                     continue
