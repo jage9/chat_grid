@@ -568,6 +568,9 @@ that path. World restore also clears prior playback leases at the commit boundar
 Each connection writes the original event and its synchronous state projections
 in order. Runtime callbacks can send additional events, and other recipients
 can progress while one connection waits.
+Cabin item changes and travel positions commit shared enclosure geometry.
+Passenger status follows the established phase, height, or rider position and
+can refresh the receiving player's view without invalidating shared paths.
 
 `world_acoustics` applies `upserts` and `removedIds` by stable acoustic anchor ID;
 `reset` replaces state on welcome and world restoration. Item emission (including

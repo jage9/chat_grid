@@ -501,9 +501,9 @@ class ElevatorRuntime:
                     item.params["state"] = "door_open"
                     item.params["doorOpen"] = True
                     self._touch(item)
+                    await self.callbacks.broadcast_item(item)
                     if state == "arriving":
                         await self._announce_arrival(item, current_z)
-                    await self.callbacks.broadcast_item(item)
                     continue
                 if state == "door_open":
                     await self._work.sleep(

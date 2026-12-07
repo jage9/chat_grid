@@ -17,7 +17,6 @@ from .protocol_models.player import (
 from .protocol_models.items import (
     ItemUpsertPacket,
     ItemRemovePacket,
-    ItemElevatorStatusPacket,
 )
 from .protocol_models.builder import StructureUpsertPacket, StructureRemovePacket
 from .protocol_models.session import UserLeftPacket, WelcomePacket, WorldRestoredPacket
@@ -275,9 +274,7 @@ class VoiceAcoustics:
                 for source in packet.sources
             ),
         )
-        force_refresh = isinstance(
-            event, (WelcomePacket, WorldRestoredPacket, ItemElevatorStatusPacket)
-        )
+        force_refresh = isinstance(event, (WelcomePacket, WorldRestoredPacket))
         if self._snapshots.get(listener.id) == value and not force_refresh:
             return None
         self._snapshots[listener.id] = value
