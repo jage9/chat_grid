@@ -76,7 +76,7 @@ async def test_elevator_failure_returns_car_to_idle(
     monkeypatch.setattr(server.auth_service, "set_last_position", fail_position_write)
     monkeypatch.setattr(transport, "deliver", deliver)
 
-    await server.item_runtime.elevator.run_cycle(elevator.id)
+    await server.item_runtime.runtimes["elevator"].run_cycle(elevator.id)
 
     assert first_after_failure == [("idle", 40)]
 
@@ -147,7 +147,7 @@ async def test_reopening_during_recovery_keeps_rider_broadcasts(
     elevator.id = "elevator-1"
     elevator.params.update({"currentZ": 0, "targetZ": 40, "state": "moving"})
     server.item_service.add_item(elevator)
-    runtime = server.item_runtime.elevator
+    runtime = server.item_runtime.runtimes["elevator"]
 
     async def immediate_sleep(_seconds: float) -> None:
         return None
@@ -231,7 +231,7 @@ async def test_recovery_skips_items_and_riders_gone_mid_broadcast(
     monkeypatch.setattr(server.auth_service, "set_last_position", fail_position_write)
     monkeypatch.setattr(transport, "deliver", deliver)
 
-    await server.item_runtime.elevator.run_cycle(elevator.id)
+    await server.item_runtime.runtimes["elevator"].run_cycle(elevator.id)
 
     assert removed_at is not None
     after = transport.packets_to(observer)[removed_at:]

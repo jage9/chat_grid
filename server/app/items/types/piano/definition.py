@@ -13,8 +13,8 @@ EDITABLE_PROPERTIES: tuple[str, ...] = (
     "decay",
     "release",
     "brightness",
-    "emitRange",
 )
+
 CAPABILITIES: tuple[str, ...] = ("editable", "carryable", "deletable", "usable")
 USE_SOUND: str | None = None
 EMIT_SOUND: str | None = None

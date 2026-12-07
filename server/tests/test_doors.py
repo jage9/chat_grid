@@ -104,6 +104,72 @@ async def add(door_world, **values):
     return door_id
 
 
+async def test_door_events_follow_actual_open_lock_remove_and_ignore_wall_properties(
+    door_world,
+):
+    from app.builder_authoring import revision
+    from app.models import BuilderAuthoringResultPacket
+
+    world, owner, _, wall_id = door_world
+    door_id = await add(door_world, pin="0042")
+    assert (
+        await action(world, owner, wall_id, "interact", doorId=door_id)
+    ).keypadActive
+    assert (await pin(world, owner, wall_id, door_id)).ok
+    received = []
+
+    async def changed(event):
+        received.append((event.entity_id, event.related_id))
+
+    world.server.world_events.subscribe("test", ["door_changed"], changed)
+    # Repeated publication and non-door wall metadata do not change a door.
+    wall = world.server.structure_service.structures[wall_id]
+    await world.server._publish_door_wall(wall)
+    await world.server._handle_message(
+        owner,
+        json.dumps(
+            dict(
+                type="builder_authoring",
+                requestId="wall-sound",
+                kind="wall",
+                action="set",
+                targetId=wall_id,
+                expectedRevision=revision(wall),
+                field="soundTransmission",
+                value=0.5,
+            )
+        ),
+    )
+    assert world.transport.last_packet_of_type(owner, BuilderAuthoringResultPacket).ok
+    assert not received
+    assert (await action(world, owner, wall_id, "interact", doorId=door_id)).ok
+    assert (await action(world, owner, wall_id, "interact", doorId=door_id)).ok
+    assert (
+        await action(world, owner, wall_id, "interact", doorId=door_id, manualLock=True)
+    ).ok
+    assert door(world, wall_id, door_id).isLocked
+    assert (await action(world, owner, wall_id, "remove", doorId=door_id)).ok
+    assert received == [(door_id, wall_id)] * 4
+    wall = world.server.structure_service.structures[wall_id]
+    await world.server._handle_message(
+        owner,
+        json.dumps(
+            dict(
+                type="builder_authoring",
+                requestId="empty-wall-sound",
+                kind="wall",
+                action="set",
+                targetId=wall_id,
+                expectedRevision=revision(wall),
+                field="soundTransmission",
+                value=0.25,
+            )
+        ),
+    )
+    assert world.transport.last_packet_of_type(owner, BuilderAuthoringResultPacket).ok
+    assert received == [(door_id, wall_id)] * 4
+
+
 async def test_keypad_input_and_pending_cancellation_cannot_target_a_new_session(
     door_world,
 ):

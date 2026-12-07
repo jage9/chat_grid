@@ -249,9 +249,7 @@ async def test_cabin_timelines_survive_movement_and_same_cabin_has_no_barrier(
     phase = ElevatorAcousticPhase(
         id=1000, state="closing", elapsedMs=0, durationMs=1000
     )
-    monkeypatch.setattr(
-        world.server.item_runtime.elevator, "acoustic_phase", lambda item: phase
-    )
+    monkeypatch.setattr(world.server.item_runtime, "acoustic_phase", lambda item: phase)
     await world.server.delivery.broadcast(
         ItemUpsertPacket(type="item_upsert", item=cabin)
     )

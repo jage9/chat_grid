@@ -1,0 +1,250 @@
+{
+  "itemId": "switch-item",
+  "definition": {
+    "type": "widget",
+    "editableProperties": [
+      "title",
+      "width",
+      "depth",
+      "height",
+      "enabled",
+      "useSound",
+      "emitSound",
+      "emitVolume",
+      "emitRange",
+      "emitSoundSpeed",
+      "emitSoundTempo",
+      "emitInitialDelay",
+      "emitLoopDelay",
+      "emitEffects",
+      "directional",
+      "facing"
+    ],
+    "propertyMetadata": {
+      "title": {
+        "valueType": "text",
+        "tooltip": "Display name spoken and shown for this item.",
+        "maxLength": 80
+      },
+      "enabled": {
+        "valueType": "boolean",
+        "tooltip": "Turns this widget on or off."
+      }
+    }
+  },
+  "initial": {
+    "title": "Workshop source",
+    "version": 1,
+    "params": {
+      "directional": false,
+      "facing": 0,
+      "emitRange": 15,
+      "emitVolume": 100,
+      "emitSoundSpeed": 50,
+      "emitSoundTempo": 50,
+      "emitInitialDelay": 0,
+      "emitLoopDelay": 0,
+      "emitEffects": [],
+      "emitSound": "",
+      "enabled": true,
+      "useSound": ""
+    },
+    "editorFields": [
+      {
+        "id": "title",
+        "value": "Workshop source",
+        "displayValue": "Workshop source"
+      },
+      {
+        "id": "width",
+        "value": 1,
+        "displayValue": "1"
+      },
+      {
+        "id": "depth",
+        "value": 1,
+        "displayValue": "1"
+      },
+      {
+        "id": "height",
+        "value": 1,
+        "displayValue": "1"
+      },
+      {
+        "id": "enabled",
+        "value": true,
+        "displayValue": "on"
+      },
+      {
+        "id": "useSound",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "emitSound",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "emitRange",
+        "value": 15,
+        "displayValue": "15"
+      }
+    ]
+  },
+  "use": {
+    "type": "item_use",
+    "itemId": "switch-item"
+  },
+  "afterAction": {
+    "title": "Workshop source",
+    "version": 2,
+    "params": {
+      "directional": false,
+      "facing": 0,
+      "emitRange": 15,
+      "emitVolume": 100,
+      "emitSoundSpeed": 50.0,
+      "emitSoundTempo": 50.0,
+      "emitInitialDelay": 0.0,
+      "emitLoopDelay": 0.0,
+      "emitEffects": [],
+      "emitSound": "",
+      "enabled": false,
+      "useSound": ""
+    },
+    "editorFields": [
+      {
+        "id": "title",
+        "value": "Workshop source",
+        "displayValue": "Workshop source"
+      },
+      {
+        "id": "width",
+        "value": 1,
+        "displayValue": "1"
+      },
+      {
+        "id": "depth",
+        "value": 1,
+        "displayValue": "1"
+      },
+      {
+        "id": "height",
+        "value": 1,
+        "displayValue": "1"
+      },
+      {
+        "id": "enabled",
+        "value": false,
+        "displayValue": "off"
+      },
+      {
+        "id": "useSound",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "emitSound",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "emitRange",
+        "value": 15,
+        "displayValue": "15"
+      }
+    ]
+  },
+  "draft": {
+    "field": "title",
+    "operation": "set",
+    "value": "Keep my draft",
+    "expectedVersion": 1
+  },
+  "denied": {
+    "type": "item_action_result",
+    "ok": false,
+    "action": "update",
+    "message": "Item changed. Review the current value and try again.",
+    "itemId": "switch-item"
+  },
+  "retry": {
+    "field": "title",
+    "operation": "set",
+    "value": "Keep my draft",
+    "expectedVersion": 2
+  },
+  "accepted": {
+    "type": "item_action_result",
+    "acceptedField": {
+      "id": "title",
+      "value": "Keep my draft",
+      "displayValue": "Keep my draft"
+    },
+    "ok": true,
+    "action": "update",
+    "message": "Updated Keep my draft.",
+    "itemId": "switch-item"
+  },
+  "afterRetry": {
+    "title": "Keep my draft",
+    "version": 3,
+    "params": {
+      "directional": false,
+      "facing": 0,
+      "emitRange": 15,
+      "emitVolume": 100,
+      "emitSoundSpeed": 50.0,
+      "emitSoundTempo": 50.0,
+      "emitInitialDelay": 0.0,
+      "emitLoopDelay": 0.0,
+      "emitEffects": [],
+      "emitSound": "",
+      "enabled": false,
+      "useSound": ""
+    },
+    "editorFields": [
+      {
+        "id": "title",
+        "value": "Keep my draft",
+        "displayValue": "Keep my draft"
+      },
+      {
+        "id": "width",
+        "value": 1,
+        "displayValue": "1"
+      },
+      {
+        "id": "depth",
+        "value": 1,
+        "displayValue": "1"
+      },
+      {
+        "id": "height",
+        "value": 1,
+        "displayValue": "1"
+      },
+      {
+        "id": "enabled",
+        "value": false,
+        "displayValue": "off"
+      },
+      {
+        "id": "useSound",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "emitSound",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "emitRange",
+        "value": 15,
+        "displayValue": "15"
+      }
+    ]
+  }
+}

@@ -1,9 +1,8 @@
 """Whiteboard operations preserve existing messages using stable entry IDs."""
 
-from typing import Callable
 from uuid import uuid4
 
-from ....item_types import ItemInteractionResult, ItemUseResult
+from ....item_types import ItemInteractionResult
 from ....protocol_models.items import (
     ItemInteractionAction as Action,
     ItemInteractionRow as Row,
@@ -11,19 +10,7 @@ from ....protocol_models.items import (
     WorldItem,
 )
 from .definition import MAX_ENTRIES, MAX_MESSAGE_LENGTH
-
-
-def use_item(
-    item: WorldItem, nickname: str, clock_formatter: Callable[[dict], str]
-) -> ItemUseResult:
-    """Keep reading private to the reader; the runtime opens its controls."""
-
-    return ItemUseResult(
-        self_message="",
-        others_message="",
-        play_use_sound=False,
-        interaction=interact(item, Action(id="read"), None).view,
-    )
+from .content import SUBMITTED_TEXT
 
 
 def change_entries(
@@ -38,13 +25,7 @@ def change_entries(
     entries = list(item.params.get("entries", []))
     cleaned_text = ""
     if action in ("add", "replace"):
-        if text is None or not text.strip():
-            raise ValueError("A message cannot be empty.")
-        if len(text) > MAX_MESSAGE_LENGTH:
-            raise ValueError(
-                f"Messages can have up to {MAX_MESSAGE_LENGTH} characters."
-            )
-        cleaned_text = text.strip()
+        cleaned_text = SUBMITTED_TEXT.validate(text)
     if action == "add":
         if len(entries) >= MAX_ENTRIES:
             raise ValueError(f"The whiteboard is full ({MAX_ENTRIES} messages).")
@@ -64,19 +45,6 @@ def change_entries(
     else:
         entries.pop(index)
     return entries
-
-
-def secondary_use_item(
-    item: WorldItem, nickname: str, clock_formatter: Callable[[dict], str]
-) -> ItemUseResult:
-    """Open the same server-authored writer as the list shortcut."""
-
-    return ItemUseResult(
-        self_message="",
-        others_message="",
-        play_use_sound=False,
-        interaction=interact(item, Action(id="write"), None).view,
-    )
 
 
 def interact(

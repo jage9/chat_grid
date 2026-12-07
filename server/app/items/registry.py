@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib import import_module
+from functools import partial
 from pathlib import Path
+from inspect import iscoroutine, iscoroutinefunction, isawaitable
 from collections.abc import Awaitable
 from typing import TYPE_CHECKING, Callable, Protocol, cast
 
 from ..item_types import ItemUseResult
 from ..protocol_models.items import WorldItem
+from .runtime_registration import RuntimeRegistration
 
 if TYPE_CHECKING:
     from .runtime_services import RuntimeServices
+    from .runtime_contract import RuntimeHooks
 
 
 class ItemRuntimePlugin(Protocol):
@@ -44,10 +48,8 @@ class ItemModule(Protocol):
     DEFAULT_PARAMS: dict
     PROPERTY_METADATA: dict[str, dict[str, object]]
     validate_update: Callable[[WorldItem, dict], dict]
-    use_item: Callable[[WorldItem, str, Callable[[dict], str]], ItemUseResult]
-    secondary_use_item: (
-        Callable[[WorldItem, str, Callable[[dict], str]], ItemUseResult] | None
-    )
+    use_item: Callable[[WorldItem, str], ItemUseResult]
+    secondary_use_item: Callable[[WorldItem, str], ItemUseResult] | None
 
 
 @dataclass(frozen=True)
@@ -124,21 +126,98 @@ ITEM_MODULES: dict[str, ItemModule] = {
 }
 
 
-def create_item_runtimes(host: RuntimeServices) -> dict[str, ItemRuntimePlugin]:
-    """Create package-owned runtimes after catalog initialization, in type order."""
+@dataclass
+class RuntimePackages:
+    """Constructed idle packages and the synchronous ownership behind their services."""
 
-    runtimes: dict[str, ItemRuntimePlugin] = {}
-    for plugin in ITEM_PLUGINS:
-        if plugin.runtime_factory is not None:
-            module = import_module(f"{__package__}.types.{plugin.type}.runtime")
-            factory = getattr(module, plugin.runtime_factory, None)
-            if not callable(factory):
-                raise RuntimeError(f"missing runtime factory for {plugin.type}")
-            runtime = factory(host)
-            if not callable(getattr(runtime, "shutdown", None)):
-                raise RuntimeError(f"runtime {plugin.type} requires shutdown()")
-            from .runtime_contract import bind_runtime_hooks
+    runtimes: dict[str, ItemRuntimePlugin]
+    services: dict[str, RuntimeServices]
+    compose_hooks: dict[str, Callable[[RuntimeHooks], RuntimeHooks]] = field(
+        default_factory=dict
+    )
 
-            bind_runtime_hooks(runtime)
-            runtimes[plugin.type] = cast(ItemRuntimePlugin, runtime)
-    return runtimes
+    def bind(self, kind: str, runtime: object) -> RuntimeHooks:
+        """Compose into the existing typed hook record, retaining dynamic replacements."""
+        from .runtime_contract import bind_runtime_hooks
+
+        authored = bind_runtime_hooks(runtime)
+        compose = self.compose_hooks.get(kind)
+        return compose(authored) if compose is not None else authored
+
+    def seal(self) -> None:
+        """Complete registration without disposing resources needed after restoration."""
+        for services in self.services.values():
+            services.registration.seal()
+
+    def dispose(self) -> None:
+        """Release idle resources deterministically on constructor failure or final disposal."""
+        for services in reversed(tuple(self.services.values())):
+            services.registration.close()
+
+
+def create_item_runtimes(host: RuntimeServices) -> RuntimePackages:
+    """Construct idle packages, rolling back every acquired registration on failure."""
+    from .runtime_composition import compose_runtime_hooks
+    from .runtime_contract import RuntimeHooks
+
+    async def idle_shutdown() -> None:
+        """Provide the authored hook record for a capability-only package."""
+
+    packages = RuntimePackages({}, {})
+    try:
+        for plugin in ITEM_PLUGINS:
+            capability_factories = getattr(plugin.module, "RUNTIME_CAPABILITIES", ())
+            overrides = getattr(plugin.module, "OVERRIDE_RUNTIME_HOOKS", ())
+            if overrides and not capability_factories:
+                raise ValueError("Runtime overrides require a capability runtime.")
+            if plugin.runtime_factory is None and not capability_factories:
+                continue
+            services = host.for_registration(
+                RuntimeRegistration("runtime:" + plugin.type)
+            )
+            packages.services[plugin.type] = services
+            runtime: object
+            if plugin.runtime_factory is not None:
+                module = import_module(f"{__package__}.types.{plugin.type}.runtime")
+                factory = getattr(module, plugin.runtime_factory, None)
+                if not callable(factory):
+                    raise RuntimeError(f"missing runtime factory for {plugin.type}")
+                if iscoroutinefunction(factory):
+                    raise TypeError(
+                        "Runtime factories must construct idle objects synchronously."
+                    )
+                runtime = factory(services)
+                if isawaitable(runtime):
+                    if iscoroutine(runtime):
+                        runtime.close()
+                    raise TypeError(
+                        "Runtime factories must return idle objects, not awaitables."
+                    )
+                if not callable(getattr(runtime, "shutdown", None)):
+                    raise RuntimeError(f"runtime {plugin.type} requires shutdown()")
+            else:
+                runtime = RuntimeHooks(shutdown=idle_shutdown)
+            if capability_factories:
+                hooks = []
+                for name, factory in capability_factories:
+                    if not callable(factory) or iscoroutinefunction(factory):
+                        raise TypeError(
+                            "Capability factories must construct idle hooks synchronously."
+                        )
+                    value = factory(services, plugin.type, runtime)
+                    if isawaitable(value):
+                        if iscoroutine(value):
+                            value.close()
+                        raise TypeError(
+                            "Capability factories must return idle hook records."
+                        )
+                    hooks.append((name, value))
+                packages.compose_hooks[plugin.type] = partial(
+                    compose_runtime_hooks, tuple(hooks), overrides=overrides
+                )
+            packages.bind(plugin.type, runtime)
+            packages.runtimes[plugin.type] = cast(ItemRuntimePlugin, runtime)
+    except BaseException:
+        packages.dispose()
+        raise
+    return packages

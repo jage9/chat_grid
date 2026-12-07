@@ -10,7 +10,7 @@ from copy import deepcopy
 from collections.abc import Callable
 from pathlib import Path
 from .client import ClientConnection
-from .item_catalog import get_item_definition
+from .item_catalog import composes_capability, get_item_definition
 from .item_geometry import (
     item_bounds,
     move_item,
@@ -18,10 +18,10 @@ from .item_geometry import (
     validate_item_bounds,
 )
 from .elevator_geometry import parse_stops, validate_shaft_support
-from .items.types.elevator.validator import validate_update as validate_elevator_update
-from .items.types.teleporter.validator import format_destination, parse_destination
 from .protocol_models.audio import EffectStage
 from .protocol_models.items import PersistedWorldItem, WorldItem
+from .item_type_handlers import get_item_type_handler
+from .items.destination_capability import format_destination, parse_destination
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
@@ -212,7 +212,7 @@ class ItemService:
                 item.params["emitEffects"] = [
                     EffectStage.model_validate(s).model_dump() for s in stages
                 ]
-            if item.type == "teleporter":
+            if composes_capability(item.type, "destination"):
                 item.params["destination"] = format_destination(
                     parse_destination(item.params["destination"])
                 )
@@ -230,7 +230,9 @@ class ItemService:
                         item.params[new_key] = item.params[old_key]
                     item.params.pop(old_key, None)
             if item.type == "elevator":
-                item.params = validate_elevator_update(item, item.params)
+                item.params = get_item_type_handler(item.type).validate_update(
+                    item, item.params
+                )
                 floor_zs = parse_stops(item.params["floorZs"])
                 current_z = int(item.params.get("currentZ", 0))
                 if current_z not in floor_zs:

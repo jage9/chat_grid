@@ -349,3 +349,14 @@ Whiteboard lists, writer labels/limits and Replace/Erase confirmation are
 server-authored ordinary item interactions rendered by shared controls in both
 clients. Adding an ordinary interaction to another plugin requires no new
 client mode. Signs keep their existing read-on-use behavior.
+
+Signs use the shared text capability for their bounded content and private read
+action. Whiteboards use the same bounded-text policy engine for message content
+and the shared interaction capability for opening read/write views. Their
+message IDs, stale-content checks, trimming rules and length limits remain owned
+by the whiteboard package.
+
+The teleporter composes its destination field and travel action. Packages
+can reuse the same coordinate editor, landing checks and transition. The
+optional listening waypoint demonstrates this with a listener-specific readout
+of one public playlist shared by several waypoints. [Listening waypoint example](examples/listening-waypoint/README.md)

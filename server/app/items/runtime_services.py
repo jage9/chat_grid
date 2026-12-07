@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Coroutine, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 from types import MappingProxyType
 from websockets.asyncio.server import ServerConnection
@@ -13,7 +13,13 @@ from ..item_service import ItemService
 from ..item_sessions import ItemSessions
 from ..protocol_models.audio import ItemSoundPlayback
 from ..protocol_models.items import ItemActionDescriptor, WorldItem
+from ..item_playback_runtime import ItemPlaybackRuntime
 from ..platform_service import PlatformService
+from .runtime_registration import (
+    RuntimeRegistration,
+    RegisteredEvents,
+    RegisteredProximity,
+)
 
 if TYPE_CHECKING:
     from ..item_runtime import ItemRuntime
@@ -28,8 +34,13 @@ class RuntimeServices:
     """
 
     delivery: Delivery
+    registration: RuntimeRegistration
+    events: RegisteredEvents
+    proximity: RegisteredProximity
+    perform_item_use: Callable[[ClientConnection, str, int], Coroutine[Any, Any, None]]
     item_service: ItemService
     item_sessions: ItemSessions
+    playback: ItemPlaybackRuntime
     clients: Mapping[ServerConnection, ClientConnection]
     platform_service: PlatformService
     client_has_permission: Callable[[ClientConnection, str], bool]
@@ -48,8 +59,8 @@ class RuntimeServices:
     floor_name: Callable[[int, int, int], str]
     persist_client_position: Callable[[ClientConnection], None]
     has_listener_in_range: Callable[[WorldItem], bool]
+    is_listener_in_range: Callable[[ClientConnection, WorldItem], bool]
     sound_playback: Callable[[WorldItem], ItemSoundPlayback | None]
-    playback_tick: Callable[[], Coroutine[Any, Any, None]]
     playback_source_failed: Callable[[WorldItem, int], Coroutine[Any, Any, None]]
     playback_duration_verified: Callable[
         [WorldItem, int, float], Coroutine[Any, Any, None]
@@ -60,13 +71,28 @@ class RuntimeServices:
         """Read the current mapping after restoration, rather than retaining an old world."""
         return MappingProxyType(self.item_service.items)
 
+    def for_registration(self, registration: RuntimeRegistration) -> RuntimeServices:
+        """Give one package its own registration ownership without retaining old world maps."""
+        return replace(
+            self,
+            registration=registration,
+            events=self.events.scoped(registration),
+            proximity=self.proximity.scoped(registration),
+        )
+
 
 def runtime_services(host: ItemRuntime) -> RuntimeServices:
     """Bind the dispatcher once; packages receive only the explicit operations above."""
+    registration = RuntimeRegistration("item-runtime")
     return RuntimeServices(
         delivery=host.delivery,
+        registration=registration,
+        events=RegisteredEvents(host.host.world_events, registration),
+        proximity=RegisteredProximity(host.host.proximity, registration),
+        perform_item_use=host.perform_item_use,
         item_service=host.item_service,
         item_sessions=host.item_sessions,
+        playback=host.playback,
         clients=MappingProxyType(host.clients),
         platform_service=host.host.platform_service,
         client_has_permission=host.client_has_permission,
@@ -85,8 +111,8 @@ def runtime_services(host: ItemRuntime) -> RuntimeServices:
             client, force=True
         ),
         has_listener_in_range=host.has_listener_in_range,
+        is_listener_in_range=host.is_listener_in_range,
         sound_playback=host.sound_playback,
-        playback_tick=host.playback_tick,
         playback_source_failed=host.playback_source_failed,
         playback_duration_verified=host.playback_duration_verified,
     )

@@ -12,18 +12,9 @@ EDITABLE_PROPERTIES: tuple[str, ...] = (
     "depth",
     "height",
     "enabled",
-    "directional",
-    "facing",
-    "emitRange",
-    "emitVolume",
-    "emitSoundSpeed",
-    "emitSoundTempo",
-    "emitInitialDelay",
-    "emitLoopDelay",
-    "emitEffects",
     "useSound",
-    "emitSound",
 )
+
 CAPABILITIES: tuple[str, ...] = ("editable", "carryable", "deletable", "usable")
 USE_SOUND: str | None = None
 EMIT_SOUND: str | None = None

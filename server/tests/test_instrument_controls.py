@@ -27,8 +27,8 @@ def test_elevator_destination_projection_matches_shared_fixture(world):
     owner = world.join("owner")
     car = world.server.item_service.default_item(owner, "elevator")
     car.params.update(floorZs=[0, 20, 40, 60], currentZ=20)
-    runtime.elevator.callbacks = replace(
-        runtime.elevator.callbacks,
+    runtime.runtimes["elevator"].callbacks = replace(
+        runtime.runtimes["elevator"].callbacks,
         floor_name=lambda x, y, z: {0: "Ground", 20: "Studio"}.get(
             z, f"open air at z {z}"
         ),
@@ -57,7 +57,7 @@ async def test_piano_projection_owns_recording_ownership_and_edit_permissions(wo
         owner, json.dumps({"type": "item_use", "itemId": piano.id})
     )
     session_id = owner.item_session.id
-    runtime = server.item_runtime.piano
+    runtime = server.item_runtime.runtimes["piano"]
     projected = runtime.controls(owner, piano)
     fixture = json.loads(
         (

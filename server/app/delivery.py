@@ -126,6 +126,7 @@ class Delivery:
         self.transport = transport
         self.roster = roster
         self.pending_admissions: dict[ServerConnection, ClientConnection] = {}
+        self.committed_observer: Callable[[object], Awaitable[None]] | None = None
         self._projections: dict[
             type,
             list[
@@ -213,7 +214,11 @@ class Delivery:
         following: Sequence[object] = (),
     ) -> None:
         """Deliver concurrently while preserving this packet order per recipient."""
-
+        if self.committed_observer is not None:
+            try:
+                await self.committed_observer(packet)
+            except Exception:
+                LOGGER.exception("committed world observer failed")
         recipients = [
             client
             for client in (*self.roster.values(), *self.pending_admissions.values())

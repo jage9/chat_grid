@@ -26,6 +26,10 @@ def test_item_plugin_folders_have_required_files() -> None:
         type_dir = base_dir / plugin.type
         assert type_dir.is_dir()
         assert (type_dir / "definition.py").is_file()
-        assert (type_dir / "validator.py").is_file()
-        assert (type_dir / "actions.py").is_file()
+        assert (type_dir / "validator.py").is_file() or bool(
+            getattr(plugin.module, "COMPOSED_CAPABILITIES", ())
+        )
+        assert (type_dir / "actions.py").is_file() or bool(
+            getattr(plugin.module, "COMPOSED_CAPABILITIES", ())
+        )
         assert (type_dir / "plugin.py").is_file()

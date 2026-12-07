@@ -10,6 +10,7 @@ from ....item_types import ItemUseResult
 from ....protocol_models.chat import BroadcastChatMessagePacket
 from ....protocol_models.items import WorldItem
 from ....runtime_tasks import cancel_and_join
+from ....runtime_tasks import RuntimeTasks
 
 if TYPE_CHECKING:
     from ...runtime_services import RuntimeServices
@@ -21,10 +22,11 @@ class WheelRuntime:
     def __init__(
         self,
         host: RuntimeServices,
-        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        sleep: Callable[[float], Awaitable[None]] | None = None,
     ) -> None:
+        self._work = RuntimeTasks()
         self.host = host
-        self.sleep = sleep
+        self.sleep = sleep or self._work.sleep
         self.tasks: dict[asyncio.Task[None], tuple[str, str]] = {}
 
     def schedule_result(
@@ -61,7 +63,7 @@ class WheelRuntime:
                 ),
             )
 
-        task = asyncio.create_task(publish())
+        task = self._work.spawn((item.id, client.id), publish())
         self.tasks[task] = (item.id, client.id)
 
         def completed(finished: asyncio.Task[None]) -> None:
@@ -83,9 +85,8 @@ class WheelRuntime:
 
     def shutdown(self) -> Awaitable[None]:
         """Cancel before yielding so restore cannot publish old-world outcomes."""
-        tasks = tuple(self.tasks)
         self.tasks.clear()
-        return cancel_and_join(tasks)
+        return self._work.close()
 
 
 def create_runtime(host: RuntimeServices) -> WheelRuntime:

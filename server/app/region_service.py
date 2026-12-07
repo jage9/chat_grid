@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from .client import ClientConnection
 from .protocol_models.spaces import NamedRegion
+from .spatial_volumes import Bounds, SpatialVolumes
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
@@ -42,7 +43,33 @@ class RegionService:
         self.floor_elevations = frozenset(int(value) for value in floor_elevations)
         self.geometry = geometry
         self.regions: dict[str, NamedRegion] = {}
+        self._index = SpatialVolumes[str]()
         self.load_state()
+
+    def _store_region(self, region: NamedRegion) -> None:
+        self.regions[region.id] = region
+        self._index.upsert(
+            region.id,
+            Bounds(
+                region.startX,
+                region.startY,
+                region.floorZ,
+                region.endX,
+                region.endY,
+                region.floorZ,
+            ),
+        )
+
+    def at_position(self, x: int, y: int, z: int) -> list[NamedRegion]:
+        """Return inclusive indexed memberships in canonical smallest-first order."""
+        return sorted(
+            (self.regions[identity] for identity in self._index.at(x, y, z)),
+            key=lambda region: (
+                (region.endX - region.startX + 1) * (region.endY - region.startY + 1),
+                region.name.casefold(),
+                region.id,
+            ),
+        )
 
     def add_region(self, client: ClientConnection) -> NamedRegion:
         """Create a one-cell region at the caller's position and elevation."""
@@ -57,7 +84,7 @@ class RegionService:
             endY=client.y,
         )
         self._validate_region(region)
-        self.regions[region.id] = region
+        self._store_region(region)
         return region
 
     def update_region(
@@ -75,7 +102,7 @@ class RegionService:
         if name is not None:
             values["name"] = name.strip()
         updated = self._validated_replacement(values)
-        self.regions[updated.id] = updated
+        self._store_region(updated)
         return updated
 
     def update_properties(self, region_id: str, values: dict) -> NamedRegion:
@@ -91,7 +118,7 @@ class RegionService:
         }:
             raise RegionError("Unknown region property.")
         updated = self._validated_replacement({**current.model_dump(), **values})
-        self.regions[updated.id] = updated
+        self._store_region(updated)
         return updated
 
     def resize_region(
@@ -117,7 +144,7 @@ class RegionService:
         }[edge]
         values[coordinate] += delta
         resized = self._validated_replacement(values)
-        self.regions[resized.id] = resized
+        self._store_region(resized)
         return resized
 
     def slide_region(
@@ -140,7 +167,7 @@ class RegionService:
         values[start_coordinate] += delta
         values[end_coordinate] += delta
         moved = self._validated_replacement(values)
-        self.regions[moved.id] = moved
+        self._store_region(moved)
         return moved
 
     def remove(self, region_id: str) -> NamedRegion:
@@ -148,6 +175,7 @@ class RegionService:
 
         region = self._get(region_id)
         del self.regions[region_id]
+        self._index.remove(region_id)
         return region
 
     def dump_state(self) -> list[dict]:
@@ -171,6 +199,9 @@ class RegionService:
                 raise RegionError(f"Duplicate region id: {region.id}")
             loaded[region.id] = region
         self.regions = loaded
+        self._index.clear()
+        for region in loaded.values():
+            self._store_region(region)
 
     def save_state(self) -> None:
         """Atomically persist all regions to the configured state file."""

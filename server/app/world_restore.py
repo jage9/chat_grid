@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, TypedDict
 
@@ -77,6 +78,7 @@ async def reconcile_world_restore(
     `landings` holds the pre-restore endpoint for each incline rider, captured
     with `incline_landings`, so a rider never stays mid-flight on a replaced incline.
     """
+    server.runtime_events.begin_restore()
     items_running = server.item_runtime.running
     doors_running = server.door_runtime.running
     previous_riders = {
@@ -87,10 +89,11 @@ async def reconcile_world_restore(
     travelators_running = server.travelator_runtime.running
     travelators_stopped = server.travelator_runtime.stop()
     doors_stopped = server.door_runtime.stop()
+    stopped = asyncio.gather(doors_stopped, travelators_stopped)
+    reconciled = False
     try:
         await server.item_runtime.shutdown()
-        await doors_stopped
-        await travelators_stopped
+        await stopped
         corrected = []
         for client in server.clients.values():
             prior = (client.x, client.y, client.z, client.elevator_id)
@@ -121,6 +124,7 @@ async def reconcile_world_restore(
                 client.elevator_id,
             ) != prior or client.id in previous_riders:
                 corrected.append(client)
+        await server.runtime_events.seed_restore()
         await server.delivery.broadcast(
             WorldRestoredPacket(
                 type="world_restored",
@@ -130,10 +134,17 @@ async def reconcile_world_restore(
         )
         for client in corrected:
             await server.delivery.broadcast(client_position_packet(client))
+        reconciled = True
     finally:
+        # Both stops cancel synchronously. Drain their joins even when item
+        # teardown raises first, avoiding orphaned cleanup awaitables.
+        await asyncio.gather(stopped, return_exceptions=True)
+        if not reconciled:
+            await server.runtime_events.abort_restore()
         if items_running:
-            server.item_runtime.start()
+            await server.item_runtime.start()
         if doors_running:
             server.door_runtime.start()
         if travelators_running:
             server.travelator_runtime.start()
+    await server.runtime_events.restored()

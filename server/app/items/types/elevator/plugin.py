@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..plugin_helpers import build_item_module
+from ...emitter_capability import emitter_capability
 from . import actions, definition, validator
 
 ITEM_TYPE_PLUGIN = {
@@ -11,9 +12,9 @@ ITEM_TYPE_PLUGIN = {
     "order": 35,
     "module": build_item_module(
         definition,
+        capabilities=(emitter_capability(definition),),
         validate_update=validator.validate_update,
         use_item=actions.use_item,
         secondary_use_item=actions.secondary_use_item,
-        validate_shared_emit=False,
     ),
 }

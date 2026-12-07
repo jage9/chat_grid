@@ -128,7 +128,7 @@ Each frame:
 
 Radio metadata polling is limited to stations near a listener, deduplicated by stream URL, and uses bounded concurrent fetches. A failed standalone station fetch preserves the last known title. The grid can advance a playlist after confirming a source failure. Requesting now-playing triggers one immediate fetch when no metadata has been collected yet.
 
-The grid projects each playlist's current entry, elapsed time, repeat mode, and shuffle state on its item snapshot. The item action list offers the current playback controls. The apply handler checks the operator's present permission, proximity, and action revision. The grid clock uses a declared or server-measured recording duration. When neither is available, the current selection remains available for manual Next or Previous. Clients seek to the projected finite playhead when entering range and after buffering. A browser playback failure can be retried locally.
+The grid projects each playlist's current entry, elapsed time, repeat mode, and shuffle state on its item snapshot. The item action list offers the current playback controls. The apply handler checks the operator's present permission, proximity, and action revision. All playback-capable packages share one 250 ms grid clock. An emitter's finite playlist advances even when the radio package is absent or no listeners are connected. The clock uses a declared or server-measured recording duration. When neither is available, the current selection remains available for manual Next or Previous. Clients seek to the projected finite playhead when entering range and after buffering. A browser playback failure can be retried locally.
 
 ## Spatial Audio And Facing
 
@@ -286,6 +286,77 @@ Connection changes and world restores invalidate pending world edits and confirm
 
 Travelator transport uses a server task rather than the render loop. The task and packet-driven walking share platform validation, wall/door collision, canonical position delivery, saved position updates and carried-item synchronization. Automatic transport is separate from held-arrow timing, but both mutate the same confirmed player position. The world mutation gate prevents a belt tick from racing an exclusive checkpoint restore; shutdown and restore drain the task before replacing transient boarding state.
 
+World runtime work uses `RuntimeTasks`, with item/session ownership and a shared
+monotonic clock interface for cooperative waits. Closing or canceling an owner
+cancels its registered tasks before yielding, then joins their cleanup. Domain
+state such as elevator phases and piano sessions remains in the owning runtime.
+An owned callback can initiate teardown: its siblings are canceled and joined,
+while that callback finishes cooperatively. A periodic caller stops after its
+current callback; a one-shot caller returns after completing teardown. The task
+owner remains reusable, allowing restored runtimes to start fresh work.
+
+World runtimes declare `event_subscriptions(services)` as tuples of typed
+`RuntimeSubscription` records. The dispatcher binds them under `runtime:<type>`
+and releases them on shutdown. Dynamically subscribed work uses `item:<id>` or
+`session:<id>` ownership; deletion and disconnect retire the corresponding scopes.
+Committed movement, item updates/removal and wall/door changes are observed once
+before broadcast fanout, even with no recipients. Admission, accepted item use,
+disconnect and restoration have explicit lifecycle notifications. Recipient
+projections never produce extra internal events.
+
+Subscribers run serially in registration order. Derived events are depth-first;
+membership exits are sorted before entries. Releasing a subscription immediately
+prevents its remaining callbacks. Observer errors are logged and isolated;
+cancellation propagates. Subscribers read committed state and schedule owned work;
+they must not mutate world state inline or republish their triggering event.
+Reentrant cycles of the same event are rejected within each publishing task;
+independent operations can still publish their own committed changes. Door events
+identify the changed door as `entity_id` and its wall as `related_id`. Door
+properties, revision and placement are compared; unrelated wall properties and
+repeated snapshots cannot manufacture door changes.
+Scheduled `perform_item_use` enters the world gate and rechecks the live session,
+expected item version, budget, permissions, proximity and ordinary use rules.
+
+Region readouts and membership use the same indexed `RegionService.at_position`
+query. `services.proximity.watch` indexes a stable source and an inclusive
+spherical range, using the shared acoustic distance rule. Proximity represents
+distance; wall transmission remains part of acoustic rendering. New watches seed
+existing occupants without synthetic entry, then report real crossings. Source
+updates reevaluate nearby and prior occupants through spatial indexes. A watch
+can declare its current source actor; movement updates actor and attached source
+bounds together, preventing false crossings for its own carrier. Source updates
+rebind this relationship after a handoff. Source deletion, owner release and
+restoration remove their watches. A restore clears memberships once and silently
+seeds corrected positions before publication, so the following position broadcast
+cannot manufacture a second entry. It emits `world_restored` after reconciliation
+and service restart succeed. A failed reconciliation resets the baselines and
+reenables normal observation without a success notification.
+
+The executable [counter runtime example](examples/item-type-sample/runtime.py)
+composes these APIs: its validated `counter_arm` request offers an explicit
+session-owned trigger that runs the ordinary counter use action when that actor
+leaves and reenters the source square. It checks the version again when executing,
+so an authoring edit or permission change after arming cannot bypass current rules.
+Clock/radio polling starts immediately; door/travelator polling waits one interval
+before its first tick. These existing loops use fixed delay after each completed
+tick, so slow work never overlaps or catches up in a burst. The scheduler also
+offers explicit fixed-rate deadlines that skip missed intervals. Wall-clock clock
+announcements and external radio metadata deadlines retain their own domain time.
+
+Item runtime construction is synchronous and idle. Per-package registration scopes
+own synchronous releases, including constructor subscriptions, so validation failure
+can roll back immediately. Async startup and shutdown share a lifecycle lock;
+partial startup drains every started package, including the failing one. Temporary
+shutdown remains reusable for restoration, while permanent disposal also releases
+constructor resources. Package cleanup failures cannot skip another package, and
+cancellation waits for the cleanup already in progress. Position recovery, item
+session release, control refresh and acoustic phases use typed optional hooks.
+Server teardown drains the websocket context and outstanding connection work,
+then stops services in dependency order. It flushes durable world state before
+disposing constructor registrations and closes authorization storage last. A
+cleanup failure is logged without masking the original startup or stop cause or
+skipping a later cleanup step.
+
 Revision-bound World Builder projections adapt the existing wall, door and ambiance catalogs to live entities. The grid applies geometry changes through the current inspection and checks the displayed revision before an absolute edit or deletion. Permission checks precede inspection, mutations consume their normal world-edit budget, and post-broadcast replies refresh from current canonical state. Door PIN writes continue through DoorRuntime, with hashing and final permission/parent checks before publication.
 
 Piano item use enters a dedicated keyboard mode in the browser client. Shared
@@ -380,3 +451,35 @@ Arrival discovery is projected only for the player whose canonical placement
 changed, after the position packet. Its server-maintained feature IDs prevent
 repeated item announcements while crossing a multisquare widget and permit a
 fresh announcement after leaving and returning. The same reachable platform exits drive ordinary platform movement, exits from incline steps and navigation discovery. An exit appears only when the next platform is reachable at the exact elevation without a blocking wall. Continuing on the same platform produces no exit notice. The server includes platform names and exit directions in ordered arrival entries, after nearby items. Crossing a connection omits its immediate return exit and the crossed door from that square's automatic arrival. Movement supplies the actual crossed unit wall edges, including the landing edges of a long or height-changing incline step. Those notices become eligible again after leaving the arrival square. Other exits and doors remain eligible, and deliberate inspection still describes the connection. Teleports preserve destination discovery. The browser's Navigation layer controls their automatic speech and shared spatial tone. Item and user entries still play their own cues.
+
+### Item capability mutations and property drafts
+
+Clock announcements and radio metadata polling use the same periodic runtime
+hooks. Each package supplies its interval, action and error policy. Idle
+construction starts no work, and shutdown joins the scheduled action before
+the next world starts. An armed proximity use runs through the ordinary
+versioned intent when its actor enters the indexed source square.
+
+Item actions capture a deep snapshot of raw authored values before calling the
+package action. The shared mutation commit compares fields visible before or
+after the action, including complete effect chains, and advances the item version
+when those values change. Explicit property/content commits always advance it.
+Transient playheads, radio readouts and elevator motion remain runtime state.
+Permission checks and the current-version check still occur at the normal intent
+boundary before a property set is applied.
+
+`server/tests/test_item_mutations.py` records an actual switch action followed by
+a stale property submission and an accepted retry. Its checked-in transcript is
+consumed by `client/src/items/itemCapabilities.test.ts` through the normal editor
+controls, incoming packet decoder and action-result handler. The browser keeps
+the rejected draft, retries against the refreshed version and announces the
+accepted value once.
+
+Text and ordinary interaction capabilities compose synchronous package actions
+through the same item handler registry. They do not add packet routes or bypass
+session eligibility. `server/tests/test_sign.py` and
+`server/tests/test_whiteboard.py` cover native use, permissions, length limits and
+stale message context; `server/tests/test_item_interactions.py` pairs its shared
+view fixture with `client/src/items/interactionController.test.ts`. The installed
+counter example additionally exercises a capability-provided secondary entry
+through real dispatch.

@@ -38,7 +38,7 @@ def test_runtime_packages_cannot_claim_generic_or_other_domain_requests(
 
     def packages(services):
         runtimes = create(services)
-        runtimes["shadow"] = SimpleNamespace(
+        runtimes.runtimes["shadow"] = SimpleNamespace(
             shutdown=shutdown,
             packet_handlers=lambda _services: {model: handle},
         )

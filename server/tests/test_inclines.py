@@ -654,6 +654,7 @@ async def test_endpoint_edge_walls_block_sound_and_read_on_their_floor(grid):
     grid.server.region_service.regions["lobby"] = NamedRegion(
         id="lobby", name="Lobby", floorZ=0, startX=0, startY=0, endX=20, endY=20
     )
+    grid.server.region_service.restore_state(grid.server.region_service.dump_state())
     for name, y in (("Grand stairs", 10), ("Back stairs", 12), ("Side stairs", 14)):
         assert (await grid.create(name=name, startY=y)).ok
     # Grand stairs: bricks at both endpoint edges.
@@ -1505,7 +1506,9 @@ async def test_a_failed_elevator_landing_still_drops_carried_items(grid, monkeyp
         raise RuntimeError("landing failed")
 
     monkeypatch.setattr(
-        grid.server.item_runtime.elevator, "restore_rider_to_landing", broken_landing
+        grid.server.item_runtime.runtimes["elevator"],
+        "restore_rider_to_landing",
+        broken_landing,
     )
     await grid.server._disconnect_client(rider)
     assert (box.carrierId, box.x, box.y, box.z) == (None, 5, 2, 0)

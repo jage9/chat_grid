@@ -14,6 +14,7 @@ EDITABLE_PROPERTIES: tuple[str, ...] = (
     "alarmEnabled",
     "alarmTime",
 )
+
 CAPABILITIES: tuple[str, ...] = ("editable", "carryable", "deletable", "usable")
 USE_SOUND: str | None = None
 EMIT_SOUND = "sounds/clock.ogg"
