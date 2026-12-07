@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
-from weakref import ref, ReferenceType
 
 from .client import ClientConnection
 from .acoustics import AcousticPoint
@@ -56,7 +55,6 @@ class TransientAcoustics:
         """Bind the world projection while keeping lease ownership per connection."""
         self.server = server
         self.sessions: dict[str, _Session] = {}
-        self._restore_event: ReferenceType[WorldRestoredPacket] | None = None
 
     def _session(self, client: ClientConnection) -> _Session:
         session = self.sessions.get(client.id)
@@ -110,10 +108,10 @@ class TransientAcoustics:
                     "acousticAdmission": "denied",
                     "acousticPlan": None,
                     "sourceEnvironmentId": self.server.world_acoustics.environment_id(
-                        source_point, event
+                        source_point
                     ),
                     "listenerEnvironmentId": self.server.world_acoustics.environment_id(
-                        acoustic_point(client), event
+                        acoustic_point(client)
                     ),
                 }
             )
@@ -131,9 +129,7 @@ class TransientAcoustics:
             event.playbackId
         )
         if existing is not None:
-            plan = self.server.world_acoustics.initial_plan(
-                client, existing.source, event
-            )
+            plan = self.server.world_acoustics.initial_plan(client, existing.source)
             return event.model_copy(
                 update={"acousticAdmission": "accepted", "acousticPlan": plan}
             )
@@ -146,7 +142,7 @@ class TransientAcoustics:
             return event.model_copy(
                 update={"acousticAdmission": "denied", "acousticPlan": None}
             )
-        plan = self.server.world_acoustics.initial_plan(client, source, event)
+        plan = self.server.world_acoustics.initial_plan(client, source)
         # Nearest item/door placement is resolved once, just as the previous sample startup.
         source = WorldAudioSource(
             source.id,
@@ -203,19 +199,19 @@ class TransientAcoustics:
         if not delivered and isinstance(event, WorldSoundEvent):
             self._session(client).pending.pop(event.playbackId, None)
 
-    def project_cleanup(self, client: ClientConnection, event: object) -> None:
-        """Abandon session/world leases when playback is torn down by lifecycle events."""
-        if isinstance(event, WorldRestoredPacket) and (
-            self._restore_event is None or self._restore_event() is not event
-        ):
-            self._restore_event = ref(event)
+    def commit(self, event: object) -> None:
+        """Abandon retired playback leases before deriving recipient state."""
+        if isinstance(event, WorldRestoredPacket):
             self.sessions.clear()
-        elif isinstance(event, WelcomePacket):
+        elif isinstance(event, UserLeftPacket):
+            self.sessions.pop(event.id, None)
+
+    def project_cleanup(self, client: ClientConnection, event: object) -> None:
+        """Clear a prior connection's playback ownership on a new welcome."""
+        if isinstance(event, WelcomePacket):
             session = self.sessions.get(client.id)
             if session is not None and session.client is not client:
                 self.sessions.pop(client.id, None)
-        elif isinstance(event, UserLeftPacket):
-            self.sessions.pop(event.id, None)
 
     async def handle(
         self, client: ClientConnection, packet: WorldSoundInterestPacket

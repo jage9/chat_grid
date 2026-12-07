@@ -43,7 +43,7 @@ def voice_world(make_world):
 
 
 def snapshot(world, listener):
-    return world.server.voice_acoustics.snapshot(listener, object())
+    return world.server.voice_acoustics.snapshot(listener)
 
 
 async def publish(world, actor):
@@ -222,7 +222,7 @@ async def test_permission_refresh_updates_other_listeners_without_retracing_worl
 async def test_removing_a_cabin_updates_every_recipient(voice_world):
     world, listener, source = voice_world
     cabin = world.server.item_service.default_item(listener, "elevator")
-    cabin.params["state"] = "moving"
+    cabin.params.update(state="moving", targetZ=40)
     world.server.item_service.add_item(cabin)
     set_elevator_membership(listener, cabin.id)
     await world.server.delivery.broadcast(
@@ -284,9 +284,7 @@ def test_hearing_candidate_queries_are_local_and_do_not_rescan_roster(
             permissions={"voice.send"},
         )
     service = world.server.voice_acoustics
-    assert [entry.id for entry in service.snapshot(listener, object()).sources] == [
-        source.id
-    ]
+    assert [entry.id for entry in service.snapshot(listener).sources] == [source.id]
 
     class CountingRoster(dict):
         scans = 0
@@ -303,13 +301,15 @@ def test_hearing_candidate_queries_are_local_and_do_not_rescan_roster(
         service, "_active", lambda peer: active_checks.append(peer.id) or original(peer)
     )
     source.x = 3
-    projected = service.snapshot(listener, client_position_packet(source))
+    world.server._prepare_audio_projection(client_position_packet(source))
+    projected = service.snapshot(listener)
     assert [entry.id for entry in projected.sources] == [source.id]
     assert roster.scans == 0
     assert len(active_checks) <= 2
     arriving = service._peers["far-999"]
     arriving.x = 4
-    projected = service.snapshot(listener, client_position_packet(arriving))
+    world.server._prepare_audio_projection(client_position_packet(arriving))
+    projected = service.snapshot(listener)
     assert {entry.id for entry in projected.sources} == {source.id, arriving.id}
     assert roster.scans == 0
 
@@ -332,9 +332,6 @@ def test_hearing_index_rebuilds_once_when_world_radius_changes(voice_world):
     world, listener, source = voice_world
     source.x = 30
     service = world.server.voice_acoustics
-    assert not service.snapshot(listener, client_position_packet(source)).sources
+    assert not service.snapshot(listener).sources
     world.server.hearing_radius = 40
-    assert [
-        entry.id
-        for entry in service.snapshot(listener, client_position_packet(source)).sources
-    ] == [source.id]
+    assert [entry.id for entry in service.snapshot(listener).sources] == [source.id]

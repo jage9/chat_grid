@@ -583,11 +583,11 @@ class SignalingServer:
         )
         self.builder_domain.register(self._world_handlers)
         self._door_action_snapshots: dict[str, list[dict]] = {}
-        self.delivery.register_projection(
+        self.delivery.register_ordered_projection(
             (ItemUpsertPacket, ItemRemovePacket, WorldRestoredPacket),
             self._project_command_access,
         )
-        self.delivery.register_projection(
+        self.delivery.register_ordered_projection(
             (
                 BroadcastPositionPacket,
                 BroadcastTeleportCompletePacket,
@@ -602,7 +602,7 @@ class SignalingServer:
             ),
             self._project_door_actions,
         )
-        self.delivery.register_projection(
+        self.delivery.register_ordered_projection(
             (
                 BroadcastPositionPacket,
                 WelcomePacket,
@@ -625,7 +625,7 @@ class SignalingServer:
             ),
             self.item_runtime.item_sessions.project,
         )
-        self.delivery.register_projection(
+        self.delivery.register_ordered_projection(
             (
                 BroadcastPositionPacket,
                 BroadcastTeleportCompletePacket,
@@ -640,19 +640,20 @@ class SignalingServer:
         self.voice_acoustics = VoiceAcoustics(self)
         self.world_acoustics: WorldAcoustics = WorldAcoustics(self)
         self.transient_acoustics = TransientAcoustics(self)
+        self.delivery.prepare_projection = self._prepare_audio_projection
         self.delivery.register_transform(
             TransientAcoustics.EVENTS,
             self.transient_acoustics.decorate,
             self.transient_acoustics.delivery_result,
         )
-        self.delivery.register_projection(
-            (WelcomePacket, WorldRestoredPacket, UserLeftPacket),
+        self.delivery.register_ordered_projection(
+            (WelcomePacket,),
             self.transient_acoustics.project_cleanup,
         )
-        self.delivery.register_projection(
+        self.delivery.register_ordered_projection(
             WorldAcoustics.EVENTS, self.world_acoustics.project
         )
-        self.delivery.register_projection(
+        self.delivery.register_ordered_projection(
             (
                 WelcomePacket,
                 BroadcastPositionPacket,
@@ -669,6 +670,11 @@ class SignalingServer:
             + ENVIRONMENT_EVENTS,
             self.voice_acoustics.project,
         )
+
+    def _prepare_audio_projection(self, event: object) -> None:
+        if self.world_acoustics.commit(event):
+            self.voice_acoustics.commit(event)
+            self.transient_acoustics.commit(event)
 
     def _movement_policy(self, client: ClientConnection) -> MovementPolicyPacket:
         """Resolve walking and each climbing direction against current surfaces."""
