@@ -52,7 +52,7 @@ describe('shared menu controllers', () => {
     expect(onSelect).toHaveBeenCalledWith('glass');
   });
 
-  it('keeps the highlighted option when an owned list changes order', () => {
+  it('keeps the highlighted option without announcing a background reorder', () => {
     const shared = deps();
     const onSelect = vi.fn();
     const selector = createOptionSelector(shared);
@@ -64,7 +64,8 @@ describe('shared menu controllers', () => {
     selector.handleInput('ArrowDown', 'ArrowDown');
     const next = { ...request, options: [{ id: '40', label: 'Forty, up' }, { id: '60', label: 'Sixty' }] };
     expect(selector.refresh(request, next)).toBe(true);
-    expect(shared.announceMenuEntry).toHaveBeenLastCalledWith('Floors', 'Forty, up');
+    expect(shared.announceMenuEntry).toHaveBeenCalledExactlyOnceWith('Floors', 'Twenty');
+    expect(shared.updateStatus).toHaveBeenCalledExactlyOnceWith('Forty');
     selector.handleInput('Enter', 'Enter');
     expect(onSelect).toHaveBeenCalledWith('40');
     expect(selector.refresh(request, next)).toBe(false);
