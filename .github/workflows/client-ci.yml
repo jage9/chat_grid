@@ -64,8 +64,23 @@ jobs:
         # The runner image already carries the system libraries Chromium needs.
         run: npx playwright install chromium
 
+      # Pinned to the LiveKit version the voice docs cite.
+      - name: Start LiveKit
+        run: docker run -d --name livekit --network host livekit/livekit-server:v1.13.11 --dev --bind 127.0.0.1 --node-ip 127.0.0.1
+
       - name: Browser tests
+        env:
+          LIVEKIT_URL: ws://127.0.0.1:7880
+          LIVEKIT_API_KEY: devkey
+          LIVEKIT_API_SECRET: secret
         run: npm run test:browser
+
+      - name: LiveKit allowlist smoke
+        run: uv run --python 3.13 --script ../deploy/tests/voice_forwarding_smoke.py
+
+      - name: LiveKit log
+        if: failure()
+        run: docker logs livekit 2>&1 | tail -200
 
       - name: Upload browser traces
         if: failure()

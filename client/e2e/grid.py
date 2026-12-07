@@ -28,6 +28,19 @@ def main() -> None:
         auth_token_hash_secret="e2e-secret",
         host_origin=os.environ["CHGRID_E2E_ORIGIN"],
         grid_name="Browser test grid",
+        # A short hearing range keeps voice tests' walks brief.
+        hearing_radius=6,
+        structure_presets={
+            preset: {
+                "title": preset.title(),
+                "movementBlocked": True,
+                "soundTransmission": transmission,
+                "occlusionLowpassHz": 800,
+                "height": 40,
+                "contactSound": "/sounds/wall.ogg",
+            }
+            for preset, transmission in (("brick", 0.0), ("curtain", 0.5))
+        },
         livekit_url=os.getenv("LIVEKIT_URL"),
         livekit_api_key=os.getenv("LIVEKIT_API_KEY"),
         livekit_api_secret=os.getenv("LIVEKIT_API_SECRET"),

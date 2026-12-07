@@ -61,7 +61,7 @@ export async function register(page: Page, username: string, password = 'player-
 
 /**
  * Counts audio the page is actually playing: buffer sources that have not ended
- * and media elements that are not paused. Wraps the browser APIs from outside.
+ * and file-backed media elements that are not paused. Wraps the browser APIs from outside.
  */
 export async function trackAudio(page: Page) {
   await page.addInitScript(() => {
@@ -76,7 +76,8 @@ export async function trackAudio(page: Page) {
     };
     const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function () { media.add(this); return play.call(this); };
-    (window as unknown as { playing(): number }).playing = () => sources.size + [...media].filter(element => !element.paused).length;
+    // Voice plays from a MediaStream; only file-backed media counts as world audio here.
+    (window as unknown as { playing(): number }).playing = () => sources.size + [...media].filter(element => !element.paused && !element.srcObject).length;
   });
   return () => page.evaluate(() => (window as unknown as { playing(): number }).playing());
 }
