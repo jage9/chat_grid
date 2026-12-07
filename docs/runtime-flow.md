@@ -647,6 +647,9 @@ the current authenticated session and use the existing listener spatial index;
 closed cabins remain eligible before doors open. Sources need no configured
 continuous emitter role to supply valid geometry for a one-shot or announcement.
 `ItemRuntime` delegates these queries instead of inferring elevator states.
+The elevator package also owns stop parsing and shaft support in its `geometry.py`;
+generic item and audio geometry use the package's registered placement/elevation
+contracts rather than importing shaft-specific helpers.
 Radio metadata/resource polling uses this admission query. The clock scheduler
 already publishes its sequence directly; its recipient plans and whole-sequence
 lease use the same source placement and admission contract. A carried clock

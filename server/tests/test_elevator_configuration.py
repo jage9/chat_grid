@@ -7,7 +7,7 @@ import json
 import pytest
 
 from app.builder_authoring import revision
-from app.elevator_geometry import parse_stops
+from app.items.types.elevator.geometry import parse_stops
 from app.item_type_handlers import get_item_type_handler
 from app.models import ItemActionResultPacket
 from app.platform_service import PlatformService

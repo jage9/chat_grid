@@ -5,9 +5,8 @@ from __future__ import annotations
 from math import isfinite
 from typing import TYPE_CHECKING
 
-from ....elevator_geometry import parse_stops
+from .geometry import parse_stops, validate_shaft_support
 from ....protocol_models.items import WorldItem
-from ....elevator_geometry import validate_shaft_support
 from ...helpers import keep_only_known_params
 from .definition import PARAM_KEYS
 
