@@ -1,7 +1,10 @@
 """Issued playback leases survive overlap, elapsed time and acoustic transitions."""
 
+import asyncio
 import json
 from pathlib import Path
+
+import pytest
 
 from app.acoustic_zones import client_position_packet
 from app.models import (
@@ -31,13 +34,25 @@ async def issue(world, listener, *, x=2, **fields):
 
 
 async def interest(world, listener, playback_id, action="begin"):
+    before = len(
+        world.transport.packets_of_type(listener, WorldSoundInterestResultPacket)
+    )
     await world.server._handle_message(
         listener,
         json.dumps(
             dict(type="world_sound_interest", playbackId=playback_id, action=action)
         ),
     )
-    return world.transport.last_packet_of_type(listener, WorldSoundInterestResultPacket)
+    replies = world.transport.packets_of_type(listener, WorldSoundInterestResultPacket)[
+        before:
+    ]
+    if replies:
+        assert replies == [
+            WorldSoundInterestResultPacket(
+                playbackId=playback_id, action="begin", accepted=False
+            )
+        ]
+    return replies[0] if replies else None
 
 
 async def test_empty_index_and_distant_wall_deliver_identical_acoustic_packets(
@@ -57,7 +72,6 @@ async def test_empty_index_and_distant_wall_deliver_identical_acoustic_packets(
                 builder, preset_id="solid", direction="east"
             )
 
-        emitted = []
         for idx, (zone, z, x) in enumerate(
             [
                 ("floor:0", 0, 2),
@@ -76,14 +90,11 @@ async def test_empty_index_and_distant_wall_deliver_identical_acoustic_packets(
                 acousticZoneId=zone,
             )
             await server.delivery.send(listener, packet)
-            emitted.append(
-                world.transport.last_packet_of_type(listener, WorldSoundPacket)
-            )
+        emitted = world.transport.packets_of_type(listener, WorldSoundPacket)
         assert [event.acousticAdmission for event in emitted] == [
             "accepted",
             "accepted",
             "accepted",
-            "denied",
         ]
         assert emitted[1].acousticPlan.barriers[0].soundTransmission == 0.25
         return [event.model_dump_json(exclude_none=True) for event in emitted]
@@ -110,7 +121,7 @@ async def test_more_than_128_overlaps_survive_five_minutes_and_wall_transition(
         event = await issue(world, listener)
         assert event.acousticAdmission == "accepted" and event.acousticPlan.gain == 0
         ids.append(event.playbackId)
-        assert (await interest(world, listener, event.playbackId)).accepted
+        assert await interest(world, listener, event.playbackId) is None
     assert len(set(ids)) == 140
     now = 6 * 60 * 1000
     await issue(world, listener)  # Pending expiry runs, active instances must remain.
@@ -126,7 +137,7 @@ async def test_more_than_128_overlaps_survive_five_minutes_and_wall_transition(
     }
     assert all(plan.gain == 1 for plan in delta.upserts)
     for identity in ids:
-        assert (await interest(world, listener, identity, "release")).accepted
+        assert await interest(world, listener, identity, "release") is None
     assert not session.active
     assert not world.server.world_acoustics.paths._entries
 
@@ -140,18 +151,23 @@ async def test_claims_are_current_session_scoped_idempotent_and_pending_only_exp
     now = 0
     monkeypatch.setattr(world.server.item_service, "now_ms", lambda: now)
     event = await issue(world, owner)
-    assert not (await interest(world, other, event.playbackId)).accepted
-    assert (await interest(world, owner, event.playbackId)).accepted
-    assert (await interest(world, owner, event.playbackId)).accepted
+    assert await interest(world, other, event.playbackId) is not None
+    assert await interest(world, owner, event.playbackId) is None
+    assert await interest(world, owner, event.playbackId) is None
     assert len(world.server.transient_acoustics.sessions[owner.id].active) == 1
     pending = await issue(world, owner)
     now = 60_001
-    assert not (await interest(world, owner, pending.playbackId)).accepted
+    assert await interest(world, owner, pending.playbackId) is not None
     assert (
         event.playbackId in world.server.transient_acoustics.sessions[owner.id].active
     )
-    assert (await interest(world, owner, event.playbackId, "release")).accepted
-    assert (await interest(world, owner, event.playbackId, "release")).accepted
+    before = len(world.transport.packets_of_type(owner, WorldAcousticsPacket))
+    assert await interest(world, owner, event.playbackId, "release") is None
+    deltas = world.transport.packets_of_type(owner, WorldAcousticsPacket)
+    assert len(deltas) == before + 1
+    assert deltas[-1].removedIds == [f"sound:{event.playbackId}"]
+    assert await interest(world, owner, event.playbackId, "release") is None
+    assert world.transport.packets_of_type(owner, WorldAcousticsPacket) == deltas
 
 
 async def test_budget_denies_new_admission_without_evicting_old_active(make_world):
@@ -301,6 +317,99 @@ async def test_failed_transport_and_last_session_teardown_release_resources(
     assert not world.server.world_acoustics.paths._entries
 
 
+async def test_failed_sound_write_finishing_after_disconnect_cannot_recreate_session(
+    make_world, monkeypatch
+):
+    world = make_world()
+    account = world.server.auth_service.register(
+        "listener", "fixture-password", role="user"
+    )
+    listener = world.join("Listener", user_id=account.user.id, x=0, y=0)
+    waiting = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def failed(_client, packet):
+        assert isinstance(packet, WorldSoundPacket)
+        assert packet.acousticAdmission == "accepted"
+        waiting.set()
+        await finish.wait()
+        return False
+
+    monkeypatch.setattr(world.transport, "deliver", failed)
+    packet = WorldSoundPacket(
+        type="world_sound",
+        sound="/sounds/test.ogg",
+        x=2,
+        y=0,
+        z=0,
+        acousticZoneId="floor:0",
+    )
+    async with asyncio.timeout(2):
+        delivery = asyncio.create_task(world.server.delivery.send(listener, packet))
+        try:
+            await waiting.wait()
+            assert (
+                packet.playbackId
+                in world.server.transient_acoustics.sessions[listener.id].pending
+            )
+            await world.server._disconnect_client(listener)
+            assert listener.id not in world.server.transient_acoustics.sessions
+        finally:
+            finish.set()
+            await delivery
+    assert listener.id not in world.server.transient_acoustics.sessions
+
+
+@pytest.mark.parametrize(
+    ("orientation", "first", "other", "near_side"),
+    [
+        ("horizontal", (4, 2), (4, 6), (4, 3)),
+        ("vertical", (2, 4), (6, 4), (3, 4)),
+    ],
+)
+async def test_positional_door_sound_reuses_the_admitted_point_and_freezes_its_side(
+    make_world, monkeypatch, orientation, first, other, near_side
+):
+    world = make_world()
+    first_listener = world.join("First", x=first[0], y=first[1])
+    other_listener = world.join("Other", x=other[0], y=other[1])
+    packet = WorldSoundPacket(
+        type="world_sound",
+        sound="/sounds/test.ogg",
+        x=4,
+        y=4,
+        z=0,
+        acousticZoneId="floor:0",
+        doorOrientation=orientation,
+    )
+    resolved = []
+    point = WorldAudioSource.point
+
+    def count(source, listener):
+        resolved.append(source)
+        return point(source, listener)
+
+    monkeypatch.setattr(WorldAudioSource, "point", count)
+    await world.server.delivery.broadcast(packet)
+    assert len(resolved) == 2
+    for listener, expected in ((first_listener, near_side), (other_listener, (4, 4))):
+        event = world.transport.last_packet_of_type(listener, WorldSoundPacket)
+        plan = event.acousticPlan
+        assert (plan.x, plan.y, plan.z, plan.acousticZoneId) == (
+            *expected,
+            0,
+            "floor:0",
+        )
+        pending = world.server.transient_acoustics.sessions[listener.id].pending
+        assert any(pending[packet.playbackId].source is source for source in resolved)
+
+    first_listener.x, first_listener.y = other
+    await world.server.delivery.broadcast(client_position_packet(first_listener))
+    assert await interest(world, first_listener, packet.playbackId) is None
+    active = world.transport.last_packet_of_type(first_listener, WorldAcousticsPacket)
+    assert [(row.x, row.y, row.z) for row in active.upserts] == [(*near_side, 0)]
+
+
 async def test_restore_invalidates_issued_ids_and_bounded_item_use_has_server_resolved_position(
     make_world,
 ):
@@ -332,7 +441,7 @@ async def test_restore_invalidates_issued_ids_and_bounded_item_use_has_server_re
             type="world_restored", items=[], structures=[], regions=[], ambiances=[]
         )
     )
-    assert not (await interest(world, listener, packet.playbackId)).accepted
+    assert await interest(world, listener, packet.playbackId) is not None
 
 
 async def test_actual_last_disconnect_and_reconnect_cannot_claim_old_playback_ids(
@@ -347,10 +456,10 @@ async def test_actual_last_disconnect_and_reconnect_cannot_claim_old_playback_id
     assert listener.id not in world.server.world_acoustics.listeners
     assert not world.server.world_acoustics.private_sources
     replacement = world.join("Reconnected", x=0, y=0)
-    assert not (await interest(world, replacement, event.playbackId)).accepted
+    assert await interest(world, replacement, event.playbackId) is not None
     fresh = await issue(world, replacement)
     assert fresh.playbackId != event.playbackId
-    assert (await interest(world, replacement, fresh.playbackId)).accepted
+    assert await interest(world, replacement, fresh.playbackId) is None
 
 
 async def test_real_delivery_initial_plan_matches_browser_playback_fixture(make_world):
@@ -382,7 +491,9 @@ async def test_ignored_accepted_event_releases_pending_without_ever_claiming(
     event = await issue(world, listener, playbackId="one")
     session = world.server.transient_acoustics.sessions[listener.id]
     assert event.acousticAdmission == "accepted" and event.playbackId in session.pending
-    assert (await interest(world, listener, event.playbackId, "release")).accepted
+    before = world.transport.packets_to(listener)
+    assert await interest(world, listener, event.playbackId, "release") is None
+    assert world.transport.packets_to(listener) == before
     assert not session.pending and not session.active
     assert not world.server.world_acoustics.private_sources
     assert not world.server.world_acoustics.paths._entries
