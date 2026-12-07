@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import re
 
-from .protocol_models.common import COORDINATE_LIMIT
-from .protocol_models.items import WorldItem
-from .platform_service import PlatformService
+from ....protocol_models.common import COORDINATE_LIMIT
+from ....protocol_models.items import WorldItem
+from ....platform_service import PlatformService
 
 
 def parse_stops(value: object) -> list[int]:

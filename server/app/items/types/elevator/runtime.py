@@ -17,7 +17,7 @@ from typing import Literal
 from .actions import describe_car
 from .audio_sources import elevator_acoustic_zone_id
 from ....item_geometry import move_item
-from ....elevator_geometry import parse_stops, validate_shaft_support
+from .geometry import parse_stops, validate_shaft_support
 from ....runtime_tasks import RuntimeTasks
 from ....item_mutations import record_runtime_mutation
 from ....acoustic_zones import (
