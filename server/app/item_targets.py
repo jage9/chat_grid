@@ -4,7 +4,7 @@ from collections.abc import Iterable
 
 from .client import ClientConnection
 from .item_geometry import nearest_item_cell
-from .models import WorldItem
+from .protocol_models.items import WorldItem
 
 
 def items_at_position(

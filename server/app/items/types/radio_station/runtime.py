@@ -22,7 +22,8 @@ from mutagen import File as audio_file, MutagenError  # type: ignore[import-unty
 
 from ....runtime_tasks import cancel_and_join
 from ....item_service import ItemService
-from ....models import ItemSoundPlayback, WorldItem
+from ....protocol_models.audio import ItemSoundPlayback
+from ....protocol_models.items import WorldItem
 from ....item_playback import emit_reference
 from ....network_security import open_validated_public_url
 from ....sound_sources import SoundSourceError, probe_sound

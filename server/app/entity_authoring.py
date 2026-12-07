@@ -16,13 +16,9 @@ from pydantic import BaseModel
 from . import builder_list
 from .builder_authoring import revision
 from .client import ClientConnection
-from .models import (
-    BasePacket,
-    Incline,
-    InclineAuthoringPacket,
-    Travelator,
-    TravelatorAuthoringPacket,
-)
+from .protocol_models.builder import InclineAuthoringPacket, TravelatorAuthoringPacket
+from .protocol_models.common import BasePacket
+from .protocol_models.spaces import Incline, Travelator
 
 if TYPE_CHECKING:
     from .server import SignalingServer

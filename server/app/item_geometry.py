@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from .models import COORDINATE_LIMIT, Platform, WorldItem
+from .protocol_models.common import COORDINATE_LIMIT
+from .protocol_models.items import WorldItem
+from .protocol_models.spaces import Platform
 
 ITEM_SPAN_LIMIT = 1000
 END_COORDINATES = ("endX", "endY", "endZ")

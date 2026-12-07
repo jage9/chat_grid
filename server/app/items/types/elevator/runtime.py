@@ -25,13 +25,12 @@ from ....acoustic_zones import (
 )
 from ....client import ClientConnection
 from ....delivery import Delivery
-from ....models import (
-    ElevatorAcousticPhase,
+from ....protocol_models.audio import ElevatorAcousticPhase, ItemUseSoundPacket
+from ....protocol_models.items import (
     ElevatorSelectFloorPacket,
     ElevatorPositionPacket,
     ElevatorPassengerPacket,
     ItemElevatorStatusPacket,
-    ItemUseSoundPacket,
     WorldItem,
 )
 

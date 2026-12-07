@@ -1,6 +1,6 @@
 """Validate stored whiteboard content while keeping message mutations in actions."""
 
-from ....models import WorldItem
+from ....protocol_models.items import WorldItem
 from .definition import MAX_ENTRIES, MAX_MESSAGE_LENGTH
 
 

@@ -12,7 +12,7 @@ from typing import Callable, Protocol, TypeVar
 from websockets.asyncio.server import ServerConnection
 
 from .client import ClientConnection
-from .models import SessionReplacedPacket
+from .protocol_models.session import SessionReplacedPacket
 
 LOGGER = logging.getLogger(__name__)
 T = TypeVar("T")

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .client import ClientConnection
-from .models import Incline, Platform
+from .protocol_models.spaces import Incline, Platform
 from .movement import COMPASS_NAMES, COMPASS_STEPS
 
 if TYPE_CHECKING:

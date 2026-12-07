@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, TypedDict
 
 from .acoustic_zones import client_position_packet
-from .models import WorldRestoredPacket
+from .protocol_models.session import WorldRestoredPacket
 from .rectangle_editor import public_entity
 from .builder_list import public_wall, with_sort_key
 

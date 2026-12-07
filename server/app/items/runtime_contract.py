@@ -6,7 +6,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, fields
 from inspect import signature, iscoroutinefunction
 from ..client import ClientConnection
-from ..models import ClientPacket, WorldItem
+from ..protocol_models.envelope import ClientPacket
+from ..protocol_models.items import WorldItem
 from ..item_types import ItemUseResult
 from ..platform_service import PlatformService
 from .runtime_services import RuntimeServices

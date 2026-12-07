@@ -20,8 +20,8 @@ from ....runtime_tasks import cancel_and_join
 from ....client import ClientConnection, RateLimitName
 from ....delivery import Delivery
 from ....item_service import ItemService
-from ....models import (
-    ItemPianoNoteBroadcastPacket,
+from ....protocol_models.audio import ItemPianoNoteBroadcastPacket
+from ....protocol_models.items import (
     ItemPianoNotePacket,
     ItemPianoRecordingPacket,
     ItemPianoStatusPacket,

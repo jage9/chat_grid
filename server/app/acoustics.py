@@ -6,7 +6,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from math import dist, floor, inf
 
-from .models import ElevatorAcousticPhase, WallStructure, WorldItem
+from .protocol_models.audio import ElevatorAcousticPhase
+from .protocol_models.items import WorldItem
+from .protocol_models.spaces import WallStructure
 from .structure_service import StructureService
 
 OPEN_AIR_LOWPASS_HZ = 20_000.0

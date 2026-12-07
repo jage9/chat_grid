@@ -4,9 +4,9 @@ from typing import TYPE_CHECKING, TypeVar
 
 from .builder_catalog import builder_catalog
 
-from .models import (
+from .protocol_models.common import COORDINATE_LIMIT
+from .protocol_models.spaces import (
     AmbianceRegion,
-    COORDINATE_LIMIT,
     Incline,
     NamedRegion,
     Platform,

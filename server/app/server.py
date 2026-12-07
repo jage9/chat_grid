@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Literal, TypeAlias, cast
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
-from pydantic import ValidationError, TypeAdapter
+from pydantic import ValidationError
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.datastructures import Headers, MultipleValuesError
 from websockets.http11 import Request as HttpRequest, Response as HttpResponse
@@ -63,21 +63,21 @@ from .incline_service import (
 from . import entity_authoring, incline_authoring
 from .movement import FACING_LABELS, resolve_walk_step
 from .locate import locate
-from .models import (
+from .protocol_models.builder import (
     TravelatorAuthoringPacket,
     TravelatorAddPacket,
     TravelatorUpdatePacket,
     TravelatorDeletePacket,
     TravelatorUpsertPacket,
     TravelatorActionResultPacket,
-    Incline,
     InclineAuthoringPacket,
     InclineDeletePacket,
     InclineRemovePacket,
     InclineUpsertPacket,
 )
+from .protocol_models.spaces import Incline
 from .platform_service import PlatformError, PlatformService
-from .models import (
+from .protocol_models.builder import (
     PlatformAddPacket,
     PlatformNewPacket,
     PlatformUpdatePacket,
@@ -117,17 +117,7 @@ from .world_state import CheckpointError, PAGE_SIZE, WorldStateStore
 from .world_restore import incline_landings, public_world, reconcile_world_restore
 from .world_gate import WorldMutationGate
 from . import travelator_authoring
-from .models import (
-    AuthLoginPacket,
-    AuthLogoutPacket,
-    AuthPermissionsPacket,
-    SessionReplacedPacket,
-    AuthRegisterPacket,
-    AuthRequiredPacket,
-    GridBrandingPacket,
-    AuthResultPacket,
-    AuthResumePacket,
-    AuthReconnectPacket,
+from .protocol_models.administration import (
     AdminActionResultPacket,
     RolePermissionValue,
     AdminRoleCreatePacket,
@@ -143,6 +133,9 @@ from .models import (
     AdminUserSummary,
     AdminUsersListPacket,
     AdminUsersListResultPacket,
+)
+from .protocol_models.audio import WorldSoundPacket
+from .protocol_models.builder import (
     RegionActionResultPacket,
     RegionAddPacket,
     RegionUpdatePacket,
@@ -159,40 +152,10 @@ from .models import (
     AmbianceSlidePacket,
     AmbianceUpdatePacket,
     AmbianceUpsertPacket,
-    BroadcastChatMessagePacket,
-    BroadcastNicknamePacket,
-    ChatMessagePacket,
-    ChatSubmitPacket,
-    ChatSubmitResultPacket,
-    CommandMenuRequestPacket,
-    CommandTextRequestPacket,
-    CommandAccessPacket,
-    PrivateMessagePacket,
-    PrivateMessageDeliveryPacket,
     CheckpointActionPacket,
     CheckpointResultPacket,
     CheckpointPreview,
     CheckpointSummary,
-    ClientPacket,
-    FacingDeg,
-    ItemAddPacket,
-    ItemDuplicatePacket,
-    ItemDeletePacket,
-    ItemUpdatePacket,
-    LiveKitTokenPacket,
-    LiveKitTokenRequestPacket,
-    LiveKitUnavailablePacket,
-    NicknameResultPacket,
-    LocatePacket,
-    BroadcastPositionPacket,
-    MovementPolicyPacket,
-    ItemUpsertPacket,
-    ItemRemovePacket,
-    EffectEditorPacket,
-    WorldReadoutPacket,
-    PingPacket,
-    PongPacket,
-    RemoteUser,
     StructureActionResultPacket,
     StructureAddWallPacket,
     StructureDeletePacket,
@@ -202,35 +165,83 @@ from .models import (
     StructureSlideWallPacket,
     StructureUpdateWallPacket,
     StructureUpsertPacket,
+)
+from .protocol_models.chat import (
+    BroadcastChatMessagePacket,
+    ChatMessagePacket,
+    ChatSubmitPacket,
+    ChatSubmitResultPacket,
+    PrivateMessagePacket,
+    PrivateMessageDeliveryPacket,
+)
+from .protocol_models.commands import (
+    CommandMenuRequestPacket,
+    CommandTextRequestPacket,
+    CommandAccessPacket,
+)
+from .protocol_models.common import FacingDeg
+from .protocol_models.effects import EffectEditorPacket
+from .protocol_models.envelope import ClientPacket, CLIENT_PACKET_ADAPTER
+from .protocol_models.items import (
+    ItemAddPacket,
+    ItemDuplicatePacket,
+    ItemDeletePacket,
+    ItemUpdatePacket,
+    ItemUpsertPacket,
+    ItemRemovePacket,
+    WorldItem,
+)
+from .protocol_models.player import (
+    BroadcastNicknamePacket,
+    NicknameResultPacket,
+    LocatePacket,
+    BroadcastPositionPacket,
+    MovementPolicyPacket,
+    WorldReadoutPacket,
+    PingPacket,
+    PongPacket,
     TeleportToPacket,
     TurnPacket,
     UpdateNicknamePacket,
     MovePacket,
     ClimbPacket,
     ClimbRefusedPacket,
-    Travelator,
+    TeleportTransitionPacket,
+)
+from .protocol_models.session import (
+    AuthLoginPacket,
+    AuthLogoutPacket,
+    AuthPermissionsPacket,
+    SessionReplacedPacket,
+    AuthRegisterPacket,
+    AuthRequiredPacket,
+    GridBrandingPacket,
+    AuthResultPacket,
+    AuthResumePacket,
+    AuthReconnectPacket,
+    LiveKitTokenPacket,
+    LiveKitTokenRequestPacket,
+    LiveKitUnavailablePacket,
+    RemoteUser,
     UserLeftPacket,
     WelcomeReadyPacket,
     WelcomePacket,
     WorldRestoredPacket,
-    TeleportTransitionPacket,
-    WallStructure,
-    WorldSoundPacket,
-    WorldItem,
 )
+from .protocol_models.spaces import Travelator, WallStructure
 from .network_security import normalize_origin
 from .structure_service import StructureError, StructureService
 from .door_runtime import DoorRuntime
-from .models import (
+from .protocol_models.builder import (
     BuilderAuthoringPacket,
     BuilderAuthoringResultPacket,
     DoorActionPacket,
     DoorActionsPacket,
-    BroadcastTeleportCompletePacket,
-    ItemElevatorStatusPacket,
     DoorActionResultPacket,
-    WallDoor,
 )
+from .protocol_models.items import ItemElevatorStatusPacket
+from .protocol_models.player import BroadcastTeleportCompletePacket
+from .protocol_models.spaces import WallDoor
 from .ui_metadata import (
     ADMIN_ROLE_ACTIONS,
     ADMIN_MENU_ACTION_DEFINITIONS,
@@ -241,11 +252,10 @@ from .ui_metadata import (
 )
 from .version import load_release_version
 from .grid_settings import GridSettings
-from .models import GridSettingsPacket, GridSettingsResultPacket
+from .protocol_models.commands import GridSettingsPacket, GridSettingsResultPacket
 
 LOGGER = logging.getLogger("chgrid.server")
 PACKET_LOGGER = logging.getLogger("chgrid.server.packet")
-CLIENT_PACKET_ADAPTER: TypeAdapter[ClientPacket] = TypeAdapter(ClientPacket)
 SYSTEM_RANDOM = random.SystemRandom()
 MAX_ACTIVE_PIANO_KEYS_PER_CLIENT = 12
 CHAT_DELIVERY_POLICY = {

@@ -5,7 +5,8 @@ from typing import Literal
 
 from .client import ClientConnection
 from .item_geometry import list_item_point
-from .models import LocatedTarget, LocateResultPacket, WorldItem
+from .protocol_models.items import WorldItem
+from .protocol_models.player import LocatedTarget, LocateResultPacket
 
 
 def locatable_users(

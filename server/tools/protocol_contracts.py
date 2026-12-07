@@ -12,9 +12,8 @@ import secrets
 import asyncio
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from app import models
+from app.protocol_models.catalog import wire_models
 from app.items.runtime_packets import RuntimePacketRegistry
-from app.sound_library import SoundLibraryResult, SoundLibraryUpdate
 from tools.wire_json import rows_json, schemas_json
 
 # These are internal inputs to the chat intent handler, never outbound packets.
@@ -28,17 +27,12 @@ def packet_models(
     requests = named_requests(request_models or RuntimePacketRegistry().models)
     responses: dict[str, type[BaseModel]] = {
         name: model
-        for name, model in vars(models).items()
-        if isinstance(model, type)
-        and issubclass(model, models.BasePacket)
-        and model not in requests.values()
+        for name, model in wire_models().items()
+        if model not in requests.values()
         and name not in INTERNAL_MODELS
         and "type" in model.model_fields
         and get_args(model.model_fields["type"].annotation)
     }
-    responses.update(
-        SoundLibraryResult=SoundLibraryResult, SoundLibraryUpdate=SoundLibraryUpdate
-    )
     return {"request": requests, "response": responses}
 
 

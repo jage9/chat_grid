@@ -6,7 +6,7 @@ import random
 from typing import Callable
 
 from ....item_types import ItemUseResult
-from ....models import WorldItem
+from ....protocol_models.items import WorldItem
 
 
 def use_item(

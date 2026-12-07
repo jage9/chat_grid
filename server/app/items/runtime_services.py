@@ -11,7 +11,8 @@ from ..client import ClientConnection, RateLimitName
 from ..delivery import Delivery
 from ..item_service import ItemService
 from ..item_sessions import ItemSessions
-from ..models import ItemActionDescriptor, ItemSoundPlayback, WorldItem
+from ..protocol_models.audio import ItemSoundPlayback
+from ..protocol_models.items import ItemActionDescriptor, WorldItem
 from ..platform_service import PlatformService
 
 if TYPE_CHECKING:

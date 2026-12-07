@@ -1,7 +1,7 @@
 """Widget dimension display from canonical inclusive geometry."""
 
 from ....item_geometry import ITEM_DIMENSIONS, item_bounds
-from ....models import WorldItem
+from ....protocol_models.items import WorldItem
 
 
 def project_display(item: WorldItem) -> dict[str, str]:

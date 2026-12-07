@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .client import ClientConnection
-from .models import BroadcastPositionPacket
+from .protocol_models.player import BroadcastPositionPacket
 
 
 def floor_acoustic_zone_id(z: int) -> str:

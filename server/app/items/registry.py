@@ -9,7 +9,7 @@ from collections.abc import Awaitable
 from typing import TYPE_CHECKING, Callable, Protocol, cast
 
 from ..item_types import ItemUseResult
-from ..models import WorldItem
+from ..protocol_models.items import WorldItem
 
 if TYPE_CHECKING:
     from .runtime_services import RuntimeServices

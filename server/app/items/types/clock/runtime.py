@@ -18,7 +18,8 @@ from ....delivery import Delivery
 from ....client import ClientConnection
 from ....item_catalog import CLOCK_DEFAULT_TIME_ZONE, CLOCK_TIME_ZONE_OPTIONS
 from ....items.types.clock.time_format import parse_alarm_time_flexible
-from ....models import ItemClockAnnouncePacket, WorldItem
+from ....protocol_models.audio import ItemClockAnnouncePacket
+from ....protocol_models.items import WorldItem
 
 CLOCK_ANNOUNCE_POLL_INTERVAL_S = 1.0
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from .models import ItemInteractionAction, ItemInteractionView, WorldItem
+from .protocol_models.items import ItemInteractionAction, ItemInteractionView, WorldItem
 
 
 @dataclass(frozen=True)

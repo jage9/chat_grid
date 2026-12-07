@@ -50,9 +50,10 @@ from .teleport_runtime import (
     TeleportRuntime,
     TeleportRuntimeCallbacks,
 )
-from .models import (
-    BroadcastChatMessagePacket,
-    ClientPacket,
+from .protocol_models.audio import ItemSoundPlayback, ItemUseSoundPacket
+from .protocol_models.chat import BroadcastChatMessagePacket
+from .protocol_models.envelope import ClientPacket
+from .protocol_models.items import (
     ItemActionResultPacket,
     ItemActionsPacket,
     ItemActionsResultPacket,
@@ -66,7 +67,6 @@ from .models import (
     ItemHandTargetsResultPacket,
     ItemPickupPacket,
     ItemPlaybackActionPacket,
-    ItemSoundPlayback,
     ItemRemovePacket,
     ItemSecondaryUsePacket,
     ItemTransferPacket,
@@ -76,7 +76,6 @@ from .models import (
     ItemUpdatePacket,
     ItemUpsertPacket,
     ItemUsePacket,
-    ItemUseSoundPacket,
     WorldItem,
     ItemInteractionView,
     ItemInteractionPacket,

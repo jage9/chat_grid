@@ -13,16 +13,14 @@ from pydantic import BaseModel, ValidationError
 from .builder_catalog import builder_catalog
 from .client import ClientConnection
 from .door_policy import valid_pin, PIN_POLICY
-from .models import (
-    AmbianceRegion,
+from .protocol_models.builder import (
     AmbianceUpsertPacket,
     BuilderAuthoringPacket,
     BuilderAuthoringResultPacket,
-    COORDINATE_LIMIT,
     DoorActionPacket,
-    WallDoor,
-    WallStructure,
 )
+from .protocol_models.common import COORDINATE_LIMIT
+from .protocol_models.spaces import AmbianceRegion, WallDoor, WallStructure
 from .property_controls import resolve_adjustment
 from .structure_service import StructureError
 from .builder_list import public_wall, with_sort_key

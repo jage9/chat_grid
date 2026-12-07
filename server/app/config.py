@@ -8,7 +8,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from .models import WorldCoordinate
+from .protocol_models.common import WorldCoordinate
 from .sound_library import DEFAULT_UPLOAD_BYTES
 
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ....models import WorldItem
+from ....protocol_models.items import WorldItem
 from ...helpers import keep_only_known_params
 from .definition import (
     DEFAULT_ENVELOPE_BY_INSTRUMENT,

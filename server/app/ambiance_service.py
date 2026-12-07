@@ -13,7 +13,7 @@ from urllib.parse import quote
 from pydantic import ValidationError
 
 from .client import ClientConnection
-from .models import AmbianceRegion, AmbianceType
+from .protocol_models.spaces import AmbianceRegion, AmbianceType
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 

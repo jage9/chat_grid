@@ -7,7 +7,8 @@ from typing import get_args
 from inspect import signature, iscoroutinefunction
 from pydantic import BaseModel
 from ..client import ClientConnection, RateLimitName
-from ..models import BasePacket, ClientPacket
+from ..protocol_models.common import BasePacket
+from ..protocol_models.envelope import ClientPacket
 
 
 @dataclass(frozen=True)

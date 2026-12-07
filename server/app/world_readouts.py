@@ -17,24 +17,20 @@ from .locate import distance_squared, locatable_items, locatable_users
 from .item_targets import nearby_items
 from .sound_library_actions import resource_issues
 from .items.types.teleporter.validator import format_destination, parse_destination
-from .models import (
+from .protocol_models.common import CARDINAL_VECTORS
+from .protocol_models.items import ItemRemovePacket, ItemUpsertPacket, WorldItem
+from .protocol_models.player import (
     BroadcastPositionPacket,
-    CARDINAL_VECTORS,
-    ItemRemovePacket,
-    ItemUpsertPacket,
-    Incline,
     LocationArrivalEntry,
     LocationArrivalPacket,
-    NamedRegion,
     NavigationDirection,
     TeleportTransitionPacket,
-    WelcomePacket,
-    WorldItem,
     WorldReadoutEntry,
     WorldReadoutPacket,
     WorldReadoutResultPacket,
-    WorldRestoredPacket,
 )
+from .protocol_models.session import WelcomePacket, WorldRestoredPacket
+from .protocol_models.spaces import Incline, NamedRegion
 
 if TYPE_CHECKING:
     from .server import SignalingServer

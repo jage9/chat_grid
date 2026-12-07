@@ -10,7 +10,7 @@ from typing import Literal, cast
 import uuid
 
 from .client import ClientConnection
-from .models import WallStructure, WallDoor
+from .protocol_models.spaces import WallStructure, WallDoor
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 

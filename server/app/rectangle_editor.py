@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING, TypeVar, cast
 from .builder_authoring import _validate_value, revision
 from .builder_catalog import builder_catalog
 from .builder_list import with_sort_key
-from .models import BuilderProjection, COORDINATE_LIMIT, NamedRegion, Platform
+from .protocol_models.common import BuilderProjection, COORDINATE_LIMIT
+from .protocol_models.spaces import NamedRegion, Platform
 from .property_controls import display_value, resolve_adjustment
 
 Rectangle = TypeVar("Rectangle", Platform, NamedRegion)

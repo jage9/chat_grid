@@ -8,7 +8,7 @@ from .item_catalog import (
     get_item_global_properties,
 )
 from .item_geometry import ITEM_DIMENSIONS, item_bounds
-from .models import ItemFieldEdit, WorldItem
+from .protocol_models.items import ItemFieldEdit, WorldItem
 from .property_controls import resolve_adjustment, stepped_number
 
 

@@ -7,7 +7,8 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 from ....client import ClientConnection
 from ....item_types import ItemUseResult
-from ....models import BroadcastChatMessagePacket, WorldItem
+from ....protocol_models.chat import BroadcastChatMessagePacket
+from ....protocol_models.items import WorldItem
 from ....runtime_tasks import cancel_and_join
 
 if TYPE_CHECKING:

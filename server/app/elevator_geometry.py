@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 
-from .models import COORDINATE_LIMIT, WorldItem
+from .protocol_models.common import COORDINATE_LIMIT
+from .protocol_models.items import WorldItem
 from .platform_service import PlatformService
 
 

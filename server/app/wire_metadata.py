@@ -7,6 +7,7 @@ is retained so a new optional control does not discard another client's fields.
 from typing import Annotated, Literal, Any
 from typing_extensions import NotRequired, TypedDict
 from pydantic import ConfigDict, Field, with_config
+from .sound_sources import SoundKind
 
 PositiveInt = Annotated[int, Field(gt=0)]
 Scalar = str | int | float | bool
@@ -314,7 +315,7 @@ class PublicSound(Metadata):
     id: str
     name: str
     source: Literal["builtin", "link", "upload"]
-    kind: Literal["recording", "stream", "playlist"]
+    kind: SoundKind
     url: NotRequired[str | None]
     sourceUrl: NotRequired[str | None]
     entries: NotRequired[list[PublicSoundEntry] | None]

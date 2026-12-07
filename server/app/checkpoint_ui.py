@@ -1,6 +1,7 @@
 """Project checkpoint controls and human-readable world comparisons for clients."""
 
-from .models import CHECKPOINT_LABEL_MAX_LENGTH, CheckpointPreview, CheckpointSummary
+from .protocol_models.builder import CheckpointPreview, CheckpointSummary
+from .protocol_models.common import CHECKPOINT_LABEL_MAX_LENGTH
 from .world_state import PAGE_SIZE
 
 

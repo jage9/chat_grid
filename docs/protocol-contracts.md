@@ -1,5 +1,24 @@
 # Protocol contract ownership
 
+Pydantic contracts live in `server/app/protocol_models/`, alongside a small common envelope and metadata layer. Production consumers import their owning domain directly. `models.py` remains a public catalogue namespace for existing integrations and inspection; it contains no model implementations. `protocol_models/envelope.py` owns the builtin request union and its validated adapter, while registered package requests retain their own authorization boundary. The generator discovers response models from domain modules rather than relying on facade reexports.
+
+Browser schemas follow the same ownership in `client/src/network/domains/`; sound-library schemas retain their existing `soundLibraryProtocol.ts` module. Each domain exports a tuple of its incoming message schemas and a corresponding message type. `protocol.ts` composes those tuples into one validated incoming envelope and reexports public contracts. Shared metadata and unsupported-control filters remain shared. Adding a decoder to its domain makes it participate in the envelope and the exhaustive contract checks.
+
+| Responsibility | Contract module |
+| --- | --- |
+| Envelope, coordinates, shared metadata | `common`, `envelope` |
+| Authentication, admission and world snapshots | `session` |
+| Movement, location and readouts | `player` |
+| Chat delivery | `chat` |
+| Item operations and interaction sessions | `items` |
+| Acoustic/media events and effect editing | `audio`, `effects` |
+| World geometry and authoring | `spaces`, `builder` |
+| Administrative offers and mutations | `administration` |
+| Semantic commands and grid settings | `commands` |
+| Sound resources and management | `library` / `soundLibraryProtocol.ts` |
+
+Domain modules depend on common contracts or another explicitly imported data contract, never on the server entry point or browser application state. Registration belongs to the owning domain; transport, authentication and world mutation remain separate from schema parsing. Moving contracts into these modules preserves their serialized fields, defaults and constraints, checked by the existing generated artifacts and real session recordings.
+
 The installed server packet registry owns request definitions. Item packages register their Pydantic request model, handler, permission and rate budget through `RuntimePacket`. They cannot replace another package or a builtin discriminator. The normal server dispatch boundary still checks authentication, admission, revoked connections and the world operation gate before invoking the handler.
 
 Run `cd server && uv run python -m tools.protocol_contracts --write` after changing a packet or installing a package. This generates browser request types and JSON Schemas from the live registry. `protocol.ts` reexports the generated request union; it no longer maintains a second request union. Package behavior receives `signalingSend`, backed by `SignalingClient.sendRegistered`, which validates the installed schema before sending. A rejected or disconnected send returns false. Device validation supplies no authorization: the server rechecks current grants and world state.

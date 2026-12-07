@@ -7,7 +7,8 @@ import random
 from dataclasses import dataclass, field
 from typing import Literal
 
-from .models import ItemSoundPlayback, WorldItem
+from .protocol_models.audio import ItemSoundPlayback
+from .protocol_models.items import WorldItem
 from .sound_library import SoundLibrary
 from .sound_sources import PlaylistEntry
 
