@@ -20,7 +20,7 @@ type LeaseDependencies = {
 
 /** Own one explicit server lease across decoding and an entire sound sequence. */
 export class WorldAudioRouter {
-  private readonly active = new Map<string, AbortController>();
+  private readonly active = new Map<string, { controller: AbortController; itemId?: string }>();
 
   constructor(private readonly audio: AudioEngine,
     private readonly getListenerPosition: () => SpatialAudioPosition,
@@ -44,8 +44,9 @@ export class WorldAudioRouter {
       return;
     }
     const controller = new AbortController();
-    this.active.set(id, controller);
+    this.active.set(id, { controller, itemId: source.itemId });
     const position = { ...source.acousticPlan, acousticAnchorId: source.acousticPlan.id, ...(source.itemId ? { itemId: source.itemId } : {}) };
+    const retiring: Promise<void>[] = [];
 
     try {
       this.leases.applyPlans({ type: 'world_acoustics', reset: false, upserts: [source.acousticPlan], removedIds: [] });
@@ -53,14 +54,17 @@ export class WorldAudioRouter {
       if (!this.sendInterest(id, 'begin')) return;
       for (const url of urls) {
         if (!url || controller.signal.aborted || !this.isWorldLayerEnabled()) break;
-        const played = await this.audio.playOwnedSpatialSample(url, position, this.getListenerPosition(),
+        const playback = await this.audio.startOwnedSpatialSample(url, position, this.getListenerPosition(),
           source.gain ?? 1, source.range ?? hearingRadius, controller.signal);
-        if (!played) break;
+        if (!playback) break;
+        retiring.push(playback.finished);
+        if (!await playback.sourceEnded) break;
       }
     } catch {
       // Playback failure still ends the complete owned sequence lease.
     } finally {
-      this.release(id);
+      await Promise.all(retiring);
+      this.release(id, true, controller);
     }
   }
 
@@ -69,14 +73,21 @@ export class WorldAudioRouter {
     for (const id of Array.from(this.active.keys())) this.release(id);
   }
 
+  /** Item deletion cancels decoding, sequence members and their draining tails. */
+  cleanupItem(itemId: string): void {
+    for (const [id, playback] of this.active) {
+      if (playback.itemId === itemId) this.release(id);
+    }
+  }
+
   /** A claim can be denied if the connection stalled beyond pending admission lifetime. */
   interestResult(playbackId: string, accepted: boolean): void {
     if (!accepted) this.release(playbackId, false);
   }
 
-  private release(id: string, notifyServer = true): void {
-    const controller = this.active.get(id);
-    if (!controller) return;
+  private release(id: string, notifyServer = true, expected?: AbortController): void {
+    const controller = this.active.get(id)?.controller;
+    if (!controller || (expected && controller !== expected)) return;
     this.active.delete(id);
     controller.abort();
     if (notifyServer) this.sendInterest(id, 'release');

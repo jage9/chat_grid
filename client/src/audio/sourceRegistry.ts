@@ -10,6 +10,8 @@ export type SourceIdentity = {
   acousticAnchorId?: string;
   environmentSelection?: { sourceEnvironmentId?: string | null; listenerEnvironmentId?: string | null };
   environmentMode?: 'listener';
+  /** Cancellable buffers must not leave wet samples inside another source's bus. */
+  isolateEffects?: boolean;
   layer: string;
 };
 export type RegisteredSource = SourceIdentity & { position?: AudioPosition; release: () => void };

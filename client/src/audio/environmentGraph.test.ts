@@ -41,6 +41,7 @@ class Node {
 }
 class Context {
   readonly nodes: Node[] = [];
+  readonly sampleRate = 48000;
   currentTime = 0;
   readonly destination = new Node(this, 'destination');
   createGain = () => new Node(this, 'gain');
@@ -118,6 +119,7 @@ function setupItemAudio(audio: AudioEngine) {
   const updateStatus = vi.fn();
   const registry = new ItemBehaviorRegistry({
     state, audio, updateStatus,
+    setReplaceTextOnNextType: vi.fn(),
     listener: () => state.player.snapshot,
     isSessionRunning: () => state.session.running,
     resolveSoundUrl: (url: string) => url,
@@ -575,6 +577,74 @@ it('keeps an item-owned one-shot on the world output layer', async () => {
   expect(layer.gain.value).toBe(0);
   source.onended!();
   expect(await playback).toBe(true);
+});
+
+it.each(['source', 'listener'] as const)('retains a natural buffer through its %s delay and retires it afterward', async route => {
+  profiles.set('region', route, [{ effect: 'delay', value: 50, amount: 0, bypass: false }]);
+  configureSourceEnvironments(() => ({ [route]: profiles.get(`region:${route}`) }));
+  const source = Object.assign(new Node(context, 'buffer'), { start: vi.fn(), stop: vi.fn(), onended: null as (() => void) | null });
+  Object.assign(context, { createBufferSource: () => source });
+  const audio = new AudioEngine(); vi.spyOn(audio, 'ensureContext').mockResolvedValue();
+  Object.assign(audio, { audioCtx: context, sfxGainNode: context.destination, getSampleBuffer: async () => ({ duration: .2 }) });
+  const done = audio.playOwnedSpatialSample('/step.ogg', { ...listener, acousticAnchorId: 'sound:step' }, listener, 1, 20, new AbortController().signal);
+  await vi.waitFor(() => expect(source.start).toHaveBeenCalledOnce());
+  context.currentTime = .2; source.onended!();
+  expect(sourceRegistry(context.audio()).sources.size).toBe(1);
+  expect(context.nodes.some(node => node.kind === 'delay' && node.connections.size > 0)).toBe(true);
+  context.currentTime = .72; await vi.advanceTimersByTimeAsync(520);
+  await done;
+  expect(sourceRegistry(context.audio()).sources.size).toBe(0);
+  expect(environmentBusPool(context.audio()).size).toBe(0);
+});
+
+it('retires a cancelled buffer bus independently of a same-profile sibling', async () => {
+  profiles.set('region', 'listener', [{ effect: 'delay', value: 50, amount: 0, bypass: false }]);
+  configureSourceEnvironments(() => ({ listener: profiles.get('region:listener') }));
+  const sources: Array<Node & { onended: (() => void) | null }> = [];
+  Object.assign(context, { createBufferSource: () => {
+    const node = Object.assign(new Node(context, 'buffer'), { start: vi.fn(), stop: vi.fn(), onended: null as (() => void) | null });
+    sources.push(node); return node;
+  } });
+  const audio = new AudioEngine(); vi.spyOn(audio, 'ensureContext').mockResolvedValue();
+  Object.assign(audio, { audioCtx: context, sfxGainNode: context.destination, getSampleBuffer: async () => ({ duration: .2 }) });
+  const first = await audio.startOwnedSpatialSample('/first.ogg', { ...listener, acousticAnchorId: 'sound:first' }, listener, 1, 20, new AbortController().signal);
+  const sibling = await audio.startOwnedSpatialSample('/other.ogg', { ...listener, acousticAnchorId: 'sound:other' }, listener, 1, 20, new AbortController().signal);
+  expect(environmentBusPool(context.audio()).size).toBe(2);
+  context.currentTime = .2; sources.forEach(node => node.onended!());
+  first!.stop(); await first!.finished;
+  expect(environmentBusPool(context.audio()).size).toBe(1);
+  expect(sourceRegistry(context.audio()).sources.size).toBe(1);
+  context.currentTime = .72; await vi.advanceTimersByTimeAsync(520);
+  await sibling!.finished;
+  expect(environmentBusPool(context.audio()).size).toBe(0);
+});
+
+it('world mute retires centered tails and pending decodes while retaining protected feedback', async () => {
+  profiles.set('region', 'listener', [{ effect: 'delay', value: 50, amount: 0, bypass: false }]);
+  configureSourceEnvironments(() => ({ listener: profiles.get('region:listener') }));
+  const sources: Node[] = [];
+  Object.assign(context, { createBufferSource: () => {
+    const node = Object.assign(new Node(context, 'buffer'), { start: vi.fn(), stop: vi.fn(), onended: null });
+    sources.push(node); return node;
+  } });
+  const audio = new AudioEngine(); vi.spyOn(audio, 'ensureContext').mockResolvedValue();
+  Object.assign(audio, { audioCtx: context, sfxGainNode: context.destination, getSampleBuffer: async () => ({ duration: .2 }) });
+  await audio.playLocalWorldSample('/ordinary.ogg', 1, {});
+  let decode!: (value: AudioBuffer) => void;
+  Object.assign(audio, { getSampleBuffer: () => new Promise<AudioBuffer>(resolve => { decode = resolve; }) });
+  const pending = audio.playLocalWorldSample('/pending.ogg', 1, {});
+  await Promise.resolve(); await Promise.resolve();
+  audio.cleanupLocalWorldSamples();
+  decode({ duration: .2 } as AudioBuffer); await pending;
+  expect(sourceRegistry(context.audio()).sources.size).toBe(0);
+  expect(sources).toHaveLength(1);
+  Object.assign(audio, { getSampleBuffer: async () => ({ duration: .2 }) });
+  await audio.playLocalWorldSample('/feedback.ogg', 1, {}, true);
+  audio.cleanupLocalWorldSamples();
+  expect([...sourceRegistry(context.audio()).sources.values()].map(source => source.layer)).toEqual(['local-feedback']);
+  audio.cleanupLocalWorldAudio();
+  expect(sourceRegistry(context.audio()).sources.size).toBe(0);
+  expect(environmentBusPool(context.audio()).size).toBe(0);
 });
 
 it('keeps the local teleport loop audible while the world toggle stops the centered travelator', async () => {
