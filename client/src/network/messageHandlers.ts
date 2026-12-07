@@ -97,6 +97,7 @@ type MessageHandlerDeps = {
   getItemPropertyValue: (item: WorldItem, key: string) => string;
   getItemById: (itemId: string) => WorldItem | undefined;
   shouldAnnounceItemPropertyEcho: (itemId: string) => boolean;
+  formatItemPropertyEcho?: (previous: WorldItem, item: WorldItem, field: string, value: string) => string;
   getSelectedItemPropertyKey: () => string | undefined;
   playLocateToneAt: (x: number, y: number, z: number) => void;
   resolveIncomingSoundUrl: (url: string) => string;
@@ -597,10 +598,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
             value !== deps.getItemPropertyValue(previousItem, key) &&
             deps.shouldAnnounceItemPropertyEcho(message.item.id)
           ) {
-            const parkedZ = message.item.type === 'elevator' && key === 'floorZs'
-              && previousItem.params.currentZ !== message.item.params.currentZ
-              ? message.item.params.currentZ : undefined;
-            announcePropertyValue(deps.updateStatus, parkedZ === undefined ? value : `${value}. Car parked at height ${parkedZ}.`);
+            announcePropertyValue(deps.updateStatus, deps.formatItemPropertyEcho?.(previousItem, message.item, key, value) ?? value);
           }
         }
         await deps.refreshAudioSubscriptions(true);

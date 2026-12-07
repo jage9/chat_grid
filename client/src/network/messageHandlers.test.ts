@@ -10,6 +10,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { createInitialState, type WallStructure, type WorldItem } from '../state/gameState';
 import { createOnMessageHandler } from './messageHandlers';
 import { createInteractionBehavior } from '../items/types/interactionBehavior';
+import { ItemBehaviorRegistry } from '../items/types/behaviorRegistry';
+import { itemBehaviorPlugin as elevatorPlugin } from '../items/types/elevator/plugin';
 import type { ItemBehaviorDeps } from '../items/types/runtimeShared';
 
 function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessageHandler>[0]> = {}) {
@@ -444,7 +446,10 @@ describe('ordinary interaction routing', () => {
 
 describe('item property update announcements', () => {
   it('announces the new parked height with an accepted elevator stop list', async () => {
-    const { handler, updateStatus, state } = setupRemoteMovement();
+    const { handler, updateStatus, state } = setupRemoteMovement({
+      formatItemPropertyEcho: (previous, item, field, value) => registry.formatPropertyEcho(previous, item, field, value),
+    });
+    const registry = new ItemBehaviorRegistry({ state } as unknown as ItemBehaviorDeps, [elevatorPlugin]);
     const item: WorldItem = {
       id: 'elevator', type: 'elevator', title: 'Elevator', x: 4, y: 4, z: 0,
       createdBy: 'owner', updatedBy: 'owner', createdAt: 0, updatedAt: 0, version: 1,

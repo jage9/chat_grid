@@ -24,6 +24,7 @@ import { ItemEmitRuntime } from './audio/itemEmitRuntime';
 import { AmbianceRuntime } from './audio/ambianceRuntime';
 import { TeleportTransitionController, travelPosition, type TeleportTravel } from './audio/teleportTransition';
 import { ElevatorAudioRuntime } from './items/types/elevator/runtime';
+import { elevatorCarPosition } from './items/types/elevator/geometry';
 import { elevatorAcousticZoneId } from './audio/acousticZones';
 import { WorldAudioRouter, WORLD_FOOTSTEP_GAIN } from './audio/worldAudio';
 import { normalizeDegrees } from './audio/spatial';
@@ -407,7 +408,7 @@ const elevatorAudioRuntime = new ElevatorAudioRuntime(
   getItemSpatialConfig,
   () => state.elevatorItemId,
   (item) => resolveWorldAcousticMix({
-    x: item.x, y: item.y, z: item.elevatorTravelZ ?? Number(item.params.currentZ), acousticZoneId: elevatorAcousticZoneId(item.id), acousticAnchorId: itemAudioId(item.id, 'cabin'),
+    ...elevatorCarPosition(item), acousticZoneId: elevatorAcousticZoneId(item.id), acousticAnchorId: itemAudioId(item.id, 'cabin'),
   }, currentListener()),
 );
 const worldAudio = new WorldAudioRouter(
@@ -1924,6 +1925,7 @@ const onAppMessage = createOnMessageHandler({
   getItemPropertyValue,
   getItemById: (itemId) => state.items.get(itemId),
   shouldAnnounceItemPropertyEcho: (itemId) => itemPropertyEditor.shouldAnnounceEcho(itemId),
+  formatItemPropertyEcho: (previous, item, field, value) => itemBehaviorRegistry.formatPropertyEcho(previous, item, field, value),
   getSelectedItemPropertyKey: () => itemPropertyNavigation.selectedId,
   playLocateToneAt: (x, y, z) => audio.sfxLocate({ x: x - state.player.x, y: y - state.player.y, z: z - state.player.z }),
   resolveIncomingSoundUrl,

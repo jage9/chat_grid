@@ -1,4 +1,5 @@
-import { getNearestItemPosition, hasItemBounds, type WorldItem } from '../state/gameState';
+import type { WorldItem } from '../state/gameState';
+import { getNearestItemPosition, hasItemBounds, nearestItemFloor } from '../items/itemGeometry';
 
 export type WorldItemSourcePosition = {
   x: number;
@@ -13,17 +14,10 @@ export function resolveWorldItemSourcePosition(
   listenerX?: number,
   listenerY?: number,
 ): WorldItemSourcePosition {
-  const floorZs = item.params.floorZs;
-  const servedFloorZs = Array.isArray(floorZs)
-    ? floorZs.map(Number).filter(Number.isFinite)
-    : [];
-  const sourceZ = servedFloorZs.length > 0
-    ? servedFloorZs.reduce((nearest, floorZ) => Math.abs(floorZ - listenerZ) < Math.abs(nearest - listenerZ) ? floorZ : nearest)
-    : Math.max(item.z, Math.min(item.endZ ?? item.z, listenerZ));
   const position = hasItemBounds(item) && listenerX !== undefined && listenerY !== undefined
     ? getNearestItemPosition(item, listenerX, listenerY)
     : { x: item.x, y: item.y };
-  return { ...position, z: sourceZ };
+  return { ...position, z: nearestItemFloor(item, listenerZ) };
 }
 
 /** Use the playback source position to decide whether a listener is within preload range. */

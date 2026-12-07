@@ -1,5 +1,6 @@
 import markers from './itemMarkers.json';
-import { GRID_SIZE, hasItemBounds, itemBounds, isItemOnFloor, type GameState, type PeerState, type WorldItem } from '../state/gameState';
+import { GRID_SIZE, type GameState, type PeerState, type WorldItem } from '../state/gameState';
+import { hasItemBounds, itemBounds, isItemOnFloor } from '../items/itemGeometry';
 
 const itemMarkers = new Map(Object.entries(markers));
 const inclineVectors = { north: [0, 1], east: [1, 0], south: [0, -1], west: [-1, 0] } as const;

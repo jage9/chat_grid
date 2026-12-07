@@ -38,14 +38,22 @@ export type ItemBehaviorDeps = {
   setReplaceTextOnNextType: (value: boolean) => void;
 };
 
-/** Optional per-item behavior hooks used by the client runtime. */
+/** Item geometry that differs from the shared inclusive footprint. */
+export type ItemGeometryHooks = {
+  isOnFloor?: (item: WorldItem, z: number) => boolean | undefined;
+  nearestFloor?: (item: WorldItem, z: number) => number | undefined;
+};
+
+/** Package declarations used for client item geometry and runtime behavior. */
 export type ItemBehaviorPlugin = {
   id: string;
   order: number;
   modes?: readonly GameMode[];
   packets?: readonly IncomingMessage['type'][];
   commands?: readonly string[];
-  create: (deps: ItemBehaviorDeps) => ItemBehavior;
+  geometry?: ItemGeometryHooks;
+  formatPropertyEcho?: (previous: WorldItem, item: WorldItem, field: string, value: string) => string;
+  create?: (deps: ItemBehaviorDeps) => ItemBehavior;
 };
 
 /** Optional per-item behavior hooks used by the client runtime. */
