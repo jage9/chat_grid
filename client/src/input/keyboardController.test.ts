@@ -199,6 +199,15 @@ describe('audio shortcut key repeat', () => {
       key('keydown', 'Digit5');
       key('keydown', 'Digit5', false, true);
       expect(handleModeInput).toHaveBeenCalledTimes(2);
+      handleModeInput.mockClear();
+      key('keydown', 'Enter');
+      state.mode = 'normal';
+      key('keydown', 'Enter', false, true);
+      key('keydown', 'Enter');
+      expect(handleModeInput).toHaveBeenCalledTimes(1);
+      key('keyup', 'Enter');
+      key('keydown', 'Enter');
+      expect(handleModeInput).toHaveBeenCalledTimes(2);
     } finally {
       for (const [type, listener, options] of listeners.mock.calls) {
         document.removeEventListener(type, listener, options);

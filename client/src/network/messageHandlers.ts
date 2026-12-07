@@ -41,7 +41,6 @@ type MessageHandlerDeps = {
     userActions?: import('../state/gameState').GameState['userActions'];
     serverCapabilities?: string[];
     textPolicy?: import('../state/gameState').TextPolicy;
-    addItemTypeIndex: number;
     player: { id: string | null; nickname: string; x: number; y: number; z: number; facingDeg: number; acousticZoneId: string; ridingTravelatorId?: string | null };
     running: boolean;
     peers: Map<string, { id: string; userId?: string | null; nickname: string; x: number; y: number; z: number; facingDeg: number; acousticZoneId: string; ridingTravelatorId?: string | null }>;
@@ -356,7 +355,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         if (!schemaReady) {
           deps.updateStatus('Item schema missing from server. Item menus unavailable.');
         }
-        deps.state.addItemTypeIndex = 0;
         deps.state.player.id = message.id;
         deps.state.running = true;
         deps.setConnecting(false);

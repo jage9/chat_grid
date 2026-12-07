@@ -96,3 +96,14 @@ server conflict context through shared field entry.
 
 
 Sound-library source, resource and action lists use the shared stable cursor. Name and URL entry uses the same field session as other authoring editors, consuming the grid's projected labels, help and length constraints; only the local list filter owns device-side text metadata. Denied saves keep the draft and return keyboard focus. Delete confirmations release their shared owner before invoking callbacks, and retired picker callbacks cannot act on replacement screens. Upload acknowledgments and private preview lifetimes remain sound-library domain operations.
+
+The command palette, player and item readouts, and Add item use shared menu
+cursors. Readout rows follow the grid's order and keep the selected ID as
+entities change. Touch command dialogs close when their target changes, and
+actions check availability when selected.
+
+The field session and grid-issued nickname and chat prompts use the same
+text entry session. Chat owns its delivery acknowledgment and private target
+until the draft closes. Microphone gain uses shared range validation and owns
+the local loopback while its editor is open. The native device settings dialog
+owns its focus return and releases temporary capture when it closes.

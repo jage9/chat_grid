@@ -329,6 +329,42 @@ describe('mobile controls', () => {
     expect(harness.dispatched).toContain('run:mute-user');
   });
 
+  it('retires action buttons when the current user changes within the same mode', () => {
+    const harness = setupHarness();
+    harness.setMode('listUsers');
+    harness.setSelectedUser('Alex');
+    harness.controller.sync();
+    const row = element<HTMLButtonElement>('selectedUserRow');
+    row.click();
+    const stale = element<HTMLButtonElement>('commandList').querySelector<HTMLButtonElement>('button')!;
+    harness.setSelectedUser('Kai');
+    harness.controller.sync();
+    expect(element<HTMLDialogElement>('commandDialog').open).toBe(false);
+    expect(document.activeElement).toBe(element('canvas'));
+    row.click();
+    stale.click();
+    expect(element<HTMLDialogElement>('commandDialog').open).toBe(true);
+    expect(harness.dispatched).not.toContain('run:mute-user');
+    element('commandClose').click();
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('keeps an existing mobile draft intact when the projected limit shrinks', () => {
+    const harness = setupHarness();
+    harness.setMode('doorSettingsEdit');
+    const input = element<HTMLInputElement>('textInput');
+    const draft = { label: 'Public audio URL', value: 'https://example.com/audio', maxLength: 100, inputMode: 'url', submitLabel: 'Save' } as const;
+    harness.setCustomTextEntry(draft);
+    harness.controller.sync();
+    harness.setCustomTextEntry({ ...draft, maxLength: 8 });
+    harness.controller.sync();
+    expect(input.inputMode).toBe('url');
+    expect(input.maxLength).toBe(16);
+    element('textForm').dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(harness.getTextValue()).toBe(draft.value);
+    expect(harness.dispatched).toContain('Enter');
+  });
+
   it('opens selected-user actions with the context-menu pointer gesture', () => {
     const harness = setupHarness();
     harness.setMode('listUsers');

@@ -5,6 +5,7 @@ export type ModeInput = {
   key: string;
   ctrlKey: boolean;
   shiftKey: boolean;
+  repeat?: boolean;
 };
 
 export type CommandDescriptor<CommandId extends string = string> = {

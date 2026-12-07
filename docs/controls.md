@@ -171,6 +171,7 @@ Sound fields first offer **Sound** and **Link**, then the corresponding list. **
 
 - `ArrowUp` / `ArrowDown`: Step value
 - `PageUp` / `PageDown`: Step by 10 increments
+- In **Microphone gain**, `Space` reads the range and describes what the gain changes.
 
 Stepping places the caret at the end; subsequent typing appends. Left/Right keep
 ordinary caret movement, and Escape cancels the draft.
@@ -186,6 +187,7 @@ Applies to effect select, user/item list modes, item selection, item property li
 - `Enter`: Confirm selection
 - `Escape`: Exit/cancel
 - `Space`: Read tooltip/help for current option (where metadata is available)
+- In the user and item lists, `Space` repeats the selected row's details.
 - First-letter navigation: jump to next matching entry
 
 ## Command Palette

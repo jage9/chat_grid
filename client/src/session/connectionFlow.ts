@@ -106,8 +106,6 @@ export function runDisconnectFlow(deps: ConnectFlowDeps, terminalReason?: string
   deps.state.inclines.clear();
   deps.state.elevatorItemId = null;
   deps.state.mode = 'normal';
-  deps.state.sortedItemIds = [];
-  deps.state.itemListIndex = 0;
   deps.state.selectedItemIds = [];
   deps.state.selectionContext = null;
   deps.state.selectedItemId = null;

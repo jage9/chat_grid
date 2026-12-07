@@ -28,6 +28,7 @@ export function createWorldReadouts(deps: {
   let pending: { id: string; context: string; apply: (result: Result) => void } | null = null;
   const snapshots = new Map<ReadoutKind, ReadoutEntry[]>();
   return {
+    rows: (kind: ReadoutKind): readonly ReadoutEntry[] => snapshots.get(kind) ?? [],
     get: (kind: ReadoutKind, id: string) => snapshots.get(kind)?.find(entry => entry.id === id),
     reset() { pending = null; snapshots.clear(); },
     request(kind: ReadoutKind, apply: (result: Result) => void) {

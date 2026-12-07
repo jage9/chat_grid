@@ -224,16 +224,11 @@ export type GameState = {
   nicknameInput: string;
   cursorPos: number;
   cursorVisible: boolean;
-  sortedPeerIds: string[];
-  listIndex: number;
-  sortedItemIds: string[];
-  itemListIndex: number;
   selectedItemIds: string[];
   selectionContext: SelectionContext;
   selectedItemId: string | null;
   itemPropertyKeys: string[];
   editingPropertyKey: string | null;
-  addItemTypeIndex: number;
   isMuted: boolean;
   player: Player;
   peers: Map<string, PeerState>;
@@ -256,16 +251,11 @@ export function createInitialState(): GameState {
     nicknameInput: '',
     cursorPos: 0,
     cursorVisible: true,
-    sortedPeerIds: [],
-    listIndex: 0,
-    sortedItemIds: [],
-    itemListIndex: 0,
     selectedItemIds: [],
     selectionContext: null,
     selectedItemId: null,
     itemPropertyKeys: [],
     editingPropertyKey: null,
-      addItemTypeIndex: 0,
     isMuted: false,
     player: {
       id: null,

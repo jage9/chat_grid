@@ -132,10 +132,12 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
       key: event.key,
       ctrlKey: hasShortcutModifier,
       shiftKey: event.shiftKey,
+      repeat: event.repeat,
     };
 
     if (settingsOpen && code === 'Escape') {
-      deps.closeSettings();
+      event.preventDefault();
+      if (!event.repeat) deps.closeSettings();
       return;
     }
 
@@ -177,6 +179,8 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
     }
 
     const isAudioToggle = deps.state.mode === 'normal' && /^Digit[1-5]$/.test(code);
+    const isActivation = code === 'Enter' || code === 'Escape';
+    if (isActivation && (event.repeat || keysDown.has(code))) return;
     if (isAudioToggle && event.repeat) return;
     if ((isTypingKey(code) || isAudioToggle) && keysDown.has(code)) return;
     const freshPress = !event.repeat && !keysDown.has(code);
