@@ -149,6 +149,10 @@ async def test_repeated_sessions_leave_no_server_state_behind(world):
             ).message
             == "leave has logged out."
         )
+        released = world.transport.last_packet_of_type(
+            observer, ItemPianoNoteBroadcastPacket
+        )
+        assert (released.senderId, released.on) == (actor.id, False)
 
 
 async def test_shutdown_with_a_busy_session_leaves_no_task_running(world, monkeypatch):
