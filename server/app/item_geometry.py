@@ -77,6 +77,20 @@ def nearest_item_cell(
     )
 
 
+def item_occupies_cell(item: WorldItem, x: int, y: int, z: int) -> bool:
+    """Check exact occupancy, skipping package geometry for horizontally distant items."""
+    end_x = item.endX if item.endX is not None else item.x
+    end_y = item.endY if item.endY is not None else item.y
+    if not (item.x <= x <= end_x and item.y <= y <= end_y):
+        dx, dy = x - item.x, y - item.y
+        if not any(
+            int(offset.get("x", 0)) == dx and int(offset.get("y", 0)) == dy
+            for offset in item.occupiedOffsets
+        ):
+            return False
+    return nearest_item_cell(item, x, y, z) == (x, y)
+
+
 def list_item_point(
     item: WorldItem, x: int, y: int, z: int
 ) -> tuple[int, int, int] | None:
