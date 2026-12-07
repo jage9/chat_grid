@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .acoustics import AcousticPoint
@@ -107,16 +108,26 @@ def region_environment(region: NamedRegion) -> EnvironmentVolume:
     )
 
 
-def environment_event(event: object) -> tuple[str, EnvironmentVolume | None]:
-    """Translate committed container events into generic index updates."""
-    if isinstance(event, PlatformUpsertPacket):
-        volume = platform_environment(event.platform)
-        return volume.id, volume
-    if isinstance(event, RegionUpsertPacket):
-        volume = region_environment(event.region)
-        return volume.id, volume
-    if isinstance(event, PlatformRemovePacket):
-        return f"platform:{event.platformId}", None
-    if isinstance(event, RegionRemovePacket):
-        return f"region:{event.regionId}", None
+def environment_event(
+    event: object,
+    platforms: Mapping[str, Platform],
+    regions: Mapping[str, NamedRegion],
+) -> tuple[str, EnvironmentVolume | None]:
+    """Resolve a touched volume from its canonical owner, including after removal."""
+    if isinstance(event, (PlatformUpsertPacket, PlatformRemovePacket)):
+        identity = (
+            event.platform.id
+            if isinstance(event, PlatformUpsertPacket)
+            else event.platformId
+        )
+        platform = platforms.get(identity)
+        return f"platform:{identity}", platform_environment(
+            platform
+        ) if platform else None
+    if isinstance(event, (RegionUpsertPacket, RegionRemovePacket)):
+        identity = (
+            event.region.id if isinstance(event, RegionUpsertPacket) else event.regionId
+        )
+        region = regions.get(identity)
+        return f"region:{identity}", region_environment(region) if region else None
     raise TypeError("Expected a committed environment container event.")

@@ -14,7 +14,6 @@ from app.models import (
     VoiceAcousticsPacket,
     WorldSoundInterestResultPacket,
     WorldSoundPacket,
-    ElevatorPositionPacket,
     ElevatorAcousticPhase,
 )
 from app.world_audio_sources import (
@@ -249,10 +248,9 @@ def test_unchanged_listener_plan_never_serializes_or_enumerates_world(
 
     monkeypatch.setattr(WorldAcousticSource, "model_dump", fail_dump)
     listener.x = 1
-    assert (
-        world.server.world_acoustics.project(listener, client_position_packet(listener))
-        is None
-    )
+    moved = client_position_packet(listener)
+    world.server.world_acoustics.commit(moved)
+    assert world.server.world_acoustics.project(listener, moved) is None
 
 
 async def test_cabin_movement_and_door_phases_refresh_only_dependent_paths(
@@ -282,7 +280,9 @@ async def test_cabin_movement_and_door_phases_refresh_only_dependent_paths(
     )
     packet = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
     assert packet.upserts[0].barriers[0].phase.id == 7
-    await world.server.delivery.broadcast(ElevatorPositionPacket(itemId=cabin.id, z=3))
+    cabin.params.update(state="moving", targetZ=4)
+    elevator = world.server.item_runtime.runtimes["elevator"]
+    await elevator._broadcast_travel_position(cabin, 3)
     packet = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
     assert packet.upserts[0].z == 3
 
@@ -297,6 +297,7 @@ async def test_same_cabin_source_listener_zone_membership_is_released_once(make_
     assert packet.upserts[0].barriers == []
     listener.z = 1
     await world.server.delivery.broadcast(client_position_packet(listener))
+    world.server.item_service.remove_item(cabin.id)
     await world.server.delivery.broadcast(
         ItemRemovePacket(type="item_remove", itemId=cabin.id)
     )
@@ -389,11 +390,8 @@ def create_runtime(services):
         )
         assert occupant.acoustic_enclosure_zone_id == zone
         assert acoustics.entries[occupant.id][anchor].plan.barriers == ()
-    assert (
-        world.server.voice_acoustics.snapshot(outside, object()).allowedListenerIds
-        == []
-    )
-    same_zone = world.server.voice_acoustics.snapshot(inside, object())
+    assert world.server.voice_acoustics.snapshot(outside).allowedListenerIds == []
+    same_zone = world.server.voice_acoustics.snapshot(inside)
     assert [(source.id, source.barriers) for source in same_zone.sources] == [
         (companion.id, [])
     ]
@@ -444,7 +442,8 @@ def create_runtime(services):
 
     with monkeypatch.context() as warm:
         warm.setattr(world.server.item_service, "items", NoScan(world.server.items))
-        projected = world.server.voice_acoustics.snapshot(outside, moved)
+        world.server._prepare_audio_projection(moved)
+        projected = world.server.voice_acoustics.snapshot(outside)
         assert projected.sources[0].barriers[0].phase.elapsedMs == 450
         world.server.world_acoustics.project(outside, moved)
         ordinary = world.server.item_service.default_item(outside, "widget")
@@ -457,7 +456,7 @@ def create_runtime(services):
     item.params["zone"] = renamed
     changed = ItemUpsertPacket(type="item_upsert", item=item)
     await world.server.delivery.broadcast(changed)
-    assert acoustics.changed_enclosure_zones(changed) == {zone, renamed}
+    assert acoustics.changed_enclosure_zones() == {zone, renamed}
     assert acoustics.entries[outside.id][anchor].source.acoustic_zone_id == renamed
     assert acoustics.entries[outside.id][private_anchor].plan.evaluate().gain == 0
     assert (
@@ -477,7 +476,7 @@ def create_runtime(services):
     world.server.item_service.remove_item(item.id)
     removed = ItemRemovePacket(type="item_remove", itemId=item.id)
     await world.server.delivery.broadcast(removed)
-    assert acoustics.changed_enclosure_zones(removed) == {zone}
+    assert acoustics.changed_enclosure_zones() == {zone}
     assert anchor not in acoustics.entries[outside.id]
     assert acoustics.entries[outside.id][private_anchor].plan.evaluate().gain == 0
     assert (

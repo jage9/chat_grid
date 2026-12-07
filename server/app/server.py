@@ -640,13 +640,14 @@ class SignalingServer:
         self.voice_acoustics = VoiceAcoustics(self)
         self.world_acoustics: WorldAcoustics = WorldAcoustics(self)
         self.transient_acoustics = TransientAcoustics(self)
+        self.delivery.prepare_projection = self._prepare_audio_projection
         self.delivery.register_transform(
             TransientAcoustics.EVENTS,
             self.transient_acoustics.decorate,
             self.transient_acoustics.delivery_result,
         )
         self.delivery.register_projection(
-            (WelcomePacket, WorldRestoredPacket, UserLeftPacket),
+            (WelcomePacket,),
             self.transient_acoustics.project_cleanup,
         )
         self.delivery.register_projection(
@@ -669,6 +670,11 @@ class SignalingServer:
             + ENVIRONMENT_EVENTS,
             self.voice_acoustics.project,
         )
+
+    def _prepare_audio_projection(self, event: object) -> None:
+        if self.world_acoustics.commit(event):
+            self.voice_acoustics.commit(event)
+            self.transient_acoustics.commit(event)
 
     def _movement_policy(self, client: ClientConnection) -> MovementPolicyPacket:
         """Resolve walking and each climbing direction against current surfaces."""

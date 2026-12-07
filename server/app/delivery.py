@@ -127,6 +127,7 @@ class Delivery:
         self.roster = roster
         self.pending_admissions: dict[ServerConnection, ClientConnection] = {}
         self.committed_observer: Callable[[object], Awaitable[None]] | None = None
+        self.prepare_projection: Callable[[object], None] | None = None
         self._projections: dict[
             type,
             list[
@@ -176,12 +177,22 @@ class Delivery:
     ) -> None:
         """Deliver successive packets without waiting on other recipients."""
         for packet in packets:
-            if not await self.try_send(client, packet):
+            self._prepare(packet)
+        await self._send_ordered(client, packets)
+
+    async def _send_ordered(
+        self, client: ClientConnection, packets: Sequence[object]
+    ) -> None:
+        for packet in packets:
+            if not await self._try_send(client, packet):
                 break
 
     async def try_send(self, client: ClientConnection, packet: object) -> bool:
         """Report whether a targeted packet's socket write completed."""
+        self._prepare(packet)
+        return await self._try_send(client, packet)
 
+    async def _try_send(self, client: ClientConnection, packet: object) -> bool:
         barrier = client.admission_barrier
         if barrier is not None:
             await barrier.wait()
@@ -210,6 +221,7 @@ class Delivery:
         barrier = client.admission_barrier
         if barrier is None:
             raise RuntimeError("Reserve admission before delivering its snapshot.")
+        self._prepare(packet)
         delivered = False
         try:
             delivered = await self.transport.deliver(client, packet)
@@ -232,6 +244,10 @@ class Delivery:
             if projected is not None and not client.session_replaced:
                 await self.transport.deliver(client, projected)
 
+    def _prepare(self, packet: object) -> None:
+        if self.prepare_projection is not None:
+            self.prepare_projection(packet)
+
     async def broadcast(
         self,
         packet: object,
@@ -240,6 +256,9 @@ class Delivery:
         following: Sequence[object] = (),
     ) -> None:
         """Deliver concurrently while preserving this packet order per recipient."""
+        self._prepare(packet)
+        for next_packet in following:
+            self._prepare(next_packet)
         if self.committed_observer is not None:
             try:
                 await self.committed_observer(packet)
@@ -255,7 +274,7 @@ class Delivery:
         if following:
             packets = (packet, *following)
             await asyncio.gather(
-                *(self.send_ordered(client, packets) for client in recipients)
+                *(self._send_ordered(client, packets) for client in recipients)
             )
             return
-        await asyncio.gather(*(self.try_send(client, packet) for client in recipients))
+        await asyncio.gather(*(self._try_send(client, packet) for client in recipients))

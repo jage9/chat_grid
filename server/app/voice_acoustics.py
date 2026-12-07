@@ -52,7 +52,8 @@ class VoiceAcoustics:
         self._evaluator: AcousticEvaluator | None = None
         self._sampled_at = 0
         self._paths: dict[tuple[str, str], _Path] = {}
-        self._event: object | None = None
+        self._geometry_revision = 0
+        self._projected_geometry: dict[str, int] = {}
         self._snapshots: dict[str, tuple] = {}
         self._volumes: SpatialVolumes[str] = SpatialVolumes()
         self._peers: dict[str, ClientConnection] = {}
@@ -104,39 +105,28 @@ class VoiceAcoustics:
             self._peers.pop(event.id, None)
             self._volumes.remove(event.id)
 
-    def _prepare(self, event: object) -> AcousticEvaluator:
-        if self._event is not event:
-            self._event = event
-            self._update_candidates(event)
-            changed_zones = self.server.world_acoustics.changed_enclosure_zones(event)
-            if isinstance(event, ENVIRONMENT_EVENTS):
-                self._environment_recipients = set().union(
-                    *(
-                        self._volumes.intersecting(bounds)
-                        for bounds in self.server.world_acoustics.changed_environment_bounds(
-                            event
-                        )
-                    )
-                )
-            # Position updates only change paths touching the moved identity.
-            # Enclosure material or wall changes expire the shared path sample.
-            if changed_zones or isinstance(
-                event,
-                (
-                    StructureUpsertPacket,
-                    StructureRemovePacket,
-                    WorldRestoredPacket,
-                ),
-            ):
-                self._evaluator = None
-                self._paths.clear()
-            if isinstance(event, UserLeftPacket):
-                self._paths = {
-                    ids: path
-                    for ids, path in self._paths.items()
-                    if event.id not in ids
-                }
-                self._snapshots.pop(event.id, None)
+    def commit(self, event: object) -> None:
+        """Invalidate shared paths before recipients write their triggering packets."""
+        self._update_candidates(event)
+        world = self.server.world_acoustics
+        if isinstance(event, ENVIRONMENT_EVENTS):
+            for bounds in world.changed_environment_bounds():
+                self._environment_recipients.update(self._volumes.intersecting(bounds))
+        if world.changed_enclosure_zones() or isinstance(
+            event, (StructureUpsertPacket, StructureRemovePacket, WorldRestoredPacket)
+        ):
+            self._evaluator = None
+            self._paths.clear()
+            self._geometry_revision += 1
+        if isinstance(event, UserLeftPacket):
+            self._paths = {
+                ids: path for ids, path in self._paths.items() if event.id not in ids
+            }
+            self._snapshots.pop(event.id, None)
+            self._projected_geometry.pop(event.id, None)
+            self._environment_recipients.discard(event.id)
+
+    def _current_evaluator(self) -> AcousticEvaluator:
         if self._evaluator is None:
             self._sampled_at, enclosures = (
                 self.server.world_acoustics.sample_enclosures()
@@ -166,11 +156,10 @@ class VoiceAcoustics:
             self._paths[key] = cached
         return cached if cached.connected else None
 
-    def snapshot(
-        self, listener: ClientConnection, event: object
-    ) -> VoiceAcousticsPacket:
+    def snapshot(self, listener: ClientConnection) -> VoiceAcousticsPacket:
         """Return eligible sources and listeners, with timelines for local interpolation."""
-        evaluator = self._prepare(event)
+        self._update_candidates(None)
+        evaluator = self._current_evaluator()
         sources: list[VoiceAcousticSource] = []
         allowed: list[str] = []
         can_publish = self.server._client_has_permission(listener, "voice.send")
@@ -205,10 +194,10 @@ class VoiceAcoustics:
                 VoiceAcousticSource(
                     id=peer.id,
                     sourceEnvironmentId=self.server.world_acoustics.environment_id(
-                        acoustic_point(peer), event
+                        acoustic_point(peer)
                     ),
                     listenerEnvironmentId=self.server.world_acoustics.environment_id(
-                        acoustic_point(listener), event
+                        acoustic_point(listener)
                     ),
                     gain=path.plan.walls.gain,
                     lowpassHz=path.plan.walls.lowpass_hz,
@@ -223,17 +212,19 @@ class VoiceAcoustics:
         """Publish only changed authoritative paths after their triggering world event."""
         if not self.server.livekit_enabled or not self._active(listener):
             return None
-        if isinstance(event, ENVIRONMENT_EVENTS):
-            self._prepare(event)
-            if listener.id not in self._environment_recipients:
-                return None
+        pending_geometry = (
+            self._projected_geometry.get(listener.id) != self._geometry_revision
+        )
+        pending_environment = listener.id in self._environment_recipients
         if (
-            self._event is not event
-            and isinstance(event, (ItemUpsertPacket, ItemRemovePacket))
-            and not self.server.world_acoustics.changed_enclosure_zones(event)
+            isinstance(event, ENVIRONMENT_EVENTS + (ItemUpsertPacket, ItemRemovePacket))
+            and not pending_geometry
+            and not pending_environment
         ):
             return None
-        packet = self.snapshot(listener, event)
+        packet = self.snapshot(listener)
+        self._projected_geometry[listener.id] = self._geometry_revision
+        self._environment_recipients.discard(listener.id)
         value = (
             tuple(packet.allowedListenerIds),
             tuple(

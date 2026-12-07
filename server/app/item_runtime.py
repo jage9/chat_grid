@@ -2119,8 +2119,8 @@ class ItemRuntime:
             ),
         }
 
-    def _runtime_projection(self, item: WorldItem) -> dict:
-        """Ask the registered package to enrich its own outbound state."""
+    def runtime_projection(self, item: WorldItem) -> dict:
+        """Sample package-owned state for outbound and acoustic projections."""
         project = self._hooks(item.type).project_item
         return project(item) if project is not None else {}
 
@@ -2134,7 +2134,7 @@ class ItemRuntime:
                 "soundPlayback": self.sound_playback(item),
                 "editorFields": projected_editor_fields(item, display),
                 "inspectFields": inspect_fields(item, display),
-                **self._runtime_projection(item),
+                **self.runtime_projection(item),
             }
         )
 
