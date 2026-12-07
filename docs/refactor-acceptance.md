@@ -61,9 +61,19 @@ below describe validation scope and retained policies.
   capacity rejection does not evict a valid old playhead.
 - Piano teardown covers held notes, release/drum tails, running and pending
   previews. Confirmed item removal invokes package cleanup, even when a sibling
-  callback fails, without stopping another piano or an already-issued world
+  callback fails, without stopping another piano or another item's world
   sample. Environment leases and source registrations return to zero after their
   documented retirement interval.
+
+The 0.3.1 post-merge audio regression fixes premature retirement of short buffer
+sounds. Natural input completion retains serial source/listener delay, echo and
+reverb output; cancellation, layer disabling, item deletion and disconnect retire
+owned tails immediately. Sequence words advance at input end, while their
+acoustic lease lasts through the final tail. Fourteen native Web Audio rendering
+checks include a bundled footstep delayed 500 ms, longer echo/reverb tails,
+same-profile sibling cancellation and cleanup. A disposable live grid also
+verified footstep retirement and disconnect through the normal movement/input
+path. These are rendering/lifecycle checks, not a subjective listening verdict.
 
 ## World upgrade and concurrent operations
 
