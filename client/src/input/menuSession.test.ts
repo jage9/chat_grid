@@ -31,6 +31,18 @@ describe('shared menu ownership and selection', () => {
     expect(session.handle('Enter', '')).toEqual({ type: 'none' });
     expect(status).toHaveBeenLastCalledWith('Loading.');
   });
+
+  it('reconciles selection and page movement when the provider reorders its rows in place', () => {
+    const { session, status } = setup();
+    const rows = 'abcdefghijkl'.split('').map(id => ({ id, label: id.toUpperCase() }));
+    session.open({ title: 'Options', rows }, 'b');
+    rows.reverse();
+    expect(session.selected()?.id).toBe('b');
+    rows.reverse();
+    expect(session.handle('PageDown', '')).toMatchObject({ type: 'move', index: 11 });
+    expect(session.selected()?.id).toBe('l');
+    expect(status).toHaveBeenLastCalledWith('L');
+  });
   it('releases ownership before callbacks open a nested menu', () => {
     const { session } = setup();
     const old = { title: 'Old', rows: [{ id: 'a', label: 'Alpha' }] };

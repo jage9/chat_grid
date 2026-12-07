@@ -1,9 +1,9 @@
 import type { GameMode } from '../state/gameState';
-import type { MobileTextEntry } from './mobileController';
 import { createMenuSession } from './menuSession';
 import { parseCoordinateTuple, coordinateMetadata } from './coordinateControls';
 import { parseFieldInput } from './fieldRegistry';
 import { adjustPropertyValue, applyNumericPropertyKey, describePropertyHelp, formatPropertyRow, type PropertyControlMetadata } from './propertyControls';
+import { createTextEditorSession } from './textEditorSession';
 
 export type CoordinateEditorRequest = {
   title: string; value: string; metadata?: PropertyControlMetadata;
@@ -33,15 +33,55 @@ export function createCoordinateEditor(deps: {
   const menu = createMenuSession<CoordinateEditorRequest, Row>({ rows, title: request => request.title,
     enter: () => { deps.state.mode = 'coordinateEditor'; },
     announce: (title, label) => deps.status(`${title}. ${label}`), status: deps.status, blip: deps.blip });
-  function clear() { submission += 1; menu.take(); editing = null; pending = false; deps.setReplaceTextOnNextType(false); }
+  const text = createTextEditorSession({ state: deps.state, setReplace: deps.setReplaceTextOnNextType, text: deps.applyTextInputEdit });
+  function clear() { submission += 1; menu.take(); editing = null; pending = false; text.reset(); }
   function finish(saved: boolean) { const owner = menu.request; clear(); owner?.onClose(saved); deps.focus(); }
   const limit = () => editing === 'complete' ? metadata().maxLength ?? 100
     : Math.max(String(metadata().range!.min).length, String(metadata().range!.max).length) + 1;
+
+  function openText(owner: CoordinateEditorRequest, selected: string): void {
+    const complete = selected === 'complete';
+    const axisIndex = axes.indexOf(selected);
+    const draft = complete ? values.join(', ') : String(values[axisIndex]);
+    editing = selected;
+    deps.state.mode = 'coordinateAxisEdit';
+    function returnToMenu(announce: boolean): void {
+      editing = null;
+      text.reset();
+      menu.open(owner, selected, { announce });
+      deps.focus();
+    }
+    text.open({
+      value: draft, replace: true, allowReplace: true,
+      presentation: () => ({
+        label: `${owner.title} ${complete ? 'X, Y, Z' : selected}`,
+        maxLength: limit(), inputMode: 'text', submitLabel: 'Accept draft',
+      }),
+      submit: raw => {
+        if (complete) {
+          const parsed = parseCoordinateTuple(owner.title, raw, metadata());
+          if (!parsed.ok) { deps.status(parsed.message); deps.cancel(); return; }
+          values = parsed.axes;
+        } else {
+          const parsed = parseFieldInput(selected, raw, metadata());
+          if (!parsed.ok) { deps.status(parsed.message); deps.cancel(); return; }
+          values[axisIndex] = Number(parsed.value);
+        }
+        returnToMenu(false);
+        deps.status(complete ? values.join(', ') : String(values[axisIndex]));
+        deps.blip();
+      },
+      cancel: () => { returnToMenu(true); deps.cancel(); },
+    });
+    deps.status(`Edit ${complete ? 'complete coordinates' : selected}: ${draft}`);
+    deps.focus();
+  }
+
   return {
     open(request: CoordinateEditorRequest): void {
       const parsed = parseCoordinateTuple(request.title, request.value, request.metadata);
       if (!parsed.ok) { deps.status(parsed.message); deps.cancel(); return; }
-      submission += 1; values = parsed.axes; editing = null; pending = false; menu.open(request, 'complete'); deps.focus();
+      clear(); values = parsed.axes; menu.open(request, 'complete'); deps.focus();
     },
     isActive(owner: CoordinateEditorRequest): boolean { return menu.request === owner; },
     close(owner: CoordinateEditorRequest): void { if (menu.request === owner) clear(); },
@@ -49,35 +89,19 @@ export function createCoordinateEditor(deps: {
     handleInput(code: string, key: string, ctrlKey = false): void {
       const owner = menu.request;
       if (!owner) return;
-      if (code === 'Escape') {
-        if (editing !== null) { const selected = editing; editing = null; deps.setReplaceTextOnNextType(false); menu.open(owner, selected); deps.focus(); }
-        else finish(false);
-        deps.cancel(); return;
-      }
-      if (pending) return;
       if (editing !== null) {
-        if (code === 'Enter') {
-          if (editing === 'complete') {
-            const parsed = parseCoordinateTuple(owner.title, deps.state.nicknameInput, metadata());
-            if (!parsed.ok) { deps.status(parsed.message); deps.cancel(); return; }
-            values = parsed.axes;
-          } else {
-            const parsed = parseFieldInput(editing, deps.state.nicknameInput, metadata());
-            if (!parsed.ok) { deps.status(parsed.message); deps.cancel(); return; }
-            values[axes.indexOf(editing)] = Number(parsed.value);
-          }
-          const accepted = editing === 'complete' ? values.join(', ') : String(values[axes.indexOf(editing)]);
-          const selected = editing; editing = null; deps.setReplaceTextOnNextType(false);
-          menu.open(owner, selected, { announce: false }); deps.status(accepted); deps.blip(); deps.focus();
-        } else if (editing === 'complete' || !applyNumericPropertyKey(code, deps.state, metadata(), {
+        if (editing !== 'complete' && applyNumericPropertyKey(code, deps.state, metadata(), {
           setReplaceTextOnNextType: deps.setReplaceTextOnNextType, updateStatus: deps.status, cue: ok => ok ? deps.blip() : deps.cancel(),
-        })) deps.applyTextInputEdit(code, key, limit(), ctrlKey, true);
+        }, values[axes.indexOf(editing)])) return;
+        text.handle({ code, key, ctrlKey });
         return;
       }
+      if (code === 'Escape') { finish(false); deps.cancel(); return; }
+      if (pending) return;
       const selected = menu.selected();
       if (selected && axes.includes(selected.id)) {
         const axis = axes.indexOf(selected.id);
-        const adjustment = adjustPropertyValue(code, values[axis], { ...metadata(), valueType: 'number' });
+        const adjustment = adjustPropertyValue(code, values[axis], metadata());
         if (adjustment) { values[axis] = Number(adjustment.value); deps.status(adjustment.displayValue); adjustment.hitBoundary ? deps.cancel() : deps.blip(); return; }
       }
       const result = menu.handle(code, key);
@@ -90,18 +114,13 @@ export function createCoordinateEditor(deps: {
         owner.onSubmit(values.join(', '), (ok, message) => {
           if (menu.request !== owner || submission !== currentSubmission) return;
           submission += 1;
-          pending = false; if (ok) finish(true); deps.status(message); deps.focus();
+          pending = false;
+          if (ok) finish(true);
+          else deps.focus();
+          deps.status(message);
         });
-      } else {
-        editing = row.id; deps.state.mode = 'coordinateAxisEdit';
-        deps.state.nicknameInput = editing === 'complete' ? values.join(', ') : String(values[axes.indexOf(editing)]);
-        deps.state.cursorPos = deps.state.nicknameInput.length; deps.setReplaceTextOnNextType(true);
-        deps.status(`Edit ${editing === 'complete' ? 'complete coordinates' : editing}: ${deps.state.nicknameInput}`); deps.focus();
-      }
+      } else openText(owner, row.id);
     },
-    getTextEntry(): MobileTextEntry | null {
-      return menu.request && editing !== null ? { label: `${menu.request.title} ${editing === 'complete' ? 'X, Y, Z' : editing}`,
-        value: deps.state.nicknameInput, maxLength: limit(), inputMode: 'text', submitLabel: 'Accept draft' } : null;
-    },
+    getTextEntry: text.getTextEntry,
   };
 }

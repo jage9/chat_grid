@@ -24,11 +24,15 @@ export function createMenuSession<Request, Row extends MenuEntry>(config: {
   }
   return {
     get request() { return request; },
-    selected() { return request === null ? undefined : config.rows(request)[cursor.index]; },
+    selected() {
+      if (request === null) return undefined;
+      const rows = config.rows(request);
+      cursor.reconcile(rows);
+      return rows[cursor.index];
+    },
     open(next: Request, selectedId?: string, policy: { announce?: boolean } = {}) {
       request = next;
-      cursor.reset();
-      cursor.reconcile(config.rows(next), selectedId);
+      cursor.open(config.rows(next), selectedId);
       config.enter();
       if (policy.announce !== false) announce();
     },
@@ -55,6 +59,7 @@ export function createMenuSession<Request, Row extends MenuEntry>(config: {
       if (code === 'Escape') return { type: 'cancel' };
       if (rows.length === 0) return { type: 'none' };
       if (config.pageKeys && (code === 'PageUp' || code === 'PageDown')) {
+        cursor.reconcile(rows);
         const step = Math.min(10, Math.max(1, rows.length - 1));
         cursor.selectIndex((cursor.index + (code === 'PageUp' ? -step : step) + rows.length) % rows.length);
         config.status(rows[cursor.index].label); config.blip();
