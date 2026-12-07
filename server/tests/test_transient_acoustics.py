@@ -697,6 +697,14 @@ async def test_restore_invalidates_issued_ids_and_bounded_item_use_has_server_re
         )
     )
     assert await interest(world, listener, packet.playbackId) is not None
+    fresh = await issue(world, listener, x=listener.x)
+    assert fresh.acousticAdmission == "accepted"
+    assert fresh.playbackId != packet.playbackId
+    session = world.server.transient_acoustics.sessions[listener.id]
+    assert await interest(world, listener, fresh.playbackId) is None
+    assert fresh.playbackId in session.active
+    assert await interest(world, listener, fresh.playbackId, "release") is None
+    assert not session.active
 
 
 async def test_actual_last_disconnect_and_reconnect_cannot_claim_old_playback_ids(
