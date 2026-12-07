@@ -4,7 +4,7 @@ from typing import Callable
 from uuid import uuid4
 
 from ....item_types import ItemInteractionResult, ItemUseResult
-from ....models import (
+from ....protocol_models.items import (
     ItemInteractionAction as Action,
     ItemInteractionRow as Row,
     ItemInteractionView as View,

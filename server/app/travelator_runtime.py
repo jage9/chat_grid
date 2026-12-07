@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import logging
 
 from .client import ClientConnection
-from .models import Travelator
+from .protocol_models.spaces import Travelator
 from .runtime_tasks import cancel_and_join
 from .travelator_service import TravelatorService
 from .world_gate import WorldMutationGate

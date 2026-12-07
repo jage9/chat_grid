@@ -11,3 +11,13 @@ This is a reference layout for adding a new server item type plugin.
 
 Use this folder as a copy template when creating a real item under:
 `server/app/items/types/<item_type>/`.
+
+
+The example also demonstrates a discovered runtime. `runtime.py` registers the
+validated `counter_pulse` request with an `item.use` grant and item-update budget.
+Send its item ID, displayed version and request ID to request a delayed readout.
+The package rechecks target/version/eligibility and returns the existing
+`item_interaction_result` envelope. No global request union or dispatcher case is
+needed. The runtime cancels its pending readouts on deletion, disconnect, restore
+and shutdown. Use normal counter actions to change its value;
+the readout does not bypass the normal mutation handler.

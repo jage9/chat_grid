@@ -79,7 +79,10 @@ async def log_in_without_joining(world: World) -> tuple[ClientConnection, str]:
 async def test_ban_and_delete_close_connections_that_have_not_joined(
     world: World, packet_type: str, message: str
 ) -> None:
-    admin = world.join("admin")
+    account = world.server.auth_service.register(
+        "administrator", "password99", role="admin"
+    ).user
+    admin = world.join("admin", user_id=account.id)
     spare, username = await log_in_without_joining(world)
 
     await world.server._handle_message(
@@ -145,7 +148,10 @@ async def test_login_that_finishes_after_a_ban_is_rejected(
 async def test_ban_revokes_every_connection_before_waiting_on_any_close(
     world: World,
 ) -> None:
-    admin = world.join("admin")
+    account = world.server.auth_service.register(
+        "administrator", "password99", role="admin"
+    ).user
+    admin = world.join("admin", user_id=account.id)
     observer = world.join("observer")
     username = register_user(world)
     held_socket = HeldSocket()
@@ -175,7 +181,7 @@ async def test_ban_revokes_every_connection_before_waiting_on_any_close(
             ),
         )
     )
-    await held_socket.close_started.wait()
+    await asyncio.wait_for(held_socket.close_started.wait(), timeout=2)
     try:
         assert joined.revoked is True
         assert pending.revoked is True

@@ -1,0 +1,406 @@
+"""Items packet and data contracts."""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from .audio import ElevatorAcousticPhase, ItemSoundPlayback
+from .common import (
+    BasePacket,
+    EditorValue,
+    ElevatorControls,
+    InspectValue,
+    ItemEditorValue,
+    Offset,
+    RelativePropertyOperation,
+    WorldCoordinate,
+)
+
+
+class ItemAddPacket(BasePacket):
+    type: Literal["item_add"]
+    itemType: str = Field(min_length=1)
+
+
+class ItemActionsPacket(BasePacket):
+    """Request the current player's applicable actions, optionally on nearby items."""
+
+    type: Literal["item_actions"]
+    requestId: str = Field(min_length=1, max_length=128)
+    itemId: str | None = None
+    nearby: bool = False
+    position: tuple[WorldCoordinate, WorldCoordinate, WorldCoordinate] | None = None
+
+
+class ItemActionDescriptor(BaseModel):
+    """One stable action and an optional optimistic concurrency revision."""
+
+    id: str
+    label: str
+    tooltip: str
+    expectedRevision: int | None = None
+
+
+class ItemActionsResultPacket(BasePacket):
+    """Correlated action projection for each requested item."""
+
+    type: Literal["item_actions_result"] = "item_actions_result"
+    requestId: str
+    items: dict[str, list[ItemActionDescriptor]]
+    itemOrder: list[str] = Field(default_factory=list)
+    defaultUseItemId: str | None = None
+
+
+class ItemPickupPacket(BasePacket):
+    type: Literal["item_pickup"]
+    itemId: str
+
+
+class ItemDuplicatePacket(BasePacket):
+    """Copy an accessible item into a new independently owned instance."""
+
+    type: Literal["item_duplicate"]
+    itemId: str
+
+
+class ItemDropPacket(BasePacket):
+    type: Literal["item_drop"]
+    itemId: str
+
+
+class ItemDeletePacket(BasePacket):
+    type: Literal["item_delete"]
+    itemId: str
+
+
+class ItemTransferPacket(BasePacket):
+    type: Literal["item_transfer"]
+    itemId: str
+    targetUserId: str
+
+
+class ItemTransferTargetsPacket(BasePacket):
+    type: Literal["item_transfer_targets"]
+    itemId: str
+
+
+class ItemHandPacket(BasePacket):
+    """Hand a carried item to an eligible user without changing ownership."""
+
+    type: Literal["item_hand"]
+    itemId: str
+    targetUserId: str
+
+
+class ItemHandTargetsPacket(BasePacket):
+    """Request currently eligible recipients for a carried item."""
+
+    type: Literal["item_hand_targets"]
+    itemId: str
+
+
+class ItemUsePacket(BasePacket):
+    type: Literal["item_use"]
+    itemId: str
+
+
+class ItemInteractionAction(BaseModel):
+    """Opaque plugin action, echoed unchanged by presentation clients."""
+
+    id: str = Field(min_length=1, max_length=128)
+    data: dict[str, str] = Field(default_factory=dict, max_length=16)
+
+
+class ItemInteractionRow(BaseModel):
+    """Accessible row or shortcut in a server-authored interaction."""
+
+    id: str
+    label: str
+    tooltip: str
+    action: ItemInteractionAction
+    shortcut: str = ""
+
+
+class ItemInteractionView(BaseModel):
+    """Common list, text entry and default-No confirmation presentation."""
+
+    id: str
+    kind: Literal["list", "text", "confirm"]
+    title: str
+    message: str = ""
+    rows: list[ItemInteractionRow] = Field(default_factory=list)
+    commands: list[ItemInteractionRow] = Field(default_factory=list)
+    back: ItemInteractionAction | None = None
+    refresh: ItemInteractionAction | None = None
+    submit: ItemInteractionAction | None = None
+    value: str = ""
+    maxLength: int = Field(default=1000, ge=1, le=10000)
+    submitLabel: str = "Save"
+    label: str = "Text"
+    requiresProximity: bool = Field(default=True, exclude=True)
+
+
+class ItemInteractionPacket(BasePacket):
+    """Return an opaque action selected from a plugin-authored view."""
+
+    type: Literal["item_interaction"]
+    itemId: str
+    sessionId: str | None = None
+    requestId: str = Field(min_length=1, max_length=128)
+    action: ItemInteractionAction
+    value: str | None = Field(default=None, max_length=10000)
+
+
+class ItemInteractionResultPacket(BasePacket):
+    """Correlated interaction feedback and the next accessible view."""
+
+    type: Literal["item_interaction_result"]
+    itemId: str
+    requestId: str | None = None
+    ok: bool
+    message: str = ""
+    view: ItemInteractionView | None = None
+    close: bool = False
+    sessionId: str | None = None
+
+
+class ItemSessionExitPacket(BasePacket):
+    """Retire only the view or piano session explicitly exited by the client."""
+
+    type: Literal["item_session_exit"]
+    itemId: str
+    sessionId: str = Field(min_length=1, max_length=128)
+
+
+class ItemSessionClosedPacket(BasePacket):
+    """Close one matching session without dismissing a newer view or property draft."""
+
+    type: Literal["item_session_closed"] = "item_session_closed"
+    itemId: str
+    sessionId: str
+    kind: Literal["interaction", "piano"]
+    reason: str = ""
+
+
+class ElevatorSelectFloorPacket(BasePacket):
+    """Request a configured stop from inside an elevator."""
+
+    type: Literal["elevator_select_floor"]
+    itemId: str
+    z: WorldCoordinate
+
+
+class ItemPlaybackActionPacket(BasePacket):
+    """Request one action on the current shared playback selection."""
+
+    type: Literal["item_playback_action"]
+    itemId: str = Field(max_length=80)
+    action: Literal["next", "previous", "repeat", "shuffle"]
+    expectedRevision: StrictInt = Field(ge=1)
+
+
+class ItemSecondaryUsePacket(BasePacket):
+    type: Literal["item_secondary_use"]
+    itemId: str
+
+
+class ItemPianoNotePacket(BasePacket):
+    """Press a base MIDI pitch or release an accepted key using its identity."""
+
+    type: Literal["item_piano_note"]
+    itemId: str
+    sessionId: str = Field(min_length=1, max_length=128)
+    keyId: str = Field(min_length=1, max_length=32)
+    midi: int = Field(ge=0, le=127)
+    on: bool
+
+
+class ItemPianoRecordingPacket(BasePacket):
+    """Apply a control from one currently open piano session."""
+
+    type: Literal["item_piano_recording"]
+    itemId: str
+    sessionId: str = Field(min_length=1, max_length=128)
+    action: Literal[
+        "toggle_record",
+        "playback",
+        "stop_playback",
+        "stop_record",
+        "demo",
+        "stop_demo",
+        "controls",
+    ]
+
+
+class ItemFieldEdit(BaseModel):
+    """An absolute edit of a revision, or a relative edit of the current value."""
+
+    field: str = Field(min_length=1, max_length=80)
+    operation: Literal["set"] | RelativePropertyOperation
+    value: str | int | float | bool | None = None
+    expectedVersion: int | None = Field(default=None, ge=0)
+
+
+class ItemUpdatePacket(BasePacket):
+    """Submit exactly one projected field intent against the current item."""
+
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["item_update"]
+    itemId: str
+    requestId: str | None = Field(default=None, max_length=128)
+    fieldEdit: ItemFieldEdit
+
+
+class WorldItem(BaseModel):
+    id: str
+    type: str = Field(min_length=1)
+    title: str
+    x: int
+    y: int
+    z: int
+    endX: StrictInt | None = None
+    endY: StrictInt | None = None
+    endZ: StrictInt | None = None
+    createdBy: str
+    createdByName: str
+    updatedBy: str
+    updatedByName: str
+    createdAt: int
+    updatedAt: int
+    version: int
+    capabilities: list[str]
+    useSound: str | None = None
+    emitSound: str | None = None
+    soundPlayback: ItemSoundPlayback | None = None
+    params: dict
+    carrierId: str | None = None
+    display: dict[str, str] | None = None
+    elevatorAcousticPhase: ElevatorAcousticPhase | None = None
+    elevatorTravelZ: int | None = None
+    editorFields: list[ItemEditorValue] | None = None
+    inspectFields: list[InspectValue] | None = None
+    pianoPitchMap: list[Annotated[int, Field(ge=0, le=127)]] | None = Field(
+        default=None, min_length=128, max_length=128
+    )
+    elevatorControls: ElevatorControls | None = None
+    occupiedOffsets: list[Offset] = Field(default_factory=lambda: [{"x": 0, "y": 0}])
+
+
+class PersistedWorldItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    type: str = Field(min_length=1)
+    title: str
+    x: int
+    y: int
+    z: int = 0
+    endX: StrictInt | None = None
+    endY: StrictInt | None = None
+    endZ: StrictInt | None = None
+    createdBy: str
+    createdByName: str | None = None
+    updatedBy: str | None = None
+    updatedByName: str | None = None
+    createdAt: int
+    updatedAt: int
+    version: int
+    params: dict
+    carrierId: str | None = None
+
+
+class ItemUpsertPacket(BasePacket):
+    type: Literal["item_upsert"]
+    item: WorldItem
+
+
+class ItemRemovePacket(BasePacket):
+    type: Literal["item_remove"]
+    itemId: str
+
+
+class ItemActionResultPacket(BasePacket):
+    type: Literal["item_action_result"]
+    acceptedField: EditorValue | None = None
+    ok: bool
+    action: Literal[
+        "add",
+        "duplicate",
+        "pickup",
+        "drop",
+        "delete",
+        "transfer",
+        "hand",
+        "use",
+        "secondary_use",
+        "playback",
+        "update",
+    ]
+    message: str
+    itemId: str | None = None
+    requestId: str | None = None
+
+
+class ItemTransferTargetSummary(BaseModel):
+    userId: str
+    username: str
+    online: bool
+
+
+class ItemTransferTargetsResultPacket(BasePacket):
+    type: Literal["item_transfer_targets"]
+    itemId: str
+    targets: list[ItemTransferTargetSummary]
+
+
+class ItemHandTargetsResultPacket(BasePacket):
+    """List online users who can currently receive the carried item."""
+
+    type: Literal["item_hand_targets"]
+    itemId: str
+    targets: list[ItemTransferTargetSummary]
+
+
+class ItemPianoStatusPacket(BasePacket):
+    type: Literal["item_piano_status"]
+    itemId: str
+    sessionId: str | None = None
+    event: Literal[
+        "controls",
+        "use_mode_entered",
+        "record_started",
+        "record_paused",
+        "record_resumed",
+        "record_stopped",
+        "playback_started",
+        "playback_stopped",
+    ]
+    recordingState: Literal["idle", "recording", "paused", "playback"] | None = None
+    controls: list[dict] = Field(default_factory=list)
+
+
+class ElevatorPassengerPacket(BasePacket):
+    """One passenger crossing announced only to cabin and landing listeners."""
+
+    type: Literal["elevator_passenger"] = "elevator_passenger"
+    itemId: str
+    playerId: str
+    event: Literal["entered", "left"]
+    message: str
+
+
+class ElevatorPositionPacket(BasePacket):
+    """Publish a moving cabin's transient height without changing its saved landing."""
+
+    type: Literal["elevator_position"] = "elevator_position"
+    itemId: str
+    z: int
+
+
+class ItemElevatorStatusPacket(BasePacket):
+    """Targeted elevator occupancy/travel state for one rider."""
+
+    type: Literal["item_elevator_status"]
+    itemId: str
+    event: Literal["entered", "moving", "arrived", "exited"]
+    z: int
+    message: str | None = None

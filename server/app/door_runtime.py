@@ -16,7 +16,8 @@ from argon2.exceptions import VerificationError
 from .door_actions import available_actions as available_door_actions
 from .runtime_tasks import cancel_and_join
 from .client import ClientConnection
-from .models import DoorActionPacket, DoorActionResultPacket, WallDoor, WallStructure
+from .protocol_models.builder import DoorActionPacket, DoorActionResultPacket
+from .protocol_models.spaces import WallDoor, WallStructure
 from .structure_service import StructureError, StructureService
 from .door_policy import PIN_MAX_LENGTH, PIN_POLICY, KEYPAD_IDLE_TIMEOUT_MS, valid_pin
 

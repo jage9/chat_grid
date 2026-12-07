@@ -90,6 +90,21 @@ class GridSettings:
                     ) from exc
 
     @property
+    def grid_name(self) -> str:
+        """Read the accepted title without keeping a second mutable live copy."""
+        return self._overrides.get("gridName", self._defaults["gridName"])
+
+    @property
+    def welcome_message(self) -> str:
+        """Read the accepted public description."""
+        return self._overrides.get("welcomeMessage", self._defaults["welcomeMessage"])
+
+    @property
+    def motd(self) -> str:
+        """Read the current message of the day."""
+        return self._overrides.get("motd", self._defaults["motd"])
+
+    @property
     def start_square(self) -> tuple[int, int, int] | None:
         """Return the configured start, including a live override when present."""
         value = self._overrides.get("startSquare")

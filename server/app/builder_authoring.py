@@ -13,22 +13,20 @@ from pydantic import BaseModel, ValidationError
 from .builder_catalog import builder_catalog
 from .client import ClientConnection
 from .door_policy import valid_pin, PIN_POLICY
-from .models import (
-    AmbianceRegion,
+from .protocol_models.builder import (
     AmbianceUpsertPacket,
     BuilderAuthoringPacket,
     BuilderAuthoringResultPacket,
-    COORDINATE_LIMIT,
     DoorActionPacket,
-    WallDoor,
-    WallStructure,
 )
+from .protocol_models.common import COORDINATE_LIMIT
+from .protocol_models.spaces import AmbianceRegion, WallDoor, WallStructure
 from .property_controls import resolve_adjustment
 from .structure_service import StructureError
 from .builder_list import public_wall, with_sort_key
 
 if TYPE_CHECKING:
-    from .server import SignalingServer
+    from .domains.builder_services import BuilderServices
 
 Entity = WallStructure | WallDoor | AmbianceRegion
 
@@ -57,14 +55,14 @@ def revision(entity: BaseModel, parent: WallStructure | None = None) -> str:
 
 
 def _lookup(
-    server: SignalingServer, packet: BuilderAuthoringPacket
+    services: BuilderServices, packet: BuilderAuthoringPacket
 ) -> tuple[Entity, WallStructure | None]:
     if packet.kind == "ambiance":
-        entity = server.ambiance_service.ambiances.get(packet.targetId or "")
+        entity = services.ambiance_service.ambiances.get(packet.targetId or "")
         if entity is None:
             raise StructureError("Ambiance not found.")
         return entity, None
-    wall = server.structure_service.structures.get(
+    wall = services.structure_service.structures.get(
         (packet.parentId if packet.kind == "door" else packet.targetId) or ""
     )
     if wall is None:
@@ -77,18 +75,18 @@ def _lookup(
     return door, wall
 
 
-def _catalog(server: SignalingServer, kind: str) -> list[dict]:
+def _catalog(services: BuilderServices, kind: str) -> list[dict]:
     return deepcopy(
         builder_catalog(
-            server.platform_service.footstep_sets,
-            wall_presets=server.structure_service.preset_snapshot(),
-            ambiance_types=server.ambiance_service.ambiance_type_snapshot(),
+            services.platform_service.footstep_sets,
+            wall_presets=services.structure_service.preset_snapshot(),
+            ambiance_types=services.ambiance_service.ambiance_type_snapshot(),
         )[kind]
     )
 
 
 def project(
-    server: SignalingServer, entity: Entity, parent: WallStructure | None = None
+    services: BuilderServices, entity: Entity, parent: WallStructure | None = None
 ) -> list[dict]:
     """Adapt existing canonical descriptors with live values, axes, ranges and visibility."""
     kind = (
@@ -112,7 +110,7 @@ def project(
     elif isinstance(entity, AmbianceRegion):
         values.update(type=entity.soundId, slideX=entity.startX, slideY=entity.startY)
     result = []
-    for row in _catalog(server, kind):
+    for row in _catalog(services, kind):
         key = row["id"]
         if row.get("context") in {"list", "draft"}:
             continue
@@ -144,7 +142,7 @@ def project(
         ):
             reference = values[key]
             if isinstance(reference, str) and reference.startswith("sound:"):
-                resource = server.sound_library.find(reference[6:])
+                resource = services.sound_library.find(reference[6:])
                 row["displayValue"] = resource.name if resource else "Missing sound"
         if key == "delete":
             name = (
@@ -161,7 +159,7 @@ def project(
             row["confirmation"] = "Clear this door's PIN?"
         if isinstance(entity, WallStructure):
             if key in {"setStart", "setEnd"}:
-                coordinate = server.structure_service.wall_edge_anchor(
+                coordinate = services.structure_service.wall_edge_anchor(
                     entity, "start" if key == "setStart" else "end"
                 )
                 row["displayValue"] = ", ".join(map(str, coordinate))
@@ -200,15 +198,15 @@ def project(
 
 
 def placement(
-    server: SignalingServer, wall: WallStructure, client: ClientConnection
+    services: BuilderServices, wall: WallStructure, client: ClientConnection
 ) -> dict:
     """Describe a new embedded door's absolute position using the parent wall axis."""
-    row = next(row for row in _catalog(server, "door") if row["id"] == "position")
+    row = next(row for row in _catalog(services, "door") if row["id"] == "position")
     horizontal = wall.orientation == "horizontal"
     start = wall.startX if horizontal else wall.startY
     end = start + wall.length - 1
     coordinate = min(end, max(start, client.x if horizontal else client.y))
-    positions = server.structure_service.door_positions(wall)
+    positions = services.structure_service.door_positions(wall)
     if positions:
         coordinate = min(positions, key=lambda value: abs(value - coordinate))
     row["range"].update(min=start, max=end)
@@ -268,9 +266,9 @@ def _validate_value(row: dict, value: object) -> None:
 
 
 def _set_wall(
-    server: SignalingServer, wall: WallStructure, key: str, value: object
+    services: BuilderServices, wall: WallStructure, key: str, value: object
 ) -> WallStructure:
-    service = server.structure_service
+    service = services.structure_service
     if key in {"setStart", "setEnd"}:
         return service.set_wall_endpoint(
             wall.id,
@@ -285,7 +283,7 @@ def _set_wall(
             wall.id, orientation=cast(Literal["horizontal", "vertical"], value)
         )
     if key == "contactSound":
-        server.sound_library.validate_reference(
+        services.sound_library.validate_reference(
             cast(str, value).strip(), continuous=False
         )
     return service.update_wall(
@@ -300,9 +298,9 @@ def _set_wall(
 
 
 def _set_ambiance(
-    server: SignalingServer, entity: AmbianceRegion, key: str, value: object
+    services: BuilderServices, entity: AmbianceRegion, key: str, value: object
 ) -> AmbianceRegion:
-    service = server.ambiance_service
+    service = services.ambiance_service
     edges = {"startX": "west", "endX": "east", "startY": "south", "endY": "north"}
     if key in edges:
         return service.set_ambiance_edge(
@@ -323,7 +321,7 @@ def _set_ambiance(
 
 
 async def handle(
-    server: SignalingServer, client: ClientConnection, packet: BuilderAuthoringPacket
+    services: BuilderServices, client: ClientConnection, packet: BuilderAuthoringPacket
 ) -> None:
     """Validate a correlated intent and return a fresh projection without reflecting secrets."""
     ok, message = False, ""
@@ -335,7 +333,7 @@ async def handle(
         return (
             client.authenticated
             and client.world_ready
-            and server._client_has_permission(client, "world.structure.edit")
+            and services.can_edit(client, "world.structure.edit")
         )
 
     try:
@@ -346,7 +344,7 @@ async def handle(
                 raise StructureError(
                     "Only a wall-attached door uses this creation action."
                 )
-            parent = server.structure_service.structures.get(packet.parentId or "")
+            parent = services.structure_service.structures.get(packet.parentId or "")
             if parent is None:
                 raise StructureError("Wall not found.")
             expected = revision(parent)
@@ -366,19 +364,19 @@ async def handle(
                 or not start <= position < start + parent.length
             ):
                 raise StructureError("Choose an occupied wall edge for the door.")
-            if not server._consume_rate_limit(client, "item_changes"):
+            if not services.consume(client, "item_changes"):
                 raise StructureError("You are changing doors too quickly. Please wait.")
             creation_wall = parent
 
             def can_create() -> bool:
-                current = server.structure_service.structures.get(creation_wall.id)
+                current = services.structure_service.structures.get(creation_wall.id)
                 return (
                     permitted()
                     and current is not None
                     and revision(current) == expected
                 )
 
-            result = await server.door_runtime.handle(
+            result = await services.door_runtime.handle(
                 client,
                 DoorActionPacket(
                     type="door_action",
@@ -390,7 +388,7 @@ async def handle(
             )
             packet = packet.model_copy(update={"targetId": result.doorId})
         else:
-            entity, parent = _lookup(server, packet)
+            entity, parent = _lookup(services, packet)
             if packet.action == "set":
                 if packet.expectedRevision != revision(entity, parent):
                     raise StructureError(
@@ -399,7 +397,7 @@ async def handle(
                 row = next(
                     (
                         row
-                        for row in project(server, entity, parent)
+                        for row in project(services, entity, parent)
                         if row["id"] == packet.field
                     ),
                     None,
@@ -419,7 +417,7 @@ async def handle(
                     and isinstance(value, str)
                     and value.startswith("sound:")
                 ):
-                    server.sound_library.validate_ambiance(value)
+                    services.sound_library.validate_ambiance(value)
                 else:
                     _validate_value(row, value)
                 pin_setup_required = (
@@ -428,7 +426,7 @@ async def handle(
                     and value == "keypad"
                     and not entity.hasPin
                 )
-                if not pin_setup_required and not server._consume_rate_limit(
+                if not pin_setup_required and not services.consume(
                     client, "item_updates"
                 ):
                     raise StructureError(
@@ -438,15 +436,15 @@ async def handle(
                 if not pin_setup_required:
                     if isinstance(entity, WallStructure):
                         entity = _set_wall(
-                            server, entity, cast(str, packet.field), value
+                            services, entity, cast(str, packet.field), value
                         )
-                        await server._publish_door_wall(entity)
+                        await services.publish_wall(entity)
                     elif isinstance(entity, AmbianceRegion):
                         entity = _set_ambiance(
-                            server, entity, cast(str, packet.field), value
+                            services, entity, cast(str, packet.field), value
                         )
-                        server._request_state_save()
-                        await server.delivery.broadcast(
+                        services.save()
+                        await services.delivery.broadcast(
                             AmbianceUpsertPacket(
                                 type="ambiance_upsert",
                                 ambiance=with_sort_key(entity),
@@ -459,7 +457,7 @@ async def handle(
                             if not permitted():
                                 return False
                             try:
-                                current, wall = _lookup(server, packet)
+                                current, wall = _lookup(services, packet)
                                 return revision(current, wall) == expected
                             except StructureError:
                                 return False
@@ -473,7 +471,7 @@ async def handle(
                                 packet.pin is None or not valid_pin(packet.pin)
                             ):
                                 raise StructureError(PIN_POLICY["invalidMessage"])
-                        await server.door_runtime.handle(
+                        await services.door_runtime.handle(
                             client,
                             DoorActionPacket.model_validate(
                                 {
@@ -497,10 +495,10 @@ async def handle(
     entity, parent = None, None
     if permitted():
         try:
-            entity, parent = _lookup(server, packet)
+            entity, parent = _lookup(services, packet)
         except StructureError:
             pass
-    await server.delivery.send(
+    await services.delivery.send(
         client,
         BuilderAuthoringResultPacket(
             requestId=packet.requestId,
@@ -511,14 +509,14 @@ async def handle(
             pinSetupRequired=pin_setup_required,
             targetId=packet.targetId,
             parentId=packet.parentId,
-            entity=public_wall(server.structure_service, entity).model_dump()
+            entity=public_wall(services.structure_service, entity).model_dump()
             if isinstance(entity, WallStructure)
             else entity.model_dump()
             if entity
             else None,
-            fields=project(server, entity, parent) if entity else None,
+            fields=project(services, entity, parent) if entity else None,
             revision=revision(entity, parent) if entity else None,
-            placement=placement(server, entity, client)
+            placement=placement(services, entity, client)
             if isinstance(entity, WallStructure)
             else None,
         ),

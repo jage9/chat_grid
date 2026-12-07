@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ...runtime_services import RuntimeServices
+
 import asyncio
-from collections.abc import Awaitable
+from collections.abc import Mapping, Awaitable
 from http.client import HTTPException, HTTPResponse
 from io import BytesIO
 import logging
@@ -17,7 +22,8 @@ from mutagen import File as audio_file, MutagenError  # type: ignore[import-unty
 
 from ....runtime_tasks import cancel_and_join
 from ....item_service import ItemService
-from ....models import ItemSoundPlayback, WorldItem
+from ....protocol_models.audio import ItemSoundPlayback
+from ....protocol_models.items import WorldItem
 from ....item_playback import emit_reference
 from ....network_security import open_validated_public_url
 from ....sound_sources import SoundSourceError, probe_sound
@@ -52,7 +58,7 @@ class RadioRuntimeHost(Protocol):
     def item_service(self) -> ItemService: ...
 
     @property
-    def items(self) -> dict[str, WorldItem]: ...
+    def items(self) -> Mapping[str, WorldItem]: ...
 
     def has_listener_in_range(self, item: WorldItem) -> bool: ...
 
@@ -84,7 +90,7 @@ class RadioRuntime:
         self._confirmed_recordings: dict[str, int] = {}
 
     @property
-    def items(self) -> dict[str, WorldItem]:
+    def items(self) -> Mapping[str, WorldItem]:
         """Return the current authoritative item mapping."""
 
         return self.host.items
@@ -94,6 +100,65 @@ class RadioRuntime:
         """Return item persistence used for metadata updates."""
 
         return self.host.item_service
+
+    @staticmethod
+    def clear_playing_metadata(item: WorldItem) -> None:
+        """Remove station text when its active source changes."""
+        item.params.update(stationName="", nowPlaying="")
+
+    def prepare_duplicate(self, client, item: WorldItem) -> None:
+        """Discard observed metadata when creating an independently playing copy."""
+        item.params.update(stationName="", nowPlaying="")
+
+    async def before_secondary_use(
+        self, services: RuntimeServices, client, secondary_item: WorldItem
+    ) -> bool:
+        """Resolve playlist selection and refresh radio metadata before inspection."""
+        source = services.sound_playback(secondary_item)
+        if (
+            secondary_item.params.get("enabled") is not False
+            and source is not None
+            and source.kind == "playlist"
+            and source.url is None
+        ):
+            await services.send_result(
+                client,
+                True,
+                "secondary_use",
+                "No playlist entry is playing.",
+                secondary_item.id,
+            )
+            return True
+        if (
+            source is not None
+            and source.entryName
+            and secondary_item.params.get("enabled") is not False
+            and not (
+                secondary_item.params.get("stationName")
+                or secondary_item.params.get("nowPlaying")
+            )
+        ):
+            await services.send_result(
+                client,
+                True,
+                "secondary_use",
+                f"Selected {source.entryName}.",
+                secondary_item.id,
+            )
+            return True
+        if not (
+            str(secondary_item.params.get("stationName", "")).strip()
+            or str(secondary_item.params.get("nowPlaying", "")).strip()
+        ):
+            stream_url = self.source_url(secondary_item)
+            if stream_url:
+                metadata = await self.fetch_metadata_safely(stream_url)
+                await self.apply_metadata(
+                    [(secondary_item, source.sequence if source else None)],
+                    metadata,
+                    stream_url,
+                )
+        return False
 
     def start(self) -> None:
         """Start background metadata polling."""
@@ -367,3 +432,8 @@ class RadioRuntime:
                 await asyncio.sleep(RADIO_METADATA_POLL_INTERVAL_S)
         except asyncio.CancelledError:
             return
+
+
+def create_runtime(host: RuntimeServices) -> RadioRuntime:
+    """Bind this package runtime to shared authoritative item services."""
+    return RadioRuntime(host)

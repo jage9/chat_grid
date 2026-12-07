@@ -1,6 +1,9 @@
 """Exercise effect controls using the same websocket operations as the browser."""
 
+import asyncio
 import json
+
+import pytest
 
 from app.models import AmbianceRegion
 
@@ -37,6 +40,37 @@ async def edit(
         for p in reversed(world.transport.packets_to(actor))
         if isinstance(p, dict) and p.get("type") == "effect_editor_result"
     )
+
+
+@pytest.mark.parametrize("change", ["permission", "removed"])
+async def test_world_effect_edit_waits_and_rechecks_state_after_checkpoint(
+    world, change
+):
+    actor = world.join("Editor", permissions={"item.edit.own"})
+    item = world.server.item_service.default_item(actor, "teleporter")
+    world.server.item_service.add_item(item)
+    opened = await edit(world, actor, "item", item.id)
+    async with world.server._world_gate.operation(exclusive=True):
+        task = asyncio.create_task(
+            edit(world, actor, "item", item.id, "add", "add:delay", opened["revision"])
+        )
+        await asyncio.sleep(0)
+        assert not task.done()
+        assert item.params.get("emitEffects", []) == []
+        if change == "permission":
+            actor.permissions = set()
+        else:
+            world.server.items.pop(item.id)
+    result = await task
+    assert not result["ok"]
+    assert item.params.get("emitEffects", []) == []
+
+
+async def test_local_voice_preferences_remain_available_during_checkpoint(world):
+    actor = world.join("Speaker")
+    async with world.server._world_gate.operation(exclusive=True):
+        result = await asyncio.wait_for(edit(world, actor, "voice"), timeout=1)
+    assert result["ok"]
 
 
 async def test_item_effects_are_live_revision_bound_and_permission_checked(world):

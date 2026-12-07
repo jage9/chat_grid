@@ -4,7 +4,7 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from .models import FootstepSet
+from .protocol_models.spaces import FootstepSet
 from .door_policy import PIN_MAX_LENGTH, PIN_POLICY
 
 _MENU = json.loads(Path(__file__).with_name("builder_menu.json").read_text("utf-8"))

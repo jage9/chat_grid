@@ -23,7 +23,7 @@ class TestWebSocket {
     TestWebSocket.instances.push(this);
   }
 
-  send(): void {}
+  send(_payload: string): void {}
 
   close(): void {
     this.closeCalls += 1;
@@ -68,6 +68,21 @@ describe('SignalingClient socket lifecycle', () => {
 
     await expect(pending).resolves.toBeUndefined();
     expect(status).toHaveBeenCalledWith('Connected.');
+  });
+
+  it('sends only registered, valid package requests through the current socket', async () => {
+    const client = new SignalingClient('ws://grid.test/ws', vi.fn());
+    const pending = client.connect(vi.fn());
+    const socket = TestWebSocket.instances[0];
+    const send = vi.spyOn(socket, 'send');
+    socket.open();
+    await pending;
+    expect(client.sendRegistered({ type: 'item_piano_note', itemId: 'i', sessionId: 's', keyId: 'k', midi: 64, on: true })).toBe(true);
+    expect(client.sendRegistered({ type: 'item_piano_note', itemId: 'i', sessionId: 's', keyId: 'k', midi: 128, on: true })).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(send.mock.calls[0][0]))).toMatchObject({ type: 'item_piano_note', midi: 64 });
+    client.disconnect();
+    expect(client.sendRegistered({ type: 'item_use', itemId: 'i' })).toBe(false);
   });
 
   it('settles a pending connection when explicitly disconnected', async () => {

@@ -629,7 +629,7 @@ const microphoneCapture = createMicrophoneCapture({
 const itemBehaviorRegistry = new ItemBehaviorRegistry({
   state,
   audio,
-  signalingSend: (message) => signaling.send(message),
+  signalingSend: (message) => signaling.sendRegistered(message),
   requestPropertyChange: (change) => itemPropertyEditor.requestPropertyChange(change),
   updateStatus,
   openHelpViewer: (lines, returnMode) => openHelpViewer(lines, returnMode),

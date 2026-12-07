@@ -5,7 +5,7 @@ from __future__ import annotations
 from math import isfinite
 
 from ....elevator_geometry import parse_stops
-from ....models import WorldItem
+from ....protocol_models.items import WorldItem
 from ...emit_validation import validate_emit_direction, validate_emit_properties
 from ...helpers import keep_only_known_params
 from .definition import PARAM_KEYS

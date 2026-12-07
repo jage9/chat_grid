@@ -10,7 +10,9 @@ from pathlib import Path
 from .builder_authoring import revision
 from .builder_list import with_sort_key
 from .item_editor import editor_fields
-from .models import AmbianceUpsertPacket, EffectEditorPacket, EffectStage
+from .protocol_models.audio import EffectStage
+from .protocol_models.builder import AmbianceUpsertPacket
+from .protocol_models.effects import EffectEditorPacket, EffectEditorResultPacket
 from .property_controls import resolve_adjustment, stepped_number
 
 if TYPE_CHECKING:
@@ -367,7 +369,12 @@ async def handle(
         )
     except (ValueError, IndexError) as exc:
         reply["message"] = str(exc)
-    await server.delivery.send(actor, reply)
+    await server.delivery.send(
+        actor,
+        EffectEditorResultPacket.model_validate(reply).model_dump(
+            mode="json", exclude_none=True
+        ),
+    )
 
 
 def _chain_revision(chain: list[EffectStage]) -> str:

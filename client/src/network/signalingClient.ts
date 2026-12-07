@@ -1,4 +1,5 @@
 import { incomingMessageSchema, type IncomingMessage, type OutgoingMessage } from './protocol';
+import { registeredRequests } from './registeredRequests';
 
 type MessageHandler = (message: IncomingMessage) => void | Promise<void>;
 type StatusHandler = (message: string) => void;
@@ -173,6 +174,11 @@ export class SignalingClient {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
     this.ws.send(JSON.stringify(payload));
     return true;
+  }
+
+  /** Package requests use the same generated registry as server dispatch. */
+  sendRegistered(payload: OutgoingMessage): boolean {
+    return registeredRequests.accepts(payload) && this.send(payload);
   }
 
   disconnect(): void {

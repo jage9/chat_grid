@@ -1,0 +1,4 @@
+client/src/network/generated/* linguist-generated=true
+client/src/network/fixtures/requestExamples.json linguist-generated=true
+client/src/network/fixtures/wireContracts.json linguist-generated=true
+client/src/network/fixtures/sessionContracts.json linguist-generated=true

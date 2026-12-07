@@ -9,7 +9,7 @@ import uuid
 
 from pydantic import ValidationError
 
-from .models import Travelator
+from .protocol_models.spaces import Travelator
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 

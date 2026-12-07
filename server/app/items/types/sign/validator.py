@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ....models import WorldItem
+from ....protocol_models.items import WorldItem
 from .definition import MAX_TEXT_LENGTH
 
 

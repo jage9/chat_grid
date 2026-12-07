@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ...runtime_services import RuntimeServices
+
 import asyncio
-from collections.abc import Awaitable
+from copy import deepcopy
+from collections.abc import Mapping, Awaitable
 from collections.abc import Iterable
 import time
 import uuid
@@ -14,8 +20,8 @@ from ....runtime_tasks import cancel_and_join
 from ....client import ClientConnection, RateLimitName
 from ....delivery import Delivery
 from ....item_service import ItemService
-from ....models import (
-    ItemPianoNoteBroadcastPacket,
+from ....protocol_models.audio import ItemPianoNoteBroadcastPacket
+from ....protocol_models.items import (
     ItemPianoNotePacket,
     ItemPianoRecordingPacket,
     ItemPianoStatusPacket,
@@ -71,13 +77,14 @@ class PianoRecordingSession(TypedDict, total=False):
 class PianoRuntimeHost(Protocol):
     """Server operations required by the piano runtime."""
 
-    delivery: Delivery
+    @property
+    def delivery(self) -> Delivery: ...
 
     @property
     def item_service(self) -> ItemService: ...
 
     @property
-    def items(self) -> dict[str, WorldItem]: ...
+    def items(self) -> Mapping[str, WorldItem]: ...
 
     def get_client_by_id(self, client_id: str) -> ClientConnection | None: ...
 
@@ -245,7 +252,7 @@ class PianoRuntime:
         return actions
 
     @property
-    def items(self) -> dict[str, WorldItem]:
+    def items(self) -> Mapping[str, WorldItem]:
         """Return the current authoritative item mapping."""
 
         return self.host.items
@@ -736,7 +743,7 @@ class PianoRuntime:
                 midi=max(0, min(127, int(midi))),
                 on=on,
                 instrument=instrument,
-                voiceMode=voice_mode,
+                voiceMode="mono" if voice_mode == "mono" else "poly",
                 octave=max(-2, min(2, octave)),
                 attack=max(0, min(100, attack)),
                 decay=max(0, min(100, decay)),
@@ -1266,6 +1273,61 @@ class PianoRuntime:
             ):
                 await self.send_status(client, item_id=item.id, event="controls")
 
+    def commit_duplicate(self, item: WorldItem) -> None:
+        """Persist an independent recording only after generic placement validation.
+
+        Failed persistence removes the unpublished copy, leaving the source song
+        and world items intact.
+        """
+        source_song_id = str(item.params.get("songId", ""))
+        song = deepcopy(self.item_service.piano_songs.get(source_song_id))
+        item.params["songId"] = str(uuid.uuid4()) if song is not None else ""
+        if song is None:
+            return
+        self.item_service.piano_songs[item.params["songId"]] = song
+        if not self.item_service.save_piano_songs():
+            self.item_service.piano_songs.pop(item.params["songId"], None)
+            raise ValueError("Could not save the copied recording. Please try again.")
+
+    def packet_handlers(self, services: RuntimeServices) -> dict:
+        """Register piano packets with their existing authoritative handlers."""
+        return {
+            ItemPianoNotePacket: self.handle_note,
+            ItemPianoRecordingPacket: self.handle_recording_action,
+        }
+
+    def project_item(self, item: WorldItem) -> dict:
+        """Project the accepted pitch mapping for the browser's piano controls."""
+        return {"pianoPitchMap": self.pitch_map(item)}
+
+    async def after_use(
+        self, services: RuntimeServices, client: ClientConnection, item: WorldItem
+    ) -> bool:
+        """Open a fresh piano session and publish its accepted controls."""
+        session_id = await services.item_sessions.open(
+            client, item.id, "piano", renew=True
+        )
+        if session_id is None:
+            await services.send_result(
+                client,
+                False,
+                "use",
+                "The item is no longer available here.",
+                item.id,
+            )
+            return False
+        await self.send_status(
+            client,
+            item_id=item.id,
+            event="use_mode_entered",
+            recording_state=self.recording_state_for(item.id),
+        )
+        return True
+
+    async def item_removed(self, item: WorldItem) -> None:
+        """Release item-owned resources through the shared lifecycle."""
+        self.remove_item(item)
+
     def remove_item(self, item: WorldItem) -> None:
         """Clear runtime and persisted recording state for a deleted piano."""
 
@@ -1337,3 +1399,8 @@ class PianoRuntime:
         self.recording_state_by_item.clear()
         self.active_keys_by_client.clear()
         return cancel_and_join(tasks)
+
+
+def create_runtime(host: RuntimeServices) -> PianoRuntime:
+    """Bind this package runtime to shared authoritative item services."""
+    return PianoRuntime(host)

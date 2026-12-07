@@ -5,10 +5,27 @@ from __future__ import annotations
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
-from typing import Callable, Protocol
+from collections.abc import Awaitable
+from typing import TYPE_CHECKING, Callable, Protocol, cast
 
 from ..item_types import ItemUseResult
-from ..models import WorldItem
+from ..protocol_models.items import WorldItem
+
+if TYPE_CHECKING:
+    from .runtime_services import RuntimeServices
+
+
+class ItemRuntimePlugin(Protocol):
+    """A required shutdown operation plus validated RuntimeHooks optional callbacks.
+
+    Factories construct idle objects. RuntimeHooks binds callable signatures at
+    registration; RuntimeServices supplies explicit operations without a reference
+    to the server or dispatcher. Package startup occurs only after registration.
+    """
+
+    def shutdown(self) -> Awaitable[None]:
+        """Cancel and join all resources owned by this runtime."""
+        ...
 
 
 class ItemModule(Protocol):
@@ -40,6 +57,7 @@ class ItemTypePlugin:
     type: str
     order: int
     module: ItemModule
+    runtime_factory: str | None = None
 
 
 def _load_item_type_plugins() -> list[ItemTypePlugin]:
@@ -72,7 +90,19 @@ def _load_item_type_plugins() -> list[ItemTypePlugin]:
             raise RuntimeError(f"plugin {plugin_module.__name__} missing int 'order'")
         if module is None:
             raise RuntimeError(f"plugin {plugin_module.__name__} missing 'module'")
-        plugins.append(ItemTypePlugin(type=type_id.strip(), order=order, module=module))
+        runtime_factory = raw_plugin.get("runtime_factory")
+        if runtime_factory is not None and (
+            not isinstance(runtime_factory, str) or not runtime_factory.isidentifier()
+        ):
+            raise RuntimeError(f"invalid runtime factory in {plugin_module.__name__}")
+        plugins.append(
+            ItemTypePlugin(
+                type=type_id.strip(),
+                order=order,
+                module=module,
+                runtime_factory=runtime_factory,
+            )
+        )
 
     if not plugins:
         raise RuntimeError("no item type plugins discovered")
@@ -92,3 +122,23 @@ ITEM_TYPE_ORDER: tuple[str, ...] = tuple(plugin.type for plugin in ITEM_PLUGINS)
 ITEM_MODULES: dict[str, ItemModule] = {
     plugin.type: plugin.module for plugin in ITEM_PLUGINS
 }
+
+
+def create_item_runtimes(host: RuntimeServices) -> dict[str, ItemRuntimePlugin]:
+    """Create package-owned runtimes after catalog initialization, in type order."""
+
+    runtimes: dict[str, ItemRuntimePlugin] = {}
+    for plugin in ITEM_PLUGINS:
+        if plugin.runtime_factory is not None:
+            module = import_module(f"{__package__}.types.{plugin.type}.runtime")
+            factory = getattr(module, plugin.runtime_factory, None)
+            if not callable(factory):
+                raise RuntimeError(f"missing runtime factory for {plugin.type}")
+            runtime = factory(host)
+            if not callable(getattr(runtime, "shutdown", None)):
+                raise RuntimeError(f"runtime {plugin.type} requires shutdown()")
+            from .runtime_contract import bind_runtime_hooks
+
+            bind_runtime_hooks(runtime)
+            runtimes[plugin.type] = cast(ItemRuntimePlugin, runtime)
+    return runtimes

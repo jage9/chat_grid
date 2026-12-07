@@ -1,5 +1,7 @@
 # Protocol Notes
 
+See [protocol contract ownership and generation](protocol-contracts.md) for authoritative request schemas, cross-language CI cases and package registration.
+
 Clients check incoming world data for a usable shape. The server validates builder policy, including
 name length, fade distance, lock timeout, and travelator interval increments. Grids can adjust those
 limits while existing clients continue to read their snapshots.

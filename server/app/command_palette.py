@@ -8,15 +8,14 @@ from .builder_catalog import builder_menu
 from .door_actions import available_actions as door_actions
 from .item_targets import nearby_items
 from .locate import locatable_items, locatable_users
-from .models import (
-    LIVEKIT_UNAVAILABLE_MESSAGE,
-    CommandAccess,
+from .protocol_models.commands import (
     CommandMenuRequestPacket,
     CommandMenuResultPacket,
     CommandTextPrompt,
     CommandTextRequestPacket,
     CommandTextResultPacket,
 )
+from .protocol_models.common import LIVEKIT_UNAVAILABLE_MESSAGE, CommandAccess
 from .names import CHAT_COMPOSE_MAX_LENGTH, CHAT_MESSAGE_MAX_LENGTH
 
 if TYPE_CHECKING:

@@ -1,0 +1,36 @@
+"""Effects packet and data contracts."""
+
+from __future__ import annotations
+
+from pydantic import Field, FiniteFloat
+from typing import Literal
+from .audio import EffectStage
+from .common import BasePacket, EffectRow
+
+
+class EffectEditorPacket(BasePacket):
+    """Inspect a chain or operate on a row from its current revision."""
+
+    type: Literal["effect_editor"]
+    requestId: str = Field(max_length=100)
+    target: Literal["item", "ambiance", "voice"]
+    targetId: str = Field(default="", max_length=128)
+    page: str = Field(default="chain", max_length=20)
+    action: str = Field(default="", max_length=40)
+    value: FiniteFloat | None = None
+    revision: str = Field(default="", max_length=128)
+    voice: list[EffectStage] = Field(default_factory=list, max_length=12)
+
+
+class EffectEditorResultPacket(BasePacket):
+    """Current authorized effect chain and ordered actions, including denial replies."""
+
+    type: Literal["effect_editor_result"] = "effect_editor_result"
+    requestId: str
+    ok: bool
+    message: str
+    page: str
+    title: str
+    revision: str
+    chain: list[EffectStage]
+    rows: list[EffectRow]

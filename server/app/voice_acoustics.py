@@ -9,19 +9,18 @@ from typing import TYPE_CHECKING
 from .acoustic_zones import client_acoustic_zone_id
 from .acoustics import AcousticEvaluator, AcousticPlan, AcousticPoint
 from .client import ClientConnection
-from .models import (
-    ItemUpsertPacket,
-    ItemRemovePacket,
-    ItemElevatorStatusPacket,
-    StructureUpsertPacket,
-    StructureRemovePacket,
-    UserLeftPacket,
+from .protocol_models.audio import (
     VoiceAcousticBarrier,
     VoiceAcousticSource,
     VoiceAcousticsPacket,
-    WelcomePacket,
-    WorldRestoredPacket,
 )
+from .protocol_models.builder import StructureUpsertPacket, StructureRemovePacket
+from .protocol_models.items import (
+    ItemUpsertPacket,
+    ItemRemovePacket,
+    ItemElevatorStatusPacket,
+)
+from .protocol_models.session import UserLeftPacket, WelcomePacket, WorldRestoredPacket
 
 if TYPE_CHECKING:
     from .server import SignalingServer

@@ -12,11 +12,11 @@ from .runtime_tasks import cancel_and_join
 from .acoustic_zones import client_position_packet
 from .client import ClientConnection
 from .delivery import Delivery
-from .models import (
+from .protocol_models.audio import WorldSoundPacket
+from .protocol_models.common import FacingDeg
+from .protocol_models.player import (
     BroadcastTeleportCompletePacket,
-    FacingDeg,
     TeleportTransitionPacket,
-    WorldSoundPacket,
 )
 from .motion_audio import MOTION_AUDIO
 

@@ -7,14 +7,15 @@ import uuid
 
 from .client import ClientConnection, ItemSession
 from .item_targets import nearby_items
-from .models import (
-    AuthPermissionsPacket,
-    BroadcastPositionPacket,
+from .protocol_models.items import (
     ItemRemovePacket,
     ItemSessionClosedPacket,
     ItemUpsertPacket,
+)
+from .protocol_models.player import BroadcastPositionPacket, TeleportTransitionPacket
+from .protocol_models.session import (
+    AuthPermissionsPacket,
     SessionReplacedPacket,
-    TeleportTransitionPacket,
     WorldRestoredPacket,
 )
 

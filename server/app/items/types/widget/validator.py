@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ....models import WorldItem
+from ....protocol_models.items import WorldItem
 from ...emit_validation import validate_emit_direction, validate_emit_properties
 from ...helpers import keep_only_known_params, parse_bool_like
 from ...sound_policy import enforce_max_length, normalize_sound_reference

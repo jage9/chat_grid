@@ -14,15 +14,14 @@ from pydantic import ValidationError
 from .builder_catalog import builder_catalog
 from .entity_authoring import AuthoredKind, draft_values
 from .incline_service import InclineError, InclineService
-from .models import (
-    CARDINAL_VECTORS,
-    COORDINATE_LIMIT,
-    Incline,
+from .protocol_models.builder import (
     InclineActionResultPacket,
     InclineAuthoringResultPacket,
     InclineRemovePacket,
     InclineUpsertPacket,
 )
+from .protocol_models.common import CARDINAL_VECTORS, COORDINATE_LIMIT
+from .protocol_models.spaces import Incline
 from .property_controls import resolve_adjustment, stepped_number
 
 

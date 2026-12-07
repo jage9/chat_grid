@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from .acoustic_zones import client_acoustic_zone_id
 from .client import ClientConnection
-from .models import WorldSoundPacket
+from .protocol_models.audio import WorldSoundPacket
 
 if TYPE_CHECKING:
     from .server import SignalingServer

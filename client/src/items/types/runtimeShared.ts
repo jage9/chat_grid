@@ -26,7 +26,8 @@ export type ItemBehaviorDeps = {
     sfxUiBlip: () => void;
     sfxUiCancel: () => void;
   };
-  signalingSend: (message: OutgoingMessage) => void;
+  /** Validate against the installed server packet registry before sending. */
+  signalingSend: (message: OutgoingMessage) => boolean;
   requestPropertyChange: (change: ItemPropertyChange) => void;
   updateStatus: (message: string) => void;
   openHelpViewer: (lines: string[], returnMode: GameMode) => void;
@@ -36,6 +37,16 @@ export type ItemBehaviorDeps = {
   closeConfirmation: (request: ConfirmationRequest) => boolean;
   applyTextInputEdit: (code: string, key: string, maxLength: number, ctrlKey: boolean) => void;
   setReplaceTextOnNextType: (value: boolean) => void;
+};
+
+/** Optional per-item behavior hooks used by the client runtime. */
+export type ItemBehaviorPlugin = {
+  id: string;
+  order: number;
+  modes?: readonly GameMode[];
+  packets?: readonly IncomingMessage['type'][];
+  commands?: readonly string[];
+  create: (deps: ItemBehaviorDeps) => ItemBehavior;
 };
 
 /** Optional per-item behavior hooks used by the client runtime. */

@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from urllib.parse import quote
 
-from .models import FootstepSet
+from .protocol_models.spaces import FootstepSet
 
 LOGGER = logging.getLogger("chgrid.server.footsteps")
 _SET_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}")

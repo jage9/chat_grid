@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Callable
 
 from ....item_types import ItemUseResult
-from ....models import WorldItem
+from ....protocol_models.items import WorldItem
 from ...helpers import toggle_bool_param
 
 

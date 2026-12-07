@@ -1,28 +1,35 @@
 """Server projections and semantic field validation for platforms and regions."""
 
 from copy import deepcopy
-from typing import TYPE_CHECKING, TypeVar, cast
+from typing import Protocol, TypeVar, cast
 
 from .builder_authoring import _validate_value, revision
 from .builder_catalog import builder_catalog
 from .builder_list import with_sort_key
-from .models import BuilderProjection, COORDINATE_LIMIT, NamedRegion, Platform
+from .protocol_models.common import BuilderProjection, COORDINATE_LIMIT
+from .protocol_models.spaces import NamedRegion, Platform
 from .property_controls import display_value, resolve_adjustment
+
+from .platform_service import PlatformService
 
 Rectangle = TypeVar("Rectangle", Platform, NamedRegion)
 
-if TYPE_CHECKING:
-    from .server import SignalingServer
+
+class RectangleServices(Protocol):
+    """Only the platform catalog is required to project rectangle controls."""
+
+    @property
+    def platform_service(self) -> PlatformService: ...
 
 
 def new_platform_draft(
-    server: "SignalingServer", x: int, y: int, z: int
+    services: "RectangleServices", x: int, y: int, z: int
 ) -> tuple[dict, list[dict]]:
     """Choose the initial platform placement and defaults for every client."""
     fields = [
         row
         for row in deepcopy(
-            builder_catalog(server.platform_service.footstep_sets)["platform"]
+            builder_catalog(services.platform_service.footstep_sets)["platform"]
         )
         if row.get("context") not in {"list", "existing"}
     ]
@@ -35,13 +42,13 @@ def new_platform_draft(
 
 
 def project(
-    server: "SignalingServer", entity: Platform | NamedRegion
+    services: "RectangleServices", entity: Platform | NamedRegion
 ) -> BuilderProjection:
     """Project ordered controls with live values, choices and geometry limits."""
     kind = "platform" if isinstance(entity, Platform) else "region"
     fields = []
     values = entity.model_dump(exclude={"editor", "sortKey", "listEntry"})
-    for row in deepcopy(builder_catalog(server.platform_service.footstep_sets)[kind]):
+    for row in deepcopy(builder_catalog(services.platform_service.footstep_sets)[kind]):
         if row.get("context") in {"draft", "list"}:
             continue
         key = row["id"]
@@ -69,9 +76,11 @@ def project(
     )
 
 
-def public_entity(server: "SignalingServer", entity: Rectangle) -> Rectangle:
+def public_entity(services: "RectangleServices", entity: Rectangle) -> Rectangle:
     """Attach transient metadata without changing live or persisted geometry."""
-    return with_sort_key(entity.model_copy(update={"editor": project(server, entity)}))
+    return with_sort_key(
+        entity.model_copy(update={"editor": project(services, entity)})
+    )
 
 
 def check_revision(entity: Platform | NamedRegion, expected: str | None) -> None:
@@ -83,7 +92,7 @@ def check_revision(entity: Platform | NamedRegion, expected: str | None) -> None
 
 
 def set_field(
-    server: "SignalingServer",
+    services: "RectangleServices",
     entity: Platform | NamedRegion,
     field: str,
     value: object,
@@ -91,7 +100,7 @@ def set_field(
     operation: str | None = None,
 ) -> dict:
     """Validate a semantic field and translate geometry using the current rectangle."""
-    projection = project(server, entity)
+    projection = project(services, entity)
     check_revision(entity, expected)
     row = next((row for row in projection.fields if row["id"] == field), None)
     if row is None:
@@ -110,13 +119,13 @@ def set_field(
 
 
 def accepted_field_value(
-    server: "SignalingServer",
+    services: "RectangleServices",
     entity: Platform | NamedRegion,
     field: str,
     requested: object,
 ) -> str:
     """Format the accepted canonical value, including normalized platform corners."""
-    projection = project(server, entity)
+    projection = project(services, entity)
     row = next(row for row in projection.fields if row["id"] == field)
     value = getattr(entity, field)
     if (

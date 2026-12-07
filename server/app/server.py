@@ -20,17 +20,17 @@ import ssl
 import time
 import uuid
 from pathlib import Path
-from typing import Literal, TypeAlias, cast
+from typing import Literal, cast
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
-from pydantic import ValidationError, TypeAdapter
+from pydantic import ValidationError
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.datastructures import Headers, MultipleValuesError
 from websockets.http11 import Request as HttpRequest, Response as HttpResponse
 from websockets.typing import Origin
 from websockets.protocol import State
 
-from . import builder_authoring, builder_list, rectangle_editor, command_palette
+from . import builder_list, command_palette
 from .auth_service import AuthError, AuthService, AuthSession, VerifiedLogin
 from .chat_submission import parse_chat_submission
 from .teleport_targets import TeleportTargetRuntime, TeleportTargetCallbacks
@@ -51,8 +51,8 @@ from .acoustic_zones import (
 )
 from .acoustics import cabin_barrier
 from .voice_acoustics import VoiceAcoustics
-from .region_service import RegionError, RegionService
-from .travelator_service import TravelatorError, TravelatorService
+from .region_service import RegionService
+from .travelator_service import TravelatorService
 from .travelator_runtime import TravelatorRuntime
 from .incline_service import (
     InclineError,
@@ -60,34 +60,21 @@ from .incline_service import (
     InclineStep,
     NoInclineInDirection,
 )
-from . import entity_authoring, incline_authoring
 from .movement import FACING_LABELS, resolve_walk_step
 from .locate import locate
-from .models import (
-    TravelatorAuthoringPacket,
-    TravelatorAddPacket,
-    TravelatorUpdatePacket,
-    TravelatorDeletePacket,
-    TravelatorUpsertPacket,
-    TravelatorActionResultPacket,
-    Incline,
-    InclineAuthoringPacket,
-    InclineDeletePacket,
+from .protocol_models.builder import (
     InclineRemovePacket,
     InclineUpsertPacket,
 )
-from .platform_service import PlatformError, PlatformService
-from .elevator_geometry import validate_shaft_support
-from .models import (
+from .platform_service import PlatformService
+from .protocol_models.builder import (
     PlatformAddPacket,
-    PlatformNewPacket,
     PlatformUpdatePacket,
     PlatformDeletePacket,
     PlatformUpsertPacket,
     PlatformRemovePacket,
-    PlatformActionResultPacket,
 )
-from .ambiance_service import AmbianceError, AmbianceService
+from .ambiance_service import AmbianceService
 from .builder_catalog import builder_catalog, builder_menu
 from .checkpoint_ui import checkpoint_ui, project_preview, project_summary
 from .motion_audio import landing_sounds
@@ -117,8 +104,63 @@ from .sound_library import DEFAULT_UPLOAD_BYTES, SoundLibrary, SoundLibraryReque
 from .world_state import CheckpointError, PAGE_SIZE, WorldStateStore
 from .world_restore import incline_landings, public_world, reconcile_world_restore
 from .world_gate import WorldMutationGate
-from . import travelator_authoring
-from .models import (
+from .packet_handlers import PacketHandlers
+from .domains.grid_settings import GridSettingsDomain, GridSettingsServices
+from .domains.administration import AdministrationDomain, AdministrationServices
+from .domains.builder import BuilderDomain
+from .domains.builder_services import BuilderServices
+from .protocol_models.audio import WorldSoundPacket
+from .protocol_models.builder import (
+    CheckpointActionPacket,
+    CheckpointResultPacket,
+    CheckpointPreview,
+    CheckpointSummary,
+    StructureRemovePacket,
+    StructureUpsertPacket,
+)
+from .protocol_models.chat import (
+    BroadcastChatMessagePacket,
+    ChatMessagePacket,
+    ChatSubmitPacket,
+    ChatSubmitResultPacket,
+    PrivateMessagePacket,
+    PrivateMessageDeliveryPacket,
+)
+from .protocol_models.commands import (
+    CommandMenuRequestPacket,
+    CommandTextRequestPacket,
+    CommandAccessPacket,
+)
+from .protocol_models.common import FacingDeg
+from .protocol_models.effects import EffectEditorPacket
+from .protocol_models.envelope import ClientPacket, CLIENT_PACKET_ADAPTER
+from .protocol_models.items import (
+    ItemAddPacket,
+    ItemDuplicatePacket,
+    ItemDeletePacket,
+    ItemUpdatePacket,
+    ItemUpsertPacket,
+    ItemRemovePacket,
+    WorldItem,
+)
+from .protocol_models.player import (
+    BroadcastNicknamePacket,
+    NicknameResultPacket,
+    LocatePacket,
+    BroadcastPositionPacket,
+    MovementPolicyPacket,
+    WorldReadoutPacket,
+    PingPacket,
+    PongPacket,
+    TeleportToPacket,
+    TurnPacket,
+    UpdateNicknamePacket,
+    MovePacket,
+    ClimbPacket,
+    ClimbRefusedPacket,
+    TeleportTransitionPacket,
+)
+from .protocol_models.session import (
     AuthLoginPacket,
     AuthLogoutPacket,
     AuthPermissionsPacket,
@@ -129,124 +171,37 @@ from .models import (
     AuthResultPacket,
     AuthResumePacket,
     AuthReconnectPacket,
-    AdminActionResultPacket,
-    RolePermissionValue,
-    AdminRoleCreatePacket,
-    AdminRoleDeletePacket,
-    AdminRoleSummary,
-    AdminRoleUpdatePermissionsPacket,
-    AdminRolesListPacket,
-    AdminRolesListResultPacket,
-    AdminUserBanPacket,
-    AdminUserDeletePacket,
-    AdminUserSetRolePacket,
-    AdminUserUnbanPacket,
-    AdminUserSummary,
-    AdminUsersListPacket,
-    AdminUsersListResultPacket,
-    RegionActionResultPacket,
-    RegionAddPacket,
-    RegionUpdatePacket,
-    RegionResizePacket,
-    RegionSlidePacket,
-    RegionDeletePacket,
-    RegionUpsertPacket,
-    RegionRemovePacket,
-    AmbianceActionResultPacket,
-    AmbianceAddPacket,
-    AmbianceDeletePacket,
-    AmbianceRemovePacket,
-    AmbianceResizePacket,
-    AmbianceSlidePacket,
-    AmbianceUpdatePacket,
-    AmbianceUpsertPacket,
-    BroadcastChatMessagePacket,
-    BroadcastNicknamePacket,
-    ChatMessagePacket,
-    ChatSubmitPacket,
-    ChatSubmitResultPacket,
-    CommandMenuRequestPacket,
-    CommandTextRequestPacket,
-    CommandAccessPacket,
-    PrivateMessagePacket,
-    PrivateMessageDeliveryPacket,
-    CheckpointActionPacket,
-    CheckpointResultPacket,
-    CheckpointPreview,
-    CheckpointSummary,
-    ClientPacket,
-    FacingDeg,
-    ItemAddPacket,
-    ItemDuplicatePacket,
-    ItemDeletePacket,
-    ItemUpdatePacket,
     LiveKitTokenPacket,
     LiveKitTokenRequestPacket,
     LiveKitUnavailablePacket,
-    NicknameResultPacket,
-    LocatePacket,
-    BroadcastPositionPacket,
-    MovementPolicyPacket,
-    ItemUpsertPacket,
-    ItemRemovePacket,
-    EffectEditorPacket,
-    WorldReadoutPacket,
-    PingPacket,
-    PongPacket,
     RemoteUser,
-    StructureActionResultPacket,
-    StructureAddWallPacket,
-    StructureDeletePacket,
-    StructureRemovePacket,
-    StructureResizeWallPacket,
-    StructureRotateWallPacket,
-    StructureSlideWallPacket,
-    StructureUpdateWallPacket,
-    StructureUpsertPacket,
-    TeleportToPacket,
-    TurnPacket,
-    UpdateNicknamePacket,
-    MovePacket,
-    ClimbPacket,
-    ClimbRefusedPacket,
-    Travelator,
     UserLeftPacket,
     WelcomeReadyPacket,
     WelcomePacket,
     WorldRestoredPacket,
-    TeleportTransitionPacket,
-    WallStructure,
-    WorldSoundPacket,
-    WorldItem,
 )
+from .protocol_models.spaces import Travelator, WallStructure
 from .network_security import normalize_origin
-from .structure_service import StructureError, StructureService
+from .structure_service import StructureService
 from .door_runtime import DoorRuntime
-from .models import (
-    BuilderAuthoringPacket,
+from .protocol_models.builder import (
     BuilderAuthoringResultPacket,
-    DoorActionPacket,
     DoorActionsPacket,
-    BroadcastTeleportCompletePacket,
-    ItemElevatorStatusPacket,
-    DoorActionResultPacket,
-    WallDoor,
 )
+from .protocol_models.items import ItemElevatorStatusPacket
+from .protocol_models.player import BroadcastTeleportCompletePacket
+from .protocol_models.spaces import WallDoor
 from .ui_metadata import (
-    ADMIN_ROLE_ACTIONS,
     ADMIN_MENU_ACTION_DEFINITIONS,
     ITEM_MANAGEMENT_ACTION_DEFINITIONS,
     user_actions,
-    presence_label,
-    account_deletion,
 )
 from .version import load_release_version
 from .grid_settings import GridSettings
-from .models import GridSettingsPacket, GridSettingsResultPacket
+from .protocol_models.commands import GridSettingsPacket, GridSettingsResultPacket
 
 LOGGER = logging.getLogger("chgrid.server")
 PACKET_LOGGER = logging.getLogger("chgrid.server.packet")
-CLIENT_PACKET_ADAPTER: TypeAdapter[ClientPacket] = TypeAdapter(ClientPacket)
 SYSTEM_RANDOM = random.SystemRandom()
 MAX_ACTIVE_PIANO_KEYS_PER_CLIENT = 12
 CHAT_DELIVERY_POLICY = {
@@ -290,20 +245,6 @@ WEBSOCKET_PATH = "ws"
 AUTH_SESSION_COOKIE_CLIENT_HEADER = "X-Chgrid-Auth-Client"
 AUTH_LOGIN_FAILURE_MESSAGE = "We couldn't log you in. Check your details and try again."
 AUTH_RESUME_FAILURE_MESSAGE = "We couldn't restore your session. Please log in again."
-
-AdminActionName: TypeAlias = Literal[
-    "role_create",
-    "role_update_permissions",
-    "role_delete",
-    "user_list",
-    "user_set_role",
-    "user_ban",
-    "user_unban",
-    "user_delete",
-]
-
-RegionActionName: TypeAlias = Literal["add", "update", "resize", "slide", "delete"]
-AmbianceActionName: TypeAlias = Literal["add", "update", "resize", "slide", "delete"]
 
 
 class SignalingServer:
@@ -490,12 +431,6 @@ class SignalingServer:
             publish=self._publish_travelator_position,
             gate=self._world_gate,
         )
-        self.travelator_authoring_kind = travelator_authoring.authored_kind(
-            self.travelator_service
-        )
-        self.incline_authoring_kind = incline_authoring.authored_kind(
-            self.incline_service, guard=self._guard_ridden_incline
-        )
         self.movement_tick_ms = MOVEMENT_TICK_MS
         self.movement_max_steps_per_tick = MOVEMENT_MAX_STEPS_PER_TICK
         self.instance_id = str(uuid.uuid4())
@@ -516,7 +451,39 @@ class SignalingServer:
             start_square=start_square,
         )
         self._apply_grid_settings()
-        self.world_store.source_grid = self.grid_name
+        self._world_handlers = PacketHandlers()
+        settings_domain = GridSettingsDomain(
+            GridSettingsServices(
+                settings=self.grid_settings,
+                delivery=self.delivery,
+                refresh_permissions=self._refresh_client_permissions,
+                can_edit=lambda client: self._client_has_permission(
+                    client, "server.manage_settings"
+                ),
+                storage_available=lambda: (
+                    not (
+                        self.world_store.original_state_file
+                        and self.grid_settings.path is None
+                    )
+                ),
+                apply_settings=self._apply_grid_settings,
+                publish_branding=self._publish_grid_branding,
+            )
+        )
+        self._world_handlers.register(
+            GridSettingsPacket, settings_domain.handle, owner="grid_settings"
+        )
+        AdministrationDomain(
+            AdministrationServices(
+                auth=self.auth_service,
+                delivery=self.delivery,
+                clients=lambda: self.clients.values(),
+                refresh_permissions=self._refresh_client_permissions,
+                has_permission=self._client_has_permission,
+                sync_permissions=self._sync_permissions_for_user_ids,
+                revoke_connections=self._revoke_user_connections,
+            )
+        ).register(self._world_handlers)
         self.livekit_url = (livekit_url or "").strip()
         self.livekit_api_key = (livekit_api_key or "").strip()
         self.livekit_api_secret = (livekit_api_secret or "").strip()
@@ -567,6 +534,36 @@ class SignalingServer:
             notify=self.delivery.send,
             sound=self._play_door_sound,
         )
+        self.builder_domain = BuilderDomain(
+            BuilderServices(
+                delivery=self.delivery,
+                platform_service=self.platform_service,
+                structure_service=self.structure_service,
+                region_service=self.region_service,
+                ambiance_service=self.ambiance_service,
+                travelator_service=self.travelator_service,
+                incline_service=self.incline_service,
+                sound_library=self.sound_library,
+                door_runtime=self.door_runtime,
+                grid_size=self.grid_size,
+                clients=lambda: self.clients.values(),
+                items=lambda: self.items,
+                resting_positions=lambda: self.item_service.resting_positions,
+                validate_item_placement=self.item_runtime.validate_package_placement,
+                active_teleports=lambda: bool(
+                    self.item_runtime.teleport.active_client_ids
+                ),
+                can_edit=self._client_has_permission,
+                consume=lambda client, budget: self._consume_rate_limit(client, budget),
+                save=self._request_state_save,
+                persist_position=lambda client: self._persist_client_position(
+                    client, force=True
+                ),
+                sync_carried=self.item_runtime.sync_carried_items,
+                publish_wall=self._publish_door_wall,
+            )
+        )
+        self.builder_domain.register(self._world_handlers)
         self._door_action_snapshots: dict[str, list[dict]] = {}
         self.delivery.register_projection(
             (ItemUpsertPacket, ItemRemovePacket, WorldRestoredPacket),
@@ -1197,37 +1194,6 @@ class SignalingServer:
             if not active.user_id or active.user_id not in wanted:
                 continue
             await self._send_auth_permissions(active)
-
-    def _online_user_ids(self) -> set[str]:
-        """Return accounts currently present on the grid."""
-        return {
-            client.user_id
-            for client in self.clients.values()
-            if client.world_ready and client.user_id
-        }
-
-    async def _announce_role_promotions(
-        self,
-        user_ids: list[str],
-        previous: AdminRoleSummary,
-        assigned: AdminRoleSummary,
-    ) -> None:
-        """Tell the grid when an online member gains a strictly more capable role."""
-        if not set(previous.permissions) < set(assigned.permissions):
-            return
-        for user_id in user_ids:
-            if user_id not in self._online_user_ids():
-                continue
-            user = self.auth_service.get_user_by_id(user_id)
-            if user is not None and user.role == assigned.name:
-                await self.delivery.broadcast(
-                    BroadcastChatMessagePacket(
-                        type="chat_message",
-                        system=True,
-                        sound="notify",
-                        message=f"{user.last_nickname or user.username} was promoted to {assigned.name}.",
-                    )
-                )
 
     def _flush_state_save(self) -> None:
         """Immediately flush pending item/structure state and clear debounce state."""
@@ -2741,753 +2707,6 @@ class SignalingServer:
             "adminMenu": {"actions": self._build_admin_menu_actions_for_client(client)},
         }
 
-    async def _send_admin_action_result(
-        self,
-        client: ClientConnection,
-        *,
-        ok: bool,
-        action: AdminActionName,
-        message: str,
-        permission_value: RolePermissionValue | None = None,
-        request_id: str | None = None,
-    ) -> None:
-        """Send one structured admin action result packet to caller."""
-
-        await self.delivery.send(
-            client,
-            AdminActionResultPacket(
-                type="admin_action_result",
-                ok=ok,
-                action=action,
-                message=message,
-                permissionValue=permission_value,
-                requestId=request_id,
-            ),
-        )
-
-    async def _handle_structure_packet(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> bool:
-        """Handle permission-gated live World Builder mutations."""
-
-        if not isinstance(
-            packet,
-            (
-                StructureAddWallPacket,
-                StructureResizeWallPacket,
-                StructureSlideWallPacket,
-                StructureRotateWallPacket,
-                StructureUpdateWallPacket,
-                StructureDeletePacket,
-            ),
-        ):
-            return False
-        action: Literal["add", "resize", "slide", "rotate", "update", "delete"] = (
-            "add"
-            if isinstance(packet, StructureAddWallPacket)
-            else "resize"
-            if isinstance(packet, StructureResizeWallPacket)
-            else "slide"
-            if isinstance(packet, StructureSlideWallPacket)
-            else "rotate"
-            if isinstance(packet, StructureRotateWallPacket)
-            else "update"
-            if isinstance(packet, StructureUpdateWallPacket)
-            else "delete"
-        )
-        if not self._client_has_permission(client, "world.structure.edit"):
-            await self.delivery.send(
-                client,
-                StructureActionResultPacket(
-                    requestId=packet.requestId,
-                    type="structure_action_result",
-                    ok=False,
-                    action=action,
-                    message="Not authorized to edit world structures.",
-                ),
-            )
-            return True
-        try:
-            if isinstance(packet, StructureAddWallPacket):
-                wall = self.structure_service.add_wall(
-                    client, preset_id=packet.preset, direction=packet.direction
-                )
-                result_message = f"Added {wall.title}."
-            elif isinstance(
-                packet,
-                (
-                    StructureResizeWallPacket,
-                    StructureSlideWallPacket,
-                    StructureRotateWallPacket,
-                    StructureUpdateWallPacket,
-                ),
-            ):
-                raise StructureError("Use the current wall property editor.")
-            else:
-                current = self.structure_service.structures.get(packet.structureId)
-                if current is None:
-                    raise StructureError("Wall not found.")
-                if packet.expectedRevision != builder_authoring.revision(current):
-                    raise StructureError(
-                        "This object changed. Review its current values and try again."
-                    )
-                wall = self.structure_service.remove(packet.structureId)
-                self._request_state_save()
-                await self.delivery.broadcast(
-                    StructureRemovePacket(type="structure_remove", structureId=wall.id)
-                )
-                await self.delivery.send(
-                    client,
-                    StructureActionResultPacket(
-                        requestId=packet.requestId,
-                        type="structure_action_result",
-                        ok=True,
-                        action=action,
-                        message=f"Deleted {wall.title}.",
-                        structureId=wall.id,
-                    ),
-                )
-                return True
-        except StructureError as exc:
-            await self.delivery.send(
-                client,
-                StructureActionResultPacket(
-                    requestId=packet.requestId,
-                    type="structure_action_result",
-                    ok=False,
-                    action=action,
-                    message=str(exc),
-                ),
-            )
-            return True
-
-        self._request_state_save()
-        await self.delivery.broadcast(
-            StructureUpsertPacket(
-                type="structure_upsert",
-                structure=builder_list.public_wall(self.structure_service, wall),
-            )
-        )
-        await self.delivery.send(
-            client,
-            StructureActionResultPacket(
-                requestId=packet.requestId,
-                type="structure_action_result",
-                ok=True,
-                action=action,
-                message=result_message,
-                structureId=wall.id,
-            ),
-        )
-        return True
-
-    async def _handle_ambiance_packet(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> bool:
-        """Handle permission-gated live ambiance region mutations."""
-
-        if not isinstance(
-            packet,
-            (
-                AmbianceAddPacket,
-                AmbianceUpdatePacket,
-                AmbianceResizePacket,
-                AmbianceSlidePacket,
-                AmbianceDeletePacket,
-            ),
-        ):
-            return False
-        action: AmbianceActionName = (
-            "add"
-            if isinstance(packet, AmbianceAddPacket)
-            else "update"
-            if isinstance(packet, AmbianceUpdatePacket)
-            else "resize"
-            if isinstance(packet, AmbianceResizePacket)
-            else "slide"
-            if isinstance(packet, AmbianceSlidePacket)
-            else "delete"
-        )
-        if not self._client_has_permission(client, "world.structure.edit"):
-            await self.delivery.send(
-                client,
-                AmbianceActionResultPacket(
-                    requestId=packet.requestId,
-                    type="ambiance_action_result",
-                    ok=False,
-                    action=action,
-                    message="Not authorized to edit world ambiances.",
-                ),
-            )
-            return True
-
-        try:
-            if isinstance(packet, AmbianceAddPacket):
-                ambiance = self.ambiance_service.add_ambiance(client)
-                result_message = f"Added {ambiance.name}."
-            elif isinstance(
-                packet,
-                (AmbianceUpdatePacket, AmbianceResizePacket, AmbianceSlidePacket),
-            ):
-                raise AmbianceError("Use the current ambiance property editor.")
-            else:
-                current = self.ambiance_service.ambiances.get(packet.ambianceId)
-                if current is None:
-                    raise AmbianceError("Ambiance not found.")
-                if packet.expectedRevision != builder_authoring.revision(current):
-                    raise AmbianceError(
-                        "This object changed. Review its current values and try again."
-                    )
-                removed = self.ambiance_service.remove(packet.ambianceId)
-                self._request_state_save()
-                await self.delivery.broadcast(
-                    AmbianceRemovePacket(type="ambiance_remove", ambianceId=removed.id)
-                )
-                await self.delivery.send(
-                    client,
-                    AmbianceActionResultPacket(
-                        requestId=packet.requestId,
-                        type="ambiance_action_result",
-                        ok=True,
-                        action=action,
-                        message=f"Deleted {removed.name}.",
-                        ambianceId=removed.id,
-                    ),
-                )
-                return True
-        except AmbianceError as exc:
-            await self.delivery.send(
-                client,
-                AmbianceActionResultPacket(
-                    requestId=packet.requestId,
-                    type="ambiance_action_result",
-                    ok=False,
-                    action=action,
-                    message=str(exc),
-                ),
-            )
-            return True
-
-        self._request_state_save()
-        await self.delivery.broadcast(
-            AmbianceUpsertPacket(
-                type="ambiance_upsert",
-                ambiance=builder_list.with_sort_key(ambiance),
-            )
-        )
-        await self.delivery.send(
-            client,
-            AmbianceActionResultPacket(
-                requestId=packet.requestId,
-                type="ambiance_action_result",
-                ok=True,
-                action=action,
-                message=result_message,
-                ambianceId=ambiance.id,
-            ),
-        )
-        return True
-
-    def _validate_platform_world(
-        self, geometry: PlatformService, *, relocate_players: bool
-    ) -> None:
-        """Reject geometry changes that remove required standing or authored support."""
-        if not relocate_players and not geometry.contains(
-            *self.platform_service.spawn()
-        ):
-            raise PlatformError("The world's spawn needs platform support.")
-        for client in self.clients.values():
-            if (
-                not relocate_players
-                and client.elevator_id is None
-                and self.incline_service.position(client) is None
-                and not geometry.contains(client.x, client.y, client.z)
-            ):
-                raise PlatformError(
-                    f"{client.nickname} is standing on the affected platform."
-                )
-        for item in self.items.values():
-            if item.type == "elevator":
-                validate_shaft_support(item, geometry)
-                continue
-            end_x = getattr(item, "endX", None)
-            end_y = getattr(item, "endY", None)
-            width = (item.x if end_x is None else end_x) - item.x + 1
-            depth = (item.y if end_y is None else end_y) - item.y + 1
-            if item.carrierId:
-                rest_x, rest_y, rest_z = self.item_service.resting_positions.get(
-                    item.id, (item.x, item.y, item.z)
-                )
-                if not geometry.covers_rectangle(
-                    rest_x, rest_y, rest_x + width - 1, rest_y + depth - 1, rest_z
-                ):
-                    raise PlatformError(
-                        f"{item.title}'s saved resting location needs platform support."
-                    )
-                continue
-            if not geometry.covers_rectangle(
-                item.x, item.y, item.x + width - 1, item.y + depth - 1, item.z
-            ):
-                raise PlatformError(f"{item.title} needs platform support.")
-        staged = StructureService(
-            state_file=None,
-            grid_size=self.grid_size,
-            presets=self.structure_service.presets,
-            geometry=geometry,
-        )
-        staged.restore_state(self.structure_service.dump_state())
-        for belt in self.travelator_service.travelators.values():
-            if not geometry.covers_rectangle(
-                min(belt.startX, belt.endX),
-                min(belt.startY, belt.endY),
-                max(belt.startX, belt.endX),
-                max(belt.startY, belt.endY),
-                belt.floorZ,
-            ):
-                raise PlatformError(f"{belt.name} needs platform support.")
-        if self.item_runtime.teleport.active_client_ids:
-            raise PlatformError(
-                "Wait for active teleports to finish before editing platforms."
-            )
-
-    async def _handle_platform_packet(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> bool:
-        """Apply permission-gated geometry changes after complete support validation."""
-        if not isinstance(
-            packet,
-            (
-                PlatformNewPacket,
-                PlatformAddPacket,
-                PlatformUpdatePacket,
-                PlatformDeletePacket,
-            ),
-        ):
-            return False
-        if not self._client_has_permission(client, "world.platform.edit"):
-            await self.delivery.send(
-                client,
-                PlatformActionResultPacket(
-                    type="platform_action_result",
-                    requestId=packet.requestId,
-                    ok=False,
-                    message="Not authorized to edit platforms.",
-                ),
-            )
-            return True
-        if isinstance(packet, PlatformNewPacket):
-            draft, fields = rectangle_editor.new_platform_draft(
-                self, client.x, client.y, client.z
-            )
-            await self.delivery.send(
-                client,
-                PlatformActionResultPacket(
-                    type="platform_action_result",
-                    requestId=packet.requestId,
-                    ok=True,
-                    message="",
-                    draft=draft,
-                    fields=fields,
-                ),
-            )
-            return True
-        budget: RateLimitName = (
-            "item_updates"
-            if isinstance(packet, PlatformUpdatePacket)
-            else "item_changes"
-        )
-        if not self._consume_rate_limit(client, budget):
-            await self.delivery.send(
-                client,
-                PlatformActionResultPacket(
-                    type="platform_action_result",
-                    requestId=packet.requestId,
-                    ok=False,
-                    message="You are changing platforms too quickly. Please wait a moment.",
-                ),
-            )
-            return True
-        try:
-            values = packet.model_dump(
-                exclude_none=True,
-                exclude={
-                    "type",
-                    "platformId",
-                    "requestId",
-                    "field",
-                    "value",
-                    "operation",
-                    "expectedRevision",
-                },
-            )
-            platform_id = getattr(packet, "platformId", None)
-            removed = isinstance(packet, PlatformDeletePacket)
-            previous = self.platform_service.platforms.get(platform_id or "")
-            if isinstance(packet, PlatformUpdatePacket):
-                if packet.field is None:
-                    raise ValueError("Use the current platform property editor.")
-                if previous is None:
-                    raise ValueError("Platform not found.")
-                values = rectangle_editor.set_field(
-                    self,
-                    previous,
-                    packet.field,
-                    packet.value,
-                    packet.expectedRevision,
-                    packet.operation,
-                )
-            elif isinstance(packet, PlatformDeletePacket):
-                if previous is None:
-                    raise ValueError("Platform not found.")
-                rectangle_editor.check_revision(previous, packet.expectedRevision)
-            relocate_players = previous is not None and (
-                removed or values.get("z", previous.z) == previous.z
-            )
-            platform = self.platform_service.mutate(
-                platform_id,
-                values,
-                delete=removed,
-                validate_world=lambda geometry: self._validate_platform_world(
-                    geometry, relocate_players=relocate_players
-                ),
-            )
-            relocated = []
-            removed_support = previous is not None and (
-                removed
-                or platform.z != previous.z
-                or platform.startX > previous.startX
-                or platform.startY > previous.startY
-                or platform.endX < previous.endX
-                or platform.endY < previous.endY
-            )
-            retained_players = [
-                occupant
-                for occupant in self.clients.values()
-                if removed_support
-                and previous is not None
-                and self.incline_service.position(occupant) is None
-                and previous.contains(occupant.x, occupant.y, occupant.z)
-                and self.platform_service.contains(occupant.x, occupant.y, occupant.z)
-            ]
-            if not removed:
-                for occupant in self.clients.values():
-                    if not platform.contains(occupant.x, occupant.y, occupant.z):
-                        continue
-                    riding = self.incline_service.position(occupant)
-                    if (
-                        riding
-                        and riding[1] in (0, riding[0].length)
-                        and riding[0].is_whole_step(riding[1])
-                    ):
-                        occupant.landed_from_incline_id = riding[0].id
-                        occupant.incline_id = None
-                        occupant.incline_progress = None
-                        self._persist_client_position(occupant, force=True)
-                        retained_players.append(occupant)
-            if previous is not None and relocate_players:
-                destination = self.platform_service.spawn()
-                for occupant in self.clients.values():
-                    if (
-                        occupant.elevator_id is None
-                        and self.incline_service.position(occupant) is None
-                        and previous.contains(occupant.x, occupant.y, occupant.z)
-                        and (
-                            removed
-                            or not platform.contains(occupant.x, occupant.y, occupant.z)
-                        )
-                    ):
-                        occupant.x, occupant.y, occupant.z = destination
-                        self._persist_client_position(occupant, force=True)
-                        relocated.append(occupant)
-            if removed_support:
-                for occupant in self.clients.values():
-                    if (
-                        self.incline_service.position(occupant) is not None
-                        and self.incline_service.nearest_endpoint(occupant) is None
-                    ):
-                        occupant.x, occupant.y, occupant.z = (
-                            self.platform_service.spawn()
-                        )
-                        occupant.incline_id = None
-                        occupant.incline_progress = None
-                        self._persist_client_position(occupant, force=True)
-                        relocated.append(occupant)
-            self._request_state_save()
-            broadcast = (
-                PlatformRemovePacket(type="platform_remove", platformId=platform.id)
-                if removed
-                else PlatformUpsertPacket(
-                    type="platform_upsert",
-                    platform=rectangle_editor.public_entity(self, platform),
-                )
-            )
-            await self.delivery.broadcast(broadcast)
-            # A client may cancel list travel after this geometry change even
-            # when its authoritative standing cell still exists.
-            for occupant in retained_players:
-                await self.delivery.send(occupant, client_position_packet(occupant))
-            for occupant in relocated:
-                await self.delivery.broadcast(client_position_packet(occupant))
-                await self.item_runtime.sync_carried_items(occupant)
-            message = (
-                f"Deleted {platform.name}."
-                if removed
-                else f"Added {platform.name}."
-                if platform_id is None
-                else rectangle_editor.accepted_field_value(
-                    self, platform, packet.field, values.get(packet.field)
-                )
-                if isinstance(packet, PlatformUpdatePacket) and packet.field is not None
-                else ""
-            )
-            await self.delivery.send(
-                client,
-                PlatformActionResultPacket(
-                    type="platform_action_result",
-                    requestId=packet.requestId,
-                    ok=True,
-                    message=message,
-                    platformId=platform.id,
-                ),
-            )
-        except (ValueError, TypeError) as exc:
-            current = self.platform_service.platforms.get(
-                getattr(packet, "platformId", "")
-            )
-            if current is not None:
-                await self.delivery.send(
-                    client,
-                    PlatformUpsertPacket(
-                        type="platform_upsert",
-                        platform=rectangle_editor.public_entity(self, current),
-                    ),
-                )
-            await self.delivery.send(
-                client,
-                PlatformActionResultPacket(
-                    type="platform_action_result",
-                    requestId=packet.requestId,
-                    ok=False,
-                    message=str(exc),
-                    platformId=getattr(packet, "platformId", None),
-                ),
-            )
-        return True
-
-    def _guard_ridden_incline(self, current: Incline, edited: Incline | None) -> None:
-        """Allow presentation and timing edits while preserving occupied geometry."""
-        if edited is not None and edited.geometry() == current.geometry():
-            return
-        riders = self.incline_service.riders(current.id, self.clients.values())
-        if riders:
-            raise InclineError(f"{riders[0].nickname} is on {current.name}.")
-
-    async def _handle_travelator_packet(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> bool:
-        """Apply authorized belt edits through the shared world save schedule."""
-        if isinstance(packet, TravelatorDeletePacket):
-            await entity_authoring.delete(
-                self,
-                client,
-                self.travelator_authoring_kind,
-                entity_id=packet.travelatorId,
-                expected_revision=packet.expectedRevision,
-                request_id=packet.requestId,
-            )
-            return True
-        if not isinstance(packet, (TravelatorAddPacket, TravelatorUpdatePacket)):
-            return False
-        action: Literal["add", "update"] = (
-            "add" if isinstance(packet, TravelatorAddPacket) else "update"
-        )
-        belt_id = getattr(packet, "travelatorId", None)
-        try:
-            if not self._client_has_permission(client, "world.structure.edit"):
-                raise TravelatorError("Not authorized to edit world travelators.")
-            budget: RateLimitName = (
-                "item_updates"
-                if isinstance(packet, TravelatorUpdatePacket)
-                else "item_changes"
-            )
-            if not self._consume_rate_limit(client, budget):
-                raise TravelatorError(
-                    "You are changing travelators too quickly. Please wait a moment."
-                )
-            if isinstance(packet, TravelatorUpdatePacket):
-                raise TravelatorError("Use the current travelator property editor.")
-            values = packet.model_dump(
-                exclude_none=True, exclude={"type", "requestId", "travelatorId"}
-            )
-            belt = self.travelator_service.add(values)
-            message = f"Added {belt.name}."
-            belt_id = belt.id
-            self._request_state_save()
-            await self.delivery.broadcast(
-                TravelatorUpsertPacket(
-                    type="travelator_upsert",
-                    travelator=builder_list.with_sort_key(belt),
-                )
-            )
-        except TravelatorError as exc:
-            await self.delivery.send(
-                client,
-                TravelatorActionResultPacket(
-                    type="travelator_action_result",
-                    ok=False,
-                    action=action,
-                    message=str(exc),
-                    travelatorId=belt_id,
-                    requestId=packet.requestId,
-                ),
-            )
-            return True
-        await self.delivery.send(
-            client,
-            TravelatorActionResultPacket(
-                type="travelator_action_result",
-                ok=True,
-                action=action,
-                message=message,
-                travelatorId=belt_id,
-                requestId=packet.requestId,
-            ),
-        )
-        return True
-
-    async def _handle_region_packet(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> bool:
-        """Handle permission-gated live named region mutations."""
-
-        if not isinstance(
-            packet,
-            (
-                RegionAddPacket,
-                RegionUpdatePacket,
-                RegionResizePacket,
-                RegionSlidePacket,
-                RegionDeletePacket,
-            ),
-        ):
-            return False
-        action: RegionActionName = (
-            "add"
-            if isinstance(packet, RegionAddPacket)
-            else "update"
-            if isinstance(packet, RegionUpdatePacket)
-            else "resize"
-            if isinstance(packet, RegionResizePacket)
-            else "slide"
-            if isinstance(packet, RegionSlidePacket)
-            else "delete"
-        )
-        if not self._client_has_permission(client, "world.structure.edit"):
-            await self.delivery.send(
-                client,
-                RegionActionResultPacket(
-                    requestId=packet.requestId,
-                    type="region_action_result",
-                    ok=False,
-                    action=action,
-                    message="Not authorized to edit world regions.",
-                ),
-            )
-            return True
-
-        try:
-            if isinstance(packet, RegionAddPacket):
-                region = self.region_service.add_region(client)
-                result_message = f"Added {region.name}."
-            elif isinstance(packet, RegionUpdatePacket) and packet.field is not None:
-                current = self.region_service.regions.get(packet.regionId)
-                if current is None:
-                    raise RegionError("Region not found.")
-                values = rectangle_editor.set_field(
-                    self,
-                    current,
-                    packet.field,
-                    packet.value,
-                    packet.expectedRevision,
-                    packet.operation,
-                )
-                region = self.region_service.update_properties(packet.regionId, values)
-                row = next(
-                    row
-                    for row in rectangle_editor.project(self, region).fields
-                    if row["id"] == packet.field
-                )
-                result_message = str(row.get("displayValue", row.get("value", "")))
-            elif isinstance(packet, RegionUpdatePacket):
-                raise RegionError("Use the current region property editor.")
-            elif isinstance(packet, RegionResizePacket):
-                raise RegionError("Use the current region property editor.")
-            elif isinstance(packet, RegionSlidePacket):
-                raise RegionError("Use the current region property editor.")
-            else:
-                current = self.region_service.regions.get(packet.regionId)
-                if current is None:
-                    raise RegionError("Region not found.")
-                rectangle_editor.check_revision(current, packet.expectedRevision)
-                removed = self.region_service.remove(packet.regionId)
-                self._request_state_save()
-                await self.delivery.broadcast(
-                    RegionRemovePacket(type="region_remove", regionId=removed.id)
-                )
-                await self.delivery.send(
-                    client,
-                    RegionActionResultPacket(
-                        requestId=packet.requestId,
-                        type="region_action_result",
-                        ok=True,
-                        action=action,
-                        message=f"Deleted {removed.name}.",
-                        regionId=removed.id,
-                    ),
-                )
-                return True
-        except (ValueError, TypeError) as exc:
-            current = self.region_service.regions.get(getattr(packet, "regionId", ""))
-            if current is not None:
-                await self.delivery.send(
-                    client,
-                    RegionUpsertPacket(
-                        type="region_upsert",
-                        region=rectangle_editor.public_entity(self, current),
-                    ),
-                )
-            await self.delivery.send(
-                client,
-                RegionActionResultPacket(
-                    requestId=packet.requestId,
-                    type="region_action_result",
-                    ok=False,
-                    action=action,
-                    message=str(exc),
-                ),
-            )
-            return True
-
-        self._request_state_save()
-        await self.delivery.broadcast(
-            RegionUpsertPacket(
-                type="region_upsert",
-                region=rectangle_editor.public_entity(self, region),
-            )
-        )
-        await self.delivery.send(
-            client,
-            RegionActionResultPacket(
-                requestId=packet.requestId,
-                type="region_action_result",
-                ok=True,
-                action=action,
-                message=result_message,
-                regionId=region.id,
-            ),
-        )
-        return True
-
     @staticmethod
     def _format_duration(total_seconds: int) -> str:
         """Format a duration value as compact human-readable text."""
@@ -3701,425 +2920,6 @@ class SignalingServer:
             rejection = "That person could not receive your private message."
         return rejection
 
-    async def _handle_admin_packet(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> bool:
-        """Handle role/user administration packets with permission checks."""
-
-        if not isinstance(
-            packet,
-            (
-                AdminRolesListPacket,
-                AdminRoleCreatePacket,
-                AdminRoleUpdatePermissionsPacket,
-                AdminRoleDeletePacket,
-                AdminUsersListPacket,
-                AdminUserSetRolePacket,
-                AdminUserBanPacket,
-                AdminUserUnbanPacket,
-                AdminUserDeletePacket,
-            ),
-        ):
-            return False
-
-        async def deny(action: AdminActionName, message: str) -> None:
-            await self._send_admin_action_result(
-                client,
-                ok=False,
-                action=action,
-                message=message,
-                request_id=getattr(packet, "requestId", None),
-            )
-
-        role_choices: dict[str, AdminRoleSummary] = {}
-        if isinstance(
-            packet,
-            (
-                AdminRolesListPacket,
-                AdminRoleUpdatePermissionsPacket,
-                AdminRoleDeletePacket,
-                AdminUserSetRolePacket,
-                AdminRoleCreatePacket,
-            ),
-        ) or (isinstance(packet, AdminUsersListPacket) and packet.action == "set_role"):
-            # Another administrator may have changed the actor's role while a
-            # menu was open. Read committed grants before offering or applying a choice.
-            self._refresh_client_permissions(client)
-            for record in self.auth_service.list_roles_with_counts():
-                summary = AdminRoleSummary.model_validate(record)
-                if client.role == "admin" or (
-                    summary.name != "admin"
-                    and set(summary.permissions).issubset(client.permissions or set())
-                ):
-                    role_choices[summary.name] = summary
-
-        roles_by_id = {role.id: role for role in role_choices.values()}
-
-        if isinstance(packet, AdminRolesListPacket):
-            if not (
-                self._client_has_permission(client, "role.manage")
-                or self._client_has_permission(client, "user.change_role")
-            ):
-                await deny("role_update_permissions", "Not authorized.")
-                return True
-            roles = list(role_choices.values())
-            if packet.userId is not None:
-                target = self.auth_service.get_user_by_id(packet.userId)
-                if (
-                    not self._client_has_permission(client, "user.change_role")
-                    or not target
-                    or target.role not in role_choices
-                ):
-                    await deny(
-                        "user_set_role", "That role assignment is outside your grants."
-                    )
-                    return True
-                if self.auth_service.is_last_active_admin(target.role, target.status):
-                    roles = [role for role in roles if role.name == "admin"]
-            elif self._client_has_permission(client, "role.manage"):
-                for choice in roles:
-                    if not choice.deleteAction.unavailableMessage:
-                        choice.replacementRoles = [
-                            name for name in role_choices if name != choice.name
-                        ]
-                        if not choice.replacementRoles:
-                            choice.deleteAction.unavailableMessage = (
-                                "No replacement role available."
-                            )
-            await self.delivery.send(
-                client,
-                AdminRolesListResultPacket(
-                    type="admin_roles_list",
-                    requestId=packet.requestId,
-                    roles=roles,
-                    permissionKeys=self._sorted_permissions(
-                        client.permissions or set()
-                    ),
-                    permissionTooltips=self.auth_service.list_all_permission_descriptions(),
-                    roleActions=ADMIN_ROLE_ACTIONS,
-                ),
-            )
-            return True
-
-        if isinstance(packet, AdminUsersListPacket):
-            action_permissions: dict[str | None, tuple[str, AdminActionName]] = {
-                None: ("user.list", "user_list"),
-                "set_role": ("user.change_role", "user_set_role"),
-                "ban": ("user.ban_unban", "user_ban"),
-                "unban": ("user.ban_unban", "user_unban"),
-                "delete_account": ("account.delete.any", "user_delete"),
-            }
-            required_permission, denied_action = action_permissions[packet.action]
-            if not self._client_has_permission(client, required_permission):
-                await deny(denied_action, "Not authorized.")
-                return True
-            users = self.auth_service.list_users_for_admin()
-            online_user_ids = self._online_user_ids()
-            for entry in users:
-                entry["online"] = str(entry["id"]) in online_user_ids
-            if packet.action == "ban":
-                users = [
-                    entry for entry in users if str(entry.get("status")) == "active"
-                ]
-            elif packet.action == "unban":
-                users = [
-                    entry for entry in users if str(entry.get("status")) == "disabled"
-                ]
-            elif packet.action == "set_role":
-                users = [entry for entry in users if entry.get("role") in role_choices]
-            if packet.action in {"ban", "delete_account"}:
-                users = [
-                    entry
-                    for entry in users
-                    if not self.auth_service.is_last_active_admin(
-                        str(entry["role"]), str(entry["status"])
-                    )
-                ]
-            now_ms = self.auth_service.now_ms()
-            user_summaries = []
-            for entry in users:
-                presence = presence_label(
-                    bool(entry["online"]), int(entry["lastSeenAt"]), now_ms
-                )
-                user_summaries.append(
-                    AdminUserSummary.model_validate(
-                        {
-                            **entry,
-                            "label": f"{entry['username']}, {entry['role']}, {entry['status']}, {presence}",
-                            "deleteConfirmation": account_deletion(
-                                str(entry["username"])
-                            )
-                            if packet.action == "delete_account"
-                            else None,
-                        }
-                    )
-                )
-            await self.delivery.send(
-                client,
-                AdminUsersListResultPacket(
-                    type="admin_users_list",
-                    users=user_summaries,
-                    requestId=packet.requestId,
-                ),
-            )
-            return True
-
-        if isinstance(packet, AdminRoleCreatePacket):
-            if not self._client_has_permission(client, "role.manage"):
-                await deny("role_create", "Not authorized.")
-                return True
-            try:
-                created = self.auth_service.create_role(packet.name)
-            except AuthError as exc:
-                await deny("role_create", str(exc))
-                return True
-            LOGGER.info(
-                "role created actor=%s role=%s", client.user_id, created["name"]
-            )
-            await self._send_admin_action_result(
-                client,
-                ok=True,
-                request_id=packet.requestId,
-                action="role_create",
-                message=f"Created role {created['name']}.",
-            )
-            return True
-
-        if isinstance(packet, AdminRoleUpdatePermissionsPacket):
-            if not self._client_has_permission(client, "role.manage"):
-                await deny("role_update_permissions", "Not authorized.")
-                return True
-            role = roles_by_id.get(packet.roleId)
-            if role is None or not self._client_has_permission(
-                client, packet.permission
-            ):
-                await deny(
-                    "role_update_permissions",
-                    "That permission or role is outside your grants.",
-                )
-                return True
-            enabled = packet.permission in role.permissions
-            if packet.expectedEnabled != enabled:
-                await self._send_admin_action_result(
-                    client,
-                    ok=False,
-                    action="role_update_permissions",
-                    message="This permission changed. Review its current value.",
-                    request_id=packet.requestId,
-                    permission_value=RolePermissionValue(
-                        role=role.name, permission=packet.permission, enabled=enabled
-                    ),
-                )
-                return True
-            enabled = not enabled
-            affected_user_ids = self.auth_service.list_connected_user_ids_for_role(
-                role.name
-            )
-            try:
-                self.auth_service.set_role_permission(
-                    role.name, packet.permission, enabled
-                )
-            except AuthError as exc:
-                await deny("role_update_permissions", str(exc))
-                return True
-            LOGGER.info(
-                "role permission updated actor=%s role=%s permission=%s enabled=%s",
-                client.user_id,
-                role.name,
-                packet.permission,
-                enabled,
-            )
-            await self._sync_permissions_for_user_ids(affected_user_ids)
-            await self._send_admin_action_result(
-                client,
-                ok=True,
-                request_id=packet.requestId,
-                action="role_update_permissions",
-                message=f"Updated permissions for {role.name}.",
-                permission_value=RolePermissionValue(
-                    role=role.name,
-                    permission=packet.permission,
-                    enabled=enabled,
-                ),
-            )
-            return True
-
-        if isinstance(packet, AdminRoleDeletePacket):
-            if not self._client_has_permission(client, "role.manage"):
-                await deny("role_delete", "Not authorized.")
-                return True
-            role = roles_by_id.get(packet.roleId)
-            replacement_role = roles_by_id.get(packet.replacementRoleId)
-            if role is None or replacement_role is None:
-                await deny(
-                    "role_delete", "That role or replacement is outside your grants."
-                )
-                return True
-            try:
-                affected_usernames, replacement = self.auth_service.delete_role(
-                    role.name, replacement_role.name
-                )
-            except AuthError as exc:
-                await deny("role_delete", str(exc))
-                return True
-            affected_ids = [
-                user_id
-                for username in affected_usernames
-                for user_id in [self.auth_service.get_user_id_by_username(username)]
-                if user_id is not None
-            ]
-            await self._sync_permissions_for_user_ids(affected_ids)
-            await self._announce_role_promotions(affected_ids, role, replacement_role)
-            LOGGER.info(
-                "role deleted actor=%s role=%s replacement=%s affected=%d",
-                client.user_id,
-                role.name,
-                replacement,
-                len(affected_usernames),
-            )
-            await self._send_admin_action_result(
-                client,
-                ok=True,
-                request_id=packet.requestId,
-                action="role_delete",
-                message=f"Deleted role {role.name}; reassigned {len(affected_usernames)} users to {replacement}.",
-            )
-            return True
-
-        if isinstance(packet, AdminUserSetRolePacket):
-            if not self._client_has_permission(client, "user.change_role"):
-                await deny("user_set_role", "Not authorized.")
-                return True
-            target_id = packet.userId
-            target = self.auth_service.get_user_by_id(target_id)
-            if target is None:
-                await deny("user_set_role", "This account is no longer available.")
-                return True
-            role = roles_by_id.get(packet.roleId)
-            if role is None or (target.role not in role_choices):
-                await deny(
-                    "user_set_role", "That role assignment is outside your grants."
-                )
-                return True
-            try:
-                username = self.auth_service.set_user_role(
-                    target.username, role.name, actor_user_id=client.user_id
-                )
-            except AuthError as exc:
-                await deny("user_set_role", str(exc))
-                return True
-            if target_id:
-                await self._sync_permissions_for_user_ids([target_id])
-                await self._announce_role_promotions(
-                    [target_id], role_choices[target.role], role
-                )
-            LOGGER.info(
-                "user role changed actor=%s target=%s role=%s",
-                client.user_id,
-                username,
-                role.name,
-            )
-            await self._send_admin_action_result(
-                client,
-                ok=True,
-                request_id=packet.requestId,
-                action="user_set_role",
-                message=f"Set role for {username} to {role.name}.",
-            )
-            return True
-
-        if isinstance(packet, AdminUserBanPacket):
-            if not self._client_has_permission(client, "user.ban_unban"):
-                await deny("user_ban", "Not authorized.")
-                return True
-            target_id = packet.userId
-            target = self.auth_service.get_user_by_id(target_id)
-            if target is None:
-                await deny("user_ban", "This account is no longer available.")
-                return True
-            if target.status != "active":
-                await deny("user_ban", "Account status changed. Refresh the user list.")
-                return True
-            try:
-                username = self.auth_service.set_user_status(
-                    target.username, "disabled"
-                )
-            except AuthError as exc:
-                await deny("user_ban", str(exc))
-                return True
-            if target_id:
-                await self._revoke_user_connections(target_id, "Account is disabled.")
-            LOGGER.info("user banned actor=%s target=%s", client.user_id, username)
-            await self._send_admin_action_result(
-                client,
-                ok=True,
-                request_id=packet.requestId,
-                action="user_ban",
-                message=f"Banned {username}.",
-            )
-            return True
-
-        if isinstance(packet, AdminUserUnbanPacket):
-            if not self._client_has_permission(client, "user.ban_unban"):
-                await deny("user_unban", "Not authorized.")
-                return True
-            target_id = packet.userId
-            target = self.auth_service.get_user_by_id(target_id)
-            if target is None:
-                await deny("user_unban", "This account is no longer available.")
-                return True
-            if target.status != "disabled":
-                await deny(
-                    "user_unban", "Account status changed. Refresh the user list."
-                )
-                return True
-            try:
-                username = self.auth_service.set_user_status(target.username, "active")
-            except AuthError as exc:
-                await deny("user_unban", str(exc))
-                return True
-            if target_id:
-                await self._sync_permissions_for_user_ids([target_id])
-            LOGGER.info("user unbanned actor=%s target=%s", client.user_id, username)
-            await self._send_admin_action_result(
-                client,
-                ok=True,
-                request_id=packet.requestId,
-                action="user_unban",
-                message=f"Unbanned {username}.",
-            )
-            return True
-
-        if isinstance(packet, AdminUserDeletePacket):
-            if not self._client_has_permission(client, "account.delete.any"):
-                await deny("user_delete", "Not authorized.")
-                return True
-            target_id = packet.userId
-            target = self.auth_service.get_user_by_id(target_id)
-            if target is None:
-                await deny("user_delete", "This account is no longer available.")
-                return True
-            try:
-                username = self.auth_service.delete_user(
-                    target.username, actor_user_id=client.user_id
-                )
-            except AuthError as exc:
-                await deny("user_delete", str(exc))
-                return True
-            if target_id:
-                await self._revoke_user_connections(target_id, "Account deleted.")
-            LOGGER.info("user deleted actor=%s target=%s", client.user_id, username)
-            await self._send_admin_action_result(
-                client,
-                ok=True,
-                request_id=packet.requestId,
-                action="user_delete",
-                message=f"Deleted account {username}.",
-            )
-            return True
-
-        return True
-
     def _can_manage_checkpoint(self, client: ClientConnection, action: str) -> bool:
         """Check both operation authority and required preview visibility."""
 
@@ -4235,12 +3035,76 @@ class SignalingServer:
     async def _handle_message(self, client: ClientConnection, raw_message: str) -> None:
         """Decode, validate, and route one inbound client packet."""
 
-        if client.revoked:
+        if client.revoked or client.session_replaced:
             return
         try:
             payload = json.loads(raw_message)
         except json.JSONDecodeError:
             PACKET_LOGGER.warning("non-json packet from id=%s", client.id)
+            return
+
+        custom = self.item_runtime.packet_schemas.find(
+            payload.get("type") if isinstance(payload, dict) else None
+        )
+        if custom is not None:
+            correlation = payload.get("requestId")
+            correlation = (
+                correlation
+                if isinstance(correlation, str) and 1 <= len(correlation) <= 128
+                else None
+            )
+            try:
+                custom_packet = custom.model.model_validate(payload)
+            except ValidationError as exc:
+                PACKET_LOGGER.warning(
+                    "invalid registered packet from id=%s: %s", client.id, exc
+                )
+                await self.item_runtime.send_result(
+                    client,
+                    False,
+                    "use",
+                    "Submit a valid item action.",
+                    request_id=correlation,
+                )
+                return
+            if not client.authenticated:
+                await self.delivery.send(
+                    client,
+                    AuthResultPacket(
+                        type="auth_result",
+                        ok=False,
+                        message="Authenticate before sending gameplay actions.",
+                    ),
+                )
+                return
+            if not client.world_ready:
+                return
+            async with self._world_gate.operation(exclusive=False):
+                if (
+                    client.revoked
+                    or client.session_replaced
+                    or not client.authenticated
+                    or not client.world_ready
+                ):
+                    return
+                if not self._client_has_permission(client, custom.permission):
+                    await self.item_runtime.send_result(
+                        client,
+                        False,
+                        "use",
+                        "Not authorized to use this action.",
+                        request_id=correlation,
+                    )
+                elif not self._consume_rate_limit(client, custom.rate_limit):
+                    await self.item_runtime.send_result(
+                        client,
+                        False,
+                        "use",
+                        "You are using this action too quickly.",
+                        request_id=correlation,
+                    )
+                else:
+                    await custom.handler(client, custom_packet)
             return
 
         try:
@@ -4397,27 +3261,8 @@ class SignalingServer:
             )
             return
 
-        if isinstance(packet, EffectEditorPacket):
+        if isinstance(packet, EffectEditorPacket) and packet.target == "voice":
             await effect_editor.handle(self, client, packet)
-            return
-
-        if isinstance(packet, WorldReadoutPacket):
-            await self.delivery.send(client, readout(self, client, packet))
-            return
-
-        if isinstance(packet, LocatePacket):
-            result = locate(
-                client,
-                packet.kind,
-                self.clients.values(),
-                self.items.values(),
-            )
-            if result.target is not None:
-                target = result.target
-                target.description = readout_entry(
-                    self, client, packet.kind, target.id, target.x, target.y, target.z
-                ).description
-            await self.delivery.send(client, result)
             return
 
         checkpoint = isinstance(
@@ -4467,72 +3312,63 @@ class SignalingServer:
             else:
                 await self._handle_world_packet(client, packet)
 
+    @property
+    def grid_name(self) -> str:
+        """Read the title from its authoritative settings owner."""
+        return self.grid_settings.grid_name
+
+    @property
+    def welcome_message(self) -> str:
+        """Read the description from its authoritative settings owner."""
+        return self.grid_settings.welcome_message
+
+    @property
+    def motd(self) -> str:
+        """Read the current message without a second mutable settings copy."""
+        return self.grid_settings.motd
+
     def _apply_grid_settings(self) -> None:
-        """Apply durable settings to the live services that consume them."""
-        values = self.grid_settings.values()
-        self.grid_name = values["gridName"]
-        self.welcome_message = values["welcomeMessage"]
-        self.motd = values["motd"]
+        """Apply accepted settings to services with their own derived projections."""
         self.world_store.source_grid = self.grid_name
         self.platform_service.set_start_square(self.grid_settings.start_square)
-
-    async def _handle_grid_settings(
-        self, client: ClientConnection, packet: GridSettingsPacket
-    ) -> None:
-        """Recheck the actor's current grant and accept one versioned settings edit."""
-        result = GridSettingsResultPacket(
-            requestId=packet.requestId,
-            action=packet.action,
-            ok=False,
-            message="Not authorized to edit grid settings.",
-        )
-        self._refresh_client_permissions(client)
-        if not self._client_has_permission(client, "server.manage_settings"):
-            await self.delivery.send(client, result)
-            return
-        result.message = "Grid settings."
-        result.ok = True
-        if packet.action == "set":
-            try:
-                if (
-                    self.world_store.original_state_file
-                    and self.grid_settings.path is None
-                ):
-                    raise ValueError("Grid settings storage is unavailable.")
-                value = self.grid_settings.set(
-                    packet.field or "", packet.value, packet.expectedRevision
-                )
-                self._apply_grid_settings()
-                field = next(
-                    entry
-                    for entry in self.grid_settings.fields()
-                    if entry["id"] == packet.field
-                )
-                result.message = f"{field['label']}: {value or 'blank'}."
-                if packet.field in {"gridName", "welcomeMessage"}:
-                    await self._publish_grid_branding()
-            except ValueError as exc:
-                result.ok = False
-                result.message = str(exc)
-            except OSError:
-                LOGGER.exception("grid settings save failed actor=%s", client.user_id)
-                result.ok = False
-                result.message = "Grid settings could not be saved. Please try again."
-        result.revision = self.grid_settings.revision
-        result.fields = self.grid_settings.fields()
-        result.values = self.grid_settings.values()
-        await self.delivery.send(client, result)
 
     async def _handle_world_packet(
         self, client: ClientConnection, packet: ClientPacket
     ) -> None:
         """Serialize gameplay mutations with checkpoint publication and restore."""
 
-        if client.revoked:
+        if (
+            client.revoked
+            or client.session_replaced
+            or not client.authenticated
+            or not client.world_ready
+        ):
             return
 
-        if isinstance(packet, GridSettingsPacket):
-            await self._handle_grid_settings(client, packet)
+        if await self._world_handlers.handle(client, packet):
+            return
+
+        if isinstance(packet, EffectEditorPacket):
+            await effect_editor.handle(self, client, packet)
+            return
+
+        if isinstance(packet, WorldReadoutPacket):
+            await self.delivery.send(client, readout(self, client, packet))
+            return
+
+        if isinstance(packet, LocatePacket):
+            located = locate(
+                client,
+                packet.kind,
+                self.clients.values(),
+                self.items.values(),
+            )
+            if located.target is not None:
+                target = located.target
+                target.description = readout_entry(
+                    self, client, packet.kind, target.id, target.x, target.y, target.z
+                ).description
+            await self.delivery.send(client, located)
             return
 
         if isinstance(packet, SoundLibraryRequest):
@@ -4569,94 +3405,6 @@ class SignalingServer:
             position_packet = client_position_packet(client)
             await self.delivery.send(client, position_packet)
             await self.delivery.broadcast(position_packet, exclude=client)
-            return
-
-        if await self._handle_admin_packet(client, packet):
-            return
-
-        if isinstance(packet, BuilderAuthoringPacket):
-            await builder_authoring.handle(self, client, packet)
-            return
-        if isinstance(packet, DoorActionPacket):
-            try:
-                if packet.action not in {
-                    "interact",
-                    "remove",
-                    "keypad_digit",
-                    "keypad_submit",
-                    "keypad_cancel",
-                }:
-                    raise StructureError(
-                        "Use the current door controls or property editor."
-                    )
-                if packet.action in {"interact", "remove"} and packet.revision is None:
-                    raise StructureError(
-                        "Door changed. Review its current controls and try again."
-                    )
-                if not self._consume_rate_limit(client, "item_updates"):
-                    raise StructureError(
-                        "You are changing doors too quickly. Please wait."
-                    )
-                result = await self.door_runtime.handle(
-                    client,
-                    packet,
-                    can_edit=lambda: self._client_has_permission(
-                        client, "world.structure.edit"
-                    ),
-                )
-            except StructureError as exc:
-                result = DoorActionResultPacket(
-                    type="door_action_result",
-                    ok=False,
-                    action=packet.action,
-                    message=str(exc),
-                    structureId=packet.structureId,
-                    doorId=packet.doorId,
-                    requestId=packet.requestId,
-                    keypadSessionId=packet.keypadSessionId,
-                )
-            await self.delivery.send(client, result)
-            return
-        if await self._handle_structure_packet(client, packet):
-            return
-
-        if await self._handle_region_packet(client, packet):
-            return
-
-        if isinstance(packet, TravelatorAuthoringPacket):
-            await entity_authoring.handle(
-                self,
-                client,
-                self.travelator_authoring_kind,
-                packet,
-                packet.travelatorId,
-            )
-            return
-
-        if isinstance(packet, InclineAuthoringPacket):
-            await entity_authoring.handle(
-                self, client, self.incline_authoring_kind, packet, packet.inclineId
-            )
-            return
-
-        if isinstance(packet, InclineDeletePacket):
-            await entity_authoring.delete(
-                self,
-                client,
-                self.incline_authoring_kind,
-                entity_id=packet.inclineId,
-                expected_revision=packet.expectedRevision,
-                request_id=packet.requestId,
-            )
-            return
-
-        if await self._handle_travelator_packet(client, packet):
-            return
-
-        if await self._handle_platform_packet(client, packet):
-            return
-
-        if await self._handle_ambiance_packet(client, packet):
             return
 
         if isinstance(packet, MovePacket):

@@ -12,7 +12,8 @@ import uuid
 from pydantic import ValidationError
 
 from .client import ClientConnection
-from .models import CARDINAL_VECTORS, COORDINATE_LIMIT, Incline
+from .protocol_models.common import CARDINAL_VECTORS, COORDINATE_LIMIT
+from .protocol_models.spaces import Incline
 from .platform_service import PlatformService
 from .structure_service import own_floor_edges
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic

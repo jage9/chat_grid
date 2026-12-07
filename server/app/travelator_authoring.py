@@ -7,15 +7,14 @@ from pydantic import ValidationError
 
 from .builder_catalog import builder_catalog
 from .entity_authoring import AuthoredKind, draft_values
-from .models import (
-    CARDINAL_VECTORS as _DIRECTIONS,
-    COORDINATE_LIMIT,
-    Travelator,
+from .protocol_models.builder import (
     TravelatorActionResultPacket,
     TravelatorAuthoringResultPacket,
     TravelatorRemovePacket,
     TravelatorUpsertPacket,
 )
+from .protocol_models.common import CARDINAL_VECTORS as _DIRECTIONS, COORDINATE_LIMIT
+from .protocol_models.spaces import Travelator
 from .property_controls import resolve_adjustment, stepped_number
 from .travelator_service import TravelatorError, TravelatorService
 

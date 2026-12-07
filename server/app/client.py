@@ -8,7 +8,7 @@ from typing import Literal
 
 from websockets.asyncio.server import ServerConnection
 
-from .models import FacingDeg
+from .protocol_models.common import FacingDeg
 
 RateLimitName = Literal["chat", "piano", "item_changes", "item_updates"]
 

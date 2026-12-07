@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ....network_security import validate_media_reference
-from ....models import WorldItem
+from ....protocol_models.items import WorldItem
 from ...sound_policy import enforce_max_length, normalize_sound_reference
 from ...helpers import keep_only_known_params
 from .definition import CHANNEL_OPTIONS, PARAM_KEYS

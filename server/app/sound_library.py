@@ -19,6 +19,12 @@ from uuid import uuid4
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
+from .protocol_models.library import (
+    MAX_CHUNK_BYTES as MAX_CHUNK_BYTES,
+    SoundLibraryRequest as SoundLibraryRequest,
+    SoundLibraryResult as SoundLibraryResult,
+    SoundLibraryUpdate as SoundLibraryUpdate,
+)
 
 from .sound_sources import (
     MAX_PLAYLIST_BYTES,
@@ -35,13 +41,13 @@ from .sound_sources import (
 )
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
+
 LINK_PERMISSION = "world.sound.link"
 UPLOAD_PERMISSION = "world.sound.upload"
 if TYPE_CHECKING:
     from .item_service import ItemService
 
 DEFAULT_UPLOAD_BYTES = 25_000_000
-MAX_CHUNK_BYTES = 192 * 1024
 MAX_CATALOG_BYTES = 512_000
 UPLOAD_TIMEOUT = 300
 LOGGER = logging.getLogger("chgrid.server.sounds")
@@ -147,58 +153,6 @@ def normalize_radio_sources(
     return normalized, [
         resource.model_dump(exclude_none=True) for resource in resources.values()
     ]
-
-
-class SoundLibraryRequest(BaseModel):
-    """Ask for an applicable picker or apply a resource management action."""
-
-    type: Literal["sound_library"]
-    requestId: str = Field(min_length=1, max_length=100)
-    action: Literal[
-        "list",
-        "add_link",
-        "rename",
-        "replace_link",
-        "replace_all",
-        "remove",
-        "test",
-        "begin_upload",
-        "upload_chunk",
-        "finish_upload",
-        "cancel_upload",
-    ]
-    purpose: Literal["one-shot", "continuous", "ambiance", "manage"] = "manage"
-    soundId: str | None = Field(default=None, max_length=96)
-    replacementId: str | None = Field(default=None, max_length=96)
-    name: str | None = Field(default=None, max_length=120)
-    url: str | None = Field(default=None, max_length=MAX_URL_LENGTH)
-    kind: SoundKind | None = None
-    filename: str | None = Field(default=None, max_length=255)
-    uploadId: str | None = Field(default=None, max_length=64)
-    data: str | None = Field(default=None, max_length=MAX_CHUNK_BYTES * 4 // 3)
-
-
-class SoundLibraryResult(BaseModel):
-    """Report a library action and any current, permitted picker choices."""
-
-    type: Literal["sound_library_result"] = "sound_library_result"
-    requestId: str
-    ok: bool = True
-    message: str = ""
-    sounds: list[dict] | None = None
-    canAddLink: bool | None = None
-    canUpload: bool | None = None
-    maxUploadBytes: int | None = None
-    soundId: str | None = None
-    uploadId: str | None = None
-    chunkBytes: int | None = None
-
-
-class SoundLibraryUpdate(BaseModel):
-    """Replace the playback catalog from one canonical server snapshot."""
-
-    type: Literal["sound_library_update"] = "sound_library_update"
-    sounds: list[dict]
 
 
 @dataclass

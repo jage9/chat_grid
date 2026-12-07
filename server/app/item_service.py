@@ -20,7 +20,8 @@ from .item_geometry import (
 from .elevator_geometry import parse_stops, validate_shaft_support
 from .items.types.elevator.validator import validate_update as validate_elevator_update
 from .items.types.teleporter.validator import format_destination, parse_destination
-from .models import EffectStage, PersistedWorldItem, WorldItem
+from .protocol_models.audio import EffectStage
+from .protocol_models.items import PersistedWorldItem, WorldItem
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 

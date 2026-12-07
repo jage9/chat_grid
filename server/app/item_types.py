@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from .models import ItemInteractionAction, ItemInteractionView, WorldItem
+from .protocol_models.items import ItemInteractionAction, ItemInteractionView, WorldItem
 
 
 @dataclass(frozen=True)
@@ -28,6 +28,7 @@ class ItemTypeHandler:
 
     validate_update: Callable[[WorldItem, dict], dict]
     use: Callable[[WorldItem, str, Callable[[dict], str]], ItemUseResult]
+    project_display: Callable[[WorldItem], dict[str, str]] | None = None
     interact: (
         Callable[[WorldItem, ItemInteractionAction, str | None], ItemInteractionResult]
         | None
