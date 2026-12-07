@@ -290,7 +290,7 @@ describe('other elevator passengers', () => {
 describe('travelator position audio', () => {
   it('renders the shared server recordings with centered actor feedback and spatial peer output', async () => {
     const { handler, playSample, playWorldSound } = setupRemoteMovement();
-    await handler(incomingMessageSchema.parse(movementSounds.step));
+    await handler(incomingMessageSchema.parse({ ...movementSounds.step, playbackId: 'actor-step', acousticAdmission: 'denied' }));
     expect(playSample).toHaveBeenCalledWith(movementSounds.step.sound, movementSounds.step.gain);
     await handler(incomingMessageSchema.parse({...movementSounds.entrance,actorId:'peer-1'}));
     expect(playWorldSound).toHaveBeenCalledWith(movementSounds.entrance.sound,expect.objectContaining({x:3,gain:movementSounds.entrance.gain}));

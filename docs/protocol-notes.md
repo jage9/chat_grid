@@ -596,8 +596,18 @@ decorated by the delivery layer with a server-issued opaque `playbackId`,
 placement. The browser starts from that plan without a startup request roundtrip.
 It sends `world_sound_interest` with `action: begin` before decoding, then
 `action: release` when the owned sample or complete announcement sequence ends.
-The grid replies with `world_sound_interest_result` (`playbackId`, `action`,
-`accepted`); a denied begin cancels any pending or started playback.
+Only a rejected begin receives `world_sound_interest_result` (`playbackId`,
+`action: begin`, `accepted: false`), cancelling pending or started playback.
+Successful claims and all releases have no acknowledgement. A successful begin
+still projects the current authoritative plan, since geometry can change before
+the claim arrives. Releasing an active lease sends an ordered acoustic removal
+so that an older queued upsert cannot leave a retired anchor on the device.
+
+Geometrically out-of-range recipients receive no sound event or ticket. In-range
+sources remain admitted even at zero transmission. Actor-local feedback still
+arrives, without a ticket; neither it nor denied events send begin/release
+requests. An accepted event that cannot play (muted layer, unavailable asset)
+does release its pending ticket.
 
 Claims are scoped to an authenticated current connection and an ID actually
 issued to it. Repeated begin/release are idempotent. A connection may own 4096
@@ -617,6 +627,10 @@ while the lease remains active through reentry.
 Coordinates never serve as playback identity. Actor-local movement feedback is
 nonspatial device playback and requires no world-spatial lease. Its existing
 layer preference behavior is retained.
+
+WebSocket packets use compact JSON without separator whitespace. Typed packets
+serialize directly; user text containing an isolated Unicode surrogate falls
+back to escaped JSON so the socket can still encode it safely.
 
 
 ### Environmental effect profiles

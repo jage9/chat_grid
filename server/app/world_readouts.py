@@ -295,6 +295,8 @@ def project_arrival(
     server: SignalingServer, actor: ClientConnection, event: object
 ) -> LocationArrivalPacket | None:
     """Project only the moved recipient, remembering feature identities server-side."""
+    if isinstance(event, BroadcastPositionPacket) and event.id != actor.id:
+        return None
     if isinstance(event, TeleportTransitionPacket):
         if event.phase not in ("complete", "cancel"):
             return None

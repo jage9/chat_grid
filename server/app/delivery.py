@@ -9,6 +9,8 @@ import inspect
 from collections.abc import Awaitable, Coroutine, Sequence
 from typing import Callable, Protocol, TypeVar
 
+from pydantic import BaseModel
+from pydantic_core import PydanticSerializationError
 from websockets.asyncio.server import ServerConnection
 
 from .client import ClientConnection
@@ -46,12 +48,18 @@ class WebsocketTransport:
             LOGGER.debug("send skipped: client %s has no websocket", client.id)
             return False
         try:
-            if hasattr(packet, "model_dump"):
-                data = packet.model_dump(exclude_none=True)
+            if isinstance(packet, BaseModel):
+                try:
+                    encoded = packet.model_dump_json(exclude_none=True)
+                except PydanticSerializationError:
+                    # JSON can escape isolated surrogates accepted in user text.
+                    encoded = json.dumps(
+                        packet.model_dump(exclude_none=True), separators=(",", ":")
+                    )
             else:
-                data = packet
+                encoded = json.dumps(packet, separators=(",", ":"))
             async with asyncio.timeout(self.send_timeout_seconds):
-                await client.websocket.send(json.dumps(data))
+                await client.websocket.send(encoded)
             return True
         except TimeoutError:
             LOGGER.warning("send timed out; dropping stalled client %s", client.id)
@@ -142,7 +150,7 @@ class Delivery:
         self._transforms: dict[
             type,
             tuple[
-                Callable[[ClientConnection, object], object],
+                Callable[[ClientConnection, object], object | None],
                 Callable[[ClientConnection, object, bool], None] | None,
             ],
         ] = {}
@@ -150,10 +158,10 @@ class Delivery:
     def register_transform(
         self,
         packet_types: tuple[type, ...],
-        transform: Callable[[ClientConnection, object], object],
+        transform: Callable[[ClientConnection, object], object | None],
         on_result: Callable[[ClientConnection, object, bool], None] | None = None,
     ) -> None:
-        """Decorate selected outgoing events before their first recipient write."""
+        """Decorate or suppress an event before its recipient write and projections."""
         for packet_type in packet_types:
             if packet_type in self._transforms:
                 raise ValueError("A packet type already has an outgoing transform.")
@@ -209,6 +217,7 @@ class Delivery:
         roster_member: bool,
     ) -> bool:
         written = []
+        completed = False
         async with client.delivery_lock:
             if barrier is not None:
                 await barrier.wait()
@@ -219,20 +228,25 @@ class Delivery:
                     and not isinstance(packet, SessionReplacedPacket)
                 ):
                     break
-                if not self._eligible(
-                    client, packet, roster_member
-                ) or not await self._write(client, packet):
+                if not self._eligible(client, packet, roster_member):
                     break
+                delivered = await self._write(client, packet)
+                if delivered is False:
+                    break
+                if delivered is None:
+                    continue
                 written.append(packet)
                 await self._project_ordered(client, packet, roster_member)
+            else:
+                completed = True
         # Runtime lifecycle projections may themselves send or broadcast packets.
         for packet in written:
             if self._eligible(client, packet, roster_member):
                 await self._project(client, packet, roster_member)
-        return len(written) == len(packets)
+        return completed
 
     async def try_send(self, client: ClientConnection, packet: object) -> bool:
-        """Report whether a targeted packet's socket write completed."""
+        """Report whether a packet was handled, including intentional suppression."""
         self._prepare(packet)
         return await asyncio.create_task(self._queued_write(client, (packet,)))
 
@@ -249,9 +263,11 @@ class Delivery:
             not roster_member or self.roster.get(client.websocket) is client
         )
 
-    async def _write(self, client: ClientConnection, packet: object) -> bool:
+    async def _write(self, client: ClientConnection, packet: object) -> bool | None:
         transform = self._transforms.get(type(packet))
         outgoing = transform[0](client, packet) if transform is not None else packet
+        if outgoing is None:
+            return None
         delivered = False
         try:
             delivered = await self.transport.deliver(client, outgoing)

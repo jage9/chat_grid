@@ -28,7 +28,6 @@ type MessageHandlerDeps = {
   setMovementTickMs: (value: number) => void;
   setMovementPolicy?: (policy: MovementPolicy) => void;
   handleWorldSoundInterest?: (message: Extract<IncomingMessage, { type: 'world_sound_interest_result' }>) => void;
-  releaseWorldSound?: (playbackId: string) => void;
   setWorldAcoustics?: (message: Extract<IncomingMessage, { type: 'world_acoustics' }>) => void;
   setVoiceAcoustics?: (message: Extract<IncomingMessage, { type: 'voice_acoustics' }>) => void;
   setConnecting: (value: boolean) => void;
@@ -280,7 +279,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         break;
       case 'world_sound':
         if (message.actorId === deps.state.player.id) {
-          if (message.playbackId) deps.releaseWorldSound?.(message.playbackId);
           if (message.localFeedback || deps.getAudioLayers().world) {
             if (deps.playLocalWorldSound) deps.playLocalWorldSound(deps.resolveIncomingSoundUrl(message.sound), message);
             else deps.playSample(deps.resolveIncomingSoundUrl(message.sound), message.gain ?? 1);
