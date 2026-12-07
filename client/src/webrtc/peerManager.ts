@@ -323,9 +323,10 @@ export class PeerManager {
   refreshVoiceMutes(): void {
     for (const peer of this.peers.values()) {
       peer.voiceMuted = this.voiceMuteResolver(peer);
-      if (peer.voiceMuted && peer.gain) {
-        peer.gain.gain.cancelScheduledValues(0);
-        peer.gain.gain.value = 0;
+      const muteTarget = peer.preferenceGain ?? peer.gain;
+      if (peer.voiceMuted && muteTarget) {
+        muteTarget.gain.cancelScheduledValues(0);
+        muteTarget.gain.value = 0;
       }
     }
   }

@@ -1,3 +1,4 @@
+import { itemAudioId } from './worldAudioIdentity';
 import { createMediaAdapter, type MediaAdapter } from './mediaAdapter';
 import { updateSourceEffects, disconnectSourceEffects } from './sourceEffects';
 import { audioDiagnostics } from './diagnostics';
@@ -260,7 +261,7 @@ export class RadioStationRuntime {
       const stages = resolveEffectChain(item.params.emitEffects, item.params.mediaEffect, item.params.mediaEffectValue);
       this.applyEffects(output, audioCtx, stages);
       if (!sound || !enabled) {
-        output.gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.05);
+        renderSource(output, audioCtx, null, { gain: 1, lowpassHz: 20_000 }, 0.05 / 3);
         continue;
       }
       const spatialConfig = this.getSpatialConfig(item);
@@ -494,7 +495,7 @@ export class RadioStationRuntime {
 
     const { gain, occlusionFilter, panner } = createSourceRenderer(
       audioCtx, this.audio.getOutputDestinationNode() ?? audioCtx.destination, 'item',
-      { id: `item:${item.id}:radio`, ownerId: item.id, assetId: soundUrl, timelineId: sourceKey, layer: 'media' },
+      { id: `item:${item.id}:radio`, ownerId: item.id, assetId: soundUrl, timelineId: sourceKey, acousticAnchorId: itemAudioId(item.id), layer: 'media' },
     );
     const effectInput = audioCtx.createGain();
     const channelSource = connectRadioChannelSource(audioCtx, shared.source, channel, effectInput);

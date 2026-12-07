@@ -1,3 +1,4 @@
+import { itemAudioId } from './worldAudioIdentity';
 import { createMediaAdapter, type MediaAdapter } from './mediaAdapter';
 import { updateSourceEffects, disconnectSourceEffects } from './sourceEffects';
 import { audioDiagnostics } from './diagnostics';
@@ -237,7 +238,7 @@ export class ItemEmitRuntime {
       const effectInput = audioCtx.createGain();
       const { gain, occlusionFilter, panner } = createSourceRenderer(
         audioCtx, this.audio.getOutputDestinationNode() ?? audioCtx.destination, 'item',
-        { id: `item:${item.id}:emit`, ownerId: item.id, assetId: soundUrl, timelineId: managed ? sourceKey : `emit:${item.id}`, layer: 'item' },
+        { id: `item:${item.id}:emit`, ownerId: item.id, assetId: soundUrl, timelineId: managed ? sourceKey : `emit:${item.id}`, acousticAnchorId: itemAudioId(item.id), layer: 'item' },
       );
       source.connect(effectInput);
       const stages = resolveEffectChain(item.params.emitEffects, item.params.emitEffect, item.params.emitEffectValue);
@@ -391,7 +392,7 @@ export class ItemEmitRuntime {
     for (const [itemId, output] of this.outputs.entries()) {
       const item = items.get(itemId);
       if (!item) {
-        output.gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.05);
+        renderSource(output, audioCtx, null, { gain: 1, lowpassHz: 20_000 }, 0.05 / 3);
         continue;
       }
       const stages = resolveEffectChain(item.params.emitEffects, item.params.emitEffect, item.params.emitEffectValue);

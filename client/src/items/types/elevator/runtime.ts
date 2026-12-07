@@ -1,3 +1,4 @@
+import { itemAudioId } from '../../../audio/worldAudioIdentity';
 import { createMediaAdapter, type MediaAdapter } from '../../../audio/mediaAdapter';
 import { hearingRadius, type WorldItem } from '../../../state/gameState';
 import { AudioEngine } from '../../../audio/audioEngine';
@@ -122,7 +123,7 @@ export class ElevatorAudioRuntime {
       const destination = this.audio.getOutputDestinationNode() ?? audioCtx.destination;
       const { gain, occlusionFilter, panner } = createSourceRenderer(audioCtx, destination, 'item', {
         id: `elevator:${item.id}`, ownerId: item.id, assetId: CABIN_SOUND_PATH,
-        timelineId: `elevator:${item.id}`, layer: 'item',
+        timelineId: `elevator:${item.id}`, acousticAnchorId: itemAudioId(item.id, 'cabin'), layer: 'item',
       });
       source.connect(sourceRendererInput(gain));
       const startAtRandomOffset = (): boolean => {

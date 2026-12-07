@@ -191,3 +191,27 @@ it('cancels held, releasing and drum resources when the source owner is released
   expect(vi.getTimerCount()).toBe(0);
   expect(spatial.disconnectSpatialPanner).toHaveBeenCalledTimes(2);
 });
+
+it('shares co-located held, releasing and drum voices while preserving independent envelopes and owners', () => {
+  const context = createContext(); const synth = new PianoSynth();
+  const position = { x: 2, y: 0, z: 0, acousticZoneId: 'floor:0', acousticAnchorId: 'item:piano:instrument' };
+  const source = { x: 2, y: 0, z: 0, range: 20, getPosition: () => position };
+  const play = (key: string, instrument: 'piano' | 'drum_kit', useTransmission = true) => synth.noteOn(key, 'owner', 60, instrument, 'poly', 1, 22, 12, 68,
+    { audioCtx: context, destination: context.destination }, { ...source, useTransmission });
+  play('held', 'piano'); play('released', 'piano'); play('drum', 'drum_kit');
+  synth.noteOff('released');
+  expect(sourceRegistry(context).sources.size).toBe(1);
+  expect(spatial.createSpatialPanner).toHaveBeenCalledTimes(1);
+  spatial.resolveSpatialMix.mockClear();
+  synth.updateSpatialAudio({ x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' }, () => ({ gain: 0.4, lowpassHz: 900 }));
+  expect(spatial.resolveSpatialMix).toHaveBeenCalledOnce();
+  vi.advanceTimersByTime(5000);
+  expect(sourceRegistry(context).sources.size).toBe(1);
+  expect(spatial.disconnectSpatialPanner).not.toHaveBeenCalled();
+  play('monitor', 'piano', false);
+  expect(sourceRegistry(context).sources.size).toBe(2);
+  sourceRegistry(context).releaseOwner('owner');
+  expect(sourceRegistry(context).sources.size).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(spatial.disconnectSpatialPanner).toHaveBeenCalledTimes(2);
+});

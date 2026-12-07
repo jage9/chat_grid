@@ -212,7 +212,7 @@ export class AmbianceRuntime {
         if (output) {
           const now = this.audio.context.currentTime;
           if (output.silentUntil === undefined) {
-            output.gain.gain.setTargetAtTime(0, now, SPATIAL_TIME_CONSTANT_SECONDS);
+            renderSource(output, this.audio.context, null, { gain: 1, lowpassHz: 20_000 }, SPATIAL_TIME_CONSTANT_SECONDS);
             output.silentUntil = now + SPATIAL_TIME_CONSTANT_SECONDS * 6;
           }
           if (now < output.silentUntil) activeIds.add(region.id);
@@ -319,7 +319,7 @@ export class AmbianceRuntime {
     try {
       ({ gain, occlusionFilter, panner } = createSourceRenderer(
         context, this.audio.getOutputDestinationNode() ?? context.destination, 'ambiance',
-        { id: `ambiance:${region.id}`, ownerId: region.id, assetId: type.url, timelineId: type.url, layer: 'world' },
+        { id: `ambiance:${region.id}`, ownerId: region.id, assetId: type.url, timelineId: type.url, acousticAnchorId: ambianceAudioId(region.id), layer: 'world' },
       ));
 
       media = this.mediaSources.get(type.url);

@@ -7,6 +7,7 @@ export const WORLD_FOOTSTEP_GAIN = motionAudio.gain;
 
 export type WorldSoundSource = SpatialAudioPosition & {
   itemId?: string; gain?: number; range?: number;
+  sourceEnvironmentId?: string | null; listenerEnvironmentId?: string | null; localFeedback?: boolean;
   playbackId?: string;
   acousticAdmission?: 'accepted' | 'denied';
   acousticPlan?: WorldAcousticsMessage['upserts'][number] | null;

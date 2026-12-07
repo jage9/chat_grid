@@ -1,3 +1,6 @@
+import { voiceAudioId } from './worldAudioIdentity';
+import type { EnvironmentSelection } from './environmentGraph';
+import type { SourceIdentity } from './sourceRegistry';
 import { sourceRegistry } from './sourceRegistry';
 import { audioDiagnostics } from './diagnostics';
 import { createSourceRenderer, disconnectSourceRenderer, sourceRendererInput, ownSourceRenderer, renderSource, type SourceRenderer } from './sourceRenderer';
@@ -32,6 +35,7 @@ export type SpatialPeerRuntime = {
   acousticGain?: number;
   occlusionLowpassHz?: number;
   listenGain?: number;
+  preferenceGain?: GainNode;
   voiceMuted?: boolean;
   gain?: GainNode;
   occlusionFilter?: BiquadFilterNode;
@@ -51,7 +55,7 @@ type SoundSpec = {
 type OutputMode = 'stereo' | 'mono';
 export type SpatialAudioPosition = { x: number; y: number; z: number; acousticZoneId: string; acousticAnchorId?: string };
 
-type SpatialSamplePosition = SpatialAudioPosition & { itemId?: string };
+type SpatialSamplePosition = SpatialAudioPosition & { itemId?: string; environmentSelection?: { sourceEnvironmentId?: string | null; listenerEnvironmentId?: string | null } };
 
 export type SpatialSampleLoop = {
   updateSource: (position: SpatialAudioPosition) => void;
@@ -88,6 +92,7 @@ export class AudioEngine {
   private worldTransitionGain = 1;
   private worldTransitionRamp: { from: number; to: number; start: number; end: number } | null = null;
   private readonly decodedAssets = new DecodedAssets();
+  private localPlaybackGeneration = 0;
   private readonly activeSpatialSamples = new Set<ActiveSpatialSampleRuntime>();
   private readonly peerAttachments = new WeakMap<SpatialPeerRuntime, symbol>();
   private readonly spatialUpdaters = new Set<() => void>();
@@ -353,7 +358,17 @@ export class AudioEngine {
 
     const sourceNode = this.audioCtx.createMediaStreamSource(stream);
     const identity = peer.id ? `voice:${peer.id}` : sourceRegistry(this.audioCtx).allocateId();
-    const renderer = createSourceRenderer(this.audioCtx, this.worldGainNode ?? this.masterGainNode ?? this.audioCtx.destination, undefined, { id: identity, ownerId: peer.id ?? identity, timelineId: identity, layer: 'voice' });
+    const preferenceGain = this.audioCtx.createGain();
+    preferenceGain.gain.value = peer.voiceMuted ? 0 : peer.listenGain ?? 1;
+    preferenceGain.connect(this.worldGainNode ?? this.masterGainNode ?? this.audioCtx.destination);
+    let renderer: SourceRenderer;
+    try {
+      renderer = createSourceRenderer(this.audioCtx, preferenceGain, undefined, { id: identity, ownerId: peer.id ?? identity, timelineId: identity, acousticAnchorId: peer.id ? voiceAudioId(peer.id) : undefined, layer: 'voice' });
+    } catch (error) {
+      preferenceGain.disconnect(); sourceNode.disconnect(); audioElement.remove();
+      throw error;
+    }
+    peer.preferenceGain = preferenceGain;
     const { gain: gainNode, occlusionFilter, panner: pannerNode } = renderer;
     sourceNode.connect(sourceRendererInput(gainNode, this.audioCtx));
     if (!this.voiceLayerEnabled) pannerNode.disconnect();
@@ -382,7 +397,8 @@ export class AudioEngine {
         nearFieldGain: VOICE_PRESENTATION.nearFieldGain,
       }) : null;
       const listenGain = Number.isFinite(peer.listenGain) ? Math.max(0, peer.listenGain as number) : 1;
-      const scaledMix = mix ? { ...mix, gain: peer.voiceMuted ? 0 : mix.gain * listenGain } : null;
+      if (peer.preferenceGain) peer.preferenceGain.gain.setTargetAtTime(peer.voiceMuted ? 0 : listenGain, this.audioCtx.currentTime, 0.02);
+      const scaledMix = mix ? { ...mix, gain: peer.preferenceGain ? mix.gain : peer.voiceMuted ? 0 : mix.gain * listenGain } : null;
       if (peer.occlusionFilter && peer.panner) renderSource({ gain: peer.gain, occlusionFilter: peer.occlusionFilter, panner: peer.panner }, this.audioCtx, scaledMix,
         { gain: acousticGain, lowpassHz: peer.occlusionLowpassHz ?? 20_000 });
       else applySpatialMixToNodes({ audioCtx: this.audioCtx, gainNode: peer.gain, pannerNode: peer.panner ?? null, mix: scaledMix ? { ...scaledMix, gain: scaledMix.gain * acousticGain } : null, transition: 'target' });
@@ -475,7 +491,7 @@ export class AudioEngine {
       source.buffer = buffer;
       source.loop = loop;
       const instanceId = sourceRegistry(audioCtx).allocateId();
-      const renderer = createSourceRenderer(audioCtx, this.worldGainNode ?? sfxGainNode, sourcePosition.itemId ? 'item' : undefined, { id: instanceId, ownerId: sourcePosition.itemId ?? 'world', assetId: url, timelineId: instanceId, layer: sourcePosition.itemId ? 'item' : 'world' });
+      const renderer = createSourceRenderer(audioCtx, this.worldGainNode ?? sfxGainNode, sourcePosition.itemId ? 'item' : undefined, { id: instanceId, ownerId: sourcePosition.itemId ?? 'world', assetId: url, timelineId: instanceId, acousticAnchorId: sourcePosition.acousticAnchorId, environmentSelection: sourcePosition.environmentSelection, layer: sourcePosition.itemId ? 'item' : 'world' });
       const { gain: gainNode, occlusionFilter, panner: pannerNode } = renderer;
       gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
       source.connect(sourceRendererInput(gainNode));
@@ -584,35 +600,55 @@ export class AudioEngine {
 
   /** Starts a looping sample and returns a stop callback for explicit teardown. */
   async startLoopingSample(url: string, gain = 1, ownerId = 'local-world'): Promise<(() => void) | null> {
+    return this.startCenteredSample(url, gain, true, { ownerId, layer: 'world', environmentMode: 'listener' });
+  }
+
+  /** Cancel local world cues, including decode work admitted by the previous session. */
+  cleanupLocalWorldAudio(): void {
+    this.localPlaybackGeneration++;
+    if (this.audioCtx) sourceRegistry(this.audioCtx).releaseOwner('local-world');
+  }
+
+  /** Actor-local world feedback shares environment routing while UI cues remain lightweight. */
+  async playLocalWorldSample(url: string, gain: number, selection: EnvironmentSelection, localFeedback = false): Promise<void> {
+    await this.startCenteredSample(url, gain, false, {
+      ownerId: 'local-world', layer: localFeedback ? 'local-feedback' : 'world', environmentSelection: selection,
+    });
+  }
+
+  private async startCenteredSample(url: string, gain: number, loop: boolean,
+    identity: Omit<SourceIdentity, 'id'>): Promise<(() => void) | null> {
+    const generation = this.localPlaybackGeneration;
     await this.ensureContext();
     const { audioCtx, sfxGainNode } = this;
     if (!audioCtx || !sfxGainNode || gain <= 0) return null;
     try {
       const buffer = await this.getSampleBuffer(url);
+      if (generation !== this.localPlaybackGeneration) return null;
       const source = audioCtx.createBufferSource();
       source.buffer = buffer;
-      source.loop = true;
+      source.loop = loop;
       const instanceId = sourceRegistry(audioCtx).allocateId();
-      const renderer = createSourceRenderer(audioCtx, sfxGainNode, undefined, { id: instanceId, ownerId, assetId: url, timelineId: instanceId, layer: 'world' });
-      const gainNode = renderer.gain;
-      gainNode.gain.value = gain;
-      source.connect(sourceRendererInput(gainNode));
-      source.start();
+      const renderer = createSourceRenderer(audioCtx, sfxGainNode, undefined, { ...identity, id: instanceId, assetId: url, timelineId: instanceId });
+      source.connect(sourceRendererInput(renderer.gain));
+      const update = () => renderSource(renderer, audioCtx, { dx: 0, dy: 0, dz: 0, distance: 0, gain, pan: 0 }, { gain: 1, lowpassHz: 20_000 });
+      const unregister = this.registerSpatialUpdater(update);
       let stopped = false;
-      const stop = () => {
+      const finish = () => {
         if (stopped) return;
         stopped = true;
-        try {
-          source.stop();
-        } catch {
-          // Ignore already-stopped source.
-        }
+        unregister();
         source.disconnect();
         disconnectSourceRenderer(renderer);
       };
+      const stop = () => { if (!stopped) { try { source.stop(); } finally { finish(); } } };
+      source.onended = finish;
       ownSourceRenderer(renderer, stop);
+      update();
+      try { source.start(); } catch (error) { finish(); throw error; }
       return stop;
-    } catch {
+    } catch (error) {
+      audioDiagnostics.report({ sourceId: identity.ownerId, resource: url, kind: 'playback', detail: String(error) });
       return null;
     }
   }
@@ -628,6 +664,8 @@ export class AudioEngine {
     peer.sourceNode = undefined;
     if (peer.gain && peer.occlusionFilter && peer.panner) disconnectSourceRenderer({ gain: peer.gain, occlusionFilter: peer.occlusionFilter, panner: peer.panner });
     else { peer.gain?.disconnect(); peer.occlusionFilter?.disconnect(); disconnectSpatialPanner(peer.panner); }
+    peer.preferenceGain?.disconnect();
+    peer.preferenceGain = undefined;
     peer.audioElement = undefined;
     peer.gain = undefined;
     peer.occlusionFilter = undefined;

@@ -1,0 +1,296 @@
+import { connectEffectStages } from './effects';
+import { AudioEngine, type SpatialPeerRuntime } from './audioEngine';
+import { WorldAcousticStore } from './worldAcoustics';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { configureSourceEnvironments } from './environmentGraph';
+import { EnvironmentProfiles } from './environmentProfiles';
+import { environmentBusPool } from './environmentBus';
+import { createSourceRenderer, disconnectSourceRenderer, renderSource, sourceRendererInput } from './sourceRenderer';
+import { configureSourceOutputLayers, refreshSourceOutputLayers } from './sourceOutput';
+import { SharedSourceRoutes } from './sharedSourceRoutes';
+import { sourceRegistry } from './sourceRegistry';
+
+const parameter = (value = 0) => ({ value,
+  setValueAtTime: vi.fn(function (this: { value: number }, next: number) { this.value = next; }),
+  setTargetAtTime: vi.fn(function (this: { value: number }, next: number) { this.value = next; }),
+  cancelScheduledValues: vi.fn(),
+});
+class Node {
+  readonly connections = new Set<Node>();
+  readonly gain = parameter(1);
+  readonly frequency = parameter(20_000);
+  readonly Q = parameter();
+  readonly delayTime = parameter();
+  readonly positionX = parameter(); readonly positionY = parameter(); readonly positionZ = parameter();
+  type = '';
+  constructor(readonly context: Context, readonly kind: string) { context.nodes.push(this); }
+  connect = vi.fn((target: Node) => { this.connections.add(target); return target; });
+  disconnect = vi.fn((target?: Node) => { if (target) this.connections.delete(target); else this.connections.clear(); });
+}
+class Context {
+  readonly nodes: Node[] = [];
+  currentTime = 0;
+  readonly destination = new Node(this, 'destination');
+  createGain = () => new Node(this, 'gain');
+  createBiquadFilter = () => new Node(this, 'filter');
+  createPanner = () => new Node(this, 'panner');
+  createDelay = () => new Node(this, 'delay');
+  audio(): AudioContext { return this as unknown as AudioContext; }
+}
+function path(start: Node, end: Node, visited = new Set<Node>()): Node[] | undefined {
+  if (start === end) return [end];
+  if (visited.has(start)) return;
+  visited.add(start);
+  for (const next of start.connections) {
+    const tail = path(next, end, visited);
+    if (tail) return [start, ...tail];
+  }
+}
+const mix = { dx: 2, dy: 0, dz: 0, distance: 2, gain: 0.5, pan: 0.2 };
+let context: Context;
+let profiles: EnvironmentProfiles;
+beforeEach(() => {
+  vi.useFakeTimers(); context = new Context(); profiles = new EnvironmentProfiles();
+  for (const [id, value] of [['source', 25], ['listener', 75]] as const) profiles.set('region', id, [{ effect: 'low_pass', value, amount: 50, bypass: false }]);
+  configureSourceOutputLayers(() => true);
+});
+afterEach(() => {
+  for (const owner of new Set([...sourceRegistry(context.audio()).sources.values()].map(source => source.ownerId))) sourceRegistry(context.audio()).releaseOwner(owner);
+  environmentBusPool(context.audio()).dispose();
+  vi.runAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); configureSourceEnvironments(() => ({}));
+});
+function renderer(id: string, anchor = id) {
+  return createSourceRenderer(context.audio(), context.destination as unknown as AudioNode, 'item', { id, acousticAnchorId: anchor, ownerId: 'owner', layer: 'item' });
+}
+const transmit = (output: ReturnType<typeof renderer>, distance = 2) => renderSource(output, context.audio(), { ...mix, distance }, { gain: 0.4, lowpassHz: 1000 });
+
+it('orders source effects, source environment, transmission, spatialization, listener environment and output', () => {
+  configureSourceEnvironments(() => ({ source: profiles.get('region:source'), listener: profiles.get('region:listener') }));
+  const output = renderer('one');
+  const specific = context.createBiquadFilter();
+  specific.connect(sourceRendererInput(output.gain) as unknown as Node);
+  transmit(output);
+  const route = path(specific, context.destination)!;
+  const filters = route.filter(node => node.kind === 'filter');
+  expect(filters).toHaveLength(4);
+  expect(filters[0]).toBe(specific);
+  expect(filters[2]).toBe(output.occlusionFilter);
+  expect(route.indexOf(output.panner as unknown as Node)).toBeGreaterThan(route.indexOf(filters[2]));
+  expect(route.indexOf(filters[3])).toBeGreaterThan(route.indexOf(output.panner as unknown as Node));
+  expect(output.gain.gain.value).toBeCloseTo(0.2);
+});
+
+it('applies a shared environment once and shares listener graphs without crossing transmission routes', () => {
+  configureSourceEnvironments(source => ({ source: source.id === 'same' ? profiles.get('region:listener') : undefined, listener: profiles.get('region:listener') }));
+  const first = renderer('first'); const second = renderer('second'); const same = renderer('same');
+  transmit(first); transmit(second); transmit(same);
+  expect(environmentBusPool(context.audio()).size).toBe(1);
+  expect(path(sourceRendererInput(first.gain) as unknown as Node, second.gain as unknown as Node)).toBeUndefined();
+  expect(path(sourceRendererInput(same.gain) as unknown as Node, context.destination)!.filter(node => node.kind === 'filter')).toHaveLength(2);
+  disconnectSourceRenderer(first);
+  vi.advanceTimersByTime(1000);
+  expect(environmentBusPool(context.audio()).size).toBe(1);
+  expect(path(sourceRendererInput(second.gain) as unknown as Node, context.destination)).toBeDefined();
+});
+
+it('partitions distance effects by stable acoustic anchor and updates distance without allocating graphs', () => {
+  profiles.set('region', 'listener', [{ effect: 'delay', value: 20, amount: 50, bypass: false }]);
+  configureSourceEnvironments(() => ({ listener: profiles.get('region:listener') }));
+  const first = renderer('first', 'anchor-a'); const sibling = renderer('sibling', 'anchor-a'); const other = renderer('other', 'anchor-b');
+  transmit(first); transmit(sibling); transmit(other);
+  expect(environmentBusPool(context.audio()).size).toBe(2);
+  const count = context.nodes.length;
+  transmit(first, 50);
+  expect(context.nodes).toHaveLength(count);
+  expect(context.nodes.filter(node => node.kind === 'delay').some(node => node.delayTime.setTargetAtTime.mock.calls.length)).toBe(true);
+});
+
+it('crossfades whole routes on boundary/profile changes, retains playback input and retires old graphs', () => {
+  let same = true;
+  configureSourceEnvironments(() => ({ source: profiles.get('region:source'), listener: profiles.get(same ? 'region:source' : 'region:listener') }));
+  const output = renderer('one'); const input = sourceRendererInput(output.gain) as unknown as Node;
+  transmit(output);
+  expect(input.connections.size).toBe(1);
+  same = false; transmit(output);
+  expect(input.connections.size).toBe(2);
+  const retiring = [...input.connections][0];
+  vi.advanceTimersByTime(400);
+  expect(input.connections.size).toBe(1);
+  expect(retiring.connections.size).toBe(0);
+  profiles.set('region', 'source', [{ effect: 'low_pass', value: 90, amount: 50, bypass: false }]);
+  transmit(output);
+  expect(input.connections.size).toBe(2);
+  disconnectSourceRenderer(output);
+  vi.advanceTimersByTime(1000);
+  expect(environmentBusPool(context.audio()).size).toBe(0);
+  expect(input.connections.size).toBe(0);
+});
+
+it('mutes shared environmental tails at the final layer output', () => {
+  let enabled = true;
+  configureSourceOutputLayers(() => enabled);
+  configureSourceEnvironments(() => ({ listener: profiles.get('region:listener') }));
+  const output = renderer('one'); transmit(output);
+  const route = path(sourceRendererInput(output.gain) as unknown as Node, context.destination)!;
+  const final = route[route.length - 2];
+  enabled = false; refreshSourceOutputLayers();
+  expect(final.gain.value).toBe(0);
+  expect(output.gain.gain.value).toBeCloseTo(0.2);
+});
+
+it('holds one compatible source route until every independent playback owner releases it', () => {
+  const pool = new SharedSourceRoutes();
+  const acquire = (anchor: string, policy = true) => pool.acquire(context.audio(), context.destination as unknown as AudioNode, 'owner', anchor, [50, policy]);
+  const first = acquire('instrument'); const held = acquire('instrument'); const local = acquire('instrument', false); const other = acquire('other');
+  expect(first.renderer).toBe(held.renderer);
+  expect(local.renderer).not.toBe(first.renderer); expect(other.renderer).not.toBe(first.renderer);
+  const stopFirst = vi.fn(first.release); const stopHeld = vi.fn(held.release);
+  first.own(stopFirst); held.own(stopHeld); local.own(local.release); other.own(other.release);
+  first.release();
+  expect(sourceRegistry(context.audio()).sources.size).toBe(3);
+  sourceRegistry(context.audio()).releaseOwner('owner');
+  expect(stopFirst).not.toHaveBeenCalled(); expect(stopHeld).toHaveBeenCalledOnce();
+  expect(sourceRegistry(context.audio()).sources.size).toBe(0);
+});
+
+it('updates an ongoing actor-local cue from listener context-only deltas, then releases every owned graph', async () => {
+  const source = Object.assign(new Node(context, 'buffer'), { start: vi.fn(), stop: vi.fn(), onended: null as (() => void) | null });
+  Object.assign(context, { createBufferSource: () => source });
+  const audio = new AudioEngine();
+  vi.spyOn(audio, 'ensureContext').mockResolvedValue();
+  Object.assign(audio, { audioCtx: context, sfxGainNode: context.destination, getSampleBuffer: async () => ({}) });
+  const store = new WorldAcousticStore(() => 0);
+  configureSourceEnvironments(identity => ({ source: profiles.get(identity.environmentSelection?.sourceEnvironmentId), listener: profiles.get(store.listenerEnvironmentId) }));
+  await audio.playLocalWorldSample('/landing.ogg', 0.4, { sourceEnvironmentId: 'region:source' }, true);
+  expect(source.start).toHaveBeenCalledOnce();
+  const registered = [...sourceRegistry(context.audio()).sources.values()];
+  expect(registered[0].layer).toBe('local-feedback');
+  const initial = context.nodes.length;
+  store.apply({ type: 'world_acoustics', reset: false, upserts: [], removedIds: [], listenerContext: { environmentId: 'region:listener' } });
+  audio.updateSpatialSamples({ x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' });
+  expect(environmentBusPool(context.audio()).size).toBe(1);
+  expect(context.nodes.length).toBeGreaterThan(initial);
+  store.apply({ type: 'world_acoustics', reset: false, upserts: [], removedIds: [], listenerContext: {} });
+  audio.updateSpatialSamples({ x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' });
+  vi.advanceTimersByTime(1000);
+  expect(environmentBusPool(context.audio()).size).toBe(0);
+  expect(source.start).toHaveBeenCalledOnce();
+  source.onended!();
+  expect(sourceRegistry(context.audio()).sources.size).toBe(0);
+  const count = context.nodes.length;
+  audio.updateSpatialSamples({ x: 10, y: 0, z: 0, acousticZoneId: 'floor:0' });
+  expect(context.nodes).toHaveLength(count);
+});
+
+it('retains the current route and rolls back partial nodes if a replacement factory fails', () => {
+  configureSourceEnvironments(() => ({ listener: profiles.get('region:listener') }));
+  const output = renderer('one'); transmit(output);
+  const input = sourceRendererInput(output.gain) as unknown as Node;
+  const previous = path(input, context.destination);
+  profiles.set('region', 'listener', [{ effect: 'low_pass', value: 30, amount: 50, bypass: false }]);
+  const count = context.nodes.length;
+  const factory = vi.spyOn(context, 'createBiquadFilter').mockImplementationOnce(() => { throw new Error('Unavailable'); });
+  expect(() => transmit(output)).toThrow('Unavailable');
+  expect(context.nodes[count].disconnect).toHaveBeenCalledOnce();
+  expect(path(input, context.destination)).toEqual(previous);
+  factory.mockRestore();
+  transmit(output);
+  expect(input.connections.size).toBe(2);
+});
+
+it('places each voice listen volume and mute after its environmental effects', async () => {
+  const audio = new AudioEngine();
+  const media = new Node(context, 'media');
+  Object.assign(context, { createMediaStreamSource: () => media });
+  vi.spyOn(audio, 'ensureContext').mockResolvedValue();
+  Object.assign(audio, { audioCtx: context, worldGainNode: context.destination });
+  vi.stubGlobal('Audio', class { play = async () => {}; pause = vi.fn(); remove = vi.fn(); });
+  vi.stubGlobal('document', { body: { appendChild: vi.fn() } });
+  configureSourceEnvironments(() => ({ listener: profiles.get('region:listener') }));
+  const peer: SpatialPeerRuntime = { id: 'speaker', nickname: 'Speaker', x: 1, y: 0, z: 0, acousticGain: 1, listenGain: 0.7 };
+  await audio.attachRemoteStream(peer, {} as MediaStream);
+  audio.updateSpatialAudio([peer], { x: 0, y: 0, z: 0 });
+  const route = path(media, context.destination)!;
+  const preference = peer.preferenceGain as unknown as Node;
+  const listenerFilter = route.filter(node => node.kind === 'filter').at(-1)!;
+  expect(route.indexOf(preference)).toBeGreaterThan(route.indexOf(listenerFilter));
+  expect(preference.gain.value).toBe(0.7);
+  peer.voiceMuted = true;
+  audio.updateSpatialAudio([peer], { x: 0, y: 0, z: 0 });
+  expect(preference.gain.value).toBe(0);
+  peer.voiceMuted = false; peer.listenGain = 0.3;
+  audio.updateSpatialAudio([peer], { x: 0, y: 0, z: 0 });
+  expect(preference.gain.value).toBe(0.3);
+  sourceRegistry(context.audio()).releaseOwner('speaker');
+  expect(preference.disconnect).toHaveBeenCalledOnce();
+  expect(sourceRegistry(context.audio()).sources.size).toBe(0);
+});
+
+
+it('releases both completed and partially constructed effects when a multi-stage factory fails', () => {
+  const input = context.createGain();
+  const existingRoute = context.createGain();
+  input.connect(existingRoute);
+  const start = context.nodes.length;
+  const createGain = context.createGain;
+  let calls = 0;
+  vi.spyOn(context, 'createGain').mockImplementation(() => {
+    if (++calls === 2) throw new Error('Gain budget');
+    return createGain();
+  });
+  expect(() => connectEffectStages(context.audio(), input as unknown as AudioNode, context.destination as unknown as AudioNode, [
+    { effect: 'low_pass', value: 25, amount: 50, bypass: false },
+    { effect: 'echo', value: 25, amount: 50, bypass: false },
+  ])).toThrow('Gain budget');
+  expect(context.nodes.slice(start)).toHaveLength(3);
+  expect(context.nodes.slice(start).every(node => node.disconnect.mock.calls.length === 1)).toBe(true);
+  expect([...input.connections]).toEqual([existingRoute]);
+});
+
+it('continues sibling cleanup after a shared playback owner throws, and discards the failed route', () => {
+  const pool = new SharedSourceRoutes();
+  const acquire = () => pool.acquire(context.audio(), context.destination as unknown as AudioNode, 'owner', 'instrument', [50, true]);
+  const failed = acquire(); const sibling = acquire();
+  const stopSibling = vi.fn(sibling.release);
+  failed.own(() => { throw new Error('Bad adapter cleanup'); });
+  sibling.own(stopSibling);
+  sourceRegistry(context.audio()).releaseOwner('owner');
+  expect(stopSibling).toHaveBeenCalledOnce();
+  expect(sourceRegistry(context.audio()).sources.size).toBe(0);
+  failed.release();
+  const replacement = acquire(); replacement.own(replacement.release);
+  expect(replacement.renderer).not.toBe(failed.renderer);
+});
+
+it('restores the original dry route when initial environmental effect construction fails', () => {
+  profiles.set('region', 'listener', [{ effect: 'delay', value: 20, amount: 50, bypass: false }]);
+  configureSourceEnvironments(() => ({ listener: profiles.get('region:listener') }));
+  const output = renderer('one');
+  const input = sourceRendererInput(output.gain) as unknown as Node;
+  const original = path(input, context.destination);
+  const count = context.nodes.length;
+  const createDelay = vi.spyOn(context, 'createDelay').mockImplementationOnce(() => { throw new Error('Delay budget'); });
+  expect(() => transmit(output)).toThrow('Delay budget');
+  expect(path(input, context.destination)).toEqual(original);
+  expect(context.nodes.slice(count).every(node => node.disconnect.mock.calls.length === 1)).toBe(true);
+  expect(environmentBusPool(context.audio()).size).toBe(0);
+  createDelay.mockRestore(); transmit(output);
+  expect(path(input, context.destination)!.some(node => node.kind === 'delay')).toBe(true);
+});
+
+it.each([
+  [2, 'output gain'],
+  [3, 'playback input'],
+])('rolls back all nodes when gain %d (%s) fails to connect', (failedGain, _label) => {
+  const original = context.createGain;
+  let calls = 0;
+  vi.spyOn(context, 'createGain').mockImplementation(() => {
+    const node = original();
+    if (++calls === failedGain) node.connect.mockImplementationOnce(() => { throw new Error('Output unavailable'); });
+    return node;
+  });
+  expect(() => renderer('failed')).toThrow('Output unavailable');
+  vi.advanceTimersByTime(1000);
+  expect(context.nodes.slice(1).every(node => node.disconnect.mock.calls.length === 1)).toBe(true);
+  expect(sourceRegistry(context.audio()).sources.size).toBe(0);
+});

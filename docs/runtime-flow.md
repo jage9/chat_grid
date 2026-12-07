@@ -480,7 +480,25 @@ receipt clocks remain independent. Configuration, persistence, selection and
 protocol behavior are covered by `test_environment_index.py`,
 `test_environment_projection.py`, the shared effect-editor/rectangle cases and
 the corresponding normal browser property-controller/decoder tests. The
-separately stacked renderer migration applies profiles in source-effect ?
-source-environment ? transmission/spatial ? different-listener-environment ?
-output order and owns shared DSP resources; that rendering work is not completed
-by the configuration/projection slice alone.
+shared renderer applies source-specific effects, source environment, acoustic
+transmission and spatialization, a different listener environment, and finally
+listener preferences/output. A shared source/listener environment runs once.
+Complete routes crossfade over 200 ms when selections or profile revisions
+change; old routes retire after 400 ms without restarting playback. Delay stages
+smooth their distance parameter within a stable acoustic-anchor partition.
+
+Listener environment buses share compatible profile/layer/output routes after
+individual sources' transmission and panners. Source environmental processing
+shares a route only for compatible co-located instrument voices; held, releasing
+and drum voices retain independent envelopes/timbre and release the route only
+after the final voice ends. Other source anchors never mix before transmission.
+Final layer gains mute environmental tails, and individual voice listen volume
+and mute follow its environmental processing.
+
+Actor-local world feedback retains its emission environment and follows the
+common listener context, including context-only updates without active spatial
+sources. The centered local travelator loop follows the listener environment
+once. UI confirmation/navigation cues keep their lightweight path. Renderer graph
+order, sharing/no-crosstalk, transitions, owner cleanup, voice preferences and
+ongoing local cues are covered by `environmentGraph.test.ts` and the shared
+piano/engine regression suites.

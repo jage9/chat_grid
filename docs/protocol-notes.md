@@ -617,3 +617,10 @@ feedback cue can retain its emission environment and follow its listener's new
 context. Source upserts remain full entry replacements. The shared
 `environmentListenerContexts.json` fixture checks the real server enter/leave
 serialization and browser clear behavior.
+
+The browser renderer resolves these stable IDs rather than testing world geometry
+or guessing source identity from coordinates. A local feedback cue keeps the
+source ID selection captured by its event while listener selection follows the
+latest explicit context. Microphone source selections are keyed by peer identity;
+world selections use their catalogue/lease acoustic anchor independently of
+playback instance IDs.

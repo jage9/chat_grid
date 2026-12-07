@@ -1,12 +1,15 @@
 import { audioDiagnostics } from './diagnostics';
 
-export type AudioPosition = { x: number; y: number; z: number; acousticZoneId?: string };
+export type AudioPosition = { x: number; y: number; z: number; acousticZoneId?: string; acousticAnchorId?: string };
 export type SourceIdentity = {
   id: string;
   ownerId: string;
   /** Assets, playback clocks and spatial instances deliberately have separate identities. */
   assetId?: string;
   timelineId?: string;
+  acousticAnchorId?: string;
+  environmentSelection?: { sourceEnvironmentId?: string | null; listenerEnvironmentId?: string | null };
+  environmentMode?: 'listener';
   layer: string;
 };
 export type RegisteredSource = SourceIdentity & { position?: AudioPosition; release: () => void };

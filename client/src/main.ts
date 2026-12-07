@@ -1,5 +1,7 @@
+import { configureSourceOutputLayers, refreshSourceOutputLayers } from './audio/sourceOutput';
+import { configureSourceEnvironments, type EnvironmentSelection } from './audio/environmentGraph';
 import { EnvironmentProfiles } from './audio/environmentProfiles';
-import { itemAudioId } from './audio/worldAudioIdentity';
+import { itemAudioId, voiceAudioId } from './audio/worldAudioIdentity';
 import { WorldAcousticStore } from './audio/worldAcoustics';
 import './styles.css';
 import { closeItemSessionUi } from './input/itemSessionLifecycle';
@@ -343,6 +345,18 @@ let privateChatTarget: string | null = null;
 let privateNicknameCompose = false;
 const worldAcousticStore = new WorldAcousticStore();
 const environmentProfiles = new EnvironmentProfiles();
+const voiceEnvironmentIds = new Map<string, EnvironmentSelection>();
+configureSourceEnvironments((source, position) => {
+  const anchor = source.acousticAnchorId ?? position?.acousticAnchorId;
+  const selection = source.environmentMode === 'listener'
+    ? { sourceEnvironmentId: worldAcousticStore.listenerEnvironmentId }
+    : source.environmentSelection ?? (anchor ? worldAcousticStore.environmentIds(anchor) ?? voiceEnvironmentIds.get(anchor) : undefined);
+  if (!selection) return {};
+  return {
+    source: environmentProfiles.get(selection.sourceEnvironmentId),
+    listener: environmentProfiles.get(worldAcousticStore.listenerEnvironmentId),
+  };
+});
 let audioLayers: AudioLayerState = {
   voice: true,
   item: true,
@@ -350,6 +364,7 @@ let audioLayers: AudioLayerState = {
   world: true,
   navigation: true,
 };
+configureSourceOutputLayers(layer => !(layer in audioLayers) || audioLayers[layer as keyof AudioLayerState]);
 const travelatorPresentation = new TravelatorPresentation({
   position: () => state.player,
   startLoop: () => audio.startLoopingSample(TRAVELATOR_SOUNDS.slide, WORLD_FOOTSTEP_GAIN),
@@ -1068,6 +1083,7 @@ function applyConfiguredPeerListenGains(): void {
 
 /** Applies current layer toggles to peer voice, media streams, and item emitters. */
 async function applyAudioLayerState(): Promise<void> {
+  refreshSourceOutputLayers();
   if (!audioLayers.world) worldAudio.cleanup();
   ambianceRuntime.update(state.ambiances.values(), currentListener(), audioLayers.world && state.running);
   audio.setVoiceLayerEnabled(audioLayers.voice);
@@ -1766,8 +1782,10 @@ function cancelReconnect(): void {
 
 /** Tears down active session state, media, peers, and UI back to pre-connect mode. */
 function disconnect(terminalReason?: string): void {
+  audio.cleanupLocalWorldAudio();
   worldAudio.cleanup();
   worldAcousticStore.clear();
+  voiceEnvironmentIds.clear();
   soundLibrary.close();
   soundCatalog.clear();
   state.commandAccess = undefined;
@@ -1858,7 +1876,11 @@ const onAppMessage = createOnMessageHandler({
   handleWorldSoundInterest: message => worldAudio.interestResult(message.playbackId, message.accepted),
   releaseWorldSound: playbackId => { signaling.send({ type: 'world_sound_interest', playbackId, action: 'release' }); },
   setWorldAcoustics: message => worldAcousticStore.apply(message),
-  setVoiceAcoustics: message => peerManager.setVoiceAcoustics(message.sources, message.allowedListenerIds),
+  setVoiceAcoustics: message => {
+    voiceEnvironmentIds.clear();
+    for (const source of message.sources) voiceEnvironmentIds.set(voiceAudioId(source.id), source);
+    peerManager.setVoiceAcoustics(message.sources, message.allowedListenerIds);
+  },
   setConnecting: (value) => {
     mediaSession.setConnecting(value);
     updateConnectAvailability();
@@ -1877,7 +1899,7 @@ const onAppMessage = createOnMessageHandler({
   applyAudioLayerState,
   gameLoop,
   environmentProfiles,
-  playLocalWorldSound: (url, source) => { void audio.playSample(url, source.gain ?? 1); },
+  playLocalWorldSound: (url, source) => { void audio.playLocalWorldSample(url, source.gain ?? 1, source, source.localFeedback); },
   playWorldSound: (url, source) => worldAudio.playSample(url, source),
   playWorldSoundSequence: (urls, source) => {
     void worldAudio.playSequence(urls, source);
@@ -1934,8 +1956,10 @@ const onAppMessage = createOnMessageHandler({
   handleElevatorStatus: (message) => elevatorControls.handleStatus(message),
   handlePeerTeleport: () => {},
   handleWorldRestored: () => {
+    audio.cleanupLocalWorldAudio();
     worldAudio.cleanup();
     worldAcousticStore.clear();
+    voiceEnvironmentIds.clear();
     soundLibrary.close();
     commandText.cancel();
     activeCommandPrompt = null;

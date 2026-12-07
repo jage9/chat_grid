@@ -1,11 +1,10 @@
-import { sourceRegistry } from './sourceRegistry';
-import { ownSourceRenderer, renderSource, createSourceRenderer, sourceRendererInput, disconnectSourceRenderer, } from './sourceRenderer';
+import { SharedSourceRoutes, type SourceRouteLease } from './sharedSourceRoutes';
+import { renderSource, sourceRendererInput, } from './sourceRenderer';
 import pianoPresets from './piano-presets.json';
 import { normalizeAcousticMix, type AcousticMix } from './acoustics';
 import type { SpatialAudioPosition, SpatialTransmissionResolver } from './audioEngine';
 import {
   resolveSpatialMix,
-  updateSpatialPanner,
   type SpatialMixResult,
 } from './spatial';
 
@@ -42,6 +41,7 @@ export function isPianoInstrumentId(value: string): value is PianoInstrumentId {
 
 type SpatialVoiceRuntime = {
   envelopeGain: GainNode;
+  route: SourceRouteLease;
   spatialGain: GainNode;
   occlusionFilter: BiquadFilterNode;
   panner: PannerNode;
@@ -180,6 +180,7 @@ type DrumVariant =
   | 'noise_8bit';
 
 export class PianoSynth {
+  private readonly routes = new SharedSourceRoutes();
   private readonly voices = new Map<string, VoiceRuntime>();
   private readonly releasingVoices = new Set<VoiceRuntime>();
   private readonly transientSpatialVoices = new Set<SpatialVoiceRuntime>();
@@ -197,9 +198,12 @@ export class PianoSynth {
 
   /** Updates distance, source position, and acoustic transmission for held notes. */
   updateSpatialAudio(listener: SpatialAudioPosition, resolveTransmission?: SpatialTransmissionResolver): void {
-    for (const voice of this.voices.values()) this.updateSpatialVoice(voice, listener, resolveTransmission);
-    for (const voice of this.releasingVoices) this.updateSpatialVoice(voice, listener, resolveTransmission);
-    for (const voice of this.transientSpatialVoices) this.updateSpatialVoice(voice, listener, resolveTransmission);
+    const updated = new Set<GainNode>();
+    for (const voice of [...this.voices.values(), ...this.releasingVoices, ...this.transientSpatialVoices]) {
+      if (updated.has(voice.spatialGain)) continue;
+      updated.add(voice.spatialGain);
+      this.updateSpatialVoice(voice, listener, resolveTransmission);
+    }
   }
 
   private updateSpatialVoice(
@@ -289,10 +293,9 @@ export class PianoSynth {
 
     const envelopeGain = context.audioCtx.createGain();
     envelopeGain.gain.setValueAtTime(0.0001, now);
-    const { gain: spatialGain, occlusionFilter, panner } = createSourceRenderer(context.audioCtx, context.destination, 'item', {
-      id: sourceRegistry(context.audioCtx).allocateId(), ownerId: sourceGroupId, layer: 'item',
-    });
-    spatialGain.gain.setValueAtTime(initialSpatial.mix.gain, now);
+    const route = this.routes.acquire(context.audioCtx, context.destination, sourceGroupId,
+      spatial.getPosition?.()?.acousticAnchorId, [spatial.range, spatial.useTransmission !== false]);
+    const { gain: spatialGain, occlusionFilter, panner } = route.renderer;
     const peakGain = Math.max(0.0001, preset.gain);
     const sustainGain = Math.max(0.0001, peakGain * (preset.sustainRatio ?? 0.55));
     const holdsSustain = preset.holdSustain !== false;
@@ -314,10 +317,8 @@ export class PianoSynth {
       envelopeGain.connect(filter);
       tailNode = filter;
     }
-    occlusionFilter.frequency.setValueAtTime(initialSpatial.acoustic.lowpassHz, now);
     tailNode.connect(sourceRendererInput(spatialGain));
-    spatialGain.connect(occlusionFilter);
-    updateSpatialPanner(panner, initialSpatial.mix);
+    renderSource(route.renderer, context.audioCtx, initialSpatial.mix, { gain: 1, lowpassHz: initialSpatial.acoustic.lowpassHz }, undefined, spatial.getPosition?.() ?? undefined);
 
     const frequency = midiToFrequency(midi);
     const oscillators: OscillatorNode[] = [];
@@ -354,9 +355,10 @@ export class PianoSynth {
       releaseSeconds,
       sourceGroupId,
       spatialSource: spatial,
+      route,
     });
     const ownedVoice = this.voices.get(keyId)!;
-    ownSourceRenderer({ gain: spatialGain, occlusionFilter, panner }, () => this.disposeVoice(ownedVoice));
+    route.own(() => this.disposeVoice(ownedVoice));
     const groupKeys = this.activeVoiceKeysByGroup.get(sourceGroupId) ?? new Set<string>();
     groupKeys.add(keyId);
     this.activeVoiceKeysByGroup.set(sourceGroupId, groupKeys);
@@ -403,7 +405,7 @@ export class PianoSynth {
     }
     for (const node of [...voice.oscillators, ...voice.modulators]) { safeStop(node, 0); node.disconnect(); }
     voice.envelopeGain.disconnect();
-    disconnectSourceRenderer({ gain: voice.spatialGain, occlusionFilter: voice.occlusionFilter, panner: voice.panner });
+    voice.route.release();
     this.releasingVoices.delete(voice);
   }
 
@@ -433,13 +435,11 @@ export class PianoSynth {
     gain.gain.exponentialRampToValueAtTime(0.22, now + attackSeconds);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + decaySeconds);
 
-    const { gain: spatialGain, occlusionFilter, panner } = createSourceRenderer(context.audioCtx, context.destination, 'item', {
-      id: sourceRegistry(context.audioCtx).allocateId(), ownerId: sourceGroupId, layer: 'item',
-    });
-    spatialGain.gain.setValueAtTime(initialSpatial.mix.gain, now);
+    const route = this.routes.acquire(context.audioCtx, context.destination, sourceGroupId,
+      spatial.getPosition?.()?.acousticAnchorId, [spatial.range, spatial.useTransmission !== false]);
+    const { gain: spatialGain, occlusionFilter, panner } = route.renderer;
 
-    occlusionFilter.frequency.setValueAtTime(initialSpatial.acoustic.lowpassHz, now);
-    updateSpatialPanner(panner, initialSpatial.mix);
+    renderSource(route.renderer, context.audioCtx, initialSpatial.mix, { gain: 1, lowpassHz: initialSpatial.acoustic.lowpassHz }, undefined, spatial.getPosition?.() ?? undefined);
     gain.connect(sourceRendererInput(spatialGain));
     const transientVoice: SpatialVoiceRuntime = {
       envelopeGain: gain,
@@ -447,6 +447,7 @@ export class PianoSynth {
       occlusionFilter,
       panner,
       spatialSource: spatial,
+      route,
     };
     this.transientSpatialVoices.add(transientVoice);
     const nodes = new Set<AudioScheduledSourceNode>();
@@ -460,11 +461,11 @@ export class PianoSynth {
       for (const node of nodes) { safeStop(node, 0); node.disconnect(); }
       this.transientNodes.delete(gain);
       gain.disconnect();
-      disconnectSourceRenderer({ gain: spatialGain, occlusionFilter, panner });
+      route.release();
       this.transientSpatialVoices.delete(transientVoice);
     };
     timer = window.setTimeout(release, Math.max(250, Math.round((decaySeconds * 1.4 + releaseSeconds + 0.2) * 1000)));
-    ownSourceRenderer({ gain: spatialGain, occlusionFilter, panner }, release);
+    route.own(release);
 
     if (variant === 'kick_sub') {
       this.playKick808(context, gain, now, (decaySeconds + releaseSeconds * 0.35) * 1.15, 145, 36);
