@@ -176,15 +176,18 @@ def enum_variants(schema: dict, definitions: dict, full: Any) -> list[tuple[str,
 
 
 def stable_wire_defaults(packet: BaseModel, raw: dict) -> dict:
-    """Canonicalize generated UUID defaults while retaining supplied identities.
+    """Canonicalize generated runtime IDs while retaining supplied identities.
 
     Real playback instances still receive unique IDs. Contract specimens with an
-    omitted UUID factory need a stable value so freshness checks measure schema
-    changes rather than randomness; supplied request/correlation values stay exact.
+    omitted identity factory need a stable value so freshness checks measure schema
+    changes rather than instance allocation; supplied request/correlation values stay exact.
     """
     from uuid import UUID
+    from app.protocol_models.audio import WorldSoundEvent
 
     wire = packet.model_dump(mode="json", exclude_none=True)
+    if isinstance(packet, WorldSoundEvent) and "playbackId" not in raw:
+        wire["playbackId"] = "1"
     for name, field in type(packet).model_fields.items():
         if name in raw or field.default_factory is None:
             continue

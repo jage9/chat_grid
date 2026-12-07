@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from itertools import count
+
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 from typing import Literal
-from uuid import uuid4
 from .common import BasePacket
+
+# Playback leases never survive a connection or process. Keep IDs unique across
+# all event types, worlds and restores in this process without random wire entropy.
+_PLAYBACK_IDS = count(1)
 
 
 class EffectStage(BaseModel):
@@ -115,11 +120,11 @@ class ItemSoundPlayback(BaseModel):
 
 
 class WorldSoundEvent(BasePacket):
-    """Server-issued opaque playback identity and recipient-specific admission."""
+    """Process-unique playback identity; admission is scoped to the current connection."""
 
     sourceEnvironmentId: str | None = None
     listenerEnvironmentId: str | None = None
-    playbackId: str = Field(default_factory=lambda: uuid4().hex)
+    playbackId: str = Field(default_factory=lambda: format(next(_PLAYBACK_IDS), "x"))
     acousticAdmission: Literal["accepted", "denied"] | None = None
     acousticPlan: WorldAcousticSource | None = None
 
