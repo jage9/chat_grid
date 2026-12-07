@@ -96,15 +96,8 @@ export function runDisconnectFlow(deps: ConnectFlowDeps, terminalReason?: string
 
   deps.state.running = false;
   deps.state.keysPressed = {};
-  deps.state.peers.clear();
-  deps.state.items.clear();
-  deps.state.structures.clear();
-  deps.state.platforms.clear();
-  deps.state.ambiances.clear();
-  deps.state.regions.clear();
-  deps.state.travelators.clear();
-  deps.state.inclines.clear();
-  deps.state.elevatorItemId = null;
+  deps.state.world.clear();
+  deps.state.player.clearSession();
   deps.state.mode = 'normal';
   deps.state.selectedItemIds = [];
   deps.state.selectionContext = null;

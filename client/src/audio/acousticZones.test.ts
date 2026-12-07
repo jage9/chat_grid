@@ -27,10 +27,10 @@ describe('acoustic placement identities', () => {
   it('places a multi-floor item on the listener-connected landing', () => {
     const car = elevator('door_open', 40);
     car.params.floorZs = [0, 40];
-    const state = { player: { id: 'local', z: 40, acousticZoneId: 'floor:40' }, peers: new Map() };
+    const state = { player: { id: 'local', z: 40, acousticZoneId: 'floor:40' }, world: { peers: new Map() } };
     expect(worldItemAcousticZoneId(car, state)).toBe('floor:40');
     const carried = { ...car, carrierId: 'rider' };
-    state.peers.set('rider', { acousticZoneId: 'elevator:other' });
+    state.world.peers.set('rider', { acousticZoneId: 'elevator:other' });
     expect(worldItemAcousticZoneId(carried, state)).toBe('elevator:other');
   });
 });

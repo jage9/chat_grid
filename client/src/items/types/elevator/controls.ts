@@ -25,14 +25,14 @@ export function createElevatorControls(deps: ElevatorControlsDeps) {
   }
 
   function choiceContext(): string {
-    const item = deps.state.items.get(deps.state.elevatorItemId ?? '');
+    const item = deps.state.world.items.get(deps.state.player.elevatorItemId ?? '');
     if (!item) return '';
     return JSON.stringify(item.elevatorControls);
   }
 
   function buildChoice(): OptionSelectorRequest | null {
-    const itemId = deps.state.elevatorItemId;
-    const item = itemId ? deps.state.items.get(itemId) : undefined;
+    const itemId = deps.state.player.elevatorItemId;
+    const item = itemId ? deps.state.world.items.get(itemId) : undefined;
     if (!item || item.type !== 'elevator') return null;
     const controls = item.elevatorControls;
     const options = controls?.options ?? [];
@@ -47,7 +47,7 @@ export function createElevatorControls(deps: ElevatorControlsDeps) {
       onSelect: (value) => {
         reset();
         deps.state.mode = 'normal';
-        if (deps.state.elevatorItemId !== item.id) {
+        if (deps.state.player.elevatorItemId !== item.id) {
           deps.updateStatus('You are no longer in this elevator.');
           return;
         }
@@ -60,14 +60,14 @@ export function createElevatorControls(deps: ElevatorControlsDeps) {
     const choice = buildChoice();
     if (!choice) return;
     reset();
-    selectedElevatorId = deps.state.elevatorItemId;
+    selectedElevatorId = deps.state.player.elevatorItemId;
     activeChoice = choice;
     activeContext = choiceContext();
     deps.choose(choice);
   }
 
   function reconcile(): void {
-    if (selectedElevatorId && (deps.state.elevatorItemId !== selectedElevatorId || !deps.state.items.has(selectedElevatorId))) {
+    if (selectedElevatorId && (deps.state.player.elevatorItemId !== selectedElevatorId || !deps.state.world.items.has(selectedElevatorId))) {
       reset();
       return;
     }
@@ -85,7 +85,7 @@ export function createElevatorControls(deps: ElevatorControlsDeps) {
 
   function handleStatus(message: Extract<IncomingMessage, { type: 'item_elevator_status' }>): void {
     reconcile();
-    const item = deps.state.items.get(message.itemId);
+    const item = deps.state.world.items.get(message.itemId);
     if (message.event === 'entered' && item?.elevatorControls?.autoOpen) open();
   }
 

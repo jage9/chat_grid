@@ -17,9 +17,9 @@ type Entity = Record<string, unknown> & { id: string };
 
 const kinds = {
   travelator: { spec: travelatorBuilder, fixture: travelatorFixture, id: 'belt', idKey: 'travelatorId',
-    entities: (state: GameState) => state.travelators as unknown as Map<string, Entity> },
+    entities: (state: GameState) => state.world.travelators as unknown as Map<string, Entity> },
   incline: { spec: inclineBuilder, fixture: inclineFixture, id: 'stairs', idKey: 'inclineId',
-    entities: (state: GameState) => state.inclines as unknown as Map<string, Entity> },
+    entities: (state: GameState) => state.world.inclines as unknown as Map<string, Entity> },
 };
 
 /** Build one kind's builder against the grid's catalog and fixture, with the shared selector and confirmation. */

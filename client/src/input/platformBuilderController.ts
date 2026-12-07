@@ -27,7 +27,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     cue: ok => ok ? deps.blip() : deps.cancel(), setReplace: deps.setReplaceTextOnNextType,
     text: deps.applyTextInputEdit, enter: () => { deps.state.mode = 'worldBuilderPlatformEdit'; } });
   const metadata = (property: Property) => editRows().find((row) => row.id === property)!;
-  const editRows = () => selectedId ? deps.state.platforms.get(selectedId)?.editor?.fields ?? [] : draftFields.length ? draftFields : builderRows(deps.state.builderCatalog, 'platform', 'draft');
+  const editRows = () => selectedId ? deps.state.world.platforms.get(selectedId)?.editor?.fields ?? [] : draftFields.length ? draftFields : builderRows(deps.state.builderCatalog, 'platform', 'draft');
   function propertyAtIndex(): Property | undefined {
     const rows = editRows();
     navigation.reconcile(rows);
@@ -60,7 +60,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
   }
 
   function current(): PlatformDraft | undefined {
-    return draft ?? (selectedId ? deps.state.platforms.get(selectedId) : undefined);
+    return draft ?? (selectedId ? deps.state.world.platforms.get(selectedId) : undefined);
   }
 
   function entries() {
@@ -95,7 +95,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
       deps.cancel();
       return;
     }
-    platforms = [...deps.state.platforms.values()].sort((a, b) => compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
+    platforms = [...deps.state.world.platforms.values()].sort((a, b) => compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
     navigation.reset();
     navigation.open(listEntries());
     deps.state.mode = 'worldBuilderPlatformList';
@@ -126,10 +126,10 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
       return;
     }
     if (deps.state.mode === 'worldBuilderPlatformList') {
-      platforms = [...deps.state.platforms.values()].sort((a, b) => compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
+      platforms = [...deps.state.world.platforms.values()].sort((a, b) => compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
       navigation.reconcile(listEntries());
     } else if ((deps.state.mode === 'worldBuilderPlatformActions' || deps.state.mode === 'worldBuilderPlatformEdit')
-      && selectedId && !deps.state.platforms.has(selectedId)) {
+      && selectedId && !deps.state.world.platforms.has(selectedId)) {
       openList();
       deps.updateStatus('Platform no longer exists.');
       deps.cancel();
@@ -157,7 +157,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     }
   }
 
-  function setProperty(property: Property, value: string | number | boolean, expectedRevision = selectedId ? deps.state.platforms.get(selectedId)?.editor?.revision : undefined): boolean {
+  function setProperty(property: Property, value: string | number | boolean, expectedRevision = selectedId ? deps.state.world.platforms.get(selectedId)?.editor?.revision : undefined): boolean {
     if (draft) {
       draft = { ...draft, [property]: value };
       announcePropertyValue(deps.updateStatus, value, metadata(property));
@@ -172,7 +172,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
 
   function setOperation(property: Property, operation: RelativePropertyOperation): void {
     if (!selectedId || requests.pending) return;
-    const expectedRevision = deps.state.platforms.get(selectedId)?.editor?.revision;
+    const expectedRevision = deps.state.world.platforms.get(selectedId)?.editor?.revision;
     if (!expectedRevision) return;
     const requestId = beginRequest('update', property);
     deps.send({ type: 'platform_update', platformId: selectedId, requestId, field: property, operation,
@@ -263,7 +263,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
         }
         if (getPropertyOptions(metadata(property)).length) {
           const objectId = selectedId;
-          const revision = selectedId ? deps.state.platforms.get(selectedId)?.editor?.revision : undefined;
+          const revision = selectedId ? deps.state.world.platforms.get(selectedId)?.editor?.revision : undefined;
           fieldEditor.delegate<string>({ active: () => objectId === selectedId && allowed(),
             open: (onSelect, onCancel) => {
               const request = { title: metadata(property).label, options: getPropertyOptions(metadata(property)),
@@ -287,7 +287,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
           return;
         }
         fieldEditor.open({ id: property, label: metadata(property).label, value: propertyValue(platform, property),
-          revision: selectedId ? deps.state.platforms.get(selectedId)?.editor?.revision : undefined,
+          revision: selectedId ? deps.state.world.platforms.get(selectedId)?.editor?.revision : undefined,
           metadata: () => metadata(property), active: () => allowed() && !!current(),
           submit: (value, revision) => setProperty(property, value, revision),
           submitted: () => { deps.state.mode = 'worldBuilderPlatformActions'; if (draft) fieldEditor.accepted(); },
@@ -298,12 +298,12 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
         deps.send({ type: 'platform_add', ...draft, requestId });
       } else if (selectedId) {
         const id = selectedId;
-        const revision = deps.state.platforms.get(id)?.editor?.revision;
+        const revision = deps.state.world.platforms.get(id)?.editor?.revision;
         if (!revision) return;
         const confirmationSession = requests.session;
         deps.openConfirmation({ prompt: editRows()[navigation.index].confirmation ?? editRows()[navigation.index].label, onConfirm: () => {
           if (confirmationSession !== requests.session || !allowed() || requests.pending) return;
-          if (!deps.state.platforms.has(id)) {
+          if (!deps.state.world.platforms.has(id)) {
             openList();
             deps.updateStatus('Platform no longer exists.');
             deps.cancel();
@@ -338,7 +338,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
         else requests.clearSteps();
         const property = fieldEditor.field as Property | undefined;
         const row = property ? metadata(property) : undefined;
-        if (!fieldEditor.reject(message.message, selectedId ? deps.state.platforms.get(selectedId)?.editor?.revision : undefined, row?.value)) {
+        if (!fieldEditor.reject(message.message, selectedId ? deps.state.world.platforms.get(selectedId)?.editor?.revision : undefined, row?.value)) {
           deps.updateStatus(message.message); deps.cancel();
         }
         sendQueuedStep();
@@ -354,7 +354,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
       }
       if (operation?.kind === 'update' && operation.property) {
         if (operation.objectId !== selectedId) { requests.clearSteps(); return; }
-        const platform = operation.objectId ? deps.state.platforms.get(operation.objectId) : undefined;
+        const platform = operation.objectId ? deps.state.world.platforms.get(operation.objectId) : undefined;
         const value = platform?.[operation.property];
         fieldEditor.confirm(message.message, value !== undefined && !!platform && propertyAtIndex() === operation.property);
         sendQueuedStep();

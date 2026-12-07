@@ -3,7 +3,7 @@ import { movementInterval, resolveMovementIntent, type MovementIntent } from './
 
 type ClimbDirection = 'up' | 'down';
 type Dependencies = {
-  state: { keysPressed: Record<string, boolean>; player: { lastMoveTime: number } };
+  state: { keysPressed: Record<string, boolean> };
   blocked: () => boolean;
   hasMovementFocus: () => boolean;
   policy: () => MovementPolicy | null;
@@ -18,6 +18,7 @@ type Dependencies = {
 export function createMovementController(deps: Dependencies) {
   let pendingClimb: ClimbDirection | null = null;
   let previousInterval = 0;
+  let lastMoveTime = 0;
 
   function clear(): void {
     pendingClimb = null;
@@ -33,9 +34,9 @@ export function createMovementController(deps: Dependencies) {
     const now = deps.now();
     const interval = movementInterval(intent, deps.policy(), deps.fallbackInterval());
     const wait = intent.type === 'climb' ? previousInterval : Math.max(interval, previousInterval);
-    if (now - deps.state.player.lastMoveTime < wait) return;
+    if (now - lastMoveTime < wait) return;
     clear();
-    deps.state.player.lastMoveTime = now;
+    lastMoveTime = now;
     previousInterval = interval;
     deps.send(intent);
   }
@@ -48,6 +49,6 @@ export function createMovementController(deps: Dependencies) {
   }
 
   return { update, requestClimb, clear,
-    reset: () => { clear(); previousInterval = 0; deps.state.player.lastMoveTime = 0; },
+    reset: () => { clear(); previousInterval = 0; lastMoveTime = 0; },
   };
 }

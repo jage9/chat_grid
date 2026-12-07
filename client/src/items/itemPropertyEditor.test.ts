@@ -57,7 +57,7 @@ function setup(overrides: Partial<Parameters<typeof createItemPropertyEditor>[0]
   const state = {
     mode: 'itemProperties', selectedItemId: item.id, editingPropertyKey: null as string | null,
     itemPropertyKeys: ['speed', 'enabled', 'doorOpenSeconds'], nicknameInput: '', cursorPos: 0,
-    items: new Map([[item.id, item]]),
+    world: { items: new Map([[item.id, item]]) },
   };
   const signalingSend = vi.fn();
   const updateStatus = vi.fn();
@@ -471,7 +471,7 @@ it('closes an owned coordinate draft when its item is deleted and ignores its co
   test.item.type = 'teleporter'; test.item.params = { destination: '0, 0, 0' }; test.item.editorFields = [{ id: 'destination', value: '0, 0, 0' }]; test.state.itemPropertyKeys = ['destination'];
   test.editor.handleItemPropertiesModeInput('Enter', 'Enter');
   const owner = test.openCoordinates.mock.lastCall![0]; const complete = vi.fn(); owner.onSubmit('1, 2, 0', complete);
-  const request = test.signalingSend.mock.lastCall![0]; test.state.items.delete(test.item.id); test.editor.reconcile();
+  const request = test.signalingSend.mock.lastCall![0]; test.state.world.items.delete(test.item.id); test.editor.reconcile();
   expect(test.state.mode).toBe('normal');
   test.editor.handleActionResult({ type: 'item_action_result', action: 'update', ok: true, message: 'Old', itemId: test.item.id, requestId: request.requestId });
   expect(complete).not.toHaveBeenCalled(); expect(test.editor.ownsCurrentScreen()).toBe(false);

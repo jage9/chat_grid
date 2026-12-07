@@ -51,7 +51,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
     fields.set(property, value, undefined, true, expectedRevision); return true;
   }
   function selectedWall(): WallStructure | null {
-    if (!selectedWallId || !deps.state.structures.has(selectedWallId)) return null;
+    if (!selectedWallId || !deps.state.world.structures.has(selectedWallId)) return null;
     return fields.entity() as WallStructure | null;
   }
 
@@ -79,7 +79,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
   }
 
   function refreshWallRows(selectedId = navigation.selectedId): void {
-    const walls = [...deps.state.structures.values()].sort((a, b) =>
+    const walls = [...deps.state.world.structures.values()].sort((a, b) =>
       compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
     wallRows = [
       definition('add'),
@@ -113,7 +113,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
   function reconcileWalls(): void {
     if (deps.state.mode === 'worldBuilderWallList') refreshWallRows();
     else if (['worldBuilderWallActions', 'worldBuilderPropertyList', 'worldBuilderPropertyEdit'].includes(deps.state.mode)
-      && selectedWallId && !deps.state.structures.has(selectedWallId)) openWallList(selectedWallId);
+      && selectedWallId && !deps.state.world.structures.has(selectedWallId)) openWallList(selectedWallId);
     else if (selectedWallId) fields.refresh();
   }
 
@@ -176,7 +176,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
         deps.announceMenuEntry('Wall presets', getPropertyOptions(typeMetadata())[0].label);
         return;
       }
-      const wall = deps.state.structures.get(id);
+      const wall = deps.state.world.structures.get(id);
       if (wall) openWallActions(wall);
       else openWallList(id);
     }, 'Walls', back);
@@ -317,7 +317,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
       announcePropertyValue(deps.updateStatus, message.message);
       deps.confirm();
       if (message.action === 'add' && message.structureId) {
-        const wall = deps.state.structures.get(message.structureId);
+        const wall = deps.state.world.structures.get(message.structureId);
         if (wall) openWallActions(wall);
       }
     }

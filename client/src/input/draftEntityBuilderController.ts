@@ -40,7 +40,7 @@ export type DraftEntityKind<Draft, Entity extends DraftEntity, IdKey extends str
 export const travelatorBuilder: DraftEntityKind<TravelatorDraft, Travelator, 'travelatorId'> = {
   kind: 'travelator', capability: 'travelator_authoring', idKey: 'travelatorId', singular: 'travelator', plural: 'travelators',
   modes: { list: 'worldBuilderTravelatorList', actions: 'worldBuilderTravelatorActions', edit: 'worldBuilderTravelatorEdit' },
-  entities: (state) => state.travelators,
+  entities: (state) => state.world.travelators,
   authoring: (request, travelatorId) => ({ type: 'travelator_authoring', ...request, ...(travelatorId ? { travelatorId } : {}) }),
   remove: (travelatorId, expectedRevision, requestId) => ({ type: 'travelator_delete', travelatorId, expectedRevision, requestId }),
 };
@@ -48,7 +48,7 @@ export const travelatorBuilder: DraftEntityKind<TravelatorDraft, Travelator, 'tr
 export const inclineBuilder: DraftEntityKind<InclineDraft, Incline, 'inclineId'> = {
   kind: 'incline', capability: 'incline_authoring', idKey: 'inclineId', singular: 'incline', plural: 'inclines',
   modes: { list: 'worldBuilderInclineList', actions: 'worldBuilderInclineActions', edit: 'worldBuilderInclineEdit' },
-  entities: (state) => state.inclines,
+  entities: (state) => state.world.inclines,
   authoring: (request, inclineId) => ({ type: 'incline_authoring', ...request, ...(inclineId ? { inclineId } : {}) }),
   remove: (inclineId, expectedRevision, requestId) => ({ type: 'incline_delete', inclineId, expectedRevision, requestId }),
 };

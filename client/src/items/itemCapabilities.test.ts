@@ -24,7 +24,7 @@ describe('composed item capabilities through normal property controls', () => {
     const state = {
       mode: 'itemProperties', selectedItemId: item.id, editingPropertyKey: null as string | null,
       itemPropertyKeys: getEditableItemPropertyKeys(item),
-      nicknameInput: '', cursorPos: 0, items: new Map([[item.id, item]]),
+      nicknameInput: '', cursorPos: 0, world: { items: new Map([[item.id, item]]) },
     };
     const signalingSend = vi.fn();
     const updateStatus = vi.fn();

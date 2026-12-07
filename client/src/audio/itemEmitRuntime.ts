@@ -390,7 +390,7 @@ export class ItemEmitRuntime {
     }
   }
 
-  updateSpatialAudio(items: Map<string, WorldItem>, playerPosition: { x: number; y: number; z: number }): void {
+  updateSpatialAudio(items: ReadonlyMap<string, WorldItem>, playerPosition: { x: number; y: number; z: number }): void {
     if (!this.layerEnabled) return;
     const audioCtx = this.audio.context;
     if (!audioCtx) return;

@@ -13,8 +13,8 @@ export type ItemBehaviorDeps = {
     mode: GameMode;
     nicknameInput: string;
     cursorPos: number;
-    items: Map<string, WorldItem>;
-    peers: ReadonlyMap<string, { acousticZoneId: string }>;
+    world: { items: ReadonlyMap<string, WorldItem>;
+      peers: ReadonlyMap<string, { acousticZoneId: string }> };
     player: { id: string | null; x: number; y: number; z: number; acousticZoneId: string };
   };
   audio: {

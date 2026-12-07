@@ -16,7 +16,7 @@ function setup(openSoundPicker?: Parameters<typeof createWorldBuilderController>
   const area: AmbianceRegion = { id: 'area', name: 'Courtyard', soundId: 'rain', floorZ: 40,
     startX: 4, startY: 4, endX: 8, endY: 7, volume: 25, fadeDistance: 3,
     listEntry: presentation.find((entry) => entry.kind === 'ambiance')!.listEntry };
-  state.ambiances.set(area.id, area);
+  state.world.upsert('ambiances', area);
   const send = vi.fn<(packet: OutgoingMessage) => void>();
   const status = vi.fn(); const announce = vi.fn(); const choose = vi.fn(); const confirm = vi.fn();
   const controller = createWorldBuilderController({ state, send,
@@ -25,8 +25,9 @@ function setup(openSoundPicker?: Parameters<typeof createWorldBuilderController>
   controller.setAmbianceTypes([{ id: 'rain', title: 'Rain', url: '' }, { id: 'wind', title: 'Wind', url: '' }]);
   let revision = 0;
   function reply(ok = true, message = '', overrides: Partial<Extract<IncomingMessage, { type: 'builder_authoring_result' }>> = {}) {
+    state.world.upsert('ambiances', area);
     const packet = send.mock.lastCall![0] as BuilderAuthoring;
-    const current = state.ambiances.get('area')!;
+    const current = state.world.ambiances.get('area')!;
     const values = { ...current, type: current.soundId, slideX: current.startX, slideY: current.startY } as unknown as Record<string, string | number>;
     const fields: ProjectedBuilderField[] = state.builderCatalog.ambiance
       .filter((row) => row.context !== 'list' && row.context !== 'draft')
@@ -151,7 +152,7 @@ describe('ambiance field projections', () => {
     test.confirm.mock.lastCall![0].onConfirm();
     expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'ambiance_delete', ambianceId: 'area' });
     test.openArea();
-    test.state.ambiances.clear();
+    test.state.world.remove('ambiances', 'area');
     test.controller.handleAmbianceActions('Enter', 'Enter');
     expect(test.state.mode).toBe('worldBuilderAmbianceList');
     expect(test.status).toHaveBeenLastCalledWith('Ambiance no longer exists.');

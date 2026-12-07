@@ -44,8 +44,7 @@ function createFixture() {
     selectedItemId: null as string | null,
     itemPropertyKeys: [] as string[],
     editingPropertyKey: null as string | null,
-    items,
-    peers: new Map<string, unknown>(),
+    world: { items, peers: new Map<string, unknown>() },
     player: { id: PLAYER_ID, x: 1, y: 1, z: 0 },
     elevatorItemId: null as string | null,
   };
@@ -100,7 +99,7 @@ describe('item interaction controller', () => {
     const t = createFixture(); t.controller.beginItemManagement(t.ground);
     t.controller.handleItemManageOptionsModeInput('KeyD', 'd'); t.controller.handleItemManageOptionsModeInput('Enter', 'Enter');
     const request = t.deps.openConfirmation.mock.lastCall![0]; t.controller.reset();
-    if (reason === 'restore') { t.deps.state.items.clear(); t.deps.state.mode = 'normal'; }
+    if (reason === 'restore') { t.deps.state.world.items.clear(); t.deps.state.mode = 'normal'; }
     expect(t.deps.closeConfirmation).toHaveBeenCalledExactlyOnceWith(request);
     t.deps.updateStatus.mockClear(); request.onConfirm(); request.onCancel();
     expect(t.deps.signalingSend).not.toHaveBeenCalled(); expect(t.deps.updateStatus).not.toHaveBeenCalled();
@@ -210,7 +209,7 @@ describe('item interaction controller', () => {
   it('acts on the selected second held item without selecting the first or a ground item', () => {
     const fixture = createFixture();
     const secondHeld = item('second-held', PLAYER_ID);
-    fixture.deps.state.items.set(secondHeld.id, secondHeld);
+    fixture.deps.state.world.items.set(secondHeld.id, secondHeld);
     const candidates = [fixture.held, secondHeld, fixture.ground];
 
     fixture.controller.beginItemSelection('use', candidates);

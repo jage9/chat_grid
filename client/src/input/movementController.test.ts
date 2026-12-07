@@ -14,7 +14,7 @@ function setup() {
   const other = document.querySelector('button')!;
   const state = {
     running: true, mode: 'normal' as GameMode,
-    keysPressed: {} as Record<string, boolean>, player: { lastMoveTime: 0 },
+    keysPressed: {} as Record<string, boolean>,
     nicknameInput: '', cursorPos: 0,
   };
   let now = 1000;

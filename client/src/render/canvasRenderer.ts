@@ -1,5 +1,6 @@
 import markers from './itemMarkers.json';
 import { GRID_SIZE, hasItemBounds, itemBounds, isItemOnFloor, type GameState, type PeerState, type WorldItem } from '../state/gameState';
+import type { Player } from '../state/playerState';
 
 const itemMarkers = new Map(Object.entries(markers));
 const inclineVectors = { north: [0, 1], east: [1, 0], south: [0, -1], west: [-1, 0] } as const;
@@ -27,17 +28,17 @@ export class CanvasRenderer {
     this.squarePixelSize = this.canvas.width / this.gridSize;
   }
 
-  draw(state: GameState): void {
+  draw(state: GameState, player: Player = state.player.snapshot): void {
     const { ctx } = this;
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     // Keep the original two floors framed as before. Follow players on an expanded map.
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     // Each incline intersects an elevation in one contiguous progress interval.
     const inclineSpans = [];
-    for (const incline of state.inclines.values()) {
+    for (const incline of state.world.inclines.values()) {
       if (incline.length === 0 || incline.stepLengthTenths === 0) {
         const endZ = incline.startZ + Math.max(1, incline.length) * incline.heightChangeTenths / 10;
-        if (state.player.z < Math.floor(Math.min(incline.startZ, endZ)) || state.player.z > Math.floor(Math.max(incline.startZ, endZ))) continue;
+        if (player.z < Math.floor(Math.min(incline.startZ, endZ)) || player.z > Math.floor(Math.max(incline.startZ, endZ))) continue;
         const span = { startX: incline.startX, startY: incline.startY, endX: incline.startX, endY: incline.startY };
         inclineSpans.push(span);
         minX = Math.min(minX, span.startX);
@@ -47,7 +48,7 @@ export class CanvasRenderer {
         continue;
       }
       // Include the ten heights that the grid floors to the player's elevation.
-      const elevationOffset = 10 * (state.player.z - incline.startZ);
+      const elevationOffset = 10 * (player.z - incline.startZ);
       const atBottom = elevationOffset / incline.heightChangeTenths;
       const atTop = (elevationOffset + 9) / incline.heightChangeTenths;
       const first = Math.max(0, Math.ceil(Math.min(atBottom, atTop)));
@@ -64,8 +65,8 @@ export class CanvasRenderer {
       maxX = Math.max(maxX, span.endX);
       maxY = Math.max(maxY, span.endY);
     }
-    for (const platform of state.platforms.values()) {
-      if (platform.z !== state.player.z) continue;
+    for (const platform of state.world.platforms.values()) {
+      if (platform.z !== player.z) continue;
       minX = Math.min(minX, platform.startX);
       minY = Math.min(minY, platform.startY);
       maxX = Math.max(maxX, platform.endX);
@@ -73,15 +74,15 @@ export class CanvasRenderer {
     }
     const origin = (position: number, min: number, max: number) => Number.isFinite(min)
       ? Math.max(min, Math.min(Math.floor(position - this.gridSize / 2), max - this.gridSize + 1)) : Math.floor(position - this.gridSize / 2);
-    const left = origin(state.player.x, minX, maxX);
-    const bottom = origin(state.player.y, minY, maxY);
+    const left = origin(player.x, minX, maxX);
+    const bottom = origin(player.y, minY, maxY);
     this.left = left;
     this.bottom = bottom;
     ctx.save();
     ctx.translate(-left * this.squarePixelSize, bottom * this.squarePixelSize);
     ctx.fillStyle = '#1e293b';
-    for (const platform of state.platforms.values()) {
-      if (platform.z === state.player.z) ctx.fillRect(platform.startX * this.squarePixelSize,
+    for (const platform of state.world.platforms.values()) {
+      if (platform.z === player.z) ctx.fillRect(platform.startX * this.squarePixelSize,
         this.canvas.height - (platform.endY + 1) * this.squarePixelSize,
         (platform.endX - platform.startX + 1) * this.squarePixelSize,
         (platform.endY - platform.startY + 1) * this.squarePixelSize);
@@ -94,8 +95,8 @@ export class CanvasRenderer {
         (span.endY - span.startY + 1) * this.squarePixelSize);
     }
     ctx.fillStyle = 'rgba(45, 212, 191, 0.12)';
-    for (const ambiance of state.ambiances.values()) {
-      if (ambiance.floorZ !== state.player.z) continue;
+    for (const ambiance of state.world.ambiances.values()) {
+      if (ambiance.floorZ !== player.z) continue;
       ctx.fillRect(
         ambiance.startX * this.squarePixelSize,
         this.canvas.height - (ambiance.endY + 1) * this.squarePixelSize,
@@ -103,8 +104,8 @@ export class CanvasRenderer {
         (ambiance.endY - ambiance.startY + 1) * this.squarePixelSize,
       );
     }
-    for (const belt of state.travelators.values()) {
-      if (belt.floorZ !== state.player.z) continue;
+    for (const belt of state.world.travelators.values()) {
+      if (belt.floorZ !== player.z) continue;
       const size = this.squarePixelSize;
       ctx.fillStyle = '#365478';
       ctx.fillRect(Math.min(belt.startX, belt.endX) * size, this.canvas.height - (Math.max(belt.startY, belt.endY) + 1) * size,
@@ -128,8 +129,8 @@ export class CanvasRenderer {
 
     ctx.strokeStyle = '#f3f4f6';
     ctx.lineWidth = Math.max(2, this.squarePixelSize * 0.12);
-    for (const wall of state.structures.values()) {
-      if (wall.floorZ !== state.player.z) continue;
+    for (const wall of state.world.structures.values()) {
+      if (wall.floorZ !== player.z) continue;
       const horizontal = wall.orientation === 'horizontal';
       for (let offset = 0; offset < wall.length; offset++) {
         const door = wall.doors?.find((entry) => entry.offset === offset);
@@ -145,13 +146,13 @@ export class CanvasRenderer {
     }
     ctx.lineWidth = 1;
 
-    for (const peer of state.peers.values()) {
-      if (peer.z !== state.player.z) continue;
+    for (const peer of state.world.peers.values()) {
+      if (peer.z !== player.z) continue;
       this.drawObject(peer, '#f87171', peer.nickname);
     }
-    for (const item of state.items.values()) {
+    for (const item of state.world.items.values()) {
       if (item.carrierId) continue;
-      if (!isItemOnFloor(item, state.player.z)) continue;
+      if (!isItemOnFloor(item, player.z)) continue;
       if (hasItemBounds(item)) {
         const bounds = itemBounds(item);
         this.drawItem(item, 0, 0, bounds.endX - item.x + 1, bounds.endY - item.y + 1);
@@ -159,7 +160,7 @@ export class CanvasRenderer {
         for (const offset of item.occupiedOffsets) this.drawItem(item, offset.x, offset.y);
       }
     }
-    this.drawObject(state.player, '#34d399', state.player.nickname);
+    this.drawObject(player, '#34d399', player.nickname);
     ctx.restore();
 
     if (state.mode === 'nickname' || state.mode === 'chat' || state.mode === 'itemPropertyEdit' || state.mode === 'worldBuilderAmbianceEdit' || state.mode === 'worldBuilderRegionEdit' || state.mode === 'worldBuilderPlatformEdit' || state.mode === 'worldBuilderTravelatorEdit' || state.mode === 'worldBuilderInclineEdit') {

@@ -21,7 +21,7 @@ export function createPianoBehavior(deps: ItemBehaviorDeps): ItemBehavior {
     },
     onActionResultStatus: (message) => {
       if (message.action !== 'use' || typeof message.itemId !== 'string') return false;
-      const item = deps.state.items.get(message.itemId);
+      const item = deps.state.world.items.get(message.itemId);
       if (item?.type !== 'piano') return false;
       deps.updateStatus(message.message);
       if (message.ok) {

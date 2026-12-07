@@ -68,12 +68,12 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
 
   const fields = createBuilderFieldSession({ send: deps.send, status: deps.updateStatus, cue: (ok) => ok ? deps.confirm() : deps.cancel() });
   function selectedAmbiance(): AmbianceRegion | null {
-    if (!selectedAmbianceId || !deps.state.ambiances.has(selectedAmbianceId)) return null;
+    if (!selectedAmbianceId || !deps.state.world.ambiances.has(selectedAmbianceId)) return null;
     return fields.entity() as AmbianceRegion | null;
   }
 
   function refreshList(focusId = listNavigation.selectedId): void {
-    ambiances = [...deps.state.ambiances.values()].sort((left, right) => compareBuilderSortKeys(left.sortKey ?? left.id, right.sortKey ?? right.id));
+    ambiances = [...deps.state.world.ambiances.values()].sort((left, right) => compareBuilderSortKeys(left.sortKey ?? left.id, right.sortKey ?? right.id));
     listNavigation.reconcile(listEntries(), focusId);
   }
 
@@ -165,7 +165,7 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
   function reconcileWorld(): void {
     if (deps.state.mode === 'worldBuilderAmbianceList') refreshList();
     else if (deps.state.mode === 'worldBuilderAmbianceActions' || deps.state.mode === 'worldBuilderAmbianceEdit') {
-      if (selectedAmbianceId && !deps.state.ambiances.has(selectedAmbianceId) && !deleting) handleStaleSelection();
+      if (selectedAmbianceId && !deps.state.world.ambiances.has(selectedAmbianceId) && !deleting) handleStaleSelection();
       else { refreshList(selectedAmbianceId ?? undefined); fields.refresh(); }
     }
   }
@@ -202,7 +202,7 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
     value: string | number,
     expectedRevision = fields.revision(),
   ): boolean {
-    const latest = deps.state.ambiances.get(ambianceId);
+    const latest = deps.state.world.ambiances.get(ambianceId);
     if (!latest) {
       handleStaleSelection();
       return false;
@@ -289,7 +289,7 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
           revision: fields.revision(), metadata: () => fields.field(action),
           active: () => hasPermission() && !!selectedAmbiance(),
           submit: (value, revision) => {
-            if (!deps.state.ambiances.has(current.id)) { handleStaleSelection(); return false; }
+            if (!deps.state.world.ambiances.has(current.id)) { handleStaleSelection(); return false; }
             fields.set(action, value, undefined, true, revision); return true;
           },
           submitted: () => { deps.state.mode = 'worldBuilderAmbianceActions'; },
@@ -379,7 +379,7 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
     announcePropertyValue(deps.updateStatus, message.message);
     deps.confirm();
     if (openAdded && message.ambianceId) {
-      const ambiance = deps.state.ambiances.get(message.ambianceId);
+      const ambiance = deps.state.world.ambiances.get(message.ambianceId);
       if (ambiance) openActions(ambiance);
     }
     if (returnAfterDelete) openList(selectedAmbianceId);

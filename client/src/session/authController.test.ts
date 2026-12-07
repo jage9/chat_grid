@@ -123,7 +123,7 @@ it.each([false, true])('ends a replaced session once without clearing another ta
   document.body.replaceChildren(...Object.values(dom));
   const state = createInitialState();
   state.running = !connecting;
-  state.peers.set('old-peer', { id: 'old-peer', nickname: 'Peer', x: 0, y: 0, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' });
+  state.world.upsert('peers', { id: 'old-peer', nickname: 'Peer', x: 0, y: 0, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' });
   const retry = new AbortController();
   const stopMedia = vi.fn();
   const cleanupVoice = vi.fn();
@@ -171,7 +171,7 @@ it.each([false, true])('ends a replaced session once without clearing another ta
     expect(cleanupVoice).toHaveBeenCalledOnce();
     expect(signalingDisconnect).toHaveBeenCalledOnce();
     expect(state.running).toBe(false);
-    expect(state.peers.size).toBe(0);
+    expect(state.world.peers.size).toBe(0);
     expect(auth.getAuthUserId()).toBe('');
     expect(auth.getVoiceSendAllowed()).toBe(false);
     expect(dom.authPassword.value).toBe('');

@@ -1,7 +1,8 @@
+import { PlayerState } from './playerState';
+import { WorldState } from './worldState';
 import defaultHearingRadius from '../../../server/app/default_hearing_radius.json';
 import type { BuilderProjection } from './builderCatalog';
 import type { DoorActionTarget } from './doorActions';
-import { type Platform } from './platformGeometry';
 
 export const GRID_SIZE = 41;
 
@@ -180,18 +181,6 @@ export type GameMode =
   | 'worldBuilderAmbianceEdit'
   | 'pianoUse';
 
-export type Player = {
-  id: string | null;
-  nickname: string;
-  x: number;
-  y: number;
-  z: number;
-  facingDeg: number;
-  acousticZoneId: string;
-  ridingTravelatorId?: string | null;
-  lastMoveTime: number;
-};
-
 export type PeerState = {
   id: string;
   userId?: string | null;
@@ -232,17 +221,9 @@ export type GameState = {
   itemPropertyKeys: string[];
   editingPropertyKey: string | null;
   isMuted: boolean;
-  player: Player;
-  peers: Map<string, PeerState>;
-  items: Map<string, WorldItem>;
-  structures: Map<string, WallStructure>;
+  readonly player: PlayerState;
+  readonly world: WorldState;
   doorActions: DoorActionTarget[];
-  platforms: Map<string, Platform>;
-  ambiances: Map<string, AmbianceRegion>;
-  regions: Map<string, NamedRegion>;
-  travelators: Map<string, Travelator>;
-  inclines: Map<string, Incline>;
-  elevatorItemId: string | null;
 };
 
 export function createInitialState(): GameState {
@@ -259,28 +240,11 @@ export function createInitialState(): GameState {
     itemPropertyKeys: [],
     editingPropertyKey: null,
     isMuted: false,
-    player: {
-      id: null,
-      nickname: 'anon',
-      x: 20,
-      y: 20,
-      z: 0,
-      facingDeg: 0,
-      acousticZoneId: 'floor:0',
-      lastMoveTime: 0,
-    },
-    peers: new Map(),
-    items: new Map(),
-    structures: new Map(),
+    player: new PlayerState(),
+    world: new WorldState(),
     doorActions: [],
     builderCatalog: {},
     serverCapabilities: [],
-    platforms: new Map(),
-    ambiances: new Map(),
-    regions: new Map(),
-    travelators: new Map(),
-    inclines: new Map(),
-    elevatorItemId: null,
   };
 }
 

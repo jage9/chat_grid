@@ -174,7 +174,7 @@ export class ElevatorAudioRuntime {
   }
 
   updateSpatialAudio(
-    items: Map<string, WorldItem>,
+    items: ReadonlyMap<string, WorldItem>,
     playerPosition: { x: number; y: number; z: number },
   ): void {
     if (!this.layerEnabled) return;
