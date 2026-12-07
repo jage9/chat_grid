@@ -9,6 +9,7 @@ import { runGridCommand } from '../input/mainModeCommands';
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState, type WallStructure, type WorldItem } from '../state/gameState';
 import { createOnMessageHandler } from './messageHandlers';
+import { bindSessionMenuAccess } from '../input/sessionMenuAccess';
 import { createInteractionBehavior } from '../items/types/interactionBehavior';
 import type { ItemBehaviorDeps } from '../items/types/runtimeShared';
 
@@ -31,6 +32,7 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
   const pushChatMessage = vi.fn();
   const audioUiConfirm = vi.fn();
   const audioUiCancel = vi.fn();
+  bindSessionMenuAccess(state.session, state, reason => { updateStatus(reason); audioUiCancel(); });
   const handleLocalPosition = vi.fn();
   const handleMovementLanding = vi.fn();
   const handleLocationArrival = vi.fn();
@@ -188,7 +190,7 @@ it('leaves gameplay and world state untouched by version preflight', async () =>
     player: { id: 'joining', nickname: 'Joining', x: 9, y: 8, z: 40, facingDeg: 90, acousticZoneId: 'floor:40' },
     serverInfo: { instanceId: 'grid', serverVersion: '0.2.5' },
   }));
-  expect(state.running).toBe(false);
+  expect(state.session.running).toBe(false);
   expect(state.player.id).toBe('self');
   expect(state.world.peers).toEqual(peers);
 });
@@ -197,7 +199,7 @@ it('uses live grants for direct commands and dismisses an add menu when eligibil
   const { handler, state, updateStatus } = setupRemoteMovement();
   const run = vi.fn();
   const denied = vi.fn();
-  const add = () => runGridCommand(state.commandAccess, 'addItem', run, denied);
+  const add = () => runGridCommand(state.session.commandAccess, 'addItem', run, denied);
   add();
   expect(denied).toHaveBeenCalledOnce();
   await handler(incomingMessageSchema.parse({ type: 'command_access', commandAccess: accessCases.granted }));
@@ -220,9 +222,9 @@ it('updates pushed door choices quietly before any menu is opened', async () => 
   const target = { structureId: 'wall', doorId: 'door', revision: 2, direction: 'north',
     label: 'Studio, north', discoveryLabel: 'Door north (Studio)', secondaryLabel: 'Unlock Studio, north' };
   await test.handler({ type: 'door_actions', targets: [target] });
-  expect(test.state.doorActions).toEqual([target]);
+  expect(test.state.session.doorActions).toEqual([target]);
   await test.handler({ type: 'door_actions', targets: [] });
-  expect(test.state.doorActions).toEqual([]);
+  expect(test.state.session.doorActions).toEqual([]);
   expect(test.updateStatus).not.toHaveBeenCalled();
 });
 
@@ -564,7 +566,7 @@ describe('local facing announcements', () => {
 
   it('announces the grid label for a confirmed local facing change', async () => {
     const { handler, state, updateStatus } = setupRemoteMovement();
-    state.facingLabels = { 90: 'sunrise' };
+    state.session.facingLabels = { 90: 'sunrise' };
 
     await handler({
       type: 'update_position',

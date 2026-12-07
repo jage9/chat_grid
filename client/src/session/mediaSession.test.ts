@@ -32,14 +32,14 @@ function setup() {
   });
   vi.stubGlobal('navigator', { mediaDevices });
   const state = createInitialState();
-  state.running = true;
+  state.session.setConnected(true);
   const audio = new AudioEngine();
   vi.spyOn(audio, 'ensureContext').mockResolvedValue();
   vi.spyOn(audio, 'configureOutboundStream').mockImplementation(async (stream) => stream);
   const setOutputDevice = vi.spyOn(audio, 'setOutputDevice').mockResolvedValue();
   const updateStatus = vi.fn();
   const peerManager = new PeerManager(audio, updateStatus, {
-    isSessionRunning: () => state.running,
+    isSessionRunning: () => state.session.running,
     requestToken: vi.fn(),
   });
   const replaceOutgoingTrack = vi.spyOn(peerManager, 'replaceOutgoingTrack').mockResolvedValue();
@@ -140,7 +140,7 @@ describe('microphone loss', () => {
   it('does not recover outside a running session', async () => {
     const test = setup();
     await test.session.setupLocalMedia();
-    test.state.running = false;
+    test.state.session.setConnected(false);
     test.first.track.dispatchEvent(new Event('ended'));
 
     expect(test.updateStatus).not.toHaveBeenCalled();
@@ -183,7 +183,7 @@ describe('microphone loss', () => {
     test.first.track.dispatchEvent(new Event('ended'));
     await vi.waitFor(() => expect(test.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2));
 
-    test.state.running = false;
+    test.state.session.setConnected(false);
     test.session.stopLocalMedia();
     finishCapture(test.replacement.stream);
     await vi.waitFor(() => expect(test.replacement.track.stop).toHaveBeenCalledTimes(1));

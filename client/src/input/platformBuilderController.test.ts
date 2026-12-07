@@ -10,17 +10,17 @@ import access from './builderAccess.fixture.json';
 
 function setup() {
   const state = createInitialState();
-  state.builderCatalog.root = access.platformOnly;
+  state.session.builderCatalog.root = access.platformOnly;
   const fixture = new URL('../../../server/app/builder_fields/platform.json', import.meta.url);
-  state.builderCatalog.platform = builderFieldsSchema.parse(JSON.parse(readFileSync(fixture, 'utf8')));
-  state.builderCatalog.platform.find((row) => row.id === 'footstepSet')!.options = [
+  state.session.builderCatalog.platform = builderFieldsSchema.parse(JSON.parse(readFileSync(fixture, 'utf8')));
+  state.session.builderCatalog.platform.find((row) => row.id === 'footstepSet')!.options = [
     { id: 'default', label: 'Default' }, { id: 'wood', label: 'Wood' },
   ];
   state.player.applyPosition({ ...state.player.snapshot, x: 0 });
   state.player.applyPosition({ ...state.player.snapshot, y: 0 });
   const platform = { id: 'ground', name: 'Ground', startX: 0, startY: 0, endX: 40, endY: 40, z: 0 };
   const put = state.world.upsert.bind(state.world);
-  vi.spyOn(state.world, 'upsert').mockImplementation((kind, value) => put(kind, kind === 'platforms' ? projectFixture(value as import('../state/platformGeometry').Platform, state.builderCatalog, 'platform') : value));
+  vi.spyOn(state.world, 'upsert').mockImplementation((kind, value) => put(kind, kind === 'platforms' ? projectFixture(value as import('../state/platformGeometry').Platform, state.session.builderCatalog, 'platform') : value));
   state.world.upsert('platforms', platform);
   const send = vi.fn();
   const updateStatus = vi.fn();
@@ -44,7 +44,7 @@ function setup() {
   function replyDraft() {
     expect(send.mock.lastCall![0].type).toBe('platform_new');
     const draft = { name: 'Platform', startX: 0, startY: 0, endX: 0, endY: 0, z: 0, footstepSet: 'default', teleportable: true, travelTimeMs: 200 };
-    const fields = state.builderCatalog.platform.filter(row => row.context !== 'list' && row.context !== 'existing');
+    const fields = state.session.builderCatalog.platform.filter(row => row.context !== 'list' && row.context !== 'existing');
     controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, message: '', draft, fields });
     send.mockClear();
   }
@@ -502,7 +502,7 @@ it('rechecks changed platform field limits and permission through the open edito
   t.state.world.platforms.get('ground')!.editor!.fields.find(row => row.id === 'name')!.maxLength = 3;
   t.controller.handleEdit('Enter', 'Enter');
   expect(t.updateStatus).toHaveBeenLastCalledWith('Name must contain 1 to 3 characters.'); expect(t.send).not.toHaveBeenCalled();
-  t.state.builderCatalog.root = []; t.controller.handleEdit('Enter', 'Enter');
+  t.state.session.builderCatalog.root = []; t.controller.handleEdit('Enter', 'Enter');
   expect(t.state.mode).toBe('normal'); expect(t.send).not.toHaveBeenCalled();
 });
 

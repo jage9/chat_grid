@@ -13,10 +13,10 @@ const brick: StructurePreset = { id: 'brick', title: 'Brick', movementBlocked: t
 
 function setup() {
   const state = createInitialState();
-  state.builderCatalog.root = access.structure;
-  state.serverCapabilities = ['builder_action_ids', 'builder_authoring'];
-  state.builderCatalog.wall = JSON.parse(readFileSync(new URL('../../../server/app/builder_fields/wall.json', import.meta.url), 'utf8'));
-  state.builderCatalog.wall.find((row) => row.id === 'type')!.options = [{ id: 'brick', label: 'Brick' }, { id: 'glass', label: 'Glass' }];
+  state.session.builderCatalog.root = access.structure;
+  state.session.serverCapabilities = ['builder_action_ids', 'builder_authoring'];
+  state.session.builderCatalog.wall = JSON.parse(readFileSync(new URL('../../../server/app/builder_fields/wall.json', import.meta.url), 'utf8'));
+  state.session.builderCatalog.wall.find((row) => row.id === 'type')!.options = [{ id: 'brick', label: 'Brick' }, { id: 'glass', label: 'Glass' }];
   state.world.upsert('structures', { ...brick, id: 'wall', preset: 'brick', floorZ: 40,
     startX: 4, startY: 5, length: 2, orientation: 'horizontal',
     listEntry: presentation.find((entry) => entry.kind === 'wall')!.listEntry });
@@ -37,7 +37,7 @@ function setup() {
     const values: Record<string, string | number> = { type: wall.preset, orientation: wall.orientation,
       setStart: wall.startX, setEnd: wall.startX + wall.length - 1, slide: wall.startY,
       soundTransmission: wall.soundTransmission, occlusionLowpassHz: wall.occlusionLowpassHz, contactSound: wall.contactSound };
-    const fields: ProjectedBuilderField[] = state.builderCatalog.wall
+    const fields: ProjectedBuilderField[] = state.session.builderCatalog.wall
       .filter((row) => row.context !== 'list' && row.context !== 'draft')
       .map((row) => ({ ...row, value: values[row.id],
         ...(row.id === 'setEnd' ? { displayValue: '5, 5, 40' } : {}),
@@ -83,7 +83,7 @@ describe('wall field projections', () => {
     t.controller.handlePropertyList('Enter', 'Enter'); t.controller.handlePropertyEdit('Escape', 'Escape');
     expect(t.announce).toHaveBeenLastCalledWith('Wall properties', expect.stringContaining('Occlusion'));
     t.controller.handlePropertyList('Enter', 'Enter');
-    t.state.builderCatalog.wall = t.state.builderCatalog.wall.filter(row => row.id !== 'occlusionLowpassHz');
+    t.state.session.builderCatalog.wall = t.state.session.builderCatalog.wall.filter(row => row.id !== 'occlusionLowpassHz');
     t.controller.reconcileWalls(); t.reply(); t.send.mockClear(); t.controller.handlePropertyEdit('Enter', 'Enter');
     expect(t.status).toHaveBeenLastCalledWith('This property is no longer editable.');
     expect(t.state.mode).toBe('worldBuilderPropertyList'); expect(t.send).not.toHaveBeenCalled();
@@ -123,7 +123,7 @@ describe('wall field projections', () => {
     const test = setup();
     test.controller.handleWallActions('Enter', 'Enter');
     expect(test.state.mode).toBe('optionSelect');
-    test.state.builderCatalog.root = access.platformOnly;
+    test.state.session.builderCatalog.root = access.platformOnly;
     test.controller.reconcileAccess();
     expect(test.state.mode).toBe('normal');
     test.selector.handleInput('Enter', 'Enter');
@@ -135,7 +135,7 @@ describe('wall field projections', () => {
     test.controller.handleWallActions('Enter', 'Enter');
     const selected = vi.fn();
     test.selector.open({ title: 'Audio device', options: [{id: 'headphones', label: 'Headphones'}], onSelect: selected, onCancel: vi.fn() });
-    test.state.builderCatalog.root = access.revoked;
+    test.state.session.builderCatalog.root = access.revoked;
     test.controller.reconcileAccess();
     expect(test.state.mode).toBe('optionSelect');
     test.selector.handleInput('Enter', 'Enter');
@@ -148,7 +148,7 @@ describe('wall field projections', () => {
     test.controller.handleWallActions('Escape', 'Escape');
     test.controller.handleWallList('Enter', 'Enter');
     const pending = test.send.mock.lastCall![0] as BuilderAuthoring;
-    test.state.builderCatalog.root = [];
+    test.state.session.builderCatalog.root = [];
     test.controller.reconcileAccess();
     expect(test.state.mode).toBe('normal');
     expect(test.controller.handleAuthoringResult({ type: 'builder_authoring_result', requestId: pending.requestId,
@@ -158,8 +158,8 @@ describe('wall field projections', () => {
 
   it('offers Inclines only when the grid projects the incline category', () => {
     const test = setup();
-    test.state.serverCapabilities.push('incline_authoring');
-    test.state.builderCatalog.incline = [
+    test.state.session.serverCapabilities = [...test.state.session.serverCapabilities, 'incline_authoring'];
+    test.state.session.builderCatalog.incline = [
       { id: 'add', label: 'Add incline', tooltip: 'Create stairs or a ramp.', context: 'list' },
       { id: 'name', label: 'Name', tooltip: 'Name this incline.', valueType: 'text', maxLength: 100 },
     ];
@@ -172,7 +172,7 @@ describe('wall field projections', () => {
     test.controller.inclines.handleList('Escape', 'Escape');
     expect(test.state.mode).toBe('worldBuilder');
 
-    test.state.builderCatalog.root = access.structure.filter((entry) => entry.id !== 'incline');
+    test.state.session.builderCatalog.root = access.structure.filter((entry) => entry.id !== 'incline');
     test.controller.open();
     test.status.mockClear();
     test.controller.handleRoot('KeyI', 'i');

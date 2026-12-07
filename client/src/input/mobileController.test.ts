@@ -447,7 +447,7 @@ describe('mobile controls', () => {
         mobileCommandDialog: element('commandDialog'),
       },
       state: {
-        running: true,
+        session: { running: true },
         get mode() { return harness.getMode(); },
         keysPressed: {},
         nicknameInput: '',

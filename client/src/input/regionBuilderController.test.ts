@@ -7,11 +7,11 @@ import access from './builderAccess.fixture.json';
 
 function setup() {
   const state = createInitialState();
-  state.builderCatalog.root = access.structure;
-  state.serverCapabilities = ['builder_action_ids'];
-  state.builderCatalog.region = JSON.parse(readFileSync(new URL('../../../server/app/builder_fields/region.json', import.meta.url), 'utf8'));
+  state.session.builderCatalog.root = access.structure;
+  state.session.serverCapabilities = ['builder_action_ids'];
+  state.session.builderCatalog.region = JSON.parse(readFileSync(new URL('../../../server/app/builder_fields/region.json', import.meta.url), 'utf8'));
   const put = state.world.upsert.bind(state.world);
-  vi.spyOn(state.world, 'upsert').mockImplementation((kind, value) => put(kind, kind === 'regions' ? projectFixture(value as import('../state/gameState').NamedRegion, state.builderCatalog, 'region') : value));
+  vi.spyOn(state.world, 'upsert').mockImplementation((kind, value) => put(kind, kind === 'regions' ? projectFixture(value as import('../state/gameState').NamedRegion, state.session.builderCatalog, 'region') : value));
   const send = vi.fn();
   const updateStatus = vi.fn();
   const openConfirmation = vi.fn();
@@ -218,7 +218,7 @@ describe('named region builder', () => {
 describe('server region descriptors', () => {
   it('uses server labels, help, and text limits through the global editor', () => {
     const { controller, state, announceMenuEntry, updateStatus, send } = setup();
-    const name = state.builderCatalog.region.find((field) => field.id === 'name')!;
+    const name = state.session.builderCatalog.region.find((field) => field.id === 'name')!;
     Object.assign(name, { label: 'Area title', tooltip: 'Provided by the grid.', maxLength: 3 });
     state.world.upsert('regions', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
     editFirstRegion(controller);
@@ -234,7 +234,7 @@ describe('server region descriptors', () => {
 
   it('navigates the server field order while preserving edge commands', () => {
     const { controller, state, announceMenuEntry, send } = setup();
-    const fields = state.builderCatalog.region;
+    const fields = state.session.builderCatalog.region;
     const edge = fields.splice(fields.findIndex((field) => field.id === 'endY'), 1)[0];
     fields.unshift(edge);
     state.world.upsert('regions', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
@@ -246,7 +246,7 @@ describe('server region descriptors', () => {
 
   it('reports unavailable definitions without opening an empty editor', () => {
     const { controller, state, updateStatus, send } = setup();
-    delete state.builderCatalog.region;
+    delete state.session.builderCatalog.region;
     openRegionList(controller);
     expect(state.mode).toBe('normal');
     expect(updateStatus).toHaveBeenLastCalledWith('Region builder definitions are unavailable. Reconnect to update them.');
@@ -336,7 +336,7 @@ it('rechecks changed region field limits and permission through the open editor'
   t.state.world.regions.get('room')!.editor!.fields.find(row => row.id === 'name')!.maxLength = 3;
   t.controller.handleRegionEdit('Enter', 'Enter');
   expect(t.updateStatus).toHaveBeenLastCalledWith('Name must contain 1 to 3 characters.'); expect(t.send).not.toHaveBeenCalled();
-  t.state.builderCatalog.root = []; t.controller.handleRegionEdit('Enter', 'Enter');
+  t.state.session.builderCatalog.root = []; t.controller.handleRegionEdit('Enter', 'Enter');
   expect(t.state.mode).toBe('normal'); expect(t.send).not.toHaveBeenCalled();
 });
 
@@ -365,7 +365,7 @@ it('closes only the owned region effects editor when builder access is revoked',
   for (let i = 0; i < fields.findIndex(field => field.valueType === 'effects'); i++) t.controller.handleRegionActions('ArrowDown', 'ArrowDown');
   t.controller.handleRegionActions('Enter', 'Enter');
   const [, , lateReturn] = t.openEnvironmentEffects.mock.lastCall!;
-  t.state.builderCatalog.root = [];
+  t.state.session.builderCatalog.root = [];
   t.controller.reconcileAccess();
   expect(t.stopEnvironmentEffects).toHaveBeenCalledOnce();
   expect(t.state.mode).toBe('normal');

@@ -11,7 +11,7 @@ type KeyboardControllerDeps = {
     canvas: HTMLCanvasElement;
   };
   state: {
-    running: boolean;
+    session: { running: boolean };
     mode: GameMode;
     keysPressed: Record<string, boolean>;
     nicknameInput: string;
@@ -42,7 +42,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
   const focusShortcutKeysDown = new Set<string>();
   const armContextMenuGuard = setupGridContextMenu(
     deps.dom.canvas,
-    () => deps.state.running && deps.canOpenCommandPaletteInMode(deps.state.mode),
+    () => deps.state.session.running && deps.canOpenCommandPaletteInMode(deps.state.mode),
     deps.onPointerContextMenu,
   );
 
@@ -116,7 +116,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
     if (event.altKey && !hasShortcutModifier && !event.shiftKey && !event.getModifierState('AltGraph')
       && !event.isComposing && !event.defaultPrevented && !settingsOpen && !deps.dom.mobileCommandDialog.open) {
       const target = code === 'KeyS' ? deps.dom.settingsButton
-        : code === 'Digit1' && deps.state.running ? deps.dom.canvas : null;
+        : code === 'Digit1' && deps.state.session.running ? deps.dom.canvas : null;
       if (target) {
         event.preventDefault();
         if (!event.repeat) {
@@ -141,7 +141,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
       return;
     }
 
-    if (!deps.state.running) return;
+    if (!deps.state.session.running) return;
     if (document.activeElement !== deps.dom.canvas) return;
     if (event.altKey) return;
     if (hasShortcutModifier && !deps.isTextEditingMode(deps.state.mode)) return;
@@ -252,7 +252,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
 
   document.addEventListener('paste', (event) => {
     if (document.activeElement !== deps.dom.canvas) return;
-    if (!deps.state.running) return;
+    if (!deps.state.session.running) return;
     const pasted = event.clipboardData?.getData('text') ?? internalClipboardText;
     if (!deps.pasteIntoActiveTextInput(pasted)) return;
     event.preventDefault();

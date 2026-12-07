@@ -16,7 +16,7 @@ type PropertyId = 'soundTransmission' | 'occlusionLowpassHz' | 'contactSound';
 
 /** Own wall authoring while the World Builder routes categories and shared prompts. */
 export function createWallBuilderController(deps: WorldBuilderDeps, back: () => void) {
-  function definition(id: string): BuilderField { return fields.field(id) ?? builderField(deps.state.builderCatalog, 'wall', id)!; }
+  function definition(id: string): BuilderField { return fields.field(id) ?? builderField(deps.state.session.builderCatalog, 'wall', id)!; }
   function wallActions(): (BuilderField & { id: WallAction })[] {
     return fields.fields().filter((row) => row.section !== 'properties') as (BuilderField & { id: WallAction })[];
   }
@@ -40,7 +40,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
   const fieldEditor = createFieldEditorSession({ state: deps.state, status: deps.updateStatus,
     cue: ok => ok ? deps.confirm() : deps.cancel(), setReplace: deps.setReplaceTextOnNextType,
     text: deps.applyTextInputEdit, enter: () => { deps.state.mode = 'worldBuilderPropertyEdit'; } });
-  function allowed(): boolean { return builderCategoryPresent(deps.state.builderCatalog, 'wall'); }
+  function allowed(): boolean { return builderCategoryPresent(deps.state.session.builderCatalog, 'wall'); }
   function ensureAccess(): boolean {
     if (allowed()) return true;
     reset(); deps.state.mode = 'normal'; deps.updateStatus('World Builder permission required.'); deps.cancel(); return false;
@@ -92,13 +92,13 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
     fieldEditor.reset();
     fields.reset();
     if (!keepRequests) wallRequests.reset();
-    if (!deps.state.serverCapabilities.includes('builder_action_ids')) {
+    if (!deps.state.session.serverCapabilities.includes('builder_action_ids')) {
       deps.updateStatus('Update this server to edit walls.');
       deps.state.mode = 'normal';
       deps.cancel();
       return;
     }
-    if (!builderField(deps.state.builderCatalog, 'wall', 'add')) {
+    if (!builderField(deps.state.session.builderCatalog, 'wall', 'add')) {
       deps.updateStatus('Wall builder definitions are unavailable. Reconnect to update them.');
       deps.state.mode = 'normal';
       deps.cancel();

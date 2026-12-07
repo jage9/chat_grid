@@ -1,15 +1,13 @@
 import type { EnvironmentProfiles } from '../audio/environmentProfiles';
-import { type CommandAccess, type IncomingMessage, type MovementPolicy } from './protocol';
-import { gridCommandDenial } from '../input/mainModeCommands';
+import { type IncomingMessage, type MovementPolicy } from './protocol';
 import { setGridHearingRadius } from '../state/gameState';
-import type { BuilderCatalog } from '../state/builderCatalog';
-import type { DoorActionTarget } from '../state/doorActions';
 import { legacyPlatforms } from '../state/platformGeometry';
 import { type AmbianceType, type StructurePreset, type WorldItem } from '../state/gameState';
 import { type WorldSoundSource } from '../audio/worldAudio';
 import { announcePropertyValue } from '../input/propertyControls';
 import type { WorldState } from '../state/worldState';
 import type { PlayerState } from '../state/playerState';
+import type { SessionState } from '../state/sessionState';
 
 /**
  * Dependency contract for creating a message handler without hard-coupling to `main.ts`.
@@ -38,17 +36,9 @@ type MessageHandlerDeps = {
   rendererSetGridSize: (size: number) => void;
   applyServerItemUiDefinitions: (defs: unknown) => boolean;
   state: {
-    builderCatalog: BuilderCatalog;
-    checkpointUi?: import('./protocol').CheckpointUi;
-    facingLabels?: Record<string, string>;
-    commandAccess?: CommandAccess;
-    userActions?: import('../state/gameState').GameState['userActions'];
-    serverCapabilities?: string[];
-    textPolicy?: import('../state/gameState').TextPolicy;
     player: PlayerState;
     world: WorldState;
-    running: boolean;
-    doorActions: DoorActionTarget[];
+    session: SessionState;
     mode: string;
     selectedItemId: string | null;
     itemPropertyKeys: string[];
@@ -132,18 +122,6 @@ type MessageHandlerDeps = {
  * Builds the websocket message dispatcher used by the signaling client.
  */
 export function createOnMessageHandler(deps: MessageHandlerDeps): (message: IncomingMessage) => Promise<void> {
-  function applyCommandAccess(access: CommandAccess | undefined): void {
-    deps.state.commandAccess = access;
-    if (deps.state.mode === 'addItem') {
-      const reason = gridCommandDenial(access, 'addItem');
-      if (reason) {
-        deps.state.mode = 'normal';
-        deps.updateStatus(reason);
-        deps.audioUiCancel();
-      }
-    }
-  }
-
   return async function onMessage(message: IncomingMessage): Promise<void> {
     switch (message.type) {
       case 'world_sound_interest_result':
@@ -162,7 +140,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.setSoundLibrary?.(message.sounds);
         break;
       case 'door_actions':
-        deps.state.doorActions = message.targets;
+        deps.state.session.setDoorActions(message.targets);
         break;
       case 'command_menu_result':
         deps.handleCommandMenu?.(message);
@@ -171,7 +149,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.handleCommandText?.(message);
         break;
       case 'command_access':
-        applyCommandAccess(message.commandAccess);
+        deps.state.session.setCommandAccess(message.commandAccess);
         break;
       case 'world_readout_result':
         deps.handleWorldReadout?.(message);
@@ -203,10 +181,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         await deps.handleAuthResult(message);
         break;
       case 'auth_permissions':
-        applyCommandAccess(message.commandAccess);
-        if (message.userActions) deps.state.userActions = message.userActions;
-        if (message.builderMenu) deps.state.builderCatalog.root = message.builderMenu;
-        if (message.checkpointUi) deps.state.checkpointUi = message.checkpointUi;
+        deps.state.session.applyPermissions(message);
         deps.handleAuthPermissions(message);
         break;
       case 'admin_roles_list':
@@ -327,11 +302,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         if (message.preflight) break;
         deps.setSoundLibrary?.(message.worldConfig?.soundLibrary ?? []);
         deps.preloadFootsteps?.((message.worldConfig?.footstepSets ?? []).flatMap(set => set.urls));
-        deps.state.facingLabels = message.uiDefinitions?.facingLabels;
-        deps.state.commandAccess = message.uiDefinitions?.commandAccess;
-        deps.state.textPolicy = message.worldConfig?.textPolicy;
         setGridHearingRadius(message.worldConfig?.hearingRadius);
-        deps.state.doorActions = message.doorActions ?? [];
         if (message.worldConfig?.gridSize && Number.isInteger(message.worldConfig.gridSize) && message.worldConfig.gridSize > 0) {
           deps.setWorldGridSize(message.worldConfig.gridSize);
         }
@@ -344,15 +315,10 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.setAmbianceTypes(message.worldConfig?.ambianceTypes ?? []);
         deps.rendererSetGridSize(deps.getWorldGridSize());
         const schemaReady = deps.applyServerItemUiDefinitions(message.uiDefinitions);
-        deps.state.builderCatalog = message.uiDefinitions?.builderCatalog ?? {};
-        deps.state.checkpointUi = message.uiDefinitions?.checkpointUi;
-        deps.state.userActions = message.uiDefinitions?.userActions;
-        deps.state.serverCapabilities = [...(message.serverInfo?.capabilities ?? [])];
         if (!schemaReady) {
           deps.updateStatus('Item schema missing from server. Item menus unavailable.');
         }
         deps.state.player.identify(message.id);
-        deps.state.running = true;
         deps.setConnecting(false);
         deps.state.player.applyPosition(message.player);
         deps.state.player.occupyElevator(null);
@@ -364,6 +330,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.dom.canvas.focus();
 
         deps.state.world.replaceSnapshot({ ...message, peers: message.users, platforms }, 'welcome');
+        deps.state.session.applyWelcome(message);
         for (const user of message.users) {
           const rosterPeer = { ...user, userId: user.userId ?? null };
           deps.peerManager.ensurePeer(user.id, rosterPeer);
@@ -392,7 +359,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
           if (floorChanged || zoneChanged) {
             await deps.refreshAudioSubscriptions(true);
           }
-          const heading = deps.state.facingLabels?.[message.facingDeg];
+          const heading = deps.state.session.facingLabels?.[message.facingDeg];
           if (facingChanged && heading) {
             deps.updateStatus(heading);
           }

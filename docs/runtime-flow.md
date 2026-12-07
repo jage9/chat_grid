@@ -282,6 +282,14 @@ heading, floor and acoustic-zone change flags for presentation. Held keys and th
 movement cadence remain in the input controller. Disconnect clears the session
 identity and enclosure without discarding the locally chosen nickname.
 
+`SessionState` owns effective command offers, capabilities, authoring catalogs,
+text policy and other connection projections. It installs a welcome or permission
+refresh as one update and publishes a typed previous/current notification.
+Version preflight cannot install gameplay state. Disconnect and a new connection
+attempt clear the old grants and catalogs; they do not reset device preferences.
+Authentication credentials and media resources remain in their focused session
+controllers, rather than being copied into the world or interface state.
+
 - `Delivery`: routes typed packets to one client or the authenticated roster through a transport. Production uses the websocket transport; server tests use a recording transport so delivery and fanout assertions do not patch server internals. A websocket send that cannot finish within 5 seconds means the client stopped reading; the server aborts that connection so broadcasts, which wait for every recipient, keep flowing.
 - `PeerManager`: LiveKit room lifecycle and remote track attach.
 - `RadioStationRuntime`: shared stream sources + per-item output/effects/spatialization.

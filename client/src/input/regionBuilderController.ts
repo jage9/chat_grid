@@ -35,11 +35,11 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
   }
 
   function definition(id: string): BuilderField {
-    return actionRows().find((row) => row.id === id) ?? builderField(deps.state.builderCatalog, 'region', id)!;
+    return actionRows().find((row) => row.id === id) ?? builderField(deps.state.session.builderCatalog, 'region', id)!;
   }
 
   function actionRows() {
-    return (selectedId ? deps.state.world.regions.get(selectedId)?.editor?.fields ?? [] : builderRows(deps.state.builderCatalog, 'region', 'existing')) as (BuilderField & { id: Action })[];
+    return (selectedId ? deps.state.world.regions.get(selectedId)?.editor?.fields ?? [] : builderRows(deps.state.session.builderCatalog, 'region', 'existing')) as (BuilderField & { id: Action })[];
   }
 
   function setField(field: Exclude<Action, 'delete'>, value: string | number | boolean | undefined, expectedRevision = selectedId ? deps.state.world.regions.get(selectedId)?.editor?.revision : undefined, operation?: RelativePropertyOperation): boolean {
@@ -61,15 +61,15 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
   }
 
   function allowed(): boolean {
-    if (builderCategoryPresent(deps.state.builderCatalog, 'region')) {
-      if (!deps.state.serverCapabilities.includes('builder_action_ids')) {
+    if (builderCategoryPresent(deps.state.session.builderCatalog, 'region')) {
+      if (!deps.state.session.serverCapabilities.includes('builder_action_ids')) {
         fieldEditor.reset();
         deps.updateStatus('Update this server to edit regions.');
         deps.state.mode = 'normal';
         deps.cancel();
         return false;
       }
-      if (builderField(deps.state.builderCatalog, 'region', 'add') && builderRows(deps.state.builderCatalog, 'region', 'existing').length) return true;
+      if (builderField(deps.state.session.builderCatalog, 'region', 'add') && builderRows(deps.state.session.builderCatalog, 'region', 'existing').length) return true;
       fieldEditor.reset();
       deps.state.mode = 'normal';
       deps.updateStatus('Region builder definitions are unavailable. Reconnect to update them.');

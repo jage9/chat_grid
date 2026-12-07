@@ -9,7 +9,7 @@ const checkpoint: CheckpointSummary = { id: 'saved', label: 'Before remodel', di
 const preview: CheckpointPreview = { checkpoint, worldRevision: 'current-revision', changes: { items: { added: 1, removed: 2, modified: 1 } }, warnings: ['External media may have changed.'], summary: 'items: 1 added, 2 removed, 1 modified. External media may have changed.', confirmationPrompt: 'Restore Before remodel for everyone?' };
 function setup(permissions = ['capture', 'view', 'restore']) {
   const state = createInitialState();
-  state.checkpointUi = permissions.length === 3 ? catalog.all : catalog.viewOnly;
+  state.session.checkpointUi = permissions.length === 3 ? catalog.all : catalog.viewOnly;
   const send = vi.fn();
   const updateStatus = vi.fn();
   const announceMenuEntry = vi.fn();
@@ -39,29 +39,29 @@ it('preserves a rejected checkpoint label for retry with live metadata and mobil
 });
 
 it('rechecks projected checkpoint text limits and capture access from the open label editor', () => {
-  const t = setup(); t.state.checkpointUi = structuredClone(catalog.all); t.key('Enter');
-  t.state.checkpointUi.labelField.maxLength = 3; t.state.nicknameInput = 'Too long'; t.key('Enter');
+  const t = setup(); t.state.session.checkpointUi = structuredClone(catalog.all); t.key('Enter');
+  t.state.session.checkpointUi.labelField.maxLength = 3; t.state.nicknameInput = 'Too long'; t.key('Enter');
   expect(t.updateStatus).toHaveBeenLastCalledWith('Checkpoint label must contain 0 to 3 characters.'); expect(t.send).not.toHaveBeenCalled();
-  t.state.checkpointUi = catalog.viewOnly; t.key('Enter'); expect(t.state.mode).toBe('checkpointMenu'); expect(t.send).not.toHaveBeenCalled();
+  t.state.session.checkpointUi = catalog.viewOnly; t.key('Enter'); expect(t.state.mode).toBe('checkpointMenu'); expect(t.send).not.toHaveBeenCalled();
 });
 
 it('preserves checkpoint home identity when the projected menu reorders in place', () => {
-  const t = setup(); t.state.checkpointUi = structuredClone(catalog.all); t.controller.open(); t.key('ArrowDown');
-  t.state.checkpointUi.pages.home.reverse(); t.key('Enter');
+  const t = setup(); t.state.session.checkpointUi = structuredClone(catalog.all); t.controller.open(); t.key('ArrowDown');
+  t.state.session.checkpointUi.pages.home.reverse(); t.key('Enter');
   expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'list' });
 });
 
 describe('manual checkpoint controls', () => {
   it('follows server order and copy and withdraws a pending restore confirmation', () => {
     const test = setup();
-    test.state.checkpointUi = { ...catalog.all, pages: { ...catalog.all.pages, home: [{ id: 'browse', label: 'Grid archives', tooltip: 'Grid browse help' }] } };
+    test.state.session.checkpointUi = { ...catalog.all, pages: { ...catalog.all.pages, home: [{ id: 'browse', label: 'Grid archives', tooltip: 'Grid browse help' }] } };
     test.controller.open();
     expect(test.announceMenuEntry).toHaveBeenLastCalledWith('World checkpoints', 'Grid archives');
-    test.state.checkpointUi = catalog.all;
+    test.state.session.checkpointUi = catalog.all;
     test.controller.open();
     browse(test);
     test.key('ArrowDown'); test.key('Enter');
-    test.state.checkpointUi = catalog.viewOnly;
+    test.state.session.checkpointUi = catalog.viewOnly;
     test.controller.reconcileAccess();
     expect(test.state.mode).toBe('checkpointPreview');
     test.confirmation.handleInput('ArrowDown', 'ArrowDown');
@@ -75,11 +75,11 @@ describe('manual checkpoint controls', () => {
     test.result({ type: 'checkpoint_result', action: 'list', ok: true, message: '', checkpoints: [checkpoint], page: 0 });
     test.key('Enter');
     const requestId = test.send.mock.lastCall![0].requestId;
-    test.state.checkpointUi = catalog.captureOnly;
+    test.state.session.checkpointUi = catalog.captureOnly;
     test.controller.reconcileAccess();
     test.controller.result({ type: 'checkpoint_result', requestId, action: 'preview', ok: true, message: '', preview });
     expect(test.state.mode).toBe('checkpointMenu');
-    test.state.checkpointUi = catalog.all;
+    test.state.session.checkpointUi = catalog.all;
     test.controller.open();
     test.key('ArrowDown'); test.key('Enter');
     expect(test.send.mock.lastCall![0]).toMatchObject({ action: 'list' });

@@ -33,7 +33,7 @@ export type ConnectFlowDeps = {
  * Runs connect flow: signaling connect/auth first, media setup after auth/welcome.
  */
 export async function runConnectFlow(deps: ConnectFlowDeps, signal: AbortSignal): Promise<boolean> {
-  if (signal.aborted || deps.mediaIsConnecting() || deps.state.running) {
+  if (signal.aborted || deps.mediaIsConnecting() || deps.state.session.running) {
     return false;
   }
   deps.mediaSetConnecting(true);
@@ -86,7 +86,7 @@ export async function runConnectFlow(deps: ConnectFlowDeps, signal: AbortSignal)
  * Runs disconnect flow and resets client runtime state back to pre-connect UI.
  */
 export function runDisconnectFlow(deps: ConnectFlowDeps, terminalReason?: string): void {
-  const wasRunning = deps.state.running;
+  const wasRunning = deps.state.session.running;
 
   deps.signalingDisconnect();
   deps.mediaStopLocalMedia();
@@ -94,7 +94,7 @@ export function runDisconnectFlow(deps: ConnectFlowDeps, terminalReason?: string
   deps.radioCleanupAll();
   deps.emitCleanupAll();
 
-  deps.state.running = false;
+  deps.state.session.reset();
   deps.state.keysPressed = {};
   deps.state.world.clear();
   deps.state.player.clearSession();

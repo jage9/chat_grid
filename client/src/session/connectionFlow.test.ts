@@ -251,7 +251,7 @@ describe('runDisconnectFlow', () => {
   it('forgets the authored world, including inclines', () => {
     const harness = setupHarness();
     const { state } = harness;
-    state.running = true;
+    state.session.setConnected(true);
     const area = { name: 'Hall', floorZ: 0, startX: 0, startY: 0, endX: 4, endY: 4 };
     state.world.upsert('regions', { id: 'hall', ...area });
     state.world.upsert('travelators', { id: 'belt', ...area, name: 'Belt', endY: 0 });
@@ -260,6 +260,6 @@ describe('runDisconnectFlow', () => {
     runDisconnectFlow(harness.deps);
     expect(harness.signalingDisconnect).toHaveBeenCalledOnce();
     expect([state.world.regions.size, state.world.travelators.size, state.world.platforms.size, state.world.inclines.size]).toEqual([0, 0, 0, 0]);
-    expect(state.running).toBe(false);
+    expect(state.session.running).toBe(false);
   });
 });

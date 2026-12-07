@@ -26,7 +26,7 @@ describe('page focus shortcuts', () => {
     const dom = setUpKeyboardDom();
     const input = document.querySelector('input')!;
     const state = {
-      running: false, mode: 'chat' as GameMode, keysPressed: {}, nicknameInput: '', cursorPos: 0,
+      session: { running: false }, mode: 'chat' as GameMode, keysPressed: {}, nicknameInput: '', cursorPos: 0,
     };
     const handleModeInput = vi.fn();
     const onModeKeyUp = vi.fn();
@@ -56,7 +56,7 @@ describe('page focus shortcuts', () => {
       expect(document.activeElement).toBe(dom.settingsButton);
       key('keyup', 'KeyS');
 
-      state.running = true;
+      state.session.running = true;
       expect(key('keydown', 'Digit1')).toBe(false);
       expect(document.activeElement).toBe(dom.canvas);
       expect(key('keydown', 'Digit1', { altKey: false, repeat: true })).toBe(false);
@@ -105,7 +105,7 @@ describe('keyboard context menu requests', () => {
     const { canvas } = dom;
     canvas.focus();
     const state = {
-      running: true, mode: 'normal' as GameMode, keysPressed: {}, nicknameInput: '', cursorPos: 0,
+      session: { running: true }, mode: 'normal' as GameMode, keysPressed: {}, nicknameInput: '', cursorPos: 0,
     };
     const openCommandPalette = vi.fn(() => { state.mode = 'commandPalette'; });
     const onPointerContextMenu = vi.fn();
@@ -149,7 +149,7 @@ describe('audio shortcut key repeat', () => {
     const { canvas } = dom;
     canvas.focus();
     const state = {
-      running: true, mode: 'normal' as GameMode, keysPressed: {}, nicknameInput: '', cursorPos: 0,
+      session: { running: true }, mode: 'normal' as GameMode, keysPressed: {}, nicknameInput: '', cursorPos: 0,
     };
     const handleModeInput = vi.fn();
     const listeners = vi.spyOn(document, 'addEventListener');
@@ -225,7 +225,7 @@ describe('held keys after focus loss', () => {
     const { canvas } = dom;
     canvas.focus();
     const state = {
-      running: true, mode: 'normal' as GameMode, keysPressed: {} as Record<string, boolean>, nicknameInput: '', cursorPos: 0,
+      session: { running: true }, mode: 'normal' as GameMode, keysPressed: {} as Record<string, boolean>, nicknameInput: '', cursorPos: 0,
     };
     const onReleaseAllKeys = vi.fn();
     const handleModeInput = vi.fn();

@@ -40,7 +40,7 @@ function isAmbianceSlideAction(action: AmbianceAction | undefined): action is Am
 
 /** Create the accessible World Builder controller for server-owned ambiance regions. */
 export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBackToRoot?: () => void }) {
-  function definition(id: string): BuilderField { return fields.field(id) ?? builderField(deps.state.builderCatalog, 'ambiance', id)!; }
+  function definition(id: string): BuilderField { return fields.field(id) ?? builderField(deps.state.session.builderCatalog, 'ambiance', id)!; }
   function actionRows(): (BuilderField & { id: AmbianceAction })[] {
     return fields.fields() as (BuilderField & { id: AmbianceAction })[];
   }
@@ -128,14 +128,14 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
   }
 
   function hasPermission(): boolean {
-    if (builderCategoryPresent(deps.state.builderCatalog, 'ambiance')) {
-      if (!deps.state.serverCapabilities.includes('builder_action_ids')) {
+    if (builderCategoryPresent(deps.state.session.builderCatalog, 'ambiance')) {
+      if (!deps.state.session.serverCapabilities.includes('builder_action_ids')) {
         deps.updateStatus('Update this server to edit ambiances.');
         deps.state.mode = 'normal';
         deps.cancel();
         return false;
       }
-      if (builderField(deps.state.builderCatalog, 'ambiance', 'add')) return true;
+      if (builderField(deps.state.session.builderCatalog, 'ambiance', 'add')) return true;
       deps.updateStatus('Ambiance builder definitions are unavailable. Reconnect to update them.');
       deps.state.mode = 'normal';
       deps.cancel();
@@ -247,7 +247,7 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
     const entries = actionEntries(ambiance); navigation.reconcile(entries);
     const currentAction = entries[navigation.index]?.id;
 
-    const soundLibraryAvailable = deps.state.serverCapabilities.includes('sound_library');
+    const soundLibraryAvailable = deps.state.session.serverCapabilities.includes('sound_library');
     if (currentAction && (currentAction !== 'type' || !soundLibraryAvailable) && fields.adjust(currentAction, code)) return;
     handleList(code, key, entries, (action) => {
       const current = selectedAmbiance();

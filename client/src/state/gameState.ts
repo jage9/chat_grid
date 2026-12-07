@@ -1,8 +1,8 @@
+import { SessionState } from './sessionState';
 import { PlayerState } from './playerState';
 import { WorldState } from './worldState';
 import defaultHearingRadius from '../../../server/app/default_hearing_radius.json';
 import type { BuilderProjection } from './builderCatalog';
-import type { DoorActionTarget } from './doorActions';
 
 export const GRID_SIZE = 41;
 
@@ -193,23 +193,7 @@ export type PeerState = {
   ridingTravelatorId?: string | null;
 };
 
-export type TextPolicy = {
-  nicknameMaxLength: number;
-  nicknameInputMaxLength: number;
-  messageMaxLength: number;
-  composeMaxLength: number;
-  lengthUnit: 'unicodeCodePoints';
-};
-
 export type GameState = {
-  textPolicy?: TextPolicy;
-  userActions?: import('../input/optionSelector').OptionSelectorEntry[];
-  serverCapabilities: string[];
-  facingLabels?: Record<string, string>;
-  commandAccess?: import('../network/protocol').CommandAccess;
-  builderCatalog: import('./builderCatalog').BuilderCatalog;
-  checkpointUi?: import('../network/protocol').CheckpointUi;
-  running: boolean;
   mode: GameMode;
   keysPressed: Record<string, boolean>;
   nicknameInput: string;
@@ -223,12 +207,11 @@ export type GameState = {
   isMuted: boolean;
   readonly player: PlayerState;
   readonly world: WorldState;
-  doorActions: DoorActionTarget[];
+  readonly session: SessionState;
 };
 
 export function createInitialState(): GameState {
   return {
-    running: false,
     mode: 'normal',
     keysPressed: {},
     nicknameInput: '',
@@ -242,9 +225,7 @@ export function createInitialState(): GameState {
     isMuted: false,
     player: new PlayerState(),
     world: new WorldState(),
-    doorActions: [],
-    builderCatalog: {},
-    serverCapabilities: [],
+    session: new SessionState(),
   };
 }
 

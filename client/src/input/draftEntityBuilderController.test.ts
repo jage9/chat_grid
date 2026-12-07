@@ -27,9 +27,9 @@ function setup(kind: Kind, extraEntities = 0) {
   const { spec, fixture, id, idKey, entities } = kinds[kind];
   const catalog: Field[] = JSON.parse(readFileSync(new URL(`../../../server/app/builder_fields/${kind}.json`, import.meta.url), 'utf8'));
   const state = createInitialState();
-  state.builderCatalog.root = access.structure;
-  state.serverCapabilities = [spec.capability];
-  state.builderCatalog[kind] = catalog;
+  state.session.builderCatalog.root = access.structure;
+  state.session.serverCapabilities = [spec.capability];
+  state.session.builderCatalog[kind] = catalog;
   const world = entities(state);
   world.set(id, { id, ...fixture.draft, sortKey: '00' });
   for (let n = 1; n <= extraEntities; n++) world.set(`extra-${n}`, { id: `extra-${n}`, ...fixture.draft, sortKey: `${n + 10}` });
@@ -133,7 +133,7 @@ describe('shared draft entity builder', () => {
     ['incline', 'Update this server to edit inclines.'],
   ] as const)('refuses a server without %s authoring', (kind, message) => {
     const t = setup(kind);
-    t.state.serverCapabilities = [];
+    t.state.session.serverCapabilities = [];
     t.controller.openList();
     expect(t.state.mode).toBe('normal');
     expect(t.updateStatus).toHaveBeenLastCalledWith(message);
@@ -328,7 +328,7 @@ describe('incline builder', () => {
     const t = setup('incline');
     t.open(inclineRow('endPoint') - 1); t.down(1);
     expect(t.updateStatus).toHaveBeenLastCalledWith('End point: 10, 0, 5');
-    const tooltip = t.state.builderCatalog.incline.find((row) => row.id === 'endPoint')!.tooltip;
+    const tooltip = t.state.session.builderCatalog.incline.find((row) => row.id === 'endPoint')!.tooltip;
     t.key('Space', ' ');
     expect(t.updateStatus).toHaveBeenLastCalledWith(`${tooltip} Read only.`);
     for (const code of ['Enter', 'ArrowRight', 'ArrowLeft', 'PageUp', 'PageDown']) {

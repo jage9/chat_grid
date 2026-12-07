@@ -13,7 +13,7 @@ it.each([
 ] as const)('opens the selected effect commands through %s and preserves selection', (_name, code, shiftKey) => {
   document.body.innerHTML = '<canvas tabindex="0"></canvas><div></div><button></button><dialog></dialog>';
   const canvas = document.querySelector('canvas')!;
-  const state = { running: true, mode: 'effectSelect' as GameMode, keysPressed: {}, nicknameInput: '', cursorPos: 0 };
+  const state = { session: { running: true }, mode: 'effectSelect' as GameMode, keysPressed: {}, nicknameInput: '', cursorPos: 0 };
   const send = vi.fn<(packet: Extract<OutgoingMessage, { type: 'effect_editor' }>) => void>();
   const preview = vi.fn(), status = vi.fn();
   const editor = createEffectEditor({ enter: () => { state.mode = 'effectSelect'; }, active: () => state.mode === 'effectSelect',

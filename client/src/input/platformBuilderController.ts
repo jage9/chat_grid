@@ -27,7 +27,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     cue: ok => ok ? deps.blip() : deps.cancel(), setReplace: deps.setReplaceTextOnNextType,
     text: deps.applyTextInputEdit, enter: () => { deps.state.mode = 'worldBuilderPlatformEdit'; } });
   const metadata = (property: Property) => editRows().find((row) => row.id === property)!;
-  const editRows = () => selectedId ? deps.state.world.platforms.get(selectedId)?.editor?.fields ?? [] : draftFields.length ? draftFields : builderRows(deps.state.builderCatalog, 'platform', 'draft');
+  const editRows = () => selectedId ? deps.state.world.platforms.get(selectedId)?.editor?.fields ?? [] : draftFields.length ? draftFields : builderRows(deps.state.session.builderCatalog, 'platform', 'draft');
   function propertyAtIndex(): Property | undefined {
     const rows = editRows();
     navigation.reconcile(rows);
@@ -51,7 +51,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
   }
 
   function allowed(): boolean {
-    if (builderCategoryPresent(deps.state.builderCatalog, 'platform')) return true;
+    if (builderCategoryPresent(deps.state.session.builderCatalog, 'platform')) return true;
     fieldEditor.reset();
     deps.state.mode = 'normal';
     deps.updateStatus('Platform editing permission required.');
@@ -90,7 +90,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
   function openList(): void {
     if (!allowed()) return;
     reset();
-    if (!builderField(deps.state.builderCatalog, 'platform', 'add') || !editRows().length) {
+    if (!builderField(deps.state.session.builderCatalog, 'platform', 'add') || !editRows().length) {
       deps.updateStatus('Platform controls unavailable.');
       deps.cancel();
       return;
@@ -104,7 +104,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
 
   function listEntries() {
     return [
-      ...builderRows(deps.state.builderCatalog, 'platform', 'list'),
+      ...builderRows(deps.state.session.builderCatalog, 'platform', 'list'),
       ...platforms.map(builderListEntry),
     ];
   }

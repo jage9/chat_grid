@@ -13,7 +13,7 @@ function setup() {
   const canvas = document.querySelector('canvas')!;
   const other = document.querySelector('button')!;
   const state = {
-    running: true, mode: 'normal' as GameMode,
+    session: { running: true }, mode: 'normal' as GameMode,
     keysPressed: {} as Record<string, boolean>,
     nicknameInput: '', cursorPos: 0,
   };
@@ -24,7 +24,7 @@ function setup() {
   const denied = vi.fn();
   const input = createMovementController({
     state, send, now: () => now,
-    blocked: () => !state.running || state.mode !== 'normal',
+    blocked: () => !state.session.running || state.mode !== 'normal',
     hasMovementFocus: () => document.activeElement === canvas,
     policy: () => policy,
     fallbackInterval: () => 200, relativeToFacing: () => false, canClimb: () => granted,
@@ -148,10 +148,10 @@ describe('climb key delivery through keyboard input and movement cadence', () =>
       t.at(1050); t.key('keydown', 'PageUp'); t.key('keyup', 'PageUp');
       if (reason === 'focus') { t.other.focus(); t.canvas.focus(); }
       if (reason === 'menu') t.state.mode = 'listItems';
-      if (reason === 'disconnect') { t.state.running = false; t.input.clear(); }
+      if (reason === 'disconnect') { t.state.session.running = false; t.input.clear(); }
       if (reason === 'grant') t.grant(false);
       t.at(2000); t.input.update();
-      t.state.mode = 'normal'; t.state.running = true; t.grant(true);
+      t.state.mode = 'normal'; t.state.session.running = true; t.grant(true);
       t.at(3000); t.input.update();
       expect(t.send).not.toHaveBeenCalled();
     } finally { t.cleanup(); }

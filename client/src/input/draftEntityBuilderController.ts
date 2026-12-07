@@ -107,7 +107,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   }
 
   function definition(id: string): BuilderField {
-    return builderField(deps.state.builderCatalog, spec.kind, id)!;
+    return builderField(deps.state.session.builderCatalog, spec.kind, id)!;
   }
 
   function sendAuthoring(request: Omit<DraftAuthoringRequest<Draft>, 'requestId'>, kind: 'add' | 'update', property?: string): void {
@@ -136,9 +136,9 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   }
 
   function allowed(): boolean {
-    if (!builderCategoryPresent(deps.state.builderCatalog, spec.kind)) return deny(`${Singular} editing permission required.`);
-    if (!deps.state.serverCapabilities.includes(spec.capability)) return deny(`Update this server to edit ${spec.plural}.`);
-    if (builderField(deps.state.builderCatalog, spec.kind, 'add') && builderField(deps.state.builderCatalog, spec.kind, 'name')) return true;
+    if (!builderCategoryPresent(deps.state.session.builderCatalog, spec.kind)) return deny(`${Singular} editing permission required.`);
+    if (!deps.state.session.serverCapabilities.includes(spec.capability)) return deny(`Update this server to edit ${spec.plural}.`);
+    if (builderField(deps.state.session.builderCatalog, spec.kind, 'add') && builderField(deps.state.session.builderCatalog, spec.kind, 'name')) return true;
     return deny(`${Singular} builder definitions are unavailable. Reconnect to update them.`);
   }
 
@@ -206,7 +206,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     navigation.reset();
     navigation.open(listEntries());
     deps.state.mode = modes.list;
-    const title = deps.state.builderCatalog.root?.find((entry) => entry.id === spec.kind)?.label ?? capitalize(spec.plural);
+    const title = deps.state.session.builderCatalog.root?.find((entry) => entry.id === spec.kind)?.label ?? capitalize(spec.plural);
     deps.announceMenuEntry(title, listEntries()[0].label);
   }
 

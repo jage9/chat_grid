@@ -236,12 +236,12 @@ export class MediaSession {
   }
 
   private onLocalTrackEnded = (): void => {
-    if (!this.options.state.running) return;
+    if (!this.options.state.session.running) return;
     this.options.updateStatus('Microphone disconnected. Switching to default microphone.');
     const recovery = this.setupLocalMedia('');
     const generation = this.localMediaGeneration;
     void recovery.catch(() => {
-      if (generation !== this.localMediaGeneration || !this.options.state.running) return;
+      if (generation !== this.localMediaGeneration || !this.options.state.session.running) return;
       this.stopLocalMedia();
       this.options.updateStatus('Microphone unavailable. Check your input device.');
     });
@@ -288,7 +288,7 @@ export class MediaSession {
       updateStatus('Mic calibration already running.');
       return;
     }
-    if (!this.options.state.running || !this.localStream) {
+    if (!this.options.state.session.running || !this.localStream) {
       updateStatus('Connect first, then use Shift+C to calibrate.');
       audio.sfxUiCancel();
       return;
