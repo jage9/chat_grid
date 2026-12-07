@@ -7,6 +7,7 @@ from app.items.types.piano.runtime import PianoRuntime
 
 import pytest
 
+from app.items.types.elevator.runtime import set_elevator_membership
 from app.models import (
     ItemUpsertPacket,
     ItemClockAnnouncePacket,
@@ -573,7 +574,7 @@ async def test_carried_item_use_sound_uses_carrier_position(
     server.item_service.add_item(item)
     client.x = 9
     client.y = 10
-    client.elevator_id = "car-1"
+    set_elevator_membership(client, "car-1")
 
     now_ms = 60_000
 
