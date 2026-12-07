@@ -319,3 +319,13 @@ The grid describes item interactions as lists, text entry, and default-No confir
 ### Platform and region editors
 
 Platform and region editors use the same [property editor controls](#property-editors). Up/Down browses fields; Left/Right and Page keys adjust values; Enter opens text or coordinate entry or an option list; Space reads field help. The grid validates each edit against current world state and returns the accepted value. If another builder changes the object while an editor or delete confirmation is open, review the refreshed values after a stale edit is rejected. Platform creation starts from a grid-provided draft; region creation starts at the current tile.
+
+
+Platform and named-region property menus include **Environment priority** and
+**Environmental effects**. Priority uses the shared numeric field controls;
+higher values win where configured environments overlap, with stable identity
+breaking ties. An empty effects chain leaves that space unconfigured. The
+Environmental effects row opens the same ordered stage editor used by item and
+ambiance effects, including its field help and private preview. Permission and
+revision are checked again when an adjustment is submitted. Live application of
+these environment profiles is completed by the dependent renderer migration.

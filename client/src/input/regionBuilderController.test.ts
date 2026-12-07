@@ -16,8 +16,9 @@ function setup() {
   const updateStatus = vi.fn();
   const openConfirmation = vi.fn();
   const announceMenuEntry = vi.fn();
+  const openEnvironmentEffects = vi.fn();
   const controller = createWorldBuilderController({
-    state, send, openConfirmation,
+    state, send, openConfirmation, openEnvironmentEffects,
     updateStatus, announceMenuEntry, blip: vi.fn(), confirm: vi.fn(), cancel: vi.fn(),
     applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(), openOptionSelector: vi.fn(),
   });
@@ -29,7 +30,7 @@ function setup() {
     acknowledged.add(packet.requestId);
     controller.handleRegionActionResult({ ...result, requestId: packet.requestId });
   }
-  return { acknowledge, announceMenuEntry, controller, state, send, openConfirmation, updateStatus };
+  return { acknowledge, announceMenuEntry, openEnvironmentEffects, controller, state, send, openConfirmation, updateStatus };
 }
 
 function openRegionList(controller: ReturnType<typeof createWorldBuilderController>) {
@@ -119,8 +120,7 @@ describe('named region builder', () => {
     const region = { id: 'region', name: 'Den', floorZ: 15, startX: 1, startY: 1, endX: 2, endY: 2 };
     state.regions.set(region.id, region);
     editFirstRegion(controller);
-    controller.handleRegionActions('ArrowUp', 'ArrowUp');
-    controller.handleRegionActions('ArrowUp', 'ArrowUp');
+    for (let i = 0; i < 4; i++) controller.handleRegionActions('ArrowUp', 'ArrowUp');
     expect(updateStatus).toHaveBeenLastCalledWith('Elevation: 15');
     controller.handleRegionActions('Space', ' ');
     expect(updateStatus).toHaveBeenLastCalledWith(expect.stringContaining('Set the elevation where this region is announced.'));
@@ -276,4 +276,32 @@ describe('region authoring sessions', () => {
     expect(updateStatus).not.toHaveBeenCalled();
     expect(state.regions.get('region')!.name).toBe('Lounge');
   });
+});
+
+it('opens region environmental effects through the shared effect editor', () => {
+  const test = setup();
+  const region: NamedRegion = { id: 'effects-region', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
+  test.state.regions.set(region.id, region);
+  editFirstRegion(test.controller);
+  const fields = test.state.regions.get(region.id)!.editor!.fields;
+  for (let i = 0; i < fields.findIndex(field => field.valueType === 'effects'); i++) test.controller.handleRegionActions('ArrowDown', 'ArrowDown');
+  test.controller.handleRegionActions('Enter', 'Enter');
+  expect(test.openEnvironmentEffects).toHaveBeenCalledWith('region', region.id, expect.any(Function));
+  expect(test.send).not.toHaveBeenCalled();
+});
+
+it('adjusts region environment priority using the accepted shared feedback', () => {
+  const test = setup();
+  const region: NamedRegion = { id: 'priority-region', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
+  test.state.regions.set(region.id, region);
+  editFirstRegion(test.controller);
+  const fields = test.state.regions.get(region.id)!.editor!.fields;
+  for (let i = 0; i < fields.findIndex(field => field.id === 'environmentPriority'); i++) test.controller.handleRegionActions('ArrowDown', 'ArrowDown');
+  test.updateStatus.mockClear();
+  test.controller.handleRegionActions('ArrowRight', 'ArrowRight');
+  expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'region_update', field: 'environmentPriority', operation: 'next', expectedRevision: expect.any(String) });
+  expect(test.updateStatus).not.toHaveBeenCalled();
+  test.state.regions.set(region.id, { ...region, environmentPriority: 1 });
+  test.acknowledge({ ok: true, action: 'update', regionId: region.id, message: '1' });
+  expect(test.updateStatus.mock.calls).toEqual([['1']]);
 });

@@ -6,6 +6,13 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from .acoustics import AcousticEvaluator, AcousticPlan, AcousticPoint
+from .acoustic_environments import (
+    EnvironmentIndex,
+    ENVIRONMENT_EVENTS,
+    platform_environment,
+    region_environment,
+    environment_event,
+)
 from .client import ClientConnection
 from .models import (
     AmbianceRemovePacket,
@@ -26,6 +33,7 @@ from .models import (
     WorldRestoredPacket,
     WallStructure,
     WorldItem,
+    AudioListenerContext,
 )
 from .spatial_volumes import Bounds, SpatialVolumes
 from .voice_acoustics import acoustic_point
@@ -73,11 +81,16 @@ class _Entry:
     source: AcousticPoint
     plan: AcousticPlan
     sampled_at: int
+    listener: AcousticPoint
+    source_environment_id: str | None
+    listener_environment_id: str | None
 
     def semantic(self) -> tuple:
         # Elapsed phase time changes on the device, not in incremental equality.
         return (
             self.source,
+            self.source_environment_id,
+            self.listener_environment_id,
             self.plan.walls,
             tuple(
                 (
@@ -97,7 +110,7 @@ class _Entry:
 class WorldAcoustics:
     """Index sources, listeners and subscribed paths; serialize only changed entries."""
 
-    EVENTS = (
+    EVENTS = ENVIRONMENT_EVENTS + (
         WelcomePacket,
         WorldRestoredPacket,
         BroadcastPositionPacket,
@@ -117,6 +130,7 @@ class WorldAcoustics:
         """Bind the world without taking ownership of its data or transport."""
         self.server = server
         self.catalog = WorldAudioCatalog()
+        self.environments = EnvironmentIndex()
         self.listeners: dict[str, ClientConnection] = {}
         self.listener_index: SpatialVolumes[str] = SpatialVolumes()
         self.entries: dict[str, dict[str, _Entry]] = {}
@@ -133,6 +147,10 @@ class WorldAcoustics:
         self._evaluators: dict[tuple[str, str], AcousticEvaluator] = {}
         self.plan_count = 0
         self.serialized_count = 0
+        self.environment_bounds: tuple[Bounds, ...] = ()
+        self._environment_ids: dict[AcousticPoint, str | None] = {}
+        self._listener_environments: dict[str, str | None] = {}
+        self._environment_recipients: set[str] = set()
 
     def _index_listener(self, listener: ClientConnection) -> None:
         self.listeners[listener.id] = listener
@@ -166,6 +184,13 @@ class WorldAcoustics:
             self.catalog.replace(f"ambiance:{region.id}", (ambiance_source(region),))
         for listener in self.server.clients.values():
             self.catalog.replace(f"peer:{listener.id}", self._peer_sources(listener))
+        self.environments = EnvironmentIndex()
+        for platform in self.server.platform_service.platforms.values():
+            self.environments.upsert(platform_environment(platform))
+        for named_region in self.server.region_service.regions.values():
+            self.environments.upsert(region_environment(named_region))
+        self._environment_ids.clear()
+        self._listener_environments.clear()
         self.walls = dict(self.server.structure_service.structures)
         self._loaded = True
 
@@ -268,15 +293,21 @@ class WorldAcoustics:
         identities = self.catalog.replace(owner, sources)
         self._mark_sources(identities, old)
 
-    def _invalidate_bounds(self, bounds: Bounds) -> None:
+    def _invalidate_bounds(self, bounds: Bounds) -> set[str]:
+        recipients = set()
         for listener, identity in self.paths.intersecting(bounds):
             self.dirty.setdefault(listener, set()).add(identity)
+            recipients.add(listener)
+        return recipients
 
     def _prepare(self, event: object) -> None:
         if self._event is event:
             return
         self._event = event
         self._evaluators.clear()
+        self._environment_ids.clear()
+        self.environment_bounds = ()
+        self._environment_recipients.clear()
         if not self._loaded or isinstance(event, WorldRestoredPacket):
             self._load()
         if isinstance(
@@ -347,6 +378,26 @@ class WorldAcoustics:
             )
         elif isinstance(event, AmbianceRemovePacket):
             self._replace(f"ambiance:{event.ambianceId}", ())
+        elif isinstance(event, ENVIRONMENT_EVENTS):
+            identity, volume = environment_event(event)
+            previous_volume = self.environments.volumes.get(identity)
+            bounds = []
+            if previous_volume is not None:
+                bounds.append(previous_volume.bounds)
+            if volume is not None:
+                self.environments.upsert(volume)
+                if volume.effects:
+                    bounds.append(volume.bounds)
+            else:
+                self.environments.remove(identity)
+            self.environment_bounds = tuple(bounds)
+            for changed in self.environment_bounds:
+                self._environment_recipients.update(self._invalidate_bounds(changed))
+                self._environment_recipients.update(
+                    self.listener_index.intersecting(changed)
+                )
+            for listener_id in self._environment_recipients:
+                self.dirty.setdefault(listener_id, set())
         elif isinstance(event, (StructureUpsertPacket, StructureRemovePacket)):
             identity = (
                 event.structure.id
@@ -396,7 +447,13 @@ class WorldAcoustics:
                 del self.private_sources[listener.id]
         self._remove_entry(listener.id, identity)
         self.dirty.get(listener.id, set()).discard(identity)
-        return WorldAcousticsPacket(upserts=[], removedIds=[identity])
+        return WorldAcousticsPacket(
+            upserts=[],
+            removedIds=[identity],
+            listenerContext=AudioListenerContext(
+                environmentId=self._environment_id(acoustic_point(listener))
+            ),
+        )
 
     def drop_listener(self, identity: str) -> None:
         """Release the last connection too, when no recipient can receive user-left."""
@@ -407,6 +464,7 @@ class WorldAcoustics:
         self.dirty.pop(identity, None)
         self.listeners.pop(identity, None)
         self.listener_index.remove(identity)
+        self._listener_environments.pop(identity, None)
 
     def project(
         self, listener: ClientConnection, event: object
@@ -429,6 +487,8 @@ class WorldAcoustics:
             self.dirty[listener.id].update(
                 self.catalog.volumes.at(listener.x, listener.y, listener.z)
             )
+        if not reset and listener.id not in self.dirty:
+            return None
         entries = self.entries.setdefault(listener.id, {})
         identities = self.dirty.pop(listener.id, set())
         if reset:
@@ -439,6 +499,12 @@ class WorldAcoustics:
         upserts = []
         removed = []
         point = acoustic_point(listener)
+        listener_environment = self._environment_id(point)
+        context_changed = (
+            listener.id not in self._listener_environments
+            or self._listener_environments[listener.id] != listener_environment
+        )
+        self._listener_environments[listener.id] = listener_environment
         for identity in sorted(identities):
             source = self.private_sources.get(listener.id, {}).get(
                 identity
@@ -449,8 +515,12 @@ class WorldAcoustics:
                     self._remove_entry(listener.id, identity)
                     removed.append(identity)
                 continue
-            entry = self._resolve_entry(point, position)
             previous = entries.get(identity)
+            entry = self._resolve_entry(
+                point,
+                position,
+                previous if isinstance(event, ENVIRONMENT_EVENTS) else None,
+            )
             self._remove_entry(listener.id, identity)
             entries[identity] = entry
             self.subscribers.setdefault(identity, set()).add(listener.id)
@@ -470,11 +540,45 @@ class WorldAcoustics:
             if not reset and previous and previous.semantic() == entry.semantic():
                 continue
             upserts.append(self._serialize(identity, entry))
-        if not reset and not upserts and not removed:
+        if not reset and not upserts and not removed and not context_changed:
             return None
-        return WorldAcousticsPacket(reset=reset, upserts=upserts, removedIds=removed)
+        return WorldAcousticsPacket(
+            reset=reset,
+            upserts=upserts,
+            removedIds=removed,
+            listenerContext=AudioListenerContext(environmentId=listener_environment),
+        )
 
-    def _resolve_entry(self, point: AcousticPoint, position: AcousticPoint) -> _Entry:
+    def environment_id(self, point: AcousticPoint, event: object) -> str | None:
+        """Share indexed selections across world, microphone and local-feedback adapters."""
+        self._prepare(event)
+        return self._environment_id(point)
+
+    def _environment_id(self, point: AcousticPoint) -> str | None:
+        if point not in self._environment_ids:
+            self._environment_ids[point] = self.environments.at(point)
+        return self._environment_ids[point]
+
+    def changed_environment_bounds(self, event: object) -> tuple[Bounds, ...]:
+        """Offer affected volumes to other indexed projections without a world scan."""
+        self._prepare(event)
+        return self.environment_bounds
+
+    def _resolve_entry(
+        self,
+        point: AcousticPoint,
+        position: AcousticPoint,
+        previous: _Entry | None = None,
+    ) -> _Entry:
+        if previous and previous.source == position and previous.listener == point:
+            return _Entry(
+                position,
+                previous.plan,
+                previous.sampled_at,
+                point,
+                self._environment_id(position),
+                self._environment_id(point),
+            )
         zones_key = (
             min(point.acoustic_zone_id, position.acoustic_zone_id),
             max(point.acoustic_zone_id, position.acoustic_zone_id),
@@ -498,13 +602,22 @@ class WorldAcoustics:
             self._evaluators[zones_key] = evaluator
         plan = evaluator.plan(point, position)
         self.plan_count += 1
-        return _Entry(position, plan, self.server.item_service.now_ms())
+        return _Entry(
+            position,
+            plan,
+            self.server.item_service.now_ms(),
+            point,
+            self._environment_id(position),
+            self._environment_id(point),
+        )
 
     def _serialize(self, identity: str, entry: _Entry) -> WorldAcousticSource:
         self.serialized_count += 1
         position, plan = entry.source, entry.plan
         return WorldAcousticSource(
             id=identity,
+            sourceEnvironmentId=entry.source_environment_id,
+            listenerEnvironmentId=entry.listener_environment_id,
             x=position.x,
             y=position.y,
             z=position.z,
@@ -516,7 +629,16 @@ class WorldAcoustics:
                     soundTransmission=barrier.sound_transmission,
                     occlusionLowpassHz=barrier.occlusion_lowpass_hz,
                     strength=barrier.strength,
-                    phase=barrier.phase,
+                    phase=barrier.phase.model_copy(
+                        update={
+                            "elapsedMs": barrier.phase.elapsedMs
+                            + max(
+                                0, self.server.item_service.now_ms() - entry.sampled_at
+                            )
+                        }
+                    )
+                    if barrier.phase
+                    else None,
                 )
                 for barrier in plan.barriers
             ],

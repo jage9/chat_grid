@@ -2,7 +2,10 @@
 
 import json
 
-from app.models import AmbianceRegion
+import pytest
+
+from app.models import AmbianceRegion, NamedRegion
+from app.rectangle_editor import public_entity
 
 
 async def edit(
@@ -265,3 +268,48 @@ async def test_voice_shortcuts_preserve_fine_delay_and_existing_coarse_levels(wo
             voice=state["chain"],
         )
         assert state["ok"] and state["chain"][0]["value"] == initial
+
+
+@pytest.mark.parametrize(
+    "target,permission",
+    [("platform", "world.platform.edit"), ("region", "world.structure.edit")],
+)
+async def test_environment_effects_use_shared_editor_and_recheck_revision_permission(
+    world, target, permission
+):
+    actor = world.join("Builder", permissions={permission})
+    if target == "platform":
+        entity = world.server.platform_service.platforms["ground"]
+    else:
+        entity = NamedRegion(
+            id="environment",
+            name="Environment",
+            floorZ=0,
+            startX=0,
+            startY=0,
+            endX=4,
+            endY=4,
+        )
+        world.server.region_service.regions[entity.id] = entity
+    projected = public_entity(world.server, entity)
+    effects = next(
+        row for row in projected.editor.fields if row["valueType"] == "effects"
+    )
+    assert effects["value"] == 0 and effects["displayValue"] == "0 effects"
+    opened = await edit(world, actor, target, entity.id)
+    assert opened["ok"]
+    added = await edit(
+        world, actor, target, entity.id, "add", "add:reverb", opened["revision"]
+    )
+    assert added["ok"] and entity.effects[0].effect == "reverb"
+    stale = await edit(
+        world, actor, target, entity.id, "0", "remove", opened["revision"]
+    )
+    assert stale["message"] == "Effects changed. Review the current chain."
+    assert len(entity.effects) == 1
+    actor.permissions = set()
+    denied = await edit(
+        world, actor, target, entity.id, "0", "remove", added["revision"]
+    )
+    assert not denied["ok"] and len(entity.effects) == 1
+    assert "no longer editable" in denied["message"]

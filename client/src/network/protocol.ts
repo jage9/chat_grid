@@ -146,6 +146,8 @@ export const namedRegionSchema = z.object({
   startY: z.number().int(),
   endX: z.number().int(),
   endY: z.number().int(),
+  effects: z.array(effectStageSchema).optional(),
+  environmentPriority: z.number().int().min(-1000).max(1000).optional(),
   editor: builderProjectionSchema.optional(),
   sortKey: z.string().optional(),
   listEntry: actionMetadataSchema.nullish(),
@@ -184,6 +186,8 @@ export const platformSchema = z.object({
   footstepSet: z.string().min(1).optional(),
   teleportable: z.boolean().default(true),
   travelTimeMs: z.number().int().min(100).max(1000).default(200),
+  effects: z.array(effectStageSchema).optional(),
+  environmentPriority: z.number().int().min(-1000).max(1000).optional(),
   editor: builderProjectionSchema.optional(),
   sortKey: z.string().optional(),
   listEntry: actionMetadataSchema.nullish(),
@@ -278,6 +282,7 @@ export const voiceAcousticsSchema = z.object({
   type: z.literal('voice_acoustics'),
   allowedListenerIds: z.array(z.string()),
   sources: z.array(z.object({
+    sourceEnvironmentId: z.string().nullish(), listenerEnvironmentId: z.string().nullish(),
     id: z.string(),
     gain: z.number().min(0).max(1),
     lowpassHz: z.number().min(20).max(20_000),
@@ -296,6 +301,7 @@ export type VoiceAcousticSource = z.infer<typeof voiceAcousticsSchema>['sources'
 
 export const worldAcousticsSchema = z.object({
   type: z.literal('world_acoustics'), reset: z.boolean(),
+  listenerContext: z.object({ environmentId: z.string().nullish() }).optional(),
   upserts: z.array(voiceAcousticsSchema.shape.sources.element.extend({
     x: z.number().finite(), y: z.number().finite(), z: z.number().finite(), acousticZoneId: z.string(),
   })),
@@ -681,6 +687,7 @@ export const itemHandTargetsSchema = z.object({
 });
 
 const worldSoundAdmission = {
+  sourceEnvironmentId: z.string().nullish(), listenerEnvironmentId: z.string().nullish(),
   playbackId: z.string().min(1).optional(),
   acousticAdmission: z.enum(['accepted', 'denied']).optional(),
   acousticPlan: worldAcousticsSchema.shape.upserts.element.nullish(),
@@ -1120,7 +1127,7 @@ type DraftDelete<Kind extends string, IdKey extends string> = { type: `${Kind}_d
 
 export type OutgoingMessage =
   | { type: 'world_sound_interest'; playbackId: string; action: 'begin' | 'release' }
-  | { type: 'effect_editor'; requestId: string; target: 'voice' | 'item' | 'ambiance'; targetId: string; action: string; page: string; revision: string; value?: number; voice?: z.infer<typeof effectStageSchema>[] }
+  | { type: 'effect_editor'; requestId: string; target: 'voice' | 'item' | 'ambiance' | 'platform' | 'region'; targetId: string; action: string; page: string; revision: string; value?: number; voice?: z.infer<typeof effectStageSchema>[] }
   | SoundLibraryRequest
   | { type: 'grid_settings'; action: 'inspect' | 'set'; requestId: string; field?: string; value?: string; expectedRevision?: number }
   | { type: 'command_menu'; requestId: string; supportedIds: string[]; localFacts: Record<string, boolean> }

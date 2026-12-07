@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from weakref import ref, ReferenceType
 
 from .client import ClientConnection
+from .acoustics import AcousticPoint
 from .models import (
     ItemClockAnnouncePacket,
     ItemUseSoundPacket,
@@ -96,6 +97,28 @@ class TransientAcoustics:
         self._expire_pending(session)
         # Actor feedback is device-local and cannot own a world-spatial lease.
         local = isinstance(event, WorldSoundPacket) and event.actorId == client.id
+        if (
+            local
+            and client.authenticated
+            and client.world_ready
+            and not client.revoked
+            and not client.session_replaced
+        ):
+            source_point = AcousticPoint(
+                event.x, event.y, event.z, event.acousticZoneId
+            )
+            return event.model_copy(
+                update={
+                    "acousticAdmission": "denied",
+                    "acousticPlan": None,
+                    "sourceEnvironmentId": self.server.world_acoustics.environment_id(
+                        source_point, event
+                    ),
+                    "listenerEnvironmentId": self.server.world_acoustics.environment_id(
+                        acoustic_point(client), event
+                    ),
+                }
+            )
         if (
             not client.authenticated
             or not client.world_ready

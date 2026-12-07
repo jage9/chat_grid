@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .acoustic_zones import client_acoustic_zone_id
+from .acoustic_environments import ENVIRONMENT_EVENTS
 from .acoustics import AcousticEvaluator, AcousticPlan, AcousticPoint
 from .client import ClientConnection
 from .spatial_volumes import Bounds, SpatialVolumes
@@ -56,6 +57,7 @@ class VoiceAcoustics:
         self._peers: dict[str, ClientConnection] = {}
         self._indexed_radius: float | None = None
         self._roster_size = -1
+        self._environment_recipients: set[str] = set()
         self._elevator_ids = {
             item.id for item in server.items.values() if item.type == "elevator"
         }
@@ -108,6 +110,15 @@ class VoiceAcoustics:
         if self._event is not event:
             self._event = event
             self._update_candidates(event)
+            if isinstance(event, ENVIRONMENT_EVENTS):
+                self._environment_recipients = set().union(
+                    *(
+                        self._volumes.intersecting(bounds)
+                        for bounds in self.server.world_acoustics.changed_environment_bounds(
+                            event
+                        )
+                    )
+                )
             # Position updates change only paths touching the moved identity.
             # World and cabin edits can change every path.
             if isinstance(
@@ -202,6 +213,12 @@ class VoiceAcoustics:
             sources.append(
                 VoiceAcousticSource(
                     id=peer.id,
+                    sourceEnvironmentId=self.server.world_acoustics.environment_id(
+                        acoustic_point(peer), event
+                    ),
+                    listenerEnvironmentId=self.server.world_acoustics.environment_id(
+                        acoustic_point(listener), event
+                    ),
                     gain=path.plan.walls.gain,
                     lowpassHz=path.plan.walls.lowpass_hz,
                     barriers=barriers,
@@ -215,6 +232,10 @@ class VoiceAcoustics:
         """Publish only changed authoritative paths after their triggering world event."""
         if not self.server.livekit_enabled or not self._active(listener):
             return None
+        if isinstance(event, ENVIRONMENT_EVENTS):
+            self._prepare(event)
+            if listener.id not in self._environment_recipients:
+                return None
         if self._event is not event:
             if (
                 isinstance(event, ItemUpsertPacket)
@@ -233,6 +254,8 @@ class VoiceAcoustics:
             tuple(
                 (
                     source.id,
+                    source.sourceEnvironmentId,
+                    source.listenerEnvironmentId,
                     source.gain,
                     source.lowpassHz,
                     tuple(

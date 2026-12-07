@@ -1,3 +1,4 @@
+import { EnvironmentProfiles } from '../audio/environmentProfiles';
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState, type NamedRegion } from '../state/gameState';
 import { createOnMessageHandler } from './messageHandlers';
@@ -10,7 +11,7 @@ describe('named region synchronization', () => {
     state.regions.set('stale', { ...region, id: 'stale' });
     const element = { classList: { add: vi.fn(), remove: vi.fn() }, focus: vi.fn() };
     const handleRegionActionResult = vi.fn();
-    const provided = {
+    const provided = { environmentProfiles: new EnvironmentProfiles(),
       state, handleRegionActionResult, getWorldGridSize: () => 41,
       peerManager: {},
       dom: { connectButton: element, disconnectButton: element, focusGridButton: element, canvas: element, instructions: element },

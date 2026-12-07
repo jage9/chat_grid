@@ -1,3 +1,4 @@
+import contexts from '../state/fixtures/environmentListenerContexts.json';
 import { describe, expect, it } from 'vitest';
 import { WorldAcousticStore } from './worldAcoustics';
 import { worldAcousticsSchema, type WorldAcousticsMessage } from '../network/protocol';
@@ -32,4 +33,14 @@ describe('continuous grid acoustic deltas', () => {
     expect(store.mix(blocked.id).gain).toBe(0);
     store.clear();
   });
+});
+
+it('distinguishes omitted listener context from an explicit context-only clear', () => {
+  const store = new WorldAcousticStore(() => 0);
+  store.apply(worldAcousticsSchema.parse(contexts.enter));
+  expect(store.listenerEnvironmentId).toBe('region:room');
+  store.apply({ type: 'world_acoustics', reset: false, upserts: [], removedIds: [] });
+  expect(store.listenerEnvironmentId).toBe('region:room');
+  store.apply(worldAcousticsSchema.parse(contexts.leave));
+  expect(store.listenerEnvironmentId).toBeNull();
 });

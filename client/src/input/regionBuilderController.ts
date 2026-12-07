@@ -10,7 +10,7 @@ import type { NamedRegion } from '../state/gameState';
 import type { RelativePropertyOperation } from '../network/protocol';
 import type { WorldBuilderDeps } from './worldBuilderController';
 
-type Action = 'name' | 'startX' | 'startY' | 'endX' | 'endY' | 'slideX' | 'slideY' | 'floorZ' | 'delete';
+type Action = 'name' | 'startX' | 'startY' | 'endX' | 'endY' | 'slideX' | 'slideY' | 'floorZ' | 'environmentPriority' | 'effects' | 'delete';
 
 
 /** Build the existing accessible menu and text flows for named rectangles. */
@@ -198,7 +198,9 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
     }
     handleMenu(code, key, entries, (entry) => {
       if (regionRequests.pending) return;
-      if (entry.id !== 'delete' && ['text', 'number'].includes(entry.valueType ?? '')) {
+      if (entry.valueType === 'effects') {
+        deps.openEnvironmentEffects?.('region', region.id, () => { const latest = current(); if (latest && allowed()) openActions(latest); });
+      } else if (entry.id !== 'delete' && ['text', 'number'].includes(entry.valueType ?? '')) {
         editing = entry.id;
         editingRevision = region.editor?.revision;
         deps.state.nicknameInput = String(entry.value ?? '');

@@ -1,3 +1,4 @@
+import { EnvironmentProfiles } from './audio/environmentProfiles';
 import { itemAudioId } from './audio/worldAudioIdentity';
 import { WorldAcousticStore } from './audio/worldAcoustics';
 import './styles.css';
@@ -341,6 +342,7 @@ let messageCursor = -1;
 let privateChatTarget: string | null = null;
 let privateNicknameCompose = false;
 const worldAcousticStore = new WorldAcousticStore();
+const environmentProfiles = new EnvironmentProfiles();
 let audioLayers: AudioLayerState = {
   voice: true,
   item: true,
@@ -722,7 +724,7 @@ const effectEditor = createEffectEditor({
     }
     const item = state.items.get(id);
     const ambiance = state.ambiances.get(id);
-    const url = target === 'item'
+    const url = target === 'platform' || target === 'region' ? resolveIncomingSoundUrl('/sounds/roll.ogg') : target === 'item'
       ? resolveIncomingSoundUrl(String(item?.soundPlayback?.url ?? item?.params.emitSound ?? item?.emitSound ?? ''))
       : ambianceRuntime.soundType(ambiance?.soundId ?? '')?.url;
     void effectPreview.toggle(url ?? '', chain);
@@ -782,6 +784,7 @@ const doorControls = createDoorControls({
 });
 const worldBuilderController = createWorldBuilderController({
   openEffects: (id, back) => effectEditor.open('ambiance', id, back),
+  openEnvironmentEffects: (target, id, back) => effectEditor.open(target, id, back),
   editDoors: doorControls.edit,
   state,
   send: (message) => signaling.send(message),
@@ -1873,6 +1876,8 @@ const onAppMessage = createOnMessageHandler({
   },
   applyAudioLayerState,
   gameLoop,
+  environmentProfiles,
+  playLocalWorldSound: (url, source) => { void audio.playSample(url, source.gain ?? 1); },
   playWorldSound: (url, source) => worldAudio.playSample(url, source),
   playWorldSoundSequence: (urls, source) => {
     void worldAudio.playSequence(urls, source);

@@ -7,7 +7,10 @@ export function projectFixture<T extends Platform | NamedRegion>(entity: T, cata
   const fields = structuredClone(catalog[kind]).filter((row) => row.context !== 'list' && row.context !== 'draft');
   for (const row of fields) {
     const values = entity as unknown as Record<string, string | number | boolean>;
-    row.value = values[row.id] ?? row.default;
+    if (row.valueType === 'effects') {
+      row.value = entity.effects?.length ?? 0;
+      row.displayValue = `${row.value} effects`;
+    } else row.value = values[row.id] ?? row.default;
     if (row.id === 'delete') {
       row.confirmation = `Delete ${entity.name}?`;
       if (kind === 'platform') row.confirmation += ' People on it move to 0, 0, 0, or the lowest corner of the first remaining platform.';

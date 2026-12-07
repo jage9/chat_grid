@@ -4,6 +4,7 @@ import accessCases from '../input/commandAccess.fixture.json';
 import movementSounds from '../audio/movementSounds.fixture.json';
 import voiceAcoustics from '../state/fixtures/voiceAcoustics.json';
 import transientAcoustics from '../state/fixtures/transientAcoustics.json';
+import { EnvironmentProfiles } from '../audio/environmentProfiles';
 import { runGridCommand } from '../input/mainModeCommands';
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState, type WallStructure, type WorldItem } from '../state/gameState';
@@ -40,6 +41,8 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
     setPeerNickname: vi.fn(),
   };
   const provided = {
+    environmentProfiles: undefined,
+    playLocalWorldSound: undefined,
     refreshAudioSubscriptions: vi.fn(),
     handleLocalPosition,
     handleMovementLanding,
@@ -110,6 +113,20 @@ it('routes the server zero-transmission fixture and claim denials through normal
   const denied = incomingMessageSchema.parse({ type: 'world_sound_interest_result', playbackId: 'one', action: 'begin', accepted: false });
   await handler(denied);
   expect(handleWorldSoundInterest).toHaveBeenCalledWith(denied);
+});
+
+it('updates environment profiles by committed identity and preserves actor-local environment metadata', async () => {
+  const environmentProfiles = new EnvironmentProfiles();
+  const playLocalWorldSound = vi.fn();
+  const { handler } = setupRemoteMovement({ environmentProfiles, playLocalWorldSound });
+  const effects = [{ effect: 'reverb', value: 50, amount: 50, bypass: false }];
+  await handler(incomingMessageSchema.parse({ type: 'region_upsert', region: { id: 'room', name: 'Room', floorZ: 0, startX: 0, startY: 0, endX: 5, endY: 5, effects, environmentPriority: 3 } }));
+  expect(environmentProfiles.get('region:room')?.effects).toEqual(effects);
+  const feedback = incomingMessageSchema.parse({ ...movementSounds.step, sourceEnvironmentId: 'region:room', listenerEnvironmentId: 'region:room' });
+  await handler(feedback);
+  expect(playLocalWorldSound).toHaveBeenCalledWith(movementSounds.step.sound, expect.objectContaining({ sourceEnvironmentId: 'region:room', listenerEnvironmentId: 'region:room' }));
+  await handler(incomingMessageSchema.parse({ type: 'region_remove', regionId: 'room' }));
+  expect(environmentProfiles.get('region:room')).toBeUndefined();
 });
 
 it('preloads the grid chosen footstep recordings only once the world snapshot arrives', async () => {

@@ -1,3 +1,4 @@
+import { EnvironmentProfiles } from '../audio/environmentProfiles';
 import { expect, it, vi } from 'vitest';
 import { createInitialState, type Incline } from '../state/gameState';
 import { createOnMessageHandler } from './messageHandlers';
@@ -13,7 +14,7 @@ it('keeps inclines current, speaks climb refusals and routes authoring replies w
   const handleInclineActionResult = vi.fn();
   const updateStatus = vi.fn();
   const setMovementPolicy = vi.fn();
-  const provided = { state, updateStatus, setMovementPolicy, handleInclineAuthoringResult, handleInclineActionResult, getWorldGridSize: () => 41,
+  const provided = { environmentProfiles: new EnvironmentProfiles(), state, updateStatus, setMovementPolicy, handleInclineAuthoringResult, handleInclineActionResult, getWorldGridSize: () => 41,
     peerManager: {},
     dom: { connectButton: element, disconnectButton: element, focusGridButton: element, canvas: element, instructions: element } };
   const handle = createOnMessageHandler(new Proxy(provided, {

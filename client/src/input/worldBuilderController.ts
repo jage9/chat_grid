@@ -32,6 +32,7 @@ type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: st
 
 export type WorldBuilderDeps = {
   openEffects?: (id: string, back: () => void) => void;
+  openEnvironmentEffects?: (target: 'platform' | 'region', id: string, back: () => void) => void;
   editDoors?: (wall: WallStructure, back: () => void) => void;
   state: GameState;
   send: (message: OutgoingMessage) => void;

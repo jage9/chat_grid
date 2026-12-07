@@ -39,6 +39,60 @@ async def test_platform_new_returns_server_defaults_and_has_no_world_side_effect
     assert not denied.ok and denied.draft is None
 
 
+@pytest.mark.parametrize(
+    "kind,permission",
+    [("platform", "world.platform.edit"), ("region", "world.structure.edit")],
+)
+async def test_environment_priority_uses_shared_limits_and_rechecks_permission(
+    world, kind, permission
+):
+    actor = world.join("Builder", permissions={permission})
+    entity = (
+        world.server.platform_service.platforms["ground"]
+        if kind == "platform"
+        else world.server.region_service.add_region(actor)
+    )
+
+    def current():
+        return (
+            world.server.platform_service.platforms[entity.id]
+            if kind == "platform"
+            else world.server.region_service.regions[entity.id]
+        )
+
+    async def adjust(**values):
+        await world.server._handle_message(
+            actor,
+            json.dumps(
+                dict(
+                    type=f"{kind}_update",
+                    **{f"{kind}Id": entity.id},
+                    field="environmentPriority",
+                    **values,
+                )
+            ),
+        )
+        return world.transport.last_packet_of_type(
+            actor,
+            PlatformActionResultPacket
+            if kind == "platform"
+            else RegionActionResultPacket,
+        )
+
+    opened = public_entity(world.server, current()).editor
+    field = next(row for row in opened.fields if row["id"] == "environmentPriority")
+    assert field["range"] == {"min": -1000, "max": 1000, "step": 1, "anchor": 0}
+    assert (await adjust(expectedRevision=opened.revision, operation="next")).ok
+    assert current().environmentPriority == 1
+    stale = await adjust(expectedRevision=opened.revision, value=9)
+    assert not stale.ok and current().environmentPriority == 1
+    latest = public_entity(world.server, current()).editor
+    assert not (await adjust(expectedRevision=latest.revision, value=1001)).ok
+    actor.permissions = set()
+    assert not (await adjust(expectedRevision=latest.revision, operation="next")).ok
+    assert current().environmentPriority == 1
+
+
 @pytest.mark.asyncio
 async def test_platform_field_rejects_stale_revision_and_returns_current_controls(
     world,

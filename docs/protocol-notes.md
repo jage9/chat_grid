@@ -591,3 +591,29 @@ sources, including initially fully blocked paths and leaving/reentering range.
 Coordinates never serve as playback identity. Actor-local movement feedback is
 nonspatial device playback and requires no world-spatial lease. Its existing
 layer preference behavior is retained.
+
+
+### Environmental effect profiles
+
+Platforms and named regions persist `effects` (up to 12 ordered effect stages)
+and `environmentPriority` (integer -1000 through 1000, default 0). Missing fields
+load as an empty unconfigured chain and zero priority. Their existing property
+projections expose the generic `effects` control and shared numeric priority
+field. `effect_editor` accepts `platform` and `region` targets and uses the
+current entity revision and effective edit permission for every mutation.
+
+World and microphone acoustic source plans carry optional `sourceEnvironmentId`
+and `listenerEnvironmentId`. Selection uses generic indexed volumes, highest
+priority then stable ID; the browser resolves profile IDs through maps updated
+by committed platform/region packets. Actor-local `world_sound` feedback also
+carries both selection IDs even though it needs no spatial playback lease.
+
+`world_acoustics.listenerContext` is an optional replacement wrapper. An absent
+wrapper leaves current listener context unchanged; a present wrapper selects its
+`environmentId`, and an empty wrapper explicitly clears it. This survives the
+grid's `exclude_none` serialization. A listener crossing an environment boundary
+receives this context even without active spatial sources, so an ongoing local
+feedback cue can retain its emission environment and follow its listener's new
+context. Source upserts remain full entry replacements. The shared
+`environmentListenerContexts.json` fixture checks the real server enter/leave
+serialization and browser clear behavior.

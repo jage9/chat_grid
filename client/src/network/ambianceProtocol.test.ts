@@ -1,3 +1,4 @@
+import { EnvironmentProfiles } from '../audio/environmentProfiles';
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState, type AmbianceRegion } from '../state/gameState';
 import { createOnMessageHandler } from './messageHandlers';
@@ -13,7 +14,7 @@ function setup() {
   const element = { classList: { add: vi.fn(), remove: vi.fn() }, focus: vi.fn() };
   const setAmbianceTypes = vi.fn();
   const handleAmbianceActionResult = vi.fn();
-  const provided = {
+  const provided = { environmentProfiles: new EnvironmentProfiles(),
     state, setAmbianceTypes, handleAmbianceActionResult,
     getWorldGridSize: () => 41,
     peerManager: {},

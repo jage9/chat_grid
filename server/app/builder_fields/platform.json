@@ -104,6 +104,26 @@
     "maxLength": 4
   },
   {
+    "id": "environmentPriority",
+    "label": "Environment priority",
+    "tooltip": "Choose which configured environmental effects win where volumes overlap. Higher priorities win; stable identity breaks ties.",
+    "valueType": "number",
+    "range": {
+      "min": -1000,
+      "max": 1000,
+      "step": 1,
+      "anchor": 0
+    },
+    "default": 0
+  },
+  {
+    "id": "effects",
+    "label": "Environmental effects",
+    "tooltip": "Edit effects heard for sources and listeners in this environment. An empty chain leaves this space unconfigured.",
+    "valueType": "effects",
+    "context": "existing"
+  },
+  {
     "id": "create",
     "label": "Create platform",
     "tooltip": "Validate these coordinates and add the platform.",

@@ -271,7 +271,7 @@ class EffectEditorPacket(BasePacket):
 
     type: Literal["effect_editor"]
     requestId: str = Field(max_length=100)
-    target: Literal["item", "ambiance", "voice"]
+    target: Literal["item", "ambiance", "voice", "platform", "region"]
     targetId: str = Field(default="", max_length=128)
     page: str = Field(default="chain", max_length=20)
     action: str = Field(default="", max_length=40)
@@ -1360,6 +1360,8 @@ class VoiceAcousticBarrier(BaseModel):
 class VoiceAcousticSource(BaseModel):
     """An eligible microphone source and its grid-owned transmission plan."""
 
+    sourceEnvironmentId: str | None = None
+    listenerEnvironmentId: str | None = None
     id: str
     gain: float = Field(ge=0, le=1)
     lowpassHz: float = Field(ge=20, le=20_000)
@@ -1383,6 +1385,12 @@ class WorldAcousticSource(VoiceAcousticSource):
     acousticZoneId: str
 
 
+class AudioListenerContext(BaseModel):
+    """Presence of this wrapper replaces context; an omitted inner ID clears it."""
+
+    environmentId: str | None = None
+
+
 class WorldAcousticsPacket(BasePacket):
     """Apply continuous acoustic entry deltas; reset replaces an old connection/world."""
 
@@ -1390,6 +1398,7 @@ class WorldAcousticsPacket(BasePacket):
     reset: bool = False
     upserts: list[WorldAcousticSource]
     removedIds: list[str]
+    listenerContext: AudioListenerContext | None = None
 
 
 class ItemSoundPlayback(BaseModel):
@@ -1526,6 +1535,8 @@ class Platform(BaseModel):
     teleportable: bool = True
     travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
     editor: BuilderProjection | None = None
+    effects: list[EffectStage] = Field(default_factory=list, max_length=12)
+    environmentPriority: StrictInt = Field(default=0, ge=-1000, le=1000)
     sortKey: str | None = None
     listEntry: dict[str, str] | None = None
 
@@ -1615,6 +1626,8 @@ class NamedRegion(BaseModel):
     endX: WorldCoordinate
     endY: WorldCoordinate
     editor: BuilderProjection | None = None
+    effects: list[EffectStage] = Field(default_factory=list, max_length=12)
+    environmentPriority: StrictInt = Field(default=0, ge=-1000, le=1000)
     sortKey: str | None = None
     listEntry: dict[str, str] | None = None
 
@@ -1995,6 +2008,8 @@ class ItemHandTargetsResultPacket(BasePacket):
 class WorldSoundEvent(BasePacket):
     """Server-issued opaque playback identity and recipient-specific admission."""
 
+    sourceEnvironmentId: str | None = None
+    listenerEnvironmentId: str | None = None
     playbackId: str = Field(default_factory=lambda: uuid4().hex)
     acousticAdmission: Literal["accepted", "denied"] | None = None
     acousticPlan: WorldAcousticSource | None = None

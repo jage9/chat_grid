@@ -45,7 +45,12 @@ def project(
         if row.get("context") in {"draft", "list"}:
             continue
         key = row["id"]
-        if key in values:
+        if row.get("valueType") == "effects":
+            row["value"] = len(entity.effects)
+            row["displayValue"] = f"{len(entity.effects)} effect" + (
+                "s" if len(entity.effects) != 1 else ""
+            )
+        elif key in values:
             row["value"] = values[key]
         if key == "delete":
             row["confirmation"] = f"Delete {entity.name}?"

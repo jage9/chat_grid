@@ -72,6 +72,8 @@ export type NamedRegion = {
   startY: number;
   endX: number;
   endY: number;
+  effects?: import('../audio/effects').EffectStage[];
+  environmentPriority?: number;
   editor?: BuilderProjection;
   sortKey?: string;
   listEntry?: import('./builderCatalog').BuilderListEntry | null;

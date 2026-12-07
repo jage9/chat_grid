@@ -461,3 +461,26 @@ lease use the same source placement and admission contract. The normal timed
 clock, item-use intent and radio refresh regressions are in
 `server/tests/test_audio_producer_admission.py`, including a closed zero-gain
 door opened through its normal interaction while the announcement remains active.
+
+
+Environmental effects are configured independently of source playback. Generic
+`EnvironmentVolume` descriptors provide bounds, priority, effects and optional
+acoustic-zone scope; platform and region providers populate `EnvironmentIndex`
+once at load/restore and update only the committed owner thereafter. Point
+selection visits local spatial buckets and chooses highest priority, then stable
+ID. Empty default chains do not compete as environments. The selector has no
+item-type or cabin exclusion and can accept future zone/world providers.
+
+Environment changes invalidate affected listener/path bounds; unchanged source
+and listener placements reuse their existing transmission plan. Microphone
+updates use indexed affected peer volumes and retain their authorization path.
+Common listener context changes are sent even without active spatial sources.
+Browser profile maps change on committed container updates, and per-entry cabin
+receipt clocks remain independent. Configuration, persistence, selection and
+protocol behavior are covered by `test_environment_index.py`,
+`test_environment_projection.py`, the shared effect-editor/rectangle cases and
+the corresponding normal browser property-controller/decoder tests. The
+separately stacked renderer migration applies profiles in source-effect ?
+source-environment ? transmission/spatial ? different-listener-environment ?
+output order and owns shared DSP resources; that rendering work is not completed
+by the configuration/projection slice alone.

@@ -1,3 +1,4 @@
+import type { EnvironmentProfiles } from '../audio/environmentProfiles';
 import { type CommandAccess, type IncomingMessage, type MovementPolicy } from './protocol';
 import { gridCommandDenial } from '../input/mainModeCommands';
 import { setGridHearingRadius } from '../state/gameState';
@@ -12,6 +13,8 @@ import { announcePropertyValue } from '../input/propertyControls';
  * Dependency contract for creating a message handler without hard-coupling to `main.ts`.
  */
 type MessageHandlerDeps = {
+  environmentProfiles?: Pick<EnvironmentProfiles, 'set' | 'remove' | 'reset'>;
+  playLocalWorldSound?: (url: string, source: WorldSoundSource) => void;
   handleWorldReadout?: (message: Extract<IncomingMessage, { type: 'world_readout_result' }>) => void;
   handleLocationArrival?: (message: Extract<IncomingMessage, { type: 'location_arrival' }>) => void;
   handleLocalPosition?: (message: Extract<IncomingMessage, { type: 'update_position' }>) => void;
@@ -244,6 +247,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.state.structures = new Map(message.structures.map((wall) => [wall.id, wall]));
         deps.state.ambiances = new Map(message.ambiances.map((ambiance) => [ambiance.id, ambiance]));
         deps.state.regions = new Map(message.regions.map((region) => [region.id, region]));
+        deps.environmentProfiles?.reset(deps.state.platforms.values(), deps.state.regions.values());
         deps.state.travelators = new Map((message.travelators ?? []).map((travelator) => [travelator.id, travelator]));
         deps.handleTravelatorGeometryChanged?.();
         deps.state.inclines = new Map((message.inclines ?? []).map((incline) => [incline.id, incline]));
@@ -299,17 +303,21 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.handlePlatformActionResult?.(message);
         break;
       case 'platform_upsert':
+        deps.environmentProfiles?.set('platform', message.platform.id, message.platform.effects);
         deps.state.platforms.set(message.platform.id, message.platform);
         deps.handlePlatformGeometryChanged?.();
         break;
       case 'platform_remove':
+        deps.environmentProfiles?.remove('platform', message.platformId);
         deps.state.platforms.delete(message.platformId);
         deps.handlePlatformGeometryChanged?.();
         break;
       case 'region_upsert':
+        deps.environmentProfiles?.set('region', message.region.id, message.region.effects);
         deps.state.regions.set(message.region.id, message.region);
         break;
       case 'region_remove':
+        deps.environmentProfiles?.remove('region', message.regionId);
         deps.state.regions.delete(message.regionId);
         break;
       case 'ambiance_action_result':
@@ -324,7 +332,10 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
       case 'world_sound':
         if (message.actorId === deps.state.player.id) {
           if (message.playbackId) deps.releaseWorldSound?.(message.playbackId);
-          if (message.localFeedback || deps.getAudioLayers().world) deps.playSample(deps.resolveIncomingSoundUrl(message.sound), message.gain ?? 1);
+          if (message.localFeedback || deps.getAudioLayers().world) {
+            if (deps.playLocalWorldSound) deps.playLocalWorldSound(deps.resolveIncomingSoundUrl(message.sound), message);
+            else deps.playSample(deps.resolveIncomingSoundUrl(message.sound), message.gain ?? 1);
+          }
         } else deps.playWorldSound(deps.resolveIncomingSoundUrl(message.sound), message);
         break;
 
@@ -394,6 +405,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         for (const incline of message.inclines ?? []) deps.state.inclines.set(incline.id, incline);
         deps.state.regions.clear();
         for (const region of message.regions ?? []) deps.state.regions.set(region.id, region);
+        deps.environmentProfiles?.reset(deps.state.platforms.values(), deps.state.regions.values());
         deps.state.ambiances.clear();
         for (const ambiance of message.ambiances ?? []) {
           deps.state.ambiances.set(ambiance.id, ambiance);

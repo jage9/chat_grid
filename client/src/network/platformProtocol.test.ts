@@ -1,3 +1,4 @@
+import { EnvironmentProfiles } from '../audio/environmentProfiles';
 import { describe, expect, it, vi } from 'vitest';
 import { ambianceRegionSchema, incomingMessageSchema, namedRegionSchema } from './protocol';
 import { createInitialState } from '../state/gameState';
@@ -42,7 +43,7 @@ describe('signed platform world coordinates', () => {
       if (change === 'remove') expect(state.platforms.has('island')).toBe(false);
       else expect(state.platforms.get('island')?.startX).toBe(-3);
     });
-    const provided = { state, handlePlatformGeometryChanged, peerManager: {} };
+    const provided = { environmentProfiles: new EnvironmentProfiles(), state, handlePlatformGeometryChanged, peerManager: {} };
     const deps = new Proxy(provided, {
       get: (target, property, receiver) => Reflect.has(target, property) ? Reflect.get(target, property, receiver) : vi.fn(),
     }) as unknown as Parameters<typeof createOnMessageHandler>[0];

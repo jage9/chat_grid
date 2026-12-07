@@ -51,6 +51,7 @@ from .acoustic_zones import (
 )
 from .voice_acoustics import VoiceAcoustics
 from .world_acoustics import WorldAcoustics
+from .acoustic_environments import ENVIRONMENT_EVENTS
 from .transient_acoustics import TransientAcoustics
 from .region_service import RegionError, RegionService
 from .travelator_service import TravelatorError, TravelatorService
@@ -652,7 +653,8 @@ class SignalingServer:
                 AuthPermissionsPacket,
                 UserLeftPacket,
                 WorldRestoredPacket,
-            ),
+            )
+            + ENVIRONMENT_EVENTS,
             self.voice_acoustics.project,
         )
 
