@@ -50,6 +50,8 @@ export type MainModeCommand =
   | 'chatLast'
   | 'escape';
 
+export const climbCommand = { up: 'climbUp', down: 'climbDown' } as const;
+
 /**
  * Maps raw key events to a semantic command for main mode handling.
  */

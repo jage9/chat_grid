@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { setupMobileControls, type MobileTextEntry } from './mobileController';
+import { setupMobileControls, type MobileCommand, type MobileTextEntry } from './mobileController';
 import { setupKeyboardInputHandlers } from './keyboardController';
 import { getUserActions } from './userActions';
+import { createMovementController } from './movementController';
+import { climbCommand } from './mainCommandRouter';
+import { runGridCommand } from './mainModeCommands';
 import type { GameMode } from '../state/gameState';
 
 function element<T extends HTMLElement>(id: string): T {
@@ -12,7 +15,8 @@ function element<T extends HTMLElement>(id: string): T {
   return found as T;
 }
 
-function setupHarness(privateMessageAction = false, requestCommands?: (apply: (commands: import('./mobileController').MobileCommand[]) => void) => void) {
+function setupHarness(privateMessageAction = false, requestCommands?: (apply: (commands: MobileCommand[]) => void) => void,
+  normalCommands?: () => MobileCommand[]) {
   document.body.innerHTML = `
     <canvas id="canvas" tabindex="0"></canvas>
     <button id="settingsButton" type="button">Settings</button>
@@ -90,7 +94,7 @@ function setupHarness(privateMessageAction = false, requestCommands?: (apply: (c
     getMuted: () => muted,
     getCommands: () =>
       mode === 'normal'
-        ? [
+        ? normalCommands?.() ?? [
             {
               id: 'test-command',
               label: 'Test command',
@@ -311,6 +315,53 @@ describe('mobile controls', () => {
     requests[0]([{ id: 'late', label: 'Late', section: 'Old', tooltip: '', run: vi.fn() }]);
     expect(element<HTMLDialogElement>('commandDialog').open).toBe(false);
     expect(document.activeElement).toBe(element('canvas'));
+  });
+
+  it('queues a touch palette climb at movement cadence and drops it if the grant is withdrawn', () => {
+    const state = { keysPressed: { ArrowUp: true } as Record<string, boolean>, player: { lastMoveTime: 0 } };
+    let now = 1000, granted = true;
+    const send = vi.fn();
+    const movement = createMovementController({
+      state, send, now: () => now, blocked: () => false,
+      hasMovementFocus: () => document.activeElement === element('canvas'),
+      policy: () => ({ walkMs: 200, climbUpMs: 1000, climbDownMs: 1000 }),
+      fallbackInterval: () => 200, relativeToFacing: () => false, canClimb: () => granted,
+    });
+    const id = climbCommand.up;
+    setupHarness(false, undefined, () => [{
+      id, label: 'Climb incline', section: 'Navigation', tooltip: 'Take one uphill step.',
+      run: () => runGridCommand(granted ? { [id]: true } : {}, id, () => movement.requestClimb('up'), vi.fn()),
+    }]);
+    element('canvas').focus();
+    movement.update();
+    state.keysPressed.ArrowUp = false;
+    const selectClimb = () => {
+      element('commands').click();
+      element('commandList').querySelector('button')!.click();
+      expect(document.activeElement).not.toBe(element('canvas'));
+    };
+    now = 1050;
+    selectClimb();
+    now = 1199; movement.update();
+    expect(send).toHaveBeenCalledTimes(1);
+    now = 1200; movement.update();
+    expect(send).toHaveBeenLastCalledWith({ type: 'climb', direction: 'up' });
+    expect(state.keysPressed.PageUp).toBeUndefined();
+    now = 2200; movement.update();
+    expect(send).toHaveBeenCalledTimes(2);
+
+    now = 2300;
+    element('canvas').focus();
+    state.keysPressed.ArrowUp = true;
+    movement.update();
+    state.keysPressed.ArrowUp = false;
+    now = 2350;
+    selectClimb();
+    granted = false;
+    now = 2400; movement.update();
+    granted = true;
+    now = 3200; movement.update();
+    expect(send).toHaveBeenCalledTimes(3);
   });
 
   it('opens selected-user actions from the row even when the dock is disabled', () => {

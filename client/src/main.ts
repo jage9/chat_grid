@@ -40,7 +40,7 @@ import { createCommandText } from './input/commandText';
 import { createCommandComposeController } from './input/commandComposeController';
 import { createDeviceSettingsDialog } from './input/deviceSettingsDialog';
 import { createMicrophoneGainEditor } from './input/microphoneGainEditor';
-import { resolveMainModeCommand, type MainModeCommand } from './input/mainCommandRouter';
+import { climbCommand, resolveMainModeCommand, type MainModeCommand } from './input/mainCommandRouter';
 import { dispatchModeInput } from './input/modeDispatcher';
 import { createAdminController } from './input/adminController';
 import { createGridSettingsController } from './input/gridSettingsController';
@@ -1543,12 +1543,13 @@ function gameLoop(): void {
 
 const movementInput = createMovementController({
   state,
-  blocked: () => !state.running || state.mode !== 'normal' || document.activeElement !== dom.canvas
+  blocked: () => !state.running || state.mode !== 'normal' || deviceSettings.isOpen()
     || Boolean(activeTeleport || teleportTransition.isActive() || state.elevatorItemId),
+  hasMovementFocus: () => document.activeElement === dom.canvas,
   policy: () => movementPolicy,
   fallbackInterval: () => movementTickMs,
   relativeToFacing: () => audio.getSpatialMode() === 'hrtf',
-  canClimb: direction => state.commandAccess?.[direction === 'up' ? 'climbUp' : 'climbDown'] === true,
+  canClimb: direction => state.commandAccess?.[climbCommand[direction]] === true,
   send: intent => { signaling.send(intent); },
   now: () => Date.now(),
 });
@@ -2409,8 +2410,8 @@ function escapeCommand(): void {
 }
 
 const mainModeCommandHandlers: Record<MainModeCommand, () => void> = {
-  climbUp: () => signaling.send({ type: 'climb', direction: 'up' }),
-  climbDown: () => signaling.send({ type: 'climb', direction: 'down' }),
+  climbUp: () => movementInput.requestClimb('up'),
+  climbDown: () => movementInput.requestClimb('down'),
   editNickname: () => requestTextCommand('editNickname'),
   toggleMute,
   toggleOutputMode: toggleOutputModeCommand,
@@ -3099,7 +3100,7 @@ setupKeyboardInputHandlers({
     });
   },
   onReleaseAllKeys: () => { movementInput.clear(); itemBehaviorRegistry.releaseHeldKeys(); },
-  onClimbKeyDown: direction => movementInput.pressClimb(direction),
+  onClimbKeyDown: direction => executeGridCommand(climbCommand[direction]),
   pasteIntoActiveTextInput,
   updateStatus,
   setReplaceTextOnNextType: (value) => {
