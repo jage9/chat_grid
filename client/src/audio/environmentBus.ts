@@ -1,11 +1,11 @@
-import { connectEffectStages, disconnectEffectRuntime, setEffectDistance, type EffectRuntime } from './effects';
+import { connectEffectStages, disconnectEffectRuntime, effectTailSeconds, setEffectDistance, type EffectRuntime } from './effects';
 import type { EnvironmentProfile } from './environmentProfiles';
 
 export const ENVIRONMENT_FADE_SECONDS = 0.2;
 export const ENVIRONMENT_RETIRE_MS = 400;
 
 type Bus = { input: GainNode; output: GainNode; effects: EffectRuntime; refs: number; retire?: ReturnType<typeof setTimeout> };
-export type EnvironmentBusLease = { input: GainNode; setDistance(distance: number): void; release(): void };
+export type EnvironmentBusLease = { input: GainNode; readonly tailSeconds: number; setDistance(distance: number): void; release(immediate?: boolean): void };
 
 /** One effects graph per compatible listener/output route, after individual transmission. */
 export class EnvironmentBusPool {
@@ -15,12 +15,13 @@ export class EnvironmentBusPool {
 
   constructor(private readonly context: AudioContext) {}
 
-  acquire(profile: EnvironmentProfile, destination: AudioNode, layer: string, acousticRoute: string): EnvironmentBusLease {
+  acquire(profile: EnvironmentProfile, destination: AudioNode, layer: string, acousticRoute: string, isolateTail = false): EnvironmentBusLease {
     let destinationId = this.destinations.get(destination);
     if (destinationId === undefined) { destinationId = ++this.sequence; this.destinations.set(destination, destinationId); }
     const distanceDependent = profile.effects.some(stage => !stage.bypass && stage.effect === 'delay' && stage.amount > 0);
+    const isolated = isolateTail && profile.effects.some(stage => !stage.bypass && ['delay', 'echo', 'reverb', 'flanger'].includes(stage.effect));
     // Distance is a smoothed parameter, never part of resource identity.
-    const key = JSON.stringify([profile.id, profile.revision, destinationId, layer, distanceDependent ? acousticRoute : 'shared']);
+    const key = JSON.stringify([profile.id, profile.revision, destinationId, layer, distanceDependent || isolated ? acousticRoute : 'shared', isolated]);
     let bus = this.buses.get(key);
     if (!bus) {
       const input = this.context.createGain();
@@ -47,11 +48,17 @@ export class EnvironmentBusPool {
     let released = false;
     return {
       input: owned.input,
+      get tailSeconds() { return effectTailSeconds(owned.effects); },
       setDistance: distance => setEffectDistance(owned.effects, distance),
-      release: () => {
+      release: (immediate = false) => {
         if (released) return;
         released = true;
         if (--owned.refs) return;
+        if (isolated && immediate) {
+          this.buses.delete(key);
+          owned.input.disconnect(); owned.output.disconnect(); disconnectEffectRuntime(owned.effects);
+          return;
+        }
         owned.output.gain.cancelScheduledValues(this.context.currentTime);
         owned.output.gain.setTargetAtTime(0, this.context.currentTime, ENVIRONMENT_FADE_SECONDS / 3);
         owned.retire = setTimeout(() => {

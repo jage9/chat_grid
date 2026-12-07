@@ -1045,6 +1045,7 @@ function refreshAudioSubscriptions(force = false): Promise<void> {
 /** Toggles a single audio layer and applies the change immediately. */
 function toggleAudioLayer(layer: keyof AudioLayerState): void {
   const enabled = audioLayerPreferences.toggle(layer);
+  if (layer === 'world' && !enabled) { worldAudio.cleanup(); audio.cleanupLocalWorldSamples(); }
   if (layer !== 'navigation') {
     refreshSourceOutputLayers();
     void audioLayerPreferences.apply().catch(error => console.error('Could not apply audio layers.', error));
@@ -2742,6 +2743,7 @@ const itemPropertyEditor = createItemPropertyEditor({
 state.world.subscribe(change => {
   if (change.kind === 'replace') { itemInteractionController.reset(); itemPropertyEditor.reset(); return; }
   if (change.collection !== 'items') return;
+  if (change.kind === 'remove') worldAudio.cleanupItem(change.id);
   if (change.kind === 'upsert' && change.current) {
     itemInteractionController.recomputeActiveItemPropertyKeys(change.id);
     itemPropertyEditor.handleItemChange(change.previous, change.current);

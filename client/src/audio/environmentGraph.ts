@@ -1,4 +1,4 @@
-import { connectEffectStages, disconnectEffectRuntime, setEffectDistance, type EffectRuntime } from './effects';
+import { connectEffectStages, disconnectEffectRuntime, effectTailSeconds, setEffectDistance, type EffectRuntime } from './effects';
 import { environmentBusPool, ENVIRONMENT_FADE_SECONDS, ENVIRONMENT_RETIRE_MS, type EnvironmentBusLease } from './environmentBus';
 import type { EnvironmentProfile } from './environmentProfiles';
 import { createSpatialPanner, disconnectSpatialPanner } from './spatial';
@@ -30,6 +30,10 @@ export class EnvironmentGraph {
   private initialOwned = false;
 
   get ownsInitialNodes(): boolean { return this.initialOwned; }
+  get tailSeconds(): number {
+    return Math.max(0, ...Array.from(this.branches, branch =>
+      effectTailSeconds(branch.effects) + (branch.listener?.tailSeconds ?? 0)));
+  }
 
   constructor(private readonly context: AudioContext, private readonly input: GainNode, private readonly destination: AudioNode,
     private readonly identity: SourceIdentity, private readonly initial: TransmissionNodes, private readonly kind?: 'item' | 'ambiance') {}
@@ -73,7 +77,7 @@ export class EnvironmentGraph {
       if (!first) fade.gain.value = 0;
       nodes.occlusionFilter.type = 'lowpass';
       if (listener) lease = environmentBusPool(this.context).acquire(listener, this.destination, this.identity.layer,
-        this.identity.acousticAnchorId ?? this.identity.id);
+        this.identity.isolateEffects ? this.identity.id : this.identity.acousticAnchorId ?? this.identity.id, this.identity.isolateEffects);
       fade.connect(nodes.gain);
       // The fade belongs after source effects, so an outgoing tail cannot bypass it.
       effects = connectEffectStages(this.context, entry, fade, source?.effects ?? []);
@@ -86,7 +90,7 @@ export class EnvironmentGraph {
       if (first) this.initialOwned = true;
       return branch;
     } catch (error) {
-      lease?.release(); entry?.disconnect(); fade?.disconnect();
+      lease?.release(this.identity.isolateEffects); entry?.disconnect(); fade?.disconnect();
       if (effects) disconnectEffectRuntime(effects);
       if (!first) { nodes.gain.disconnect(); nodes.occlusionFilter.disconnect(); disconnectSpatialPanner(nodes.panner); }
       else { this.input.connect(nodes.gain); nodes.panner.disconnect(); nodes.panner.connect(this.destination); }
@@ -100,7 +104,7 @@ export class EnvironmentGraph {
     // Disconnect only this branch: the stable input may feed another fading route.
     try { this.input.disconnect(branch.entry); } catch { /* Already disconnected by owner cleanup. */ }
     branch.entry.disconnect(); branch.fade.disconnect(); branch.gain.disconnect(); branch.occlusionFilter.disconnect(); disconnectSpatialPanner(branch.panner);
-    disconnectEffectRuntime(branch.effects); branch.listener?.release();
+    disconnectEffectRuntime(branch.effects); branch.listener?.release(this.identity.isolateEffects);
   }
 
   dispose(): void { for (const branch of this.branches) this.release(branch); }

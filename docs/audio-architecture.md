@@ -123,7 +123,17 @@ ordinary emitters keep independent playheads; radios and ambiance retain their
 existing compatible pools. URL equality alone does not imply compatible timing.
 `DecodedAssets` shares pending and completed decode work. `bufferPlayback.ts`
 owns buffer startup, abort, completion and graph release for UI samples, world
-cues and loops. Incoming voice owns its muted stream element, preference gain
+cues and loops. Natural buffer completion disconnects only the input. The route
+stays owned until its source and listener effects drain on the audio clock:
+serial delays add, reverb uses its impulse duration, and feedback effects use
+a conservative -80 dB decay bound. Distance delays retain the longest setting
+seen by that playback. Sequence members advance when the input ends, so their
+tails overlap without adding gaps between words. Cancellation, owner deletion,
+World-layer disabling and disconnect release playback and tails immediately.
+Cancelable buffers have independent temporal listener effects, preventing a
+stopped sound's delayed output from surviving through another source's bus.
+Compatible continuous sources and effects without tails retain shared buses.
+Incoming voice owns its muted stream element, preference gain
 and renderer together. Local effect auditions use the shared media adapter and
 the UI output. Instrument envelopes and polyphony remain in the synthesizer.
 
@@ -140,3 +150,10 @@ Releasing one radio output retains its compatible timeline until its final user
 releases it. Rate-limited diagnostics distinguish missing resources and temporary
 playback failures. Regression tests cover overlapping completion, independent
 versus shared timelines, adapter/graph release, synth timers and CORS setup.
+
+For real Web Audio regression checks, start the client development server and
+open `/tests/audio-tails.html`. **Run audio checks** renders short samples through
+source/listener delay, echo and reverb, checks cancellation and resource cleanup,
+and renders a bundled footstep through a 500 ms delay. **Listen to delayed
+footstep** auditions that rendering on demand. Unit tests separately cover
+suspended audio clocks, changing distance delays and gapless sequences.

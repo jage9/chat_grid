@@ -11,7 +11,8 @@ export const EFFECT_IDS = new Set<EffectId>(EFFECT_SEQUENCE.map((effect) => effe
 export type EffectRuntime = {
   nodes: AudioNode[];
   oscillators: OscillatorNode[];
-  delays: { node: DelayNode; base: number; perSquare: number; seconds?: number }[];
+  delays: { node: DelayNode; base: number; perSquare: number; seconds?: number; maxSeconds: number }[];
+  tailSeconds: number;
 };
 
 const reverbImpulseCache = new WeakMap<AudioContext, Map<string, AudioBuffer>>();
@@ -32,6 +33,14 @@ export function disconnectEffectRuntime(runtime: EffectRuntime | null): void {
   }
 }
 
+function feedbackTailSeconds(ctx: AudioContext, delaySeconds: number, feedback: number): number {
+  // Web Audio clamps the delay in a feedback loop to at least one render quantum.
+  const period = Math.max(delaySeconds, 128 / ctx.sampleRate);
+  // Keep the initial delayed pass and the repeats needed to reach -80 dB.
+  const repeats = Math.ceil(Math.log(0.0001) / Math.log(feedback));
+  return period * (1 + repeats);
+}
+
 function connectEffectStage(
   audioCtx: AudioContext,
   connectInput: (target: AudioNode) => void,
@@ -50,7 +59,7 @@ function connectEffectStage(
     connectInput(node);
     node.connect(destination);
 
-    runtime.delays.push({ node, base, perSquare: Math.max(0, Math.min(100, amount)) / 10000 });
+    runtime.delays.push({ node, base, perSquare: Math.max(0, Math.min(100, amount)) / 10000, maxSeconds: base });
     return;
   }
 
@@ -128,6 +137,7 @@ function connectEffectStage(
     wetGain.connect(destination);
     delay.connect(feedback);
     feedback.connect(delay);
+    runtime.tailSeconds += feedbackTailSeconds(audioCtx, delay.delayTime.value, feedback.gain.value);
     return;
   }
 
@@ -144,6 +154,7 @@ function connectEffectStage(
     connectInput(convolver);
     convolver.connect(wetGain);
     wetGain.connect(destination);
+    runtime.tailSeconds += convolver.buffer.duration;
     return;
   }
 
@@ -173,6 +184,7 @@ function connectEffectStage(
   wetGain.connect(destination);
   delay.connect(feedback);
   feedback.connect(delay);
+  runtime.tailSeconds += feedbackTailSeconds(audioCtx, delay.delayTime.value + lfoGain.gain.value, feedback.gain.value);
 }
 
 export type EffectStage = { effect: Exclude<EffectId, 'off'>; value: number; amount: number; bypass: boolean };
@@ -190,7 +202,7 @@ export function resolveEffectChain(raw: unknown, legacyEffect?: unknown, legacyV
 /** Connect ordered stages. The caller owns and disconnects its input on rebuild. */
 export function connectEffectStages(ctx: AudioContext, input: AudioNode, destination: AudioNode, stages: readonly EffectStage[]): EffectRuntime {
   const active = stages.filter(stage => !stage.bypass);
-  const runtime: EffectRuntime = { nodes: [], oscillators: [], delays: [] };
+  const runtime: EffectRuntime = { nodes: [], oscillators: [], delays: [], tailSeconds: 0 };
   const inputTargets: AudioNode[] = [];
   let source = input;
   try {
@@ -221,7 +233,17 @@ export function setEffectDistance(runtime: EffectRuntime | null, distance: numbe
     if (delay.seconds === undefined) node.delayTime.setValueAtTime(seconds, node.context.currentTime);
     else node.delayTime.setTargetAtTime(seconds, node.context.currentTime, 0.02);
     delay.seconds = seconds;
+    delay.maxSeconds = Math.max(delay.maxSeconds, seconds);
   }
+}
+
+/** Bound the unplayed tail of the ordered chain, including earlier distance settings. */
+export function effectTailSeconds(runtime: EffectRuntime | null): number {
+  if (!runtime) return 0;
+  return runtime.delays.reduce(
+    (seconds, delay) => seconds + Math.max(delay.base, delay.seconds ?? 0, delay.maxSeconds),
+    runtime.tailSeconds,
+  );
 }
 
 /** Returns a cached impulse response for a reverb amount bucket and sample rate. */

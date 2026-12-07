@@ -3,7 +3,7 @@ import type { EnvironmentSelection } from './environmentGraph';
 import type { SourceIdentity } from './sourceRegistry';
 import { sourceRegistry } from './sourceRegistry';
 import { audioDiagnostics } from './diagnostics';
-import { createSourceRenderer, disconnectSourceRenderer, sourceRendererInput, ownSourceRenderer, renderSource, type SourceRenderer } from './sourceRenderer';
+import { createSourceRenderer, disconnectSourceRenderer, sourceRendererInput, sourceRendererTailSeconds, ownSourceRenderer, renderSource, type SourceRenderer } from './sourceRenderer';
 import { DecodedAssets } from './decodedAssets';
 import { startBufferPlayback } from './bufferPlayback';
 import { createAudioElement, createMediaAdapter, type MediaAdapter } from './mediaAdapter';
@@ -68,7 +68,7 @@ export type SpatialTransmissionResolver = (
   listener: SpatialAudioPosition,
 ) => AcousticMix;
 const ONE_SHOT_ATTACK_SECONDS = 0.02;
-type SpatialSamplePlayback = SpatialSampleLoop & { finished: Promise<void> };
+type SpatialSamplePlayback = SpatialSampleLoop & { sourceEnded: Promise<boolean>; finished: Promise<void> };
 
 type ActiveSpatialSampleRuntime = {
   position: SpatialAudioPosition;
@@ -87,6 +87,7 @@ export class AudioEngine {
   private worldTransitionRamp: { from: number; to: number; start: number; end: number } | null = null;
   private readonly decodedAssets = new DecodedAssets();
   private localPlaybackGeneration = 0;
+  private worldSampleGeneration = 0;
   private readonly activeSpatialSamples = new Set<ActiveSpatialSampleRuntime>();
   private readonly peerAttachments = new WeakMap<SpatialPeerRuntime, () => void>();
   private readonly spatialUpdaters = new Set<(listener: SpatialAudioPosition) => void>();
@@ -498,7 +499,7 @@ export class AudioEngine {
       const buffer = await this.getSampleBuffer(url);
       if (signal?.aborted) return null;
       const instanceId = sourceRegistry(audioCtx).allocateId();
-      const renderer = createSourceRenderer(audioCtx, this.worldGainNode ?? sfxGainNode, sourcePosition.itemId ? 'item' : undefined, { id: instanceId, ownerId: sourcePosition.itemId ?? 'world', assetId: url, timelineId: instanceId, acousticAnchorId: sourcePosition.acousticAnchorId, environmentSelection: sourcePosition.environmentSelection, layer: 'world' });
+      const renderer = createSourceRenderer(audioCtx, this.worldGainNode ?? sfxGainNode, sourcePosition.itemId ? 'item' : undefined, { id: instanceId, ownerId: sourcePosition.itemId ?? 'world', assetId: url, timelineId: instanceId, acousticAnchorId: sourcePosition.acousticAnchorId, environmentSelection: sourcePosition.environmentSelection, isolateEffects: true, layer: 'world' });
       const runtime: ActiveSpatialSampleRuntime = {
         position: sourcePosition,
         range: Math.max(1, range),
@@ -506,7 +507,7 @@ export class AudioEngine {
         renderer,
       };
       const playback = startBufferPlayback(audioCtx, buffer, sourceRendererInput(renderer.gain), {
-        loop, signal,
+        loop, signal, tailSeconds: () => sourceRendererTailSeconds(renderer),
         prepare: () => {
           renderer.gain.gain.setValueAtTime(0, audioCtx.currentTime);
           this.applySpatialSampleRuntime(runtime, playerPosition, true);
@@ -535,6 +536,12 @@ export class AudioEngine {
     const playback = await this.startSpatialSample(url, source, listener, gain, range, false, signal);
     if (playback) await playback.finished;
     return playback !== null;
+  }
+
+  /** Start a sequence member with separate input-end and effect-retirement clocks. */
+  async startOwnedSpatialSample(url: string, source: SpatialSamplePosition, listener: SpatialAudioPosition,
+    gain: number, range: number, signal: AbortSignal): Promise<SpatialSamplePlayback | null> {
+    return this.startSpatialSample(url, source, listener, gain, range, false, signal);
   }
 
   /** Plays one spatial sample and resolves when playback finishes. */
@@ -582,31 +589,42 @@ export class AudioEngine {
   /** Cancel local world cues, including decode work admitted by the previous session. */
   cleanupLocalWorldAudio(): void {
     this.localPlaybackGeneration++;
-    if (this.audioCtx) sourceRegistry(this.audioCtx).releaseOwner('local-world');
+    if (this.audioCtx) {
+      sourceRegistry(this.audioCtx).releaseOwner('local-world');
+      sourceRegistry(this.audioCtx).releaseOwner('world-sample');
+    }
+  }
+
+  /** Cancel layer-controlled one-shots without interrupting protected local feedback. */
+  cleanupLocalWorldSamples(): void {
+    this.worldSampleGeneration++;
+    if (this.audioCtx) sourceRegistry(this.audioCtx).releaseOwner('world-sample');
   }
 
   /** Actor-local world feedback shares environment routing while UI cues remain lightweight. */
   async playLocalWorldSample(url: string, gain: number, selection: EnvironmentSelection, localFeedback = false): Promise<void> {
     await this.startCenteredSample(url, gain, false, {
-      ownerId: 'local-world', layer: localFeedback ? 'local-feedback' : 'world', environmentSelection: selection,
+      ownerId: localFeedback ? 'local-world' : 'world-sample', layer: localFeedback ? 'local-feedback' : 'world', environmentSelection: selection,
     });
   }
 
   private async startCenteredSample(url: string, gain: number, loop: boolean,
     identity: Omit<SourceIdentity, 'id'>): Promise<(() => void) | null> {
     const generation = this.localPlaybackGeneration;
+    const worldGeneration = this.worldSampleGeneration;
     await this.ensureContext();
     const { audioCtx, sfxGainNode } = this;
     if (!audioCtx || !sfxGainNode || gain <= 0) return null;
     try {
       const buffer = await this.getSampleBuffer(url);
-      if (generation !== this.localPlaybackGeneration) return null;
+      if (generation !== this.localPlaybackGeneration
+        || (identity.ownerId === 'world-sample' && worldGeneration !== this.worldSampleGeneration)) return null;
       const instanceId = sourceRegistry(audioCtx).allocateId();
-      const renderer = createSourceRenderer(audioCtx, sfxGainNode, undefined, { ...identity, id: instanceId, assetId: url, timelineId: instanceId });
+      const renderer = createSourceRenderer(audioCtx, sfxGainNode, undefined, { ...identity, id: instanceId, assetId: url, timelineId: instanceId, isolateEffects: true });
       const update = () => renderSource(renderer, audioCtx, { dx: 0, dy: 0, dz: 0, distance: 0, gain, pan: 0 }, { gain: 1, lowpassHz: 20_000 });
       let unregister = () => {};
       const playback = startBufferPlayback(audioCtx, buffer, sourceRendererInput(renderer.gain), {
-        loop,
+        loop, tailSeconds: () => sourceRendererTailSeconds(renderer),
         prepare: () => {
           update();
           unregister = this.registerSpatialUpdater(update);

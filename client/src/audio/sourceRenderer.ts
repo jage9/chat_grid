@@ -77,6 +77,11 @@ export function disconnectSourceRenderer(renderer: SourceRenderer): void {
   if (!graph?.ownsInitialNodes) { renderer.gain.disconnect(); renderer.occlusionFilter.disconnect(); disconnectSpatialPanner(renderer.panner); }
 }
 
+/** Natural input completion retains the route until its serial effect tails drain. */
+export function sourceRendererTailSeconds(renderer: SourceRenderer): number {
+  return graphs.get(renderer.gain)?.tailSeconds ?? 0;
+}
+
 /** Apply the shared transmission/filter/smoothing stage after domain-specific distance shaping. */
 export function renderSource(renderer: SourceRenderer, context: AudioContext, mix: SpatialMixResult | null, transmission: AcousticMix, attackSeconds?: number, position?: AudioPosition): SpatialMixResult | null {
   const registered = sources.get(renderer.gain);

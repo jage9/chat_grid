@@ -687,7 +687,12 @@ change; old routes retire after 400 ms without restarting playback. Delay stages
 smooth their distance parameter within a stable acoustic-anchor partition.
 
 Listener environment buses share compatible profile/layer/output routes after
-individual sources' transmission and panners. Source environmental processing
+individual sources' transmission and panners. Cancelable buffer sounds isolate
+temporal listener effects so owner cancellation also removes already buffered
+wet output. Natural completion keeps the route and acoustic lease until the
+serial source/listener tails drain; sequence playback advances at input end.
+Explicit cancellation, deletion, layer disabling and disconnect retire tails
+immediately. Source environmental processing
 shares a route only for compatible co-located instrument voices; held, releasing
 and drum voices retain independent envelopes/timbre and release the route only
 after the final voice ends. Other source anchors never mix before transmission.
