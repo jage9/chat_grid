@@ -397,8 +397,8 @@ Door names are trimmed and must remain nonblank in DoorRuntime for every editing
 
 ### Shared piano performance and demo lifecycle
 
-`item_piano_recording` also accepts `demo` and `stop_demo` on servers advertising
-`piano_demo`. `demo` runs the bundled `client/public/piano_demo.json` through the
+The piano package accepts `demo` and `stop_demo` through `item_piano_recording`.
+`demo` runs the bundled `client/public/piano_demo.json` through the
 same authoritative playback scheduler as a saved recording. It broadcasts note-on
 and note-off packets to the performer and nearby listeners, without replacing the
 item's `songId` or durable recorded song. The server Docker image includes this

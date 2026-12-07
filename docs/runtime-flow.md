@@ -354,7 +354,10 @@ Region readouts and membership use the same indexed `RegionService.at_position`
 query. `services.proximity.watch` indexes a stable source and an inclusive
 spherical range, using the shared acoustic distance rule. Proximity represents
 distance; wall transmission remains part of acoustic rendering. New watches seed
-existing occupants without synthetic entry, then report real crossings. Source
+existing occupants without synthetic entry, then report real crossings. A watch
+whose position or carrier provider fails retains its last membership until a
+successful sample. Other watches still receive crossings, and the first failure
+identifies the owner and watch in the log. Source
 updates reevaluate nearby and prior occupants through spatial indexes. A watch
 can declare its current source actor; movement updates actor and attached source
 bounds together, preventing false crossings for its own carrier. Source updates
@@ -499,6 +502,10 @@ the checkpoint redirects subsequent saves to the selected generation.
 If saved items require an unavailable type, startup or checkpoint restore
 stops and names the missing type. Reinstalling its package makes the original
 world and recordings available again.
+Installing a new dataset-owning package also works in an active generation
+created before installation. Existing checkpoints keep their original dataset
+membership. To restore one, run the grid with the package set that created
+it. New checkpoints include all currently installed datasets.
 
 Delete offers and submitted delete intents both ask the package for its current
 denial. For an elevator this checks riders and travel state. A previously open

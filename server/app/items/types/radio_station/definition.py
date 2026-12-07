@@ -2,6 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+from ....item_types import LegacySoundLink
+
+
+def _legacy_title(item: Mapping[str, Any]) -> str:
+    return str(
+        item.get("params", {}).get("stationName") or item.get("title") or "Radio source"
+    )
+
+
+LEGACY_SOUND_LINK = LegacySoundLink("emitSound", "radio", _legacy_title)
 LABEL = "radio"
 INSPECT_PROPERTIES = ("stationName", "nowPlaying")
 TOOLTIP = "Play a recording, live station or playlist for nearby listeners."

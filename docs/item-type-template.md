@@ -130,6 +130,17 @@ for the staged placement with `hydrate_placement(item, geometry)`. Elevators
 use this hook to park and check the shaft. Other carried items use the ordinary
 resting-position recovery.
 
+Checkpoint validation uses the same placement owner against the staged
+platforms. A package that supplies `hydrate_placement` must check its complete
+support requirements there.
+
+A package with historical public sound URLs may declare `LEGACY_SOUND_LINK`
+as a `LegacySoundLink(parameter, id_prefix, title)`. The parameter identifies
+an existing sound field. The synchronous title callback receives an isolated
+saved item. Startup and checkpoint restore reuse matching catalog URLs, and
+new resources use the package prefix and a hash of the canonical URL. Startup
+saves the catalog before replacing the historical field.
+
 `INSPECT_PROPERTIES` puts named readouts in order after the standard system
 rows. A package with editable rectangular dimensions sets `VARIABLE_BOUNDS`.
 Use `occupied_elevations(item)` to declare discrete levels such as elevator
@@ -142,6 +153,11 @@ service exposes `state_file`, `dump_state()` and `restore_state(raw)`. A package
 can add a display label and reference warnings for checkpoint previews.
 The world store checks dataset identities before opening any package file and
 registers each live/staged pair with the ordinary checkpoint services.
+When a package is first installed into an active world generation, its staged
+default seeds a missing dataset. An existing file must pass the package's
+staging codec. Startup records membership in the generation manifest after
+all new files are durable. A missing file listed in that manifest stops
+startup so an operator can recover it.
 
 The piano declares `PIANO_SONGS` and resolves the same instance with
 `services.item_service.dataset(PIANO_SONGS)`. Recording, duplication and

@@ -13,6 +13,7 @@ from app.items import registry
 from app.world_dataset import ItemDataset
 from app.ambiance_service import AmbianceService
 from app.item_catalog import ITEM_DEFINITIONS
+from app.item_type_handlers import ITEM_TYPE_HANDLERS
 from app.item_service import ItemService, MissingItemTypeError
 from app.models import AmbianceRegion, NamedRegion, WallDoor, WallStructure
 from app.region_service import RegionService
@@ -37,6 +38,148 @@ def create_store(path: Path):
     regions = RegionService(state_file=selected.with_name("regions.json"), grid_size=50)
     store.bind_services(items, structures, ambiances, regions)
     return store, items, structures, ambiances, regions
+
+
+def install_widget_datasets(monkeypatch, *specs):
+    monkeypatch.setattr(
+        registry,
+        "ITEM_PLUGINS",
+        tuple(
+            replace(plugin, datasets=specs) if plugin.type == "widget" else plugin
+            for plugin in registry.ITEM_PLUGINS
+        ),
+    )
+
+
+@pytest.fixture
+def active_generation(tmp_path):
+    path = tmp_path / "items.json"
+    store, *_ = create_store(path)
+    saved = store.capture("Original installation", "Builder")
+    store.restore(saved["id"], store.fingerprint(), "Builder")
+    return path, store.active_directory, saved["id"]
+
+
+def test_new_dataset_is_admitted_to_active_generation_and_survives_reinstall(
+    active_generation, monkeypatch
+):
+    path, directory, original = active_generation
+    extra = ItemDataset("widget_values", PIANO_SONGS.create)
+    with monkeypatch.context() as installed:
+        install_widget_datasets(installed, extra)
+        store, items, *_ = create_store(path)
+        manifest = json.loads((directory / "manifest.json").read_text())
+        assert manifest["counts"][extra.name] == 0
+        assert manifest["checksums"][extra.name] == storage._digest({})
+        assert json.loads((directory / extra.filename).read_text()) == {}
+        with pytest.raises(CheckpointError, match="package set"):
+            store.restore(original, store.fingerprint(), "Builder")
+        assert store.active_directory == directory
+        items.dataset(extra).songs["reading"] = {"value": 9}
+        saved = store.capture("Both packages", "Builder")
+        store.restore(saved["id"], store.fingerprint(), "Builder")
+        selected = store.active_directory
+        raw = (selected / extra.filename).read_bytes()
+    without_package, *_ = create_store(path)
+    without_package.save()
+    with pytest.raises(CheckpointError, match="widget_values"):
+        without_package.preview(saved["id"])
+    assert (selected / extra.filename).read_bytes() == raw
+    install_widget_datasets(monkeypatch, extra)
+    _, reinstalled, *_ = create_store(path)
+    assert reinstalled.dataset(extra).songs == {"reading": {"value": 9}}
+
+
+def test_promised_missing_package_file_prevents_all_seeding(
+    active_generation, monkeypatch
+):
+    path, directory, _ = active_generation
+    extra = ItemDataset("widget_values", PIANO_SONGS.create)
+    manifest = (directory / "manifest.json").read_bytes()
+    (directory / PIANO_SONGS.filename).unlink()
+    install_widget_datasets(monkeypatch, extra)
+    with pytest.raises(CheckpointError, match="missing piano_songs.json"):
+        create_store(path)
+    assert not (directory / extra.filename).exists()
+    assert (directory / "manifest.json").read_bytes() == manifest
+
+
+@pytest.mark.parametrize("failure", ["widget_second.json", "manifest.json"])
+def test_interrupted_admission_reuses_completed_files(
+    active_generation, monkeypatch, failure
+):
+    path, directory, _ = active_generation
+    first, second = (
+        ItemDataset(name, PIANO_SONGS.create)
+        for name in ("widget_first", "widget_second")
+    )
+    install_widget_datasets(monkeypatch, first, second)
+    manifest_path = directory / "manifest.json"
+    original_manifest = manifest_path.read_bytes()
+    write = storage.write_json_atomic
+
+    def interrupted(target, value):
+        if target.name == failure:
+            raise OSError("interrupted installation")
+        write(target, value)
+
+    with monkeypatch.context() as failed:
+        failed.setattr(storage, "write_json_atomic", interrupted)
+        with pytest.raises(OSError, match="interrupted"):
+            create_store(path)
+    assert manifest_path.read_bytes() == original_manifest
+    first_path = directory / first.filename
+    assert json.loads(first_path.read_bytes()) == {}
+    preserved = b'{\n "reading": {"value": 12}\n}\n'
+    first_path.write_bytes(preserved)
+    _, items, *_ = create_store(path)
+    assert first_path.read_bytes() == preserved
+    assert items.dataset(first).songs == {"reading": {"value": 12}}
+    assert items.dataset(second).songs == {}
+    manifest = json.loads(manifest_path.read_bytes())
+    assert manifest["counts"][first.name] == 1
+    assert manifest["checksums"][first.name] == storage._digest(json.loads(preserved))
+    assert manifest["checksums"][second.name] == storage._digest({})
+
+
+def test_replaced_manifest_enforces_membership_after_sync_error(
+    active_generation, monkeypatch
+):
+    path, directory, _ = active_generation
+    extra = ItemDataset("widget_values", PIANO_SONGS.create)
+    install_widget_datasets(monkeypatch, extra)
+    write = storage.write_json_atomic
+
+    def fail_after_replace(target, value):
+        write(target, value)
+        if target.name == "manifest.json":
+            raise OSError("manifest directory sync failed")
+
+    with monkeypatch.context() as failed:
+        failed.setattr(storage, "write_json_atomic", fail_after_replace)
+        with pytest.raises(OSError, match="sync failed"):
+            create_store(path)
+    _, loaded, *_ = create_store(path)
+    assert loaded.dataset(extra).songs == {}
+    (directory / extra.filename).unlink()
+    with pytest.raises(CheckpointError, match="missing widget_values.json"):
+        create_store(path)
+
+
+def test_invalid_unclaimed_package_file_stays_untouched(active_generation, monkeypatch):
+    path, directory, _ = active_generation
+    first, second = (
+        ItemDataset(name, PIANO_SONGS.create)
+        for name in ("widget_first", "widget_second")
+    )
+    install_widget_datasets(monkeypatch, first, second)
+    original_manifest = (directory / "manifest.json").read_bytes()
+    (directory / second.filename).write_bytes(b"[]")
+    with pytest.raises(CheckpointError, match="widget_second.json"):
+        create_store(path)
+    assert (directory / second.filename).read_bytes() == b"[]"
+    assert not (directory / first.filename).exists()
+    assert (directory / "manifest.json").read_bytes() == original_manifest
 
 
 def test_disabling_a_package_leaves_its_legacy_dataset_untouched(tmp_path, monkeypatch):
@@ -165,6 +308,37 @@ def test_declared_dataset_follows_the_selected_generation_and_warns(
     assert values.state_file == store.active_directory / "widget_values.json"
     _, reloaded, *_ = create_store(path)
     assert reloaded.dataset(extra).songs == values.songs
+
+
+def test_checkpoint_uses_the_packages_staged_placement_validation(
+    tmp_path, make_world, monkeypatch
+):
+    world = make_world(state_file=tmp_path / "items.json")
+    store = world.server.world_store
+    service = world.server.item_service
+    item = service.default_item(world.connect("Builder"), "widget")
+    item.z = -4
+    service.add_item(item)
+    with pytest.raises(CheckpointError, match="invalid world data"):
+        store.capture("Unsupported", "Builder")
+
+    def supported_above(candidate, geometry):
+        if not geometry.contains(candidate.x, candidate.y, candidate.z + 4):
+            raise ValueError("No support above this item.")
+
+    monkeypatch.setitem(
+        ITEM_TYPE_HANDLERS,
+        "widget",
+        replace(ITEM_TYPE_HANDLERS["widget"], hydrate_placement=supported_above),
+    )
+    saved = store.capture("Suspended item", "Builder")
+    service.remove_item(item.id)
+    revision = store.preview(saved["id"])["worldRevision"]
+    store.restore(saved["id"], revision, "Builder")
+    assert service.items[item.id].z == -4
+    service.items[item.id].z = -3
+    with pytest.raises(CheckpointError, match="invalid world data"):
+        store.capture("Invalid package placement", "Builder")
 
 
 def test_dataset_name_collision_fails_before_opening_any_package_file(

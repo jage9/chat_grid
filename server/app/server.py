@@ -2087,7 +2087,6 @@ class SignalingServer:
             "travelator_authoring",
             "incline_authoring",
             "builder_action_ids",
-            "piano_demo",
             "door_interact",
             "builder_authoring",
             "item_actions",

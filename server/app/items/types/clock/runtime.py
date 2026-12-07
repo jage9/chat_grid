@@ -15,8 +15,8 @@ from zoneinfo import ZoneInfo
 from ...timed_capability import PeriodicAction
 from ....delivery import Delivery
 from ....client import ClientConnection
-from ....item_catalog import CLOCK_DEFAULT_TIME_ZONE, CLOCK_TIME_ZONE_OPTIONS
-from ....items.types.clock.time_format import parse_alarm_time_flexible
+from .definition import DEFAULT_TIME_ZONE, TIME_ZONE_OPTIONS
+from .time_format import parse_alarm_time_flexible
 from ....protocol_models.audio import ItemClockAnnouncePacket
 from ....protocol_models.items import WorldItem
 
@@ -200,9 +200,9 @@ class ClockRuntime:
         """Normalize timezone input to one of supported clock zones."""
 
         token = str(value or "").strip()
-        if token in CLOCK_TIME_ZONE_OPTIONS:
+        if token in TIME_ZONE_OPTIONS:
             return token
-        return CLOCK_DEFAULT_TIME_ZONE
+        return DEFAULT_TIME_ZONE
 
     @staticmethod
     def _parse_clock_use_24_hour(value: object) -> bool | None:
