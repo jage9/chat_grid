@@ -10,7 +10,11 @@ from app.items.capabilities import ItemCapability, CapabilityActions
 from app.items.emitter_capability import emitter_capability
 from app.items.registry import ITEM_MODULES
 from app.items.switch_capability import switch_capability, toggle_enabled
+from app.items.text_capability import TextPolicy, text_capability
+from app.items.interaction_capability import interaction_capability
 from app.items.types.plugin_helpers import build_item_module
+from app.item_types import ItemInteractionResult
+from app.models import ItemInteractionView
 
 
 def definition(**values):
@@ -219,3 +223,75 @@ def test_emitter_profiles_preserve_conditional_controls_and_type_ranges(world):
         "step": 1,
     }
     assert "emitSoundSpeed" not in radio.EDITABLE_PROPERTIES
+
+
+def test_text_capability_supplies_a_complete_validated_private_reader(world):
+    module = build_item_module(
+        definition(),
+        capabilities=(
+            text_capability(
+                "note",
+                TextPolicy(4, "Must be text.", "Too long."),
+                blank_readout="Nothing written.",
+            ),
+        ),
+    )
+    item = world.server.item_service.default_item(world.join("Reader"), "sign")
+    item.params = module.DEFAULT_PARAMS.copy()
+    assert module.use_item(item, "Reader").self_message == "Nothing written."
+    item.params = module.validate_update(item, {"note": "  x ", "unknown": True})
+    read = module.use_item(item, "Reader")
+    assert item.params == {"note": "  x "}
+    assert read.self_message == "  x " and not read.others_message
+    with pytest.raises(ValueError, match="Too long"):
+        module.validate_update(item, {"note": "12345"})
+    with pytest.raises(ValueError, match="Must be text"):
+        module.validate_update(item, {"note": 5})
+
+
+def test_shared_interaction_entries_select_explicit_actions_and_keep_context(world):
+    seen = []
+
+    def interact(item, action, value):
+        seen.append((item.id, action.id, action.data, value))
+        return ItemInteractionResult(
+            ItemInteractionView(
+                id=action.id,
+                kind="list",
+                title=item.title,
+                message="Private view.",
+            )
+        )
+
+    module = build_item_module(
+        definition(),
+        capabilities=(
+            interaction_capability(interact, primary="read", secondary="write"),
+        ),
+        validate_update=own_params,
+    )
+    item = world.server.item_service.default_item(world.join("Reader"), "whiteboard")
+    for callback, expected in (
+        (module.use_item, "read"),
+        (module.secondary_use_item, "write"),
+    ):
+        result = callback(item, "Reader")
+        assert seen[-1] == (item.id, expected, {}, None)
+        assert result.interaction.id == expected
+        assert (
+            not result.self_message
+            and not result.others_message
+            and not result.play_use_sound
+        )
+
+
+def test_missing_all_validation_is_rejected_even_when_a_capability_has_an_action():
+    with pytest.raises(ValueError, match="validation"):
+        build_item_module(
+            definition(),
+            capabilities=(
+                ItemCapability(
+                    "action", actions=CapabilityActions(use_item=unique_use)
+                ),
+            ),
+        )

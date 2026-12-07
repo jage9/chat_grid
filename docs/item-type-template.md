@@ -9,7 +9,7 @@ When adding a new item type:
 1. Server item package
 - Add `server/app/items/types/<item_type>/` with:
   - `definition.py` for metadata/constants
-  - `validator.py` for `validate_update(item, next_params)`
+  - `validator.py` for item-specific `validate_update(item, next_params)`, when capabilities do not supply all validation
   - `actions.py` for item-specific actions, when shared capabilities do not supply them
   - `plugin.py` for registration
 
@@ -84,6 +84,22 @@ owned state, and that validated state survives a type validator's parameter
 filtering. Existing authored field order is retained and new capability fields
 are appended once. `COMPOSED_CAPABILITIES` describes implementation composition;
 `CAPABILITIES` continues to describe the type's effective gameplay operations.
+
+`text_capability` can own a bounded text field and its private read action.
+`TextPolicy` declares length, whitespace and empty-content rules with the domain's
+own denial messages; it is also reusable for stored message entries and content
+submitted through interactions. Signs retain untrimmed text and allow blank
+content; whiteboards reject blank messages, check the original length, then trim
+new submissions while leaving stored entries unchanged.
+
+`interaction_capability` owns the `interact` callback and only the primary or
+secondary entry actions explicitly requested. Entry actions open the callback's
+server-authored view without extra speech or a use sound. The whiteboard retains
+its own message IDs, stale-content checks and mutation logic. The counter uses a
+secondary read entry alongside its overridden primary increment. Capabilities
+can supply all validation, so a type with no extra domain fields needs no empty
+validator or action module. A package with neither authored nor capability
+validation is rejected.
 
 For reactive or timed behavior, declare `runtime_factory` and return typed
 `event_subscriptions` from the runtime. Use `RuntimeTasks` for owned delays and

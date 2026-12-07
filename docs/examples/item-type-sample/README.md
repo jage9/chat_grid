@@ -36,3 +36,10 @@ override preserves the counter increment action while reusing enabled state,
 emitter validation and conditional controls. Neither a central type alias nor a
 new dispatch branch is required. An increment advances the authored revision, so
 an older property draft is rejected instead of overwriting the new value.
+
+The example also composes an editable bounded `note` text field and an ordinary
+secondary read interaction. Its primary action still increments. The same text
+policy engine validates sign content and whiteboard messages, and the shared
+interaction entry actions open both whiteboards and this counter. Native
+`item_secondary_use` dispatch opens the view through the existing session and
+permission checks; the package's `interact` function owns its readout.

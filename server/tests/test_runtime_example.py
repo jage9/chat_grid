@@ -72,6 +72,9 @@ async def run():
     before = item.version
     await server._handle_message(actor, json.dumps(dict(type='item_use', itemId=item.id)))
     assert item.params['value'] == 1 and item.version == before+1
+    await server._handle_message(actor, json.dumps(dict(type='item_secondary_use', itemId=item.id)))
+    read = transport.last_packet_of_type(actor, ItemInteractionResultPacket)
+    assert read.ok and read.view.message == 'Counter value 1.'
     await server._handle_message(actor, json.dumps(dict(type='item_update', itemId=item.id, fieldEdit=dict(field='value', operation='set', value=2, expectedVersion=before))))
     assert item.params['value'] == 1 and not transport.last_packet_of_type(actor, ItemActionResultPacket).ok
     await server._handle_message(actor, json.dumps(dict(type='item_update', itemId=item.id, fieldEdit=dict(field='value', operation='set', value=2, expectedVersion=item.version))))

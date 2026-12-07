@@ -1,6 +1,7 @@
 """Register the shared whiteboard item."""
 
 from ..plugin_helpers import build_item_module
+from ...interaction_capability import interaction_capability
 from . import actions, definition, validator
 
 ITEM_TYPE_PLUGIN = {
@@ -9,8 +10,8 @@ ITEM_TYPE_PLUGIN = {
     "module": build_item_module(
         definition,
         validate_update=validator.validate_update,
-        use_item=actions.use_item,
-        interact=actions.interact,
-        secondary_use_item=actions.secondary_use_item,
+        capabilities=(
+            interaction_capability(actions.interact, primary="read", secondary="write"),
+        ),
     ),
 }

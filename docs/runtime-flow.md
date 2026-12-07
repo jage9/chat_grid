@@ -468,3 +468,12 @@ consumed by `client/src/items/itemCapabilities.test.ts` through the normal edito
 controls, incoming packet decoder and action-result handler. The browser keeps
 the rejected draft, retries against the refreshed version and announces the
 accepted value once.
+
+Text and ordinary interaction capabilities compose synchronous package actions
+through the same item handler registry. They do not add packet routes or bypass
+session eligibility. `server/tests/test_sign.py` and
+`server/tests/test_whiteboard.py` cover native use, permissions, length limits and
+stale message context; `server/tests/test_item_interactions.py` pairs its shared
+view fixture with `client/src/items/interactionController.test.ts`. The installed
+counter example additionally exercises a capability-provided secondary entry
+through real dispatch.

@@ -162,8 +162,11 @@ def compose_capabilities(
     exports["COMPOSED_CAPABILITIES"] = tuple(
         capability.name for capability in capabilities
     )
-    authored_validate: Validator = exports["validate_update"]
-    _synchronous(authored_validate, 2, "authored validator")
+    authored_validate: Validator | None = exports["validate_update"]
+    if authored_validate is not None:
+        _synchronous(authored_validate, 2, "authored validator")
+    elif not any(capability.validate is not None for capability in capabilities):
+        raise ValueError("An item must provide authored or capability validation.")
     for name, arity in (("use_item", 2), ("secondary_use_item", 2), ("interact", 3)):
         if exports.get(name) is not None:
             _synchronous(exports[name], arity, "authored action")
@@ -180,7 +183,12 @@ def compose_capabilities(
                         f"Capability {capability.name} returned unowned state."
                     )
                 accepted.update(values)
-        return {**authored_validate(item, {**next_params, **accepted}), **accepted}
+        authored = (
+            authored_validate(item, {**next_params, **accepted})
+            if authored_validate is not None
+            else {}
+        )
+        return {**authored, **accepted}
 
     exports["validate_update"] = validate
     if not callable(exports.get("use_item")):

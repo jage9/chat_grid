@@ -17,7 +17,7 @@ from ..capabilities import (
 def build_item_module(
     definition: Any,
     *,
-    validate_update: Validator,
+    validate_update: Validator | None = None,
     use_item: UseAction | None = None,
     secondary_use_item: UseAction | None = None,
     interact: InteractionAction | None = None,

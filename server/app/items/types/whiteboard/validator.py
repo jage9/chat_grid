@@ -1,7 +1,8 @@
 """Validate stored whiteboard content while keeping message mutations in actions."""
 
 from ....models import WorldItem
-from .definition import MAX_ENTRIES, MAX_MESSAGE_LENGTH
+from .definition import MAX_ENTRIES
+from .content import STORED_TEXT
 
 
 def validate_update(item: WorldItem, next_params: dict) -> dict:
@@ -23,12 +24,6 @@ def validate_update(item: WorldItem, next_params: dict) -> dict:
             or entry["id"] in ids
         ):
             raise ValueError("Invalid whiteboard message ID.")
-        text = entry.get("text")
-        if (
-            not isinstance(text, str)
-            or not text.strip()
-            or len(text) > MAX_MESSAGE_LENGTH
-        ):
-            raise ValueError("Invalid whiteboard message text.")
+        STORED_TEXT.validate(entry.get("text"))
         ids.add(entry["id"])
     return {"entries": entries}
