@@ -138,6 +138,29 @@ it('mutes shared environmental tails at the final layer output', () => {
   expect(output.gain.gain.value).toBeCloseTo(0.2);
 });
 
+it('keeps an item-owned one-shot on the world output layer', async () => {
+  let worldEnabled = true;
+  configureSourceOutputLayers(layer => layer === 'world' && worldEnabled);
+  configureSourceEnvironments(() => ({ listener: profiles.get('region:listener') }));
+  const source = Object.assign(new Node(context, 'buffer'), { start: vi.fn(), stop: vi.fn(), onended: null as (() => void) | null });
+  Object.assign(context, { createBufferSource: () => source });
+  const audio = new AudioEngine();
+  vi.spyOn(audio, 'ensureContext').mockResolvedValue();
+  Object.assign(audio, { audioCtx: context, sfxGainNode: context.destination, getSampleBuffer: async () => ({}) });
+  const listener = { x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' };
+  const playback = audio.playOwnedSpatialSample('/clock.ogg', { ...listener, x: 1, itemId: 'clock', acousticAnchorId: 'sound:clock' },
+    listener, 1, 12, new AbortController().signal);
+  await vi.waitFor(() => expect(source.start).toHaveBeenCalledOnce());
+  const route = path(source, context.destination)!;
+  const layer = route[route.length - 2];
+  expect(layer.gain.value).toBe(1);
+  worldEnabled = false;
+  refreshSourceOutputLayers();
+  expect(layer.gain.value).toBe(0);
+  source.onended!();
+  expect(await playback).toBe(true);
+});
+
 it('holds one compatible source route until every independent playback owner releases it', () => {
   const pool = new SharedSourceRoutes();
   const acquire = (anchor: string, policy = true) => pool.acquire(context.audio(), context.destination as unknown as AudioNode, 'owner', anchor, [50, policy]);
