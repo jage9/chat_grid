@@ -88,6 +88,7 @@ export type ItemBehavior = {
   getLocalItemActions?: (item: WorldItem) => ItemLocalAction[];
   onInit?: () => void | Promise<void>;
   onCleanup?: () => void;
+  onItemRemoved?: (itemId: string) => void;
   onUseResultMessage?: (message: IncomingMessage) => void;
   onActionResultStatus?: (message: Extract<IncomingMessage, { type: 'item_action_result' }>) => boolean;
   onPropertyPreviewChange?: (item: WorldItem, key: string, value: unknown) => void;

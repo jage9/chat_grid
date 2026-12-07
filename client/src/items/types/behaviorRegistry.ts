@@ -198,7 +198,10 @@ export class ItemBehaviorRegistry {
   }
 
   removeItemAudio(itemId: string): void {
-    for (const { audio } of this.behaviors) audio?.runtime.cleanup(itemId);
+    for (const behavior of this.behaviors) {
+      behavior.audio?.runtime.cleanup(itemId);
+      behavior.onItemRemoved?.(itemId);
+    }
   }
 
   getLocalItemActions(item: WorldItem): ItemLocalAction[] {

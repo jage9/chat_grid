@@ -68,6 +68,7 @@ type PianoContext = {
 type DrumContext = PianoContext & { resources: AudioResourceScope };
 
 export type PianoSpatialSource = {
+  ownerId?: string;
   x: number;
   y: number;
   z?: number;
@@ -321,8 +322,8 @@ export class PianoSynth {
 
     const envelopeGain = scope.node(context.audioCtx.createGain());
     envelopeGain.gain.setValueAtTime(0.0001, now);
-    const route = this.routes.acquire(context.audioCtx, context.destination, sourceGroupId,
-      spatial.getPosition?.()?.acousticAnchorId, [spatial.range, spatial.useTransmission !== false],
+    const route = this.routes.acquire(context.audioCtx, context.destination, spatial.ownerId ?? sourceGroupId,
+      spatial.getPosition?.()?.acousticAnchorId, [sourceGroupId, spatial.range, spatial.useTransmission !== false],
       spatial.localFeedback ? 'local-feedback' : 'item');
     scope.defer(route.release);
     const { gain: spatialGain, occlusionFilter, panner } = route.renderer;
@@ -465,8 +466,8 @@ export class PianoSynth {
     gain.gain.exponentialRampToValueAtTime(0.22, now + attackSeconds);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + decaySeconds);
 
-    const route = this.routes.acquire(context.audioCtx, context.destination, sourceGroupId,
-      spatial.getPosition?.()?.acousticAnchorId, [spatial.range, spatial.useTransmission !== false],
+    const route = this.routes.acquire(context.audioCtx, context.destination, spatial.ownerId ?? sourceGroupId,
+      spatial.getPosition?.()?.acousticAnchorId, [sourceGroupId, spatial.range, spatial.useTransmission !== false],
       spatial.localFeedback ? 'local-feedback' : 'item');
     scope.defer(route.release);
     const { gain: spatialGain, occlusionFilter, panner } = route.renderer;

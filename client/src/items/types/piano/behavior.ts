@@ -21,6 +21,7 @@ export function createPianoBehavior(deps: ItemBehaviorDeps): ItemBehavior {
     onCleanup: () => {
       controller.cleanup();
     },
+    onItemRemoved: itemId => controller.removeItem(itemId),
     onActionResultStatus: (message) => {
       if (message.action !== 'use' || typeof message.itemId !== 'string') return false;
       const item = deps.state.world.items.get(message.itemId);

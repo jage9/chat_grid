@@ -1,6 +1,12 @@
 import { sourceRegistry } from './sourceRegistry';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PianoSynth } from './pianoSynth';
+import { ItemBehaviorRegistry } from '../items/types/behaviorRegistry';
+import { itemBehaviorPlugin as pianoBehavior } from '../items/types/piano/plugin';
+import type { ItemBehaviorDeps } from '../items/types/runtimeShared';
+import { createOnMessageHandler } from '../network/messageHandlers';
+import { incomingMessageSchema, type IncomingMessage } from '../network/protocol';
+import { createInitialState, type WorldItem } from '../state/gameState';
 
 const spatial = vi.hoisted(() => ({
   applySpatialMixToNodes: vi.fn(),
@@ -214,6 +220,104 @@ it('releases every piano resource immediately while preserving an independent sy
   expect(spatial.disconnectSpatialPanner).toHaveBeenCalledTimes(3);
   sibling.stopAll();
   expect(sourceRegistry(context).sources.size).toBe(0);
+});
+
+it('retires a removed piano through the item packet and preserves another piano', async () => {
+  const context = createContext();
+  const oscillators = vi.spyOn(context, 'createOscillator');
+  const state = createInitialState();
+  const item = (id: string): WorldItem => ({
+    id, type: 'piano', title: id, x: 1, y: 0, z: 0,
+    createdBy: 'owner', updatedBy: 'owner', createdAt: 1, updatedAt: 1,
+    version: 1, capabilities: [], params: { instrument: 'organ', voiceMode: 'poly' },
+    pianoPitchMap: Array.from({ length: 128 }, (_, midi) => midi),
+    occupiedOffsets: [{ x: 0, y: 0 }],
+  });
+  const removed = item('removed');
+  const sibling = item('sibling');
+  const pending = item('pending');
+  for (const piano of [removed, sibling, pending]) state.world.upsert('items', piano);
+  const signalingSend = vi.fn();
+  const ensureContext = vi.fn(async (): Promise<void> => {});
+  const registry = new ItemBehaviorRegistry({
+    state,
+    signalingSend,
+    isItemAudioEnabled: () => true,
+    listener: () => ({ x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' }),
+    audio: {
+      context, ensureContext, getOutputDestinationNode: () => context.destination,
+      resolveSpatialTransmission: () => ({ gain: 1, lowpassHz: 20_000 }),
+      sfxUiBlip: vi.fn(), sfxUiCancel: vi.fn(),
+    },
+    updateStatus: vi.fn(),
+    setReplaceTextOnNextType: vi.fn(),
+  } as unknown as ItemBehaviorDeps, [pianoBehavior]);
+  const unsubscribe = state.world.subscribe(change => {
+    if (change.kind === 'remove' && change.collection === 'items') registry.removeItemAudio(change.id);
+  });
+  const handle = createOnMessageHandler({
+    state,
+    refreshAudioSubscriptions: vi.fn(),
+    handleItemBehaviorIncomingMessage: (message: IncomingMessage) => registry.onIncomingMessage(message),
+  } as unknown as Parameters<typeof createOnMessageHandler>[0]);
+  const send = (message: unknown) => handle(incomingMessageSchema.parse(message));
+  const note = (itemId: string, keyId: string, instrument: string, on = true) => send({
+    type: 'item_piano_note', itemId, keyId, senderId: 'remote', midi: 60, on,
+    instrument, voiceMode: 'poly', octave: 0, attack: 10, decay: 50, release: 20, brightness: 50,
+    x: 1, y: 0, z: 0, emitRange: 15,
+  });
+  const sources = sourceRegistry(context).sources;
+  const voices = () => [...sources.values()].filter(source => source.acousticAnchorId?.endsWith(':instrument'));
+  const releaseSample = vi.fn();
+  const unregisterSample = sourceRegistry(context).register({
+    id: 'in-flight-sample', ownerId: removed.id, layer: 'world',
+    acousticAnchorId: 'sound:other-playback', release: releaseSample,
+  });
+  try {
+    await send({ type: 'item_piano_status', itemId: removed.id, sessionId: 'session', event: 'use_mode_entered' });
+    expect(registry.handleModeInput('pianoUse', { code: 'KeyA', key: 'a', ctrlKey: false, shiftKey: false })).toBe(true);
+    await note(removed.id, 'held', 'organ');
+    await note(removed.id, 'released', 'organ');
+    await note(removed.id, 'released', 'organ', false);
+    await note(removed.id, 'drum', 'drum_kit');
+    registry.onPropertyPreviewChange(removed, 'attack', 25);
+    await Promise.resolve();
+    const removedOscillators = oscillators.mock.results.map(result => result.value as OscillatorNode);
+    await note(sibling.id, 'held', 'organ');
+    expect(voices()).toHaveLength(4);
+    expect(vi.getTimerCount()).toBe(3);
+    signalingSend.mockClear();
+
+    let startSiblingPreview!: () => void;
+    ensureContext.mockReturnValueOnce(new Promise<void>(resolve => { startSiblingPreview = resolve; }));
+    registry.onPropertyPreviewChange(sibling, 'attack', 50);
+    await send({ type: 'item_remove', itemId: removed.id });
+
+    expect(state.ui.mode).toBe('normal');
+    expect(signalingSend).not.toHaveBeenCalled();
+    expect(voices().map(source => source.ownerId)).toEqual([sibling.id]);
+    expect(sources.has('in-flight-sample')).toBe(true);
+    expect(releaseSample).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(removedOscillators.length).toBeGreaterThan(0);
+    for (const oscillator of removedOscillators) expect(oscillator.disconnect).toHaveBeenCalledOnce();
+    startSiblingPreview();
+    await Promise.resolve();
+    expect(voices()).toHaveLength(2);
+
+    let startRemovedPreview!: () => void;
+    ensureContext.mockReturnValueOnce(new Promise<void>(resolve => { startRemovedPreview = resolve; }));
+    registry.onPropertyPreviewChange(pending, 'attack', 75);
+    await send({ type: 'item_remove', itemId: pending.id });
+    startRemovedPreview();
+    await Promise.resolve();
+    expect(vi.getTimerCount()).toBe(1);
+    expect(voices().map(source => source.ownerId)).toEqual([sibling.id, sibling.id]);
+  } finally {
+    unregisterSample();
+    unsubscribe();
+    registry.cleanup();
+  }
 });
 
 it('shares co-located held, releasing and drum voices while preserving independent envelopes and owners', () => {
