@@ -18,8 +18,8 @@ from .world_dataset import DurableService, ItemDataset, Store
 from .item_catalog import get_item_definition, is_known_item_type
 from .item_geometry import (
     item_bounds,
+    item_occupies_cell,
     move_item,
-    nearest_item_cell,
     validate_item_bounds,
 )
 from .protocol_models.items import PersistedWorldItem, WorldItem
@@ -163,7 +163,7 @@ class ItemService:
     def item_occupies_position(item: WorldItem, *, x: int, y: int, z: int) -> bool:
         """Return whether an item's floor-aware footprint occupies one cell."""
 
-        return nearest_item_cell(item, x, y, z) == (x, y)
+        return item_occupies_cell(item, x, y, z)
 
     def drop_carried_items_for_disconnect(
         self,
