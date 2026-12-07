@@ -353,6 +353,7 @@ export class PianoController {
       acousticGain: acoustic.gain,
       occlusionLowpassHz: acoustic.lowpassHz,
       useTransmission,
+      localFeedback: true,
       getPosition: () => {
         const currentItem = this.deps.state.items.get(item.id);
         return currentItem ? this.getItemSourcePosition(currentItem, this.getListenerPosition()) : null;

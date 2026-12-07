@@ -17,6 +17,7 @@ import { ElevatorAudioRuntime } from '../items/types/elevator/runtime';
 import type { AmbianceRegion, WorldItem } from '../state/gameState';
 import { itemAudioId } from './worldAudioIdentity';
 import { audioDiagnostics } from './diagnostics';
+import { TravelatorPresentation } from '../input/travelatorMovement';
 
 const parameter = (value = 0) => ({ value,
   setValueAtTime: vi.fn(function (this: { value: number }, next: number) { this.value = next; }),
@@ -369,6 +370,59 @@ it('keeps an item-owned one-shot on the world output layer', async () => {
   expect(layer.gain.value).toBe(0);
   source.onended!();
   expect(await playback).toBe(true);
+});
+
+it('keeps the local teleport loop audible while the world toggle stops the centered travelator', async () => {
+  let worldEnabled = false;
+  configureSourceOutputLayers(layer => layer !== 'world' || worldEnabled);
+  configureSourceEnvironments(identity => identity.environmentMode === 'listener' ? { source: profiles.get('region:listener') } : {});
+  const createBufferSource = vi.fn(() => Object.assign(new Node(context, 'buffer'), { start: vi.fn(), stop: vi.fn() }));
+  Object.assign(context, { createBufferSource });
+  const audio = new AudioEngine();
+  vi.spyOn(audio, 'ensureContext').mockResolvedValue();
+  Object.assign(audio, { audioCtx: context, sfxGainNode: context.destination, getSampleBuffer: async () => ({}) });
+  const travelator = new TravelatorPresentation({ position: () => ({ ridingTravelatorId: 'belt' }),
+    startLoop: () => audio.startLoopingSample('/belt.ogg') });
+  travelator.observe(worldEnabled);
+  const stopTeleport = await audio.startLoopingSample('/teleport.ogg', 1, { localFeedback: true });
+  expect(createBufferSource).toHaveBeenCalledOnce();
+  const teleport = createBufferSource.mock.results[0].value;
+  const teleportPath = path(teleport, context.destination)!;
+  expect(teleportPath.filter(node => node.kind === 'filter')).toHaveLength(2);
+  expect(teleportPath.at(-2)?.gain.value).toBe(1);
+
+  worldEnabled = true;
+  refreshSourceOutputLayers();
+  travelator.observe(worldEnabled);
+  await vi.waitFor(() => expect(createBufferSource).toHaveBeenCalledTimes(2));
+  const slide = createBufferSource.mock.results[1].value;
+  expect(path(slide, context.destination)?.at(-2)?.gain.value).toBe(1);
+  worldEnabled = false;
+  refreshSourceOutputLayers();
+  travelator.observe(worldEnabled);
+  await vi.waitFor(() => expect(slide.stop).toHaveBeenCalledOnce());
+  expect(teleportPath.at(-2)?.gain.value).toBe(1);
+  expect(teleport.stop).not.toHaveBeenCalled();
+  stopTeleport?.();
+});
+
+it('keeps local piano audible when the same instrument’s remote route is muted', () => {
+  configureSourceOutputLayers(layer => layer !== 'item');
+  const createOscillator = vi.fn(() => Object.assign(new Node(context, 'oscillator'),
+    { detune: parameter(), start: vi.fn(), stop: vi.fn() }));
+  Object.assign(context, { createOscillator });
+  const piano = new PianoSynth();
+  const position = { x: 1, y: 0, z: 0, acousticZoneId: 'floor:0', acousticAnchorId: 'item:piano:instrument' };
+  const play = (key: string, localFeedback: boolean) => piano.noteOn(key, 'piano', 60, 'piano', 'poly', 10, 40, 30, 50,
+    { audioCtx: context.audio(), destination: context.destination as unknown as AudioNode },
+    { ...position, range: 15, getPosition: () => position, localFeedback });
+  play('local', true);
+  const local = createOscillator.mock.results[0].value;
+  const remoteIndex = createOscillator.mock.results.length;
+  play('remote', false);
+  const remote = createOscillator.mock.results[remoteIndex].value;
+  expect(path(local, context.destination)?.at(-2)?.gain.value).toBe(1);
+  expect(path(remote, context.destination)?.at(-2)?.gain.value).toBe(0);
 });
 
 it('holds one compatible source route until every independent playback owner releases it', () => {
