@@ -206,6 +206,50 @@ async def test_active_private_source_reappears_after_listener_leaves_range(make_
     )
 
 
+@pytest.mark.parametrize("claimed", [False, True])
+async def test_reissued_sound_retains_its_ticket_but_is_not_sent_out_of_range(
+    make_world, claimed
+):
+    world = make_world()
+    listener = world.join("Listener", x=0, y=0)
+    packet = WorldSoundPacket(
+        type="world_sound",
+        sound="/sounds/test.ogg",
+        x=2,
+        y=0,
+        z=0,
+        acousticZoneId="floor:0",
+        range=5,
+    )
+    await world.server.delivery.send(listener, packet)
+    if claimed:
+        assert await interest(world, listener, packet.playbackId) is None
+    session = world.server.transient_acoustics.sessions[listener.id]
+    tickets = session.active if claimed else session.pending
+    original = tickets[packet.playbackId]
+
+    listener.x = 30
+    await world.server.delivery.broadcast(client_position_packet(listener))
+    world.transport.clear()
+    await world.server.delivery.send(listener, packet)
+    assert world.transport.packets_of_type(listener, WorldSoundPacket) == []
+    assert tickets[packet.playbackId] is original
+
+    listener.x = 1
+    await world.server.delivery.broadcast(client_position_packet(listener))
+    assert tickets[packet.playbackId] is original
+    if claimed:
+        delta = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
+        assert [plan.id for plan in delta.upserts] == [f"sound:{packet.playbackId}"]
+    await world.server.delivery.send(listener, packet)
+    reissued = world.transport.last_packet_of_type(listener, WorldSoundPacket)
+    assert reissued.acousticAdmission == "accepted"
+    assert (reissued.acousticPlan.x, reissued.acousticPlan.acousticZoneId) == (
+        2,
+        "floor:0",
+    )
+
+
 async def test_warm_movement_checks_only_local_and_previous_private_candidates(
     make_world, monkeypatch
 ):

@@ -131,8 +131,11 @@ class TransientAcoustics:
         if existing is not None:
             listener = acoustic_point(client)
             source = existing.source
+            position = source.admission_point(listener)
+            if position is None:
+                return None
             plan = self.server.world_acoustics.initial_plan(
-                listener, source.id, source.point(listener)
+                listener, source.id, position
             )
             return event.model_copy(
                 update={"acousticAdmission": "accepted", "acousticPlan": plan}

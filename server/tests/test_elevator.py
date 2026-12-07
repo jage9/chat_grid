@@ -355,7 +355,7 @@ async def test_elevator_opens_then_second_use_enters(
 
     world = make_world(grid_size=41)
     server, transport = world.server, world.transport
-    observer = world.join("observer", x=40, y=40)
+    observer = world.join("observer", x=11, y=10, z=0)
     client = world.join("tester", x=10, y=10, z=0, client_id="u1")
     elevator = server.item_service.default_item(client, "elevator")
     elevator.z = 0
@@ -372,6 +372,10 @@ async def test_elevator_opens_then_second_use_enters(
         "/sounds/elevator_open.ogg",
     ]
     assert all(packet.acousticZoneId == "floor:0" for packet in door_packets)
+    assert all(
+        packet.acousticAdmission == "accepted" and packet.acousticPlan.z == 0
+        for packet in door_packets
+    )
     opening_index = next(
         index
         for index, packet in enumerate(transport.packets_to(observer))
@@ -501,7 +505,7 @@ async def test_elevator_arrival_moves_rider_and_carried_item(
 
     world = make_world(grid_size=41)
     server, transport = world.server, world.transport
-    observer = world.join("observer", x=40, y=40)
+    observer = world.join("observer", x=11, y=10, z=40)
     client = world.join(
         "tester", x=10, y=10, z=0, elevator_id="elevator-1", client_id="u1"
     )
@@ -553,6 +557,10 @@ async def test_elevator_arrival_moves_rider_and_carried_item(
         "/sounds/elevator_open.ogg",
         "/sounds/elevator_close.ogg",
     ]
+    assert all(
+        packet.acousticAdmission == "accepted" and packet.acousticPlan.z == 40
+        for packet in elevator_sounds
+    )
     assert (ELEVATOR_DOOR_OPEN_SOUND_SECONDS, "arriving") in sleeps
     assert (ELEVATOR_DOOR_OPEN_SECONDS, "door_open") in sleeps
     assert (ELEVATOR_DOOR_CLOSE_SOUND_SECONDS, "closing") in sleeps
@@ -698,7 +706,7 @@ async def test_stopped_rider_waits_for_reopened_door_before_exiting(
 
     world = make_world(grid_size=41)
     server, transport = world.server, world.transport
-    observer = world.join("observer", x=40, y=40)
+    observer = world.join("observer", x=11, y=10, z=40)
     client = world.join(
         "tester", x=10, y=10, z=40, elevator_id="elevator-1", client_id="u1"
     )
@@ -716,14 +724,16 @@ async def test_stopped_rider_waits_for_reopened_door_before_exiting(
         packet.event == "exited"
         for packet in transport.packets_of_type(client, ItemElevatorStatusPacket)
     )
-    door_sounds = [
-        packet.sound
-        for packet in transport.packets_of_type(observer, ItemUseSoundPacket)
-    ]
+    door_packets = transport.packets_of_type(observer, ItemUseSoundPacket)
+    door_sounds = [packet.sound for packet in door_packets]
     assert door_sounds == [
         "/sounds/elevator_down.ogg",
         "/sounds/elevator_open.ogg",
     ]
+    assert all(
+        packet.acousticAdmission == "accepted" and packet.acousticPlan.z == 40
+        for packet in door_packets
+    )
 
     await server.item_runtime.runtimes["elevator"].use(client, elevator)
     assert client.elevator_id == elevator.id
