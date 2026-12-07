@@ -16,7 +16,7 @@ from .world_events import WorldEvent
 LOGGER = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
+@dataclass(eq=False)
 class _Watch:
     owner: str
     source_id: str
@@ -24,6 +24,22 @@ class _Watch:
     radius: float
     callback: Callable[[WorldEvent], Awaitable[None]]
     source_actor: Callable[[], str | None] | None
+    failed: bool = False
+
+    def read(self) -> tuple[AcousticPoint | None, str | None]:
+        point = self.point()
+        actor = self.source_actor() if self.source_actor is not None else None
+        if point is not None and (
+            not isinstance(point, AcousticPoint)
+            or not all(isfinite(value) for value in (point.x, point.y, point.z))
+        ):
+            raise ValueError("A proximity source needs a finite acoustic point.")
+        if actor is not None and not isinstance(actor, str):
+            raise TypeError("A proximity source carrier must be an actor ID.")
+        return point, actor
+
+
+_Samples = dict[_Watch, tuple[AcousticPoint | None, str | None] | None]
 
 
 class Proximity:
@@ -74,13 +90,14 @@ class Proximity:
         if not callable(callback) or not iscoroutinefunction(callback):
             raise TypeError("Proximity callback must be asynchronous.")
         signature(callback).bind(WorldEvent("enter", "actor", identity))
+        if iscoroutinefunction(point) or iscoroutinefunction(source_actor):
+            raise TypeError("Proximity source providers must be synchronous.")
         signature(point).bind()
         if source_actor is not None:
             signature(source_actor).bind()
         watch = _Watch(owner, source_id, point, radius, callback, source_actor)
-        source = watch.point()
+        source, source_owner = watch.read()
         bounds = self._point_bounds(source, radius)
-        source_owner = source_actor() if source_actor is not None else None
         self._watches[identity] = watch
         self._sources.setdefault(source_id, set()).add(identity)
         self._bind_actor(identity, source_owner)
@@ -101,9 +118,24 @@ class Proximity:
 
         return release
 
-    @staticmethod
-    def _bounds(watch: _Watch) -> Bounds | None:
-        return Proximity._point_bounds(watch.point(), watch.radius)
+    def _sample(
+        self, identity: str, samples: _Samples
+    ) -> tuple[AcousticPoint | None, str | None] | None:
+        watch = self._watches[identity]
+        if watch not in samples:
+            try:
+                samples[watch] = watch.read()
+                watch.failed = False
+            except Exception:
+                if not watch.failed:
+                    LOGGER.exception(
+                        "proximity source failed owner=%s identity=%s",
+                        watch.owner,
+                        identity,
+                    )
+                watch.failed = True
+                samples[watch] = None
+        return samples[watch]
 
     @staticmethod
     def _point_bounds(point: AcousticPoint | None, radius: float) -> Bounds | None:
@@ -113,6 +145,8 @@ class Proximity:
         return Bounds(x - r, y - r, z - r, x + r, y + r, z + r)
 
     def _bind_actor(self, identity: str, actor: str | None) -> None:
+        if self._attached.get(identity) == actor:
+            return
         prior = self._attached.pop(identity, None)
         if prior is not None:
             self._anchors[prior].remove(identity)
@@ -131,30 +165,32 @@ class Proximity:
             actor, Bounds(point.x, point.y, point.z, point.x, point.y, point.z)
         )
         affected = {actor}
+        samples: _Samples = {}
         for identity in tuple(self._anchors.get(actor, ())):
-            watch = self._watches[identity]
-            bounds = self._bounds(watch)
-            if bounds is not None:
-                self._volumes.upsert(identity, bounds)
-                affected.update(self._actors.intersecting(bounds))
-            else:
-                self._volumes.remove(identity)
-            affected.update(self._occupants[identity])
+            self._refresh_watch(identity, affected, samples)
         for identity in sorted(affected):
-            await self._evaluate(identity, self._points[identity], notify=notify)
+            if (position := self._points.get(identity)) is not None:
+                await self._evaluate(identity, position, samples=samples, notify=notify)
 
     async def _evaluate(
-        self, actor: str, point: AcousticPoint, *, notify: bool = True
+        self,
+        actor: str,
+        point: AcousticPoint,
+        *,
+        samples: _Samples,
+        notify: bool = True,
     ) -> None:
         previous = self._members.get(actor, set())
-        current = {
-            key
-            for key in self._volumes.at(point.x, point.y, point.z)
-            if (source := self._watches[key].point()) is not None
-            and AcousticEvaluator.in_hearing_range(
-                point, source, self._watches[key].radius
-            )
-        }
+        current = set()
+        for key in previous | set(self._volumes.at(point.x, point.y, point.z)):
+            sample = self._sample(key, samples)
+            if sample is None:
+                if key in previous:
+                    current.add(key)
+            elif sample[0] is not None and AcousticEvaluator.in_hearing_range(
+                point, sample[0], self._watches[key].radius
+            ):
+                current.add(key)
         for key in previous - current:
             self._occupants[key].discard(actor)
         for key in current - previous:
@@ -187,24 +223,28 @@ class Proximity:
     async def refresh_source(self, source_id: str) -> None:
         """Reindex one changed source and reevaluate only nearby/previous members."""
         affected: set[str] = set()
+        samples: _Samples = {}
         for identity in tuple(self._sources.get(source_id, ())):
-            watch = self._watches.get(identity)
-            if watch is None:
-                continue
-            self._bind_actor(
-                identity,
-                watch.source_actor() if watch.source_actor is not None else None,
-            )
-            bounds = self._bounds(watch)
-            if bounds is not None:
-                self._volumes.upsert(identity, bounds)
-                affected.update(self._actors.intersecting(bounds))
-            else:
-                self._volumes.remove(identity)
-            affected.update(self._occupants[identity])
+            self._refresh_watch(identity, affected, samples)
         for actor in sorted(affected):
             if (point := self._points.get(actor)) is not None:
-                await self._evaluate(actor, point)
+                await self._evaluate(actor, point, samples=samples)
+
+    def _refresh_watch(
+        self, identity: str, affected: set[str], samples: _Samples
+    ) -> None:
+        sample = self._sample(identity, samples)
+        if sample is None:
+            return
+        source, actor = sample
+        self._bind_actor(identity, actor)
+        bounds = self._point_bounds(source, self._watches[identity].radius)
+        if bounds is not None:
+            self._volumes.upsert(identity, bounds)
+            affected.update(self._actors.intersecting(bounds))
+        else:
+            self._volumes.remove(identity)
+        affected.update(self._occupants[identity])
 
     async def remove_actor(self, actor: str) -> None:
         """Emit final exits once, then release the departed actor's indexed state."""

@@ -321,7 +321,10 @@ Region readouts and membership use the same indexed `RegionService.at_position`
 query. `services.proximity.watch` indexes a stable source and an inclusive
 spherical range, using the shared acoustic distance rule. Proximity represents
 distance; wall transmission remains part of acoustic rendering. New watches seed
-existing occupants without synthetic entry, then report real crossings. Source
+existing occupants without synthetic entry, then report real crossings. A watch
+whose position or carrier provider fails retains its last membership until a
+successful sample. Other watches still receive crossings, and the first failure
+identifies the owner and watch in the log. Source
 updates reevaluate nearby and prior occupants through spatial indexes. A watch
 can declare its current source actor; movement updates actor and attached source
 bounds together, preventing false crossings for its own carrier. Source updates

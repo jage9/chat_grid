@@ -3,6 +3,7 @@
 import pytest
 
 from app.acoustics import AcousticPoint
+from app.acoustic_zones import client_position_packet
 from app.proximity import Proximity
 
 
@@ -127,6 +128,97 @@ async def test_failure_isolated_and_owner_release_is_idempotent(caplog):
     proximity.reset()
     await proximity.move("actor", point(1))
     assert received == ["enter"]
+
+
+@pytest.mark.parametrize("provider", ["point", "carrier"])
+async def test_failed_source_preserves_membership_and_other_committed_events(
+    world, caplog, provider
+):
+    server = world.server
+    actor = world.join("Builder", x=0, y=0)
+    await server.runtime_events.connected(actor)
+    item = server.item_service.default_item(actor, "dice")
+    server.item_service.add_item(item)
+    events = []
+    broken = False
+    available = True
+
+    async def observe(event):
+        events.append((event.kind, event.related_id))
+
+    def source():
+        if broken and provider == "point":
+            raise ValueError("source point unavailable")
+        return point() if available else None
+
+    def carrier():
+        if broken and provider == "carrier":
+            raise ValueError("carrier unavailable")
+        return actor.id
+
+    server.proximity.watch(
+        "owner:broken",
+        "broken",
+        source_id=item.id,
+        point=source,
+        source_actor=carrier,
+        radius=1,
+        callback=observe,
+    )
+    server.proximity.watch(
+        "owner:healthy",
+        "healthy",
+        source_id=item.id,
+        point=point,
+        radius=1,
+        callback=observe,
+    )
+    server.world_events.subscribe("audit", ("item_updated",), observe)
+    broken = True
+    actor.x = 5
+    await server.delivery.broadcast(client_position_packet(actor))
+    await server.item_runtime.broadcast_item(item)
+    await server.item_runtime.broadcast_item(item)
+    assert events == [
+        ("exit", "healthy"),
+        ("item_updated", None),
+        ("item_updated", None),
+    ]
+    assert server.proximity._members[actor.id] == {"broken"}
+    assert (
+        sum(
+            record.message
+            == "proximity source failed owner=owner:broken identity=broken"
+            for record in caplog.records
+        )
+        == 1
+    )
+
+    broken = False
+    available = False
+    await server.item_runtime.broadcast_item(item)
+    assert events[-2:] == [("exit", "broken"), ("item_updated", None)]
+    available = True
+    await server.item_runtime.broadcast_item(item)
+    actor.x = 0
+    await server.delivery.broadcast(client_position_packet(actor))
+    assert events[-2:] == [("enter", "broken"), ("enter", "healthy")]
+
+
+def test_failing_source_during_registration_leaves_no_watch():
+    proximity = Proximity()
+
+    def broken():
+        raise ValueError("source unavailable")
+
+    async def observe(_event):
+        pass
+
+    with pytest.raises(ValueError, match="source unavailable"):
+        proximity.watch(
+            "owner", "watch", source_id="item", point=broken, radius=1, callback=observe
+        )
+    assert not proximity._sources and not proximity._watches
 
 
 @pytest.mark.parametrize("radius", [-1, float("nan"), float("inf")])
