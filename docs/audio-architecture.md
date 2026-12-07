@@ -33,6 +33,10 @@ Layer off prefers unsubscribe/cleanup instead of only muting:
 - Item: `ItemEmitRuntime.cleanupAll()` and no sync/update processing until re-enabled.
 - World: disabling the layer releases active world sound leases, cancels pending decoding and silences remaining environmental tails. Locally delivered feedback that is configured to bypass this layer keeps its own output.
 
+The local teleport loop follows the teleport transition even when World is off.
+The travelator loop follows the World setting. Local piano keys and property
+auditions remain audible with Item off. Remote piano playback follows Item.
+
 ## Item Sound Model
 
 - `useSound`: one-shot played on successful `item_use` (`item_use_sound` packet).

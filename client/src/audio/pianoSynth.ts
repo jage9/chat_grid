@@ -72,6 +72,7 @@ export type PianoSpatialSource = {
   occlusionLowpassHz?: number;
   getPosition?: () => SpatialAudioPosition | null;
   useTransmission?: boolean;
+  localFeedback?: boolean;
 };
 
 type InstrumentPreset = {
@@ -294,7 +295,7 @@ export class PianoSynth {
     const envelopeGain = context.audioCtx.createGain();
     envelopeGain.gain.setValueAtTime(0.0001, now);
     const route = this.routes.acquire(context.audioCtx, context.destination, sourceGroupId,
-      spatial.getPosition?.()?.acousticAnchorId, [spatial.range, spatial.useTransmission !== false]);
+      spatial.getPosition?.()?.acousticAnchorId, [spatial.range, spatial.useTransmission !== false], spatial.localFeedback ? 'local-feedback' : 'item');
     const { gain: spatialGain, occlusionFilter, panner } = route.renderer;
     const peakGain = Math.max(0.0001, preset.gain);
     const sustainGain = Math.max(0.0001, peakGain * (preset.sustainRatio ?? 0.55));
@@ -436,7 +437,7 @@ export class PianoSynth {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + decaySeconds);
 
     const route = this.routes.acquire(context.audioCtx, context.destination, sourceGroupId,
-      spatial.getPosition?.()?.acousticAnchorId, [spatial.range, spatial.useTransmission !== false]);
+      spatial.getPosition?.()?.acousticAnchorId, [spatial.range, spatial.useTransmission !== false], spatial.localFeedback ? 'local-feedback' : 'item');
     const { gain: spatialGain, occlusionFilter, panner } = route.renderer;
 
     renderSource(route.renderer, context.audioCtx, initialSpatial.mix, { gain: 1, lowpassHz: initialSpatial.acoustic.lowpassHz }, undefined, spatial.getPosition?.() ?? undefined);

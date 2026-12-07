@@ -549,7 +549,7 @@ const teleportTransition = new TeleportTransitionController({
     stopTeleportLoopAudio();
     const token = ++activeTeleportLoopToken;
     for (const key of MOVEMENT_KEYS) state.keysPressed[key] = false;
-    void audio.startLoopingSample(TELEPORT_START_SOUND_URL, TELEPORT_START_GAIN).then((stop) => {
+    void audio.startLoopingSample(TELEPORT_START_SOUND_URL, TELEPORT_START_GAIN, { localFeedback: true }).then((stop) => {
       if (teleportTransition.isActive() && token === activeTeleportLoopToken) activeTeleportLoopStop = stop;
       else stop?.();
     });

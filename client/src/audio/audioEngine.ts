@@ -572,8 +572,10 @@ export class AudioEngine {
   }
 
   /** Starts a looping sample and returns a stop callback for explicit teardown. */
-  async startLoopingSample(url: string, gain = 1, ownerId = 'local-world'): Promise<(() => void) | null> {
-    return this.startCenteredSample(url, gain, true, { ownerId, layer: 'world', environmentMode: 'listener' });
+  async startLoopingSample(url: string, gain = 1, { localFeedback = false }: { localFeedback?: boolean } = {}): Promise<(() => void) | null> {
+    return this.startCenteredSample(url, gain, true, {
+      ownerId: 'local-world', layer: localFeedback ? 'local-feedback' : 'world', environmentMode: 'listener',
+    });
   }
 
   /** Cancel local world cues, including decode work admitted by the previous session. */

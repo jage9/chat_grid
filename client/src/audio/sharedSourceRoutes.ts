@@ -9,18 +9,19 @@ export type SourceRouteLease = { renderer: SourceRenderer; own(release: () => vo
 export class SharedSourceRoutes {
   private readonly contexts = new WeakMap<AudioContext, WeakMap<AudioNode, Map<string, Route>>>();
 
-  acquire(context: AudioContext, destination: AudioNode, ownerId: string, anchor: string | undefined, policy: readonly unknown[]): SourceRouteLease {
+  acquire(context: AudioContext, destination: AudioNode, ownerId: string, anchor: string | undefined, policy: readonly unknown[],
+    layer: 'item' | 'local-feedback' = 'item'): SourceRouteLease {
     let destinations = this.contexts.get(context);
     if (!destinations) { destinations = new WeakMap(); this.contexts.set(context, destinations); }
     let routes = destinations.get(destination);
     if (!routes) { routes = new Map(); destinations.set(destination, routes); }
     const registry = sourceRegistry(context);
     // Missing an authoritative anchor means an independent route, never coordinate inference.
-    const key = JSON.stringify([anchor ?? registry.allocateId(), ownerId, ...policy]);
+    const key = JSON.stringify([anchor ?? registry.allocateId(), ownerId, layer, ...policy]);
     let route = routes.get(key);
     if (!route) {
       const renderer = createSourceRenderer(context, destination, 'item', {
-        id: registry.allocateId(), ownerId, layer: 'item', acousticAnchorId: anchor,
+        id: registry.allocateId(), ownerId, layer, acousticAnchorId: anchor,
       });
       route = { renderer, owners: new Set(), references: 0, disposed: false };
       routes.set(key, route);
