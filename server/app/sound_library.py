@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from .item_service import ItemService
 
 DEFAULT_UPLOAD_BYTES = 25_000_000
+MAX_SOUND_NAME_LENGTH = 120
 MAX_CHUNK_BYTES = 192 * 1024
 MAX_CATALOG_BYTES = 512_000
 UPLOAD_TIMEOUT = 300
@@ -74,7 +75,7 @@ class SoundResource(BaseModel):
     """A stable ID and its current playable source."""
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,95}$")
-    name: str = Field(min_length=1, max_length=120)
+    name: str = Field(min_length=1, max_length=MAX_SOUND_NAME_LENGTH)
     source: Literal["builtin", "link", "upload"]
     kind: SoundKind
     url: str | None = Field(default=None, max_length=MAX_URL_LENGTH)
@@ -121,7 +122,7 @@ def normalize_radio_sources(
                         original.get("params", {}).get("stationName")
                         or original.get("title")
                         or "Radio source"
-                    )[:120],
+                    )[:MAX_SOUND_NAME_LENGTH],
                     source="link",
                     kind="recording"
                     if urlsplit(url).path.lower().endswith(RECORDING_SUFFIXES)
@@ -170,7 +171,7 @@ class SoundLibraryRequest(BaseModel):
     purpose: Literal["one-shot", "continuous", "ambiance", "manage"] = "manage"
     soundId: str | None = Field(default=None, max_length=96)
     replacementId: str | None = Field(default=None, max_length=96)
-    name: str | None = Field(default=None, max_length=120)
+    name: str | None = Field(default=None, max_length=MAX_SOUND_NAME_LENGTH)
     url: str | None = Field(default=None, max_length=MAX_URL_LENGTH)
     kind: SoundKind | None = None
     filename: str | None = Field(default=None, max_length=255)
@@ -189,6 +190,7 @@ class SoundLibraryResult(BaseModel):
     canAddLink: bool | None = None
     canUpload: bool | None = None
     maxUploadBytes: int | None = None
+    fields: list[dict] | None = None
     soundId: str | None = None
     uploadId: str | None = None
     chunkBytes: int | None = None
@@ -443,6 +445,24 @@ class SoundLibrary:
                     can_upload and self.blob_dir is not None and self.chunk_bytes > 0
                 )
                 result.maxUploadBytes = self.max_upload_bytes
+                result.fields = [
+                    {
+                        "id": "name",
+                        "label": "Name",
+                        "tooltip": "Name this sound in the shared library.",
+                        "valueType": "text",
+                        "minLength": 1,
+                        "maxLength": MAX_SOUND_NAME_LENGTH,
+                    },
+                    {
+                        "id": "url",
+                        "label": "Public audio URL",
+                        "tooltip": "Use a public audio recording, stream or playlist URL.",
+                        "valueType": "text",
+                        "minLength": 1,
+                        "maxLength": MAX_URL_LENGTH,
+                    },
+                ]
                 return result, False
             if action == "cancel_upload":
                 self._abort_upload(request.uploadId, owner)

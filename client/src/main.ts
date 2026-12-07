@@ -785,9 +785,11 @@ const soundLibrary = createSoundLibraryController({
   state, status: updateStatus, announce: announceMenuEntry, focus: () => dom.canvas.focus(),
   applyTextInputEdit, setReplaceTextOnNextType: value => { replaceTextOnNextType = value; },
   confirm: request => confirmationController.open(request),
+  closeConfirmation: request => confirmationController.close(request),
   send: message => signaling.send(message),
   url: resolveIncomingSoundUrl,
   blip: () => audio.sfxUiBlip(),
+  cue: ok => { if (ok) audio.sfxUiConfirm(); else audio.sfxUiCancel(); },
   previewVolume: () => audio.getMasterVolume() / 100,
 });
 const elevatorControls = createElevatorControls({

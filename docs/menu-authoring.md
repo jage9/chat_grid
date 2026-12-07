@@ -93,3 +93,6 @@ returns use this ownership; teardown retires callbacks before releasing resource
 Effect leases expose their active owner so an item editor cannot claim a replacement
 effect screen. Ordinary interaction text retains raw whitespace and its opaque
 server conflict context through shared field entry.
+
+
+Sound-library source, resource and action lists use the shared stable cursor. Name and URL entry uses the same field session as other authoring editors, consuming the grid's projected labels, help and length constraints; only the local list filter owns device-side text metadata. Denied saves keep the draft and return keyboard focus. Delete confirmations release their shared owner before invoking callbacks, and retired picker callbacks cannot act on replacement screens. Upload acknowledgments and private preview lifetimes remain sound-library domain operations.

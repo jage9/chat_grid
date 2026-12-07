@@ -8,7 +8,7 @@ export type MobileTextEntry = {
   label: string;
   value: string;
   maxLength: number;
-  inputMode: 'text' | 'decimal' | 'numeric';
+  inputMode: 'text' | 'decimal' | 'numeric' | 'url';
   secret?: boolean;
   submitLabel: string;
 };

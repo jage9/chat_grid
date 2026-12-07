@@ -13,6 +13,7 @@ type FieldEdit = {
   numericEntry?: 'stepped';
   trim?: boolean;
   replace?: boolean;
+  inputMode?: MobileTextEntry['inputMode'];
   onAdjust?: (value: FieldValue) => void;
 };
 
@@ -104,7 +105,7 @@ export function createFieldEditorSession(deps: {
       if (!edit) return null;
       const range = edit.metadata()?.range;
       return { label: edit.label, value: deps.state.nicknameInput, maxLength: limit(),
-        inputMode: range && range.min >= 0 && (range.step ?? 1) < 1 ? 'decimal' : 'text', submitLabel: 'Save' };
+        inputMode: edit.inputMode ?? (range && range.min >= 0 && (range.step ?? 1) < 1 ? 'decimal' : 'text'), submitLabel: 'Save' };
     },
   };
 }
