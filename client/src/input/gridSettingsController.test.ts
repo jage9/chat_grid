@@ -242,3 +242,17 @@ it('never retries coordinates without an authoritative revision', () => {
   expect(complete).toHaveBeenLastCalledWith(false, 'Grid settings revision unavailable. Reopen settings.');
   const sent = t.send.mock.calls.length; request.onSubmit('2, 2, 0', complete); expect(t.send).toHaveBeenCalledTimes(sent);
 });
+
+it('ignores a reply to a request it has already replaced', () => {
+  const test = setup();
+  test.controller.setAvailable(true);
+  test.controller.open();
+  const first = test.send.mock.lastCall?.[0].requestId;
+  test.controller.handleInput('Escape', 'Escape');
+  test.controller.open();
+  test.status.mockClear();
+  test.reply({ requestId: first, values: { startSquare: '9, 9, 0', motd: '' } });
+  expect(test.status).not.toHaveBeenCalled();
+  test.reply();
+  expect(test.status).toHaveBeenLastCalledWith('Grid settings. Start square, 3, 4, 0');
+});

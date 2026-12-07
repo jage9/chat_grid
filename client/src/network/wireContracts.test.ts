@@ -15,11 +15,15 @@ it.each(responses)('decodes authoritative $model $variant', row => {
   if ('requestId' in row.packet) expect(parsed.data).toHaveProperty('requestId', row.packet.requestId);
 });
 
-it.each(responses)('rejects malformed $model $variant envelope and correlation', row => {
-  expect(incomingMessageSchema.safeParse({ ...row.packet, type: 'unregistered_contract_probe' }).success).toBe(false);
-  if ('requestId' in row.packet) {
-    expect(incomingMessageSchema.safeParse({ ...row.packet, requestId: 17 }).success).toBe(false);
-  }
+// The union picks a schema by type alone, so one probe covers every packet body.
+it('rejects an unregistered packet type', () => {
+  expect(incomingMessageSchema.safeParse({ ...responses[0].packet, type: 'unregistered_contract_probe' }).success).toBe(false);
+});
+
+// requestId typing belongs to each model's schema; its variants share it.
+const correlated = [...new Map(responses.filter(row => 'requestId' in row.packet).map(row => [row.model, row])).values()];
+it.each(correlated)('rejects a non-string requestId on $model', row => {
+  expect(incomingMessageSchema.safeParse({ ...row.packet, requestId: 17 }).success).toBe(false);
 });
 
 it.each(sessions)('decodes actual server session flow: $scenario', row => {

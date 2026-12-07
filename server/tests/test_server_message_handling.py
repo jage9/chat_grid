@@ -2084,16 +2084,14 @@ async def test_user_list_permission_does_not_allow_admin_target_lists(
 
 
 @pytest.mark.asyncio
-async def test_admin_user_delete_calls_auth_service(
-    world: World,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_admin_user_delete_removes_the_account(world: World) -> None:
     server, transport = world.server, world.transport
     server.auth_service.create_role("test-operator")
     server.auth_service.set_role_permission("test-operator", "account.delete.any", True)
     account = server.auth_service.register(
         "tester", "password99", role="test-operator"
     ).user
+    target = server.auth_service.register("alpha", "password99").user
     client = world.join(
         "Tester",
         user_id=account.id,
@@ -2102,29 +2100,14 @@ async def test_admin_user_delete_calls_auth_service(
         client_id="u1",
     )
 
-    calls: list[tuple[str, str | None]] = []
-
-    monkeypatch.setattr(
-        server.auth_service,
-        "get_user_by_id",
-        lambda key: account if key == account.id else SimpleNamespace(username="alpha"),
-    )
-
-    def fake_delete_user(username: str, *, actor_user_id: str | None = None) -> str:
-        calls.append((username, actor_user_id))
-        return username
-
-    monkeypatch.setattr(server.auth_service, "delete_user", fake_delete_user)
-
     await server._handle_message(
-        client, json.dumps({"type": "admin_user_delete", "userId": "2"})
+        client, json.dumps({"type": "admin_user_delete", "userId": target.id})
     )
 
-    assert calls == [("alpha", account.id)]
-    assert transport.packets_to(client)
     packet = transport.last_packet_of_type(client, AdminActionResultPacket)
     assert packet.ok is True
     assert packet.action == "user_delete"
+    assert server.auth_service.get_user_id_by_username("alpha") is None
 
 
 @pytest.mark.asyncio
