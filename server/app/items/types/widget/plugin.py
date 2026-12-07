@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 from ..plugin_helpers import build_item_module
-from . import actions, definition, validator, geometry
+from ...switch_capability import switch_capability
+from ...emitter_capability import emitter_capability
+from . import definition, validator, geometry
 
 ITEM_TYPE_PLUGIN = {
     "type": "widget",
     "order": 60,
     "module": build_item_module(
         definition,
+        capabilities=(
+            emitter_capability(definition, always_visible=("emitRange",)),
+            switch_capability(),
+        ),
         validate_update=validator.validate_update,
         project_display=geometry.project_display,
-        use_item=actions.use_item,
-        validate_shared_emit=False,
-        always_visible_emit_keys=("emitRange",),
     ),
 }

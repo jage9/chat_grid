@@ -10,7 +10,7 @@ When adding a new item type:
 - Add `server/app/items/types/<item_type>/` with:
   - `definition.py` for metadata/constants
   - `validator.py` for `validate_update(item, next_params)`
-  - `actions.py` for `use_item(item, nickname)`
+  - `actions.py` for item-specific actions, when shared capabilities do not supply them
   - `plugin.py` for registration
 
 2. Server plugin file
@@ -42,12 +42,20 @@ See `docs/examples/item-type-sample/` for a complete copyable folder.
 
 ```py
 from ..plugin_helpers import build_item_module
+from ...emitter_capability import emitter_capability
+from ...switch_capability import switch_capability
 from . import actions, definition, validator
 
 ITEM_TYPE_PLUGIN = {
     "type": "counter",
     "order": 25,
-    "module": build_item_module(definition, validate_update=validator.validate_update, use_item=actions.use_item),
+    "module": build_item_module(
+        definition,
+        capabilities=(emitter_capability(definition), switch_capability()),
+        override_actions=("use_item",),
+        validate_update=validator.validate_update,
+        use_item=actions.use_item,
+    ),
 }
 ```
 
@@ -58,9 +66,24 @@ ITEM_TYPE_PLUGIN = {
 3. Run `cd client && npm run lint && npm run build`.
 4. Update `docs/item-types.md` and `docs/item-schema.md` if behavior/defaults changed.
 
-`build_item_module` composes shared emitter defaults, editable keys, metadata, and validation into plugins by default. Radio opts out with `include_emit_controls=False`. Plugins whose validators already use the shared emit validators can set `validate_shared_emit=False` to avoid duplicate validation. Item-specific restrictions still apply, and shared emitter fields survive validators that filter their original parameter lists.
+`build_item_module` composes only the capabilities explicitly supplied by the
+package. `emitter_capability(definition)` owns emitter defaults, editable keys,
+conditional metadata and validation. Use `always_visible=("emitRange",)` when
+range also controls piano notes or a widget's use sound. `switch_capability()`
+owns enabled state and the primary toggle action; radio selects its strict
+invalid-value policy while retaining its own playback controls.
 
-Use `always_visible_emit_keys` for existing controls that also serve another audio source, such as piano range, so clearing the optional sound does not hide those controls.
+Composition follows declared capability order. Two capabilities cannot own the
+same field or action. A type can override a capability action only by naming it
+in `override_actions` and supplying its implementation. The counter example
+composes emitter and switch fields but explicitly retains its increment action.
+Type defaults and individual metadata properties override capability defaults;
+a nested range record replaces the earlier range as a whole. Conditional metadata
+adapters can change only their capability's fields. Validators return only their
+owned state, and that validated state survives a type validator's parameter
+filtering. Existing authored field order is retained and new capability fields
+are appended once. `COMPOSED_CAPABILITIES` describes implementation composition;
+`CAPABILITIES` continues to describe the type's effective gameplay operations.
 
 For reactive or timed behavior, declare `runtime_factory` and return typed
 `event_subscriptions` from the runtime. Use `RuntimeTasks` for owned delays and

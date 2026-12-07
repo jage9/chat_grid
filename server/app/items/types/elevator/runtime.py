@@ -18,6 +18,7 @@ from .actions import describe_car
 from ....item_geometry import move_item
 from ....elevator_geometry import parse_stops, validate_shaft_support
 from ....runtime_tasks import RuntimeTasks
+from ....item_mutations import record_runtime_mutation
 from ....acoustic_zones import (
     client_position_packet,
     elevator_acoustic_zone_id,
@@ -839,12 +840,11 @@ class ElevatorRuntime:
                     )
 
     def _touch(self, item: WorldItem) -> None:
-        """Mark elevator state changed and schedule persistence."""
+        """Mark runtime-only cabin state without invalidating authoring drafts."""
 
-        item.updatedAt = self.callbacks.now_ms()
-        item.updatedBy = "system"
-        item.updatedByName = "system"
-        item.version += 1
+        record_runtime_mutation(
+            item, now_ms=self.callbacks.now_ms(), actor=("system", "system")
+        )
         self.callbacks.request_state_save()
 
     def _restart_task(self, item_id: str) -> None:

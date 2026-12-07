@@ -18,7 +18,7 @@ from .item_geometry import (
     validate_item_bounds,
 )
 from .elevator_geometry import parse_stops, validate_shaft_support
-from .items.types.elevator.validator import validate_update as validate_elevator_update
+from .item_type_handlers import get_item_type_handler
 from .items.types.teleporter.validator import format_destination, parse_destination
 from .models import EffectStage, PersistedWorldItem, WorldItem
 from .platform_service import PlatformService
@@ -229,7 +229,9 @@ class ItemService:
                         item.params[new_key] = item.params[old_key]
                     item.params.pop(old_key, None)
             if item.type == "elevator":
-                item.params = validate_elevator_update(item, item.params)
+                item.params = get_item_type_handler(item.type).validate_update(
+                    item, item.params
+                )
                 floor_zs = parse_stops(item.params["floorZs"])
                 current_z = int(item.params.get("currentZ", 0))
                 if current_z not in floor_zs:

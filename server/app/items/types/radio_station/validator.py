@@ -23,23 +23,6 @@ def validate_update(item: WorldItem, next_params: dict) -> dict:
         reference = validate_media_reference(reference, field_name="emitSound")
     next_params["emitSound"] = reference
 
-    enabled_value = next_params.get("enabled", True)
-    if isinstance(enabled_value, bool):
-        enabled = enabled_value
-    elif isinstance(enabled_value, (int, float)):
-        enabled = bool(enabled_value)
-    elif isinstance(enabled_value, str):
-        token = enabled_value.strip().lower()
-        if token in {"on", "true", "1", "yes"}:
-            enabled = True
-        elif token in {"off", "false", "0", "no"}:
-            enabled = False
-        else:
-            raise ValueError("enabled must be true/false or on/off.")
-    else:
-        raise ValueError("enabled must be true/false or on/off.")
-    next_params["enabled"] = enabled
-
     try:
         media_volume = int(next_params.get("emitVolume", 50))
     except (TypeError, ValueError) as exc:

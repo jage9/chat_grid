@@ -27,6 +27,7 @@ from .item_service import ItemService
 from .item_playback import ItemPlayback, emit_reference
 from .item_sessions import ItemSessions
 from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
+from .item_mutations import AuthoredSnapshot, commit_item_mutation
 from .item_targets import items_at_position, nearby_items
 from .item_geometry import (
     END_COORDINATES,
@@ -1270,13 +1271,16 @@ class ItemRuntime:
             if target
             else stored_username or target_user_id
         )
+        before = AuthoredSnapshot.capture(transfer_item)
         transfer_item.createdBy = target_user_id
         transfer_item.createdByName = target_username
-        transfer_item.updatedAt = self.item_service.now_ms()
-        actor_id, actor_name = self._item_updated_actor(client)
-        transfer_item.updatedBy = actor_id
-        transfer_item.updatedByName = actor_name
-        transfer_item.version += 1
+        commit_item_mutation(
+            transfer_item,
+            before,
+            now_ms=self.item_service.now_ms(),
+            actor=self._item_updated_actor(client),
+            force_revision=True,
+        )
         await self.broadcast_item(transfer_item)
         self.request_state_save()
         item_text = f"{transfer_item.title} ({self._item_type_label(transfer_item)})"
@@ -1378,13 +1382,16 @@ class ItemRuntime:
             return
 
         target_username = target.username or target.nickname or target_user_id
+        before = AuthoredSnapshot.capture(hand_item)
         hand_item.carrierId = target.id
         move_item(hand_item, target.x, target.y, target.z)
-        hand_item.updatedAt = self.item_service.now_ms()
-        actor_id, actor_name = self._item_updated_actor(client)
-        hand_item.updatedBy = actor_id
-        hand_item.updatedByName = actor_name
-        hand_item.version += 1
+        commit_item_mutation(
+            hand_item,
+            before,
+            now_ms=self.item_service.now_ms(),
+            actor=self._item_updated_actor(client),
+            force_revision=True,
+        )
         await self.broadcast_item(hand_item)
         self.request_state_save()
         item_text = f"{hand_item.title} ({self._item_type_label(hand_item)})"
@@ -1503,6 +1510,7 @@ class ItemRuntime:
                 use_item.id,
             )
             return
+        before = AuthoredSnapshot.capture(use_item)
         try:
             use_result = handler.use(use_item, client.nickname)
         except ValueError as exc:
@@ -1551,10 +1559,9 @@ class ItemRuntime:
 
         if validated_params is not None:
             use_item.params = validated_params
-            use_item.updatedAt = now_ms
-            actor_id, actor_name = self._item_updated_actor(client)
-            use_item.updatedBy = actor_id
-            use_item.updatedByName = actor_name
+            commit_item_mutation(
+                use_item, before, now_ms=now_ms, actor=self._item_updated_actor(client)
+            )
             self.request_state_save()
             await self.broadcast_item(use_item)
 
@@ -1645,6 +1652,7 @@ class ItemRuntime:
                 secondary_item.id,
             )
             return
+        before = AuthoredSnapshot.capture(secondary_item)
         try:
             secondary_result = handler.secondary_use(
                 secondary_item,
@@ -1666,11 +1674,12 @@ class ItemRuntime:
                     client, False, "secondary_use", str(exc), secondary_item.id
                 )
                 return
-            secondary_item.updatedAt = self.item_service.now_ms()
-            actor_id, actor_name = self._item_updated_actor(client)
-            secondary_item.updatedBy = actor_id
-            secondary_item.updatedByName = actor_name
-            secondary_item.version += 1
+            commit_item_mutation(
+                secondary_item,
+                before,
+                now_ms=self.item_service.now_ms(),
+                actor=self._item_updated_actor(client),
+            )
             self.request_state_save()
             await self.broadcast_item(secondary_item)
         if secondary_result.others_message.strip():
@@ -1733,6 +1742,7 @@ class ItemRuntime:
             try:
                 if handler.interact is None:
                     raise ValueError("This item has no managed interaction.")
+                before = AuthoredSnapshot.capture(item)
                 result = handler.interact(item, packet.action, packet.value)
                 if result.updated_params is not None:
                     if not self.consume_rate_limit(client, "item_updates"):
@@ -1743,11 +1753,13 @@ class ItemRuntime:
                         update={"params": {**item.params, **result.updated_params}}
                     )
                     item.params = handler.validate_update(candidate, candidate.params)
-                    item.updatedAt = self.item_service.now_ms()
-                    actor_id, actor_name = self._item_updated_actor(client)
-                    item.updatedBy = actor_id
-                    item.updatedByName = actor_name
-                    item.version += 1
+                    commit_item_mutation(
+                        item,
+                        before,
+                        now_ms=self.item_service.now_ms(),
+                        actor=self._item_updated_actor(client),
+                        force_revision=True,
+                    )
                     self.request_state_save()
                     await self.broadcast_item(item)
                     if result.play_use_sound:
@@ -1927,6 +1939,7 @@ class ItemRuntime:
                 await send_result(client, False, "update", str(exc), update_item.id)
                 return
             update_item.params = next_params
+        before = AuthoredSnapshot.capture(current_item)
         current_item.title = update_item.title
         if emit_reference(current_item) != emit_reference(update_item):
             self.playback.remove(current_item.id)
@@ -1945,11 +1958,13 @@ class ItemRuntime:
                 current_item.z,
             )
         update_item = current_item
-        update_item.updatedAt = self.item_service.now_ms()
-        actor_id, actor_name = self._item_updated_actor(client)
-        update_item.updatedBy = actor_id
-        update_item.updatedByName = actor_name
-        update_item.version += 1
+        commit_item_mutation(
+            update_item,
+            before,
+            now_ms=self.item_service.now_ms(),
+            actor=self._item_updated_actor(client),
+            force_revision=True,
+        )
         accepted_field = next(
             (
                 row

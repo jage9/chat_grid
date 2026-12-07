@@ -30,3 +30,9 @@ checked again. A field edit after arming requires arming the trigger again.
 The package's declared `item_used` subscription tracks runtime-only statistics.
 Watches and owned actions are released on deletion, disconnect, restore and
 shutdown. No server dispatcher aliases or client packet bypasses are needed.
+
+The plugin composes emitter and switch capabilities. Its explicit `use_item`
+override preserves the counter increment action while reusing enabled state,
+emitter validation and conditional controls. Neither a central type alias nor a
+new dispatch branch is required. An increment advances the authored revision, so
+an older property draft is rejected instead of overwriting the new value.

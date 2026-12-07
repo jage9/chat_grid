@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 from mutagen import File as audio_file, MutagenError  # type: ignore[import-untyped]
 
 from ....runtime_tasks import RuntimeTasks
+from ....item_mutations import AuthoredSnapshot, commit_item_mutation
 from ....item_service import ItemService
 from ....models import ItemSoundPlayback, WorldItem
 from ....item_playback import emit_reference
@@ -278,12 +279,15 @@ class RadioRuntime:
             current_playing = str(item.params.get("nowPlaying", "")).strip()
             if station_name == current_station and now_playing == current_playing:
                 continue
+            before = AuthoredSnapshot.capture(item)
             item.params["stationName"] = station_name
             item.params["nowPlaying"] = now_playing
-            item.updatedAt = self.item_service.now_ms()
-            item.updatedBy = "system"
-            item.updatedByName = "system"
-            item.version += 1
+            commit_item_mutation(
+                item,
+                before,
+                now_ms=self.item_service.now_ms(),
+                actor=("system", "system"),
+            )
             self.host.request_state_save()
             await self.host.broadcast_item(item)
 

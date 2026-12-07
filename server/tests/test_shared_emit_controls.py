@@ -11,6 +11,8 @@ import pytest
 from app.item_service import ItemService
 from app.items.registry import ITEM_MODULES
 from app.items.types.plugin_helpers import build_item_module
+from app.items.emitter_capability import emitter_capability
+from app.item_types import ItemUseResult
 
 
 EMIT_TYPES = tuple(
@@ -120,8 +122,9 @@ def test_shared_emit_composition_preserves_fields_after_fixture_filtering() -> N
 
     module = build_item_module(
         definition,
+        capabilities=(emitter_capability(definition),),
         validate_update=validate_fixture,
-        use_item=lambda *_args: None,
+        use_item=lambda *_args: ItemUseResult("", ""),
     )
     item = SimpleNamespace(params={"emitSound": "", "fixtureValue": "old"})
     validated = module.validate_update(

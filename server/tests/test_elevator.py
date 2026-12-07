@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from app.item_service import ItemService
-from app.items.types.elevator.validator import validate_update
+from app.item_type_handlers import get_item_type_handler
+
 
 from app.models import (
     BroadcastPositionPacket,
@@ -24,6 +25,9 @@ from app.items.types.elevator.runtime import (
     ELEVATOR_DOOR_OPEN_SECONDS,
     ELEVATOR_DOOR_OPEN_SOUND_SECONDS,
 )
+
+
+validate_update = get_item_type_handler("elevator").validate_update
 
 
 def test_elevator_single_square_occupies_both_floors(make_world) -> None:

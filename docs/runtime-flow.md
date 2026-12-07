@@ -451,3 +451,20 @@ Arrival discovery is projected only for the player whose canonical placement
 changed, after the position packet. Its server-maintained feature IDs prevent
 repeated item announcements while crossing a multisquare widget and permit a
 fresh announcement after leaving and returning. The same reachable platform exits drive ordinary platform movement, exits from incline steps and navigation discovery. An exit appears only when the next platform is reachable at the exact elevation without a blocking wall. Continuing on the same platform produces no exit notice. The server includes platform names and exit directions in ordered arrival entries, after nearby items. Crossing a connection omits its immediate return exit and the crossed door from that square's automatic arrival. Movement supplies the actual crossed unit wall edges, including the landing edges of a long or height-changing incline step. Those notices become eligible again after leaving the arrival square. Other exits and doors remain eligible, and deliberate inspection still describes the connection. Teleports preserve destination discovery. The browser's Navigation layer controls their automatic speech and shared spatial tone. Item and user entries still play their own cues.
+
+### Item capability mutations and property drafts
+
+Item actions capture a deep snapshot of raw authored values before calling the
+package action. The shared mutation commit compares fields visible before or
+after the action, including complete effect chains, and advances the item version
+when those values change. Explicit property/content commits always advance it.
+Transient playheads, radio readouts and elevator motion remain runtime state.
+Permission checks and the current-version check still occur at the normal intent
+boundary before a property set is applied.
+
+`server/tests/test_item_mutations.py` records an actual switch action followed by
+a stale property submission and an accepted retry. Its checked-in transcript is
+consumed by `client/src/items/itemCapabilities.test.ts` through the normal editor
+controls, incoming packet decoder and action-result handler. The browser keeps
+the rejected draft, retries against the refreshed version and announces the
+accepted value once.

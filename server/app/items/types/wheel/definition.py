@@ -5,6 +5,7 @@ from __future__ import annotations
 LABEL = "wheel"
 TOOLTIP = "Spin a wheel and announce the selected entry."
 EDITABLE_PROPERTIES: tuple[str, ...] = ("title", "spaces")
+
 CAPABILITIES: tuple[str, ...] = ("editable", "carryable", "deletable", "usable")
 USE_SOUND = "sounds/spin.ogg"
 EMIT_SOUND: str | None = None

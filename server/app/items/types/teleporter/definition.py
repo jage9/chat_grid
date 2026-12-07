@@ -5,6 +5,7 @@ from __future__ import annotations
 LABEL = "teleporter"
 TOOLTIP = "Send yourself to a configured grid destination."
 EDITABLE_PROPERTIES: tuple[str, ...] = ("title", "destination")
+
 CAPABILITIES: tuple[str, ...] = ("editable", "deletable", "usable")
 USE_SOUND: str | None = None
 EMIT_SOUND: str | None = "/sounds/whirr.ogg"

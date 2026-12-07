@@ -17,6 +17,7 @@ from typing import Literal, Protocol, TypedDict
 
 from .demo import demo_song
 from ....runtime_tasks import RuntimeTasks
+from ....item_mutations import AuthoredSnapshot, commit_item_mutation
 from ....client import ClientConnection, RateLimitName, ItemSession
 from ....delivery import Delivery
 from ....item_service import ItemService
@@ -918,13 +919,20 @@ class PianoRuntime:
         self.item_service.save_piano_songs()
         owner_id = str(session.get("ownerClientId", ""))
         owner = self.host.get_client_by_id(owner_id) if owner_id else None
+        before = AuthoredSnapshot.capture(item)
         item.params["songId"] = song_id
         item.params.pop("recording", None)
         item.params.pop("recordingLengthMs", None)
-        item.updatedAt = self.item_service.now_ms()
-        item.updatedBy = owner.user_id if owner and owner.user_id else "system"
-        item.updatedByName = owner.username if owner and owner.username else "system"
-        item.version += 1
+        commit_item_mutation(
+            item,
+            before,
+            now_ms=self.item_service.now_ms(),
+            actor=(
+                owner.user_id if owner and owner.user_id else "system",
+                owner.username if owner and owner.username else "system",
+            ),
+            force_revision=True,
+        )
         self.host.request_state_save()
         await self.host.broadcast_item(item)
         if (

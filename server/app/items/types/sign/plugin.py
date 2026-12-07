@@ -12,6 +12,5 @@ ITEM_TYPE_PLUGIN = {
         definition,
         validate_update=validator.validate_update,
         use_item=actions.use_item,
-        include_emit_controls=False,
     ),
 }
