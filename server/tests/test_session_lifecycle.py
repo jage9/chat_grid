@@ -183,3 +183,40 @@ async def test_shutdown_with_a_busy_session_leaves_no_task_running(world, monkey
     with pytest.raises(asyncio.CancelledError):
         await serving
     assert set(asyncio.all_tasks()) == before
+
+
+async def test_shutdown_cancels_a_pending_reboot(world, monkeypatch):
+    from app import server as server_module
+    from app.domains import chat
+
+    server = world.server
+    before = set(asyncio.all_tasks())
+    entered = asyncio.Event()
+    killed = []
+
+    class Serving:
+        async def __aenter__(self):
+            entered.set()
+
+        async def __aexit__(self, *args):
+            pass
+
+    monkeypatch.setattr(server_module, "serve", lambda *args, **kwargs: Serving())
+    monkeypatch.setattr(chat.os, "kill", lambda *args: killed.append(args))
+    serving = asyncio.create_task(server.start())
+    await entered.wait()
+    server.auth_service.register("admin", "password99", role="admin")
+    admin = await login(world, "admin")
+    await send(
+        world, admin, type="chat_submit", requestId="reboot", message="/reboot soon"
+    )
+    assert (
+        world.transport.last_packet_of_type(admin, BroadcastChatMessagePacket).message
+        == "Server rebooting in 5 seconds. soon"
+    )
+
+    serving.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await serving
+    assert set(asyncio.all_tasks()) == before
+    assert killed == []

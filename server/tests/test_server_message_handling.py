@@ -2347,7 +2347,7 @@ async def test_chat_up_command_sends_sender_only(
     observer = world.join("observer", x=40, y=40)
     client = world.join("Tester", permissions={"chat.send"}, client_id="u1")
 
-    monkeypatch.setattr(server, "_format_uptime", lambda: "1h 2m 3s")
+    monkeypatch.setattr(server.chat, "uptime", lambda: "1h 2m 3s")
 
     await server._handle_message(
         client,
@@ -2442,7 +2442,7 @@ async def test_chat_reboot_requires_permission(
     )
 
     monkeypatch.setattr(
-        server, "_schedule_reboot", lambda _requested_by, _message: True
+        server.chat, "schedule_reboot", lambda _requested_by, _message: True
     )
 
     await server._handle_message(
@@ -2478,8 +2478,8 @@ async def test_chat_reboot_schedules_and_broadcasts_message(
     )
 
     monkeypatch.setattr(
-        server,
-        "_schedule_reboot",
+        server.chat,
+        "schedule_reboot",
         lambda requested_by, message: (
             requested_by == "tester" and message == "maintenance"
         ),
@@ -2518,7 +2518,7 @@ async def test_chat_reboot_already_in_progress_sends_sender_only_notice(
     )
 
     monkeypatch.setattr(
-        server, "_schedule_reboot", lambda _requested_by, _message: False
+        server.chat, "schedule_reboot", lambda _requested_by, _message: False
     )
 
     await server._handle_message(

@@ -97,11 +97,9 @@ from .protocol_models.builder import (
 )
 from .protocol_models.chat import (
     BroadcastChatMessagePacket as BroadcastChatMessagePacket,
-    ChatMessagePacket as ChatMessagePacket,
     ChatSubmitPacket as ChatSubmitPacket,
     ChatSubmitResultPacket as ChatSubmitResultPacket,
     PrivateMessageDeliveryPacket as PrivateMessageDeliveryPacket,
-    PrivateMessagePacket as PrivateMessagePacket,
 )
 from .protocol_models.commands import (
     CommandAccessPacket as CommandAccessPacket,

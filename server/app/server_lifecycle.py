@@ -36,8 +36,7 @@ async def stop_server(server: SignalingServer) -> None:
         return cancel_and_join(tuple(server._session_retirement_tasks))
 
     def retire_reboot() -> Awaitable[None]:
-        task, server._pending_reboot_task = server._pending_reboot_task, None
-        return cancel_and_join((task,) if task is not None else ())
+        return server.chat.cancel_reboot()
 
     steps = (
         ("server:events", _synchronous(server.world_events.clear)),

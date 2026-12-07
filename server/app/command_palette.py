@@ -78,7 +78,7 @@ def text_prompt(
     is_name = command == "editNickname"
     maximum = CHAT_COMPOSE_MAX_LENGTH
     if request.targetId is not None:
-        peer, denial = server.private_recipient(actor, request.targetId)
+        peer, denial = server.chat.private_recipient(actor, request.targetId)
         if command != "openPrivateChat" or peer is None:
             return CommandTextResultPacket(
                 requestId=request.requestId,

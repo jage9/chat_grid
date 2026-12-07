@@ -14,7 +14,6 @@ import logging
 import os
 import random
 import re
-import signal
 import socket
 import ssl
 import time
@@ -32,13 +31,11 @@ from websockets.protocol import State
 
 from . import builder_list, command_palette
 from .auth_service import AuthError, AuthService, AuthSession, VerifiedLogin
-from .chat_submission import parse_chat_submission
 from .teleport_targets import TeleportTargetRuntime, TeleportTargetCallbacks
 from .media_authorization import MediaAuthorization, TOKEN_TTL_SECONDS
 from .names import (
     NICKNAME_MAX_LENGTH,
     TEXT_POLICY,
-    nickname_key,
     normalize_nickname,
     normalize_username,
 )
@@ -109,6 +106,8 @@ from .world_state import CheckpointError, PAGE_SIZE, WorldStateStore
 from .world_restore import incline_landings, public_world, reconcile_world_restore
 from .world_gate import WorldMutationGate
 from .packet_handlers import PacketHandlers
+from .chat_submission import is_private_command
+from .domains.chat import ChatDomain, ChatServices
 from .domains.grid_settings import GridSettingsDomain, GridSettingsServices
 from .domains.administration import AdministrationDomain, AdministrationServices
 from .domains.builder import BuilderDomain
@@ -124,11 +123,7 @@ from .protocol_models.builder import (
 )
 from .protocol_models.chat import (
     BroadcastChatMessagePacket,
-    ChatMessagePacket,
-    ChatSubmitPacket,
     ChatSubmitResultPacket,
-    PrivateMessagePacket,
-    PrivateMessageDeliveryPacket,
 )
 from .protocol_models.commands import (
     CommandMenuRequestPacket,
@@ -150,7 +145,6 @@ from .protocol_models.items import (
 )
 from .protocol_models.player import (
     BroadcastNicknamePacket,
-    NicknameResultPacket,
     LocatePacket,
     BroadcastPositionPacket,
     MovementPolicyPacket,
@@ -159,7 +153,6 @@ from .protocol_models.player import (
     PongPacket,
     TeleportToPacket,
     TurnPacket,
-    UpdateNicknamePacket,
     MovePacket,
     ClimbPacket,
     ClimbRefusedPacket,
@@ -220,7 +213,6 @@ MOVEMENT_TICK_MS = 200
 MOVEMENT_MAX_STEPS_PER_TICK = 1
 POSITION_PERSIST_DEBOUNCE_MS = 5_000
 LAST_SEEN_PERSIST_DEBOUNCE_MS = 30_000
-CHAT_RATE_LIMIT_MESSAGE = "You are sending messages too quickly. Please wait a moment."
 ITEM_CHANGE_RATE_LIMIT_MESSAGE = (
     "You are changing items too quickly. Please wait a moment."
 )
@@ -502,6 +494,22 @@ class SignalingServer:
                 revoke_connections=self._revoke_user_connections,
             )
         ).register(self._world_handlers)
+        self.chat = ChatDomain(
+            ChatServices(
+                auth=self.auth_service,
+                delivery=self.delivery,
+                roster=lambda: self.clients.values(),
+                reserved=lambda: {
+                    **self.clients,
+                    **self.authenticated_clients,
+                }.values(),
+                has_permission=self._client_has_permission,
+                consume=self._consume_rate_limit,
+                server_version=lambda: self.server_version,
+                motd=lambda: self.motd,
+            )
+        )
+        self.chat.register(self._world_handlers)
         self.livekit_url = (livekit_url or "").strip()
         self.livekit_api_key = (livekit_api_key or "").strip()
         self.livekit_api_secret = (livekit_api_secret or "").strip()
@@ -543,8 +551,6 @@ class SignalingServer:
         self._auth_hash_semaphore = asyncio.Semaphore(AUTH_HASH_MAX_CONCURRENCY)
         self._auth_failures_by_ip: dict[str, deque[float]] = {}
         self._auth_failures_by_identity: dict[str, deque[float]] = {}
-        self._started_at_monotonic = time.monotonic()
-        self._pending_reboot_task: asyncio.Task[None] | None = None
         self.door_runtime = DoorRuntime(
             self.structure_service,
             now_ms=self.item_service.now_ms,
@@ -1261,21 +1267,6 @@ class SignalingServer:
         self._pending_state_save_handle = loop.call_later(
             delay_ms / 1000, self._flush_state_save
         )
-
-    def _is_nickname_taken(
-        self, nickname: str, exclude_client_id: str | None = None
-    ) -> bool:
-        """Check active and authenticated reservations using the canonical lookup key."""
-
-        wanted = nickname_key(nickname)
-        for other in {**self.clients, **self.authenticated_clients}.values():
-            if other.revoked:
-                continue
-            if exclude_client_id is not None and other.id == exclude_client_id:
-                continue
-            if nickname_key(other.nickname) == wanted:
-                return True
-        return False
 
     @staticmethod
     def _peer_ip(client: ClientConnection) -> str | None:
@@ -2186,7 +2177,7 @@ class SignalingServer:
             nickname = normalize_nickname(client.username or "User")
         base = nickname
         suffix = 1
-        while self._is_nickname_taken(nickname, exclude_client_id=client.id):
+        while self.chat.nickname_taken(nickname, exclude_client_id=client.id):
             suffix += 1
             ending = f" ({suffix})"
             nickname = base[: NICKNAME_MAX_LENGTH - len(ending)] + ending
@@ -2740,219 +2731,6 @@ class SignalingServer:
             "adminMenu": {"actions": self._build_admin_menu_actions_for_client(client)},
         }
 
-    @staticmethod
-    def _format_duration(total_seconds: int) -> str:
-        """Format a duration value as compact human-readable text."""
-
-        seconds = max(0, int(total_seconds))
-        days, remainder = divmod(seconds, 24 * 60 * 60)
-        hours, remainder = divmod(remainder, 60 * 60)
-        minutes, secs = divmod(remainder, 60)
-        parts: list[str] = []
-        if days:
-            parts.append(f"{days}d")
-        if hours:
-            parts.append(f"{hours}h")
-        if minutes:
-            parts.append(f"{minutes}m")
-        if secs or not parts:
-            parts.append(f"{secs}s")
-        return " ".join(parts)
-
-    def _format_uptime(self) -> str:
-        """Return current server uptime text."""
-
-        elapsed_seconds = int(max(0.0, time.monotonic() - self._started_at_monotonic))
-        return self._format_duration(elapsed_seconds)
-
-    async def _run_delayed_reboot(self, requested_by: str, message: str) -> None:
-        """Wait for reboot delay, then terminate process for supervisor restart."""
-
-        try:
-            await asyncio.sleep(5)
-        except asyncio.CancelledError:
-            return
-        LOGGER.warning(
-            "server reboot requested by=%s message=%s", requested_by, message
-        )
-        os.kill(os.getpid(), signal.SIGTERM)
-
-    def _schedule_reboot(self, requested_by: str, message: str) -> bool:
-        """Schedule one delayed reboot; return False when one is already pending."""
-
-        if (
-            self._pending_reboot_task is not None
-            and not self._pending_reboot_task.done()
-        ):
-            return False
-        self._pending_reboot_task = asyncio.create_task(
-            self._run_delayed_reboot(requested_by, message)
-        )
-        return True
-
-    @staticmethod
-    def _is_private_chat_command(message: str) -> bool:
-        """Recognize private compose prefixes before any public delivery."""
-
-        text = message.lstrip()
-        return text.startswith("'") or (
-            bool(text) and text.split(maxsplit=1)[0].casefold() == "/msg"
-        )
-
-    async def _handle_chat_command(
-        self, client: ClientConnection, message: str
-    ) -> bool:
-        """Handle slash commands in chat input; return True when handled."""
-
-        if not message.startswith("/"):
-            return False
-        command_line = message[1:]
-        command_token, separator, remainder = command_line.partition(" ")
-        command = command_token.casefold()
-        if command == "me":
-            if not separator or remainder == "":
-                await self.delivery.send(
-                    client,
-                    BroadcastChatMessagePacket(
-                        type="chat_message",
-                        message="Usage: /me <action>",
-                        system=True,
-                    ),
-                )
-                return True
-            await self.delivery.broadcast(
-                BroadcastChatMessagePacket(
-                    type="chat_message",
-                    message=f"{client.nickname} {remainder}",
-                    senderId=client.id,
-                    senderNickname=client.nickname,
-                    system=False,
-                    action=True,
-                )
-            )
-            return True
-        if command == "up":
-            await self.delivery.send(
-                client,
-                BroadcastChatMessagePacket(
-                    type="chat_message",
-                    message=f"Server uptime: {self._format_uptime()}",
-                    system=True,
-                ),
-            )
-            return True
-        if command == "version":
-            await self.delivery.send(
-                client,
-                BroadcastChatMessagePacket(
-                    type="chat_message",
-                    message=f"Server version: {self.server_version or 'unknown'}",
-                    system=True,
-                ),
-            )
-            return True
-        if command == "motd":
-            await self.delivery.send(
-                client,
-                BroadcastChatMessagePacket(
-                    type="chat_message",
-                    message=self.motd or "No message of the day is set.",
-                    system=True,
-                ),
-            )
-            return True
-        if command == "reboot":
-            if not self._client_has_permission(client, "server.allow_reboot"):
-                await self.delivery.send(
-                    client,
-                    BroadcastChatMessagePacket(
-                        type="chat_message",
-                        message="Not authorized to reboot server.",
-                        system=True,
-                    ),
-                )
-                return True
-            reboot_message = remainder if separator else ""
-            if not self._schedule_reboot(
-                client.username or client.nickname, reboot_message
-            ):
-                await self.delivery.send(
-                    client,
-                    BroadcastChatMessagePacket(
-                        type="chat_message",
-                        message="Server reboot already in progress.",
-                        system=True,
-                    ),
-                )
-                return True
-            announcement = "Server rebooting in 5 seconds."
-            if reboot_message:
-                announcement = f"{announcement} {reboot_message}"
-            await self.delivery.broadcast(
-                BroadcastChatMessagePacket(
-                    type="chat_message",
-                    message=announcement,
-                    system=True,
-                )
-            )
-            return True
-        await self.delivery.send(
-            client,
-            BroadcastChatMessagePacket(
-                type="chat_message",
-                message=f"Unknown command: /{command_token}",
-                system=True,
-            ),
-        )
-        return True
-
-    def private_recipient(
-        self, client: ClientConnection, target_id: str
-    ) -> tuple[ClientConnection | None, str | None]:
-        """Resolve a live direct-message target on opening and sending."""
-        recipient = self._find_by_id(target_id)
-        if recipient is client:
-            return None, "Choose another person to send a private message."
-        if (
-            recipient is None
-            or not recipient.authenticated
-            or not recipient.world_ready
-            or recipient.revoked
-        ):
-            return None, "That person is no longer connected."
-        return recipient, None
-
-    async def _handle_private_message(
-        self, client: ClientConnection, packet: PrivateMessagePacket
-    ) -> str | None:
-        """Deliver privately, returning any rejection to the caller."""
-        recipient, rejection = self.private_recipient(client, packet.targetId)
-        if not packet.message.strip():
-            rejection = "A private message cannot be empty."
-        elif recipient is not None:
-            delivered = await self.delivery.try_send(
-                recipient,
-                PrivateMessageDeliveryPacket(
-                    type="private_message",
-                    direction="incoming",
-                    peerNickname=client.nickname,
-                    message=packet.message,
-                ),
-            )
-            if delivered:
-                await self.delivery.send(
-                    client,
-                    PrivateMessageDeliveryPacket(
-                        type="private_message",
-                        direction="outgoing",
-                        peerNickname=recipient.nickname,
-                        message=packet.message,
-                    ),
-                )
-                return None
-            rejection = "That person could not receive your private message."
-        return rejection
-
     def _can_manage_checkpoint(self, client: ClientConnection, action: str) -> bool:
         """Check both operation authority and required preview visibility."""
 
@@ -3146,7 +2924,7 @@ class SignalingServer:
                 or (
                     payload.get("type") == "chat_message"
                     and isinstance(payload.get("message"), str)
-                    and self._is_private_chat_command(payload["message"])
+                    and is_private_command(payload["message"])
                 )
             )
             if isinstance(payload, dict) and payload.get("type") == "chat_submit":
@@ -3162,6 +2940,7 @@ class SignalingServer:
                         ),
                     )
             elif private_payload:
+                # Never log the body: the generic error below would quote it.
                 PACKET_LOGGER.warning("invalid private message from id=%s", client.id)
                 await self.delivery.send(
                     client,
@@ -3458,121 +3237,6 @@ class SignalingServer:
             await self.teleport_targets.handle(client, packet)
             return
 
-        if isinstance(packet, UpdateNicknamePacket):
-            if not self._client_has_permission(client, "profile.update_nickname"):
-                await self.delivery.send(
-                    client,
-                    NicknameResultPacket(
-                        type="nickname_result",
-                        accepted=False,
-                        requestedNickname=packet.nickname,
-                        effectiveNickname=client.nickname,
-                        reason="Not authorized to change nickname.",
-                    ),
-                )
-                return
-            try:
-                requested_nickname = normalize_nickname(packet.nickname)
-            except ValueError as exc:
-                await self.delivery.send(
-                    client,
-                    NicknameResultPacket(
-                        type="nickname_result",
-                        accepted=False,
-                        requestedNickname=packet.nickname,
-                        effectiveNickname=client.nickname,
-                        reason=str(exc),
-                    ),
-                )
-                return
-            old_nickname = client.nickname
-            if self._is_nickname_taken(requested_nickname, exclude_client_id=client.id):
-                await self.delivery.send(
-                    client,
-                    NicknameResultPacket(
-                        type="nickname_result",
-                        accepted=False,
-                        requestedNickname=requested_nickname,
-                        effectiveNickname=client.nickname,
-                        reason="Nickname already in use.",
-                    ),
-                )
-                return
-            if requested_nickname == old_nickname:
-                await self.delivery.send(
-                    client,
-                    NicknameResultPacket(
-                        type="nickname_result",
-                        accepted=True,
-                        requestedNickname=requested_nickname,
-                        effectiveNickname=client.nickname,
-                    ),
-                )
-                return
-            client.nickname = requested_nickname
-            if client.user_id:
-                self.auth_service.set_last_nickname(client.user_id, client.nickname)
-            if old_nickname == "user...":
-                LOGGER.info("user login id=%s nickname=%s", client.id, client.nickname)
-            else:
-                LOGGER.info(
-                    "nickname change id=%s old=%s new=%s",
-                    client.id,
-                    old_nickname,
-                    client.nickname,
-                )
-            await self.delivery.send(
-                client,
-                NicknameResultPacket(
-                    type="nickname_result",
-                    accepted=True,
-                    requestedNickname=requested_nickname,
-                    effectiveNickname=client.nickname,
-                ),
-            )
-            await self.delivery.broadcast(
-                BroadcastNicknamePacket(
-                    type="update_nickname", id=client.id, nickname=client.nickname
-                ),
-                exclude=client,
-            )
-            if old_nickname == "user...":
-                await self.delivery.broadcast(
-                    BroadcastChatMessagePacket(
-                        type="chat_message",
-                        message=f"{client.nickname} has logged in.",
-                        system=True,
-                    ),
-                    exclude=client,
-                )
-            else:
-                await self.delivery.broadcast(
-                    BroadcastChatMessagePacket(
-                        type="chat_message",
-                        message=f"{old_nickname} is now known as {client.nickname}.",
-                        system=True,
-                    ),
-                    exclude=client,
-                )
-            self_message = (
-                f"Welcome. Logged in as {client.nickname}."
-                if old_nickname == "user..."
-                else f"You are now known as {client.nickname}."
-            )
-            await self.delivery.send(
-                client,
-                BroadcastChatMessagePacket(
-                    type="chat_message",
-                    message=self_message,
-                    system=True,
-                ),
-            )
-            return
-
-        if isinstance(packet, ChatSubmitPacket):
-            await self._handle_chat_submission(client, packet)
-            return
-
         if isinstance(
             packet, (ItemAddPacket, ItemDuplicatePacket)
         ) and not self._consume_rate_limit(client, "item_changes"):
@@ -3640,104 +3304,6 @@ class SignalingServer:
             ),
             exclude=mover,
         )
-
-    def _chat_rejection(self, client: ClientConnection) -> str | None:
-        """Check current permission and quota before canonical compose parsing."""
-        if not self._client_has_permission(client, "chat.send"):
-            return "You are not allowed to send chat messages."
-        if not self._consume_rate_limit(client, "chat"):
-            return CHAT_RATE_LIMIT_MESSAGE
-        return None
-
-    async def _deliver_chat_packet(
-        self, client: ClientConnection, packet: ChatMessagePacket | PrivateMessagePacket
-    ) -> str | None:
-        """Deliver an authorized line exactly once through existing chat behaviors."""
-        if isinstance(packet, PrivateMessagePacket):
-            return await self._handle_private_message(client, packet)
-        if not await self._handle_chat_command(client, packet.message):
-            await self.delivery.broadcast(
-                BroadcastChatMessagePacket(
-                    type="chat_message",
-                    message=packet.message,
-                    senderId=client.id,
-                    senderNickname=client.nickname,
-                    system=False,
-                )
-            )
-        return None
-
-    async def _handle_chat_submission(
-        self, client: ClientConnection, packet: ChatSubmitPacket
-    ) -> None:
-        """Parse, resolve and deliver one compose request before acknowledging its draft."""
-        result = ChatSubmitResultPacket(requestId=packet.requestId, ok=False)
-        rejection = self._chat_rejection(client)
-        if rejection is not None:
-            result.message = rejection
-        else:
-            try:
-                submission = parse_chat_submission(
-                    packet.message,
-                    private_only=packet.privateOnly,
-                    target_id=packet.targetId,
-                )
-                result.private = submission.private
-                delivery: ChatMessagePacket | PrivateMessagePacket
-                if submission.private:
-                    target_id = submission.target_id
-                    if submission.nickname is not None:
-                        recipient, error = self._resolve_private_recipient(
-                            client, submission.nickname
-                        )
-                        if error is not None or recipient is None:
-                            raise ValueError(error or "That user is not online.")
-                        target_id = recipient.id
-                    if target_id is None:
-                        raise ValueError("Choose a recipient.")
-                    delivery = PrivateMessagePacket(
-                        type="private_message",
-                        targetId=target_id,
-                        message=submission.message,
-                    )
-                else:
-                    result.action = bool(
-                        re.match(r"^/me(?:\s|$)", submission.message, re.IGNORECASE)
-                    )
-                    delivery = ChatMessagePacket(
-                        type="chat_message", message=submission.message
-                    )
-                rejection = await self._deliver_chat_packet(client, delivery)
-                if rejection is not None:
-                    raise ValueError(rejection)
-                result.ok = True
-            except ValueError as exc:
-                result.message = str(exc)
-        await self.delivery.send(client, result)
-
-    def _resolve_private_recipient(
-        self, client: ClientConnection, nickname: str
-    ) -> tuple[ClientConnection | None, str | None]:
-        """Match one full current nickname using the shared canonical name rules."""
-        try:
-            wanted = nickname_key(normalize_nickname(nickname))
-        except ValueError as exc:
-            return None, str(exc)
-        matches = [
-            peer
-            for peer in self.clients.values()
-            if peer.authenticated
-            and peer.world_ready
-            and not peer.revoked
-            and nickname_key(peer.nickname) == wanted
-        ]
-        if not matches:
-            return None, "That user is not online."
-        if len(matches) > 1:
-            return None, "More than one user has that nickname."
-        if matches[0] is client:
-            return None, "Choose another person to send a private message."
-        return matches[0], None
 
     def _find_by_id(self, client_id: str) -> ClientConnection | None:
         """Resolve a client id to an active connection."""
