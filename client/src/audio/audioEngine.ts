@@ -491,7 +491,7 @@ export class AudioEngine {
       source.buffer = buffer;
       source.loop = loop;
       const instanceId = sourceRegistry(audioCtx).allocateId();
-      const renderer = createSourceRenderer(audioCtx, this.worldGainNode ?? sfxGainNode, sourcePosition.itemId ? 'item' : undefined, { id: instanceId, ownerId: sourcePosition.itemId ?? 'world', assetId: url, timelineId: instanceId, acousticAnchorId: sourcePosition.acousticAnchorId, environmentSelection: sourcePosition.environmentSelection, layer: sourcePosition.itemId ? 'item' : 'world' });
+      const renderer = createSourceRenderer(audioCtx, this.worldGainNode ?? sfxGainNode, sourcePosition.itemId ? 'item' : undefined, { id: instanceId, ownerId: sourcePosition.itemId ?? 'world', assetId: url, timelineId: instanceId, acousticAnchorId: sourcePosition.acousticAnchorId, environmentSelection: sourcePosition.environmentSelection, layer: 'world' });
       const { gain: gainNode, occlusionFilter, panner: pannerNode } = renderer;
       gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
       source.connect(sourceRendererInput(gainNode));

@@ -87,7 +87,7 @@ it('preserves item ownership from a leased event and completes the lease when it
   const playback = router.playSequence(['/owned.ogg'], { ...initialEvent, itemId: 'item-owner', acousticAdmission: 'accepted' });
   await vi.waitFor(() => expect(source.start).toHaveBeenCalledOnce());
   const registry = sourceRegistry(context as unknown as AudioContext);
-  expect([...registry.sources.values()].map(entry => [entry.ownerId, entry.layer])).toEqual([['item-owner', 'item']]);
+  expect([...registry.sources.values()].map(entry => [entry.ownerId, entry.layer])).toEqual([['item-owner', 'world']]);
   registry.releaseOwner('item-owner');
   await playback;
   expect(source.stop).toHaveBeenCalledOnce();

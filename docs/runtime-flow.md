@@ -499,7 +499,8 @@ shares a route only for compatible co-located instrument voices; held, releasing
 and drum voices retain independent envelopes/timbre and release the route only
 after the final voice ends. Other source anchors never mix before transmission.
 Final layer gains mute environmental tails, and individual voice listen volume
-and mute follow its environmental processing.
+and mute follow its environmental processing. Item-use and clock announcement
+samples keep item ownership and follow the World layer.
 
 Actor-local world feedback retains its emission environment and follows the
 common listener context, including context-only updates without active spatial
