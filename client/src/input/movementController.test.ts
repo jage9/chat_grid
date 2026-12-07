@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameMode } from '../state/gameState';
 import { setupKeyboardInputHandlers } from './keyboardController';
 import { createMovementController } from './movementController';
+import { climbCommand } from './mainCommandRouter';
+import { runGridCommand } from './mainModeCommands';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -19,9 +21,11 @@ function setup() {
   let granted = true;
   let policy = { walkMs: 200, climbUpMs: 1000, climbDownMs: 1000 };
   const send = vi.fn();
+  const denied = vi.fn();
   const input = createMovementController({
     state, send, now: () => now,
-    blocked: () => !state.running || state.mode !== 'normal' || document.activeElement !== canvas,
+    blocked: () => !state.running || state.mode !== 'normal',
+    hasMovementFocus: () => document.activeElement === canvas,
     policy: () => policy,
     fallbackInterval: () => 200, relativeToFacing: () => false, canClimb: () => granted,
   });
@@ -33,12 +37,15 @@ function setup() {
     closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
     canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(), onPointerContextMenu: vi.fn(),
     getModeKeyUpTarget: () => null, onModeKeyUp: vi.fn(), onReleaseAllKeys: input.clear,
-    onClimbKeyDown: input.pressClimb,
+    onClimbKeyDown: direction => {
+      const command = climbCommand[direction];
+      runGridCommand({ [command]: granted ? true : 'Climbing disabled.' }, command, () => input.requestClimb(direction), denied);
+    },
     pasteIntoActiveTextInput: () => false, updateStatus: vi.fn(), setReplaceTextOnNextType: vi.fn(),
   });
   canvas.focus();
   return {
-    state, send, input, canvas, other,
+    state, send, denied, input, canvas, other,
     at: (value: number) => { now = value; },
     grant: (value: boolean) => { granted = value; },
     policy: (value: typeof policy) => { policy = value; },
@@ -91,6 +98,19 @@ describe('climb key delivery through keyboard input and movement cadence', () =>
       expect(t.send).toHaveBeenCalledTimes(2);
       t.key('keyup', 'PageUp'); t.at(3000); t.input.update();
       expect(t.send).toHaveBeenCalledTimes(2);
+    } finally { t.cleanup(); }
+  });
+
+  it('applies the shared command denial to a keyboard climb before queueing it', () => {
+    const t = setup();
+    try {
+      t.grant(false);
+      t.key('keydown', 'PageUp');
+      t.key('keyup', 'PageUp');
+      expect(t.denied).toHaveBeenCalledExactlyOnceWith('Climbing disabled.');
+      t.grant(true);
+      t.at(3000); t.input.update();
+      expect(t.send).not.toHaveBeenCalled();
     } finally { t.cleanup(); }
   });
 
