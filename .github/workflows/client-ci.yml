@@ -44,3 +44,32 @@ jobs:
 
       - name: Test portable publish paths
         run: python ../deploy/tests/test_portable_publish.py
+
+      # Browser tests run real Chromium against a disposable local grid.
+      - name: Install uv
+        uses: astral-sh/setup-uv@v8.1.0
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version-file: server/.python-version
+
+      - name: Install locked grid dependencies
+        working-directory: server
+        run: uv sync --locked --no-dev
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser tests
+        run: npm run test:browser
+
+      - name: Upload browser traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-traces
+          path: client/test-results/
+          retention-days: 7

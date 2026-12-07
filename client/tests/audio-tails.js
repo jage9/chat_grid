@@ -9,15 +9,15 @@ const rate = 48000;
 let audition;
 const stage = (effect, value) => ({ effect, value, amount: 0, bypass: false });
 const location = { x: 0, y: 0, z: 0, acousticZoneId: 'floor:0', acousticAnchorId: 'sound:tail-test' };
-function rms(buffer, start, end) {
-  const data = buffer.getChannelData(0);
+function rms(buffer, start, end, channel = 0) {
+  const data = buffer.getChannelData(channel);
   const from = Math.floor(start * rate), to = Math.floor(end * rate);
   let energy = 0;
   for (let i = from; i < to; i++) energy += data[i] ** 2;
   return Math.sqrt(energy / (to - from));
 }
 
-async function render({ route, effects, cancel, sibling = false, centered = false, footstep = false, seconds = 2, lateWindow }) {
+async function render({ route, effects, cancel, sibling = false, centered = false, footstep = false, seconds = 2, lateWindow, sourceX = 0, overlap = false }) {
   const context = new OfflineAudioContext(2, rate * seconds, rate);
   let buffer;
   if (footstep) {
@@ -42,7 +42,8 @@ async function render({ route, effects, cancel, sibling = false, centered = fals
   const controller = new AbortController();
   let playback;
   if (centered) await audio.playLocalWorldSample('pulse', 1, {});
-  else playback = await audio.startOwnedSpatialSample('pulse', { ...location, itemId: 'pulse' }, location, 1, 20, controller.signal);
+  else playback = await audio.startOwnedSpatialSample('pulse', { ...location, x: sourceX, itemId: 'pulse' }, location, 1, 20, controller.signal);
+  const second = overlap && await audio.startOwnedSpatialSample('pulse', { ...location, itemId: 'second' }, location, 1, 20, new AbortController().signal);
   if (sibling) await audio.startOwnedSpatialSample('quiet', { ...location, itemId: 'quiet' }, location, 1, 20, new AbortController().signal);
   const pausedAt = buffer.duration + .05;
   const pause = context.suspend(pausedAt);
@@ -62,15 +63,17 @@ async function render({ route, effects, cancel, sibling = false, centered = fals
   const rendered = await rendering;
   if (footstep) audition = rendered;
   if (!sibling && !centered) await playback.finished;
+  if (second) await second.finished;
   const resourcesAfterRetirement = sourceRegistry(context).sources.size;
   // Offline contexts have finished their complete audio timeline. Explicitly
   // release silent siblings/centered test owners without waiting on wall timers.
   for (const owner of new Set([...sourceRegistry(context).sources.values()].map(source => source.ownerId))) sourceRegistry(context).releaseOwner(owner);
   environmentBusPool(context).dispose();
   return { duration: buffer.duration, liveAfterInput, early: rms(rendered, .05, Math.min(.18, buffer.duration)),
+    left: rms(rendered, .05, .18, 0), right: rms(rendered, .05, .18, 1),
     late: rms(rendered, ...(lateWindow ?? [
-      effects[0].effect === 'delay' ? (route === 'both' ? 1.01 : .51) : buffer.duration + .08,
-      effects[0].effect === 'delay' ? (route === 'both' ? 1 : .5) + Math.min(buffer.duration - .01, .18) : buffer.duration + .25])),
+      effects[0]?.effect === 'delay' ? (route === 'both' ? 1.01 : .51) : buffer.duration + .08,
+      effects[0]?.effect === 'delay' ? (route === 'both' ? 1 : .5) + Math.min(buffer.duration - .01, .18) : buffer.duration + .25])),
     resourcesAfterRetirement,
     resourcesAfterCleanup: sourceRegistry(context).sources.size };
 }
@@ -105,6 +108,12 @@ export async function runAudioTailChecks() {
     results.push({ case: `${route} ${effect} tail beyond 500 ms`,
       passed: result.late > .00001 && result.resourcesAfterRetirement === 0, ...result });
   }
+  const dry = await render({ route: 'none', effects: [], lateWindow: [.3, .5] });
+  const east = await render({ route: 'none', effects: [], sourceX: 5, lateWindow: [.3, .5] });
+  results.push({ case: 'source to the east plays louder on the right', passed: east.right > 1.5 * east.left && Math.abs(dry.left - dry.right) < dry.left * .05, ...east });
+  const overlapping = await render({ route: 'none', effects: [], overlap: true, lateWindow: [.3, .5] });
+  results.push({ case: 'overlapping samples sum and both retire', passed: overlapping.early > 1.5 * dry.early
+    && overlapping.late < .000001 && overlapping.resourcesAfterRetirement === 0, ...overlapping });
   document.querySelector('#results').textContent = JSON.stringify(results, null, 2);
   document.querySelector('#listen').disabled = false;
   return results;

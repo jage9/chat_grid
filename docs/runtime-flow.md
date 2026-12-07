@@ -28,6 +28,8 @@ Consider a player who has room for one more item. The grid offers **Add item**. 
 
 The [server test](../server/tests/test_command_palette.py) places the item, checks the updated menu and grant, then submits another placement. The [browser test](../client/src/network/messageHandlers.test.ts) consumes the [grant and denial](../client/src/input/commandAccess.fixture.json). The grid remains responsible for item-counting rules.
 
+The [editor browser test](../client/e2e/editor.spec.ts) runs this pattern end to end against a disposable grid: one admin opens the start-square editor, another changes settings, and the stale save is refused before the retry is accepted.
+
 Use this pattern when reviewing a shared feature. Change what the server offers while keeping the client input the same. Check what the player can select, what intent the client sends, and what the player hears or sees if the world changes before submission. Include each shortcut, menu or touch control that can reach the action. A client may skip controls it cannot render. An empty server offer stays empty.
 
 World Builder follows the same rule at the submenu level. The grid sends available categories in `welcome.uiDefinitions.builderCatalog.root` and replaces that list in `auth_permissions.builderMenu`. A client uses the latest list for category access. The server checks permission again when it receives an edit.
