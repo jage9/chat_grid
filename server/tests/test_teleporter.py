@@ -97,8 +97,7 @@ def test_teleporter_use_returns_server_teleport_intent(world) -> None:
     result = use_destination(item, "tester")
 
     assert result.teleport_destination == (4, 5, 40)
-    assert result.self_message == "You teleport to 4, 5, 40."
-    assert result.others_message == "tester teleports to 4, 5, 40."
+    assert result.result_text == "4, 5, 40"
 
 
 async def test_authoring_preserves_unfinished_teleporter_destinations(world) -> None:

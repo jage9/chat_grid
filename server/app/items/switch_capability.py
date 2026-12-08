@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 from .capabilities import ItemCapability, CapabilityActions
+from .use_text_capability import UseText
 from .helpers import parse_bool_like_or_none, toggle_bool_param
 from ..item_types import ItemUseResult
 from ..protocol_models.items import WorldItem
@@ -43,12 +44,15 @@ def switch_capability(
     )
 
 
+SWITCH_USE_TEXT = UseText("You turn {result} {item}.", "{actor} turns {result} {item}.")
+
+
 def toggle_enabled(item: WorldItem, nickname: str) -> ItemUseResult:
-    """Toggle the same accepted state and feedback for every switch-capable item."""
+    """Toggle the same accepted state for every switch-capable item; {result} is on or off."""
     next_enabled = toggle_bool_param(item.params, "enabled", default=True)
-    state_text = "on" if next_enabled else "off"
     return ItemUseResult(
-        self_message=f"You turn {state_text} {item.title}.",
-        others_message=f"{nickname} turns {state_text} {item.title}.",
+        self_message="",
+        others_message="",
         updated_params={**item.params, "enabled": next_enabled},
+        result_text="on" if next_enabled else "off",
     )

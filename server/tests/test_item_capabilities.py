@@ -122,13 +122,13 @@ def test_restored_shaft_placement_precedes_generic_carrier_recovery(world):
 def test_existing_items_share_actual_switch_action_and_emitter_validation(world):
     widget, radio = ITEM_MODULES["widget"], ITEM_MODULES["radio_station"]
     assert widget.use_item is toggle_enabled and radio.use_item is toggle_enabled
-    assert widget.COMPOSED_CAPABILITIES == ("emitter", "switch")
-    assert radio.COMPOSED_CAPABILITIES == ("switch", "playback", "timed")
+    assert widget.COMPOSED_CAPABILITIES == ("emitter", "switch", "use_text")
+    assert radio.COMPOSED_CAPABILITIES == ("switch", "playback", "timed", "use_text")
     actor = world.join("Builder")
     for kind in ("widget", "radio_station"):
         item = world.server.item_service.default_item(actor, kind)
         result = ITEM_MODULES[kind].use_item(item, actor.nickname)
-        assert result.self_message == f"You turn off {item.title}."
+        assert result.result_text == "off"
         assert result.updated_params["enabled"] is False
     widget_item = world.server.item_service.default_item(actor, "widget")
     radio_item = world.server.item_service.default_item(actor, "radio_station")

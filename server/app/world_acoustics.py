@@ -248,6 +248,18 @@ class WorldAcoustics:
             is not None
         )
 
+    def item_listeners(self, item: WorldItem) -> list[ClientConnection]:
+        """Return the active listeners an item's use sound would reach."""
+        source = self.item_source(item)
+        return [
+            listener
+            for listener in self.listener_candidates(
+                expanded(source.bounds, source.radius)
+            )
+            if self._active_listener(listener)
+            and source.admission_point(acoustic_point(listener)) is not None
+        ]
+
     def item_has_listener(self, item: WorldItem) -> bool:
         """Use local listener buckets before allocating producer playback/metadata work."""
         source = self.item_source(item)

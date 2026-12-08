@@ -8,6 +8,7 @@ from ..protocol_models.common import COORDINATE_LIMIT
 from ..protocol_models.items import WorldItem
 from ..item_types import ItemUseResult
 from .capabilities import CapabilityActions, ItemCapability
+from .use_text_capability import UseText
 
 DEFAULT_DESTINATION = "0, 0, 0"
 MAX_DESTINATION_LENGTH = 100
@@ -56,12 +57,17 @@ def validate_update(item: WorldItem, next_params: dict) -> dict:
 def use_destination(item: WorldItem, nickname: str) -> ItemUseResult:
     """Request the shared transition to the item's current authored destination."""
     destination = parse_destination(item.params.get("destination", DEFAULT_DESTINATION))
-    text = format_destination(destination)
     return ItemUseResult(
-        self_message=f"You teleport to {text}.",
-        others_message=f"{nickname} teleports to {text}.",
+        self_message="",
+        others_message="",
         teleport_destination=destination,
+        result_text=format_destination(destination),
     )
+
+
+DESTINATION_USE_TEXT = UseText(
+    "You teleport to {result}.", "{actor} teleports to {result}."
+)
 
 
 def destination_capability() -> ItemCapability:

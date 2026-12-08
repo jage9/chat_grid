@@ -18,7 +18,10 @@
       "emitLoopDelay",
       "emitEffects",
       "directional",
-      "facing"
+      "facing",
+      "useTextSelf",
+      "useTextOthers",
+      "useTextScope"
     ],
     "propertyMetadata": {
       "title": {
@@ -47,6 +50,9 @@
       "emitEffects": [],
       "emitSound": "",
       "enabled": true,
+      "useTextSelf": "You turn {result} {item}.",
+      "useTextOthers": "{actor} turns {result} {item}.",
+      "useTextScope": "nearby",
       "useSound": ""
     },
     "editorFields": [
@@ -89,6 +95,21 @@
         "id": "emitRange",
         "value": 15,
         "displayValue": "15"
+      },
+      {
+        "id": "useTextSelf",
+        "value": "You turn {result} {item}.",
+        "displayValue": "You turn {result} {item}."
+      },
+      {
+        "id": "useTextOthers",
+        "value": "{actor} turns {result} {item}.",
+        "displayValue": "{actor} turns {result} {item}."
+      },
+      {
+        "id": "useTextScope",
+        "value": "nearby",
+        "displayValue": "nearby"
       }
     ]
   },
@@ -111,7 +132,10 @@
       "emitEffects": [],
       "emitSound": "",
       "enabled": false,
-      "useSound": ""
+      "useSound": "",
+      "useTextSelf": "You turn {result} {item}.",
+      "useTextOthers": "{actor} turns {result} {item}.",
+      "useTextScope": "nearby"
     },
     "editorFields": [
       {
@@ -153,6 +177,21 @@
         "id": "emitRange",
         "value": 15,
         "displayValue": "15"
+      },
+      {
+        "id": "useTextSelf",
+        "value": "You turn {result} {item}.",
+        "displayValue": "You turn {result} {item}."
+      },
+      {
+        "id": "useTextOthers",
+        "value": "{actor} turns {result} {item}.",
+        "displayValue": "{actor} turns {result} {item}."
+      },
+      {
+        "id": "useTextScope",
+        "value": "nearby",
+        "displayValue": "nearby"
       }
     ]
   },
@@ -202,7 +241,10 @@
       "emitEffects": [],
       "emitSound": "",
       "enabled": false,
-      "useSound": ""
+      "useSound": "",
+      "useTextSelf": "You turn {result} {item}.",
+      "useTextOthers": "{actor} turns {result} {item}.",
+      "useTextScope": "nearby"
     },
     "editorFields": [
       {
@@ -244,6 +286,21 @@
         "id": "emitRange",
         "value": 15,
         "displayValue": "15"
+      },
+      {
+        "id": "useTextSelf",
+        "value": "You turn {result} {item}.",
+        "displayValue": "You turn {result} {item}."
+      },
+      {
+        "id": "useTextOthers",
+        "value": "{actor} turns {result} {item}.",
+        "displayValue": "{actor} turns {result} {item}."
+      },
+      {
+        "id": "useTextScope",
+        "value": "nearby",
+        "displayValue": "nearby"
       }
     ]
   }

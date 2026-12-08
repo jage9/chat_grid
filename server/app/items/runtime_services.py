@@ -52,6 +52,7 @@ class RuntimeServices:
     request_state_save: Callable[[], None]
     broadcast_item: Callable[[WorldItem], Coroutine[Any, Any, None]]
     send_result: Callable[..., Coroutine[Any, Any, None]]
+    send_item_text: Callable[..., Coroutine[Any, Any, None]]
     get_client_by_id: Callable[[str], ClientConnection | None]
     iter_clients: Callable[[], Iterable[ClientConnection]]
     get_sound_source: Callable[[WorldItem], tuple[int, int, int, str]]
@@ -102,6 +103,7 @@ def runtime_services(host: ItemRuntime) -> RuntimeServices:
         request_state_save=host.request_state_save,
         broadcast_item=host.broadcast_item,
         send_result=host.send_result,
+        send_item_text=host.send_item_text,
         get_client_by_id=host.get_client_by_id,
         iter_clients=host.iter_clients,
         get_sound_source=host.get_sound_source,

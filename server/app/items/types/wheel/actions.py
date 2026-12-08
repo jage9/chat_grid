@@ -24,8 +24,9 @@ def use_item(item: WorldItem, nickname: str) -> ItemUseResult:
         )
     landed = str(random.choice(spaces))  # nosec B311
     return ItemUseResult(
-        self_message=f"You spin {item.title}.",
-        others_message=f"{nickname} spins {item.title}.",
+        self_message="",
+        others_message="",
         delayed_self_message=landed,
         delayed_others_message=landed,
+        result_text=landed,
     )

@@ -20,6 +20,22 @@ Pickup, carrying, handing and drop translate the widget's bounds together. A dro
 
 Duplicate here is available to users with item creation permission for every ground item or item they hold. Ground items can be duplicated remotely from the item list or map. The new item appears on the caller's square, belongs to the caller and copies the source's current saved authoring properties. It has its own identity, initial revision, timestamps and independent saved piano recording. Carrying, active playback and elevator travel state start fresh. Editing or deleting either item leaves the other intact. The normal ownership cap, footprint validation and creation rate limit apply.
 
+## Use text and who hears it
+
+Wheels, dice, widgets, radios and teleporters have editable use text. **Use text (you)** is what the user reads. **Use text (others)** is what other players read. The wheel also has **Result text**, which is announced when it stops. New and saved items start with the type's own wording, so the fields show working examples, and each field's help repeats its default.
+
+Templates can include `{actor}` for the user's name, `{item}` for the item's name and `{result}` for the outcome: the wheel's landed space, the dice values and total, `on` or `off` for widgets and radios, and a teleporter's destination. Other text in braces stays as written. Each template holds up to 255 characters.
+
+Leave **Use text (others)** empty to keep uses private to the user. A private wheel announces its result only to the spinner.
+
+**Who hears it** chooses the other players who read the use text:
+
+- **Nearby** (default) reaches players within the item's sound range, measured to the nearest square of a broad item or from the carrier of a held item. These are the players who hear its use sound.
+- **Region** reaches players who share a named region with the item. Outside every region it reaches nearby players.
+- **Everyone** reaches the whole grid.
+
+Use and secondary-use messages from other item types, such as the piano and a radio's now-playing report, reach nearby players.
+
 This is behavior-focused documentation for item types and their defaults.
 
 ## Shared Item Behavior
@@ -89,7 +105,7 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
   - `directional=true`
 
 ### Use
-- `use` toggles `enabled` on/off and broadcasts chat status.
+- `use` toggles `enabled` on/off and tells nearby players, using the radio's use text.
 - `secondary use` reports now-playing metadata (`Playing <song> from <station>`), or `<title> is off` when disabled.
 - A radio with a playlist offers Next station or track, Previous station or track, Repeat, and Shuffle in its item actions. These are shared controls for anyone who can operate the radio. Other radios can use the same playlist with their own selections.
 
@@ -116,7 +132,7 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
   - `directional=false`
 
 ### Use
-- Rolls `number` dice with `sides` sides and reports values + total.
+- Rolls `number` dice with `sides` sides and reports the values, plus the total for more than one die, using the dice's use text.
 
 ### Validation
 - `sides`: integer `1..100`
@@ -136,8 +152,8 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
   - `directional=false`
 
 ### Use
-- Announces spin immediately.
-- Result is sent after delay.
+- Announces the spin immediately using the wheel's use text.
+- Announces **Result text** after a delay to the user and to the players who heard the spin.
 
 ### Validation
 - `spaces`: comma-delimited values
@@ -208,7 +224,7 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
   - `emitLoopDelay=0`
 
 ### Use
-- `use` toggles `enabled` on/off and plays `useSound` when configured.
+- `use` toggles `enabled` on/off, reports it with the widget's use text, and plays `useSound` when configured.
 
 ### Validation
 - `enabled`: boolean or on/off style input
