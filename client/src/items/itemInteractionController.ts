@@ -2,6 +2,7 @@ import type { SelectionContext } from './itemSelection';
 import { ItemSelection } from './itemSelection';
 import { createMenuCursor } from '../input/menuCursor';
 import { createOwnedInteraction } from '../input/ownedInteraction';
+import { createPendingAnnouncement } from '../input/pendingAnnouncement';
 import type { ConfirmationRequest } from '../input/confirmationController';
 import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
 import type { WorldItem } from '../state/gameState';
@@ -89,6 +90,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   let itemManagementTargetAction: ItemManagementTargetAction | null = null;
   let itemManagementReturnMode: GameMode | null = null;
   let itemPropertiesShowAll = false;
+  const loadingTargets = createPendingAnnouncement(deps.updateStatus);
 
   const managementRows = () => itemManagementOptions.map(option => ({ ...option, id: option.action }));
   const targetRows = () => itemManagementTransferTargets.map(target => ({ ...target, id: target.userId, label: transferTargetLabel(target) }));
@@ -117,6 +119,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   }
 
   function resetItemManagementTargetSelection(): void {
+    loadingTargets.cancel();
     itemManagementTransferTargets = [];
     targetNavigation.reset();
     itemManagementTargetAction = null;
@@ -219,7 +222,8 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     deps.signalingSend(action === 'hand'
       ? { type: 'item_hand_targets', itemId: item.id }
       : { type: 'item_transfer_targets', itemId: item.id });
-    deps.updateStatus('Loading users...');
+    loadingTargets.start('Loading users...', () => deps.state.ui.mode === 'itemManageOptions'
+      && itemManagementSelectedItemId === item.id && itemManagementTargetAction === action);
     deps.sfxUiBlip();
   }
 
@@ -305,6 +309,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     ) {
       return;
     }
+    loadingTargets.cancel();
     if (!getManagementActionItem(message.itemId, action)) {
       closeItemManagement(itemManagementReturnMode ?? 'normal');
       return;

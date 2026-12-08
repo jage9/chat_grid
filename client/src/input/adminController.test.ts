@@ -63,6 +63,30 @@ it('uses projected role-name limits, retains a denied draft, and announces accep
   expect(deps.signalingSend.mock.lastCall![0].type).toBe('admin_roles_list');
 });
 
+it('speaks role creation progress only while the grid is slow to answer', () => {
+  vi.useFakeTimers();
+  try {
+    const deps = createDeps(), controller = createAdminController(deps), catalog = roleCatalog();
+    receiveRoles(controller, deps, catalog); catalog.roles.forEach(() => controller.handleAdminRoleListModeInput('ArrowDown', 'ArrowDown'));
+    const create = (name: string) => {
+      controller.handleAdminRoleListModeInput('Enter', 'Enter'); deps.state.nicknameInput = name;
+      controller.handleAdminRoleNameEditModeInput('Enter', 'Enter', false);
+      return deps.signalingSend.mock.lastCall![0].requestId as string;
+    };
+    const fast = create('fast');
+    vi.advanceTimersByTime(100);
+    controller.handleAdminActionResult({ type: 'admin_action_result', action: 'role_create', requestId: fast, ok: false, message: 'Role exists.' });
+    controller.handleAdminRoleNameEditModeInput('Escape', 'Escape', false);
+    vi.advanceTimersByTime(1000);
+    expect(deps.updateStatus).not.toHaveBeenCalledWith('Creating role fast...');
+    create('slow');
+    vi.advanceTimersByTime(499);
+    expect(deps.updateStatus).not.toHaveBeenCalledWith('Creating role slow...');
+    vi.advanceTimersByTime(1);
+    expect(deps.updateStatus).toHaveBeenLastCalledWith('Creating role slow...');
+  } finally { vi.useRealTimers(); }
+});
+
 it('retires role-name editing and its late mutation when the root grant is revoked', () => {
   const deps = createDeps(), controller = createAdminController(deps), catalog = roleCatalog();
   receiveRoles(controller, deps, catalog); catalog.roles.forEach(() => controller.handleAdminRoleListModeInput('ArrowDown', 'ArrowDown'));
