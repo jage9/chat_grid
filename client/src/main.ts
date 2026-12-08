@@ -2087,7 +2087,8 @@ function useItemCommand(): void {
     if (chooseDoorOrItem(false)) return;
     const usable = getUsableInteractionItems();
     if (usable.length === 0) {
-      updateStatus('No usable items here.');
+      // An item here that offers no use differs from an empty square.
+      updateStatus(getCurrentInteractionItems().length > 0 ? 'You cannot use this item.' : 'No usable items here.');
       audio.sfxUiCancel();
       return;
     }
@@ -2104,7 +2105,7 @@ function secondaryUseItemCommand(): void {
     if (chooseDoorOrItem(true)) return;
     const usable = getUsableInteractionItems(true);
     if (usable.length === 0) {
-      updateStatus('No usable items here.');
+      updateStatus('No secondary action available.');
       audio.sfxUiCancel();
       return;
     }

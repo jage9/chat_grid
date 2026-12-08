@@ -18,6 +18,8 @@ from app.runtime_tasks import RuntimeTasks
 from app.spatial_volumes import Bounds
 from app.world_audio_sources import item_sources
 
+from .test_item_rules import usable_rules
+
 
 async def test_radio_refresh_runs_for_closed_cabin_listener_before_opening(
     make_world, monkeypatch
@@ -163,6 +165,7 @@ async def test_real_item_use_producer_retains_zero_path_until_wall_opens(make_wo
     listener = world.join("Listener", x=0, y=0)
     actor = world.join("Actor", x=2, y=0)
     item = world.server.item_service.default_item(actor, "widget")
+    item.params["rules"] = usable_rules(actor)
     item.params["useSound"] = "/sounds/wall.ogg"
     world.server.item_service.add_item(item)
     wall = world.server.structure_service.add_wall(

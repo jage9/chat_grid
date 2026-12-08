@@ -208,6 +208,15 @@ class RuleEngine:
         self.runtime.request_state_save()
         await self.runtime.broadcast_item(item)
 
+    def offers(self, item: WorldItem, trigger: str) -> bool:
+        """Whether an enabled rule with actions runs on this trigger, whatever its conditions."""
+        return any(
+            rule.get("enabled", True)
+            and rule["when"]["kind"] == trigger
+            and rule["actions"]
+            for rule in item.params.get("rules", [])
+        )
+
     def setting_is_on(self, item: WorldItem, key: str) -> bool | None:
         """The current state of one of the item's on/off settings, or None."""
         if key not in {field["id"] for field in switch_fields(item)}:

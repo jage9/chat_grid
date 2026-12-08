@@ -13,6 +13,8 @@ from app.models import (
 from app.world_events import WorldEvent, WorldEvents, RuntimeSubscription
 from app.world_restore import reconcile_world_restore
 
+from .test_item_rules import usable_rules
+
 
 async def test_observers_are_ordered_and_failure_or_release_cannot_skip_other_owners(
     caplog,
@@ -249,6 +251,7 @@ async def test_item_scopes_are_retired_without_recipients_and_uses_only_after_ac
     server = world.server
     actor = world.join("Actor")
     item = server.item_service.default_item(actor, "widget")
+    item.params["rules"] = usable_rules(actor)
     server.item_service.add_item(item)
     received = []
 

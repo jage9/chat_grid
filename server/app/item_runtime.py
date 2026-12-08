@@ -36,6 +36,7 @@ from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
 from .item_text import present_use
 from .item_rules.editor import RulesEditor
 from .item_rules.engine import PRESET_AUTHOR, RuleEngine
+from .items.switch_capability import quiet_use
 from .items.use_text_capability import DEFAULT_USE_TEXT_SCOPE
 from .item_mutations import AuthoredSnapshot, commit_item_mutation
 from .item_targets import items_at_position, nearby_items
@@ -727,8 +728,9 @@ class ItemRuntime:
             and "usable" in item.capabilities
             and self.client_has_permission(client, "item.use")
         ):
-            add("use")
-            if get_item_interaction_metadata(item.type).get("secondaryUse"):
+            if self.has_use_action(item):
+                add("use")
+            if self.has_secondary_action(item):
                 add("secondary_use")
             playback = self.sound_playback(item)
             if playback is not None and playback.kind == "playlist":
@@ -1534,6 +1536,23 @@ class ItemRuntime:
             None,
         )
 
+    def has_use_action(self, item: WorldItem) -> bool:
+        """Whether using the item does something: its own use or a Used rule.
+
+        A use sound alone is not an action. Offers and uses share this check.
+        """
+        if self._hooks(item.type).handle_use is not None:
+            return True
+        if get_item_type_handler(item.type).use is not quiet_use:
+            return True
+        return self.rules.offers(item, "used")
+
+    def has_secondary_action(self, item: WorldItem) -> bool:
+        """Whether the item has its own secondary action or a Secondary use rule."""
+        if get_item_interaction_metadata(item.type).get("secondaryUse"):
+            return True
+        return self.rules.offers(item, "secondary_used")
+
     async def _handle_use(
         self, client: ClientConnection, packet: ItemUsePacket
     ) -> None:
@@ -1565,6 +1584,11 @@ class ItemRuntime:
                 "use",
                 "You are already in a teleport transition.",
                 use_item.id,
+            )
+            return
+        if not self.has_use_action(use_item):
+            await self.send_result(
+                client, False, "use", "You cannot use this item.", use_item.id
             )
             return
         runtime = self._hooks(use_item.type)
@@ -1716,13 +1740,18 @@ class ItemRuntime:
             return
         handler = get_item_type_handler(secondary_item.type)
         if handler.secondary_use is None:
-            await self.send_result(
-                client,
-                False,
-                "secondary_use",
-                f"No secondary action for {secondary_item.title}.",
-                secondary_item.id,
-            )
+            if not self.rules.offers(secondary_item, "secondary_used"):
+                await self.send_result(
+                    client,
+                    False,
+                    "secondary_use",
+                    "No secondary action available.",
+                    secondary_item.id,
+                )
+                return
+            # A rule-only secondary action: the rules say what happens.
+            await self.send_result(client, True, "secondary_use", "", secondary_item.id)
+            self.rules.fire("secondary_used", secondary_item, client, "")
             return
         before = AuthoredSnapshot.capture(secondary_item)
         try:
