@@ -789,3 +789,63 @@ async def test_switch_setting_changes_the_item_like_an_edit(world: World):
     item.params["rules"] = [rule([broken], author=owner.user_id)]
     await use(world, owner, item)
     assert item.title != "True"
+
+
+async def test_rule_changes_to_a_shown_variable_reach_watchers_without_a_new_version(
+    world: World,
+):
+    from app.models import ItemUpsertPacket
+
+    from .test_item_rules_editor import Editor
+
+    owner = world.join("Owner", x=20, y=20)
+    watcher = world.join("Watcher", x=40, y=40)
+    counter = place(
+        world,
+        owner,
+        ruleVariables=[
+            {"name": "count", "valueType": "number", "initial": 0, "shown": True},
+            {"name": "hidden", "valueType": "number", "initial": 0},
+        ],
+        rules=[
+            rule(
+                [
+                    {
+                        "kind": "set_variable",
+                        "args": {"name": "count", "operation": "add", "value": "1"},
+                    },
+                    {"kind": "wait", "args": {"seconds": 5}},
+                ]
+            )
+        ],
+    )
+    version = counter.version
+
+    def watched() -> list:
+        return [
+            next(
+                f["value"]
+                for f in packet.item.editorFields or []
+                if f["id"] == "var:count"
+            )
+            for packet in world.transport.packets_of_type(watcher, ItemUpsertPacket)
+            if packet.item.id == counter.id
+        ]
+
+    world.transport.clear()
+    await world.server._handle_message(
+        owner, json.dumps({"type": "item_use", "itemId": counter.id})
+    )
+    # Visible before the firing's Wait ends, with the authored version unchanged.
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert watched() == [1]
+    assert counter.version == version
+
+    world.transport.clear()
+    editor = Editor(world, owner, counter)
+    await editor.open()
+    await editor.choose("Variables")
+    await editor.choose("Reset")
+    assert watched() == [0]
+    assert counter.version == version

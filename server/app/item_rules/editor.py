@@ -880,6 +880,7 @@ class RulesEditor:
                 pair for pair in other.rule_visits if pair[0] != item.id
             }
         self.runtime.request_state_save()
+        await self.runtime.rules.publish_shown(item)
         return self._variables_result(item, state, message="Values and memory reset.")
 
     # Field changes

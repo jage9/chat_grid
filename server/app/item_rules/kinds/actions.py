@@ -22,7 +22,9 @@ async def _play_sound(ctx: RuleContext, args: Args) -> None:
 
 
 async def _set_variable(ctx: RuleContext, args: Args) -> None:
-    ctx.engine.change_variable(ctx, args["name"], args["operation"], args["value"])
+    await ctx.engine.change_variable(
+        ctx, args["name"], args["operation"], args["value"]
+    )
 
 
 async def _switch(ctx: RuleContext, args: Args) -> None:
