@@ -138,7 +138,7 @@ KINDS = (
                 "label": "Seconds",
                 "tooltip": "How long to pause.",
                 "valueType": "number",
-                "range": {"min": 0.5, "max": MAX_WAIT_SECONDS, "step": 0.5},
+                "range": {"min": 0.1, "max": MAX_WAIT_SECONDS, "step": 0.1},
                 "default": 1,
             },
         ),
