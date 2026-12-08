@@ -7,9 +7,7 @@ async function openRules(page: Page) {
   await page.keyboard.press('r');
   await expect(status(page)).toHaveText('Rules');
   await page.keyboard.press('Enter');
-  await expect(status(page)).toHaveText(/^Rules for Magic 8-ball. Watch rule traces, off$/);
-  await page.keyboard.press('ArrowDown');
-  await expect(status(page)).toHaveText('Add rule');
+  await expect(status(page)).toHaveText(/^Rules for Magic 8-ball. Add rule$/);
 }
 
 /** Earlier specs share this world and may demote tester; make tester an admin again. */
