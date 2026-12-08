@@ -116,6 +116,8 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   await expect.poll(app.spoken).toEqual(expect.arrayContaining(['The ball glows for tester', 'Ask again.']));
 
   // A variable shown in properties is listed with the item's own settings.
+  // Let the 8-ball's delayed answer arrive first so it cannot cover a later reading.
+  await expect.poll(async () => (await app.spoken()).some(line => line.startsWith('The 8-ball says'))).toBe(true);
   await openRules(builder);
   await pressUntil(builder, 'v', /^Variables, 0$/);
   await builder.keyboard.press('Enter');
