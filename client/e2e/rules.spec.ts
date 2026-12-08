@@ -134,6 +134,8 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   await builder.keyboard.press('Escape');
   await expect(builder.locator('#gameCanvas')).toBeFocused();
   await builder.keyboard.press('o');
+  // The property list opens on its first row before we search it.
+  await expect(status(builder)).toHaveText(/^title: Magic 8-ball/);
   await pressUntil(builder, 'v', 'var1: 0');
   // Adjusting it goes through the grid like any other setting.
   await builder.keyboard.press('ArrowRight');
