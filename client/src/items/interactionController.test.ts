@@ -40,7 +40,7 @@ describe('server-authored ordinary interactions', () => {
       entry('a', []), entry('b', [{ id: 'up', label: 'Move up', action: move('up') }, remove]),
     ] });
     t.input('ArrowDown');
-    expect(t.controller.commands().map(command => [command.label, command.shortcut])).toEqual([['Move up', 'Alt+ArrowUp'], ['Delete', '']]);
+    expect(t.controller.commands().map(command => [command.label, command.shortcut])).toEqual([['Move up', 'Alt Up Arrow'], ['Delete', '']]);
     // The last entry cannot move down; Alt+Up sends the grid's move.
     t.controller.handleInput(t.state.ui.mode, { code: 'ArrowDown', key: '', shiftKey: false, ctrlKey: false, altKey: true });
     expect(t.status).toHaveBeenLastCalledWith('It cannot move further.');

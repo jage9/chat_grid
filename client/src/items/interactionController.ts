@@ -178,7 +178,7 @@ export function createInteractionController(deps: Deps) {
     // The selected entry's own actions come first, then the screen's.
     const selected = offered.rows[navigation().index];
     const menu = (selected?.menu ?? []).map(entry => ({ id: `menu:${entry.id}`, label: entry.label, tooltip: entry.tooltip,
-      shortcut: entry.id === 'up' ? 'Alt+ArrowUp' : entry.id === 'down' ? 'Alt+ArrowDown' : '', section: selected!.label,
+      shortcut: entry.id === 'up' ? 'Alt Up Arrow' : entry.id === 'down' ? 'Alt Down Arrow' : '', section: selected!.label,
       run: () => { if (view === offered && !pending) send(entry.action); } }));
     return [...menu, ...view.commands.map(row => ({ id: row.id, label: row.label, tooltip: row.tooltip, shortcut: row.shortcut, section: offered.title, run: () => { if (view === offered && view.commands.includes(row)) send(row.action); } }))];
   }

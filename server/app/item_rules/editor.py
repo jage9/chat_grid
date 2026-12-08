@@ -389,7 +389,7 @@ class RulesEditor:
         rows.append(
             self._field_row("watch", WATCH, client.rule_watch == item.id, act("watch"))
         )
-        return self._view("rules.list", f"Rules for {item.title}", rows, back=None)
+        return self._view("rules.list", "Rules", rows, back=None)
 
     async def _do_watch(
         self, client, item, state, data, value
