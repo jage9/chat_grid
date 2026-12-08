@@ -43,6 +43,7 @@ async def test_presets_are_offered_and_create_their_configured_item(world: World
         ("coin", "widget"),
         ("dice", "widget"),
         ("magic_8_ball", "widget"),
+        ("sign", "widget"),
         ("switch", "widget"),
         ("wheel", "widget"),
     ]
@@ -61,7 +62,7 @@ async def test_unknown_or_mismatched_preset_is_refused(world: World):
     builder = world.join("Builder", x=20, y=20)
     before = len(world.server.items)
     assert not (await add(world, builder, "widget", "jukebox")).ok
-    assert not (await add(world, builder, "sign", "coin")).ok
+    assert not (await add(world, builder, "clock", "coin")).ok
     assert len(world.server.items) == before
 
 

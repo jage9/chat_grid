@@ -15,7 +15,7 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 ```json
 {
   "id": "string",
-  "type": "radio_station | clock | widget | piano | elevator | teleporter | sign | whiteboard",
+  "type": "radio_station | clock | widget | piano | elevator | teleporter | whiteboard",
   "title": "string",
   "x": 0,
   "y": 0,
@@ -46,7 +46,7 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 - Handing an item updates `carrierId`, position, update audit fields, and version without changing ownership. The server checks range, floor, online status, carrying capacity, and pickup permissions both when listing recipients and when handing it over. Ownership transfer applies to ground items anywhere in the world and items held by the sender. It leaves position and carrier unchanged. The recipient’s ownership quota applies independently of how many items they carry or where they are.
 - `createdBy` / `updatedBy` are stable user IDs. `item_add` is rejected once the user owns `items.max_items_per_user` items by `createdBy` (default `500`).
 - `createdByName` / `updatedByName` are display-name snapshots used for inspect/readout text.
-- `useCooldownMs`: global per item type (`radio_station=1000`, `clock=1000`, `widget=1000`, `piano=1000`), not per-instance editable.
+- `useCooldownMs`: per item type (`radio_station=1000`, `clock=1000`, `widget=1000`, `piano=1000`). A widget stores its own in `params.useCooldownMs`, editable as **Use cooldown**, 0 to 60,000 milliseconds in steps of 100.
 - `emitRange`: global spatial range default per item type (`radio_station=10`, `clock=10`, `widget=15`, `piano=15`).
   - `radio_station` can override this per instance via `params.emitRange` (`5..20`).
 - `directional`: global directional attenuation flag per item type (`radio_station=true`, others `false`). Types with shared emitter controls can override it per instance via `params.directional`.
@@ -58,7 +58,7 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 ```json
 {
   "id": "string",
-  "type": "radio_station | clock | widget | piano | elevator | teleporter | sign | whiteboard",
+  "type": "radio_station | clock | widget | piano | elevator | teleporter | whiteboard",
   "title": "string",
   "x": 0,
   "y": 0,
@@ -91,7 +91,7 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 
 The whiteboard's `useSound` is `sounds/whiteboard.ogg`. The server plays it once after accepting an addition or replacement. Opening the reader or editor, erasing a message, and rejected writes do not play it.
 
-Signs store their text in `params.text`, initially an empty string, with a 1,000-character maximum. Whiteboards store an ordered `params.entries` list, initially empty. Each entry has a stable `id` and nonblank `text` of at most 255 characters. The server assigns the ID on append and erases by ID so concurrent changes cannot shift an erasure to another message. A board holds at most 20 entries.
+A sign is a widget preset that keeps its text in the shown `text` rule variable. Whiteboards store an ordered `params.entries` list, initially empty. Each entry has a stable `id` and nonblank `text` of at most 255 characters. The server assigns the ID on append and erases by ID so concurrent changes cannot shift an erasure to another message. A board holds at most 20 entries.
 
 ### Use text params (`widget`, `radio_station`, `teleporter`)
 
@@ -120,7 +120,7 @@ A variable is `{"name", "valueType", "initial"}` with `valueType` `number` (opti
 
 Rule templates replace `{actor}`, `{item}`, `{result}` and `{var:name}`.
 
-### Shared emitter params (all types except `radio_station`, `sign`, and `whiteboard`)
+### Shared emitter params (all types except `radio_station` and `whiteboard`)
 
 The server composes these defaults and controls into eligible plugins: `emitSound` (type default: clock ticking, teleporter whirr, or empty), `emitVolume=100`, `emitRange` (type default), `emitSoundSpeed=50`, `emitSoundTempo=50`, `emitInitialDelay=0`, `emitLoopDelay=0`, `emitEffects=[]`, `directional` (type default), and `facing=0`. Authored type defaults take precedence. Loading saved items fills missing parameters from the current type defaults; explicit saved values, including empty sounds and zero volume, take precedence. Changing volume does not clear the sound.
 

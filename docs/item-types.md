@@ -2,7 +2,7 @@
 
 ## Signs and whiteboards
 
-Add a **Sign** for text that visitors can read with Enter. A new sign is blank. Its owner, or someone with permission to edit any item, can set up to 1,000 characters in the ordinary item property editor. Reading a sign announces its text only to the reader.
+Add the **Sign** preset for text that visitors can read with Enter. A sign is a widget whose text is a **text** variable shown in its properties, right after its description. A new sign is blank and reads "This sign is blank." Its owner, or someone with permission to edit any item, can set up to 4,000 characters there. Its rules read the text only to the reader. Signs saved as the old sign type load as this preset, keeping their title, description, text and rules.
 
 Add a **Whiteboard** for up to 20 shared messages of 255 characters each. Messages appear in insertion order. Enter opens the list and reads one row. Anyone permitted to use the board can add, replace, or erase a message, including one written by another user. Replacing a message keeps its position. The **Add message** row appears whenever a slot is available, including on an empty board. The board must still be accessible when a change is submitted. The item title uses normal ownership permissions.
 
@@ -74,7 +74,7 @@ Rules let an item respond in new ways without a new item type. A rule reads "whe
 
 ## Presets
 
-The add-item list shows presets after the base types. A preset is a base type with a ready-made title, settings, variables and rules, edited like any other item of that type. **Switch**, **Wheel**, **Coin**, **Magic 8-ball** and **Dice** are widgets whose rules decide what a use does. A wheel, coin or 8-ball keeps its choices in a **spaces** variable shown in its properties; its rule waits three seconds, picks one and tells the spinner and the others. The coin plays `/sounds/coin.ogg`. Dice show **number** and **sides** in their properties and announce each roll with the total. Preset rules run without an author until someone saves an edit to them and becomes their author. Duplicating an item keeps its unedited preset rules even when the copier may not write rules. A world saved with the retired wheel and dice types loads them as these presets, keeping their wording, sounds, choices, dice and rules.
+The add-item list shows presets after the base types. A preset is a base type with a ready-made title, settings, variables and rules, edited like any other item of that type. **Switch**, **Sign**, **Wheel**, **Coin**, **Magic 8-ball** and **Dice** are widgets whose rules decide what a use does. Each widget has a **Use cooldown**, one second by default; the Wheel starts at four seconds and the Magic 8-ball at three. A wheel, coin or 8-ball keeps its choices in a **spaces** variable shown in its properties; its rule waits three seconds, picks one and tells the spinner and the others. The coin plays `/sounds/coin.ogg`. Dice show **number** and **sides** in their properties and announce each roll with the total. Preset rules run without an author until someone saves an edit to them and becomes their author. Duplicating an item keeps its unedited preset rules even when the copier may not write rules. A world saved with the retired wheel and dice types loads them as these presets, keeping their wording, sounds, choices, dice and rules.
 
 ## Shared Item Behavior
 

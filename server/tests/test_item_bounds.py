@@ -18,7 +18,7 @@ def test_exact_cell_queries_preserve_sparse_offsets_rectangles_and_package_floor
 ):
     actor = world.join("Walker", x=5, y=5)
     service = world.server.item_service
-    sparse = service.default_item(actor, "sign")
+    sparse = service.default_item(actor, "whiteboard")
     sparse.occupiedOffsets = [{"x": -2, "y": 1}, {"x": 3, "y": -1}]
     rectangle = service.default_item(actor, "widget")
     rectangle.endX, rectangle.endY, rectangle.endZ = 7, 6, 2

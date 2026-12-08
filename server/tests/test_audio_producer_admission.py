@@ -201,7 +201,7 @@ async def test_warm_producer_admission_uses_local_index_and_rechecks_session(
     local = world.join("Local", x=0, y=0)
     for index in range(1000):
         world.join(str(index), x=100 + index * 100, y=0)
-    item = world.server.item_service.default_item(local, "sign")
+    item = world.server.item_service.default_item(local, "whiteboard")
     item.x = 2
     item.params["emitRange"] = 5
     assert world.server.item_runtime.has_listener_in_range(item)
@@ -229,7 +229,7 @@ async def test_warm_producer_admission_uses_local_index_and_rechecks_session(
 async def test_bounded_use_only_source_and_carrier_share_render_admission(make_world):
     world = make_world()
     listener = world.join("Listener", x=21, y=0)
-    item = world.server.item_service.default_item(listener, "sign")
+    item = world.server.item_service.default_item(listener, "whiteboard")
     item.x = 0
     item.endX = 20
     item.params["emitRange"] = 2

@@ -3,7 +3,8 @@
 The wheel and dice item types were retired once rules could do their work.
 A world saved before then still holds records of those types; they load as
 the matching preset, keeping their wording, sounds, choices and any rules
-their builders added. Widgets used to switch on and off by themselves; they
+their builders added. Signs become the Sign preset with their text in its
+shown text variable. Widgets used to switch on and off by themselves; they
 now do it through a Switch rule, which older saved widgets gain here.
 Remove this module once no such saves remain.
 """
@@ -32,6 +33,8 @@ def upgrade_legacy_item(record: PersistedWorldItem) -> PersistedWorldItem:
         params = _wheel(record.params)
     elif record.type == "dice":
         params = _dice(record.params)
+    elif record.type == "sign":
+        params = _sign(record.params)
     elif record.type == "widget" and _switched_by_itself(record.params):
         params = _widget(record.params)
     elif "rules" in record.params or "ruleVariables" in record.params:
@@ -41,7 +44,7 @@ def upgrade_legacy_item(record: PersistedWorldItem) -> PersistedWorldItem:
     # Validated rules run and open in the editor; raw ones stop both.
     params["rules"] = validate_rules(params.get("rules", []))
     params["ruleVariables"] = validate_variables(params.get("ruleVariables", []))
-    new_type = "widget" if record.type in {"wheel", "dice"} else record.type
+    new_type = "widget" if record.type in {"wheel", "dice", "sign"} else record.type
     return record.model_copy(update={"type": new_type, "params": params})
 
 
@@ -111,4 +114,10 @@ def _widget(old: dict[str, Any]) -> dict[str, Any]:
             action["args"]["text"] = old[key]
         params[key] = ""
     params["rules"] = [rule, *params.get("rules", [])]
+    return params
+
+
+def _sign(old: dict[str, Any]) -> dict[str, Any]:
+    params = _base("sign", old)
+    params["ruleVariables"][0]["initial"] = str(old.get("text", ""))
     return params

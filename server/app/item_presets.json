@@ -277,5 +277,81 @@
         }
       ]
     }
+  },
+  {
+    "id": "sign",
+    "label": "Sign",
+    "tooltip": "A written message read privately to whoever uses it.",
+    "type": "widget",
+    "title": "Sign",
+    "params": {
+      "ruleVariables": [
+        {
+          "name": "text",
+          "valueType": "text",
+          "initial": "",
+          "shown": true
+        }
+      ],
+      "rules": [
+        {
+          "id": "blank",
+          "enabled": true,
+          "when": {
+            "kind": "used"
+          },
+          "conditions": [
+            {
+              "kind": "variable",
+              "args": {
+                "name": "text",
+                "comparison": "equals",
+                "value": ""
+              }
+            }
+          ],
+          "actions": [
+            {
+              "kind": "say",
+              "args": {
+                "text": "This sign is blank.",
+                "to": "actor"
+              }
+            }
+          ],
+          "cooldownMs": 0,
+          "authorId": "preset"
+        },
+        {
+          "id": "read",
+          "enabled": true,
+          "when": {
+            "kind": "used"
+          },
+          "conditions": [
+            {
+              "kind": "variable",
+              "args": {
+                "name": "text",
+                "comparison": "equals",
+                "value": ""
+              },
+              "negate": true
+            }
+          ],
+          "actions": [
+            {
+              "kind": "say",
+              "args": {
+                "text": "{var:text}",
+                "to": "actor"
+              }
+            }
+          ],
+          "cooldownMs": 0,
+          "authorId": "preset"
+        }
+      ]
+    }
   }
 ]
