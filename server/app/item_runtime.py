@@ -1574,7 +1574,7 @@ class ItemRuntime:
             return
         handler = get_item_type_handler(use_item.type)
         now_ms = self.item_service.now_ms()
-        cooldown_ms = get_item_use_cooldown_ms(use_item.type)
+        cooldown_ms = self.use_cooldown_ms(use_item)
         last_use_ms = self.item_last_use_ms.get(use_item.id)
         if last_use_ms is not None and now_ms - last_use_ms < cooldown_ms:
             remaining_ms = cooldown_ms - (now_ms - last_use_ms)
@@ -2163,6 +2163,14 @@ class ItemRuntime:
         """Play the configured one-shot sound from the item's current location."""
 
         await self.play_item_sound(item, self._resolve_item_use_sound(item))
+
+    @staticmethod
+    def use_cooldown_ms(item: WorldItem) -> int:
+        """The item's own use cooldown where it has one, or its type's."""
+        own = item.params.get("useCooldownMs")
+        if isinstance(own, int) and not isinstance(own, bool) and own >= 0:
+            return own
+        return get_item_use_cooldown_ms(item.type)
 
     async def play_item_sound(
         self, item: WorldItem, reference: str | None, volume: int = 100

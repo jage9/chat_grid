@@ -46,7 +46,7 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 - Handing an item updates `carrierId`, position, update audit fields, and version without changing ownership. The server checks range, floor, online status, carrying capacity, and pickup permissions both when listing recipients and when handing it over. Ownership transfer applies to ground items anywhere in the world and items held by the sender. It leaves position and carrier unchanged. The recipient’s ownership quota applies independently of how many items they carry or where they are.
 - `createdBy` / `updatedBy` are stable user IDs. `item_add` is rejected once the user owns `items.max_items_per_user` items by `createdBy` (default `500`).
 - `createdByName` / `updatedByName` are display-name snapshots used for inspect/readout text.
-- `useCooldownMs`: global per item type (`radio_station=1000`, `clock=1000`, `widget=1000`, `piano=1000`), not per-instance editable.
+- `useCooldownMs`: per item type (`radio_station=1000`, `clock=1000`, `widget=1000`, `piano=1000`). A widget stores its own in `params.useCooldownMs`, editable as **Use cooldown**, 0 to 60,000 milliseconds in steps of 100.
 - `emitRange`: global spatial range default per item type (`radio_station=10`, `clock=10`, `widget=15`, `piano=15`).
   - `radio_station` can override this per instance via `params.emitRange` (`5..20`).
 - `directional`: global directional attenuation flag per item type (`radio_station=true`, others `false`). Types with shared emitter controls can override it per instance via `params.directional`.
