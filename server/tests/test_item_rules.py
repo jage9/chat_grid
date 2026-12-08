@@ -709,12 +709,13 @@ async def test_pick_random_and_roll_set_the_result(world: World, monkeypatch):
     owner = world.join("Owner", x=20, y=20)
     monkeypatch.setattr(actions.random, "choice", lambda choices: choices[-1])
     monkeypatch.setattr(actions.random, "randint", lambda low, high: high)
-    pick = {"kind": "pick_random", "args": {"choices": "red, , blue"}}
+    pick = {"kind": "pick_random", "args": {"choices": "red, , {var:more}"}}
     roll = {"kind": "roll", "args": {"count": 2, "sides": 6}}
     item = place(
         world,
         owner,
         useTextOthers="",
+        ruleVariables=[{"name": "more", "valueType": "text", "initial": "green, blue"}],
         rules=[rule([pick, say("Picked {result}."), roll, say("Rolled {result}.")])],
     )
     world.transport.clear()

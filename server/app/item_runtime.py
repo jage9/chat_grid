@@ -31,6 +31,7 @@ from .item_service import ItemService
 from .item_playback import emit_reference
 from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
+from .item_rules.model import set_shown_variable
 from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
 from .item_text import present_use
 from .item_rules.editor import RulesEditor
@@ -1932,6 +1933,17 @@ class ItemRuntime:
         item's bounds changed and any feedback from the type; raises
         ValueError, leaving the item unchanged, when the value is refused.
         """
+        if key.startswith("var:"):
+            before = AuthoredSnapshot.capture(current_item)
+            set_shown_variable(current_item, key.removeprefix("var:"), value)
+            commit_item_mutation(
+                current_item,
+                before,
+                now_ms=self.item_service.now_ms(),
+                actor=actor,
+                force_revision=True,
+            )
+            return False, None
         update_item = current_item.model_copy(deep=True)
         if key == "title":
             title = str(value).strip()

@@ -114,6 +114,28 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   // The rule list's back closes the view without an extra step.
   await builder.keyboard.press('Enter');
   await expect.poll(app.spoken).toEqual(expect.arrayContaining(['The ball glows for tester', 'Ask again.']));
+
+  // A variable shown in properties is listed with the item's own settings.
+  await openRules(builder);
+  await pressUntil(builder, 'v', /^Variables, 0$/);
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText('Variables. Add variable');
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText(/^Variable\. /);
+  await pressUntil(builder, 's', 'Show in properties, off');
+  await builder.keyboard.press('ArrowRight');
+  await expect(status(builder)).toHaveText('on');
+  await builder.keyboard.press('Escape');
+  await pressUntil(builder, 's', 'Save variables');
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText('Variables saved.');
+  await builder.keyboard.press('Escape');
+  await expect(builder.locator('#gameCanvas')).toBeFocused();
+  await builder.keyboard.press('o');
+  await pressUntil(builder, 'v', 'var1: 0');
+  // Adjusting it goes through the grid like any other setting.
+  await builder.keyboard.press('ArrowRight');
+  await expect(status(builder)).toHaveText('1');
   expect(app.errors).toEqual([]);
   expect(otherApp.errors).toEqual([]);
 });

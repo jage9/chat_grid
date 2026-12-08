@@ -107,6 +107,11 @@ VARIABLE_FIELDS: dict[str, dict[str, Any]] = {
         "visibleWhen": {"valueType": "list"},
         "tooltip": 'Choices separated by commas. Put a choice that contains a comma in double quotes, such as yes, "as I see it, yes".',
     },
+    "shown": {
+        "label": "Show in properties",
+        "valueType": "boolean",
+        "tooltip": "List this variable with the item's own settings, so anyone who may edit the item can change it there.",
+    },
 }
 
 
@@ -182,7 +187,7 @@ def _new_part(role: str, kind_name: str | None = None) -> dict[str, Any]:
     return part
 
 
-def _variable_draft(declaration: dict[str, Any]) -> dict[str, str]:
+def _variable_draft(declaration: dict[str, Any]) -> dict[str, Any]:
     initial = declaration.get("initial", "")
     return {
         "name": declaration["name"],
@@ -191,10 +196,11 @@ def _variable_draft(declaration: dict[str, Any]) -> dict[str, str]:
         if isinstance(initial, bool)
         else str(initial),
         "options": join_choices(declaration.get("options", [])),
+        "shown": bool(declaration.get("shown")),
     }
 
 
-def _declarations(drafts: list[dict[str, str]]) -> list[dict[str, Any]]:
+def _declarations(drafts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return validate_variables(
         [
             {
@@ -206,6 +212,7 @@ def _declarations(drafts: list[dict[str, str]]) -> list[dict[str, Any]]:
                     if entry["valueType"] == "list"
                     else {}
                 ),
+                "shown": entry.get("shown") is True,
             }
             for entry in drafts
         ]
@@ -770,7 +777,7 @@ class RulesEditor:
         )
         return ItemInteractionResult(view=view, message=text)
 
-    def _variable_entry(self, state, data) -> tuple[int, dict[str, str]]:
+    def _variable_entry(self, state, data) -> tuple[int, dict[str, Any]]:
         drafts = (state["variables"] or {}).get("draft", [])
         index = int(data.get("index", "-1"))
         if not 0 <= index < len(drafts):
@@ -825,6 +832,7 @@ class RulesEditor:
                 "valueType": "number",
                 "initial": "0",
                 "options": "",
+                "shown": False,
             }
         )
         return self._variable_result(
@@ -893,7 +901,7 @@ class RulesEditor:
             return (
                 VARIABLE_FIELDS[key],
                 entry[key],
-                lambda v: entry.__setitem__(key, str(v)),
+                lambda v: entry.__setitem__(key, v if isinstance(v, bool) else str(v)),
                 None,
             )
         _, _, part = self._part(state, data)

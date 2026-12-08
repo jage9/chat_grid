@@ -217,7 +217,8 @@ export function getItemManagementActionMetadata(actionId: string): ItemManagemen
 export function itemPropertyLabel(key: string): string {
   const metadataLabel = propertyLabelByKey[key];
   if (metadataLabel) return metadataLabel;
-  const words = key
+  // A rule variable shown in properties reads as its name, as the grid labels it.
+  const words = key.replace(/^var:/, '')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/[_-]+/g, ' ')
     .trim()
@@ -228,7 +229,13 @@ export function itemPropertyLabel(key: string): string {
 /** Returns editable properties for one item instance/type. */
 export function getEditableItemPropertyKeys(item: WorldItem): string[] {
   const supported = itemTypeEditableProperties[item.type] ?? [];
-  return (item.editorFields ?? []).map(row => row.id).filter(key => supported.includes(key));
+  return (item.editorFields ?? []).filter(row => row.metadata || supported.includes(row.id)).map(row => row.id);
+}
+
+/** Metadata the grid sent with one item's field, such as a rule variable's. */
+export function ownFieldMetadata(item: WorldItem, key: string): ItemPropertyMetadata | undefined {
+  const own = item.editorFields?.find(row => row.id === key)?.metadata;
+  return own ? normalizePropertyMetadataRecord({ [key]: own })[key] : undefined;
 }
 
 /** Returns inspect-mode property key list (editable first, then system/global extras). */
