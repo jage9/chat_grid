@@ -150,7 +150,7 @@ Right-click the current selection, press the Applications key, **Shift+F10**, or
 
 ### Sound selection
 
-Sound fields first offer **Sound** and **Link**, then the corresponding list. **Add** is first when permitted. Browse with the shared list controls, press Enter to select, or use Shift+Enter for a private preview. Applications, Shift+F10, Shift+K and right-click open the selected source's actions. Commands includes **Filter sounds**. Adding a link or naming an upload uses the standard text entry controls. Escape returns through the lists to the property.
+Sound fields first offer **Sound** and **Link**, then the corresponding list. A field you can clear lists **None** first. **Upload file** or **Add link** follows when permitted. Browse with the shared list controls, press Enter to select, or use Shift+Enter for a private preview. Applications, Shift+F10, Shift+K and right-click open the selected source's actions. Commands includes **Filter sounds**. Adding a link, naming an upload, renaming and **Change URL** use the standard text entry controls. Escape returns through the lists to the property.
 
 ## Text Entry Modes (`nickname`, `chat`, `itemPropertyEdit`, `worldBuilderPropertyEdit`)
 
@@ -212,7 +212,7 @@ Opening the normal grid command list requests current rows from the server. The 
 ## Administration
 
 - `Shift+Z`: Open Administration
-- Users, roles and grid settings announce their first row when ready. A loading message is spoken only if the request takes more than half a second.
+- Users, roles and grid settings announce their first row when ready. A loading message is spoken only if the request takes more than half a second. Creating or deleting a role announces the result, with a progress message only if the grid takes more than half a second.
 - `Space` on root actions: Read tooltip/help for the selected action
 - Menu options are permission-gated and include:
   - edit Grid settings (`server.manage_settings`)
@@ -301,15 +301,15 @@ Focus loss releases held notes while retaining the active piano mode.
 
 ### Sound library
 
-Open **Sounds** in World Builder to manage the grid's library. An item's **Use sound** or **Emitted sound**, an ambiance's sound, or a wall's **Contact sound** opens the same picker. A field with a library assignment opens on that entry in Sounds or Links. Use Up or Down to browse from there, or Escape to choose a different source. Search by name, press Space for help, and press Enter to choose.
+Open **Sounds** in World Builder to manage the grid's library. An item's **Use sound** or **Emitted sound**, an ambiance's sound, or a wall's **Contact sound** opens the same picker. A field with a library assignment opens on that entry in Sounds or Links. Use Up or Down to browse from there, choose **None** at the top of the list to clear a field that permits it, or press Escape to choose a different source. Search by name, press Space for help, and press Enter to choose.
 
-Press Shift+Enter to start or stop a private preview. Right-click a sound, press Applications or Shift+F10, or choose **Source actions** to open its menu. The menu offers preview and the source actions available to you. For example, **Test source** checks the link and whether your browser can play it. With permission, **Add link** and **Upload file** are available inside the picker. A successful upload or link addition highlights the new sound.
+Press Shift+Enter to start or stop a private preview. Right-click a sound, press Applications or Shift+F10, or choose **Source actions** to open its menu. The menu offers preview and the source actions available to you. For example, **Test source** checks the link and whether your browser can play it. With permission, **Add link** and **Upload file** are available inside the picker. A successful upload or link addition highlights the new sound. **Rename** changes only the library name. On a link, **Change URL** opens the current URL for editing and keeps the name, type and assignments. On an upload, **Replace file** opens the file chooser and keeps the name and assignments. A rejected change keeps your draft so you can correct it and press Enter again. Escape or cancelling the file chooser returns to the sound's actions. While the grid saves, checks, tests or uploads, you hear a progress message only if it takes more than half a second. A long upload then reports its percentage at most every two seconds.
 
 ### Item actions
 
 For a radio playing a playlist, choose **Next station or track**, **Previous station or track**, **Repeat**, or **Shuffle** from Item actions. These choices affect the shared radio. Background playback failures are logged silently in the browser console. **Retry audio** appears in Item actions when you can retry on this device.
 
-Right-click an item on the map to open its actions. In the item list (Shift+I), press Applications or Shift+F10, or use Commands on touch. The menu shows the actions you have permission to use on the selected item. **Edit item**, **Transfer ownership**, and **Duplicate here** work from any square when the item is on the ground or you are holding it. Select a recipient and confirm to transfer ownership. **Duplicate here** creates an independent copy you own on your current square. Choose **Pick up item** while standing on a carryable item and **Drop item** while holding it. To **Delete item**, stand on the item or hold it, then confirm.
+Right-click an item on the map to open its actions. In the item list (Shift+I), press Applications or Shift+F10, or use Commands on touch. The menu shows the actions you have permission to use on the selected item. **Edit item**, **Transfer ownership**, and **Duplicate here** work from any square when the item is on the ground or you are holding it. Select a recipient and confirm to transfer ownership. The recipient list opens on its first name, and **Loading users** is spoken only if the list takes more than half a second. **Duplicate here** creates an independent copy you own on your current square. Choose **Pick up item** while standing on a carryable item and **Drop item** while holding it. To **Delete item**, stand on the item or hold it, then confirm.
 
 **Rules**, in Item actions and in the `Z` menu, opens the item's rule list when you may edit its rules:
 

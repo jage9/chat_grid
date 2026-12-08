@@ -95,6 +95,7 @@ export function createAdminController(deps: AdminControllerDeps): {
   const roleChoices = () => adminRoles.map(role => ({ id: String(role.id), name: role.name }));
   const replacements = () => (selectedRole()?.replacementRoles ?? []).map(name => ({ id: String(adminRoles.find(role => role.name === name)?.id ?? name), name }));
   const loading = createPendingAnnouncement(deps.updateStatus);
+  const saving = createPendingAnnouncement(deps.updateStatus);
 
   function requestRoles(forUser: boolean, mode: GameMode): void {
     if (!forUser && mode === 'adminMenu') roleNavigation.reset();
@@ -113,15 +114,17 @@ export function createAdminController(deps: AdminControllerDeps): {
     deps.signalingSend({ type: 'admin_users_list', action: action ?? undefined, requestId });
   }
 
-  function mutate(packet: AdminMutation, mode: GameMode = deps.state.mode): string {
+  function mutate(packet: AdminMutation, mode: GameMode = deps.state.mode, progress?: string): string {
     const requestId = 'admin-edit-' + ++listRequestSequence;
     mutations.set(requestId, { packet, mode });
     deps.signalingSend({ ...packet, requestId });
+    if (progress) saving.start(progress, () => mutations.has(requestId) && deps.state.mode === mode);
     return requestId;
   }
 
   function resetPendingLists(): void {
     loading.cancel();
+    saving.cancel();
     fieldEditor.reset();
     mutations.clear();
     roleNameRequestId = null;
@@ -342,8 +345,8 @@ export function createAdminController(deps: AdminControllerDeps): {
       if (!selected.role) {
         fieldEditor.open({ id: 'name', label: roleActions.add.fieldLabel, value: '', metadata: () => adminRoleActions?.add,
           active: () => selectedRoot === 'manage_roles' && serverAdminMenuActions.some(row => row.id === selectedRoot),
-          submit: value => { roleNameRequestId = mutate({ type: 'admin_role_create', name: String(value) }, 'adminRoleList'); return true; },
-          submitted: () => { deps.state.mode = 'adminRoleList'; deps.updateStatus(`Creating role ${deps.state.nicknameInput}...`); },
+          submit: value => { roleNameRequestId = mutate({ type: 'admin_role_create', name: String(value) }, 'adminRoleList', `Creating role ${value}...`); return true; },
+          submitted: () => { deps.state.mode = 'adminRoleList'; },
           cancel: () => { deps.state.mode = 'adminRoleList'; deps.updateStatus('Cancelled.'); } });
         deps.sfxUiBlip();
         return;
@@ -445,9 +448,8 @@ export function createAdminController(deps: AdminControllerDeps): {
         type: 'admin_role_delete',
         roleId: selected.id,
         replacementRoleId: replacement.id,
-      }, 'adminRoleList');
+      }, 'adminRoleList', `Deleting ${selected.name}...`);
       deps.state.mode = 'adminRoleList';
-      deps.updateStatus(`Deleting ${selectedRole()?.name ?? 'Role'}...`);
       return;
     }
     if (control.type === 'cancel') {

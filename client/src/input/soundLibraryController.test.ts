@@ -81,18 +81,20 @@ describe('sound picker', () => {
     await Promise.resolve();
     expect(status.mock.calls).toEqual([[label]]);
     key('ArrowUp');
-    expect(status.mock.lastCall).toEqual(['Add']);
+    expect(status.mock.lastCall).toEqual([label.startsWith('Links') ? 'Add link' : 'Upload file']);
     key('Escape');
     expect(status.mock.lastCall).toEqual([`Select sound, ${label.startsWith('Links') ? 'Link' : 'Sound'}`]);
   });
 
-  it('offers Sound then Link with Add first and uses the regular list and return focus', async () => {
+  it('offers Sound then Link with None and the creation action first and uses the regular list and return focus', async () => {
     const { open, key, status, controller, grid, adapter, createPreview } = setup();
     const { onSelect } = await open();
     expect(document.querySelector('dialog')).toBeNull();
     expect(status.mock.lastCall).toEqual(['Select sound, Sound']);
     key('Enter');
-    expect(status.mock.lastCall).toEqual(['Sounds, Add']);
+    expect(status.mock.lastCall).toEqual(['Sounds, None']);
+    key('ArrowDown');
+    expect(status.mock.lastCall).toEqual(['Upload file']);
     key('ArrowDown');
     expect(status.mock.lastCall).toEqual(['Door open, Built-in']);
     expect(document.activeElement).toBe(grid);
@@ -117,7 +119,7 @@ describe('sound picker', () => {
     let finish = (_value: typeof adapter) => {};
     createPreview.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const { onSelect } = await open();
-    key('Enter'); key('ArrowDown'); key('Enter', '', true);
+    key('Enter'); key('ArrowDown'); key('ArrowDown'); key('Enter', '', true);
     expect(createPreview).toHaveBeenCalledOnce();
     const signal = createPreview.mock.lastCall![1];
     key('Enter');
@@ -142,6 +144,7 @@ describe('sound picker', () => {
     expect(probe.crossOrigin).toBe('anonymous');
     probe.dispatchEvent(new Event('canplay'));
     await vi.waitFor(() => expect(status.mock.lastCall).toEqual(['Source is reachable.']));
+    expect(status).not.toHaveBeenCalledWith('Testing source.');
     expect(createPreview).not.toHaveBeenCalled();
     expect(probe.play).not.toHaveBeenCalled();
     expect(probe.removeAttribute).toHaveBeenCalledOnce();
@@ -151,7 +154,7 @@ describe('sound picker', () => {
     const { open, key, status, controller, enterText, action, send, reply, applyTextInputEdit } = setup();
     await open('manage');
     key('ArrowDown'); key('Enter');
-    expect(status.mock.lastCall).toEqual(['Links, Add']);
+    expect(status.mock.lastCall).toEqual(['Links, Add link']);
     key('ArrowDown');
     expect(status.mock.lastCall).toEqual(['Airport']);
     action('rename').run();
@@ -166,11 +169,80 @@ describe('sound picker', () => {
     expect(controller.getTextEntry()?.value).toBe('Airport feed');
   });
 
+  it('clears an assigned optional sound from its list and keeps None out of required and management lists', async () => {
+    const { controller, reply, status, key } = setup();
+    const onSelect = vi.fn();
+    controller.open({ title: 'Select sound', purpose: 'continuous', current: 'sound:station', allowNone: true, onSelect, onCancel: vi.fn() });
+    reply({ sounds, canAddLink: true }); await Promise.resolve();
+    expect(status.mock.lastCall).toEqual(['Links, Airport']);
+    key('ArrowUp'); key('ArrowUp');
+    expect(status.mock.lastCall).toEqual(['None']);
+    key('Enter');
+    expect(onSelect).toHaveBeenCalledWith('none');
+    controller.open({ title: 'Select ambiance sound', purpose: 'ambiance', current: 'sound:station', onSelect, onCancel: vi.fn() });
+    reply({ sounds, canAddLink: true }); await Promise.resolve();
+    key('ArrowUp');
+    expect(status.mock.lastCall).toEqual(['Add link']);
+    key('ArrowUp');
+    expect(status.mock.lastCall).toEqual(['Airport']);
+    controller.open({ title: 'Sound library', purpose: 'manage', allowNone: true, onCancel: vi.fn() });
+    reply({ sounds }); await Promise.resolve();
+    key('Enter');
+    expect(status.mock.lastCall).toEqual(['Sounds, Door open, Built-in']);
+  });
+
+  it('changes only the URL of a linked sound, keeps a rejected draft and returns to its actions', async () => {
+    const { open, key, action, controller, enterText, send, reply, status } = setup();
+    await open('manage'); key('ArrowDown'); key('Enter'); key('ArrowDown');
+    expect(controller.getContextCommands().map(command => command.label)).toContain('Change URL');
+    action('change_url').run();
+    expect(controller.getTextEntry()).toMatchObject({ label: 'Public audio URL', value: 'https://example.com/airport', inputMode: 'url' });
+    enterText('https://example.com/terminal');
+    expect(send.mock.lastCall![0]).toEqual({ type: 'sound_library', requestId: expect.any(String), action: 'replace_link', soundId: 'station', url: 'https://example.com/terminal' });
+    reply({ ok: false, message: 'This link opens a web page.' }); await Promise.resolve();
+    expect(controller.getTextEntry()?.value).toBe('https://example.com/terminal');
+    key('Escape');
+    expect(controller.getTextEntry()).toBeNull();
+    expect(status.mock.lastCall).toEqual(['Airport, Preview or stop']);
+    key('ArrowDown'); key('ArrowDown'); key('ArrowDown');
+    expect(status.mock.lastCall).toEqual(['Change URL']);
+    key('Enter'); enterText('https://example.com/terminal');
+    reply({ message: 'Sound replaced.', soundId: 'station' }); await Promise.resolve();
+    reply({ sounds: sounds.map(sound => sound.id === 'station' ? { ...sound, url: 'https://example.com/terminal' } : sound), canAddLink: true }); await Promise.resolve();
+    expect(status.mock.calls.slice(-2)).toEqual([['Links, Airport'], ['Sound replaced.']]);
+  });
+
+  it('replaces an uploaded file without asking for a name and returns to its actions on cancel', async () => {
+    const { controller, key, action, send, reply, status } = setup();
+    const library = [...sounds, { id: 'clip', name: 'Clip', source: 'upload' as const, kind: 'recording' as const, url: '/media/clip', canEdit: true, useCount: 2 }];
+    controller.open({ title: 'Sound library', purpose: 'manage', onCancel: vi.fn() });
+    reply({ sounds: library, canUpload: true }); await Promise.resolve();
+    key('Enter'); key('ArrowDown'); key('ArrowDown');
+    expect(status.mock.lastCall).toEqual(['Clip']);
+    expect(controller.getContextCommands().map(command => command.label)).toEqual(expect.arrayContaining(['Rename', 'Replace file']));
+    action('replace_file').run();
+    document.querySelector('input[type="file"]')!.dispatchEvent(new Event('cancel'));
+    expect(status.mock.lastCall).toEqual(['Clip, Preview or stop']);
+    key('ArrowDown'); key('ArrowDown'); key('ArrowDown');
+    expect(status.mock.lastCall).toEqual(['Replace file']);
+    key('Enter');
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [new File(['abc'], 'newer.ogg')] }); input.dispatchEvent(new Event('change'));
+    expect(controller.getTextEntry()).toBeNull();
+    expect(send.mock.lastCall![0]).toEqual({ type: 'sound_library', requestId: expect.any(String), action: 'begin_upload', filename: 'newer.ogg', soundId: 'clip' });
+    reply({ ok: false, message: 'Finish or cancel a pending sound upload first.' }); await Promise.resolve();
+    expect(status.mock.lastCall).toEqual(['Finish or cancel a pending sound upload first.']);
+    key('Escape');
+    expect(status.mock.lastCall).toEqual(['Sounds, Clip']);
+  });
+
   it('hides Add without its source permission and returns through source choices on Escape', async () => {
     const { open, key, status, state } = setup();
     const { onCancel } = await open('one-shot', false);
     key('Enter');
-    expect(status.mock.lastCall).toEqual(['Sounds, Door open, Built-in']);
+    expect(status.mock.lastCall).toEqual(['Sounds, None']);
+    key('ArrowDown');
+    expect(status.mock.lastCall).toEqual(['Door open, Built-in']);
     key('Escape');
     expect(status.mock.lastCall).toEqual(['Select sound, Sound']);
     key('Escape');
@@ -181,7 +253,7 @@ describe('sound picker', () => {
   it('adds a linked stream through Name, URL and kind and returns it selected', async () => {
     const { open, key, enterText, controller, send, reply } = setup();
     const { onSelect } = await open();
-    key('ArrowDown'); key('Enter'); key('Enter');
+    key('ArrowDown'); key('Enter'); key('ArrowDown'); key('Enter');
     expect(controller.getTextEntry()?.label).toBe('Name');
     enterText('River feed');
     expect(controller.getTextEntry()).toMatchObject({ label: 'Public audio URL', inputMode: 'url', maxLength: 2048 });
@@ -215,6 +287,31 @@ describe('sound picker', () => {
     reply({ sounds: [...sounds, { id: 'sample', name: 'Sample', kind: 'recording', source: 'upload' }], canUpload: true });
     await Promise.resolve();
     expect(status.mock.lastCall).toEqual(['Sounds, Sample']);
+    expect(status.mock.calls.flat().filter(message => message.startsWith('Upload'))).toEqual([]);
+  });
+
+  it('speaks upload progress only after half a second and then throttles it', async () => {
+    vi.useFakeTimers();
+    try {
+      const { open, key, send, reply, enterText, status } = setup();
+      await open('manage'); key('Enter'); key('Enter');
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+      const file = new File(['abc'], 'sample.ogg');
+      vi.spyOn(file, 'slice').mockImplementation((start = 0, end = 3) => ({ arrayBuffer: async () => new TextEncoder().encode('abc'.slice(start, end)).buffer } as Blob));
+      Object.defineProperty(input, 'files', { value: [file] }); input.dispatchEvent(new Event('change'));
+      enterText('Sample');
+      const spoken = () => status.mock.calls.flat().filter(message => message.startsWith('Upload'));
+      await vi.advanceTimersByTimeAsync(499);
+      expect(spoken()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(spoken()).toEqual(['Uploading.']);
+      reply({ uploadId: 'pending', chunkBytes: 1 }); await vi.advanceTimersByTimeAsync(0);
+      reply({}); await vi.advanceTimersByTimeAsync(2000);
+      reply({}); await vi.advanceTimersByTimeAsync(0);
+      reply({}); await vi.advanceTimersByTimeAsync(0);
+      expect(send.mock.lastCall![0]).toMatchObject({ action: 'finish_upload' });
+      expect(spoken()).toEqual(['Uploading.', 'Uploaded 67 percent.']);
+    } finally { vi.useRealTimers(); }
   });
 
   it('does not reannounce source choices or replace a prompt when a list reply arrives late', async () => {
@@ -238,7 +335,7 @@ describe('sound picker', () => {
   it('preserves a rejected link URL and ignores a held Enter across lists', async () => {
     const { open, key, controller, enterText, reply, status } = setup();
     await open();
-    key('ArrowDown'); key('Enter');
+    key('ArrowDown'); key('Enter'); key('ArrowDown');
     controller.key('Enter', '', false, false, true);
     expect(controller.getTextEntry()).toBeNull();
     key('Enter'); enterText('River'); enterText('https://example.com/river'); key('Enter');
