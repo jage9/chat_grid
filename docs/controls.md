@@ -150,7 +150,7 @@ Right-click the current selection, press the Applications key, **Shift+F10**, or
 
 ### Sound selection
 
-Sound fields first offer **Sound** and **Link**, then the corresponding list. **Add** is first when permitted. Browse with the shared list controls, press Enter to select, or use Shift+Enter for a private preview. Applications, Shift+F10, Shift+K and right-click open the selected source's actions. Commands includes **Filter sounds**. Adding a link or naming an upload uses the standard text entry controls. Escape returns through the lists to the property.
+Sound fields first offer **Sound** and **Link**, then the corresponding list. A field you can clear lists **None** first. **Upload file** or **Add link** follows when permitted. Browse with the shared list controls, press Enter to select, or use Shift+Enter for a private preview. Applications, Shift+F10, Shift+K and right-click open the selected source's actions. Commands includes **Filter sounds**. Adding a link, naming an upload, renaming and **Change URL** use the standard text entry controls. Escape returns through the lists to the property.
 
 ## Text Entry Modes (`nickname`, `chat`, `itemPropertyEdit`, `worldBuilderPropertyEdit`)
 
@@ -301,9 +301,9 @@ Focus loss releases held notes while retaining the active piano mode.
 
 ### Sound library
 
-Open **Sounds** in World Builder to manage the grid's library. An item's **Use sound** or **Emitted sound**, an ambiance's sound, or a wall's **Contact sound** opens the same picker. A field with a library assignment opens on that entry in Sounds or Links. Use Up or Down to browse from there, or Escape to choose a different source. Search by name, press Space for help, and press Enter to choose.
+Open **Sounds** in World Builder to manage the grid's library. An item's **Use sound** or **Emitted sound**, an ambiance's sound, or a wall's **Contact sound** opens the same picker. A field with a library assignment opens on that entry in Sounds or Links. Use Up or Down to browse from there, choose **None** at the top of the list to clear a field that permits it, or press Escape to choose a different source. Search by name, press Space for help, and press Enter to choose.
 
-Press Shift+Enter to start or stop a private preview. Right-click a sound, press Applications or Shift+F10, or choose **Source actions** to open its menu. The menu offers preview and the source actions available to you. For example, **Test source** checks the link and whether your browser can play it. With permission, **Add link** and **Upload file** are available inside the picker. A successful upload or link addition highlights the new sound.
+Press Shift+Enter to start or stop a private preview. Right-click a sound, press Applications or Shift+F10, or choose **Source actions** to open its menu. The menu offers preview and the source actions available to you. For example, **Test source** checks the link and whether your browser can play it. With permission, **Add link** and **Upload file** are available inside the picker. A successful upload or link addition highlights the new sound. **Rename** changes only the library name. On a link, **Change URL** opens the current URL for editing and keeps the name, type and assignments. On an upload, **Replace file** opens the file chooser and keeps the name and assignments. A rejected change keeps your draft so you can correct it and press Enter again. Escape or cancelling the file chooser returns to the sound's actions.
 
 ### Item actions
 

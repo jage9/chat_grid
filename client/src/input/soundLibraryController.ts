@@ -239,7 +239,10 @@ export function createSoundLibraryController(deps: Dependencies) {
     if (!picker || !source) return;
     view = 'list';
     const canAdd = source === 'link' ? catalog?.canAddLink : catalog?.canUpload;
-    const options: Row[] = canAdd ? [{ id: '@add', label: 'Add', tooltip: source === 'link' ? 'Add a public audio link.' : `Upload a recording or playlist. Maximum ${Number(catalog?.maxUploadBytes ?? 25_000_000) / 1_000_000} MB.`, run: () => source === 'link' ? addLink() : chooseFile() }] : [];
+    const options: Row[] = picker.allowNone && picker.purpose !== 'manage' ? [{ id: '@none', label: 'None', tooltip: 'Clear this sound.', run: () => select('none') }] : [];
+    if (canAdd) options.push(source === 'link'
+      ? { id: '@add', label: 'Add link', tooltip: 'Add a public audio link.', run: () => addLink() }
+      : { id: '@add', label: 'Upload file', tooltip: `Upload a recording or playlist. Maximum ${Number(catalog?.maxUploadBytes ?? 25_000_000) / 1_000_000} MB.`, run: () => chooseFile() });
     for (const resource of catalog?.sounds ?? []) {
       if ((source === 'link') !== (resource.source === 'link') || !resource.name.toLowerCase().includes(filter.toLowerCase())) continue;
       options.push({ id: resource.id, label: resource.source === 'builtin' ? `${resource.name}, Built-in` : resource.name,
@@ -284,20 +287,20 @@ export function createSoundLibraryController(deps: Dependencies) {
     await refresh(response.soundId ?? resource?.id, response.message, true);
   }
 
-  function addLink(resource?: SoundResource): void {
-    let name = resource?.name ?? '';
-    let link = resource?.sourceUrl ?? resource?.url ?? '';
+  function addLink(): void {
+    let name = '';
+    let link = '';
     const urlPrompt = () => prompt('url', link, url => {
       link = url.trim();
       const allowed: SoundKind[] = picker?.purpose === 'one-shot' ? ['recording'] : picker?.purpose === 'ambiance' ? ['recording', 'stream'] : ['recording', 'stream', 'playlist'];
       view = 'actions';
       show('Sound type', allowed.map(kind => ({ id: kind, label: ({ recording: 'Recording', stream: 'Live stream', playlist: 'Playlist' })[kind],
         tooltip: ({ recording: 'An audio file that ends.', stream: 'A continuous live audio feed.', playlist: 'An M3U or PLS list of public audio URLs.' })[kind],
-        run: () => void apply({ action: resource ? 'replace_link' : 'add_link', name, url: link, kind, soundId: resource?.id }, resource) })), urlPrompt, resource?.kind);
+        run: () => void apply({ action: 'add_link', name, url: link, kind }) })), urlPrompt);
     }, () => namePrompt());
     const namePrompt = () => prompt('name', name, value => {
       name = value.trim(); urlPrompt();
-    }, () => resource ? showActions(resource) : renderList());
+    }, () => renderList());
     namePrompt();
   }
 
@@ -308,20 +311,19 @@ export function createSoundLibraryController(deps: Dependencies) {
     input.type = 'file'; input.hidden = true;
     input.accept = ['one-shot', 'ambiance'].includes(picker?.purpose ?? '') ? 'audio/*' : 'audio/*,.m3u,.m3u8,.pls';
     fileInput = input;
-    input.addEventListener('cancel', () => { input.remove(); if (fileInput !== input) return; fileInput = undefined; if (picker === active) renderList(resource?.id); });
+    input.addEventListener('cancel', () => { input.remove(); if (fileInput !== input) return; fileInput = undefined; if (picker === active) { if (resource) showActions(resource); else renderList(); } });
     input.addEventListener('change', () => {
       const file = input.files?.[0]; input.remove(); if (fileInput !== input) return; fileInput = undefined;
       if (!file || picker !== active) return;
       if (file.size > (catalog?.maxUploadBytes ?? 25_000_000)) { deps.status('This file exceeds the grid upload limit.'); return; }
-      prompt('name', resource?.name ?? file.name.replace(/\.[^.]+$/, ''), name => {
-        void upload(file, name.trim(), resource);
-      }, () => resource ? showActions(resource) : renderList());
+      if (resource) { void upload(file, undefined, resource); return; }
+      prompt('name', file.name.replace(/\.[^.]+$/, ''), name => { void upload(file, name.trim()); }, () => renderList());
     });
     document.body.append(input);
     input.click();
   }
 
-  async function upload(file: File, name: string, resource?: SoundResource): Promise<void> {
+  async function upload(file: File, name: string | undefined, resource?: SoundResource): Promise<void> {
     const active = picker;
     view = 'busy';
     deps.status('Uploading.');
@@ -358,7 +360,9 @@ export function createSoundLibraryController(deps: Dependencies) {
     if (resource.canEdit) {
       actions.push({ id: 'test', label: 'Test source', tooltip: 'Check whether the source and browser can load the audio.', run: () => void testSource(resource) });
       actions.push({ id: 'rename', label: 'Rename', tooltip: 'Change the library name while keeping assignments.', run: () => prompt('name', resource.name, name => void apply({ action: 'rename', soundId: resource.id, name: name.trim() }, resource), () => showActions(resource)) });
-      actions.push({ id: 'replace', label: 'Replace audio', tooltip: `Change this source in ${resource.useCount ?? 0} sound fields.`, run: () => resource.source === 'link' ? addLink(resource) : chooseFile(resource) });
+      if (resource.source === 'link') actions.push({ id: 'change_url', label: 'Change URL', tooltip: `Change the link used by ${resource.useCount ?? 0} sound fields, keeping its name and type.`,
+        run: () => prompt('url', resource.sourceUrl ?? resource.url ?? '', url => void apply({ action: 'replace_link', soundId: resource.id, url }, resource), () => showActions(resource)) });
+      else actions.push({ id: 'replace_file', label: 'Replace file', tooltip: `Upload a new file for ${resource.useCount ?? 0} sound fields, keeping its name.`, run: () => chooseFile(resource) });
       if (resource.useCount) actions.push({ id: 'replace_all', label: 'Replace all uses', tooltip: `Assign a different library sound to ${resource.useCount} sound fields.`, run: () => void showReplacements(resource) });
     }
     if (resource.canRemove) actions.push({ id: 'remove', label: 'Delete sound', tooltip: 'Delete this unused library sound.', run: () => confirmRemoval(resource) });
