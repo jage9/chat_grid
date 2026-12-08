@@ -33,12 +33,14 @@ TEMPLATE_VARIABLES: tuple[dict[str, str], ...] = (
 _PLACEHOLDER = re.compile(r"\{([a-z]+(?::[A-Za-z][A-Za-z0-9_]*)?)\}")
 
 
-def render(template: str, values: Mapping[str, str]) -> str:
+def render(
+    template: str, values: Mapping[str, str], limit: int = MAX_RENDERED_LENGTH
+) -> str:
     """Replace known placeholders and leave unknown ones untouched."""
     text = _PLACEHOLDER.sub(
         lambda match: values.get(match.group(1), match.group(0)), template
     )
-    return text[:MAX_RENDERED_LENGTH]
+    return text[:limit]
 
 
 def present_use(item: WorldItem, actor: str, result: ItemUseResult) -> ItemUseResult:

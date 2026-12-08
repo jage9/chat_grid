@@ -17,6 +17,8 @@ MAX_CONDITIONS = 20
 MAX_ACTIONS = 20
 MAX_VARIABLES = 16
 MAX_TEXT_VALUE = 80
+# Text variables can hold a whole list of choices, such as a wheel's spaces.
+MAX_TEXT_VARIABLE = 4000
 MAX_COOLDOWN_MS = 3_600_000
 VARIABLE_TYPES = ("number", "text", "boolean", "list")
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,31}$")
@@ -35,7 +37,7 @@ def variable_row(declaration: dict[str, Any]) -> dict[str, Any]:
             "step": 1,
         }
     elif kind == "text":
-        row["maxLength"] = MAX_TEXT_VALUE
+        row["maxLength"] = MAX_TEXT_VARIABLE
     elif kind == "list":
         row["options"] = list(declaration.get("options", []))
     return row

@@ -101,6 +101,7 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
     assert (await editor.type_into("Text", "Welcome, {actor}.")).message == (
         "Welcome, {actor}."
     )
+    assert (await editor.adjust("To", "previous")).message == "others"
     assert (await editor.adjust("To", "previous")).message == "actor"
     kinds = await editor.choose("Kind")
     assert [r.label for r in kinds.view.rows] == [
@@ -317,7 +318,11 @@ async def test_switch_setting_offers_the_items_own_settings(world: World):
     while not editor.row("Kind").label.endswith("Switch setting"):
         await editor.adjust("Kind", "next")
     choices = await editor.choose("Setting")
-    assert [r.label for r in choices.view.rows] == ["enabled", "directional"]
+    assert [r.label for r in choices.view.rows] == [
+        "enabled",
+        "Switch when used",
+        "directional",
+    ]
     chosen = await editor.choose("enabled")
     assert chosen.message == "enabled"
     assert editor.row("Kind").label == "Kind, Switch setting"

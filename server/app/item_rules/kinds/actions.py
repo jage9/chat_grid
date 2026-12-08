@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import random
 
+from ...choice_list import split_choices
 from ..registry import Args, RuleContext, RuleKind
 
 MAX_WAIT_SECONDS = 30
+MAX_DICE = 100
+MAX_SIDES = 100
+MAX_CHOICES_TEXT = 4000
 
 
 async def _say(ctx: RuleContext, args: Args) -> None:
@@ -31,20 +35,29 @@ async def _wait(ctx: RuleContext, args: Args) -> None:
 
 
 def _choices(text: str) -> list[str]:
-    return [choice.strip() for choice in text.split(",") if choice.strip()]
+    # The same comma rules as a list variable's choices, so quoted choices keep commas.
+    return [choice for choice in split_choices(text) if choice]
 
 
 async def _pick(ctx: RuleContext, args: Args) -> None:
-    choices = _choices(ctx.engine.render(ctx, args["choices"]))
+    choices = _choices(ctx.engine.render(ctx, args["choices"], limit=MAX_CHOICES_TEXT))
     ctx.values["result"] = random.choice(choices) if choices else ""  # nosec B311
 
 
+def _whole(ctx: RuleContext, raw: str, low: int, high: int) -> int:
+    try:
+        number = int(float(ctx.engine.render(ctx, raw).strip()))
+    except ValueError:
+        number = low
+    return max(low, min(high, number))
+
+
 async def _roll(ctx: RuleContext, args: Args) -> None:
-    total = sum(
-        random.randint(1, int(args["sides"]))  # nosec B311
-        for _ in range(int(args["count"]))
-    )
-    ctx.values["result"] = str(total)
+    count = _whole(ctx, args["count"], 1, MAX_DICE)
+    sides = _whole(ctx, args["sides"], 1, MAX_SIDES)
+    rolls = [random.randint(1, sides) for _ in range(count)]  # nosec B311
+    shown = ", ".join(str(value) for value in rolls)
+    ctx.values["result"] = shown if count == 1 else f"{shown} (total {sum(rolls)})"
 
 
 KINDS = (
@@ -66,9 +79,9 @@ KINDS = (
             {
                 "id": "to",
                 "label": "To",
-                "tooltip": "Actor sends only to the person who caused the rule. Nearby, region and everyone work like use text.",
+                "tooltip": "Actor sends only to the person who caused the rule. Others sends to everyone this item's use text reaches except that person. Nearby, region and everyone work like use text.",
                 "valueType": "list",
-                "options": ["actor", "nearby", "region", "everyone"],
+                "options": ["actor", "others", "nearby", "region", "everyone"],
                 "default": "nearby",
             },
         ),
@@ -203,23 +216,25 @@ KINDS = (
         kind="roll",
         role="action",
         label="Roll dice",
-        help="Roll dice and add them up. Later actions read the total as {result}.",
+        help="Roll dice. Later actions read the rolls as {result}, with the total when there are several.",
         fields=(
             {
                 "id": "count",
+                "variables": True,
                 "label": "Dice",
-                "tooltip": "How many dice to roll.",
-                "valueType": "number",
-                "range": {"min": 1, "max": 10, "step": 1},
-                "default": 1,
+                "tooltip": "How many dice to roll, 1 to 100. A number variable works too, such as {var:number}.",
+                "valueType": "text",
+                "maxLength": 40,
+                "default": "1",
             },
             {
                 "id": "sides",
+                "variables": True,
                 "label": "Sides",
-                "tooltip": "How many sides each die has.",
-                "valueType": "number",
-                "range": {"min": 2, "max": 100, "step": 1},
-                "default": 6,
+                "tooltip": "How many sides each die has, 1 to 100. A number variable works too.",
+                "valueType": "text",
+                "maxLength": 40,
+                "default": "6",
             },
         ),
         describe=lambda args: f"roll {args['count']}d{args['sides']}",

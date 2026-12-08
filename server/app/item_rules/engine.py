@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..item_editor import editor_fields, switch_fields
 from ..item_geometry import item_occupies_cell
-from ..item_text import render
+from ..item_text import MAX_RENDERED_LENGTH, render
 from ..runtime_tasks import RuntimeTasks
 from .model import coerce, current_values
 from .registry import RULE_KINDS, RuleContext
@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from ..world_gate import WorldMutationGate
 
 ITEM_BUDGET = 10
+# Rules that came with a preset, until someone saves an edit and becomes their author.
+PRESET_AUTHOR = "preset"
 ITEM_BUDGET_WINDOW_MS = 10_000
 # Checking conditions is cheap but not free; bound it apart from real firings.
 EVALUATION_BUDGET = 100
@@ -135,12 +137,14 @@ class RuleEngine:
         """Return saved account → time memory for one rule."""
         return item.ruleState.setdefault("seen", {}).setdefault(rule_id, {})
 
-    def render(self, ctx: RuleContext, template: str) -> str:
+    def render(
+        self, ctx: RuleContext, template: str, limit: int = MAX_RENDERED_LENGTH
+    ) -> str:
         """Fill placeholders, including current variables."""
         values = dict(ctx.values)
         for name, value in self.variables(ctx.item).items():
             values[f"var:{name}"] = _format(value)
-        return render(template, values)
+        return render(template, values, limit)
 
     async def say(self, ctx: RuleContext, template: str, to: str) -> None:
         """Send rendered text to the actor or to a use-text scope."""
@@ -148,6 +152,10 @@ class RuleEngine:
         if to == "actor":
             if ctx.actor is not None and self._live(ctx.actor):
                 await self.runtime.send_text_to(ctx.actor, message)
+            return
+        if to == "others":
+            # Everyone the item's use text reaches, except the person who caused it.
+            await self.runtime.send_item_text(ctx.item, message, exclude=ctx.actor)
             return
         await self.runtime.send_item_text(ctx.item, message, scope=to)
 
@@ -372,6 +380,9 @@ class RuleEngine:
 
     def _author_may_run(self, rule: Mapping[str, Any]) -> bool:
         author = rule.get("authorId", "")
+        if author == PRESET_AUTHOR:
+            # Shipped with a preset from the grid's own catalog.
+            return True
         online = next(
             (c for c in self.runtime.clients.values() if c.user_id == author), None
         )

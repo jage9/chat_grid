@@ -18,4 +18,8 @@ def validate_update(item: WorldItem, next_params: dict) -> dict:
         max_length=2048,
         field_name="useSound",
     )
+    switch = next_params.get("switchOnUse", item.params.get("switchOnUse", True))
+    if not isinstance(switch, bool):
+        raise ValueError("Switch when used must be on or off.")
+    next_params["switchOnUse"] = switch
     return keep_only_known_params(next_params, PARAM_KEYS)

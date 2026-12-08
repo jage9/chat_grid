@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from app.models import ItemActionResultPacket
+from app.models import BroadcastChatMessagePacket, ItemActionResultPacket
 
 from .conftest import World
 
@@ -17,28 +17,50 @@ async def add(world: World, client, item_type: str, preset: str | None = None):
     return world.transport.last_packet_of_type(client, ItemActionResultPacket)
 
 
+async def use(world: World, client, item_id: str) -> list[str]:
+    world.server.item_runtime.item_last_use_ms.clear()
+    world.transport.clear()
+    await world.server._handle_message(
+        client, json.dumps({"type": "item_use", "itemId": item_id})
+    )
+    await world.server.item_runtime.rules.settle()
+    return [
+        packet.message
+        for packet in world.transport.packets_of_type(
+            client, BroadcastChatMessagePacket
+        )
+    ]
+
+
+async def no_wait(_seconds: float) -> None:
+    return None
+
+
 async def test_presets_are_offered_and_create_their_configured_item(world: World):
     builder = world.join("Builder", x=20, y=20)
     presets = world.server._build_ui_definitions()["itemPresets"]
     assert [(p["id"], p["type"]) for p in presets] == [
-        ("coin", "wheel"),
-        ("magic_8_ball", "wheel"),
+        ("coin", "widget"),
+        ("dice", "widget"),
+        ("magic_8_ball", "widget"),
+        ("wheel", "widget"),
     ]
 
-    result = await add(world, builder, "wheel", "magic_8_ball")
-    assert result.ok and result.message.startswith("You placed Magic 8-ball (wheel)")
+    result = await add(world, builder, "widget", "magic_8_ball")
+    assert result.ok and result.message.startswith("You placed Magic 8-ball")
     ball = world.server.items[result.itemId]
-    assert ball.type == "wheel" and ball.title == "Magic 8-ball"
-    assert "It is certain" in ball.params["spaces"]
+    assert ball.type == "widget" and ball.title == "Magic 8-ball"
+    assert ball.params["switchOnUse"] is False
     assert ball.params["useTextSelf"] == "You shake {item}."
-    assert ball.params["resultText"] == "The 8-ball says: {result}"
+    spaces = ball.params["ruleVariables"][0]
+    assert spaces["name"] == "spaces" and spaces["shown"]
 
 
 async def test_unknown_or_mismatched_preset_is_refused(world: World):
     builder = world.join("Builder", x=20, y=20)
     before = len(world.server.items)
-    assert not (await add(world, builder, "wheel", "jukebox")).ok
-    assert not (await add(world, builder, "dice", "coin")).ok
+    assert not (await add(world, builder, "widget", "jukebox")).ok
+    assert not (await add(world, builder, "sign", "coin")).ok
     assert len(world.server.items) == before
 
 
@@ -62,23 +84,56 @@ def test_quoted_choices_keep_their_commas():
     assert join_choices(choices) == text
 
 
-async def test_magic_8_ball_answers_include_comma_answers(world: World):
-    builder = world.join("Builder", x=20, y=20)
-    result = await add(world, builder, "wheel", "magic_8_ball")
-    ball = world.server.items[result.itemId]
+async def test_magic_8_ball_answers_after_its_wait_with_comma_answers(
+    world: World, monkeypatch
+):
     from app.choice_list import split_choices
+    from app.item_rules.kinds import actions
 
-    answers = split_choices(ball.params["spaces"])
-    assert len(answers) == 20
-    assert "As I see it, yes" in answers and "Reply hazy, try again" in answers
+    builder = world.join("Builder", x=20, y=20)
+    nearby = world.join("Near", x=21, y=20)
+    world.server.item_runtime.rules.sleep = no_wait
+    monkeypatch.setattr(actions.random, "choice", lambda choices: choices[5])
+    ball = (await add(world, builder, "widget", "magic_8_ball")).itemId
+    heard = await use(world, builder, ball)
+    answers = split_choices(
+        world.server.items[ball].params["ruleVariables"][0]["initial"]
+    )
+    assert len(answers) == 20 and answers[5] == "As I see it, yes"
+    assert heard == ["The 8-ball says: As I see it, yes"]
+    others = [
+        packet.message
+        for packet in world.transport.packets_of_type(
+            nearby, BroadcastChatMessagePacket
+        )
+    ]
+    assert others == [
+        "Builder shakes Magic 8-ball.",
+        "The 8-ball says: As I see it, yes",
+    ]
+    assert world.server.items[ball].params["enabled"] is True
 
 
-async def test_coin_plays_its_own_sound_and_a_plain_wheel_still_spins(world: World):
+async def test_dice_roll_their_shown_number_and_sides(world: World, monkeypatch):
+    from app.item_rules.kinds import actions
+
+    builder = world.join("Builder", x=20, y=20)
+    monkeypatch.setattr(actions.random, "randint", lambda low, high: high)
+    dice = world.server.items[(await add(world, builder, "widget", "dice")).itemId]
+    assert await use(world, builder, dice.id) == ["You rolled Dice: 6, 6 (total 12)."]
+    world.server.item_runtime.apply_field(dice, "var:number", 3, ("x", "x"))
+    world.server.item_runtime.apply_field(dice, "var:sides", 20, ("x", "x"))
+    assert await use(world, builder, dice.id) == [
+        "You rolled Dice: 20, 20, 20 (total 60)."
+    ]
+
+
+async def test_coin_plays_its_own_sound_and_a_plain_wheel_spins(world: World):
     from app.protocol_models.audio import ItemUseSoundPacket
 
     builder = world.join("Builder", x=20, y=20)
-    for preset, sound in (("coin", "coin.ogg"), (None, "spin.ogg")):
-        result = await add(world, builder, "wheel", preset)
+    for preset, sound in (("coin", "coin.ogg"), ("wheel", "spin.ogg")):
+        result = await add(world, builder, "widget", preset)
         world.server.item_runtime.item_last_use_ms.clear()
         await world.server._handle_message(
             builder, json.dumps({"type": "item_use", "itemId": result.itemId})

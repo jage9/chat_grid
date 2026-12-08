@@ -14,6 +14,7 @@ EDITABLE_PROPERTIES: tuple[str, ...] = (
     "depth",
     "height",
     "enabled",
+    "switchOnUse",
     "useSound",
 )
 
@@ -26,6 +27,7 @@ DIRECTIONAL = False
 DEFAULT_TITLE = "widget"
 DEFAULT_PARAMS: dict = {
     "enabled": True,
+    "switchOnUse": True,
     "directional": False,
     "facing": 0,
     "emitRange": 15,
@@ -40,6 +42,7 @@ DEFAULT_PARAMS: dict = {
 }
 PARAM_KEYS: tuple[str, ...] = (
     "enabled",
+    "switchOnUse",
     "directional",
     "facing",
     "emitRange",
@@ -73,6 +76,11 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "maxLength": 80,
     },
     "enabled": {"valueType": "boolean", "tooltip": "Turns this widget on or off."},
+    "switchOnUse": {
+        "label": "Switch when used",
+        "valueType": "boolean",
+        "tooltip": "Using the widget turns it on or off. Turn this off when its rules decide what a use does, as on a wheel or dice.",
+    },
     "directional": {
         "valueType": "boolean",
         "tooltip": "Make emitted audio louder in front of the widget and quieter behind it.",

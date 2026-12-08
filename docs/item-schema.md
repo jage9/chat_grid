@@ -115,7 +115,7 @@ Only `{actor}`, `{item}` and `{result}` are replaced. Rendered text is capped at
 | `rules` | `[]` | Up to 50 rules. Edited only through `item_rules_authoring`. |
 | `ruleVariables` | `[]` | Up to 16 declarations. Edited only through `item_rules_authoring`. |
 
-A rule is `{"id", "enabled", "when", "conditions", "actions", "cooldownMs", "authorId"}`. `when` and each condition or action is `{"kind", "args"}`; conditions may add `"negate": true`. Each kind's `args` are validated against its field metadata in `server/app/item_rules/kinds/`, with defaults filled in. A part whose kind is unknown is kept unchanged. `cooldownMs` is 0 to 3,600,000.
+A rule is `{"id", "enabled", "when", "conditions", "actions", "cooldownMs", "authorId"}`. `when` and each condition or action is `{"kind", "args"}`; conditions may add `"negate": true`. Each kind's `args` are validated against its field metadata in `server/app/item_rules/kinds/`, with defaults filled in. A part whose kind is unknown is kept unchanged. `cooldownMs` is 0 to 3,600,000. `authorId` is the account that last saved the rule, or `"preset"` for a rule shipped with a preset, which runs without an author's permission.
 
 A variable is `{"name", "valueType", "initial"}` with `valueType` `number` (optional `min`, `max`), `text` (80 characters), `boolean` or `list` (`options`: 1 to 100 choices, accepted as a list or as quoted comma-separated text). Names start with a letter and use letters, digits and underscores, up to 32 characters.
 
@@ -162,6 +162,7 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
 - `emitSound`: choose a recording, stream, or playlist from the sound library.
 - On startup and checkpoint restore, the grid registers legacy public HTTP or HTTPS radio URLs as linked resources and writes their `sound:<id>` references to `emitSound`. Radios sharing a URL share the resource. URLs that cannot be registered keep their original assignment.
 - `enabled`: boolean on/off flag.
+- `switchOnUse` (widget): boolean, default `true`. When `false`, using the widget leaves `enabled` alone.
   - UI behavior: in property menu, `Enter` toggles on/off directly.
 - `emitVolume`: integer, range `0-100`, default `50`.
 - `mediaChannel`: one of `stereo | mono | left | right`, default `stereo`.

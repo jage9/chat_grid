@@ -1,15 +1,117 @@
 [
   {
+    "id": "wheel",
+    "label": "Wheel",
+    "tooltip": "Spin a wheel that lands on one of its spaces.",
+    "type": "widget",
+    "title": "wheel",
+    "params": {
+      "switchOnUse": false,
+      "useTextSelf": "You spin {item}.",
+      "useTextOthers": "{actor} spins {item}.",
+      "ruleVariables": [
+        {
+          "name": "spaces",
+          "valueType": "text",
+          "initial": "yes, no",
+          "shown": true
+        }
+      ],
+      "rules": [
+        {
+          "id": "spin",
+          "when": {
+            "kind": "used"
+          },
+          "actions": [
+            {
+              "kind": "wait",
+              "args": {
+                "seconds": 3
+              }
+            },
+            {
+              "kind": "pick_random",
+              "args": {
+                "choices": "{var:spaces}"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "{result}",
+                "to": "actor"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "{result}",
+                "to": "others"
+              }
+            }
+          ],
+          "authorId": "preset"
+        }
+      ],
+      "useSound": "sounds/spin.ogg"
+    }
+  },
+  {
     "id": "coin",
     "label": "Coin",
     "tooltip": "Flip a coin that lands on heads or tails.",
-    "type": "wheel",
+    "type": "widget",
     "title": "Coin",
     "params": {
-      "spaces": "heads, tails",
+      "switchOnUse": false,
       "useTextSelf": "You flip {item}.",
       "useTextOthers": "{actor} flips {item}.",
-      "resultText": "It lands on {result}.",
+      "ruleVariables": [
+        {
+          "name": "spaces",
+          "valueType": "text",
+          "initial": "heads, tails",
+          "shown": true
+        }
+      ],
+      "rules": [
+        {
+          "id": "spin",
+          "when": {
+            "kind": "used"
+          },
+          "actions": [
+            {
+              "kind": "wait",
+              "args": {
+                "seconds": 3
+              }
+            },
+            {
+              "kind": "pick_random",
+              "args": {
+                "choices": "{var:spaces}"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "It lands on {result}.",
+                "to": "actor"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "It lands on {result}.",
+                "to": "others"
+              }
+            }
+          ],
+          "authorId": "preset"
+        }
+      ],
       "useSound": "/sounds/coin.ogg"
     }
   },
@@ -17,13 +119,121 @@
     "id": "magic_8_ball",
     "label": "Magic 8-ball",
     "tooltip": "Shake it and ask a yes-or-no question.",
-    "type": "wheel",
+    "type": "widget",
     "title": "Magic 8-ball",
     "params": {
-      "spaces": "\"It is certain\", \"It is decidedly so\", \"Without a doubt\", \"Yes definitely\", \"You may rely on it\", \"As I see it, yes\", \"Most likely\", \"Outlook good\", \"Yes\", \"Signs point to yes\", \"Reply hazy, try again\", \"Ask again later\", \"Better not tell you now\", \"Cannot predict now\", \"Concentrate and ask again\", \"Don't count on it\", \"My reply is no\", \"My sources say no\", \"Outlook not so good\", \"Very doubtful\"",
+      "switchOnUse": false,
       "useTextSelf": "You shake {item}.",
       "useTextOthers": "{actor} shakes {item}.",
-      "resultText": "The 8-ball says: {result}"
+      "ruleVariables": [
+        {
+          "name": "spaces",
+          "valueType": "text",
+          "initial": "\"It is certain\", \"It is decidedly so\", \"Without a doubt\", \"Yes definitely\", \"You may rely on it\", \"As I see it, yes\", \"Most likely\", \"Outlook good\", \"Yes\", \"Signs point to yes\", \"Reply hazy, try again\", \"Ask again later\", \"Better not tell you now\", \"Cannot predict now\", \"Concentrate and ask again\", \"Don't count on it\", \"My reply is no\", \"My sources say no\", \"Outlook not so good\", \"Very doubtful\"",
+          "shown": true
+        }
+      ],
+      "rules": [
+        {
+          "id": "spin",
+          "when": {
+            "kind": "used"
+          },
+          "actions": [
+            {
+              "kind": "wait",
+              "args": {
+                "seconds": 3
+              }
+            },
+            {
+              "kind": "pick_random",
+              "args": {
+                "choices": "{var:spaces}"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "The 8-ball says: {result}",
+                "to": "actor"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "The 8-ball says: {result}",
+                "to": "others"
+              }
+            }
+          ],
+          "authorId": "preset"
+        }
+      ],
+      "useSound": "sounds/spin.ogg"
+    }
+  },
+  {
+    "id": "dice",
+    "label": "Dice",
+    "tooltip": "Roll dice and announce the result.",
+    "type": "widget",
+    "title": "Dice",
+    "params": {
+      "switchOnUse": false,
+      "useTextSelf": "",
+      "useTextOthers": "",
+      "useSound": "sounds/roll.ogg",
+      "ruleVariables": [
+        {
+          "name": "number",
+          "valueType": "number",
+          "initial": 2,
+          "min": 1,
+          "max": 100,
+          "shown": true
+        },
+        {
+          "name": "sides",
+          "valueType": "number",
+          "initial": 6,
+          "min": 1,
+          "max": 100,
+          "shown": true
+        }
+      ],
+      "rules": [
+        {
+          "id": "roll",
+          "when": {
+            "kind": "used"
+          },
+          "actions": [
+            {
+              "kind": "roll",
+              "args": {
+                "count": "{var:number}",
+                "sides": "{var:sides}"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "You rolled {item}: {result}.",
+                "to": "actor"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "{actor} rolled {item}: {result}.",
+                "to": "others"
+              }
+            }
+          ],
+          "authorId": "preset"
+        }
+      ]
     }
   }
 ]
