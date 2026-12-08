@@ -55,6 +55,30 @@ def editor_fields(item: WorldItem) -> list[dict]:
             elif isinstance(value, list):
                 value = ",".join(str(entry) for entry in value)
             rows.append({"id": key, "value": value})
+    return rows + _variable_fields(item)
+
+
+def _variable_fields(item: WorldItem) -> list[dict]:
+    """Rule variables marked Show in properties, edited like the type's own fields."""
+    from .item_rules.model import current_values, variable_row
+
+    values = current_values(item)
+    rows = []
+    for entry in item.params.get("ruleVariables", []):
+        if not entry.get("shown"):
+            continue
+        metadata = {
+            key: value for key, value in variable_row(entry).items() if key != "id"
+        }
+        metadata["label"] = _spoken(entry["name"])
+        metadata["tooltip"] = "A value this item's rules use. Rules can change it too."
+        rows.append(
+            {
+                "id": f"var:{entry['name']}",
+                "value": values[entry["name"]],
+                "metadata": metadata,
+            }
+        )
     return rows
 
 
@@ -97,9 +121,15 @@ def projected_editor_fields(item: WorldItem, display: dict[str, str]) -> list[di
 def inspect_fields(item: WorldItem, display: dict[str, str]) -> list[dict]:
     """Project the ordered visible inspection rows without client item rules."""
     globals_ = get_item_global_properties(item.type)
-    values = {**globals_, **item.params, "title": item.title}
+    editable = editor_fields(item)
+    values = {
+        **globals_,
+        **item.params,
+        "title": item.title,
+        **{row["id"]: row["value"] for row in editable if "metadata" in row},
+    }
     metadata: dict[str, dict[str, Any]] = ITEM_TYPE_PROPERTY_METADATA.get(item.type, {})
-    keys = ["type", *(row["id"] for row in editor_fields(item))]
+    keys = ["type", *(row["id"] for row in editable)]
     keys.extend(
         (
             "x",
@@ -132,9 +162,9 @@ def resolve_edit(item: WorldItem, edit: ItemFieldEdit) -> str | bool | int | flo
     field = next((row for row in editor_fields(item) if row["id"] == edit.field), None)
     if field is None:
         raise ValueError("This field is no longer editable.")
-    metadata: dict[str, Any] = ITEM_TYPE_PROPERTY_METADATA[item.type].get(
-        edit.field, {}
-    )
+    metadata: dict[str, Any] = field.get("metadata") or ITEM_TYPE_PROPERTY_METADATA[
+        item.type
+    ].get(edit.field, {})
     if edit.field == "emitEffects":
         raise ValueError("Open the Effects menu to change this chain.")
     current = field["value"]

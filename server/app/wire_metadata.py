@@ -153,6 +153,8 @@ class ItemEditorValue(Metadata):
     id: str
     value: Any
     displayValue: NotRequired[str]
+    # Controls for a field the item type does not define, such as a rule variable.
+    metadata: NotRequired[dict[str, Any]]
 
 
 class InspectValue(Metadata):

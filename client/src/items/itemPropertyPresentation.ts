@@ -2,6 +2,7 @@ import { type WorldItem } from '../state/gameState';
 import {
   getEditableItemPropertyKeys,
   getItemPropertyMetadata,
+  ownFieldMetadata,
   getItemPropertyOptionValues,
   itemPropertyLabel,
 } from './itemRegistry';
@@ -22,7 +23,7 @@ export function createItemPropertyPresentation(): {
   const isItemPropertyEditable = (item: WorldItem, key: string): boolean => getEditableItemPropertyKeys(item).includes(key);
 
   const describeItemPropertyHelp = (item: WorldItem, key: string): string => {
-    const metadata = getItemPropertyMetadata(item.type, key);
+    const metadata = ownFieldMetadata(item, key) ?? getItemPropertyMetadata(item.type, key);
     return describePropertyHelp(
       itemPropertyLabel(key),
       { ...metadata, options: getItemPropertyOptionValues(item.type, key) },

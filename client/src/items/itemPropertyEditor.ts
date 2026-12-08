@@ -3,7 +3,7 @@ import type { CoordinateEditorRequest } from '../input/coordinateEditor';
 import { createFieldEditorSession } from '../input/fieldEditorSession';
 import type { MobileTextEntry } from '../input/mobileController';
 import type { EffectEditorLease } from '../input/effectEditor';
-import type { ItemPropertyMetadata } from './itemRegistry';
+import { ownFieldMetadata, type ItemPropertyMetadata } from './itemRegistry';
 import { type WorldItem } from '../state/gameState';
 import type { OptionSelectorRequest } from '../input/optionSelector';
 import type { SoundPickerRequest } from '../input/soundLibraryController';
@@ -95,7 +95,7 @@ export function createItemPropertyEditor(deps: EditorDeps): {
   function isEditing(itemId: string): boolean { return selection.selectedItemId === itemId && ownsCurrentScreen(); }
   function isCurrent(change: Change): boolean { return change.context ? change.context.isCurrent() : isEditing(change.itemId); }
   function metadata(item: WorldItem, key: string) {
-    const projected = deps.getItemPropertyMetadata(item.type, key);
+    const projected = ownFieldMetadata(item, key) ?? deps.getItemPropertyMetadata(item.type, key);
     return { ...projected, options: deps.getItemPropertyOptionValues(item.type, key) ?? projected?.options,
       ...(projected?.valueType === undefined || projected.valueType === 'text' ? { maxLength: projected?.maxLength ?? 500 } : {}) };
   }

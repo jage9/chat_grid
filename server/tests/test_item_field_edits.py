@@ -195,3 +195,44 @@ async def test_raw_item_patches_cannot_bypass_projected_fields_or_revisions(
     rejected = world.transport.last_packet_of_type(actor, ItemActionResultPacket)
     assert rejected.requestId == "raw-rejected" and not rejected.ok
     assert item.model_dump() == before
+
+
+async def test_a_variable_shown_in_properties_is_edited_like_a_field(world):
+    actor = world.join("owner")
+    grid = world.server
+    item = grid.item_service.default_item(actor, "widget")
+    item.params["ruleVariables"] = [
+        {"name": "lastWinner", "valueType": "text", "initial": "nobody", "shown": True},
+        {"name": "hidden", "valueType": "number", "initial": 0},
+    ]
+    grid.item_service.add_item(item)
+
+    rows = grid.item_runtime.outbound_item(item).editorFields or []
+    shown = next(row for row in rows if row["id"] == "var:lastWinner")
+    assert shown["value"] == "nobody"
+    assert shown["metadata"]["label"] == "last winner"
+    assert shown["metadata"]["valueType"] == "text"
+    assert all(row["id"] != "var:hidden" for row in rows)
+
+    await grid._handle_message(
+        actor,
+        json.dumps(
+            {
+                "type": "item_update",
+                "itemId": item.id,
+                "fieldEdit": {
+                    "field": "var:lastWinner",
+                    "operation": "set",
+                    "value": "Ana",
+                    "expectedVersion": item.version,
+                },
+                "requestId": "var",
+            }
+        ),
+    )
+    result = world.transport.last_packet_of_type(actor, ItemActionResultPacket)
+    assert result.ok and result.acceptedField["displayValue"] == "Ana"
+    assert item.ruleState["vars"]["lastWinner"] == "Ana"
+    assert item.params["ruleVariables"][0]["initial"] == "Ana"
+    inspected = grid.item_runtime.outbound_item(item).inspectFields or []
+    assert {"id": "var:lastWinner", "displayValue": "Ana"} in inspected

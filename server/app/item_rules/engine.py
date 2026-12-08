@@ -12,7 +12,7 @@ from ..item_editor import editor_fields, switch_fields
 from ..item_geometry import item_occupies_cell
 from ..item_text import render
 from ..runtime_tasks import RuntimeTasks
-from .model import coerce
+from .model import coerce, current_values
 from .registry import RULE_KINDS, RuleContext
 
 if TYPE_CHECKING:
@@ -123,16 +123,7 @@ class RuleEngine:
     @staticmethod
     def variables(item: WorldItem) -> dict[str, Any]:
         """Return each declared variable's current value."""
-        stored = item.ruleState.get("vars", {})
-        values: dict[str, Any] = {}
-        for entry in item.params.get("ruleVariables", []):
-            value = stored.get(entry["name"], entry["initial"])
-            try:
-                # A declaration can change type or choices after a value was stored.
-                values[entry["name"]] = coerce(entry, value)
-            except ValueError:
-                values[entry["name"]] = entry["initial"]
-        return values
+        return current_values(item)
 
     @staticmethod
     def visits(actor: ClientConnection) -> set[tuple[str, str]]:

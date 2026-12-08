@@ -35,8 +35,8 @@ export const itemSchema = z.object({
     id: z.number().int(), state: z.enum(['opening', 'arriving', 'closing']),
     elapsedMs: z.number().int().nonnegative(), durationMs: z.number().positive(),
   }).optional(),
-  editorFields: z.array(z.object({ id: z.string(), value: z.unknown(), displayValue: z.string().optional() })).transform(rows =>
-    rows.flatMap((row): Array<{ id: string; value: string | number | boolean; displayValue?: string }> => {
+  editorFields: z.array(z.object({ id: z.string(), value: z.unknown(), displayValue: z.string().optional(), metadata: z.record(z.string(), z.unknown()).optional() })).transform(rows =>
+    rows.flatMap((row): Array<{ id: string; value: string | number | boolean; displayValue?: string; metadata?: Record<string, unknown> }> => {
       const { value } = row;
       return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
         ? [{ ...row, value }] : [];

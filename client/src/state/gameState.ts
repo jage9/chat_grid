@@ -42,7 +42,8 @@ export type WorldItem = {
   display?: Record<string, string>;
   elevatorTravelZ?: number;
   elevatorAcousticPhase?: { id: number; state: 'opening' | 'arriving' | 'closing'; elapsedMs: number; durationMs: number };
-  editorFields?: Array<{ id: string; value: string | number | boolean; displayValue?: string }> | null;
+  /** `metadata` describes a field the item type does not define, such as a rule variable. */
+  editorFields?: Array<{ id: string; value: string | number | boolean; displayValue?: string; metadata?: Record<string, unknown> }> | null;
   inspectFields?: Array<{ id: string; displayValue: string }> | null;
   pianoPitchMap?: number[] | null;
   elevatorControls?: { title: string; autoOpen: boolean; options: Array<{ id: string; label: string; tooltip?: string }> } | null;

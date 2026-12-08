@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..choice_list import split_choices
 from ..property_controls import validate_field_value
 from .registry import RULE_KINDS
+
+if TYPE_CHECKING:
+    from ..protocol_models.items import WorldItem
 
 MAX_RULES = 50
 MAX_CONDITIONS = 20
@@ -58,6 +61,40 @@ def coerce(declaration: dict[str, Any], raw: object) -> object:
     return value
 
 
+def current_values(item: WorldItem) -> dict[str, Any]:
+    """Return each declared variable's current value."""
+    stored = item.ruleState.get("vars", {})
+    values: dict[str, Any] = {}
+    for entry in item.params.get("ruleVariables", []):
+        value = stored.get(entry["name"], entry["initial"])
+        try:
+            # A declaration can change type or choices after a value was stored.
+            values[entry["name"]] = coerce(entry, value)
+        except ValueError:
+            values[entry["name"]] = entry["initial"]
+    return values
+
+
+def set_shown_variable(item: WorldItem, name: str, raw: object) -> None:
+    """Set a variable shown in properties, as its value and its starting value."""
+    declaration = next(
+        (
+            entry
+            for entry in item.params.get("ruleVariables", [])
+            if entry["name"] == name and entry.get("shown")
+        ),
+        None,
+    )
+    if declaration is None:
+        raise ValueError("This field is no longer editable.")
+    value = coerce(declaration, raw)
+    item.params["ruleVariables"] = [
+        {**entry, "initial": value} if entry is declaration else entry
+        for entry in item.params["ruleVariables"]
+    ]
+    item.ruleState.setdefault("vars", {})[name] = value
+
+
 def validate_variables(raw: object) -> list[dict[str, Any]]:
     """Accept up to 16 uniquely named, typed variable declarations."""
     if not isinstance(raw, list) or len(raw) > MAX_VARIABLES:
@@ -94,6 +131,8 @@ def validate_variables(raw: object) -> list[dict[str, Any]]:
             entry["valueType"], declaration.get("options", [""])[0]
         )
         declaration["initial"] = coerce(declaration, entry.get("initial", default))
+        if entry.get("shown") is True:
+            declaration["shown"] = True
         if any(other["name"] == declaration["name"] for other in accepted):
             raise ValueError(f"Variable {declaration['name']} is declared twice.")
         accepted.append(declaration)

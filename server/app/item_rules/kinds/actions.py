@@ -35,7 +35,7 @@ def _choices(text: str) -> list[str]:
 
 
 async def _pick(ctx: RuleContext, args: Args) -> None:
-    choices = _choices(args["choices"])
+    choices = _choices(ctx.engine.render(ctx, args["choices"]))
     ctx.values["result"] = random.choice(choices) if choices else ""  # nosec B311
 
 
@@ -188,8 +188,9 @@ KINDS = (
         fields=(
             {
                 "id": "choices",
+                "variables": True,
                 "label": "Choices",
-                "tooltip": "Choices separated by commas.",
+                "tooltip": "Choices separated by commas. A variable holding such a list works too.",
                 "valueType": "text",
                 "maxLength": 255,
                 "default": "",
