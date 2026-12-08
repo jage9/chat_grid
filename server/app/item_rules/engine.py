@@ -154,22 +154,29 @@ class RuleEngine:
             values[f"var:{name}"] = _format(value)
         return render(template, values, limit)
 
-    async def say(self, ctx: RuleContext, template: str, to: str) -> str | None:
-        """Send rendered text to the actor or to a use-text scope; see `Outcome`."""
+    async def say(
+        self, ctx: RuleContext, template: str, who: str, where: str
+    ) -> str | None:
+        """Send rendered text to the actor, or to others or everyone in `where`.
+
+        `where` is nearby, region or grid, resolved by the item's scoped
+        delivery, which reaches each player once.
+        """
         # A shown text variable, such as a sign's text, is read out in full.
         message = self.render(ctx, template, limit=MAX_TEXT_VARIABLE)
         if not message.strip():
             return "there is nothing to say."
-        if to == "actor":
+        if who == "actor":
             if ctx.actor is None or not self._live(ctx.actor):
                 return "the person has left."
             await self.runtime.send_text_to(ctx.actor, message)
             return None
-        if to == "others":
-            # Everyone the item's use text reaches, except the person who caused it.
-            await self.runtime.send_item_text(ctx.item, message, exclude=ctx.actor)
-            return None
-        await self.runtime.send_item_text(ctx.item, message, scope=to)
+        await self.runtime.send_item_text(
+            ctx.item,
+            message,
+            exclude=ctx.actor if who == "others" else None,
+            scope="everyone" if where == "grid" else where,
+        )
         return None
 
     async def play_sound(

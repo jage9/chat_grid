@@ -19,6 +19,7 @@ from .client import ClientConnection, RateLimitName, ItemSession
 from .acoustics import AcousticPoint
 from .delivery import Delivery
 from .item_catalog import (
+    composes_capability,
     get_item_definition,
     ITEM_TYPE_LABELS,
     get_item_interaction_metadata,
@@ -1613,9 +1614,10 @@ class ItemRuntime:
             return
         before = AuthoredSnapshot.capture(use_item)
         try:
-            use_result = present_use(
-                use_item, client.nickname, handler.use(use_item, client.nickname)
-            )
+            use_result = handler.use(use_item, client.nickname)
+            # Only types that still own use text read it; old saves may carry it.
+            if composes_capability(use_item.type, "use_text"):
+                use_result = present_use(use_item, client.nickname, use_result)
         except ValueError as exc:
             await self.send_result(client, False, "use", str(exc), use_item.id)
             return

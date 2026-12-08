@@ -4,9 +4,8 @@ The wheel and dice item types were retired once rules could do their work.
 A world saved before then still holds records of those types; they load as
 the matching preset, keeping their wording, sounds, choices and any rules
 their builders added. Signs become the Sign preset with their text in its
-shown text variable. Widgets used to switch on and off by themselves; they
-now do it through a Switch rule, which older saved widgets gain here.
-Remove this module once no such saves remain.
+shown text variable. Every other record with rules has them validated here.
+Remove the conversions once no such saves remain.
 """
 
 from __future__ import annotations
@@ -20,7 +19,7 @@ from .item_rules.model import validate_rules, validate_variables
 from .protocol_models.items import PersistedWorldItem
 
 # Settings both old types and the widget understand, kept as they were.
-_KEPT = ("description", "useTextScope", "rules", "ruleVariables", "tags")
+_KEPT = ("description", "rules", "ruleVariables", "tags")
 
 
 def upgrade_legacy_item(record: PersistedWorldItem) -> PersistedWorldItem:
@@ -35,8 +34,6 @@ def upgrade_legacy_item(record: PersistedWorldItem) -> PersistedWorldItem:
         params = _dice(record.params)
     elif record.type == "sign":
         params = _sign(record.params)
-    elif record.type == "widget" and _switched_by_itself(record.params):
-        params = _widget(record.params)
     elif "rules" in record.params or "ruleVariables" in record.params:
         params = deepcopy(record.params)
     else:
@@ -68,13 +65,15 @@ def _wheel(old: dict[str, Any]) -> dict[str, Any]:
     if isinstance(spaces, list):
         spaces = join_choices([str(space) for space in spaces])
     params["ruleVariables"][0]["initial"] = str(spaces)
-    for key in ("useTextSelf", "useTextOthers", "useSound"):
-        if key in old:
-            params[key] = old[key]
-    result = str(old.get("resultText", "{result}"))
-    for action in params["rules"][0]["actions"]:
-        if action["kind"] == "say":
-            action["args"]["text"] = result
+    if "useSound" in old:
+        params["useSound"] = old["useSound"]
+    # The preset announces the spin, then the result, each to the user and others.
+    says = [a for a in params["rules"][0]["actions"] if a["kind"] == "say"]
+    result = old.get("resultText", "{result}")
+    texts = (old.get("useTextSelf"), old.get("useTextOthers"), result, result)
+    for action, text in zip(says, texts):
+        if text is not None:
+            action["args"]["text"] = str(text)
     return params
 
 
@@ -90,30 +89,6 @@ def _dice(old: dict[str, Any]) -> dict[str, Any]:
             action["args"]["text"] = old[key]
     if "useSound" in old:
         params["useSound"] = old["useSound"]
-    return params
-
-
-def _switched_by_itself(params: dict[str, Any]) -> bool:
-    # Widgets saved with the old Switch when used setting carry it. Older ones
-    # read their on/off result in their use text; a rule-switched widget's use
-    # has no result, so its own use text has no reason to.
-    texts = (str(params.get(key, "")) for key in ("useTextSelf", "useTextOthers"))
-    return "switchOnUse" in params or any("{result}" in text for text in texts)
-
-
-def _widget(old: dict[str, Any]) -> dict[str, Any]:
-    params = deepcopy(old)
-    # Without this a widget saved before rules would gain the Switch rule default.
-    params.setdefault("rules", [])
-    if params.pop("switchOnUse", True) is False:
-        return params
-    rule = deepcopy(ITEM_PRESETS["switch"]["params"]["rules"][0])
-    says = [part for part in rule["actions"] if part["kind"] == "say"]
-    for action, key in zip(says, ("useTextSelf", "useTextOthers")):
-        if key in old:
-            action["args"]["text"] = old[key]
-        params[key] = ""
-    params["rules"] = [rule, *params.get("rules", [])]
     return params
 
 

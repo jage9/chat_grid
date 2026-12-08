@@ -93,15 +93,15 @@ The whiteboard's `useSound` is `sounds/whiteboard.ogg`. The server plays it once
 
 A sign is a widget preset that keeps its text in the shown `text` rule variable. Whiteboards store an ordered `params.entries` list, initially empty. Each entry has a stable `id` and nonblank `text` of at most 255 characters. The server assigns the ID on append and erases by ID so concurrent changes cannot shift an erasure to another message. A board holds at most 20 entries.
 
-### Use text params (`widget`, `radio_station`, `teleporter`)
+### Use text params (`teleporter`)
 
 | Param | Default | Validation |
 | --- | --- | --- |
-| `useTextSelf` | Type wording, such as `You turn {result} {item}.` | String, up to 255 characters. |
-| `useTextOthers` | Type wording, such as `{actor} turns {result} {item}.` | String, up to 255 characters. Empty keeps uses private. |
-| `useTextScope` | `nearby` (`everyone` on the radio) | `nearby`, `region` or `everyone`. |
+| `useTextSelf` | `You teleport to {result}.` | String, up to 255 characters. |
+| `useTextOthers` | `{actor} teleports to {result}.` | String, up to 255 characters. Empty keeps uses private. |
+| `useTextScope` | `nearby` | `nearby`, `region` or `everyone`. |
 
-Type defaults: widget and radio `You turn {result} {item}.` / `{actor} turns {result} {item}.`; teleporter `You teleport to {result}.` / `{actor} teleports to {result}.` Loading a saved item fills missing templates from these defaults.
+Widgets and radios have no use text; their rules report uses. Use text saved on them before is ignored. Loading a saved item fills missing templates from these defaults.
 
 Only `{actor}`, `{item}` and `{result}` are replaced. Rendered text is capped at 500 characters.
 
@@ -114,7 +114,7 @@ Only `{actor}`, `{item}` and `{result}` are replaced. Rendered text is capped at
 | `rules` | `[]` | Up to 50 rules. Edited only through `item_rules_authoring`. |
 | `ruleVariables` | `[]` | Up to 16 declarations. Edited only through `item_rules_authoring`. |
 
-A rule is `{"id", "enabled", "when", "conditions", "actions", "cooldownMs", "authorId"}`. `when` and each condition or action is `{"kind", "args"}`; conditions may add `"negate": true`. Each kind's `args` are validated against its field metadata in `server/app/item_rules/kinds/`, with defaults filled in. A part whose kind is unknown is kept unchanged. `cooldownMs` is 0 to 3,600,000. `authorId` is the account that last saved the rule, or `"preset"` for a rule shipped with a preset, which runs without an author's permission.
+A rule is `{"id", "enabled", "when", "conditions", "actions", "cooldownMs", "authorId"}`. `when` and each condition or action is `{"kind", "args"}`; conditions may add `"negate": true`. Each kind's `args` are validated against its field metadata in `server/app/item_rules/kinds/`, with defaults filled in. A part whose kind is unknown is kept unchanged. A `say` action's args are `text`, `who` (`actor`, `others` or `everyone`, default `others`) and `where` (`nearby`, `region` or `grid`, default `nearby`; ignored for `actor`). A radio starts with a `switch` rule that flips `enabled`, says `You turn {result} {item}.` to the actor and `{actor} turns {result} {item}.` to others on the grid. `cooldownMs` is 0 to 3,600,000. `authorId` is the account that last saved the rule, or `"preset"` for a rule shipped with a preset, which runs without an author's permission.
 
 A variable is `{"name", "valueType", "initial"}` with `valueType` `number` (optional `min`, `max`), `text` (80 characters), `boolean` or `list` (`options`: 1 to 100 choices, accepted as a list or as quoted comma-separated text). Names start with a letter and use letters, digits and underscores, up to 32 characters.
 

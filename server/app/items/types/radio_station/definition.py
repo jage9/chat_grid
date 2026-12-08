@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
+from ....item_rules.model import validate_rules
 from ....item_types import LegacySoundLink
 
 
@@ -35,6 +36,27 @@ USE_COOLDOWN_MS = 1000
 EMIT_RANGE = 10
 DIRECTIONAL = True
 DEFAULT_TITLE = "radio"
+# Using a radio turns it on or off: the user hears it privately, the grid hears it.
+SWITCH_RULE: dict[str, Any] = {
+    "id": "switch",
+    "enabled": True,
+    "when": {"kind": "used"},
+    "conditions": [],
+    "actions": [
+        {"kind": "switch_setting", "args": {"setting": "enabled", "state": "flip"}},
+        {"kind": "say", "args": {"text": "You turn {result} {item}.", "who": "actor"}},
+        {
+            "kind": "say",
+            "args": {
+                "text": "{actor} turns {result} {item}.",
+                "who": "others",
+                "where": "grid",
+            },
+        },
+    ],
+    "cooldownMs": 0,
+    "authorId": "preset",
+}
 DEFAULT_PARAMS: dict = {
     "emitSound": "",
     "enabled": True,
@@ -45,6 +67,7 @@ DEFAULT_PARAMS: dict = {
     "nowPlaying": "",
     "facing": 0,
     "emitRange": 10,
+    "rules": validate_rules([SWITCH_RULE]),
 }
 PARAM_KEYS: tuple[str, ...] = (
     "emitSound",

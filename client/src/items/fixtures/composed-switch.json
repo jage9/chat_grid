@@ -12,9 +12,6 @@
       "useSound",
       "useCooldownMs",
       "tags",
-      "useTextSelf",
-      "useTextOthers",
-      "useTextScope",
       "emitSound",
       "emitVolume",
       "emitRange",
@@ -78,14 +75,16 @@
               "kind": "say",
               "args": {
                 "text": "You turn {result} {item}.",
-                "to": "actor"
+                "who": "actor",
+                "where": "nearby"
               }
             },
             {
               "kind": "say",
               "args": {
                 "text": "{actor} turns {result} {item}.",
-                "to": "others"
+                "who": "others",
+                "where": "nearby"
               }
             }
           ],
@@ -93,10 +92,7 @@
           "authorId": "preset"
         }
       ],
-      "ruleVariables": [],
-      "useTextSelf": "",
-      "useTextOthers": "",
-      "useTextScope": "nearby"
+      "ruleVariables": []
     },
     "editorFields": [
       {
@@ -143,21 +139,6 @@
         "id": "tags",
         "value": "",
         "displayValue": "none"
-      },
-      {
-        "id": "useTextSelf",
-        "value": "",
-        "displayValue": "none"
-      },
-      {
-        "id": "useTextOthers",
-        "value": "",
-        "displayValue": "none"
-      },
-      {
-        "id": "useTextScope",
-        "value": "nearby",
-        "displayValue": "nearby"
       },
       {
         "id": "emitSound",
@@ -214,14 +195,16 @@
               "kind": "say",
               "args": {
                 "text": "You turn {result} {item}.",
-                "to": "actor"
+                "who": "actor",
+                "where": "nearby"
               }
             },
             {
               "kind": "say",
               "args": {
                 "text": "{actor} turns {result} {item}.",
-                "to": "others"
+                "who": "others",
+                "where": "nearby"
               }
             }
           ],
@@ -229,10 +212,7 @@
           "authorId": "preset"
         }
       ],
-      "ruleVariables": [],
-      "useTextSelf": "",
-      "useTextOthers": "",
-      "useTextScope": "nearby"
+      "ruleVariables": []
     },
     "editorFields": [
       {
@@ -279,21 +259,6 @@
         "id": "tags",
         "value": "",
         "displayValue": "none"
-      },
-      {
-        "id": "useTextSelf",
-        "value": "",
-        "displayValue": "none"
-      },
-      {
-        "id": "useTextOthers",
-        "value": "",
-        "displayValue": "none"
-      },
-      {
-        "id": "useTextScope",
-        "value": "nearby",
-        "displayValue": "nearby"
       },
       {
         "id": "emitSound",
@@ -377,14 +342,16 @@
               "kind": "say",
               "args": {
                 "text": "You turn {result} {item}.",
-                "to": "actor"
+                "who": "actor",
+                "where": "nearby"
               }
             },
             {
               "kind": "say",
               "args": {
                 "text": "{actor} turns {result} {item}.",
-                "to": "others"
+                "who": "others",
+                "where": "nearby"
               }
             }
           ],
@@ -392,10 +359,7 @@
           "authorId": "preset"
         }
       ],
-      "ruleVariables": [],
-      "useTextSelf": "",
-      "useTextOthers": "",
-      "useTextScope": "nearby"
+      "ruleVariables": []
     },
     "editorFields": [
       {
@@ -442,21 +406,6 @@
         "id": "tags",
         "value": "",
         "displayValue": "none"
-      },
-      {
-        "id": "useTextSelf",
-        "value": "",
-        "displayValue": "none"
-      },
-      {
-        "id": "useTextOthers",
-        "value": "",
-        "displayValue": "none"
-      },
-      {
-        "id": "useTextScope",
-        "value": "nearby",
-        "displayValue": "nearby"
       },
       {
         "id": "emitSound",

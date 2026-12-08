@@ -53,7 +53,7 @@ async def test_presets_are_offered_and_create_their_configured_item(world: World
     ball = world.server.items[result.itemId]
     assert ball.type == "widget" and ball.title == "Magic 8-ball"
     assert [entry["id"] for entry in ball.params["rules"]] == ["spin"]
-    assert ball.params["useTextSelf"] == "You shake {item}."
+    assert "useTextSelf" not in ball.params
     spaces = ball.params["ruleVariables"][0]
     assert spaces["name"] == "spaces" and spaces["shown"]
 
@@ -102,7 +102,7 @@ async def test_magic_8_ball_answers_after_its_wait_with_comma_answers(
         world.server.items[ball].params["ruleVariables"][0]["initial"]
     )
     assert len(answers) == 20 and answers[5] == "As I see it, yes"
-    assert heard == ["The 8-ball says: As I see it, yes"]
+    assert heard == ["You shake Magic 8-ball.", "The 8-ball says: As I see it, yes"]
     others = [
         packet.message
         for packet in world.transport.packets_of_type(

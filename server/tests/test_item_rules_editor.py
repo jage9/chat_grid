@@ -106,8 +106,11 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
     assert (await editor.type_into("Text", "Welcome, {actor}.")).message == (
         "Welcome, {actor}."
     )
-    assert (await editor.adjust("To", "previous")).message == "others"
-    assert (await editor.adjust("To", "previous")).message == "actor"
+    labels = [row.label for row in editor.view.rows]
+    assert "Who, others" in labels and "Where, nearby" in labels
+    assert (await editor.adjust("Who", "previous")).message == "actor"
+    # Where changes nothing for the actor alone, so it is not offered.
+    assert not any(row.label.startswith("Where") for row in editor.view.rows)
     kinds = await editor.choose("Kind")
     assert [r.label for r in kinds.view.rows] == [
         "Say",
@@ -203,6 +206,7 @@ async def test_leaving_a_changed_draft_asks_first_and_test_and_watch_trace(
     await editor.send(editor.view.back)
     await editor.choose("Add action")
     await editor.type_into("Text", "Hands free")
+    await editor.adjust("Who", "next")
     await editor.send(editor.view.back)
     await editor.choose("Save rule")
 
@@ -210,19 +214,23 @@ async def test_leaving_a_changed_draft_asks_first_and_test_and_watch_trace(
     world.transport.clear()
     checked = await editor.choose("Check")
     assert checked.message == (
-        "not holding tag : passed. say to nearby: Hands free: would run."
+        "not holding tag : passed. say to everyone nearby: Hands free: would run."
     )
     assert "Hands free" not in chat(world, owner)
     ran = await editor.choose("Run now")
     assert ran.message == "Running."
     await world.server.item_runtime.rules.settle()
     assert "Hands free" in chat(world, owner)
-    assert "Rules, Bell, rule 1: say to nearby: Hands free: done." in chat(world, owner)
+    assert "Rules, Bell, rule 1: say to everyone nearby: Hands free: done." in chat(
+        world, owner
+    )
     await editor.send(editor.view.back)
     assert (await editor.choose("Watch")).message == "on"
     world.transport.clear()
     await use(world, owner, item)
-    assert "Rules, Bell, rule 1: say to nearby: Hands free: done." in chat(world, owner)
+    assert "Rules, Bell, rule 1: say to everyone nearby: Hands free: done." in chat(
+        world, owner
+    )
 
 
 async def test_move_delete_variables_and_reset(world: World):
@@ -318,7 +326,7 @@ async def test_rule_text_offers_its_variables_for_insertion(world: World):
     ]
     assert entry.view.inserts[4].label == "mood"
     await editor.send(entry.view.back)
-    await editor.adjust("To", "next")
+    await editor.adjust("Who", "next")
     await editor.send(editor.view.back)
     cooldown = await editor.choose("Cooldown")
     assert cooldown.view.inserts == []
@@ -354,15 +362,15 @@ async def test_parts_and_variables_move_from_their_actions_menu(world: World):
         await editor.choose("Add action")
         await editor.type_into("Text", text)
         await editor.send(editor.view.back)
-    moved = await editor.menu("Then: say to nearby: B", "up")
+    moved = await editor.menu("Then: say to others nearby: B", "up")
     assert moved.message == "Moved to 1."
     assert moved.view.focus == "actions:0"
     then = [r.label for r in moved.view.rows if r.label.startswith("Then")]
     assert [label[-1] for label in then] == ["B", "A"]
-    await editor.choose("Then: say to nearby: B")
+    await editor.choose("Then: say to others nearby: B")
     assert not any(r.label.startswith("Move") for r in editor.view.rows)
     await editor.send(editor.view.back)
-    removed = await editor.menu("Then: say to nearby: A", "remove")
+    removed = await editor.menu("Then: say to others nearby: A", "remove")
     assert removed.message == "Removed."
     await editor.choose("Save rule")
     assert [a["args"]["text"] for a in item.params["rules"][0]["actions"]] == ["B"]
