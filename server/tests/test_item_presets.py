@@ -71,3 +71,17 @@ async def test_magic_8_ball_answers_include_comma_answers(world: World):
     answers = split_choices(ball.params["spaces"])
     assert len(answers) == 20
     assert "As I see it, yes" in answers and "Reply hazy, try again" in answers
+
+
+async def test_coin_plays_its_own_sound_and_a_plain_wheel_still_spins(world: World):
+    from app.protocol_models.audio import ItemUseSoundPacket
+
+    builder = world.join("Builder", x=20, y=20)
+    for preset, sound in (("coin", "coin.ogg"), (None, "spin.ogg")):
+        result = await add(world, builder, "wheel", preset)
+        world.server.item_runtime.item_last_use_ms.clear()
+        await world.server._handle_message(
+            builder, json.dumps({"type": "item_use", "itemId": result.itemId})
+        )
+        event = world.transport.last_packet_of_type(builder, ItemUseSoundPacket)
+        assert event.itemId == result.itemId and event.sound.endswith(sound)

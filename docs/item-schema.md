@@ -188,11 +188,13 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
 
 ```json
 {
-  "spaces": "yes, no"
+  "spaces": "yes, no",
+  "useSound": "sounds/spin.ogg"
 }
 ```
 
-- `spaces`: comma-delimited string of values.
+- `spaces`: comma-separated values; a value in double quotes keeps its commas.
+- `useSound`: the sound played once on each spin, a library or `/sounds/` reference up to 2,048 characters. Empty means silent.
 - Server validation:
   - must include at least 1 value
   - max 100 values

@@ -9,7 +9,8 @@
       "spaces": "heads, tails",
       "useTextSelf": "You flip {item}.",
       "useTextOthers": "{actor} flips {item}.",
-      "resultText": "It lands on {result}."
+      "resultText": "It lands on {result}.",
+      "useSound": "/sounds/coin.ogg"
     }
   },
   {

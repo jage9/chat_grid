@@ -65,7 +65,7 @@ Rules let an item respond in new ways without a new item type. A rule reads "whe
 
 ## Presets
 
-The add-item list shows presets after the base types. A preset is a base type with a ready-made title and settings, edited like any other item of that type. **Coin** and **Magic 8-ball** are wheels.
+The add-item list shows presets after the base types. A preset is a base type with a ready-made title and settings, edited like any other item of that type. **Coin** and **Magic 8-ball** are wheels; the coin plays `/sounds/coin.ogg`.
 
 ## Shared Item Behavior
 
@@ -173,6 +173,7 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
 - Title: `wheel`
 - Params:
   - `spaces="yes, no"`
+  - `useSound=sounds/spin.ogg`, editable as **Use sound**
 - Global:
   - `useSound=sounds/spin.ogg`
   - `emitSound=none`

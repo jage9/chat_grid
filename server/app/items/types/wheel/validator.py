@@ -5,6 +5,7 @@ from __future__ import annotations
 from ....choice_list import join_choices, split_choices
 from ....protocol_models.items import WorldItem
 from ...helpers import keep_only_known_params
+from ...sound_policy import enforce_max_length, normalize_sound_reference
 from .definition import PARAM_KEYS
 
 
@@ -24,4 +25,11 @@ def validate_update(_item: WorldItem, next_params: dict) -> dict:
     if any(len(token) > 80 for token in spaces):
         raise ValueError("each space must be 80 chars or less.")
     next_params["spaces"] = join_choices(spaces)
+    next_params["useSound"] = enforce_max_length(
+        normalize_sound_reference(
+            next_params.get("useSound", _item.params.get("useSound", ""))
+        ),
+        max_length=2048,
+        field_name="useSound",
+    )
     return keep_only_known_params(next_params, PARAM_KEYS)
