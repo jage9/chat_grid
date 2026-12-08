@@ -55,7 +55,11 @@ def editor_fields(item: WorldItem) -> list[dict]:
             elif isinstance(value, list):
                 value = ",".join(str(entry) for entry in value)
             rows.append({"id": key, "value": value})
-    return rows + _variable_fields(item)
+    # Shown variables read right after the description, or the title without one.
+    ids = [row["id"] for row in rows]
+    anchor = "description" if "description" in ids else "title"
+    at = ids.index(anchor) + 1 if anchor in ids else len(rows)
+    return rows[:at] + _variable_fields(item) + rows[at:]
 
 
 def _variable_fields(item: WorldItem) -> list[dict]:

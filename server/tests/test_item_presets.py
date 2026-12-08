@@ -120,6 +120,13 @@ async def test_dice_roll_their_shown_number_and_sides(world: World, monkeypatch)
     builder = world.join("Builder", x=20, y=20)
     monkeypatch.setattr(actions.random, "randint", lambda low, high: high)
     dice = world.server.items[(await add(world, builder, "widget", "dice")).itemId]
+    from app.item_editor import editor_fields
+
+    ids = [row["id"] for row in editor_fields(dice)]
+    assert ids[ids.index("description") + 1 : ids.index("description") + 3] == [
+        "var:number",
+        "var:sides",
+    ]
     assert await use(world, builder, dice.id) == ["You rolled Dice: 6, 6 (total 12)."]
     world.server.item_runtime.apply_field(dice, "var:number", 3, ("x", "x"))
     world.server.item_runtime.apply_field(dice, "var:sides", 20, ("x", "x"))
