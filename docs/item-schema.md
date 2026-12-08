@@ -71,9 +71,12 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
   "updatedAt": 1735689600000,
   "version": 1,
   "params": {},
-  "carrierId": null
+  "carrierId": null,
+  "ruleState": {"vars": {"count": 3}, "seen": {"rule-id": {"user-id": 1735689600000}}}
 }
 ```
+
+- `ruleState` holds rule variable values and saved once-per-person memory. It is omitted when empty, is never sent to clients and does not change `version`. Duplicates start without it.
 
 - Persisted state stores only instance data.
 - Global/type-level properties are loaded from server registry in `server/app/item_catalog.py`.
@@ -102,6 +105,21 @@ Signs store their text in `params.text`, initially an empty string, with a 1,000
 Type defaults: dice `You rolled {item}: {result}.` / `{actor} rolled {item}: {result}.`; wheel `You spin {item}.` / `{actor} spins {item}.`; widget and radio `You turn {result} {item}.` / `{actor} turns {result} {item}.`; teleporter `You teleport to {result}.` / `{actor} teleports to {result}.` Loading a saved item fills missing templates from these defaults.
 
 Only `{actor}`, `{item}` and `{result}` are replaced. Rendered text is capped at 500 characters.
+
+### Description, tags and rules (all types except `elevator`)
+
+| Param | Default | Validation |
+| --- | --- | --- |
+| `description` | `""` | String, up to 1,000 characters. |
+| `tags` | `""` | Up to 8 comma-separated tags of `a-z`, `0-9` and `-`, 32 characters each. Lowercased and deduplicated. |
+| `rules` | `[]` | Up to 50 rules. Edited only through `item_rules_authoring`. |
+| `ruleVariables` | `[]` | Up to 16 declarations. Edited only through `item_rules_authoring`. |
+
+A rule is `{"id", "enabled", "when", "conditions", "actions", "cooldownMs", "authorId"}`. `when` and each condition or action is `{"kind", "args"}`; conditions may add `"negate": true`. Each kind's `args` are validated against its field metadata in `server/app/item_rules/kinds/`, with defaults filled in. A part whose kind is unknown is kept unchanged. `cooldownMs` is 0 to 3,600,000.
+
+A variable is `{"name", "valueType", "initial"}` with `valueType` `number` (optional `min`, `max`), `text` (80 characters), `boolean` or `list` (`options`: 1 to 100 choices, accepted as a list or as quoted comma-separated text). Names start with a letter and use letters, digits and underscores, up to 32 characters.
+
+Rule templates replace `{actor}`, `{item}`, `{result}` and `{var:name}`.
 
 ### Shared emitter params (all types except `radio_station`, `sign`, and `whiteboard`)
 

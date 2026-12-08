@@ -64,7 +64,7 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - `H`: What are you holding?
 - `I`: Locate the nearest unheld item by 3-D distance across all elevations, including on platforms that disable teleporting
 - `Shift+I`: List unheld items on all elevations, nearest occupied point first by three-dimensional distance. Each entry gives its direction and relative height. Teleport to the selected item with `Enter`. The grid chooses the closest occupied square on a platform with **Teleportable** turned on
-- `Shift+A`: Add item. Browse item types alphabetically or type the first letter of a name. If your role or ownership quota prevents creation, the shortcut announces the grid's reason.
+- `Shift+A`: Add item. Browse item types alphabetically or type the first letter of a name. Presets, such as **Magic 8-ball, preset**, follow the base types. If your role or ownership quota prevents creation, the shortcut announces the grid's reason.
 - `O`: Edit item properties
 - `Shift+O`: Inspect all item properties
 - `Shift+D`: Pick up or drop item
@@ -310,6 +310,15 @@ Press Shift+Enter to start or stop a private preview. Right-click a sound, press
 For a radio playing a playlist, choose **Next station or track**, **Previous station or track**, **Repeat**, or **Shuffle** from Item actions. These choices affect the shared radio. Background playback failures are logged silently in the browser console. **Retry audio** appears in Item actions when you can retry on this device.
 
 Right-click an item on the map to open its actions. In the item list (Shift+I), press Applications or Shift+F10, or use Commands on touch. The menu shows the actions you have permission to use on the selected item. **Edit item**, **Transfer ownership**, and **Duplicate here** work from any square when the item is on the ground or you are holding it. Select a recipient and confirm to transfer ownership. **Duplicate here** creates an independent copy you own on your current square. Choose **Pick up item** while standing on a carryable item and **Drop item** while holding it. To **Delete item**, stand on the item or hold it, then confirm.
+
+**Rules** opens the item's rule list, when you may edit its rules:
+
+- The first rows are **Watch rule traces** (on or off), **Add rule**, then each rule read as a sentence, then **Variables**.
+- Enter on a rule offers **Edit**, **Test**, **Move up**, **Move down** and **Delete**. Delete asks you to press Enter again.
+- The rule editor lists **Enabled**, **When**, each **If** condition, **Add condition**, each **Then** action, **Add action**, **Cooldown** and **Save rule**. Enter on a trigger, condition or action opens its fields: **Kind**, **Not** for conditions, the kind's own fields, **Move up**, **Move down** and **Remove**. These use the shared [property editor controls](#property-editors).
+- Changes stay on your device until **Save rule** or **Save variables**. Escape with unsaved changes asks you to press Escape again to discard them.
+- **Test** reads the rule's steps. While watching, each step of a real firing arrives as a private message.
+- If someone else changed the item's rules since you opened the list, saving is refused; your draft stays open so you can save again.
 
 Once editable properties are open, you can continue changing that item if the player moves off it. Closing the editor ends that access. Permissions and ownership are checked for every edit.
 

@@ -55,7 +55,7 @@ def rules_capability() -> ItemCapability:
             "description": {
                 "valueType": "text",
                 "label": "Description",
-                "tooltip": "What a player learns when they inspect this item. Rules can read it as {description}.",
+                "tooltip": "What a player learns when they inspect this item.",
                 "maxLength": MAX_DESCRIPTION_LENGTH,
             },
             "tags": {

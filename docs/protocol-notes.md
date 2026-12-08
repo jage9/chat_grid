@@ -42,6 +42,20 @@ the grid rechecks the same name constraints and current grants when creating a r
 
 A successful password login, registration or manual claim returns `auth_result.reconnectToken`. The client keeps it in memory for its grid and sends `auth_reconnect { reconnectToken }` only on a deliberate Connect. The grid atomically consumes and replaces that credential and issues a fresh ordinary session. Explicit logout revokes the current device's credential. The next login requires the password with the username prefilled. The browser opens deliberate credential submissions with `?auth=credentials`. Background retries use the ordinary cookie or session token and cannot displace an active connection.
 
+## Item rules authoring
+
+`item_rules_authoring` carries `action`, `requestId` and `itemId`:
+
+- `inspect` returns the rules, variables, kind catalog and `revision`.
+- `save` (`rule`), `delete` (`ruleId`), `move` (`ruleId`, `direction` `up`/`down`) and `variables` (`variables`) change the item and require `expectedRevision`, the item's current version as a string. A stale revision is refused with "Item changed. Review and retry." `save` replaces the rule with the same id or appends it, and sets its author to the caller.
+- `reset` clears rule variable values and once-per-person memory without changing the revision.
+- `test` (`ruleId`) runs one rule as the caller and returns `trace`.
+- `watch` (`watch` true or false) turns private rule traces for the item on or off.
+
+The reply is `item_rules_authoring_result` with `ok`, `message`, and, when the caller may still author rules, `revision`, `rules` (each with `summary`), `variables` (declaration, field metadata and current value), `kinds` and `watching`. Each request rechecks `item.rules` and edit permission. The item actions projection offers `rules` only when both hold. `item_update` cannot write `rules` or `ruleVariables`.
+
+`item_add` accepts an optional `preset` id from `welcome.uiDefinitions.itemPresets` (`id`, `label`, `tooltip`, `type`). The preset must belong to `itemType`; the grid applies its title and params and validates them like an edit.
+
 ## Item duplication
 
 Send item_duplicate with itemId to duplicate a ground item anywhere in the world or an item held by the caller. The server broadcasts item_upsert for the independent caller-owned copy at the caller's position and replies with item_action_result, action duplicate, and the new itemId on success. The client announces the duplication result once and returns to normal play. Failures create neither an item nor a saved song. Duplication uses the same creation rate budget as item_add and the ordinary ownership quota.

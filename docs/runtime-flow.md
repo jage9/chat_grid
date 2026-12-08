@@ -442,6 +442,12 @@ continue to use the existing server sound packets and direction selection.
 
 After a successful use, `item_text.present_use` applies the item's use text templates to the type's `result_text`. `ItemRuntime.send_item_text` delivers the others line by the item's `useTextScope`. Nearby uses `WorldAcoustics.item_listeners`, the same range and footprint admission as the item's use sound. Region compares named-region membership at the item's sound source, which is the carrier for a held item. Everyone uses the ordinary broadcast. Secondary use and the wheel's delayed result use the same delivery. Packages reach it through `RuntimeServices.send_item_text`.
 
+### Item rules
+
+`ItemRuntime` fires `RuleEngine.fire("used" | "secondary_used", item, client, result_text)` after sending the use or secondary-use result. For each stored rule id the engine rereads the item's current rules, so a rule removed while an earlier rule's action yielded does not run. It skips rules with an unknown kind or an author who has lost `item.rules`, then applies the rule's cooldown and the item's budget (10 firings per 10 seconds). Conditions run in order; the first that fails stops the rule. Actions then run in order, and once-per-person memory is recorded only after they ran. Each firing returns a trace, sent to sessions whose `rule_watch` is the item. Rule kinds are `RuleKind` records discovered from `server/app/item_rules/kinds/`; their field metadata both validates stored arguments and drives the web app editor, so a new kind needs no web app change.
+
+Variables and saved memory live in `WorldItem.ruleState`, which is persisted but excluded from packets and revision. Per-visit memory lives on the session (`ClientConnection.rule_visits`).
+
 ### Ordinary item interactions
 
 An item plugin can return an interaction view from use/secondary use and expose
