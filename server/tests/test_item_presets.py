@@ -148,3 +148,24 @@ async def test_coin_plays_its_own_sound_and_a_plain_wheel_spins(world: World):
         )
         event = world.transport.last_packet_of_type(builder, ItemUseSoundPacket)
         assert event.itemId == result.itemId and event.sound.endswith(sound)
+
+
+async def test_presets_set_their_own_use_cooldowns(world: World, monkeypatch):
+    builder = world.join("Builder", x=20, y=20)
+    expected = {"wheel": 4000, "dice": 1000, "magic_8_ball": 3000, "coin": 1000}
+    for preset, cooldown in expected.items():
+        item = world.server.items[(await add(world, builder, "widget", preset)).itemId]
+        assert item.params["useCooldownMs"] == cooldown, preset
+
+    ball = item = world.server.items[
+        (await add(world, builder, "widget", "magic_8_ball")).itemId
+    ]
+    now = [50_000]
+    monkeypatch.setattr(world.server.item_service, "now_ms", lambda: now[0])
+    for at, allowed in ((50_000, True), (52_000, False), (53_000, True)):
+        now[0] = at
+        await world.server._handle_message(
+            builder, json.dumps({"type": "item_use", "itemId": ball.id})
+        )
+        result = world.transport.last_packet_of_type(builder, ItemActionResultPacket)
+        assert result.ok is allowed, at

@@ -15,17 +15,20 @@ EDITABLE_PROPERTIES: tuple[str, ...] = (
     "height",
     "enabled",
     "useSound",
+    "useCooldownMs",
 )
 
 CAPABILITIES: tuple[str, ...] = ("editable", "carryable", "deletable", "usable")
 USE_SOUND: str | None = None
 EMIT_SOUND: str | None = None
 USE_COOLDOWN_MS = 1000
+MAX_USE_COOLDOWN_MS = 60_000
 EMIT_RANGE = 15
 DIRECTIONAL = False
 DEFAULT_TITLE = "widget"
 DEFAULT_PARAMS: dict = {
     "enabled": True,
+    "useCooldownMs": USE_COOLDOWN_MS,
     "directional": False,
     "facing": 0,
     "emitRange": 15,
@@ -40,6 +43,7 @@ DEFAULT_PARAMS: dict = {
 }
 PARAM_KEYS: tuple[str, ...] = (
     "enabled",
+    "useCooldownMs",
     "directional",
     "facing",
     "emitRange",
@@ -76,6 +80,12 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "label": "On",
         "valueType": "boolean",
         "tooltip": "Whether the widget is on. Its emitted sound plays only while it is on.",
+    },
+    "useCooldownMs": {
+        "label": "Use cooldown",
+        "valueType": "number",
+        "tooltip": "Milliseconds after a use before this widget can be used again.",
+        "range": {"min": 0, "max": MAX_USE_COOLDOWN_MS, "step": 100},
     },
     "directional": {
         "valueType": "boolean",
