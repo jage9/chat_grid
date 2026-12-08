@@ -21,6 +21,10 @@ async def _set_variable(ctx: RuleContext, args: Args) -> None:
     ctx.engine.change_variable(ctx, args["name"], args["operation"], args["value"])
 
 
+async def _switch(ctx: RuleContext, args: Args) -> None:
+    await ctx.engine.switch_setting(ctx, args["setting"], args["state"])
+
+
 async def _wait(ctx: RuleContext, args: Args) -> None:
     if ctx.pause is not None:
         await ctx.pause(float(args["seconds"]))
@@ -126,6 +130,37 @@ KINDS = (
             f"{args['operation']} {args['name']} {'to' if args['operation'] == 'set' else 'by'} {args['value']}"
         ),
         run=_set_variable,
+    ),
+    RuleKind(
+        kind="switch_setting",
+        role="action",
+        label="Switch setting",
+        help="Turn one of this item's on/off settings on or off, or flip it.",
+        fields=(
+            {
+                "id": "setting",
+                "label": "Setting",
+                "tooltip": "Which of this item's settings to change.",
+                "valueType": "text",
+                "choicesFrom": "switches",
+                "maxLength": 64,
+                "default": "",
+            },
+            {
+                "id": "state",
+                "label": "Turn",
+                "tooltip": "Flip changes it to the opposite of what it is now.",
+                "valueType": "list",
+                "options": ["flip", "on", "off"],
+                "default": "flip",
+            },
+        ),
+        describe=lambda args: (
+            f"flip {args['setting'] or 'no setting'}"
+            if args["state"] == "flip"
+            else f"turn {args['setting'] or 'no setting'} {args['state']}"
+        ),
+        run=_switch,
     ),
     RuleKind(
         kind="wait",

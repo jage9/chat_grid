@@ -8,6 +8,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from ..item_editor import editor_fields, switch_fields
 from ..item_geometry import item_occupies_cell
 from ..item_text import render
 from ..runtime_tasks import RuntimeTasks
@@ -183,6 +184,25 @@ class RuleEngine:
             return
         ctx.item.ruleState.setdefault("vars", {})[name] = value
         self.state_changed()
+
+    async def switch_setting(self, ctx: RuleContext, key: str, state: str) -> None:
+        """Change one on/off setting through the item's ordinary edit rules."""
+        item = ctx.item
+        if key not in {field["id"] for field in switch_fields(item)}:
+            return
+        current = next(
+            (row["value"] for row in editor_fields(item) if row["id"] == key), False
+        )
+        value = not current if state == "flip" else state == "on"
+        if value == current:
+            return
+        author = str(ctx.rule.get("authorId", ""))
+        try:
+            self.runtime.apply_field(item, key, value, (author, "Item rules"))
+        except ValueError:
+            return
+        self.runtime.request_state_save()
+        await self.runtime.broadcast_item(item)
 
     # Firing
 

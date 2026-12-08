@@ -14,7 +14,7 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 from ..choice_list import join_choices
-from ..item_editor import _visible
+from ..item_editor import _visible, switch_fields
 from ..item_text import TEMPLATE_VARIABLES
 from ..item_mutations import AuthoredSnapshot, commit_item_mutation
 from ..item_type_handlers import get_item_type_handler
@@ -522,10 +522,10 @@ class RulesEditor:
         return kind.help if kind else "This kind is not available on this grid."
 
     async def _do_part(self, client, item, state, data, value) -> ItemInteractionResult:
-        return self._part_result(state, data, announce=True)
+        return self._part_result(item, state, data, announce=True)
 
     def _part_result(
-        self, state, data, *, message: str | None = None, announce=False
+        self, item, state, data, *, message: str | None = None, announce=False
     ) -> ItemInteractionResult:
         section, index, part = self._part(state, data)
         where = {"section": section, "index": index}
@@ -547,7 +547,7 @@ class RulesEditor:
                 )
             )
         args = part.get("args", {})
-        for field in self._arg_fields(kind, args):
+        for field in self._arg_fields(item, kind, args):
             rows.append(
                 self._field_row(
                     f"arg:{field['id']}",
@@ -592,15 +592,19 @@ class RulesEditor:
 
     @staticmethod
     def _arg_fields(
-        kind: RuleKind | None, args: dict[str, Any]
+        item: WorldItem, kind: RuleKind | None, args: dict[str, Any]
     ) -> list[dict[str, Any]]:
+        """The kind's visible fields, with choices that depend on the item filled in."""
         if kind is None:
             return []
-        return [
-            field
-            for field in kind.fields
-            if _visible(args, field.get("visibleWhen", {}))
-        ]
+        fields = []
+        for field in kind.fields:
+            if not _visible(args, field.get("visibleWhen", {})):
+                continue
+            if field.get("choicesFrom") == "switches":
+                field = {**field, "valueType": "list", "options": switch_fields(item)}
+            fields.append(field)
+        return fields
 
     async def _do_draft(
         self, client, item, state, data, value
@@ -616,6 +620,7 @@ class RulesEditor:
             raise ValueError(f"A rule holds up to {SECTION_LIMITS[section]} {section}.")
         rule[section].append(_new_part(SECTIONS[section]))
         return self._part_result(
+            item,
             state,
             {"section": section, "index": str(len(rule[section]) - 1)},
             announce=True,
@@ -631,6 +636,7 @@ class RulesEditor:
             raise ValueError("It cannot move further.")
         parts.insert(target, parts.pop(index))
         return self._part_result(
+            item,
             state,
             {"section": section, "index": str(target)},
             message=f"Moved to {target + 1}.",
@@ -871,7 +877,7 @@ class RulesEditor:
     # Field changes
 
     def _field(
-        self, state, data
+        self, item, state, data
     ) -> tuple[dict[str, Any], Any, Any, ItemInteractionResult | None]:
         """Return (metadata, current value, setter, screen) for a field action."""
         field = data.get("field", "")
@@ -915,7 +921,11 @@ class RulesEditor:
         kind = RULE_KINDS.get(part["kind"])
         arg = field.removeprefix("arg:")
         arg_meta = next(
-            (f for f in self._arg_fields(kind, part.get("args", {})) if f["id"] == arg),
+            (
+                f
+                for f in self._arg_fields(item, kind, part.get("args", {}))
+                if f["id"] == arg
+            ),
             None,
         )
         if arg_meta is None:
@@ -933,7 +943,7 @@ class RulesEditor:
             return self._rule_result(item, state, message=message)
         if field.startswith("var:"):
             return self._variable_result(state, data, message=message)
-        return self._part_result(state, data, message=message)
+        return self._part_result(item, state, data, message=message)
 
     @staticmethod
     def _parse(meta: dict[str, Any], raw: str) -> Any:
@@ -952,7 +962,7 @@ class RulesEditor:
         return raw
 
     async def _do_set(self, client, item, state, data, value) -> ItemInteractionResult:
-        meta, current, setter, _ = self._field(state, data)
+        meta, current, setter, _ = self._field(item, state, data)
         mode = data.get("mode", "")
         if mode == "adjust":
             new = resolve_adjustment(current, meta, value or "", clamp=True)
@@ -1021,6 +1031,8 @@ class RulesEditor:
             )
             for option in options
         ]
+        if not rows:
+            raise ValueError("There is nothing to choose here.")
         view = self._view(
             f"rules.options.{data.get('field')}",
             meta.get("label", "Choose"),
@@ -1034,7 +1046,7 @@ class RulesEditor:
     async def _do_back_to(
         self, client, item, state, data, value
     ) -> ItemInteractionResult:
-        meta, current, _, _ = self._field(state, data)
+        meta, current, _, _ = self._field(item, state, data)
         return self._screen_for(
             item,
             state,

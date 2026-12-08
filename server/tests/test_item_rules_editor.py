@@ -107,6 +107,7 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
         "Say",
         "Play sound",
         "Set variable",
+        "Switch setting",
         "Wait",
         "Pick random",
         "Roll dice",
@@ -304,3 +305,20 @@ async def test_rule_text_offers_its_variables_for_insertion(world: World):
     await editor.send(editor.view.back)
     cooldown = await editor.choose("Cooldown")
     assert cooldown.view.inserts == []
+
+
+async def test_switch_setting_offers_the_items_own_settings(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("Add rule")
+    await editor.choose("Add action")
+    while not editor.row("Kind").label.endswith("Switch setting"):
+        await editor.adjust("Kind", "next")
+    choices = await editor.choose("Setting")
+    assert [r.label for r in choices.view.rows] == ["enabled", "directional"]
+    chosen = await editor.choose("enabled")
+    assert chosen.message == "enabled"
+    assert editor.row("Kind").label == "Kind, Switch setting"
+    assert editor.row("Turn").label == "Turn, flip"

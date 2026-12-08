@@ -10,7 +10,7 @@ from copy import deepcopy
 from collections.abc import Awaitable, Callable
 from functools import partial
 from datetime import datetime, timezone
-from typing import Literal, Protocol, get_args
+from typing import Any, Literal, Protocol, get_args
 
 from websockets.asyncio.server import ServerConnection
 
@@ -1919,6 +1919,95 @@ class ItemRuntime:
         await self.broadcast_item(item)
         await self.send_result(client, True, "playback", message, item.id)
 
+    def apply_field(
+        self,
+        current_item: WorldItem,
+        key: str,
+        value: Any,
+        actor: tuple[str, str],
+    ) -> tuple[bool, str | None]:
+        """Validate and commit one field edit through the item type's own rules.
+
+        Players' edits and item rules both come here. Returns whether the
+        item's bounds changed and any feedback from the type; raises
+        ValueError, leaving the item unchanged, when the value is refused.
+        """
+        update_item = current_item.model_copy(deep=True)
+        if key == "title":
+            title = str(value).strip()
+            if not title:
+                raise ValueError("Title cannot be empty.")
+            update_item.title = title[:80]
+        edits_bounds = False
+        if key != "title":
+            incoming_params = {key: value}
+            for dimension, start_field, endpoint_field in ITEM_DIMENSIONS:
+                if dimension not in incoming_params:
+                    continue
+                edits_bounds = True
+                size = incoming_params.pop(dimension)
+                if type(size) is not int or not 1 <= size <= ITEM_SPAN_LIMIT:
+                    raise ValueError(
+                        f"Item dimensions must be whole numbers between 1 and {ITEM_SPAN_LIMIT}."
+                    )
+                endpoint = getattr(update_item, start_field) + size - 1
+                setattr(update_item, endpoint_field, endpoint)
+            if edits_bounds and not self._item_footprint_in_bounds(update_item):
+                raise ValueError("The item footprint does not fit on the platforms.")
+            next_params = {**update_item.params, **incoming_params}
+            handler = get_item_type_handler(update_item.type)
+            if key in ("useSound", "emitSound"):
+                reference = str(value or "").strip()
+                if reference.startswith("sound:"):
+                    self.host.sound_library.validate_reference(
+                        reference, continuous=key == "emitSound"
+                    )
+                elif reference.lower() not in (
+                    "",
+                    "none",
+                    "off",
+                ) and reference != current_item.params.get(
+                    key, getattr(current_item, key)
+                ):
+                    raise ValueError("Choose this sound from the sound library.")
+            next_params = handler.validate_update(update_item, next_params)
+            validate_runtime = self._hooks(update_item.type).validate_update
+            if validate_runtime is not None:
+                validate_runtime(
+                    self._services(current_item.type),
+                    current_item,
+                    update_item,
+                    next_params,
+                )
+            update_item.params = next_params
+        before = AuthoredSnapshot.capture(current_item)
+        current_item.title = update_item.title
+        if emit_reference(current_item) != emit_reference(update_item):
+            self.playback.remove(current_item.id)
+            self.clear_playing_metadata(update_item)
+        committed = self._hooks(current_item.type).commit_update
+        feedback = (
+            committed(current_item, update_item) if committed is not None else None
+        )
+        current_item.params = update_item.params
+        for field in END_COORDINATES:
+            setattr(current_item, field, getattr(update_item, field))
+        if current_item.carrierId and edits_bounds:
+            self.item_service.resting_positions[current_item.id] = (
+                current_item.x,
+                current_item.y,
+                current_item.z,
+            )
+        update_item = current_item
+        commit_item_mutation(
+            update_item,
+            before,
+            now_ms=self.item_service.now_ms(),
+            actor=actor,
+            force_revision=True,
+        )
+        return edits_bounds, feedback
+
     async def _handle_update(
         self, client: ClientConnection, packet: ItemUpdatePacket
     ) -> None:
@@ -1954,97 +2043,14 @@ class ItemRuntime:
             await send_result(client, False, "update", str(exc), current_item.id)
             return
         key = packet.fieldEdit.field
-        update_item = current_item.model_copy(deep=True)
-        if key == "title":
-            title = str(value).strip()
-            if not title:
-                await send_result(
-                    client,
-                    False,
-                    "update",
-                    "Title cannot be empty.",
-                    update_item.id,
-                )
-                return
-            update_item.title = title[:80]
-        edits_bounds = False
-        if key != "title":
-            incoming_params = {key: value}
-            try:
-                for dimension, start_field, endpoint_field in ITEM_DIMENSIONS:
-                    if dimension not in incoming_params:
-                        continue
-                    edits_bounds = True
-                    size = incoming_params.pop(dimension)
-                    if type(size) is not int or not 1 <= size <= ITEM_SPAN_LIMIT:
-                        raise ValueError(
-                            f"Item dimensions must be whole numbers between 1 and {ITEM_SPAN_LIMIT}."
-                        )
-                    endpoint = getattr(update_item, start_field) + size - 1
-                    setattr(update_item, endpoint_field, endpoint)
-                if edits_bounds and not self._item_footprint_in_bounds(update_item):
-                    raise ValueError(
-                        "The item footprint does not fit on the platforms."
-                    )
-            except ValueError as exc:
-                await send_result(client, False, "update", str(exc), update_item.id)
-                return
-            next_params = {**update_item.params, **incoming_params}
-            handler = get_item_type_handler(update_item.type)
-            try:
-                if key in ("useSound", "emitSound"):
-                    reference = str(value or "").strip()
-                    if reference.startswith("sound:"):
-                        self.host.sound_library.validate_reference(
-                            reference, continuous=key == "emitSound"
-                        )
-                    elif reference.lower() not in (
-                        "",
-                        "none",
-                        "off",
-                    ) and reference != current_item.params.get(
-                        key, getattr(current_item, key)
-                    ):
-                        raise ValueError("Choose this sound from the sound library.")
-                next_params = handler.validate_update(update_item, next_params)
-                validate_runtime = self._hooks(update_item.type).validate_update
-                if validate_runtime is not None:
-                    validate_runtime(
-                        self._services(current_item.type),
-                        current_item,
-                        update_item,
-                        next_params,
-                    )
-            except ValueError as exc:
-                await send_result(client, False, "update", str(exc), update_item.id)
-                return
-            update_item.params = next_params
-        before = AuthoredSnapshot.capture(current_item)
-        current_item.title = update_item.title
-        if emit_reference(current_item) != emit_reference(update_item):
-            self.playback.remove(current_item.id)
-            self.clear_playing_metadata(update_item)
-        committed = self._hooks(current_item.type).commit_update
-        feedback = (
-            committed(current_item, update_item) if committed is not None else None
-        )
-        current_item.params = update_item.params
-        for field in END_COORDINATES:
-            setattr(current_item, field, getattr(update_item, field))
-        if current_item.carrierId and edits_bounds:
-            self.item_service.resting_positions[current_item.id] = (
-                current_item.x,
-                current_item.y,
-                current_item.z,
+        try:
+            edits_bounds, feedback = self.apply_field(
+                current_item, key, value, self._item_updated_actor(client)
             )
+        except ValueError as exc:
+            await send_result(client, False, "update", str(exc), current_item.id)
+            return
         update_item = current_item
-        commit_item_mutation(
-            update_item,
-            before,
-            now_ms=self.item_service.now_ms(),
-            actor=self._item_updated_actor(client),
-            force_revision=True,
-        )
         accepted_field = next(
             (
                 row
