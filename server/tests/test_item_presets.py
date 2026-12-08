@@ -50,7 +50,7 @@ async def test_presets_are_offered_and_create_their_configured_item(world: World
     assert result.ok and result.message.startswith("You placed Magic 8-ball")
     ball = world.server.items[result.itemId]
     assert ball.type == "widget" and ball.title == "Magic 8-ball"
-    assert ball.params["switchOnUse"] is False
+    assert [entry["id"] for entry in ball.params["rules"]] == ["spin"]
     assert ball.params["useTextSelf"] == "You shake {item}."
     spaces = ball.params["ruleVariables"][0]
     assert spaces["name"] == "spaces" and spaces["shown"]

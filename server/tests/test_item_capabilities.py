@@ -10,7 +10,7 @@ from app.item_types import ItemUseResult
 from app.items.capabilities import ItemCapability, CapabilityActions
 from app.items.emitter_capability import emitter_capability
 from app.items.registry import ITEM_MODULES
-from app.items.switch_capability import switch_capability, toggle_enabled
+from app.items.switch_capability import quiet_use, switch_capability, toggle_enabled
 from app.items.text_capability import TextPolicy, text_capability
 from app.items.interaction_capability import interaction_capability
 from app.items.types.plugin_helpers import build_item_module
@@ -121,7 +121,8 @@ def test_restored_shaft_placement_precedes_generic_carrier_recovery(world):
 
 def test_existing_items_share_actual_switch_action_and_emitter_validation(world):
     widget, radio = ITEM_MODULES["widget"], ITEM_MODULES["radio_station"]
-    assert widget.use_item is toggle_enabled and radio.use_item is toggle_enabled
+    # A widget switches through its starting rule; a radio switches itself.
+    assert widget.use_item is quiet_use and radio.use_item is toggle_enabled
     assert widget.COMPOSED_CAPABILITIES == ("switch", "rules", "use_text", "emitter")
     assert radio.COMPOSED_CAPABILITIES == (
         "switch",
@@ -131,11 +132,11 @@ def test_existing_items_share_actual_switch_action_and_emitter_validation(world)
         "use_text",
     )
     actor = world.join("Builder")
-    for kind in ("widget", "radio_station"):
-        item = world.server.item_service.default_item(actor, kind)
-        result = ITEM_MODULES[kind].use_item(item, actor.nickname)
-        assert result.result_text == "off"
-        assert result.updated_params["enabled"] is False
+    radio_use = radio.use_item(
+        world.server.item_service.default_item(actor, "radio_station"), actor.nickname
+    )
+    assert radio_use.result_text == "off"
+    assert radio_use.updated_params["enabled"] is False
     widget_item = world.server.item_service.default_item(actor, "widget")
     radio_item = world.server.item_service.default_item(actor, "radio_station")
     assert (

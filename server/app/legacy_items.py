@@ -1,9 +1,11 @@
-"""Turn saved wheels and dice into the widget presets that replaced them.
+"""Bring items saved before rules took over their uses up to date.
 
 The wheel and dice item types were retired once rules could do their work.
 A world saved before then still holds records of those types; they load as
 the matching preset, keeping their wording, sounds, choices and any rules
-their builders added. Remove this module once no such saves remain.
+their builders added. Widgets used to switch on and off by themselves; they
+now do it through a Switch rule, which older saved widgets gain here.
+Remove this module once no such saves remain.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from typing import Any
 
 from .choice_list import join_choices
 from .item_presets import ITEM_PRESETS
+from .items.types.widget.definition import SWITCH_RULE
 from .item_rules.model import validate_rules, validate_variables
 from .protocol_models.items import PersistedWorldItem
 
@@ -30,6 +33,8 @@ def upgrade_legacy_item(record: PersistedWorldItem) -> PersistedWorldItem:
         params = _wheel(record.params)
     elif record.type == "dice":
         params = _dice(record.params)
+    elif record.type == "widget" and _switched_by_itself(record.params):
+        params = _widget(record.params)
     elif "rules" in record.params or "ruleVariables" in record.params:
         params = deepcopy(record.params)
     else:
@@ -83,4 +88,28 @@ def _dice(old: dict[str, Any]) -> dict[str, Any]:
             action["args"]["text"] = old[key]
     if "useSound" in old:
         params["useSound"] = old["useSound"]
+    return params
+
+
+def _switched_by_itself(params: dict[str, Any]) -> bool:
+    # Widgets saved with the old Switch when used setting carry it. Older ones
+    # read their on/off result in their use text; a rule-switched widget's use
+    # has no result, so its own use text has no reason to.
+    texts = (str(params.get(key, "")) for key in ("useTextSelf", "useTextOthers"))
+    return "switchOnUse" in params or any("{result}" in text for text in texts)
+
+
+def _widget(old: dict[str, Any]) -> dict[str, Any]:
+    params = deepcopy(old)
+    # Without this a widget saved before rules would gain the Switch rule default.
+    params.setdefault("rules", [])
+    if params.pop("switchOnUse", True) is False:
+        return params
+    rule = deepcopy(SWITCH_RULE)
+    says = [part for part in rule["actions"] if part["kind"] == "say"]
+    for action, key in zip(says, ("useTextSelf", "useTextOthers")):
+        if key in old:
+            action["args"]["text"] = old[key]
+        params[key] = ""
+    params["rules"] = [rule, *params.get("rules", [])]
     return params

@@ -6,7 +6,6 @@
     "type": "widget",
     "title": "wheel",
     "params": {
-      "switchOnUse": false,
       "useTextSelf": "You spin {item}.",
       "useTextOthers": "{actor} spins {item}.",
       "ruleVariables": [
@@ -64,7 +63,6 @@
     "type": "widget",
     "title": "Coin",
     "params": {
-      "switchOnUse": false,
       "useTextSelf": "You flip {item}.",
       "useTextOthers": "{actor} flips {item}.",
       "ruleVariables": [
@@ -122,7 +120,6 @@
     "type": "widget",
     "title": "Magic 8-ball",
     "params": {
-      "switchOnUse": false,
       "useTextSelf": "You shake {item}.",
       "useTextOthers": "{actor} shakes {item}.",
       "ruleVariables": [
@@ -180,7 +177,6 @@
     "type": "widget",
     "title": "Dice",
     "params": {
-      "switchOnUse": false,
       "useTextSelf": "",
       "useTextOthers": "",
       "useSound": "sounds/roll.ogg",

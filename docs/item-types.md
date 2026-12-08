@@ -10,7 +10,7 @@ Sign text and board messages are saved with the item. Duplicates have independen
 
 ## Widget switching
 
-Using a widget turns it on or off and reads its use text with `{result}` as on or off. Turn off **Switch when used** to leave it as it is, so only its use text and rules respond, as on the Wheel and Dice presets.
+A new widget starts with a **Switch** rule: when used, it flips **On** (saved as `enabled`) and tells the user and others nearby that it turned on or off. A widget's emitted sound plays while it is on and stops when it is off. Its **Use sound** is separate: a one-shot that plays on every use, whichever way it switches. Edit the Switch rule to change its wording or add conditions, or delete it so using the widget no longer switches it. To play different sounds for on and off, give each state its own rule with a **Setting** condition and **Play sound**. Widgets saved before this load with the Switch rule, using their own use text as its wording. Presets such as the Wheel and Dice have their own rules instead.
 
 ## Widget dimensions
 
@@ -54,6 +54,7 @@ Rules let an item respond in new ways without a new item type. A rule reads "whe
 - **Conditions** are checked in order; the first that fails stops the rule. Each can be turned around with **Not**.
   - **Chance**: continue some percent of the time.
   - **Holding**: the player holds any item, an item with a tag, or a specific item.
+  - **Setting**: one of the item's on/off settings, such as a widget's **On**, is on, or off.
   - **Variable**: one of the item's variables equals, is less than or is greater than a value.
   - **Once per person**: once per visit (until logout), once every so many minutes, or ever. A turn is used only when the rule's actions run.
   - **Is owner**: the player owns the item.
@@ -61,7 +62,7 @@ Rules let an item respond in new ways without a new item type. A rule reads "whe
   - **Say**: send text to the player who caused the rule (**actor**), to everyone the item's use text reaches except that player (**others**), or to nearby players, the region or everyone, like use text. Text can include `{actor}`, `{item}`, `{result}`, `{description}` (the item's description) and `{var:name}`.
   - **Play sound**: play a library sound from the item. **Volume** is a percent of the sound's library volume, 100 by default.
   - **Set variable**: set a variable, or add to a number. The value can include placeholders.
-  - **Switch setting**: turn one of the item's own on/off settings on or off, or flip it, such as a radio's or widget's **Enabled**. The change goes through the same checks as an edit in the item's properties, and players see it right away.
+  - **Switch setting**: turn one of the item's own on/off settings on or off, or flip it, such as a radio's **Enabled** or a widget's **On**. The change goes through the same checks as an edit in the item's properties, and players see it right away. Later actions read the new state, `on` or `off`, as `{result}`.
   - **Wait**: pause 0.1 to 30 seconds before the next action. If the item or the rule changes or is deleted meanwhile, the rest of the rule doesn't run.
   - **Pick random**: pick one of a comma-separated list of choices. Later actions read it as `{result}`.
   - **Roll dice**: roll 1 to 100 dice of 1 to 100 sides. **Dice** and **Sides** accept a number or a variable such as `{var:number}`. Later actions read the rolls as `{result}`, such as `3, 5 (total 8)` for two dice.
@@ -73,7 +74,7 @@ Rules let an item respond in new ways without a new item type. A rule reads "whe
 
 ## Presets
 
-The add-item list shows presets after the base types. A preset is a base type with a ready-made title, settings, variables and rules, edited like any other item of that type. **Wheel**, **Coin**, **Magic 8-ball** and **Dice** are widgets with **Switch when used** off, so their rules decide what a use does. A wheel, coin or 8-ball keeps its choices in a **spaces** variable shown in its properties; its rule waits three seconds, picks one and tells the spinner and the others. The coin plays `/sounds/coin.ogg`. Dice show **number** and **sides** in their properties and announce each roll with the total. Preset rules run without an author until someone saves an edit to them and becomes their author. A world saved with the retired wheel and dice types loads them as these presets, keeping their wording, sounds, choices, dice and rules.
+The add-item list shows presets after the base types. A preset is a base type with a ready-made title, settings, variables and rules, edited like any other item of that type. **Wheel**, **Coin**, **Magic 8-ball** and **Dice** are widgets whose own rules, instead of the Switch rule, decide what a use does. A wheel, coin or 8-ball keeps its choices in a **spaces** variable shown in its properties; its rule waits three seconds, picks one and tells the spinner and the others. The coin plays `/sounds/coin.ogg`. Dice show **number** and **sides** in their properties and announce each roll with the total. Preset rules run without an author until someone saves an edit to them and becomes their author. Duplicating an item keeps its unedited preset rules even when the copier may not write rules. A world saved with the retired wheel and dice types loads them as these presets, keeping their wording, sounds, choices, dice and rules.
 
 ## Shared Item Behavior
 

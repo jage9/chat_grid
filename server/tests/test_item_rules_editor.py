@@ -319,11 +319,10 @@ async def test_switch_setting_offers_the_items_own_settings(world: World):
         await editor.adjust("Kind", "next")
     choices = await editor.choose("Setting")
     assert [r.label for r in choices.view.rows] == [
-        "enabled",
-        "Switch when used",
+        "On",
         "directional",
     ]
-    chosen = await editor.choose("enabled")
-    assert chosen.message == "enabled"
+    chosen = await editor.choose("On")
+    assert chosen.message == "On"
     assert editor.row("Kind").label == "Kind, Switch setting"
     assert editor.row("Turn").label == "Turn, flip"

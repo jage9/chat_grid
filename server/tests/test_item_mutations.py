@@ -80,6 +80,8 @@ async def test_accepted_switch_action_invalidates_an_older_property_set(world, k
     await server._handle_message(
         actor, json.dumps(dict(type="item_use", itemId=item.id))
     )
+    # A widget switches through its starting rule, after the use itself.
+    await server.item_runtime.rules.settle()
     assert item.params["enabled"] is False and item.version == original + 1
     await server._handle_message(
         actor,
@@ -208,6 +210,7 @@ async def switch_editor_case(world):
     initial = snapshot()
     use = dict(type="item_use", itemId=item.id)
     await server._handle_message(actor, json.dumps(use))
+    await server.item_runtime.rules.settle()
     after_action = snapshot()
     draft = dict(
         field="title",

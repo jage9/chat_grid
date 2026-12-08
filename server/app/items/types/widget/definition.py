@@ -2,7 +2,29 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+
 from ....item_geometry import ITEM_SPAN_LIMIT
+
+# Every new widget starts with this rule. A builder can change its wording,
+# add a condition or remove it so the widget no longer switches.
+SWITCH_RULE: dict = {
+    "id": "switch",
+    "enabled": True,
+    # Stored in its validated form: a firing stops if its rule no longer matches.
+    "when": {"kind": "used"},
+    "conditions": [],
+    "actions": [
+        {"kind": "switch_setting", "args": {"setting": "enabled", "state": "flip"}},
+        {"kind": "say", "args": {"text": "You turn {result} {item}.", "to": "actor"}},
+        {
+            "kind": "say",
+            "args": {"text": "{actor} turns {result} {item}.", "to": "others"},
+        },
+    ],
+    "cooldownMs": 0,
+    "authorId": "preset",
+}
 
 LABEL = "widget"
 VARIABLE_BOUNDS = True
@@ -14,7 +36,6 @@ EDITABLE_PROPERTIES: tuple[str, ...] = (
     "depth",
     "height",
     "enabled",
-    "switchOnUse",
     "useSound",
 )
 
@@ -27,7 +48,7 @@ DIRECTIONAL = False
 DEFAULT_TITLE = "widget"
 DEFAULT_PARAMS: dict = {
     "enabled": True,
-    "switchOnUse": True,
+    "rules": [deepcopy(SWITCH_RULE)],
     "directional": False,
     "facing": 0,
     "emitRange": 15,
@@ -42,7 +63,6 @@ DEFAULT_PARAMS: dict = {
 }
 PARAM_KEYS: tuple[str, ...] = (
     "enabled",
-    "switchOnUse",
     "directional",
     "facing",
     "emitRange",
@@ -75,11 +95,10 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "tooltip": "Display name spoken and shown for this item.",
         "maxLength": 80,
     },
-    "enabled": {"valueType": "boolean", "tooltip": "Turns this widget on or off."},
-    "switchOnUse": {
-        "label": "Switch when used",
+    "enabled": {
+        "label": "On",
         "valueType": "boolean",
-        "tooltip": "Using the widget turns it on or off. Turn this off when its rules decide what a use does, as on a wheel or dice.",
+        "tooltip": "Whether the widget is on. Its emitted sound plays only while it is on.",
     },
     "directional": {
         "valueType": "boolean",

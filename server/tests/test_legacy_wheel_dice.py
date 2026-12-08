@@ -58,7 +58,7 @@ def test_saved_wheels_and_dice_become_rule_presets(tmp_path: Path) -> None:
 
     ball = items["ball"]
     assert ball.type == "widget" and ball.version == 7
-    assert ball.params["switchOnUse"] is False
+    assert [entry["id"] for entry in ball.params["rules"]] == ["spin"]
     assert ball.params["useTextSelf"] == "You shake {item}."
     assert ball.params["ruleVariables"][0] == {
         "name": "spaces",
