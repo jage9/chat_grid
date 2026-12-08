@@ -816,6 +816,7 @@ const itemInteractionController = createItemInteractionController({
   itemPropertyLabel,
   useItem: (item) => useItem(item),
   pickupDropItem,
+  openRules: item => itemRulesController.open(item.id),
   secondaryUseItem: (item) => secondaryUseItem(item),
   openConfirmation: (request) => confirmationController.open(request),
   closeConfirmation: request => confirmationController.close(request),

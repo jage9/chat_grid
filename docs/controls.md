@@ -311,7 +311,7 @@ For a radio playing a playlist, choose **Next station or track**, **Previous sta
 
 Right-click an item on the map to open its actions. In the item list (Shift+I), press Applications or Shift+F10, or use Commands on touch. The menu shows the actions you have permission to use on the selected item. **Edit item**, **Transfer ownership**, and **Duplicate here** work from any square when the item is on the ground or you are holding it. Select a recipient and confirm to transfer ownership. **Duplicate here** creates an independent copy you own on your current square. Choose **Pick up item** while standing on a carryable item and **Drop item** while holding it. To **Delete item**, stand on the item or hold it, then confirm.
 
-**Rules** opens the item's rule list, when you may edit its rules:
+**Rules**, in Item actions and in the `Z` menu, opens the item's rule list when you may edit its rules:
 
 - The first rows are **Watch rule traces** (on or off), **Add rule**, then each rule read as a sentence, then **Variables**.
 - Enter on a rule offers **Edit**, **Test**, **Move up**, **Move down** and **Delete**. Delete asks you to press Enter again.
