@@ -27,7 +27,7 @@ STATE_FILES = [
 # A save cut off partway through, well-formed JSON of the wrong shape, and the
 # right shape holding an invalid entry.
 UNREADABLE_CONTENTS = {
-    "truncated": '[{"id":"i1","type":"dice"',
+    "truncated": '[{"id":"i1","type":"widget"',
     "wrong-shape": '{"not":"the expected shape"}',
     "bad-entry": '[{"id":"i1"}]',
 }
@@ -72,7 +72,7 @@ def change_everything(world: World) -> None:
     builder = world.connect(
         f"builder{edit}", client_id=f"builder{edit}", x=2 + edit * 2, y=4
     )
-    server.item_service.add_item(server.item_service.default_item(builder, "dice"))
+    server.item_service.add_item(server.item_service.default_item(builder, "widget"))
     server.structure_service.add_wall(builder, preset_id="brick", direction="north")
     server.ambiance_service.add_ambiance(builder)
     server.travelator_service.add(

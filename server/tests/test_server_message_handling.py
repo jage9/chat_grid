@@ -351,7 +351,7 @@ async def test_turn_does_not_sync_carried_items(
     server, transport = world.server, world.transport
     observer = world.join("observer", x=40, y=40)
     client = world.join("tester", x=5, y=5, client_id="u1")
-    item = server.item_service.default_item(client, "dice")
+    item = server.item_service.default_item(client, "widget")
     item.carrierId = client.id
     server.item_service.add_item(item)
     sync_calls: list[str] = []
@@ -777,7 +777,7 @@ async def test_item_secondary_use_missing_handler_returns_message(
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=5, permissions={"item.use"}, client_id="u1")
 
-    dice = server.item_service.default_item(client, "dice")
+    dice = server.item_service.default_item(client, "widget")
     dice.x = 5
     dice.y = 5
     server.item_service.add_item(dice)
@@ -1082,7 +1082,7 @@ async def test_item_drop_uses_authoritative_actor_position(
     client = world.join(
         "tester", x=5, y=6, permissions={"item.pickup_drop.any"}, client_id="u1"
     )
-    item = server.item_service.default_item(client, "dice")
+    item = server.item_service.default_item(client, "widget")
     item.carrierId = client.id
     server.item_service.add_item(item)
 
@@ -1113,7 +1113,9 @@ async def test_item_pickup_honors_configured_limit(make_world, limit: int) -> No
         client_id="u1",
         permissions={"item.pickup_drop.any"},
     )
-    items = [server.item_service.default_item(client, "dice") for _ in range(limit + 1)]
+    items = [
+        server.item_service.default_item(client, "widget") for _ in range(limit + 1)
+    ]
     for item in items:
         server.item_service.add_item(item)
 
@@ -1153,7 +1155,7 @@ async def test_all_carried_items_follow_movement_and_teleport(
     world = make_world(grid_size=41)
     server = world.server
     client = world.join("tester", x=5, y=6, client_id="u1")
-    items = [server.item_service.default_item(client, "dice") for _ in range(2)]
+    items = [server.item_service.default_item(client, "widget") for _ in range(2)]
     for item in items:
         item.carrierId = client.id
         server.item_service.add_item(item)
@@ -1175,7 +1177,7 @@ async def test_disconnect_drops_all_carried_items(
     world = make_world()
     server = world.server
     client = world.connect("tester", client_id="u1", x=8, y=9, z=40)
-    items = [server.item_service.default_item(client, "dice") for _ in range(2)]
+    items = [server.item_service.default_item(client, "widget") for _ in range(2)]
     for item in items:
         item.carrierId = client.id
         server.item_service.add_item(item)
@@ -1222,7 +1224,7 @@ async def test_remote_item_transfer_updates_item_owner(
         y=10,
         client_id="u2",
     )
-    item = server.item_service.default_item(owner, "dice")
+    item = server.item_service.default_item(owner, "widget")
     server.item_service.add_item(item)
     owner.x, owner.y = 12, 13
 
@@ -1276,7 +1278,7 @@ async def test_item_transfer_allows_self_target_for_transfer_any(
         y=6,
         client_id="u3",
     )
-    item = server.item_service.default_item(owner, "dice")
+    item = server.item_service.default_item(owner, "widget")
     item.x = actor.x
     item.y = actor.y
     server.item_service.add_item(item)
@@ -1326,7 +1328,7 @@ async def test_item_transfer_accepts_offline_target_user_id(
         y=6,
         client_id="u3",
     )
-    item = server.item_service.default_item(owner, "dice")
+    item = server.item_service.default_item(owner, "widget")
     item.x = actor.x
     item.y = actor.y
     server.item_service.add_item(item)
@@ -1389,14 +1391,14 @@ async def test_item_transfer_targets_lists_online_and_offline(
         y=10,
         client_id="u4",
     )
-    item = server.item_service.default_item(owner, "dice")
+    item = server.item_service.default_item(owner, "widget")
     if carried_by_actor:
         item.carrierId = actor.id
     server.item_service.add_item(item)
     if not carried_by_actor:
         actor.x, actor.y = 12, 13
     online_carried_items = [
-        server.item_service.default_item(online, "dice") for _ in range(2)
+        server.item_service.default_item(online, "widget") for _ in range(2)
     ]
     for online_item in online_carried_items:
         online_item.carrierId = online.id
@@ -1442,7 +1444,7 @@ async def test_item_delete_sends_others_notification(
         y=6,
         client_id="u2",
     )
-    item = server.item_service.default_item(owner, "dice")
+    item = server.item_service.default_item(owner, "widget")
     item.x = owner.x
     item.y = owner.y
     server.item_service.add_item(item)
@@ -1489,7 +1491,7 @@ async def test_item_transfer_rejects_when_not_authorized(
         y=10,
         client_id="u2",
     )
-    item = server.item_service.default_item(owner, "dice")
+    item = server.item_service.default_item(owner, "widget")
     server.item_service.add_item(item)
     owner.x, owner.y = 12, 13
 
@@ -1534,13 +1536,13 @@ async def test_hand_item_moves_item_to_nearby_recipient_without_changing_owner(
         y=9,
         z=0,
     )
-    item = server.item_service.default_item(owner, "dice")
+    item = server.item_service.default_item(owner, "widget")
     item.carrierId = owner.id
     item.x = owner.x
     item.y = owner.y
     item.z = owner.z
     server.item_service.add_item(item)
-    existing_item = server.item_service.default_item(target, "dice")
+    existing_item = server.item_service.default_item(target, "widget")
     existing_item.carrierId = target.id
     server.item_service.add_item(existing_item)
     original_version = item.version
@@ -1624,7 +1626,7 @@ async def test_hand_targets_require_nearby_same_floor_recipient_permission(
         y=5,
         z=0,
     )
-    item = server.item_service.default_item(owner, "dice")
+    item = server.item_service.default_item(owner, "widget")
     item.carrierId = actor.id
     item.x = actor.x
     item.y = actor.y
@@ -1690,7 +1692,7 @@ async def test_hand_item_can_return_borrowed_item_to_owner(
         y=6,
         z=0,
     )
-    item = server.item_service.default_item(owner, "dice")
+    item = server.item_service.default_item(owner, "widget")
     item.carrierId = actor.id
     item.x = actor.x
     item.y = actor.y
@@ -1741,7 +1743,7 @@ async def test_hand_item_rejects_full_recipient_without_mutation(
         y=9,
         z=0,
     )
-    item = server.item_service.default_item(owner, "dice")
+    item = server.item_service.default_item(owner, "widget")
     item.carrierId = owner.id
     item.x = owner.x
     item.y = owner.y
@@ -1762,7 +1764,9 @@ async def test_hand_item_rejects_full_recipient_without_mutation(
     )
     targets_result = transport.last_packet_of_type(owner, ItemHandTargetsResultPacket)
     assert [entry.userId for entry in targets_result.targets] == [target.user_id]
-    target_items = [server.item_service.default_item(target, "dice") for _ in range(2)]
+    target_items = [
+        server.item_service.default_item(target, "widget") for _ in range(2)
+    ]
     for target_item in target_items:
         target_item.carrierId = target.id
         server.item_service.add_item(target_item)
@@ -1818,7 +1822,7 @@ async def test_hand_item_rejects_offline_recipient_without_mutation(
         y=6,
         z=1,
     )
-    item = server.item_service.default_item(owner, "dice")
+    item = server.item_service.default_item(owner, "widget")
     item.carrierId = owner.id
     item.x = owner.x
     item.y = owner.y
@@ -1870,7 +1874,7 @@ async def test_transfer_allows_item_carried_by_sender_without_moving_it(
             y=20,
             z=40,
         )
-    item = server.item_service.default_item(owner, "dice")
+    item = server.item_service.default_item(owner, "widget")
     item.carrierId = owner.id
     item.x = owner.x
     item.y = owner.y
@@ -1878,7 +1882,7 @@ async def test_transfer_allows_item_carried_by_sender_without_moving_it(
     server.item_service.add_item(item)
     if target_online:
         target_items = [
-            server.item_service.default_item(target, "dice") for _ in range(2)
+            server.item_service.default_item(target, "widget") for _ in range(2)
         ]
         for target_item in target_items:
             target_item.carrierId = target.id
@@ -1925,7 +1929,7 @@ async def test_hand_rejects_item_not_held_by_sender(
         y=6,
         z=0,
     )
-    item = server.item_service.default_item(owner, "dice")
+    item = server.item_service.default_item(owner, "widget")
     server.item_service.add_item(item)
 
     await server._handle_message(
@@ -1966,7 +1970,7 @@ async def test_held_item_transfer_rejects_item_carried_by_someone_else(
         x=5,
         y=6,
     )
-    item = server.item_service.default_item(carrier, "dice")
+    item = server.item_service.default_item(carrier, "widget")
     item.carrierId = carrier.id
     server.item_service.add_item(item)
     original_state = (item.carrierId, item.createdBy, item.version)

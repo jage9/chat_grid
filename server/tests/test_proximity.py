@@ -137,7 +137,7 @@ async def test_failed_source_preserves_membership_and_other_committed_events(
     server = world.server
     actor = world.join("Builder", x=0, y=0)
     await server.runtime_events.connected(actor)
-    item = server.item_service.default_item(actor, "dice")
+    item = server.item_service.default_item(actor, "widget")
     server.item_service.add_item(item)
     events = []
     broken = False

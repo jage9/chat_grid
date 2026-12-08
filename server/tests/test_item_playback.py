@@ -161,7 +161,7 @@ async def test_emitters_share_one_clock_without_radio_and_release_deleted_playhe
         tuple(
             plugin
             for plugin in registry.ITEM_PLUGINS
-            if plugin.type in ("widget", "dice")
+            if plugin.type in ("widget", "widget")
         ),
     )
     world = make_world()
@@ -172,7 +172,7 @@ async def test_emitters_share_one_clock_without_radio_and_release_deleted_playhe
     monkeypatch.setattr(server.item_service, "now_ms", lambda: now)
     reference = playlist(world, finite=True)
     items = [
-        server.item_service.default_item(actor, kind) for kind in ("widget", "dice")
+        server.item_service.default_item(actor, kind) for kind in ("widget", "widget")
     ]
     for item in items:
         item.params["emitSound"] = reference

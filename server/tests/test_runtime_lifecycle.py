@@ -206,7 +206,7 @@ async def test_optional_builtin_packages_do_not_require_central_aliases(
     assert not runtime.runtimes
     actor = world.join("Actor")
     assert runtime.recovery_position(actor) is None
-    item = world.server.item_service.default_item(actor, "dice")
+    item = world.server.item_service.default_item(actor, "widget")
     assert runtime.acoustic_phase(item) is None
     await runtime.start()
     await runtime.refresh_controls(actor)

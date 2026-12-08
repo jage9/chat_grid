@@ -204,15 +204,15 @@ async def test_item_add_and_delete_share_one_limit(make_world, clock) -> None:
     server = world.server
 
     await server._handle_message(
-        client, json.dumps({"type": "item_add", "itemType": "dice"})
+        client, json.dumps({"type": "item_add", "itemType": "widget"})
     )
     item_id = world.transport.last_packet_of_type(client, ItemActionResultPacket).itemId
     assert item_id is not None
     await server._handle_message(
-        client, json.dumps({"type": "item_add", "itemType": "dice"})
+        client, json.dumps({"type": "item_add", "itemType": "widget"})
     )
     await server._handle_message(
-        client, json.dumps({"type": "item_add", "itemType": "dice"})
+        client, json.dumps({"type": "item_add", "itemType": "widget"})
     )
     await server._handle_message(
         client, json.dumps({"type": "item_delete", "itemId": item_id})
@@ -259,7 +259,7 @@ async def test_item_updates_have_their_own_limit(make_world, clock) -> None:
     client = world.join("builder", x=5, y=6)
     server = world.server
     await server._handle_message(
-        client, json.dumps({"type": "item_add", "itemType": "dice"})
+        client, json.dumps({"type": "item_add", "itemType": "widget"})
     )
     item_id = world.transport.last_packet_of_type(client, ItemActionResultPacket).itemId
 
@@ -364,10 +364,12 @@ async def test_item_add_rejected_at_per_user_item_cap(make_world) -> None:
     owner = world.join("owner", x=5, y=6, user_id="owner-user")
     other = world.join("other", x=5, y=6, user_id="other-user")
     for creator in (owner, owner, other):
-        server.item_service.add_item(server.item_service.default_item(creator, "dice"))
+        server.item_service.add_item(
+            server.item_service.default_item(creator, "widget")
+        )
 
     await server._handle_message(
-        owner, json.dumps({"type": "item_add", "itemType": "dice"})
+        owner, json.dumps({"type": "item_add", "itemType": "widget"})
     )
 
     result = world.transport.last_packet_of_type(owner, ItemActionResultPacket)
@@ -379,7 +381,7 @@ async def test_item_add_rejected_at_per_user_item_cap(make_world) -> None:
     assert len(server.item_service.items) == 3
 
     await server._handle_message(
-        other, json.dumps({"type": "item_add", "itemType": "dice"})
+        other, json.dumps({"type": "item_add", "itemType": "widget"})
     )
 
     result = world.transport.last_packet_of_type(other, ItemActionResultPacket)
@@ -393,8 +395,8 @@ async def test_item_transfer_cannot_bypass_the_item_cap(make_world) -> None:
     server = world.server
     owner = world.join("owner", x=5, y=6, user_id="owner-user")
     full = world.join("full", x=9, y=9, user_id="full-user")
-    server.item_service.add_item(server.item_service.default_item(full, "dice"))
-    item = server.item_service.default_item(owner, "dice")
+    server.item_service.add_item(server.item_service.default_item(full, "widget"))
+    item = server.item_service.default_item(owner, "widget")
     item.x, item.y = owner.x, owner.y
     server.item_service.add_item(item)
 
@@ -428,10 +430,10 @@ async def test_item_transfer_counts_an_account_once_however_its_id_is_spelled(
     account_id = server.auth_service.register(
         f"full_{uuid4().hex[:8]}", "password123"
     ).user.id
-    held = server.item_service.default_item(owner, "dice")
+    held = server.item_service.default_item(owner, "widget")
     held.createdBy = account_id
     server.item_service.add_item(held)
-    item = server.item_service.default_item(owner, "dice")
+    item = server.item_service.default_item(owner, "widget")
     item.x, item.y = owner.x, owner.y
     server.item_service.add_item(item)
 

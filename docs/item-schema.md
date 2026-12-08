@@ -15,7 +15,7 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 ```json
 {
   "id": "string",
-  "type": "radio_station | dice | wheel | clock | widget | piano | elevator | teleporter | sign | whiteboard",
+  "type": "radio_station | clock | widget | piano | elevator | teleporter | sign | whiteboard",
   "title": "string",
   "x": 0,
   "y": 0,
@@ -46,8 +46,8 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 - Handing an item updates `carrierId`, position, update audit fields, and version without changing ownership. The server checks range, floor, online status, carrying capacity, and pickup permissions both when listing recipients and when handing it over. Ownership transfer applies to ground items anywhere in the world and items held by the sender. It leaves position and carrier unchanged. The recipient’s ownership quota applies independently of how many items they carry or where they are.
 - `createdBy` / `updatedBy` are stable user IDs. `item_add` is rejected once the user owns `items.max_items_per_user` items by `createdBy` (default `500`).
 - `createdByName` / `updatedByName` are display-name snapshots used for inspect/readout text.
-- `useCooldownMs`: global per item type (`radio_station=1000`, `dice=1000`, `wheel=4000`, `clock=1000`, `widget=1000`, `piano=1000`), not per-instance editable.
-- `emitRange`: global spatial range default per item type (`radio_station=10`, `dice=15`, `wheel=15`, `clock=10`, `widget=15`, `piano=15`).
+- `useCooldownMs`: global per item type (`radio_station=1000`, `clock=1000`, `widget=1000`, `piano=1000`), not per-instance editable.
+- `emitRange`: global spatial range default per item type (`radio_station=10`, `clock=10`, `widget=15`, `piano=15`).
   - `radio_station` can override this per instance via `params.emitRange` (`5..20`).
 - `directional`: global directional attenuation flag per item type (`radio_station=true`, others `false`). Types with shared emitter controls can override it per instance via `params.directional`.
 - `z`: authoritative floor height. Ordinary items use `0` or `40`.
@@ -58,7 +58,7 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 ```json
 {
   "id": "string",
-  "type": "radio_station | dice | wheel | clock | widget | piano | elevator | teleporter | sign | whiteboard",
+  "type": "radio_station | clock | widget | piano | elevator | teleporter | sign | whiteboard",
   "title": "string",
   "x": 0,
   "y": 0,
@@ -93,16 +93,15 @@ The whiteboard's `useSound` is `sounds/whiteboard.ogg`. The server plays it once
 
 Signs store their text in `params.text`, initially an empty string, with a 1,000-character maximum. Whiteboards store an ordered `params.entries` list, initially empty. Each entry has a stable `id` and nonblank `text` of at most 255 characters. The server assigns the ID on append and erases by ID so concurrent changes cannot shift an erasure to another message. A board holds at most 20 entries.
 
-### Use text params (`wheel`, `dice`, `widget`, `radio_station`, `teleporter`)
+### Use text params (`widget`, `radio_station`, `teleporter`)
 
 | Param | Default | Validation |
 | --- | --- | --- |
-| `useTextSelf` | Type wording, such as `You spin {item}.` | String, up to 255 characters. |
-| `useTextOthers` | Type wording, such as `{actor} spins {item}.` | String, up to 255 characters. Empty keeps uses private. |
-| `resultText` | `{result}` (wheel only) | String, up to 255 characters. |
+| `useTextSelf` | Type wording, such as `You turn {result} {item}.` | String, up to 255 characters. |
+| `useTextOthers` | Type wording, such as `{actor} turns {result} {item}.` | String, up to 255 characters. Empty keeps uses private. |
 | `useTextScope` | `nearby` (`everyone` on the radio) | `nearby`, `region` or `everyone`. |
 
-Type defaults: dice `You rolled {item}: {result}.` / `{actor} rolled {item}: {result}.`; wheel `You spin {item}.` / `{actor} spins {item}.`; widget and radio `You turn {result} {item}.` / `{actor} turns {result} {item}.`; teleporter `You teleport to {result}.` / `{actor} teleports to {result}.` Loading a saved item fills missing templates from these defaults.
+Type defaults: widget and radio `You turn {result} {item}.` / `{actor} turns {result} {item}.`; teleporter `You teleport to {result}.` / `{actor} teleports to {result}.` Loading a saved item fills missing templates from these defaults.
 
 Only `{actor}`, `{item}` and `{result}` are replaced. Rendered text is capped at 500 characters.
 
@@ -172,34 +171,6 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
 - `facing`: number, range `0-360`, step `1` (used when `directional=true`).
 - UI visibility: `facing` is shown only when `directional=true` (`visibleWhen` metadata).
 - `emitRange`: integer, range `5-20`, default `10`.
-
-### `dice`
-
-```json
-{
-  "sides": 6,
-  "number": 2
-}
-```
-
-- `sides`: integer, range `1-100`.
-- `number`: integer, range `1-100`.
-
-### `wheel`
-
-```json
-{
-  "spaces": "yes, no",
-  "useSound": "sounds/spin.ogg"
-}
-```
-
-- `spaces`: comma-separated values; a value in double quotes keeps its commas.
-- `useSound`: the sound played once on each spin, a library or `/sounds/` reference up to 2,048 characters. Empty means silent.
-- Server validation:
-  - must include at least 1 value
-  - max 100 values
-  - each value max 80 chars
 
 ### `clock`
 

@@ -61,7 +61,7 @@ Each fault was put in by hand, the suite was run, and the code was restored. Non
 | Grid settings accepts a superseded reply | Nothing before the audit; the new test now |
 | Owner release skips a source's cleanup | 14 client tests, mostly `environmentGraph.test.ts` |
 | A response schema accepts a numeric `requestId` | The per-model `requestId` case |
-| Disconnect skips the item runtime release | `test_session_lifecycle.py`, naming the leftover wheel task |
+| Disconnect skips the item runtime release | `test_session_lifecycle.py`, naming the leftover piano session |
 | Disconnect skips the runtime event release | `test_session_lifecycle.py`, naming the proximity actor and positions |
 | Wheel shutdown leaves its scheduled result running | The busy-session shutdown test |
 | Disconnect skips the transient sound release | Nothing leaks: the `user_left` broadcast also clears it, so this call is a backup |

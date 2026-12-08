@@ -26,7 +26,7 @@ async def test_item_use_has_global_cooldown(
 ) -> None:
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=6, permissions={"item.use"}, client_id="u1")
-    item = server.item_service.default_item(client, "dice")
+    item = server.item_service.default_item(client, "widget")
     server.item_service.add_item(item)
 
     now_ms = 10_000
@@ -413,14 +413,14 @@ async def test_clock_timezone_update_validates(
 
 
 @pytest.mark.asyncio
-async def test_failed_wheel_use_does_not_consume_cooldown(
+async def test_failed_use_does_not_consume_cooldown(
     world: World,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=6, permissions={"item.use"}, client_id="u1")
-    item = server.item_service.default_item(client, "wheel")
-    item.params["spaces"] = ",,,"
+    item = server.item_service.default_item(client, "teleporter")
+    item.params["destination"] = "99999, 99999, 0"
     server.item_service.add_item(item)
 
     now_ms = 40_000
@@ -432,9 +432,9 @@ async def test_failed_wheel_use_does_not_consume_cooldown(
     )
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
-    assert "spaces" in item_result.message.lower()
+    assert item_result.message
 
-    item.params["spaces"] = "a,b,c"
+    item.params["destination"] = "5, 7, 0"
     await server._handle_message(
         client, json.dumps({"type": "item_use", "itemId": item.id})
     )

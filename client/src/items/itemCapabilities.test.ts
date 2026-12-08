@@ -78,9 +78,9 @@ describe('composed item capabilities through normal property controls', () => {
 it('offers only presets whose base type the grid also offers', async () => {
   const { getItemPresets } = await import('./itemRegistry');
   applyServerItemUiDefinitions({
-    itemTypes: [{ type: 'wheel', label: 'wheel' }],
+    itemTypes: [{ type: 'widget', label: 'widget' }],
     itemPresets: [
-      { id: 'coin', label: 'Coin', tooltip: 'Flip it.', type: 'wheel' },
+      { id: 'coin', label: 'Coin', tooltip: 'Flip it.', type: 'widget' },
       { id: 'ghost', label: 'Ghost', tooltip: 'Gone.', type: 'retired' },
     ],
   });

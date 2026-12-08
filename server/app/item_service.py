@@ -24,6 +24,7 @@ from .item_geometry import (
 )
 from .protocol_models.items import PersistedWorldItem, WorldItem
 from .item_type_handlers import get_item_type_handler
+from .legacy_items import upgrade_legacy_item
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
@@ -38,7 +39,9 @@ def parse_item_records(raw: object) -> list[PersistedWorldItem]:
     """Decode saved records and require their definitions before hydration."""
     if not isinstance(raw, list):
         raise ValueError("Item state must be a list.")
-    records = [PersistedWorldItem.model_validate(entry) for entry in raw]
+    records = [
+        upgrade_legacy_item(PersistedWorldItem.model_validate(entry)) for entry in raw
+    ]
     for record in records:
         if not is_known_item_type(record.type):
             raise MissingItemTypeError(
