@@ -320,7 +320,6 @@ async def test_switch_setting_offers_the_items_own_settings(world: World):
     choices = await editor.choose("Setting")
     assert [r.label for r in choices.view.rows] == [
         "enabled",
-        "Switch when used",
         "directional",
     ]
     chosen = await editor.choose("enabled")

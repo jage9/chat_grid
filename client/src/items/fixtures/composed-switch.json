@@ -9,7 +9,6 @@
       "depth",
       "height",
       "enabled",
-      "switchOnUse",
       "useSound",
       "tags",
       "useTextSelf",
@@ -45,10 +44,44 @@
       "enabled": true,
       "description": "",
       "tags": "",
-      "rules": [],
+      "rules": [
+        {
+          "id": "switch",
+          "enabled": true,
+          "when": {
+            "kind": "used"
+          },
+          "conditions": [],
+          "actions": [
+            {
+              "kind": "switch_setting",
+              "args": {
+                "setting": "enabled",
+                "state": "flip"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "You turn {result} {item}.",
+                "to": "actor"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "{actor} turns {result} {item}.",
+                "to": "others"
+              }
+            }
+          ],
+          "cooldownMs": 0,
+          "authorId": "preset"
+        }
+      ],
       "ruleVariables": [],
-      "useTextSelf": "You turn {result} {item}.",
-      "useTextOthers": "{actor} turns {result} {item}.",
+      "useTextSelf": "",
+      "useTextOthers": "",
       "useTextScope": "nearby",
       "directional": false,
       "facing": 0,
@@ -60,7 +93,6 @@
       "emitLoopDelay": 0,
       "emitEffects": [],
       "emitSound": "",
-      "switchOnUse": true,
       "useSound": ""
     },
     "editorFields": [
@@ -95,11 +127,6 @@
         "displayValue": "on"
       },
       {
-        "id": "switchOnUse",
-        "value": true,
-        "displayValue": "on"
-      },
-      {
         "id": "useSound",
         "value": "",
         "displayValue": "none"
@@ -111,13 +138,13 @@
       },
       {
         "id": "useTextSelf",
-        "value": "You turn {result} {item}.",
-        "displayValue": "You turn {result} {item}."
+        "value": "",
+        "displayValue": "none"
       },
       {
         "id": "useTextOthers",
-        "value": "{actor} turns {result} {item}.",
-        "displayValue": "{actor} turns {result} {item}."
+        "value": "",
+        "displayValue": "none"
       },
       {
         "id": "useTextScope",
@@ -155,14 +182,47 @@
       "emitLoopDelay": 0.0,
       "emitEffects": [],
       "emitSound": "",
-      "switchOnUse": true,
       "useSound": "",
       "description": "",
       "tags": "",
-      "rules": [],
+      "rules": [
+        {
+          "id": "switch",
+          "enabled": true,
+          "when": {
+            "kind": "used"
+          },
+          "conditions": [],
+          "actions": [
+            {
+              "kind": "switch_setting",
+              "args": {
+                "setting": "enabled",
+                "state": "flip"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "You turn {result} {item}.",
+                "to": "actor"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "{actor} turns {result} {item}.",
+                "to": "others"
+              }
+            }
+          ],
+          "cooldownMs": 0,
+          "authorId": "preset"
+        }
+      ],
       "ruleVariables": [],
-      "useTextSelf": "You turn {result} {item}.",
-      "useTextOthers": "{actor} turns {result} {item}.",
+      "useTextSelf": "",
+      "useTextOthers": "",
       "useTextScope": "nearby"
     },
     "editorFields": [
@@ -197,11 +257,6 @@
         "displayValue": "off"
       },
       {
-        "id": "switchOnUse",
-        "value": true,
-        "displayValue": "on"
-      },
-      {
         "id": "useSound",
         "value": "",
         "displayValue": "none"
@@ -213,13 +268,13 @@
       },
       {
         "id": "useTextSelf",
-        "value": "You turn {result} {item}.",
-        "displayValue": "You turn {result} {item}."
+        "value": "",
+        "displayValue": "none"
       },
       {
         "id": "useTextOthers",
-        "value": "{actor} turns {result} {item}.",
-        "displayValue": "{actor} turns {result} {item}."
+        "value": "",
+        "displayValue": "none"
       },
       {
         "id": "useTextScope",
@@ -284,14 +339,47 @@
       "emitLoopDelay": 0.0,
       "emitEffects": [],
       "emitSound": "",
-      "switchOnUse": true,
       "useSound": "",
       "description": "",
       "tags": "",
-      "rules": [],
+      "rules": [
+        {
+          "id": "switch",
+          "enabled": true,
+          "when": {
+            "kind": "used"
+          },
+          "conditions": [],
+          "actions": [
+            {
+              "kind": "switch_setting",
+              "args": {
+                "setting": "enabled",
+                "state": "flip"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "You turn {result} {item}.",
+                "to": "actor"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "{actor} turns {result} {item}.",
+                "to": "others"
+              }
+            }
+          ],
+          "cooldownMs": 0,
+          "authorId": "preset"
+        }
+      ],
       "ruleVariables": [],
-      "useTextSelf": "You turn {result} {item}.",
-      "useTextOthers": "{actor} turns {result} {item}.",
+      "useTextSelf": "",
+      "useTextOthers": "",
       "useTextScope": "nearby"
     },
     "editorFields": [
@@ -326,11 +414,6 @@
         "displayValue": "off"
       },
       {
-        "id": "switchOnUse",
-        "value": true,
-        "displayValue": "on"
-      },
-      {
         "id": "useSound",
         "value": "",
         "displayValue": "none"
@@ -342,13 +425,13 @@
       },
       {
         "id": "useTextSelf",
-        "value": "You turn {result} {item}.",
-        "displayValue": "You turn {result} {item}."
+        "value": "",
+        "displayValue": "none"
       },
       {
         "id": "useTextOthers",
-        "value": "{actor} turns {result} {item}.",
-        "displayValue": "{actor} turns {result} {item}."
+        "value": "",
+        "displayValue": "none"
       },
       {
         "id": "useTextScope",

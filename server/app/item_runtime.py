@@ -35,7 +35,7 @@ from .item_rules.model import set_shown_variable
 from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
 from .item_text import present_use
 from .item_rules.editor import RulesEditor
-from .item_rules.engine import RuleEngine
+from .item_rules.engine import PRESET_AUTHOR, RuleEngine
 from .items.use_text_capability import DEFAULT_USE_TEXT_SCOPE
 from .item_mutations import AuthoredSnapshot, commit_item_mutation
 from .item_targets import items_at_position, nearby_items
@@ -915,12 +915,18 @@ class ItemRuntime:
         rules_dropped = False
         if item.params.get("rules"):
             # Copied rules run with the copier's permissions, so they need theirs.
-            if self.client_has_permission(client, "item.rules"):
-                for rule in item.params["rules"]:
-                    rule["authorId"] = client.user_id or client.id
-            else:
-                item.params["rules"] = []
-                rules_dropped = True
+            # Unedited preset rules, such as a widget's Switch, run without an
+            # author and are copied as they are.
+            may_author = self.client_has_permission(client, "item.rules")
+            kept = []
+            for rule in item.params["rules"]:
+                if rule.get("authorId") == PRESET_AUTHOR:
+                    kept.append(rule)
+                elif may_author:
+                    kept.append({**rule, "authorId": client.user_id or client.id})
+                else:
+                    rules_dropped = True
+            item.params["rules"] = kept
         for field, start, new in zip(
             END_COORDINATES, (source.x, source.y, source.z), (item.x, item.y, item.z)
         ):

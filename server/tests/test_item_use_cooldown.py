@@ -273,6 +273,7 @@ async def test_item_use_revalidates_updated_params(
     )
 
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
+    await server.item_runtime.rules.settle()
     assert item.params.get("enabled") is False
     assert "hackedFlag" not in item.params
 
@@ -498,6 +499,7 @@ async def test_widget_update_and_use(
         client, json.dumps({"type": "item_use", "itemId": item.id})
     )
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
+    await server.item_runtime.rules.settle()
     assert item.params.get("enabled") is False
     assert transport.packets_of_type(observer, ItemUseSoundPacket)
 

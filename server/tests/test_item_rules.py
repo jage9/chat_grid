@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from app.item_rules.model import validate_rules
 from app.item_type_handlers import get_item_type_handler
 from app.models import (
     BroadcastChatMessagePacket,
@@ -51,10 +52,14 @@ async def use(world: World, actor, item) -> ItemActionResultPacket:
 
 
 def place(world: World, actor, item_type="widget", **params):
+    """Place an item; a widget starts without its Switch rule unless rules are given."""
     item = world.server.item_service.default_item(actor, item_type)
+    params.setdefault("rules", [])
     for stored in params.get("rules", []):
         stored["authorId"] = stored["authorId"] or actor.user_id
     item.params.update(params)
+    # Store rules as an edit would, so a firing matches its stored rule.
+    item.params["rules"] = validate_rules(item.params["rules"])
     world.server.item_service.add_item(item)
     return item
 
@@ -274,7 +279,7 @@ async def test_duplicate_copies_rules_to_the_copier_with_fresh_state(world: Worl
         world,
         owner,
         ruleVariables=[{"name": "count", "valueType": "number", "initial": 0}],
-        rules=[rule([say("hi")])],
+        rules=[rule([say("hi")]), rule([say("preset")], rule_id="p", author="preset")],
     )
     item.ruleState = {"vars": {"count": 5}}
     builder = world.join("Builder", x=21, y=20)
@@ -290,8 +295,10 @@ async def test_duplicate_copies_rules_to_the_copier_with_fresh_state(world: Worl
     result, copy = await duplicate(builder)
     assert copy.params["rules"][0]["authorId"] == builder.user_id
     assert copy.ruleState == {}
+    assert copy.params["rules"][1]["authorId"] == "preset"
     result, copy = await duplicate(plain)
-    assert copy.params["rules"] == []
+    # A preset rule runs without an author, so it comes along.
+    assert [entry["id"] for entry in copy.params["rules"]] == ["p"]
     assert result.message.endswith("Its rules were not copied.")
 
 
@@ -735,7 +742,7 @@ async def test_switch_setting_changes_the_item_like_an_edit(world: World):
     before_version = item.version
     world.transport.clear()
     await use(world, owner, item)
-    # The widget's own use turns it off, then the rule flips, forces off, flips.
+    # The rule flips it off, forces it off, then flips it back on.
     assert item.params["enabled"] is True
     assert item.version > before_version
     upserts = world.transport.packets_of_type(owner, ItemUpsertPacket)

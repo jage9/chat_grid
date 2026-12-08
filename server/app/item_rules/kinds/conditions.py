@@ -13,6 +13,11 @@ def _chance(_ctx: RuleContext, args: Args) -> bool:
     return random.randint(1, 100) <= args["percent"]  # nosec B311
 
 
+def _setting(ctx: RuleContext, args: Args) -> bool:
+    state = ctx.engine.setting_is_on(ctx.item, args["setting"])
+    return state is not None and state == (args["state"] == "on")
+
+
 def _holding(ctx: RuleContext, args: Args) -> bool:
     actor = ctx.actor
     if actor is None:
@@ -212,5 +217,32 @@ KINDS = (
         needs_actor=True,
         describe=lambda _args: "the person owns this item",
         check=_is_owner,
+    ),
+    RuleKind(
+        kind="setting",
+        role="condition",
+        label="Setting",
+        help="Continue when one of this item's on/off settings is on, or off.",
+        fields=(
+            {
+                "id": "setting",
+                "label": "Setting",
+                "tooltip": "Which of this item's settings to check.",
+                "valueType": "text",
+                "choicesFrom": "switches",
+                "maxLength": 64,
+                "default": "",
+            },
+            {
+                "id": "state",
+                "label": "Is",
+                "tooltip": "Continue when the setting is in this state.",
+                "valueType": "list",
+                "options": ["on", "off"],
+                "default": "on",
+            },
+        ),
+        describe=lambda args: f"{args['setting'] or 'no setting'} is {args['state']}",
+        check=_setting,
     ),
 )

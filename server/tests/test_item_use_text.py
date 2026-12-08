@@ -36,68 +36,71 @@ def place(world: World, actor, item_type: str, **params):
     return item
 
 
-async def test_default_widget_text_reaches_only_nearby_players(world: World):
+async def test_default_switch_text_reaches_only_nearby_players(world: World):
     actor = world.join("Switcher", x=20, y=20)
     nearby = world.join("Near", x=22, y=20)
     distant = world.join("Far", x=0, y=0)
-    widget = place(world, actor, "widget")
+    radio = place(world, actor, "radio_station", useTextScope="nearby")
     world.transport.clear()
 
-    result = await use(world, actor, widget)
+    result = await use(world, actor, radio)
 
-    assert result.message == "You turn off widget."
-    assert chat(world, nearby) == ["Switcher turns off widget."]
+    assert result.message == "You turn off radio."
+    assert chat(world, nearby) == ["Switcher turns off radio."]
     assert chat(world, distant) == []
 
 
 async def test_custom_text_renders_known_placeholders_only(world: World):
     actor = world.join("Switcher", x=20, y=20)
     nearby = world.join("Near", x=21, y=20)
-    widget = place(
+    radio = place(
         world,
         actor,
-        "widget",
+        "radio_station",
+        useTextScope="nearby",
         useTextSelf="{actor} flips {item}: {result} {missing} {item.__class__}",
         useTextOthers="{actor} flipped {item}",
     )
     world.transport.clear()
 
-    result = await use(world, actor, widget)
+    result = await use(world, actor, radio)
 
-    assert result.message == "Switcher flips widget: off {missing} {item.__class__}"
-    assert chat(world, nearby) == ["Switcher flipped widget"]
+    assert result.message == "Switcher flips radio: off {missing} {item.__class__}"
+    assert chat(world, nearby) == ["Switcher flipped radio"]
 
 
 async def test_everyone_and_region_scopes(world: World):
     actor = world.join("Switcher", x=20, y=20)
     distant = world.join("Far", x=0, y=0)
-    widget = place(world, actor, "widget", useTextScope="everyone")
+    radio = place(world, actor, "radio_station", useTextScope="everyone")
     world.transport.clear()
-    await use(world, actor, widget)
-    assert chat(world, distant) == ["Switcher turns off widget."]
+    await use(world, actor, radio)
+    assert chat(world, distant) == ["Switcher turns off radio."]
 
     hall = NamedRegion(
         id="hall", name="Hall", floorZ=0, startX=0, startY=0, endX=40, endY=20
     )
     world.server.region_service._store_region(hall)
     outside = world.join("Outside", x=20, y=30)
-    widget.params["useTextScope"] = "region"
+    radio.params["useTextScope"] = "region"
     world.server.item_runtime.item_last_use_ms.clear()
     world.transport.clear()
-    await use(world, actor, widget)
-    assert chat(world, distant) == ["Switcher turns on widget."]
+    await use(world, actor, radio)
+    assert chat(world, distant) == ["Switcher turns on radio."]
     assert chat(world, outside) == []
 
 
 async def test_empty_others_text_keeps_a_use_private(world: World):
     actor = world.join("Switcher", x=20, y=20)
     nearby = world.join("Near", x=21, y=20)
-    widget = place(world, actor, "widget", useTextOthers="")
+    radio = place(
+        world, actor, "radio_station", useTextScope="nearby", useTextOthers=""
+    )
     world.transport.clear()
 
-    result = await use(world, actor, widget)
+    result = await use(world, actor, radio)
 
-    assert result.message == "You turn off widget."
+    assert result.message == "You turn off radio."
     assert chat(world, nearby) == []
 
 

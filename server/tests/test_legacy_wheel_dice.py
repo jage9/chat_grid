@@ -58,7 +58,7 @@ def test_saved_wheels_and_dice_become_rule_presets(tmp_path: Path) -> None:
 
     ball = items["ball"]
     assert ball.type == "widget" and ball.version == 7
-    assert ball.params["switchOnUse"] is False
+    assert [entry["id"] for entry in ball.params["rules"]] == ["spin"]
     assert ball.params["useTextSelf"] == "You shake {item}."
     assert ball.params["ruleVariables"][0] == {
         "name": "spaces",
@@ -89,3 +89,25 @@ def test_saved_wheels_and_dice_become_rule_presets(tmp_path: Path) -> None:
         "{actor} tosses {item}: {result}.",
     ]
     assert dice.params["useTextSelf"] == "" and dice.params["useTextOthers"] == ""
+
+
+async def test_a_converted_wheel_spins_and_opens_its_rules(make_world, tmp_path: Path):
+    from .test_item_rules import chat, use
+    from .test_item_rules_editor import Editor
+
+    state_file = tmp_path / "items.json"
+    old = record("wheel", "wheel", {"spaces": "red", "resultText": "Got {result}"})
+    old.update(x=20, y=20, createdBy="owner")
+    state_file.write_text(json.dumps([old]), encoding="utf-8")
+    world = make_world(state_file=state_file)
+    spinner = world.join("Spinner", x=20, y=20)
+
+    async def no_wait(_seconds: float) -> None:
+        return None
+
+    world.server.item_runtime.rules.sleep = no_wait
+    wheel = world.server.items["wheel"]
+    await use(world, spinner, wheel)
+    assert chat(world, spinner)[-1] == "Got red"
+    opened = await Editor(world, spinner, wheel).open()
+    assert opened.ok, opened.message

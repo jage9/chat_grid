@@ -195,6 +195,8 @@ class RuleEngine:
             (row["value"] for row in editor_fields(item) if row["id"] == key), False
         )
         value = not current if state == "flip" else state == "on"
+        # Later actions read the setting's new state, as a switch's use text did.
+        ctx.values["result"] = "on" if value else "off"
         if value == current:
             return
         author = str(ctx.rule.get("authorId", ""))
@@ -204,6 +206,15 @@ class RuleEngine:
             return
         self.runtime.request_state_save()
         await self.runtime.broadcast_item(item)
+
+    def setting_is_on(self, item: WorldItem, key: str) -> bool | None:
+        """The current state of one of the item's on/off settings, or None."""
+        if key not in {field["id"] for field in switch_fields(item)}:
+            return None
+        return next(
+            (bool(row["value"]) for row in editor_fields(item) if row["id"] == key),
+            None,
+        )
 
     # Firing
 
