@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from app.item_service import ItemService
+from app.protocol_models.items import ItemUpsertPacket
 
 from .conftest import World
 from .test_item_rules import chat, place, rule, say, use
@@ -22,6 +23,9 @@ async def test_a_new_widget_switches_through_its_starting_rule(world: World):
 
     await use(world, actor, widget)
     assert widget.params["enabled"] is False
+    # Others learn it is off, which stops its emitted sound for them.
+    seen = world.transport.last_packet_of_type(nearby, ItemUpsertPacket)
+    assert seen.item.id == widget.id and seen.item.params["enabled"] is False
     assert chat(world, actor) == ["You turn off widget."]
     assert chat(world, nearby) == ["Switcher turns off widget."]
 

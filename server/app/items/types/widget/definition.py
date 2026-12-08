@@ -95,7 +95,11 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "tooltip": "Display name spoken and shown for this item.",
         "maxLength": 80,
     },
-    "enabled": {"valueType": "boolean", "tooltip": "Turns this widget on or off."},
+    "enabled": {
+        "label": "On",
+        "valueType": "boolean",
+        "tooltip": "Whether the widget is on. Its emitted sound plays only while it is on.",
+    },
     "directional": {
         "valueType": "boolean",
         "tooltip": "Make emitted audio louder in front of the widget and quieter behind it.",

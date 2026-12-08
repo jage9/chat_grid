@@ -33,7 +33,8 @@
       },
       "enabled": {
         "valueType": "boolean",
-        "tooltip": "Turns this widget on or off."
+        "tooltip": "Whether the widget is on. Its emitted sound plays only while it is on.",
+        "label": "On"
       }
     }
   },
