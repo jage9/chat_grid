@@ -26,6 +26,7 @@ KINDS = (
         fields=(
             {
                 "id": "text",
+                "variables": True,
                 "label": "Text",
                 "tooltip": "The line to send. Use {actor}, {item}, {result}, {description} and {var:name}.",
                 "valueType": "text",
@@ -87,6 +88,7 @@ KINDS = (
             },
             {
                 "id": "value",
+                "variables": True,
                 "label": "Value",
                 "tooltip": "The new value, or the amount to add. Use {result} to store the item's outcome.",
                 "valueType": "text",

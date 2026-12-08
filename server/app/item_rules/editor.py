@@ -21,6 +21,7 @@ from ..item_types import ItemInteractionResult
 from ..property_controls import display_value, resolve_adjustment, validate_field_value
 from ..protocol_models.items import (
     ItemInteractionAction,
+    ItemInteractionInsert,
     ItemInteractionRow,
     ItemInteractionSound,
     ItemInteractionView,
@@ -42,6 +43,22 @@ if TYPE_CHECKING:
     from ..protocol_models.items import WorldItem
 
 PREFIX = "rules."
+BUILT_IN_VARIABLES = (
+    ItemInteractionInsert(
+        label="actor",
+        value="{actor}",
+        tooltip="The name of the person who caused the rule.",
+    ),
+    ItemInteractionInsert(label="item", value="{item}", tooltip="This item's name."),
+    ItemInteractionInsert(
+        label="result",
+        value="{result}",
+        tooltip="The outcome of the item's own use, such as the space a wheel lands on.",
+    ),
+    ItemInteractionInsert(
+        label="description", value="{description}", tooltip="This item's description."
+    ),
+)
 SECTIONS = {"when": "trigger", "conditions": "condition", "actions": "action"}
 SECTION_LIMITS = {"conditions": MAX_CONDITIONS, "actions": MAX_ACTIONS}
 STALE = "Item changed. Review and retry."
@@ -952,7 +969,7 @@ class RulesEditor:
         elif meta.get("valueType") == "list":
             return self._options_view(meta, current, data)
         else:
-            return self._text_view(meta, current, data)
+            return self._text_view(item, meta, current, data)
         validate_field_value(meta, new)
         if meta.get("valueType") == "sound" and new:
             self.runtime.host.sound_library.validate_reference(
@@ -964,7 +981,7 @@ class RulesEditor:
             shown = self.sound_name(str(new)) if new else "none"
         return self._screen_for(item, state, data, shown)
 
-    def _text_view(self, meta, current, data) -> ItemInteractionResult:
+    def _text_view(self, item, meta, current, data) -> ItemInteractionResult:
         location = {k: v for k, v in data.items() if k != "mode"}
         view = ItemInteractionView(
             id=f"rules.text.{data.get('field')}",
@@ -975,9 +992,22 @@ class RulesEditor:
             maxLength=int(meta.get("maxLength", 64)),
             submit=ItemInteractionAction(id=PREFIX + "set", data=location),
             back=ItemInteractionAction(id=PREFIX + "back_to", data=location),
+            inserts=self._variables(item) if meta.get("variables") else [],
             requiresProximity=False,
         )
         return ItemInteractionResult(view=view)
+
+    def _variables(self, item: WorldItem) -> list[ItemInteractionInsert]:
+        """The variables rule text can use, with the item's saved declarations."""
+        declared = [
+            ItemInteractionInsert(
+                label=entry["name"],
+                value=f"{{var:{entry['name']}}}",
+                tooltip=f"The current value of {entry['name']}, a {entry['valueType']} variable.",
+            )
+            for entry in item.params.get("ruleVariables", [])
+        ]
+        return [*BUILT_IN_VARIABLES, *declared]
 
     def _options_view(self, meta, current, data) -> ItemInteractionResult:
         location = {k: v for k, v in data.items() if k != "mode"}

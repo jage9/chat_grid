@@ -38,7 +38,7 @@ async function startRule(page: Page) {
 }
 
 /** In a new rule draft, add "say <text>" and save it. */
-async function finishSayRule(page: Page, text: string) {
+async function finishSayRule(page: Page, text: string, variable?: string) {
   for (const _ of [1, 2, 3]) await page.keyboard.press('ArrowDown');
   await expect(status(page)).toHaveText('Add action');
   await page.keyboard.press('Enter');
@@ -48,8 +48,17 @@ async function finishSayRule(page: Page, text: string) {
   await page.keyboard.press('Enter');
   await expect(status(page)).toContainText('Edit Text');
   await page.keyboard.type(text);
+  let saved = text;
+  if (variable) {
+    // The text field's command menu offers the rule's variables.
+    await page.keyboard.press('Shift+F10');
+    await expect(status(page)).toContainText('actor');
+    await page.keyboard.press('Enter');
+    await expect(status(page)).toHaveText(`${variable} inserted.`);
+    saved += `{${variable}}`;
+  }
   await page.keyboard.press('Enter');
-  await expect(status(page)).toHaveText(text);
+  await expect(status(page)).toHaveText(saved);
   await page.keyboard.press('Escape');
   await expect(status(page)).toHaveText('Add action');
   for (const _ of [1, 2]) await page.keyboard.press('ArrowDown');
@@ -78,8 +87,8 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   await startRule(other);
   await openRules(builder);
   await startRule(builder);
-  await finishSayRule(builder, 'The ball glows.');
-  await expect(status(builder)).toContainText('When used, say to nearby: The ball glows.');
+  await finishSayRule(builder, 'The ball glows for ', 'actor');
+  await expect(status(builder)).toContainText('When used, say to nearby: The ball glows for {actor}');
 
   await finishSayRule(other, 'Ask again.');
   await expect(status(other)).toHaveText('Item changed. Review and retry.');
@@ -92,7 +101,7 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   await expect(builder.locator('#gameCanvas')).toBeFocused();
   // The rule list's back closes the view without an extra step.
   await builder.keyboard.press('Enter');
-  await expect.poll(app.spoken).toEqual(expect.arrayContaining(['The ball glows.', 'Ask again.']));
+  await expect.poll(app.spoken).toEqual(expect.arrayContaining(['The ball glows for tester', 'Ask again.']));
   expect(app.errors).toEqual([]);
   expect(otherApp.errors).toEqual([]);
 });

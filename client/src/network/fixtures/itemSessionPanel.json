@@ -15,7 +15,8 @@
       "value": "",
       "maxLength": 1000,
       "submitLabel": "Save",
-      "label": "Text"
+      "label": "Text",
+      "inserts": []
     },
     "close": false,
     "sessionId": "panel-session",

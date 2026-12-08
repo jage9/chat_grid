@@ -15,7 +15,7 @@ export function createInteractionBehavior(deps: ItemBehaviorDeps): ItemBehavior 
     openSoundPicker: deps.openSoundPicker,
     closeSoundPicker: deps.closeSoundPicker,
   });
-  const ownsMenu = (mode: string) => mode === 'itemInteraction';
+  const ownsMenu = (mode: string) => mode === 'itemInteraction' || (mode === 'itemInteractionText' && controller.offersInserts());
   return {
     open: controller.open,
     onCleanup: controller.reset,

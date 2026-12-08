@@ -264,3 +264,26 @@ async def test_a_sound_field_offers_the_chooser_and_checks_the_library(world: Wo
     assert picked.message == "Dice roll"
     assert editor.row("Sound").label == "Sound, Dice roll"
     assert editor.view.title == "Action"
+
+
+async def test_rule_text_offers_its_variables_for_insertion(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner, ruleVariables=[{"name": "mood", "valueType": "text"}])
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("Add rule")
+    await editor.choose("Add action")
+    entry = await editor.choose("Text")
+    assert [insert.value for insert in entry.view.inserts] == [
+        "{actor}",
+        "{item}",
+        "{result}",
+        "{description}",
+        "{var:mood}",
+    ]
+    assert entry.view.inserts[4].label == "mood"
+    await editor.send(entry.view.back)
+    await editor.adjust("To", "next")
+    await editor.send(editor.view.back)
+    cooldown = await editor.choose("Cooldown")
+    assert cooldown.view.inserts == []
