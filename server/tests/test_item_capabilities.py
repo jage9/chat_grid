@@ -46,7 +46,7 @@ def test_hydration_is_ordered_and_failure_preserves_live_item_and_input(
     world, monkeypatch
 ):
     service = world.server.item_service
-    item = service.default_item(world.join("Builder"), "sign")
+    item = service.default_item(world.join("Builder"), "whiteboard")
     service.add_item(item)
     raw = service.dump_state()
     raw[0]["params"]["nested"] = {"seen": []}
@@ -77,8 +77,8 @@ def test_hydration_is_ordered_and_failure_preserves_live_item_and_input(
     )
     monkeypatch.setitem(
         ITEM_TYPE_HANDLERS,
-        "sign",
-        replace(ITEM_TYPE_HANDLERS["sign"], hydrate=module.hydrate),
+        "whiteboard",
+        replace(ITEM_TYPE_HANDLERS["whiteboard"], hydrate=module.hydrate),
     )
     with pytest.raises(ValueError, match="invalid staged item"):
         service.restore_state(raw)
@@ -87,14 +87,14 @@ def test_hydration_is_ordered_and_failure_preserves_live_item_and_input(
 
 
 def test_declared_shape_and_inspection_work_for_another_package(world, monkeypatch):
-    item = world.server.item_service.default_item(world.join("Builder"), "sign")
+    item = world.server.item_service.default_item(world.join("Builder"), "whiteboard")
     item.endX = item.x + 2
     item.params.update(firstReadout="first", lastReadout="last", floorZs=[999])
     monkeypatch.setitem(
         ITEM_TYPE_HANDLERS,
-        "sign",
+        "whiteboard",
         replace(
-            ITEM_TYPE_HANDLERS["sign"],
+            ITEM_TYPE_HANDLERS["whiteboard"],
             variable_bounds=True,
             occupied_elevations=lambda item: (0, 40),
             inspect_properties=("lastReadout", "firstReadout"),
@@ -324,7 +324,7 @@ def test_text_capability_supplies_a_complete_validated_private_reader(world):
             ),
         ),
     )
-    item = world.server.item_service.default_item(world.join("Reader"), "sign")
+    item = world.server.item_service.default_item(world.join("Reader"), "whiteboard")
     item.params = module.DEFAULT_PARAMS.copy()
     assert module.use_item(item, "Reader").self_message == "Nothing written."
     item.params = module.validate_update(item, {"note": "  x ", "unknown": True})

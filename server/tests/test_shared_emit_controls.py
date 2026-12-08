@@ -18,7 +18,7 @@ from app.item_types import ItemUseResult
 EMIT_TYPES = tuple(
     item_type
     for item_type in ITEM_MODULES
-    if item_type not in {"radio_station", "sign", "whiteboard"}
+    if item_type not in {"radio_station", "whiteboard"}
 )
 EMIT_KEYS = {
     "emitSound",

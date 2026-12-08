@@ -12,7 +12,7 @@ from ..item_editor import editor_fields, switch_fields
 from ..item_geometry import item_occupies_cell, nearest_item_cell
 from ..item_text import MAX_RENDERED_LENGTH, render
 from ..runtime_tasks import RuntimeTasks
-from .model import coerce, current_values
+from .model import MAX_TEXT_VARIABLE, coerce, current_values
 from .registry import RULE_KINDS, RuleContext
 
 if TYPE_CHECKING:
@@ -148,7 +148,8 @@ class RuleEngine:
 
     async def say(self, ctx: RuleContext, template: str, to: str) -> None:
         """Send rendered text to the actor or to a use-text scope."""
-        message = self.render(ctx, template)
+        # A shown text variable, such as a sign's text, is read out in full.
+        message = self.render(ctx, template, limit=MAX_TEXT_VARIABLE)
         if to == "actor":
             if ctx.actor is not None and self._live(ctx.actor):
                 await self.runtime.send_text_to(ctx.actor, message)

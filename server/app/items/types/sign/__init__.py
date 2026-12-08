@@ -1,1 +1,0 @@
-"""Readable sign item plugin."""

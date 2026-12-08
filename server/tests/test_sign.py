@@ -1,119 +1,103 @@
-"""Sign reading, ownership, and length validation."""
+"""Signs: a widget preset that reads its text privately to whoever uses it."""
+
+from __future__ import annotations
 
 import json
+from pathlib import Path
 
-import pytest
-
-from app.item_catalog import ITEM_TYPE_EDITABLE_PROPERTIES, ITEM_TYPE_PROPERTY_METADATA
 from app.item_service import ItemService
 from app.models import ItemActionResultPacket
 
+from .conftest import World
+from .test_item_rules import chat, use
 
-@pytest.mark.asyncio
-async def test_sign_reads_only_to_user_and_preserves_long_text_on_reload(
-    world, tmp_path
-):
-    owner = world.join("Owner")
-    reader = world.join("Reader", permissions={"item.use", "item.edit.own"})
-    observer = world.join("Observer")
-    item = world.server.item_service.default_item(owner, "sign")
-    world.server.item_service.add_item(item)
-    text = "x" * 1000
+
+async def add_sign(world: World, client):
     await world.server._handle_message(
-        owner,
+        client,
+        json.dumps({"type": "item_add", "itemType": "widget", "preset": "sign"}),
+    )
+    result = world.transport.last_packet_of_type(client, ItemActionResultPacket)
+    assert result.ok and result.itemId is not None
+    return world.server.items[result.itemId]
+
+
+async def edit_text(world: World, client, sign, value) -> bool:
+    await world.server._handle_message(
+        client,
         json.dumps(
             {
                 "type": "item_update",
-                "itemId": item.id,
+                "itemId": sign.id,
                 "fieldEdit": {
-                    "field": "text",
+                    "field": "var:text",
                     "operation": "set",
-                    "value": text,
-                    "expectedVersion": item.version,
+                    "value": value,
+                    "expectedVersion": sign.version,
                 },
             }
         ),
     )
-    assert world.transport.last_packet_of_type(owner, ItemActionResultPacket).ok
+    return world.transport.last_packet_of_type(client, ItemActionResultPacket).ok
+
+
+async def test_a_sign_reads_its_whole_text_only_to_the_reader(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    reader = world.join("Reader", x=20, y=20, permissions={"item.use"})
+    sign = await add_sign(world, owner)
+    assert sign.title == "Sign"
     world.transport.clear()
-    await world.server._handle_message(
-        reader, json.dumps({"type": "item_use", "itemId": item.id})
-    )
-    result = world.transport.last_packet_of_type(reader, ItemActionResultPacket)
-    assert result.ok and result.message == text
-    assert world.transport.packets_to(observer) == []
-    assert world.transport.packets_to(owner) == []
+    await use(world, reader, sign)
+    assert chat(world, reader) == ["This sign is blank."]
 
-    state_file = tmp_path / "items.json"
-    service = ItemService(state_file=state_file)
-    service.add_item(world.server.items[item.id])
-    service.save_state()
-    assert ItemService(state_file=state_file).items[item.id].params["text"] == text
-    assert ITEM_TYPE_EDITABLE_PROPERTIES["sign"] == (
-        "title",
-        "description",
-        "text",
-        "tags",
-    )
-    assert ITEM_TYPE_PROPERTY_METADATA["sign"]["text"]["maxLength"] == 1000
+    text = "x" * 1000
+    assert await edit_text(world, owner, sign, text)
+    world.transport.clear()
+    await use(world, reader, sign)
+    assert chat(world, reader) == [text]
+    assert chat(world, owner) == []
 
 
-@pytest.mark.asyncio
-async def test_sign_changes_require_owner_or_edit_any_and_reject_invalid_text(world):
-    owner = world.join("Owner", permissions={"item.edit.own", "item.use"})
+async def test_only_its_editors_change_a_signs_text(world: World):
+    owner = world.join("Owner", x=20, y=20)
     visitor = world.join("Visitor", permissions={"item.edit.own", "item.use"})
-    admin = world.join("Admin", permissions={"item.edit.any"})
-    item = world.server.item_service.default_item(owner, "sign")
-    world.server.item_service.add_item(item)
-    await world.server._handle_message(
-        visitor,
+    sign = await add_sign(world, owner)
+    assert not await edit_text(world, visitor, sign, "changed")
+    assert await edit_text(world, owner, sign, "Welcome")
+    assert sign.params["ruleVariables"][0]["initial"] == "Welcome"
+
+
+def test_saved_signs_load_as_the_sign_preset(tmp_path: Path):
+    own = {"id": "own", "when": {"kind": "used"}, "conditions": [], "actions": []}
+    state_file = tmp_path / "items.json"
+    state_file.write_text(
         json.dumps(
-            {
-                "type": "item_update",
-                "itemId": item.id,
-                "fieldEdit": {
-                    "field": "text",
-                    "operation": "set",
-                    "value": "changed",
-                    "expectedVersion": item.version,
-                },
-            }
-        ),
-    )
-    assert not world.transport.last_packet_of_type(visitor, ItemActionResultPacket).ok
-    assert world.server.items[item.id].params["text"] == ""
-    await world.server._handle_message(
-        admin,
-        json.dumps(
-            {
-                "type": "item_update",
-                "itemId": item.id,
-                "fieldEdit": {
-                    "field": "text",
-                    "operation": "set",
-                    "value": "By admin",
-                    "expectedVersion": item.version,
-                },
-            }
-        ),
-    )
-    assert world.transport.last_packet_of_type(admin, ItemActionResultPacket).ok
-    assert world.server.items[item.id].params["text"] == "By admin"
-    for invalid in ("x" * 1001, ["text"], 123):
-        await world.server._handle_message(
-            owner,
-            json.dumps(
+            [
                 {
-                    "type": "item_update",
-                    "itemId": item.id,
-                    "fieldEdit": {
-                        "field": "text",
-                        "operation": "set",
-                        "value": invalid,
-                        "expectedVersion": item.version,
+                    "id": "s1",
+                    "type": "sign",
+                    "title": "Notice",
+                    "x": 1,
+                    "y": 1,
+                    "z": 0,
+                    "createdBy": "owner",
+                    "createdAt": 1,
+                    "updatedAt": 1,
+                    "version": 4,
+                    "params": {
+                        "text": 'Open, "daily"',
+                        "description": "A wooden board.",
+                        "rules": [own],
                     },
                 }
-            ),
-        )
-        assert not world.transport.last_packet_of_type(owner, ItemActionResultPacket).ok
-        assert world.server.items[item.id].params["text"] == "By admin"
+            ]
+        ),
+        encoding="utf-8",
+    )
+    sign = ItemService(state_file=state_file).items["s1"]
+    assert (sign.type, sign.title, sign.version) == ("widget", "Notice", 4)
+    assert sign.params["description"] == "A wooden board."
+    assert sign.params["ruleVariables"][0]["name"] == "text"
+    assert sign.params["ruleVariables"][0]["initial"] == 'Open, "daily"'
+    assert [entry["id"] for entry in sign.params["rules"]][-1] == "own"
+    assert "text" not in sign.params
