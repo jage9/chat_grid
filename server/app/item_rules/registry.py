@@ -37,7 +37,8 @@ class RuleKind:
     `fields` are ordinary property metadata rows with an added `default`; they
     validate stored arguments and describe the editor controls. Conditions
     supply `check` and may supply `commit`, called after the rule's actions
-    ran. Actions supply `run`.
+    ran. Actions supply `run`. A trigger may supply `matches` to run only for
+    some events, such as steps from one direction.
     """
 
     kind: str
@@ -50,6 +51,8 @@ class RuleKind:
     check: Callable[[RuleContext, Args], bool] | None = None
     commit: Callable[[RuleContext, Args], None] | None = None
     run: Callable[[RuleContext, Args], Awaitable[None]] | None = None
+    # A trigger whose arguments narrow the event, such as a direction.
+    matches: Callable[[Args, Mapping[str, Any]], bool] | None = None
 
     def resolve(self, raw: object) -> Args:
         """Validate stored arguments against this kind's fields, filling defaults."""

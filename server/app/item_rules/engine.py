@@ -7,6 +7,7 @@ from collections import deque
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from ..item_geometry import item_occupies_cell
 from ..item_text import render
 from ..runtime_tasks import RuntimeTasks
 from .model import coerce
@@ -170,14 +171,21 @@ class RuleEngine:
         item: WorldItem,
         actor: ClientConnection | None,
         result: str | None = None,
+        event: Mapping[str, Any] | None = None,
     ) -> None:
-        """Start the item's matching rules, in order, as one owned task."""
+        """Start the item's matching rules, in order, as one owned task.
+
+        `event` carries what a trigger's own fields can narrow, such as the
+        sides a step crossed.
+        """
         if not any(
-            rule.get("enabled", True) and rule["when"].get("kind") == trigger
+            self._triggered(rule, trigger, event)
             for rule in item.params.get("rules", [])
         ):
             return
-        task = self._work.spawn(item.id, self._fire(trigger, item, actor, result))
+        task = self._work.spawn(
+            item.id, self._fire(trigger, item, actor, result, event or {})
+        )
         self._running.add(task)
         task.add_done_callback(self._running.discard)
 
@@ -187,6 +195,7 @@ class RuleEngine:
         item: WorldItem,
         actor: ClientConnection | None,
         result: str | None,
+        event: Mapping[str, Any],
     ) -> None:
         """Run every enabled rule on the item whose trigger matches.
 
@@ -208,7 +217,7 @@ class RuleEngine:
                 if index is None:
                     continue
                 rule = rules[index]
-                if not rule.get("enabled", True) or rule["when"].get("kind") != trigger:
+                if not self._triggered(rule, trigger, event):
                     continue
                 trace = await self.run_rule(item, rule, actor, result)
                 watchers = self.watchers(item)
@@ -216,6 +225,47 @@ class RuleEngine:
                 for client in watchers:
                     for line in trace:
                         await self.runtime.send_text_to(client, prefix + line)
+
+    @staticmethod
+    def _triggered(
+        rule: Mapping[str, Any], trigger: str, event: Mapping[str, Any] | None
+    ) -> bool:
+        when = rule["when"]
+        if not rule.get("enabled", True) or when.get("kind") != trigger:
+            return False
+        kind = RULE_KINDS.get(trigger)
+        if kind is None or kind.matches is None:
+            return True
+        try:
+            args = kind.resolve(when.get("args"))
+        except ValueError:
+            return False
+        return kind.matches(args, event or {})
+
+    def stepped(
+        self,
+        actor: ClientConnection,
+        origin: tuple[int, int, int],
+        target: tuple[int, int, int],
+    ) -> None:
+        """Fire step triggers on items the step walked onto or off."""
+        dx, dy = target[0] - origin[0], target[1] - origin[1]
+        # North is +y.
+        toward = ("east" if dx > 0 else "west",) * (dx != 0) + (
+            "north" if dy > 0 else "south",
+        ) * (dy != 0)
+        opposite = {"east": "west", "west": "east", "north": "south", "south": "north"}
+        came_from = tuple(opposite[side] for side in toward)
+        # ponytail: scans every item per step; index by square if worlds grow large.
+        for item in list(self.runtime.items.values()):
+            if item.carrierId is not None or not item.params.get("rules"):
+                continue
+            was = item_occupies_cell(item, *origin)
+            now = item_occupies_cell(item, *target)
+            if now and not was:
+                self.fire("stepped_on", item, actor, event={"sides": came_from})
+            elif was and not now:
+                self.fire("stepped_off", item, actor, event={"sides": toward})
 
     def watchers(self, item: WorldItem) -> list[ClientConnection]:
         """Return sessions watching this item's rules that may still edit them."""
