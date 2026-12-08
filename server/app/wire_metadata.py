@@ -262,11 +262,21 @@ class ItemTypeMetadata(Metadata):
     capabilities: NotRequired[list[str]]
 
 
+class ItemPresetMetadata(Metadata):
+    """A ready-made item in the add-item list, built from a base type."""
+
+    id: str
+    label: str
+    tooltip: str
+    type: str
+
+
 class UiDefinitions(Metadata):
     """Current public item catalogue and optional server-owned interface metadata."""
 
     itemTypeOrder: list[Annotated[str, Field(min_length=1)]]
     itemTypes: list[ItemTypeMetadata]
+    itemPresets: NotRequired[list[ItemPresetMetadata]]
     facingLabels: NotRequired[dict[str, str]]
     commandAccess: NotRequired[dict[str, Literal[True] | str]]
     userActions: NotRequired[list[Action]]

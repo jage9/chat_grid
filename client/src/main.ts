@@ -76,6 +76,7 @@ import type { GameMode } from './state/interfaceState';
 import {
   applyServerItemUiDefinitions,
   getItemTypeSequence,
+  getItemPresets,
   getEditableItemPropertyKeys,
   getInspectItemPropertyKeys,
   getItemPropertyOptionValues,
@@ -2119,8 +2120,19 @@ function speakUsersCommand(): void {
   worldReadouts.request('people', result => { updateStatus(result.text); audio.sfxUiBlip(); });
 }
 
+/** Base item types, then the grid's presets built from them. */
+function addItemRows(): Array<{ id: string; label: string; tooltip?: string; itemType: string; preset?: string }> {
+  return [
+    ...getItemTypeSequence().map(type => ({ id: type, label: itemTypeLabel(type), tooltip: getItemTypeTooltip(type), itemType: type })),
+    ...getItemPresets().map(preset => ({
+      id: `preset:${preset.id}`, label: `${preset.label}, preset`, itemType: preset.type, preset: preset.id,
+      tooltip: `${preset.tooltip} Built from ${itemTypeLabel(preset.type)}.`,
+    })),
+  ];
+}
+
 function addItemCommand(): void {
-  const rows = getItemTypeSequence().map(id => ({ id }));
+  const rows = addItemRows();
   if (rows.length === 0) {
     updateStatus('No item types available.');
     audio.sfxUiCancel();
@@ -2128,7 +2140,7 @@ function addItemCommand(): void {
   }
   addItemNavigation.reconcile(rows);
   ui.mode = 'addItem';
-  announceMenuEntry('Add item', itemTypeLabel(rows[addItemNavigation.index].id));
+  announceMenuEntry('Add item', rows[addItemNavigation.index].label);
 }
 
 function listItemsCommand(): void {
@@ -2636,7 +2648,7 @@ function handleListItemsModeInput(code: string, key: string): void {
 
 /** Handles add-item type selection and item-type tooltip readout. */
 function handleAddItemModeInput(code: string, key: string): void {
-  const rows = getItemTypeSequence().map(id => ({ id }));
+  const rows = addItemRows();
   if (rows.length === 0) {
     ui.mode = 'normal';
     updateStatus('No item types available.');
@@ -2644,16 +2656,16 @@ function handleAddItemModeInput(code: string, key: string): void {
     return;
   }
   const control = addItemNavigation.handle(code, key, rows, {
-    label: row => `${itemTypeLabel(row.id)}.`,
-    searchLabel: row => itemTypeLabel(row.id),
-    tooltip: row => getItemTypeTooltip(row.id),
+    label: row => `${row.label}.`,
+    searchLabel: row => row.label,
+    tooltip: row => row.tooltip,
     updateStatus,
     blip: () => audio.sfxUiBlip(),
     helpBlip: () => audio.sfxUiBlip(),
   });
   if (control.type === 'select') {
-    const itemType = rows[addItemNavigation.index].id;
-    signaling.send({ type: 'item_add', itemType });
+    const { itemType, preset } = rows[addItemNavigation.index];
+    signaling.send({ type: 'item_add', itemType, ...(preset ? { preset } : {}) });
     ui.mode = 'normal';
     return;
   }

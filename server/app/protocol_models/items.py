@@ -20,6 +20,7 @@ from .common import (
 class ItemAddPacket(BasePacket):
     type: Literal["item_add"]
     itemType: str = Field(min_length=1)
+    preset: str | None = Field(default=None, max_length=64)
 
 
 class ItemActionsPacket(BasePacket):

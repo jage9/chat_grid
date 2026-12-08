@@ -105,6 +105,7 @@ export const welcomeMessageSchema = z.object({
   uiDefinitions: z
     .object({
       itemTypeOrder: z.array(z.string().min(1)),
+      itemPresets: z.array(z.object({ id: z.string(), label: z.string(), tooltip: z.string(), type: z.string().min(1) })).optional(),
       facingLabels: z.record(z.string(), z.string()).optional(),
       commandAccess: commandAccessSchema.optional(),
       userActions: z.array(actionMetadataSchema).optional(),

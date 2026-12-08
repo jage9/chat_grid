@@ -59,6 +59,7 @@ from .world_gate import WorldMutationGate
 from .items.registry import create_item_runtimes
 from .items.runtime_contract import RuntimeHooks
 from .item_type_handlers import get_item_type_handler
+from .item_presets import apply_preset
 from .teleport_runtime import (
     TeleportDestination,
     TeleportRuntime,
@@ -827,6 +828,12 @@ class ItemRuntime:
             await self.send_result(client, False, "add", "Unknown item type.")
             return
         item = self.item_service.default_item(client, packet.itemType)
+        if packet.preset is not None:
+            try:
+                apply_preset(item, packet.preset)
+            except ValueError as exc:
+                await self.send_result(client, False, "add", str(exc))
+                return
         runtime = self._hooks(item.type)
         prepare_add = runtime.prepare_add
         if prepare_add is not None:

@@ -74,3 +74,15 @@ describe('composed item capabilities through normal property controls', () => {
     expect(item.params.enabled).toBe(false);
   });
 });
+
+it('offers only presets whose base type the grid also offers', async () => {
+  const { getItemPresets } = await import('./itemRegistry');
+  applyServerItemUiDefinitions({
+    itemTypes: [{ type: 'wheel', label: 'wheel' }],
+    itemPresets: [
+      { id: 'coin', label: 'Coin', tooltip: 'Flip it.', type: 'wheel' },
+      { id: 'ghost', label: 'Ghost', tooltip: 'Gone.', type: 'retired' },
+    ],
+  });
+  expect(getItemPresets().map(preset => preset.id)).toEqual(['coin']);
+});
