@@ -6,7 +6,15 @@ export type ModeInput = {
   ctrlKey: boolean;
   shiftKey: boolean;
   repeat?: boolean;
+  /** Alt+Up and Alt+Down move the selected entry of an ordered list. */
+  altKey?: boolean;
 };
+
+/** Alt+Up or Alt+Down: move the selected entry of an ordered list, or null. */
+export function orderedMove(input: Pick<ModeInput, 'code' | 'altKey'>): 'up' | 'down' | null {
+  if (!input.altKey) return null;
+  return input.code === 'ArrowUp' ? 'up' : input.code === 'ArrowDown' ? 'down' : null;
+}
 
 export type CommandDescriptor<CommandId extends string = string> = {
   id: CommandId;

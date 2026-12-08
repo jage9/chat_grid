@@ -176,6 +176,7 @@ from .protocol_models.items import (
     ItemInteractionAction as ItemInteractionAction,
     ItemInteractionPacket as ItemInteractionPacket,
     ItemInteractionResultPacket as ItemInteractionResultPacket,
+    ItemInteractionMenuEntry as ItemInteractionMenuEntry,
     ItemInteractionRow as ItemInteractionRow,
     ItemInteractionView as ItemInteractionView,
     ItemPianoNotePacket as ItemPianoNotePacket,
