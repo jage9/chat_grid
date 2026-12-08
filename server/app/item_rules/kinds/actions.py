@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 
 from ...choice_list import split_choices
@@ -13,27 +14,28 @@ MAX_SIDES = 100
 MAX_CHOICES_TEXT = 4000
 
 
-async def _say(ctx: RuleContext, args: Args) -> None:
-    await ctx.engine.say(ctx, args["text"], args["to"])
+async def _say(ctx: RuleContext, args: Args) -> str | None:
+    return await ctx.engine.say(ctx, args["text"], args["to"])
 
 
-async def _play_sound(ctx: RuleContext, args: Args) -> None:
-    await ctx.engine.play_sound(ctx.item, args["sound"], int(args["volume"]))
+async def _play_sound(ctx: RuleContext, args: Args) -> str | None:
+    return await ctx.engine.play_sound(ctx.item, args["sound"], int(args["volume"]))
 
 
-async def _set_variable(ctx: RuleContext, args: Args) -> None:
-    await ctx.engine.change_variable(
+async def _set_variable(ctx: RuleContext, args: Args) -> str | None:
+    return await ctx.engine.change_variable(
         ctx, args["name"], args["operation"], args["value"]
     )
 
 
-async def _switch(ctx: RuleContext, args: Args) -> None:
-    await ctx.engine.switch_setting(ctx, args["setting"], args["state"])
+async def _switch(ctx: RuleContext, args: Args) -> str | None:
+    return await ctx.engine.switch_setting(ctx, args["setting"], args["state"])
 
 
 async def _wait(ctx: RuleContext, args: Args) -> None:
     if ctx.pause is not None:
         await ctx.pause(float(args["seconds"]))
+    return None
 
 
 def _choices(text: str) -> list[str]:
@@ -41,25 +43,37 @@ def _choices(text: str) -> list[str]:
     return [choice for choice in split_choices(text) if choice]
 
 
-async def _pick(ctx: RuleContext, args: Args) -> None:
+async def _pick(ctx: RuleContext, args: Args) -> str | None:
     choices = _choices(ctx.engine.render(ctx, args["choices"], limit=MAX_CHOICES_TEXT))
-    ctx.values["result"] = random.choice(choices) if choices else ""  # nosec B311
+    if not choices:
+        ctx.values["result"] = ""
+        return "there are no choices."
+    ctx.values["result"] = random.choice(choices)  # nosec B311
+    return None
 
 
-def _whole(ctx: RuleContext, raw: str, low: int, high: int) -> int:
+def _whole(ctx: RuleContext, raw: str, low: int, high: int) -> int | None:
+    """A rendered whole number clamped to its range, or None if it isn't a finite number."""
     try:
-        number = int(float(ctx.engine.render(ctx, raw).strip()))
+        number = float(ctx.engine.render(ctx, raw).strip())
     except ValueError:
-        number = low
-    return max(low, min(high, number))
+        return None
+    if not math.isfinite(number):
+        return None
+    return max(low, min(high, int(number)))
 
 
-async def _roll(ctx: RuleContext, args: Args) -> None:
+async def _roll(ctx: RuleContext, args: Args) -> str | None:
     count = _whole(ctx, args["count"], 1, MAX_DICE)
+    if count is None:
+        return "the number of dice is not a number."
     sides = _whole(ctx, args["sides"], 1, MAX_SIDES)
+    if sides is None:
+        return "the number of sides is not a number."
     rolls = [random.randint(1, sides) for _ in range(count)]  # nosec B311
     shown = ", ".join(str(value) for value in rolls)
     ctx.values["result"] = shown if count == 1 else f"{shown} (total {sum(rolls)})"
+    return None
 
 
 KINDS = (
