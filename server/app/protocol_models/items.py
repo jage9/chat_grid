@@ -135,12 +135,20 @@ class ItemInteractionOption(BaseModel):
     tooltip: str = ""
 
 
+class ItemInteractionRange(BaseModel):
+    """Bounds and step a numeric field row's help reads."""
+
+    min: float
+    max: float
+    step: float | None = None
+
+
 class ItemInteractionField(BaseModel):
     """What the shared property help reads for an adjustable row."""
 
     valueType: str
     value: str = ""
-    range: dict[str, float] | None = None
+    range: ItemInteractionRange | None = None
     options: list[ItemInteractionOption] = Field(default_factory=list)
 
 

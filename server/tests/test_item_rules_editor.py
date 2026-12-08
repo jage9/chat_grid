@@ -87,11 +87,9 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
     cooldown = editor.row("Cooldown")
     assert "Milliseconds" in cooldown.tooltip and cooldown.adjust is not None
     # The shared help reads the range from the row's field.
-    assert cooldown.field is not None and cooldown.field.range == {
-        "min": 0,
-        "max": 3_600_000,
-        "step": 500,
-    }
+    assert cooldown.field is not None and cooldown.field.range is not None
+    assert (cooldown.field.range.min, cooldown.field.range.max) == (0, 3_600_000)
+    assert cooldown.field.range.step == 500
     assert (await editor.adjust("Cooldown", "next")).message == "500"
 
     action = await editor.choose("Add action")

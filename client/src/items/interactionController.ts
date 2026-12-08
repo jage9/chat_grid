@@ -198,7 +198,7 @@ export function createInteractionController(deps: Deps) {
     }
     const previous = navigation().selectedId;
     const control = navigation().handle(input.code, input.key, view.rows, { label: row => row.label, updateStatus: deps.status, blip: deps.blip,
-      tooltip: row => row.field ? describePropertyHelp(row.label, { ...row.field, range: row.field.range ?? undefined, tooltip: row.tooltip || undefined }, true, row.field.value) : row.tooltip });
+      tooltip: row => row.field ? describePropertyHelp(row.label, { ...row.field, range: row.field.range ? { ...row.field.range, step: row.field.range.step ?? undefined } : undefined, tooltip: row.tooltip || undefined }, true, row.field.value) : row.tooltip });
     if (control.type === 'select' && previous && !view.rows.some(row => row.id === previous)) {
       deps.status('This action is no longer available.'); deps.cancel(); return true;
     }
