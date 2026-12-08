@@ -62,7 +62,7 @@ async def test_single_step_incline_uses_its_cadence_from_either_landing(
         assert seconds == 1
         await release.wait()
 
-    monkeypatch.setattr(server, "_climb_sleep", wait_for_travel)
+    monkeypatch.setattr(server.movement, "sleep", wait_for_travel)
     now = [10_000]
     monkeypatch.setattr(server.item_service, "now_ms", lambda: now[0])
     await send(world, client, type="move", dx=0, dy=1)
@@ -122,7 +122,7 @@ async def test_one_step_incline_uses_destination_surface_sound(world, monkeypatc
         ),
         **server.platform_service.platforms,
     }
-    monkeypatch.setattr(server, "_climb_sleep", lambda _seconds: asyncio.sleep(0))
+    monkeypatch.setattr(server.movement, "sleep", lambda _seconds: asyncio.sleep(0))
     client = world.join("climber", x=5, y=5)
     await send(world, client, type="climb", direction="up")
     if client.climb_task is not None:
@@ -150,7 +150,7 @@ async def test_changing_the_route_during_climb_cancels_the_arrival(world, monkey
     )
     client = world.join("climber", x=5, y=5)
     release = asyncio.Event()
-    monkeypatch.setattr(server, "_climb_sleep", lambda seconds: release.wait())
+    monkeypatch.setattr(server.movement, "sleep", lambda seconds: release.wait())
     await send(world, client, type="climb", direction="up")
     pending = client.climb_task
     assert pending is not None
@@ -181,7 +181,7 @@ async def test_held_page_key_preserves_one_repeat_at_the_arrival_boundary(
     now = [10_000]
     release = asyncio.Semaphore(0)
     monkeypatch.setattr(server.item_service, "now_ms", lambda: now[0])
-    monkeypatch.setattr(server, "_climb_sleep", lambda seconds: release.acquire())
+    monkeypatch.setattr(server.movement, "sleep", lambda seconds: release.acquire())
     await send(world, client, type="climb", direction="up")
     first = client.climb_task
     assert first is not None
@@ -222,12 +222,12 @@ async def test_current_surface_timing_is_projected_at_welcome_and_after_edit(wor
 def test_jitter_allowance_does_not_accumulate_extra_steps(world, interval):
     server = world.server
     client = world.join("walker")
-    assert server._consume_movement_budget(client, 10_000, 1, interval)
+    assert server.movement.consume_budget(client, 10_000, 1, interval)
     for step in range(1, 20):
-        assert server._consume_movement_budget(
+        assert server.movement.consume_budget(
             client, 10_000 + step * interval - 10, 1, interval
         )
-        assert not server._consume_movement_budget(
+        assert not server.movement.consume_budget(
             client, 10_000 + step * interval - 9, 1, interval
         )
     assert client.next_movement_at_ms == 10_000 + 20 * interval
@@ -299,7 +299,7 @@ async def test_rotation_refreshes_the_selected_climb_timing(world, direction):
                 travelTimeMs=interval,
             )
         )
-    first = server._movement_policy(client)
+    first = server.movement.policy(client)
     assert (first.climbUpMs if direction == "up" else first.climbDownMs) == 100
     for _ in range(2):
         await send(world, client, type="turn", direction="right")

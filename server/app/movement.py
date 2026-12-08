@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
+from .protocol_models.common import FacingDeg
+
 COMPASS_NAMES = (
     "north",
     "northeast",
@@ -12,6 +16,7 @@ COMPASS_NAMES = (
     "west",
     "northwest",
 )
+FACING_DEGREES: tuple[FacingDeg, ...] = (0, 45, 90, 135, 180, 225, 270, 315)
 FACING_LABELS = {str(index * 45): name for index, name in enumerate(COMPASS_NAMES)}
 
 COMPASS_STEPS = (
@@ -34,3 +39,13 @@ def resolve_walk_step(
         return dx, dy
     octant = COMPASS_STEPS.index((dx, dy))
     return COMPASS_STEPS[(octant + facing_deg // 45) % len(COMPASS_STEPS)]
+
+
+def turn_facing(
+    facing_deg: FacingDeg, direction: Literal["left", "right"]
+) -> FacingDeg:
+    """Apply one 45-degree relative turn, wrapping clockwise or counterclockwise."""
+    index = FACING_DEGREES.index(facing_deg)
+    return FACING_DEGREES[
+        (index + (1 if direction == "right" else -1)) % len(FACING_DEGREES)
+    ]

@@ -54,12 +54,10 @@ from .acoustic_environments import ENVIRONMENT_EVENTS
 from .transient_acoustics import TransientAcoustics
 from .travelator_runtime import TravelatorRuntime
 from .incline_service import (
-    InclineError,
     InclineService,
-    InclineStep,
-    NoInclineInDirection,
 )
-from .movement import FACING_LABELS, resolve_walk_step
+from .movement import FACING_DEGREES, FACING_LABELS
+from .movement_runtime import MovementRuntime, MovementServices
 from .locate import locate
 from .protocol_models.builder import InclineRemovePacket, InclineUpsertPacket
 from .platform_service import PlatformService
@@ -73,8 +71,6 @@ from .protocol_models.builder import (
 from .ambiance_service import AmbianceService
 from .builder_catalog import builder_catalog, builder_menu
 from .checkpoint_ui import checkpoint_ui, project_preview, project_summary
-from .motion_audio import landing_sounds
-from .platform_exits import can_step_to_platform, incline_entry_for_step
 from .client import ClientConnection, RateLimitName
 from .config import (
     DEFAULT_HEARING_RADIUS,
@@ -130,7 +126,6 @@ from .protocol_models.commands import (
     CommandTextRequestPacket,
     CommandAccessPacket,
 )
-from .protocol_models.common import FacingDeg
 from .protocol_models.effects import EffectEditorPacket
 from .protocol_models.envelope import ClientPacket
 from .protocol_models.envelope import CLIENT_PACKET_ADAPTER
@@ -147,15 +142,10 @@ from .protocol_models.player import (
     BroadcastNicknamePacket,
     LocatePacket,
     BroadcastPositionPacket,
-    MovementPolicyPacket,
     WorldReadoutPacket,
     PingPacket,
     PongPacket,
     TeleportToPacket,
-    TurnPacket,
-    MovePacket,
-    ClimbPacket,
-    ClimbRefusedPacket,
     TeleportTransitionPacket,
 )
 from .protocol_models.session import (
@@ -180,7 +170,6 @@ from .protocol_models.session import (
 )
 from .protocol_models.spaces import WallStructure
 from .protocol_models.audio import WorldSoundInterestPacket
-from .protocol_models.spaces import Travelator
 from .network_security import normalize_origin
 from .structure_service import StructureService
 from .door_runtime import DoorRuntime
@@ -209,8 +198,6 @@ CHAT_DELIVERY_POLICY = {
 }
 PIANO_RECORDING_MAX_MS = 30_000
 PIANO_RECORDING_MAX_EVENTS = 4096
-MOVEMENT_TICK_MS = 200
-MOVEMENT_MAX_STEPS_PER_TICK = 1
 POSITION_PERSIST_DEBOUNCE_MS = 5_000
 LAST_SEEN_PERSIST_DEBOUNCE_MS = 30_000
 ITEM_CHANGE_RATE_LIMIT_MESSAGE = (
@@ -231,7 +218,6 @@ FLOOR_DEFINITIONS: tuple[dict[str, str | int], ...] = (
     {"id": "second", "name": "Second floor", "z": 40},
 )
 FLOOR_ELEVATIONS = frozenset(int(floor["z"]) for floor in FLOOR_DEFINITIONS)
-FACING_DEGREES: tuple[FacingDeg, ...] = (0, 45, 90, 135, 180, 225, 270, 315)
 AUTH_SESSION_COOKIE_NAME = "chgrid_session_token"
 AUTH_SESSION_COOKIE_MAX_AGE_SECONDS = 14 * 24 * 60 * 60
 AUTH_SESSION_COOKIE_SET_PATH = "auth/session/set"
@@ -293,7 +279,6 @@ class SignalingServer:
         self.clients: dict[ServerConnection, ClientConnection] = {}
         self.authenticated_clients: dict[ServerConnection, ClientConnection] = {}
         self._world_tasks = RuntimeTasks()
-        self._climb_sleep = self._world_tasks.sleep
         self._session_retirement_tasks: set[asyncio.Task[None]] = set()
         self.delivery = Delivery(transport or WebsocketTransport(), self.clients)
         resolved_auth_db_path = auth_db_path or Path.cwd() / "runtime" / "chatgrid.db"
@@ -425,6 +410,30 @@ class SignalingServer:
                 incline_landing=self.incline_service.recovery_landing,
             )
         )
+        self.movement: MovementRuntime = MovementRuntime(
+            MovementServices(
+                delivery=self.delivery,
+                platform_service=self.platform_service,
+                incline_service=self.incline_service,
+                structure_service=self.structure_service,
+                travelator_service=self.travelator_service,
+                sound_library=self.sound_library,
+                tasks=self._world_tasks,
+                gate=self._world_gate,
+                now_ms=lambda: self.item_service.now_ms(),
+                is_live=lambda client: self.clients.get(client.websocket) is client,
+                is_teleporting=lambda client: self.item_runtime.is_teleporting(client),
+                persist_position=lambda client, **options: (
+                    self._persist_client_position(client, **options)
+                ),
+                observe_travelator=lambda client, now_ms: (
+                    self.travelator_runtime.observe(client, now_ms)
+                ),
+                sync_carried=lambda client: self.item_runtime.sync_carried_items(
+                    client
+                ),
+            )
+        )
         self.travelator_runtime = TravelatorRuntime(
             self.travelator_service,
             clients=lambda: self.clients.values(),
@@ -437,12 +446,10 @@ class SignalingServer:
                 and self.incline_service.position(client) is None
                 and not self.item_runtime.is_teleporting(client)
             ),
-            advance=self._advance_travelator,
-            publish=self._publish_travelator_position,
+            advance=self.movement.advance_travelator,
+            publish=self.movement.publish_boarding,
             gate=self._world_gate,
         )
-        self.movement_tick_ms = MOVEMENT_TICK_MS
-        self.movement_max_steps_per_tick = MOVEMENT_MAX_STEPS_PER_TICK
         self.instance_id = str(uuid.uuid4())
         self.server_version = load_release_version()
         self.host_origin = (
@@ -503,13 +510,16 @@ class SignalingServer:
                     **self.clients,
                     **self.authenticated_clients,
                 }.values(),
-                has_permission=self._client_has_permission,
-                consume=self._consume_rate_limit,
+                has_permission=lambda client, key: self._client_has_permission(
+                    client, key
+                ),
+                consume=lambda client, budget: self._consume_rate_limit(client, budget),
                 server_version=lambda: self.server_version,
                 motd=lambda: self.motd,
             )
         )
         self.chat.register(self._world_handlers)
+        self.movement.register(self._world_handlers)
         self.livekit_url = (livekit_url or "").strip()
         self.livekit_api_key = (livekit_api_key or "").strip()
         self.livekit_api_secret = (livekit_api_secret or "").strip()
@@ -641,7 +651,7 @@ class SignalingServer:
                 InclineRemovePacket,
                 WorldRestoredPacket,
             ),
-            self._project_movement_policy,
+            self.movement.project_policy,
         )
         self.voice_acoustics = VoiceAcoustics(self)
         self.world_acoustics: WorldAcoustics = WorldAcoustics(self)
@@ -682,44 +692,6 @@ class SignalingServer:
         if self.world_acoustics.commit(event):
             self.voice_acoustics.commit(event)
             self.transient_acoustics.commit(event)
-
-    def _movement_policy(self, client: ClientConnection) -> MovementPolicyPacket:
-        """Resolve walking and each climbing direction against current surfaces."""
-        platform = self.platform_service.platform_at(client.x, client.y, client.z)
-        walk_ms = (
-            platform.travelTimeMs if platform is not None else self.movement_tick_ms
-        )
-        durations = []
-        directions: tuple[Literal["up", "down"], ...] = ("up", "down")
-        for direction in directions:
-            try:
-                step = self.incline_service.climb_plan(client, direction)
-                durations.append(step.incline.travelTimeMs)
-            except InclineError:
-                durations.append(walk_ms)
-        return MovementPolicyPacket(
-            walkMs=walk_ms, climbUpMs=durations[0], climbDownMs=durations[1]
-        )
-
-    def _project_movement_policy(
-        self, client: ClientConnection, event: object
-    ) -> MovementPolicyPacket | None:
-        """Refresh held-key timing after the player's surface or its settings change."""
-        if not client.authenticated:
-            return None
-        if (
-            isinstance(
-                event, (BroadcastPositionPacket, BroadcastTeleportCompletePacket)
-            )
-            and event.id != client.id
-        ):
-            return None
-        policy = self._movement_policy(client)
-        snapshot = (policy.walkMs, policy.climbUpMs, policy.climbDownMs)
-        if snapshot == client.projected_movement_policy:
-            return None
-        client.projected_movement_policy = snapshot
-        return policy
 
     def _reset_projected_ownership(self, client: ClientConnection) -> None:
         client.projected_owned_items = {
@@ -1434,35 +1406,6 @@ class SignalingServer:
         platform = self.platform_service.platform_at(x, y, z)
         return platform.name if platform else f"open air at z {z}"
 
-    def _consume_movement_budget(
-        self,
-        client: ClientConnection,
-        now_ms: int,
-        requested_delta: int,
-        interval_ms: int,
-        *,
-        timed_traversal: bool = False,
-    ) -> bool:
-        """Limit accepted steps to the surface cadence with a bounded burst budget."""
-        deadline = client.next_movement_at_ms
-        if client.last_movement_at_ms is not None and not timed_traversal:
-            deadline = max(deadline, client.last_movement_at_ms + interval_ms)
-        # Keep a small allowance for transport jitter while retaining the
-        # accumulated deadline, so early packets cannot increase sustained speed.
-        jitter_ms = min(20, interval_ms // 10)
-        tolerance = (
-            interval_ms * (self.movement_max_steps_per_tick - requested_delta)
-            + jitter_ms
-        )
-        if now_ms + tolerance < deadline:
-            return False
-        client.next_movement_at_ms = (
-            max(now_ms, deadline) + interval_ms * requested_delta
-        )
-        client.last_movement_at_ms = now_ms
-        client.last_movement_interval_ms = interval_ms
-        return True
-
     def _consume_rate_limit(
         self, client: ClientConnection, name: RateLimitName
     ) -> bool:
@@ -1477,412 +1420,6 @@ class SignalingServer:
             return False
         client.rate_limit_windows[name] = (window_index, used + 1)
         return True
-
-    def _new_walk_contact(
-        self,
-        client: ClientConnection,
-        contact: tuple[str, int, int],
-        *,
-        interval_ms: int | None = None,
-    ) -> bool:
-        """Play contact once while a direction is held, or again after a pause."""
-        now = self.item_service.now_ms()
-        if interval_ms is None:
-            interval_ms = (
-                client.projected_movement_policy[0]
-                if client.projected_movement_policy is not None
-                else self._movement_policy(client).walkMs
-            )
-        contact_interval_ms = max(interval_ms, client.last_movement_interval_ms)
-        changed = (
-            client.blocked_walk_contact != contact
-            or now - client.blocked_walk_at_ms > contact_interval_ms * 2
-        )
-        client.blocked_walk_contact = contact
-        client.blocked_walk_at_ms = now
-        return changed
-
-    async def _apply_climb(
-        self, client: ClientConnection, direction: Literal["up", "down"]
-    ) -> None:
-        """Step along the incline a Page key asks for, or say why there is none.
-
-        A refusal is spoken once per square and reason while the key is held.
-        A held key that just landed at the end of a flight stays quiet; a fresh
-        press explains.
-        """
-        if client.climb_task is not None:
-            # Preserve one held-key repeat arriving just ahead of the landing.
-            if self.item_service.now_ms() >= client.next_movement_at_ms - min(
-                20, client.last_movement_interval_ms // 10
-            ):
-                client.climb_repeat = direction
-            return
-        if self.item_runtime.is_teleporting(client) or client.elevator_id is not None:
-            await self.delivery.send(client, client_position_packet(client))
-            return
-        policy = client.projected_movement_policy
-        if policy is None:
-            current = self._movement_policy(client)
-            interval_ms = (
-                current.climbUpMs if direction == "up" else current.climbDownMs
-            )
-        else:
-            interval_ms = policy[1 if direction == "up" else 2]
-        try:
-            step = self.incline_service.climb_plan(client, direction)
-        except NoInclineInDirection:
-            return
-        except InclineError as exc:
-            if self._new_walk_contact(
-                client, (str(exc), client.x, client.y), interval_ms=interval_ms
-            ):
-                await self.delivery.send(client, ClimbRefusedPacket(message=str(exc)))
-            return
-        x, y = step.incline.xy_at(step.target)
-        await self._apply_position(
-            client, x - client.x, y - client.y, incline_step=step
-        )
-
-    async def _finish_climb(
-        self,
-        client: ClientConnection,
-        step: InclineStep,
-        origin: tuple[int, int, int, str | None, int | None],
-        generation: int,
-    ) -> None:
-        """Complete one timed step only if its rider and geometry still match."""
-        try:
-            await self._climb_sleep(step.incline.travelTimeMs / 1000)
-            async with self._world_gate.operation():
-                current = self.incline_service.inclines.get(step.incline.id)
-                if (
-                    self.clients.get(client.websocket) is not client
-                    or client.revoked
-                    or not client.world_ready
-                    or generation != client.motion_generation
-                    or (
-                        client.x,
-                        client.y,
-                        client.z,
-                        client.incline_id,
-                        client.incline_progress,
-                    )
-                    != origin
-                    or current is None
-                    or current.geometry() != step.incline.geometry()
-                    or client.elevator_id is not None
-                    or self.item_runtime.is_teleporting(client)
-                ):
-                    return
-                if client.incline_id is None and not self.platform_service.contains(
-                    client.x, client.y, client.z
-                ):
-                    return
-                direction: Literal["up", "down"] = (
-                    "up" if step.target > step.origin else "down"
-                )
-                if current.entryEnds != step.incline.entryEnds:
-                    try:
-                        accepted = self.incline_service.climb_plan(client, direction)
-                    except InclineError as exc:
-                        await self.delivery.send(
-                            client, ClimbRefusedPacket(message=str(exc))
-                        )
-                        return
-                    if accepted.incline.id != current.id:
-                        await self.delivery.send(
-                            client,
-                            ClimbRefusedPacket(
-                                message="This incline entrance has changed."
-                            ),
-                        )
-                        return
-                x, y = step.incline.xy_at(step.target)
-                await self._apply_position(
-                    client,
-                    x - client.x,
-                    y - client.y,
-                    incline_step=InclineStep(current, step.origin, step.target),
-                    arriving=True,
-                )
-                if client.incline_id is None:
-                    try:
-                        self.incline_service.climb_plan(client, direction)
-                    except InclineError as exc:
-                        self._new_walk_contact(
-                            client,
-                            (str(exc), client.x, client.y),
-                            interval_ms=step.incline.travelTimeMs,
-                        )
-                repeat = client.climb_repeat
-                client.climb_task = None
-                client.climb_repeat = None
-                if repeat is not None:
-                    await self._apply_climb(client, repeat)
-        except Exception:
-            LOGGER.exception("climb completion failed for client %s", client.id)
-        finally:
-            if client.climb_task is asyncio.current_task():
-                client.climb_task = None
-                client.climb_repeat = None
-
-    async def _apply_position(
-        self,
-        client: ClientConnection,
-        dx: int,
-        dy: int,
-        *,
-        travelator_id: str | None = None,
-        incline_step: InclineStep | None = None,
-        arriving: bool = False,
-    ) -> None:
-        """Validate and publish walking, incline and automatic belt steps through one path."""
-        if (dx == 0 and dy == 0 and incline_step is None) or (
-            client.climb_task is not None and not arriving and travelator_id is None
-        ):
-            return
-        next_x, next_y = client.x + dx, client.y + dy
-        travelator_step = travelator_id is not None
-        if self.item_runtime.is_teleporting(client):
-            await self.delivery.send(client, client_position_packet(client))
-            return
-        if client.elevator_id is not None:
-            await self.delivery.send(
-                client,
-                client_position_packet(client),
-            )
-            return
-        entering = None
-        if incline_step is None:
-            next_z = client.z
-            wall_moves = [(client.x, client.y, next_x, next_y, client.z)]
-            entering = (
-                incline_entry_for_step(self, client, dx, dy)
-                if not travelator_step
-                else None
-            )
-            supported = (
-                entering is not None
-                or (
-                    not travelator_step or self.incline_service.position(client) is None
-                )
-                and can_step_to_platform(self, client, dx, dy)
-            )
-        else:
-            incline, target = incline_step.incline, incline_step.target
-            supported = True
-            next_z = incline.z_at(target)
-            wall_moves = [
-                edge
-                for edge in incline.landing_boundaries()
-                if (client.x, client.y) != (next_x, next_y)
-                and (edge[0], edge[1]) in ((client.x, client.y), (next_x, next_y))
-            ]
-            if target < incline_step.origin:
-                wall_moves.reverse()
-        if not supported:
-            contact = ("platform-edge", dx, dy)
-            if travelator_step:
-                if client.blocked_travelator_contact != contact:
-                    client.blocked_travelator_contact = contact
-                    await self._broadcast_edge_contact(client)
-                return
-            if self._new_walk_contact(client, contact):
-                await self._broadcast_edge_contact(client)
-            PACKET_LOGGER.warning(
-                "unsupported step ignored id=%s x=%d y=%d z=%d on_incline=%s",
-                client.id,
-                next_x,
-                next_y,
-                client.z,
-                incline_step.incline.id if incline_step is not None else None,
-            )
-            await self.delivery.send(
-                client,
-                client_position_packet(client),
-            )
-            return
-        now_ms = self.item_service.now_ms()
-        requested_delta = 1 if incline_step is not None else max(abs(dx), abs(dy))
-        platform = self.platform_service.platform_at(client.x, client.y, client.z)
-        interval_ms = (
-            incline_step.incline.travelTimeMs
-            if incline_step is not None
-            else platform.travelTimeMs
-            if platform is not None
-            else self.movement_tick_ms
-        )
-        movement_allowed = (
-            arriving
-            or travelator_step
-            or self._consume_movement_budget(
-                client,
-                now_ms,
-                requested_delta,
-                interval_ms,
-                timed_traversal=incline_step is not None,
-            )
-        )
-        if not movement_allowed:
-            PACKET_LOGGER.warning(
-                "position rate limit ignored id=%s from=%d,%d to=%d,%d interval_ms=%d",
-                client.id,
-                client.x,
-                client.y,
-                next_x,
-                next_y,
-                interval_ms,
-            )
-            await self.delivery.send(
-                client,
-                client_position_packet(client),
-            )
-            return
-        crossed_walls = [
-            wall
-            for x, y, nx, ny, floor in wall_moves
-            for wall in self.structure_service.walls_crossed_for_move(
-                x=x, y=y, z=floor, next_x=nx, next_y=ny
-            )
-        ]
-        blocking_wall = next(
-            (
-                wall
-                for x, y, nx, ny, floor in wall_moves
-                if (
-                    wall := self.structure_service.blocking_wall_for_move(
-                        x=x, y=y, z=floor, next_x=nx, next_y=ny
-                    )
-                )
-                is not None
-            ),
-            None,
-        )
-        if blocking_wall is not None:
-            contact = (blocking_wall.id, dx, dy)
-            if travelator_step and client.blocked_travelator_contact == contact:
-                return
-            client.blocked_travelator_contact = contact if travelator_step else None
-            if self._new_walk_contact(client, contact):
-                await self._play_wall_contact(blocking_wall, client)
-            await self.delivery.send(client, client_position_packet(client))
-            return
-        client.blocked_travelator_contact = None
-        client.blocked_walk_contact = None
-        origin = (client.x, client.y, client.z)
-        if incline_step is not None and not arriving:
-            client.climb_task = self._world_tasks.spawn(
-                ("climb", client.id),
-                self._finish_climb(
-                    client,
-                    incline_step,
-                    (*origin, client.incline_id, client.incline_progress),
-                    client.motion_generation,
-                ),
-            )
-            return
-        moved = incline_step is not None or origin != (next_x, next_y, next_z)
-        client.x = next_x
-        client.y = next_y
-        client.z = next_z
-        landed = (
-            incline_step is not None
-            and incline_step.target in (0, incline_step.incline.travelSteps)
-            and incline_step.incline.is_whole_step(incline_step.target)
-            and self.platform_service.contains(next_x, next_y, next_z)
-        )
-        client.incline_progress = (
-            incline_step.target if incline_step is not None and not landed else None
-        )
-        client.incline_id = (
-            incline_step.incline.id if incline_step is not None and not landed else None
-        )
-        if entering is not None:
-            client.incline_id, client.incline_progress = entering[0].id, entering[1]
-        client.landed_from_incline_id = (
-            incline_step.incline.id if incline_step is not None and landed else None
-        )
-        client.arrival_crossed_doors = self.structure_service.doors_crossed_for_moves(
-            wall_moves
-        )
-        client.last_position_update_ms = now_ms
-        self._persist_client_position(client)
-        boarded = self.travelator_runtime.observe(client, now_ms)
-        position_packet = client_position_packet(client)
-        position_packet.travelatorId = travelator_id
-        if moved:
-            position_packet.movement = "travelator" if travelator_step else "walk"
-        movement_audio = landing_sounds(
-            self,
-            client,
-            origin,
-            walking=not travelator_step,
-            boarded=boarded,
-            climbed=incline_step is not None,
-        )
-        self.delivery.prepare(position_packet)
-        # Keep the scheduling boundary while sharing one fanout with actor feedback.
-        await asyncio.create_task(
-            self.delivery.broadcast(position_packet, following=movement_audio)
-        )
-        for crossed_wall in crossed_walls:
-            await self._play_wall_contact(crossed_wall, client)
-        await self.item_runtime.sync_carried_items(client)
-        return
-
-    async def _broadcast_edge_contact(self, client: ClientConnection) -> None:
-        """Play the shared contact sound for a step past a platform or incline edge."""
-        await self.delivery.broadcast(
-            WorldSoundPacket(
-                type="world_sound",
-                sound="/sounds/wall.ogg",
-                x=client.x,
-                y=client.y,
-                z=client.z,
-                acousticZoneId=client_acoustic_zone_id(client),
-            )
-        )
-
-    async def _publish_travelator_position(self, client: ClientConnection) -> None:
-        """Publish boarding changes even when a blocked rider has not moved."""
-        audio = landing_sounds(
-            self, client, (client.x, client.y, client.z), walking=False, boarded=True
-        )
-        await self.delivery.broadcast(client_position_packet(client))
-        for sound in audio:
-            await self.delivery.broadcast(sound)
-
-    async def _publish_movement_audio(
-        self,
-        client: ClientConnection,
-        origin: tuple[int, int, int],
-        *,
-        walking: bool = False,
-        boarded: bool = False,
-    ) -> None:
-        """Deliver the same canonical landing and boarding recordings to every listener."""
-        for packet in landing_sounds(
-            self, client, origin, walking=walking, boarded=boarded
-        ):
-            await self.delivery.broadcast(packet)
-
-    async def _advance_travelator(
-        self, client: ClientConnection, belt: Travelator
-    ) -> None:
-        """Push one rider without consuming the independent manual walking budget."""
-        dx, dy = belt.direction
-        await self._apply_position(client, dx, dy, travelator_id=belt.id)
-
-    @staticmethod
-    def _turn_facing(
-        facing_deg: FacingDeg, direction: Literal["left", "right"]
-    ) -> FacingDeg:
-        """Apply one canonical 45-degree relative turn with clockwise wraparound."""
-
-        offset = 1 if direction == "right" else -1
-        index = FACING_DEGREES.index(facing_deg)
-        return FACING_DEGREES[(index + offset) % len(FACING_DEGREES)]
 
     async def start(self) -> None:
         """Start websocket serving and run until cancelled."""
@@ -2112,12 +1649,12 @@ class SignalingServer:
                 "gridSize": self.grid_size,
                 "textPolicy": TEXT_POLICY,
                 "chatDeliveryPolicy": CHAT_DELIVERY_POLICY,
-                "movementTickMs": self.movement_tick_ms,
-                "movementPolicy": self._movement_policy(client).model_dump(
+                "movementTickMs": self.movement.tick_ms,
+                "movementPolicy": self.movement.policy(client).model_dump(
                     exclude={"type"}
                 ),
                 "hearingRadius": self.hearing_radius,
-                "movementMaxStepsPerTick": self.movement_max_steps_per_tick,
+                "movementMaxStepsPerTick": self.movement.max_steps_per_tick,
                 "floors": [
                     platform.model_dump(include={"id", "name", "z"})
                     for platform in self.platform_service.platforms.values()
@@ -3211,28 +2748,6 @@ class SignalingServer:
                 await self._send_livekit_token(client, request=True)
             return
 
-        if isinstance(packet, TurnPacket):
-            if self.item_runtime.is_teleporting(client):
-                await self.delivery.send(client, client_position_packet(client))
-                return
-            client.facing_deg = self._turn_facing(client.facing_deg, packet.direction)
-            self._persist_client_position(client, force=True)
-            position_packet = client_position_packet(client)
-            await self.delivery.send(client, position_packet)
-            await self.delivery.broadcast(position_packet, exclude=client)
-            return
-
-        if isinstance(packet, MovePacket):
-            dx, dy = resolve_walk_step(
-                packet.dx, packet.dy, client.facing_deg, packet.relativeToFacing
-            )
-            await self._apply_position(client, dx, dy)
-            return
-
-        if isinstance(packet, ClimbPacket):
-            await self._apply_climb(client, packet.direction)
-            return
-
         if isinstance(packet, TeleportToPacket):
             await self.teleport_targets.handle(client, packet)
             return
@@ -3268,42 +2783,6 @@ class SignalingServer:
             return
         if await self.item_runtime.handle_packet(client, packet):
             return
-
-    async def _play_wall_contact(
-        self, wall: WallStructure, mover: ClientConnection
-    ) -> None:
-        """Play a wall's contact sound for the mover and on the wall's floor for others.
-
-        On an incline the wall's floor can be far below or above the mover, so
-        the mover hears it at their own position while listeners hear it at
-        the wall.
-        """
-
-        sound = self.sound_library.resolve(wall.contactSound.strip())
-        if not sound:
-            return
-        await self.delivery.send(
-            mover,
-            WorldSoundPacket(
-                type="world_sound",
-                sound=sound,
-                x=mover.x,
-                y=mover.y,
-                z=mover.z,
-                acousticZoneId=client_acoustic_zone_id(mover),
-            ),
-        )
-        await self.delivery.broadcast(
-            WorldSoundPacket(
-                type="world_sound",
-                sound=sound,
-                x=mover.x,
-                y=mover.y,
-                z=wall.floorZ,
-                acousticZoneId=floor_acoustic_zone_id(wall.floorZ),
-            ),
-            exclude=mover,
-        )
 
     def _find_by_id(self, client_id: str) -> ClientConnection | None:
         """Resolve a client id to an active connection."""

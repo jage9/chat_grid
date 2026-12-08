@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import logging
 from copy import deepcopy
 from collections.abc import Awaitable, Callable
@@ -104,6 +106,9 @@ _ACTION_TEXT = {
     "drop": ("Drop item", "Drop this held item on your square."),
 }
 
+if TYPE_CHECKING:
+    from .movement_runtime import MovementRuntime
+
 
 class ItemAudioAdmission(Protocol):
     """Canonical source queries needed by producers, independent of their runtime type."""
@@ -156,15 +161,9 @@ class ItemRuntimeHost(Protocol):
 
     def _request_state_save(self) -> None: ...
 
-    async def _publish_movement_audio(
-        self,
-        client: ClientConnection,
-        origin: tuple[int, int, int],
-        *,
-        walking: bool = False,
-        boarded: bool = False,
-    ) -> None:
-        """Publish server-selected landing sounds after a canonical relocation."""
+    @property
+    def movement(self) -> MovementRuntime:
+        """Publish landing sounds after a relocation through the shared movement rules."""
         ...
 
 
@@ -209,7 +208,7 @@ class ItemRuntime:
                         active is client for active in self.clients.values()
                     ),
                     landing_audio=lambda client, origin: (
-                        self.host._publish_movement_audio(client, origin)
+                        self.host.movement.publish_landing(client, origin)
                     ),
                 )
             )

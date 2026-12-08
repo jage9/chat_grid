@@ -23,7 +23,7 @@ def climb_world(world, monkeypatch):
     async def instant(_seconds):
         return None
 
-    monkeypatch.setattr(server, "_climb_sleep", instant)
+    monkeypatch.setattr(server.movement, "sleep", instant)
 
     async def send(actor, **packet):
         now[0] += 1000
@@ -233,7 +233,7 @@ async def test_disabling_entry_during_timed_departure_cancels_boarding(
     ladder = add_ladder(world, "both")
     actor = world.join("Climber", x=5, y=5)
     release = asyncio.Event()
-    monkeypatch.setattr(world.server, "_climb_sleep", lambda seconds: release.wait())
+    monkeypatch.setattr(world.server.movement, "sleep", lambda seconds: release.wait())
     await world.server._handle_message(
         actor, json.dumps(dict(type="climb", direction="up"))
     )
