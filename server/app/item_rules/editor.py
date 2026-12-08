@@ -23,6 +23,7 @@ from ..property_controls import display_value, resolve_adjustment, validate_fiel
 from ..protocol_models.items import (
     ItemInteractionAction,
     ItemInteractionInsert,
+    ItemInteractionMenuEntry,
     ItemInteractionRow,
     ItemInteractionField,
     ItemInteractionOption,
@@ -133,6 +134,44 @@ def row(
     return ItemInteractionRow(
         id=row_id, label=label, tooltip=tooltip, action=action, adjust=adjust
     )
+
+
+def ordered(
+    entry: ItemInteractionRow,
+    index: int,
+    count: int,
+    move: tuple[str, dict[str, object]],
+    remove: ItemInteractionRow,
+    *before: ItemInteractionRow,
+) -> ItemInteractionRow:
+    """Give an ordered list's entry its actions menu: move up, move down, remove."""
+    menu = list(before)
+    name, data = move
+    if index > 0:
+        menu.append(
+            row(
+                "up",
+                "Move up",
+                "Move this entry earlier.",
+                act(name, direction="up", **data),
+            )
+        )
+    if index + 1 < count:
+        menu.append(
+            row(
+                "down",
+                "Move down",
+                "Move this entry later.",
+                act(name, direction="down", **data),
+            )
+        )
+    entry.menu = [
+        ItemInteractionMenuEntry(
+            id=item.id, label=item.label, tooltip=item.tooltip, action=item.action
+        )
+        for item in (*menu, remove)
+    ]
+    return entry
 
 
 def describe(part: dict[str, Any], name: Callable[[str], str] = str) -> str:
@@ -321,13 +360,22 @@ class RulesEditor:
     ) -> ItemInteractionView:
         rules = item.params["rules"]
         rows = [row("add", "Add rule", "Start a new rule.", act("edit"))]
-        for index, rule in enumerate(rules, start=1):
+        for index, rule in enumerate(rules):
+            rule_id = rule["id"]
+            menu = self._rule_menu(rule_id)
             rows.append(
-                row(
-                    f"rule:{rule['id']}",
-                    f"{index}. {'' if rule['enabled'] else 'Off. '}{self._summarize(rule)}",
-                    "Edit, test, move or delete this rule.",
-                    act("menu", rule=rule["id"]),
+                ordered(
+                    row(
+                        f"rule:{rule_id}",
+                        f"{index + 1}. {'' if rule['enabled'] else 'Off. '}{self._summarize(rule)}",
+                        "Edit, test or delete this rule. Its actions menu also moves it.",
+                        act("menu", rule=rule_id),
+                    ),
+                    index,
+                    len(rules),
+                    ("move", {"rule": rule_id}),
+                    menu[-1],
+                    *menu[:-1],
                 )
             )
         rows.append(
@@ -358,10 +406,10 @@ class RulesEditor:
                 return index, rule
         raise ValueError("That rule no longer exists.")
 
-    async def _do_menu(self, client, item, state, data, value) -> ItemInteractionResult:
-        rule_id = data.get("rule", "")
-        _, rule = self._stored(item, rule_id)
-        rows = [
+    @staticmethod
+    def _rule_menu(rule_id: str) -> list[ItemInteractionRow]:
+        """A rule's actions, shared by its menu screen and its actions menu."""
+        return [
             row("edit", "Edit", "Change this rule.", act("edit", rule=rule_id)),
             row(
                 "check",
@@ -376,24 +424,17 @@ class RulesEditor:
                 act("test", rule=rule_id, real=1),
             ),
             row(
-                "up",
-                "Move up",
-                "Run this rule earlier.",
-                act("move", rule=rule_id, direction="up"),
-            ),
-            row(
-                "down",
-                "Move down",
-                "Run this rule later.",
-                act("move", rule=rule_id, direction="down"),
-            ),
-            row(
                 "delete",
                 "Delete",
                 "Remove this rule after confirmation.",
                 act("delete", rule=rule_id),
             ),
         ]
+
+    async def _do_menu(self, client, item, state, data, value) -> ItemInteractionResult:
+        rule_id = data.get("rule", "")
+        _, rule = self._stored(item, rule_id)
+        rows = self._rule_menu(rule_id)
         view = self._view("rules.menu", self._summarize(rule), rows, back=act("list"))
         return ItemInteractionResult(view=view, message=f"{view.title} Edit")
 
@@ -416,10 +457,9 @@ class RulesEditor:
             raise ValueError("The rule cannot move further.")
         rules.insert(target, rules.pop(index))
         await self._commit(client, item, {"rules": rules})
-        result = await self._do_menu(client, item, state, data, value)
-        return ItemInteractionResult(
-            view=result.view, message=f"Moved to {target + 1}."
-        )
+        view = self._list_view(client, item)
+        view.focus = f"rule:{rules[target]['id']}"
+        return ItemInteractionResult(view=view, message=f"Moved to {target + 1}.")
 
     async def _do_delete(
         self, client, item, state, data, value
@@ -469,7 +509,7 @@ class RulesEditor:
         return self._rule_result(item, state, announce=True)
 
     def _rule_result(
-        self, item, state, *, message: str | None = None, announce=False
+        self, item, state, *, message: str | None = None, announce=False, focus=""
     ) -> ItemInteractionResult:
         rule = self._rule(state)
         rows = [
@@ -486,11 +526,22 @@ class RulesEditor:
         for section, prefix in (("conditions", "If"), ("actions", "Then")):
             for index, part in enumerate(rule[section]):
                 rows.append(
-                    row(
-                        f"{section}:{index}",
-                        f"{prefix}: {self._describe(part)}",
-                        self._help(part),
-                        act("part", section=section, index=index),
+                    ordered(
+                        row(
+                            f"{section}:{index}",
+                            f"{prefix}: {self._describe(part)}",
+                            self._help(part),
+                            act("part", section=section, index=index),
+                        ),
+                        index,
+                        len(rule[section]),
+                        ("shift", {"section": section, "index": index}),
+                        row(
+                            "remove",
+                            "Remove",
+                            "Remove this part from the rule.",
+                            act("remove", section=section, index=index),
+                        ),
                     )
                 )
             noun = "condition" if section == "conditions" else "action"
@@ -517,6 +568,7 @@ class RulesEditor:
             ),
         ]
         view = self._view("rules.rule", "Edit rule", rows, back=act("leave"))
+        view.focus = focus
         text = (
             message
             if message is not None
@@ -565,18 +617,6 @@ class RulesEditor:
             )
         if section != "when":
             rows += [
-                row(
-                    "up",
-                    "Move up",
-                    "Check or run this part earlier.",
-                    act("shift", direction="up", **where),
-                ),
-                row(
-                    "down",
-                    "Move down",
-                    "Check or run this part later.",
-                    act("shift", direction="down", **where),
-                ),
                 row(
                     "remove",
                     "Remove",
@@ -642,11 +682,8 @@ class RulesEditor:
         if not 0 <= target < len(parts):
             raise ValueError("It cannot move further.")
         parts.insert(target, parts.pop(index))
-        return self._part_result(
-            item,
-            state,
-            {"section": section, "index": str(target)},
-            message=f"Moved to {target + 1}.",
+        return self._rule_result(
+            item, state, message=f"Moved to {target + 1}.", focus=f"{section}:{target}"
         )
 
     async def _do_remove(
@@ -727,7 +764,7 @@ class RulesEditor:
         return self._variables_result(item, state, announce=not data.get("keep"))
 
     def _variables_result(
-        self, item, state, *, message: str | None = None, announce=False
+        self, item, state, *, message: str | None = None, announce=False, focus=""
     ) -> ItemInteractionResult:
         drafts = state["variables"]["draft"]
         current = self.runtime.rules.variables(item)
@@ -740,11 +777,22 @@ class RulesEditor:
                 else f", now {display_value(now, {'valueType': 'boolean'} if isinstance(now, bool) else {})}"
             )
             rows.append(
-                row(
-                    f"var:{index}",
-                    f"{entry['name']}, {entry['valueType']}, starts at {entry['initial'] or 'default'}{now_text}",
-                    "Change this variable's name, type or starting value.",
-                    act("variable", index=index),
+                ordered(
+                    row(
+                        f"var:{index}",
+                        f"{entry['name']}, {entry['valueType']}, starts at {entry['initial'] or 'default'}{now_text}",
+                        "Change this variable's name, type or starting value.",
+                        act("variable", index=index),
+                    ),
+                    index,
+                    len(drafts),
+                    ("shift_variable", {"index": index}),
+                    row(
+                        "remove",
+                        "Remove",
+                        "Remove this variable.",
+                        act("remove_variable", index=index),
+                    ),
                 )
             )
         rows += [
@@ -770,6 +818,7 @@ class RulesEditor:
         view = self._view(
             "rules.variables", "Variables", rows, back=act("leave_variables")
         )
+        view.focus = focus
         text = (
             message
             if message is not None
@@ -837,6 +886,19 @@ class RulesEditor:
         )
         return self._variable_result(
             state, {"index": str(len(drafts) - 1)}, announce=True
+        )
+
+    async def _do_shift_variable(
+        self, client, item, state, data, value
+    ) -> ItemInteractionResult:
+        index, _ = self._variable_entry(state, data)
+        drafts = state["variables"]["draft"]
+        target = index - 1 if data.get("direction") == "up" else index + 1
+        if not 0 <= target < len(drafts):
+            raise ValueError("It cannot move further.")
+        drafts.insert(target, drafts.pop(index))
+        return self._variables_result(
+            item, state, message=f"Moved to {target + 1}.", focus=f"var:{target}"
         )
 
     async def _do_remove_variable(

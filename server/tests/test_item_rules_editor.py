@@ -49,6 +49,11 @@ class Editor:
     async def choose(self, label_start: str, value: str | None = None):
         return await self.send(self.row(label_start).action, value)
 
+    async def menu(self, label_start: str, entry: str):
+        """Pick an entry from a row's actions menu, as the context menu keys do."""
+        offered = self.row(label_start).menu
+        return await self.send(next(e for e in offered if e.id == entry).action)
+
     async def adjust(self, label_start: str, operation: str):
         return await self.send(self.row(label_start).adjust, operation)
 
@@ -227,10 +232,21 @@ async def test_move_delete_variables_and_reset(world: World):
     await editor.open()
     for text in ("A", "B"):
         await build_greeting(editor, text)
-    await editor.choose("2.")
-    moved = await editor.choose("Move up")
+    # A rule's actions menu moves it; the cursor follows the rule.
+    assert [e.id for e in editor.row("1.").menu] == [
+        "edit",
+        "check",
+        "run",
+        "down",
+        "delete",
+    ]
+    moved = await editor.menu("2.", "up")
     assert moved.message == "Moved to 1."
+    assert moved.view.focus == f"rule:{item.params['rules'][0]['id']}"
     assert [r["actions"][0]["args"]["text"] for r in item.params["rules"]] == ["B", "A"]
+    assert "up" not in {e.id for e in editor.row("1.").menu}
+    await editor.choose("1.")
+    assert not any(r.label.startswith("Move") for r in editor.view.rows)
     confirm = await editor.choose("Delete")
     assert confirm.view.kind == "confirm"
     deleted = await editor.send(confirm.view.submit)
@@ -326,3 +342,37 @@ async def test_switch_setting_offers_the_items_own_settings(world: World):
     assert chosen.message == "On"
     assert editor.row("Kind").label == "Kind, Switch setting"
     assert editor.row("Turn").label == "Turn, flip"
+
+
+async def test_parts_and_variables_move_from_their_actions_menu(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("Add rule")
+    for text in ("A", "B"):
+        await editor.choose("Add action")
+        await editor.type_into("Text", text)
+        await editor.send(editor.view.back)
+    moved = await editor.menu("Then: say to nearby: B", "up")
+    assert moved.message == "Moved to 1."
+    assert moved.view.focus == "actions:0"
+    then = [r.label for r in moved.view.rows if r.label.startswith("Then")]
+    assert [label[-1] for label in then] == ["B", "A"]
+    await editor.choose("Then: say to nearby: B")
+    assert not any(r.label.startswith("Move") for r in editor.view.rows)
+    await editor.send(editor.view.back)
+    removed = await editor.menu("Then: say to nearby: A", "remove")
+    assert removed.message == "Removed."
+    await editor.choose("Save rule")
+    assert [a["args"]["text"] for a in item.params["rules"][0]["actions"]] == ["B"]
+
+    await editor.choose("Variables")
+    for _ in range(2):
+        await editor.choose("Add variable")
+        await editor.send(editor.view.back)
+    names = [r.label.split(",")[0] for r in editor.view.rows if r.id.startswith("var:")]
+    moved = await editor.menu(names[1], "up")
+    assert moved.view.focus == "var:0"
+    await editor.choose("Save variables")
+    assert [v["name"] for v in item.params["ruleVariables"]] == names[::-1]

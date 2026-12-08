@@ -337,3 +337,31 @@ describe('command menu keys in a text field', () => {
     expect(openCommandPalette).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ordered list moves', () => {
+  it('forwards Alt+Up and Alt+Down outside the grid but keeps other Alt keys and normal mode for the browser', () => {
+    const dom = setUpKeyboardDom();
+    const state = Object.assign(new InterfaceState(), { running: true });
+    const handleModeInput = vi.fn();
+    setupKeyboardInputHandlers({
+      dom, ui: state, isRunning: () => state.running, handleModeInput, onModeKeyUp: vi.fn(),
+      isTextEditingMode: () => false,
+      closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
+      canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(),
+      onPointerContextMenu: vi.fn(), getModeKeyUpTarget: () => 'pianoUse', onReleaseAllKeys: vi.fn(),
+      pasteIntoActiveTextInput: () => false, updateStatus: vi.fn(), setReplaceTextOnNextType: vi.fn(),
+    });
+    dom.canvas.focus();
+    const press = (code: string) => {
+      dom.canvas.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code, altKey: true }));
+      dom.canvas.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, cancelable: true, code, altKey: true }));
+    };
+    state.mode = 'normal';
+    press('ArrowUp');
+    state.mode = 'itemInteraction';
+    press('ArrowLeft');
+    expect(handleModeInput).not.toHaveBeenCalled();
+    press('ArrowDown');
+    expect(handleModeInput).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'ArrowDown', altKey: true }));
+  });
+});

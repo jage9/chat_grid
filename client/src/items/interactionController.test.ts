@@ -30,6 +30,31 @@ const row = { id: 'add', label: 'Add message', tooltip: 'Write a message.', acti
 const list = { id: 'messages', kind: 'list', title: 'Notes', rows: [row], commands: [row] };
 const editor = { id: 'draft', kind: 'text', title: 'Message', maxLength: 17, submit: { id: 'save', data: { expected: 'original' } }, back: { id: 'read' }, value: 'Original', submitLabel: 'Write' };
 describe('server-authored ordinary interactions', () => {
+  it('offers a selected entry its actions menu and moves it with Alt+Up and Alt+Down', () => {
+    const t = setup();
+    const move = (direction: string) => ({ id: 'rules.move', data: { rule: 'b', direction } });
+    const entry = (id: string, menu: Array<{ id: string; label: string; action: { id: string; data: Record<string, string> } }>) =>
+      ({ id: `rule:${id}`, label: `Rule ${id}`, tooltip: '', action: { id: 'rules.menu', data: { rule: id } }, menu: menu.map(m => ({ ...m, tooltip: '' })) });
+    const remove = { id: 'delete', label: 'Delete', action: { id: 'rules.delete', data: { rule: 'b' } } };
+    t.show({ id: 'rules.list', kind: 'list', title: 'Rules', rows: [
+      entry('a', []), entry('b', [{ id: 'up', label: 'Move up', action: move('up') }, remove]),
+    ] });
+    t.input('ArrowDown');
+    expect(t.controller.commands().map(command => [command.label, command.shortcut])).toEqual([['Move up', 'Alt+ArrowUp'], ['Delete', '']]);
+    // The last entry cannot move down; Alt+Up sends the grid's move.
+    t.controller.handleInput(t.state.ui.mode, { code: 'ArrowDown', key: '', shiftKey: false, ctrlKey: false, altKey: true });
+    expect(t.status).toHaveBeenLastCalledWith('It cannot move further.');
+    expect(t.send).not.toHaveBeenCalled();
+    t.controller.handleInput(t.state.ui.mode, { code: 'ArrowUp', key: '', shiftKey: false, ctrlKey: false, altKey: true });
+    expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ action: move('up') }));
+    // The grid confirms the new position and keeps the cursor on the moved entry.
+    t.show({ id: 'rules.list', kind: 'list', title: 'Rules', focus: 'rule:b', rows: [entry('b', []), entry('a', [])] },
+      t.send.mock.lastCall![0].requestId, true, 'Moved to 1.');
+    expect(t.status).toHaveBeenLastCalledWith('Moved to 1.');
+    t.input('Enter');
+    expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ action: { id: 'rules.menu', data: { rule: 'b' } } }));
+  });
+
   it('passes a text view’s variables to the shared text entry', () => {
     const t = setup();
     const inserts = [{ label: 'actor', value: '{actor}', tooltip: 'Who caused it.' }];

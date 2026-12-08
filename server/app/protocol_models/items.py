@@ -152,6 +152,15 @@ class ItemInteractionField(BaseModel):
     options: list[ItemInteractionOption] = Field(default_factory=list)
 
 
+class ItemInteractionMenuEntry(BaseModel):
+    """One entry of a list row's actions menu."""
+
+    id: str
+    label: str
+    tooltip: str
+    action: ItemInteractionAction
+
+
 class ItemInteractionRow(BaseModel):
     """Accessible row or shortcut in a server-authored interaction."""
 
@@ -166,6 +175,9 @@ class ItemInteractionRow(BaseModel):
     sound: ItemInteractionSound | None = None
     # Type, range and options for the shared Space help of a field row.
     field: ItemInteractionField | None = None
+    # The selected entry's actions menu (context menu keys). Alt+Up and Alt+Down
+    # send the entries with ids "up" and "down".
+    menu: list[ItemInteractionMenuEntry] = Field(default_factory=list)
 
 
 ItemSessionKind = Annotated[str, Field(min_length=1, max_length=96, pattern=r"\S")]

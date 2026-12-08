@@ -1,5 +1,5 @@
 import type { ConfirmationRequest } from '../input/confirmationController';
-import type { CommandDescriptor, ModeInput } from '../input/commandTypes';
+import { orderedMove, type CommandDescriptor, type ModeInput } from '../input/commandTypes';
 import { createMenuCursor, type MenuCursor } from '../input/menuCursor';
 import { createFieldEditorSession } from '../input/fieldEditorSession';
 import { createPendingAnnouncement } from '../input/pendingAnnouncement';
@@ -175,7 +175,12 @@ export function createInteractionController(deps: Deps) {
     if (!view || view.kind !== 'list')
       return [];
     const offered = view;
-    return view.commands.map(row => ({ id: row.id, label: row.label, tooltip: row.tooltip, shortcut: row.shortcut, section: offered.title, run: () => { if (view === offered && view.commands.includes(row)) send(row.action); } }));
+    // The selected entry's own actions come first, then the screen's.
+    const selected = offered.rows[navigation().index];
+    const menu = (selected?.menu ?? []).map(entry => ({ id: `menu:${entry.id}`, label: entry.label, tooltip: entry.tooltip,
+      shortcut: entry.id === 'up' ? 'Alt+ArrowUp' : entry.id === 'down' ? 'Alt+ArrowDown' : '', section: selected!.label,
+      run: () => { if (view === offered && !pending) send(entry.action); } }));
+    return [...menu, ...view.commands.map(row => ({ id: row.id, label: row.label, tooltip: row.tooltip, shortcut: row.shortcut, section: offered.title, run: () => { if (view === offered && view.commands.includes(row)) send(row.action); } }))];
   }
   function handleInput(mode: string, input: ModeInput): boolean {
     if (mode === 'itemInteractionText' && view?.kind === 'text') {
@@ -191,6 +196,13 @@ export function createInteractionController(deps: Deps) {
       return true;
     }
     const selected = view.rows[navigation().index];
+    const move = orderedMove(input);
+    if (move) {
+      const entry = selected?.menu.find(entry => entry.id === move);
+      if (!entry) { if (selected?.menu.length) { deps.status('It cannot move further.'); deps.cancel(); } }
+      else if (!pending) send(entry.action);
+      return true;
+    }
     const operation = adjustments[input.code];
     if (operation && selected?.adjust) {
       if (!pending) send(selected.adjust, operation, 'adjust');

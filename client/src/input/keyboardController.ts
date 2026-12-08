@@ -128,6 +128,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
       ctrlKey: hasShortcutModifier,
       shiftKey: event.shiftKey,
       repeat: event.repeat,
+      altKey: event.altKey,
     };
 
     if (settingsOpen && code === 'Escape') {
@@ -138,7 +139,8 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
 
     if (!deps.isRunning()) return;
     if (document.activeElement !== deps.dom.canvas) return;
-    if (event.altKey) return;
+    // Alt is left to the browser except Alt+Up and Alt+Down, which move a list entry.
+    if (event.altKey && (deps.ui.mode === 'normal' || (code !== 'ArrowUp' && code !== 'ArrowDown'))) return;
     if (hasShortcutModifier && !deps.isTextEditingMode(deps.ui.mode)) return;
     if (deps.hasBlockedArrowTeleport(code, event.shiftKey)) {
       event.preventDefault();

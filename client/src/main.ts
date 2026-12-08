@@ -2823,7 +2823,7 @@ function handleModeInput(input: ModeInput): void {
       chat: commandCompose.handle,
       micGainEdit: microphoneGain.handle,
       commandPalette: ({ code: currentCode, key: currentKey }) => handleCommandPaletteModeInput(currentCode, currentKey),
-      effectSelect: ({ code, key, shiftKey, ctrlKey }) => effectEditor.key(code, key, shiftKey, ctrlKey),
+      effectSelect: ({ code, key, shiftKey, ctrlKey, altKey }) => effectEditor.key(code, key, shiftKey, ctrlKey, altKey),
       soundLibrary: ({ code, key, shiftKey, ctrlKey }) => soundLibrary.key(code, key, shiftKey, ctrlKey, ui.keysPressed[code] === true),
       helpView: ({ code: currentCode }) => handleHelpViewModeInput(currentCode),
       listUsers: ({ code: currentCode, key: currentKey }) => handleListModeInput(currentCode, currentKey),

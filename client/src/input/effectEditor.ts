@@ -3,7 +3,7 @@ import { EFFECT_SEQUENCE, type EffectStage } from '../audio/effects';
 import { createMenuCursor } from './menuCursor';
 import { createAuthoringRequests } from './authoringRequests';
 import { createFieldEditorSession } from './fieldEditorSession';
-import type { CommandDescriptor } from './commandTypes';
+import { orderedMove, type CommandDescriptor } from './commandTypes';
 import { announcePropertyAdjustment, announcePropertyValue, describePropertyHelp, propertyOperation } from './propertyControls';
 
 type Request = Extract<OutgoingMessage, { type: 'effect_editor' }>;
@@ -157,7 +157,7 @@ export function createEffectEditor(deps: {
       sendQueuedStep();
       if (!pending() && quickQueue.length) sendQuick();
     },
-    key(code: string, key: string, shift: boolean, ctrlKey = false) {
+    key(code: string, key: string, shift: boolean, ctrlKey = false, altKey = false) {
       if (result) navigation().reconcile(result.rows);
       const selected = result?.rows[navigation().index];
       if (editing && fieldEditor) {
@@ -177,6 +177,13 @@ export function createEffectEditor(deps: {
       }
       if (shift && code === 'Enter') { deps.preview(target, id, result.chain); return; }
       const row = result.rows[navigation().index];
+      const move = orderedMove({ code, altKey });
+      if (move) {
+        const entry = row?.contextActions?.find(action => action.id === (move === 'up' ? 'earlier' : 'later'));
+        if (entry?.page && entry.action) send(entry.page, entry.action);
+        else if (row?.contextActions?.some(action => action.id === 'earlier' || action.id === 'later')) { deps.status('It cannot move further.'); deps.cancel(); }
+        return;
+      }
       if (code === 'Enter' && row?.edit && fieldEditor) {
         const page = result.page, fieldId = row.id, opened = owner;
         const retry = retainedDraft?.page === page && retainedDraft.field === fieldId
