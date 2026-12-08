@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+
 import pytest
 
 from app.item_editor import editor_fields
@@ -156,10 +158,35 @@ def test_saved_radios_gain_their_switch_rule_once(tmp_path):
     )
     radio = items["old"]
     assert [entry["id"] for entry in radio.params["rules"]] == ["switch", "r1"]
+    # Radio use text reached the whole grid unless it was kept to a region.
     assert audiences(radio)[:2] == [
         ("You tune {item} {result}.", "actor", "nearby"),
-        ("{actor} tunes {item} {result}.", "others", "nearby"),
+        ("{actor} tunes {item} {result}.", "others", "grid"),
     ]
     assert "useTextSelf" not in radio.params
     # A radio saved after this change keeps the rules it was saved with.
     assert items["new"].params["rules"] == []
+
+
+def test_saved_region_radio_keeps_announcing_to_its_region(tmp_path):
+    old = {"enabled": True, "useTextSelf": "On.", "useTextScope": "region"}
+    radio = load(tmp_path, ("old", "radio_station", old))["old"]
+    assert audiences(radio)[1][1:] == ("others", "region")
+
+
+def test_radios_converted_with_nearby_announcements_reach_the_grid(tmp_path):
+    from app.items.types.radio_station.definition import SWITCH_RULE
+
+    def converted(author):
+        switch = deepcopy(SWITCH_RULE)
+        switch["actions"][2]["args"]["where"] = "nearby"
+        return {"enabled": True, "rules": [{**switch, "authorId": author}]}
+
+    items = load(
+        tmp_path,
+        ("unedited", "radio_station", converted("preset")),
+        ("chosen", "radio_station", converted("builder")),
+    )
+    assert audiences(items["unedited"])[1][1:] == ("others", "grid")
+    # A builder who saved the rule with nearby chose it; it stays.
+    assert audiences(items["chosen"])[1][1:] == ("others", "nearby")
