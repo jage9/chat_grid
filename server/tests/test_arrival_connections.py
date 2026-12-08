@@ -107,7 +107,7 @@ async def test_crossed_exit_and_door_rearm_after_leaving_the_arrival_square(make
     actor.x = 2
     discover(world, actor)
     said = labels(await move(world, actor, 1))
-    assert said == ["Cabinet (widget)", "Studio, east", "Door north (Side room)"]
+    assert said == ["Cabinet", "Studio, east", "Door north (Side room)"]
     assert discover(world, actor) is None
     location = readout(
         world.server,

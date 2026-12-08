@@ -9,7 +9,7 @@ it('toggles only navigation labels and their directional sound on a mixed arriva
     text: arrival.entries.map(entry => entry.label).join(', '),
     directions: [{ dx: 0, dy: 0, dz: 0 }, { dx: 0, dy: 1, dz: 0 }],
   });
-  expect(presentArrival(arrival, false)).toEqual({ text: 'Cabinet (widget)', directions: [] });
+  expect(presentArrival(arrival, false)).toEqual({ text: 'Cabinet', directions: [] });
   const nested = { ...arrival, entries: [arrival.entries[0], { ...arrival.entries[0], label: 'Studio' }] };
   expect(presentArrival(nested, true)).toEqual({ text: 'Closet, Studio', directions: [{ dx: 0, dy: 0, dz: 0 }] });
 });
@@ -18,10 +18,10 @@ describe('canonical opening-time readouts', () => {
   it('keeps the server item-first order when presenting platform connections', () => {
     const arrival = locationArrivalSchema.parse(fixture.itemBeforeExit);
     expect(presentArrival(arrival, true)).toEqual({
-      text: 'Cabinet (widget), Gallery, east',
+      text: 'Cabinet, Gallery, east',
       directions: [{ dx: 1, dy: 0, dz: 0 }],
     });
-    expect(presentArrival(arrival, false)).toEqual({ text: 'Cabinet (widget)', directions: [] });
+    expect(presentArrival(arrival, false)).toEqual({ text: 'Cabinet', directions: [] });
   });
   it('reads and pings a linked platform exit only with Navigation enabled', () => {
     const arrival = locationArrivalSchema.parse(fixture.platformExit);

@@ -122,7 +122,7 @@ async def test_item_use_starts_authoritative_transition_and_moves_held_items(
     assert not server.item_runtime.is_teleporting(client)
     discoveries = transport.packets_of_type(client, LocationArrivalPacket)
     assert [[entry.label for entry in packet.entries] for packet in discoveries] == [
-        ["Landing cabinet (widget)"]
+        ["Landing cabinet"]
     ]
     assert transport.packets_to(client).index(discoveries[0]) > transport.packets_to(
         client

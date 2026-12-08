@@ -4,8 +4,8 @@
     {"id": "title", "value": "Canonical", "displayValue": "Canonical"}
   ],
   "inspectFields": [
+    {"id": "type", "displayValue": "widget"},
     {"id": "width", "displayValue": "3"},
-    {"id": "title", "displayValue": "Canonical"},
-    {"id": "type", "displayValue": "widget"}
+    {"id": "title", "displayValue": "Canonical"}
   ]
 }
