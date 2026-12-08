@@ -166,7 +166,15 @@ class RuleEngine:
         """Play a library sound from the item at a percent of its library volume."""
         await self.runtime.play_item_sound(item, reference, volume)
 
-    def change_variable(
+    async def publish_shown(self, item: WorldItem) -> None:
+        """Send everyone an item's shown variables after a rule-state change.
+
+        The authored version stays the same, so open property editors stay valid.
+        """
+        if any(entry.get("shown") for entry in item.params.get("ruleVariables", [])):
+            await self.runtime.broadcast_item(item)
+
+    async def change_variable(
         self, ctx: RuleContext, name: str, operation: str, raw: str
     ) -> None:
         """Set or add to a declared variable; an invalid value leaves it unchanged."""
@@ -186,6 +194,9 @@ class RuleEngine:
             return
         ctx.item.ruleState.setdefault("vars", {})[name] = value
         self.state_changed()
+        # ponytail: one broadcast per shown change; coalesce if busy rules flood.
+        if declaration.get("shown"):
+            await self.runtime.broadcast_item(ctx.item)
 
     async def switch_setting(self, ctx: RuleContext, key: str, state: str) -> None:
         """Change one on/off setting through the item's ordinary edit rules."""
