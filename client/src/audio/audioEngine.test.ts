@@ -166,6 +166,25 @@ describe('AudioEngine output device', () => {
     expect((audio.context as unknown as PreviewContext).createMediaElementSource).toHaveBeenCalledOnce();
   });
 
+  it('plays a media audition at the gain it is given and releases its gain node', async () => {
+    const media = { connect: vi.fn(), disconnect: vi.fn() };
+    const element = { pause: vi.fn(), removeAttribute: vi.fn(), load: vi.fn() };
+    class PreviewContext extends FakeAudioContext {
+      createMediaElementSource = vi.fn(() => media);
+    }
+    vi.stubGlobal('window', { AudioContext: PreviewContext });
+    vi.stubGlobal('Audio', class { constructor() { return element; } });
+    const audio = new AudioEngine();
+    for (const gain of [0.4, 0]) {
+      const adapter = await audio.createUiMedia('/preview.ogg', { gain });
+      const level = media.connect.mock.lastCall![0] as { gain: { value: number }; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> };
+      expect(level.gain.value).toBe(gain);
+      expect(level.connect).toHaveBeenCalledWith(audio.getUiOutputDestinationNode());
+      adapter?.dispose();
+      expect(level.disconnect).toHaveBeenCalledOnce();
+    }
+  });
+
   it('starts the destination fade from silence even if an inactive bus reports stale gain', async () => {
     vi.stubGlobal('window', { AudioContext: FakeAudioContext });
     const audio = new AudioEngine();

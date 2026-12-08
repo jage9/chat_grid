@@ -48,7 +48,7 @@ function setup() {
   const confirm = vi.fn<(request: ConfirmationRequest) => void>();
   const closeConfirmation = vi.fn(() => true);
   const adapter = { element: document.createElement('audio'), play: vi.fn(async () => {}), dispose: vi.fn() };
-  const createPreview = vi.fn(async (_url: string, _signal: AbortSignal) => adapter);
+  const createPreview = vi.fn(async (_url: string, _signal: AbortSignal, _gain: number) => adapter);
   const controller = createSoundLibraryController({ state, send, status, announce: (title, row) => status(`${title}, ${row}`), focus: () => grid.focus(),
     applyTextInputEdit, setReplaceTextOnNextType: value => { replace = value; }, confirm, closeConfirmation, url: url => url, createPreview, cue, blip: vi.fn() });
   function reply(patch: Partial<SoundLibraryResult>) {
@@ -214,7 +214,7 @@ describe('sound picker', () => {
   });
 
   it('sets a library volume from its actions and shows the accepted value', async () => {
-    const { open, key, action, controller, enterText, send, reply, status } = setup();
+    const { open, key, action, controller, enterText, send, reply, status, createPreview } = setup();
     await open('manage'); key('ArrowDown'); key('Enter'); key('ArrowDown');
     expect(controller.getContextCommands().map(command => command.label)).toContain('Volume, 100 percent');
     action('volume').run();
@@ -225,6 +225,18 @@ describe('sound picker', () => {
     reply({ sounds: sounds.map(sound => sound.id === 'station' ? { ...sound, volume: 40 } : sound), canAddLink: true }); await Promise.resolve();
     expect(status.mock.calls.slice(-2)).toEqual([['Links, Airport'], ['Volume set to 40 percent.']]);
     expect(controller.getContextCommands().map(command => command.label)).toContain('Volume, 40 percent');
+    // A private preview plays at the accepted library volume, including silence.
+    action('preview').run();
+    await vi.waitFor(() => expect(createPreview).toHaveBeenCalled());
+    expect(createPreview.mock.lastCall![2]).toBe(0.4);
+    action('preview').run();
+    action('volume').run();
+    enterText('0');
+    reply({ message: 'Volume set to 0 percent.', soundId: 'station' }); await Promise.resolve();
+    reply({ sounds: sounds.map(sound => sound.id === 'station' ? { ...sound, volume: 0 } : sound), canAddLink: true }); await Promise.resolve();
+    action('preview').run();
+    await vi.waitFor(() => expect(createPreview).toHaveBeenCalledTimes(2));
+    expect(createPreview.mock.lastCall![2]).toBe(0);
   });
 
   it('replaces an uploaded file without asking for a name and returns to its actions on cancel', async () => {
