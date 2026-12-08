@@ -44,6 +44,8 @@ def upgrade_legacy_item(record: PersistedWorldItem) -> PersistedWorldItem:
         params = deepcopy(record.params)
         if record.type == "radio_station":
             _radio_switch_to_grid(params.get("rules"))
+        if record.type == "widget":
+            _update_preset_rules(params)
     else:
         return record
     _say_audiences(params.get("rules", []), str(record.params.get("useTextScope", "")))
@@ -128,6 +130,50 @@ def _say_audiences(rules: object, use_text_scope: str) -> None:
                 args["who"], args["where"] = audiences.get(
                     args.pop("to"), ("everyone", "nearby")
                 )
+
+
+# Waits the spin presets started with, by the wording of their result.
+_SPIN_WAITS = {
+    "It lands on {result}.": (1, 2000),
+    "The 8-ball says: {result}": (2, None),
+}
+
+
+def _update_preset_rules(params: dict[str, Any]) -> None:
+    """Bring a widget's unedited spin or roll rule up to its preset's current form.
+
+    Wheels the first conversion saved kept their spin wording in widget use
+    text, which widgets no longer read; it moves into the rule. Spin and roll
+    rules take the presets' current waits, and coins their two second cooldown.
+    Each change happens once: the use text is removed and the wait changes.
+    """
+    rules = params.get("rules")
+    if not isinstance(rules, list) or not rules or not isinstance(rules[0], dict):
+        return
+    rule = rules[0]
+    actions = rule.get("actions")
+    if rule.get("authorId") != "preset" or not isinstance(actions, list):
+        return
+    kinds = [part.get("kind") if isinstance(part, dict) else None for part in actions]
+    if rule.get("id") == "spin" and kinds[:1] == ["wait"]:
+        wheel = ITEM_PRESETS["wheel"]["params"]["rules"][0]["actions"]
+        self_text = params.pop("useTextSelf", None) or wheel[0]["args"]["text"]
+        others_text = params.pop("useTextOthers", None) or wheel[1]["args"]["text"]
+        params.pop("useTextScope", None)
+        actions[:0] = [
+            {"kind": "say", "args": {"text": self_text, "who": "actor"}},
+            {"kind": "say", "args": {"text": others_text, "to": "others"}},
+        ]
+    if rule.get("id") == "spin":
+        texts = {part.get("args", {}).get("text") for part in actions}
+        for result, (seconds, cooldown) in _SPIN_WAITS.items():
+            waits = [part for part in actions if part.get("kind") == "wait"]
+            if result in texts and waits and waits[0]["args"].get("seconds") == 3:
+                waits[0]["args"]["seconds"] = seconds
+                if cooldown is not None:
+                    params["useCooldownMs"] = cooldown
+    if rule.get("id") == "roll" and kinds[:1] == ["roll"] and "wait" not in kinds:
+        actions.insert(1, {"kind": "wait", "args": {"seconds": 0.5}})
 
 
 def _radio_switch_to_grid(rules: object) -> None:
