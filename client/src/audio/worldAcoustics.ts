@@ -30,9 +30,14 @@ export class WorldAcousticStore {
     return source && { sourceEnvironmentId: source.sourceEnvironmentId, listenerEnvironmentId: source.listenerEnvironmentId };
   }
 
+  /** Forget the finished teleport's prepared sources. */
+  clearPrepared(): void {
+    this.preparedIds = new Set();
+  }
+
   clear(): void {
     this.listenerEnvironmentId = null;
-    this.preparedIds = new Set();
+    this.clearPrepared();
     this.entries.clear();
   }
 }

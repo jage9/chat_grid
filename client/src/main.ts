@@ -514,6 +514,7 @@ const teleportTransition = new TeleportTransitionController({
   onArrive: () => { void refreshAudioSubscriptions(true); },
   onComplete: (event) => {
     activeTeleport = null;
+    worldAcousticStore.clearPrepared();
     stopTeleportLoopAudio();
     activeTeleportLoopToken += 1;
     void refreshAudioSubscriptions(true);
@@ -521,6 +522,7 @@ const teleportTransition = new TeleportTransitionController({
   },
   onCancel: (event) => {
     activeTeleport = null;
+    worldAcousticStore.clearPrepared();
     stopTeleportLoopAudio();
     activeTeleportLoopToken += 1;
     void refreshAudioSubscriptions(true);
