@@ -33,7 +33,7 @@ from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
 from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
 from .item_text import present_use
-from .item_rules.authoring import ItemRulesAuthoring
+from .item_rules.editor import RulesEditor
 from .item_rules.engine import RuleEngine
 from .items.use_text_capability import DEFAULT_USE_TEXT_SCOPE
 from .item_mutations import AuthoredSnapshot, commit_item_mutation
@@ -68,7 +68,6 @@ from .teleport_runtime import (
 from .protocol_models.chat import BroadcastChatMessagePacket
 from .protocol_models.envelope import ClientPacket
 from .protocol_models.items import (
-    ItemRulesAuthoringPacket,
     ItemActionResultPacket,
     ItemActionsPacket,
     ItemActionsResultPacket,
@@ -191,7 +190,7 @@ class ItemRuntime:
         self.delivery = host.delivery
         self.item_last_use_ms: dict[str, int] = {}
         self.rules = RuleEngine(self)
-        self.rules_authoring = ItemRulesAuthoring(self)
+        self.rules_editor = RulesEditor(self)
         self.item_sessions = ItemSessions(self)
         self.playback = ItemPlaybackRuntime(
             host.sound_library,
@@ -270,9 +269,6 @@ class ItemRuntime:
         self._packet_handlers.register(ItemAddPacket, self._handle_add, owner="items")
         self._packet_handlers.register(
             ItemDuplicatePacket, self._handle_duplicate, owner="items"
-        )
-        self._packet_handlers.register(
-            ItemRulesAuthoringPacket, self.rules_authoring.handle, owner="items"
         )
         self._packet_handlers.register(
             ItemPickupPacket, self._handle_pickup, owner="items"
@@ -762,7 +758,7 @@ class ItemRuntime:
             client, item, "edit"
         ):
             add("edit")
-            if self.rules_authoring.permission_error(client, item) is None:
+            if self.rules_editor.permission_error(client, item) is None:
                 add("rules")
         if (
             nearby
@@ -1784,7 +1780,8 @@ class ItemRuntime:
                 ),
             )
             return
-        requires_proximity = (
+        rules = self.rules_editor.owns(packet.action)
+        requires_proximity = not rules and (
             session.requires_proximity
             if session and session.item_id == packet.itemId
             else True
@@ -1798,37 +1795,46 @@ class ItemRuntime:
             assert item is not None
             handler = get_item_type_handler(item.type)
             try:
-                if handler.interact is None:
-                    raise ValueError("This item has no managed interaction.")
-                before = AuthoredSnapshot.capture(item)
-                result = handler.interact(item, packet.action, packet.value)
-                if result.updated_params is not None:
-                    if not self.consume_rate_limit(client, "item_updates"):
-                        raise ValueError(
-                            "You are changing items too quickly. Please wait a moment."
-                        )
-                    candidate = item.model_copy(
-                        update={"params": {**item.params, **result.updated_params}}
+                if rules:
+                    result = await self.rules_editor.interact(
+                        client, item, packet.action, packet.value
                     )
-                    item.params = handler.validate_update(candidate, candidate.params)
-                    commit_item_mutation(
-                        item,
-                        before,
-                        now_ms=self.item_service.now_ms(),
-                        actor=self._item_updated_actor(client),
-                        force_revision=True,
-                    )
-                    self.request_state_save()
-                    await self.broadcast_item(item)
-                    if result.play_use_sound:
-                        await self._play_item_use_sound(item)
-                    # Delivery can yield to another writer. Refresh read-only
-                    # projections from the latest canonical item afterward.
-                    if result.view.refresh is not None:
-                        refreshed = handler.interact(item, result.view.refresh, None)
-                        result = type(result)(
-                            view=refreshed.view, message=result.message
+                else:
+                    if handler.interact is None:
+                        raise ValueError("This item has no managed interaction.")
+                    before = AuthoredSnapshot.capture(item)
+                    result = handler.interact(item, packet.action, packet.value)
+                    if result.updated_params is not None:
+                        if not self.consume_rate_limit(client, "item_updates"):
+                            raise ValueError(
+                                "You are changing items too quickly. Please wait a moment."
+                            )
+                        candidate = item.model_copy(
+                            update={"params": {**item.params, **result.updated_params}}
                         )
+                        item.params = handler.validate_update(
+                            candidate, candidate.params
+                        )
+                        commit_item_mutation(
+                            item,
+                            before,
+                            now_ms=self.item_service.now_ms(),
+                            actor=self._item_updated_actor(client),
+                            force_revision=True,
+                        )
+                        self.request_state_save()
+                        await self.broadcast_item(item)
+                        if result.play_use_sound:
+                            await self._play_item_use_sound(item)
+                        # Delivery can yield to another writer. Refresh read-only
+                        # projections from the latest canonical item afterward.
+                        if result.view.refresh is not None:
+                            refreshed = handler.interact(
+                                item, result.view.refresh, None
+                            )
+                            result = type(result)(
+                                view=refreshed.view, message=result.message
+                            )
             except ValueError as exc:
                 error = str(exc)
         session_id = session.id if session is not None else None

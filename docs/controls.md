@@ -316,9 +316,10 @@ Right-click an item on the map to open its actions. In the item list (Shift+I), 
 - The first rows are **Watch rule traces** (on or off), **Add rule**, then each rule read as a sentence, then **Variables**.
 - Enter on a rule offers **Edit**, **Test**, **Move up**, **Move down** and **Delete**. Delete asks you to press Enter again.
 - The rule editor lists **Enabled**, **When**, each **If** condition, **Add condition**, each **Then** action, **Add action**, **Cooldown** and **Save rule**. Enter on a trigger, condition or action opens its fields: **Kind**, **Not** for conditions, the kind's own fields, **Move up**, **Move down** and **Remove**. These use the shared [property editor controls](#property-editors).
-- Changes stay on your device until **Save rule** or **Save variables**. Escape with unsaved changes asks you to press Escape again to discard them.
+- Left and Right change on/off, number and choice rows in place; Enter on a text row opens it for typing. Changes are held by the grid until **Save rule** or **Save variables**. Escape with unsaved changes asks whether to discard them.
 - **Test** reads the rule's steps. While watching, each step of a real firing arrives as a private message.
-- If someone else changed the item's rules since you opened the list, saving is refused; your draft stays open so you can save again.
+- If someone else changed the item after you started editing, saving is refused and your draft stays open. Save again to keep your version.
+- Watching stays on after you close the editor, until you turn it off or log out.
 
 Once editable properties are open, you can continue changing that item if the player moves off it. Closing the editor ends that access. Permissions and ownership are checked for every edit.
 

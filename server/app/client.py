@@ -87,6 +87,8 @@ class ClientConnection:
     rule_visits: set[tuple[str, str]] = field(default_factory=set)
     # Item whose rule traces this session receives, if any.
     rule_watch: str | None = None
+    # The rules editor's unsaved rule or variable draft, by item.
+    rules_editor: dict | None = None
     # Fixed-window state per limit: (window index, actions used in that window).
     rate_limit_windows: dict[RateLimitName, tuple[int, int]] = field(
         default_factory=dict

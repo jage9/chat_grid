@@ -27,6 +27,23 @@ const row = { id: 'add', label: 'Add message', tooltip: 'Write a message.', acti
 const list = { id: 'messages', kind: 'list', title: 'Notes', rows: [row], commands: [row] };
 const editor = { id: 'draft', kind: 'text', title: 'Message', maxLength: 17, submit: { id: 'save', data: { expected: 'original' } }, back: { id: 'read' }, value: 'Original', submitLabel: 'Write' };
 describe('server-authored ordinary interactions', () => {
+  it('opens a view on request, adjusts a row through the grid and speaks only the accepted value', () => {
+    const t = setup();
+    t.controller.open('item', { id: 'rules.list', data: { fresh: '1' } });
+    const opened = t.send.mock.lastCall![0];
+    expect(opened).toMatchObject({ type: 'item_interaction', itemId: 'item', action: { id: 'rules.list' } });
+    const cooldown = { id: 'cooldown', label: 'Cooldown, 0', tooltip: 'Wait between runs.', action: { id: 'rules.set', data: {} }, adjust: { id: 'rules.set', data: { mode: 'adjust' } } };
+    const view = { id: 'rule', kind: 'list', title: 'Edit rule', rows: [cooldown] };
+    t.show(view, opened.requestId, true, 'Edit rule. Cooldown, 0');
+    expect(t.state.ui.mode).toBe('itemInteraction');
+    t.input('ArrowRight');
+    const adjusted = t.send.mock.lastCall![0];
+    expect(adjusted).toMatchObject({ action: cooldown.adjust, value: 'next' });
+    t.status.mockClear();
+    t.show({ ...view, rows: [{ ...cooldown, label: 'Cooldown, 500' }] }, adjusted.requestId, true, '500');
+    expect(t.status.mock.calls).toEqual([['500']]);
+  });
+
   it('preserves raw interaction text and consumes live limits through shared entry', () => {
     const t = setup(), projected = t.show({ ...editor, value: '  raw  ' })!;
     expect(t.controller.textEntry()?.value).toBe('  raw  '); projected.maxLength = 5;

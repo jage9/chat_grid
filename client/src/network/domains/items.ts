@@ -143,10 +143,10 @@ export const itemElevatorStatusSchema = z.object({
 
 export const itemInteractionActionSchema = z.object({id:z.string(),data:z.record(z.string(),z.string()).default({})});
 
-export const itemInteractionRowSchema = z.object({id:z.string(),label:z.string(),tooltip:z.string(),action:itemInteractionActionSchema,shortcut:z.string().default('')});
+export const itemInteractionRowSchema = z.object({id:z.string(),label:z.string(),tooltip:z.string(),action:itemInteractionActionSchema,shortcut:z.string().default(''),adjust:itemInteractionActionSchema.nullish()});
 
 export const itemInteractionViewSchema = z.object({
-  id:z.string(),kind:z.enum(['list','text','confirm']),title:z.string(),message:z.string().default(''),
+  id:z.string(),kind:z.enum(['list','text','confirm']),title:z.string(),message:z.string().default(''),focus:z.string().default(''),
   rows:z.array(itemInteractionRowSchema).default([]),commands:z.array(itemInteractionRowSchema).default([]),
   back:itemInteractionActionSchema.nullish(),refresh:itemInteractionActionSchema.nullish(),submit:itemInteractionActionSchema.nullish(),
   label:z.string().default('Text'),value:z.string().default(''),maxLength:z.number().int().min(1).max(10000).default(1000),submitLabel:z.string().default('Save'),
@@ -169,32 +169,8 @@ export const itemSessionClosedSchema = z.object({
   kind: itemSessionKindSchema, reason: z.string().default(''),
 });
 
-const ruleFieldSchema = z.record(z.string(), z.unknown());
 
-export const itemRulesAuthoringResultSchema = z.object({
-  type: z.literal('item_rules_authoring_result'),
-  action: z.string(),
-  requestId: z.string(),
-  ok: z.boolean(),
-  message: z.string().optional(),
-  itemId: z.string(),
-  revision: z.string().nullish(),
-  rules: z.array(z.object({
-    id: z.string(), enabled: z.boolean(), summary: z.string(), rule: z.record(z.string(), z.unknown()),
-  })).nullish(),
-  variables: z.array(z.object({
-    declaration: z.record(z.string(), z.unknown()), field: ruleFieldSchema, value: z.unknown(),
-  })).nullish(),
-  kinds: z.array(z.object({
-    kind: z.string(), role: z.enum(['trigger', 'condition', 'action']), label: z.string(), help: z.string(),
-    fields: z.array(ruleFieldSchema),
-  })).nullish(),
-  trace: z.array(z.string()).nullish(),
-  watching: z.boolean().optional(),
-});
 
-export type ItemRulesAuthoringResult = z.infer<typeof itemRulesAuthoringResultSchema>;
-
-export const itemsMessages = [itemRulesAuthoringResultSchema, itemInteractionResultSchema, itemSessionClosedSchema, itemUpsertSchema, itemRemoveSchema, itemActionsResultSchema, itemActionResultSchema, itemTransferTargetsSchema, itemHandTargetsSchema, itemPianoStatusSchema, itemElevatorStatusSchema, elevatorPositionSchema, elevatorPassengerSchema] as const;
+export const itemsMessages = [itemInteractionResultSchema, itemSessionClosedSchema, itemUpsertSchema, itemRemoveSchema, itemActionsResultSchema, itemActionResultSchema, itemTransferTargetsSchema, itemHandTargetsSchema, itemPianoStatusSchema, itemElevatorStatusSchema, elevatorPositionSchema, elevatorPassengerSchema] as const;
 
 export type ItemsMessage = z.infer<(typeof itemsMessages)[number]>;

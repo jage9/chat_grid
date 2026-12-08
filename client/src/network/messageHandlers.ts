@@ -83,7 +83,6 @@ type MessageHandlerDeps = {
   handleAdminUsersList: (message: Extract<IncomingMessage, { type: 'admin_users_list' }>) => void;
   handleAdminActionResult: (message: Extract<IncomingMessage, { type: 'admin_action_result' }>) => void;
   handleGridSettingsResult?: (message: Extract<IncomingMessage, { type: 'grid_settings_result' }>) => void;
-  handleItemRulesResult?: (message: Extract<IncomingMessage, { type: 'item_rules_authoring_result' }>) => void;
   handleSoundLibraryResult?: (message: Extract<IncomingMessage, { type: 'sound_library_result' }>) => void;
   setSoundLibrary?: (sounds: Extract<IncomingMessage, { type: 'sound_library_update' }>['sounds']) => void;
   handleItemTransferTargets: (message: Extract<IncomingMessage, { type: 'item_transfer_targets' }>) => void;
@@ -187,9 +186,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         break;
       case 'grid_settings_result':
         deps.handleGridSettingsResult?.(message);
-        break;
-      case 'item_rules_authoring_result':
-        deps.handleItemRulesResult?.(message);
         break;
       case 'item_transfer_targets':
         deps.handleItemTransferTargets(message);

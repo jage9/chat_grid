@@ -1,4 +1,4 @@
-import { type IncomingMessage } from '../../network/protocol';
+import { type IncomingMessage, type ItemInteractionAction } from '../../network/protocol';
 import { itemSessionKindSchema } from '../../network/domains/items';
 import { type WorldItem } from '../../state/gameState';
 import type { WorldChange } from '../../state/worldState';
@@ -105,6 +105,7 @@ export class ItemBehaviorRegistry {
       this.behaviors.push(createItemEmitterBehavior(deps, item => !this.plugins.get(item.type)?.ownsItemPlayback));
       const interaction = createInteractionBehavior(deps);
       this.behaviors.push(interaction);
+      this.openInteraction = interaction.open;
       for (const mode of interactionModes) this.modeOwners.set(mode, interaction);
       this.sessionOwners.set('interaction', { behavior: interaction, modes: interactionModes });
     } catch (error) {
@@ -112,6 +113,9 @@ export class ItemBehaviorRegistry {
       throw error;
     }
   }
+
+  /** Open a server-authored interaction view on an item, such as its rules. */
+  openInteraction: (itemId: string, action: ItemInteractionAction) => void = () => {};
 
   /** Include a package-specific detail in a property announcement when one applies. */
   formatPropertyEcho(previous: WorldItem, item: WorldItem, field: string, value: string): string {

@@ -42,7 +42,6 @@ import { climbCommand, resolveMainModeCommand, type MainModeCommand } from './in
 import { dispatchModeInput } from './input/modeDispatcher';
 import { createAdminController } from './input/adminController';
 import { createGridSettingsController } from './input/gridSettingsController';
-import { createItemRulesController } from './input/itemRulesController';
 import { createDoorControls } from './input/doorControls';
 import { createWorldBuilderController } from './input/worldBuilderController';
 import { setupKeyboardInputHandlers } from './input/keyboardController';
@@ -685,14 +684,10 @@ const gridSettingsController = createGridSettingsController({
   focusGrid: () => dom.canvas.focus({ preventScroll: true }),
   setReplaceTextOnNextType,
 });
-const itemRulesController = createItemRulesController({
-  state: ui, send: message => signaling.send(message), status: updateStatus,
-  blip: () => audio.sfxUiBlip(),
-  cue: success => { if (success) audio.sfxUiBlip(); else audio.sfxUiCancel(); },
-  back: () => { ui.mode = 'normal'; }, applyTextInputEdit,
-  focusGrid: () => dom.canvas.focus({ preventScroll: true }),
-  setReplaceTextOnNextType,
-});
+/** The grid presents an item's rules as an ordinary item interaction. */
+function openItemRules(itemId: string): void {
+  itemBehaviorRegistry.openInteraction(itemId, { id: 'rules.list', data: { fresh: '1' } });
+}
 const effectPreview = new EffectPreview(audio, updateStatus);
 let previewingMicrophone = false;
 const effectEditor = createEffectEditor({
@@ -816,7 +811,7 @@ const itemInteractionController = createItemInteractionController({
   itemPropertyLabel,
   useItem: (item) => useItem(item),
   pickupDropItem,
-  openRules: item => itemRulesController.open(item.id),
+  openRules: item => openItemRules(item.id),
   secondaryUseItem: (item) => secondaryUseItem(item),
   openConfirmation: (request) => confirmationController.open(request),
   closeConfirmation: request => confirmationController.close(request),
@@ -1270,7 +1265,6 @@ function textInputMaxLengthForMode(mode: typeof ui.mode): number | null {
   if (mode === 'soundLibrary') return soundLibrary.getTextEntry()?.maxLength ?? null;
   if (mode === 'adminRoleNameEdit') return adminController.getRoleNameTextEntry()?.maxLength ?? null;
   if (mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry()?.maxLength ?? null;
-  if (mode === 'itemRulesEdit') return itemRulesController.getTextEntry()?.maxLength ?? null;
   if (mode === 'checkpointLabel') return worldBuilderController.getEditingCheckpointMaxLength();
   const draftEditor = worldBuilderController.draftTextEditor(mode);
   if (draftEditor) return draftEditor.getEditingMaxLength();
@@ -1309,7 +1303,6 @@ function isTextEditingMode(mode: typeof ui.mode): boolean {
     (mode === 'soundLibrary' && soundLibrary.getTextEntry() !== null) ||
     mode === 'adminRoleNameEdit' ||
     mode === 'adminGridSettingsEdit' ||
-    mode === 'itemRulesEdit' ||
     mode === 'checkpointLabel' ||
     mode === 'worldBuilderPropertyEdit' ||
     mode === 'worldBuilderAmbianceEdit' ||
@@ -1821,7 +1814,6 @@ const onAppMessage = createOnMessageHandler({
   handleAdminUsersList,
   handleAdminActionResult,
   handleGridSettingsResult: message => gridSettingsController.result(message),
-  handleItemRulesResult: message => itemRulesController.result(message),
   handleItemTransferTargets,
   handleItemHandTargets,
   handleItemActions: itemActionRequests.handle,
@@ -1896,7 +1888,6 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
     if (!acceptWelcome(message, refreshClientIfVersionDiffers, () => signaling.send({ type: 'welcome_ready' }))) return;
     adminController.resetPendingLists();
     gridSettingsController.reset();
-    itemRulesController.reset();
     effectEditor.reset();
     coordinateEditor.reset();
     itemPropertyEditor.reset();
@@ -2343,7 +2334,7 @@ function itemContextActions(itemId: string | undefined) {
       if (!item) return;
       if (action === 'inspect') beginItemProperties(item, true);
       else if (action === 'edit') beginItemProperties(item);
-      else if (action === 'rules') itemRulesController.open(item.id);
+      else if (action === 'rules') openItemRules(item.id);
       else if (action === 'pickup' || action === 'drop') pickupDropItem(item);
       else if (action === 'use') useItem(item);
       else if (action === 'secondary_use') secondaryUseItem(item);
@@ -2817,8 +2808,6 @@ function handleModeInput(input: ModeInput): void {
       adminMenu: ({ code: currentCode, key: currentKey }) => handleAdminMenuModeInput(currentCode, currentKey),
       adminGridSettings: ({ code, key, ctrlKey }) => gridSettingsController.handleInput(code, key, ctrlKey),
       adminGridSettingsEdit: ({ code, key, ctrlKey }) => gridSettingsController.handleInput(code, key, ctrlKey),
-      itemRules: ({ code, key, ctrlKey }) => itemRulesController.handleInput(code, key, ctrlKey),
-      itemRulesEdit: ({ code, key, ctrlKey }) => itemRulesController.handleInput(code, key, ctrlKey),
       adminRoleList: ({ code: currentCode, key: currentKey }) => handleAdminRoleListModeInput(currentCode, currentKey),
       adminRolePermissionList: ({ code: currentCode, key: currentKey }) =>
         handleAdminRolePermissionListModeInput(currentCode, currentKey),
@@ -2885,7 +2874,6 @@ function getMobileTextEntry(): MobileTextEntry | null {
   if (ui.mode === 'doorKeypad') return doorControls.getKeypadTextEntry();
   if (ui.mode === 'doorSettingsEdit') return doorControls.getSettingsTextEntry();
   if (ui.mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry();
-  if (ui.mode === 'itemRulesEdit') return itemRulesController.getTextEntry();
   if (ui.mode === 'effectSelect') return effectEditor.getTextEntry();
   if (ui.mode === 'soundLibrary') return soundLibrary.getTextEntry();
   const maxLength = textInputMaxLengthForMode(ui.mode);

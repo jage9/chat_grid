@@ -61,7 +61,6 @@ from .items import (
     ItemDeletePacket,
     ItemDropPacket,
     ItemDuplicatePacket,
-    ItemRulesAuthoringPacket,
     ItemHandPacket,
     ItemHandTargetsPacket,
     ItemInteractionPacket,
@@ -131,7 +130,6 @@ ClientPacket = (
     | PingPacket
     | ItemAddPacket
     | ItemDuplicatePacket
-    | ItemRulesAuthoringPacket
     | ItemActionsPacket
     | ItemPickupPacket
     | ItemDropPacket
