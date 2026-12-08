@@ -58,9 +58,13 @@ async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone'
   await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText(saved);
   await page.keyboard.press('ArrowDown');
-  await expect(status(page)).toHaveText('Who, others');
-  await page.keyboard.press(who === 'actor' ? 'ArrowLeft' : 'ArrowRight');
-  await expect(status(page)).toHaveText(who);
+  await expect(status(page)).toHaveText('Who, everyone');
+  if (who === 'actor') {
+    await page.keyboard.press('ArrowLeft');
+    await expect(status(page)).toHaveText('others');
+    await page.keyboard.press('ArrowLeft');
+    await expect(status(page)).toHaveText('actor');
+  }
   // Where reaches nobody else when only the actor reads it, so it is not offered.
   await page.keyboard.press('ArrowDown');
   await expect(status(page)).toHaveText(who === 'actor' ? 'Remove' : 'Where, nearby');

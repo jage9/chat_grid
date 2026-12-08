@@ -4,8 +4,11 @@ The wheel and dice item types were retired once rules could do their work.
 A world saved before then still holds records of those types; they load as
 the matching preset, keeping their wording, sounds, choices and any rules
 their builders added. Signs become the Sign preset with their text in its
-shown text variable. Every other record with rules has them validated here.
-Remove the conversions once no such saves remain.
+shown text variable. Radios used to switch themselves and announce it with
+use text; they gain the Switch rule here, worded as their use text was. Say
+actions saved with one `to` audience get the matching Who and Where. Every
+other record with rules has them validated here. Remove the conversions
+once no such saves remain.
 """
 
 from __future__ import annotations
@@ -34,10 +37,13 @@ def upgrade_legacy_item(record: PersistedWorldItem) -> PersistedWorldItem:
         params = _dice(record.params)
     elif record.type == "sign":
         params = _sign(record.params)
+    elif record.type == "radio_station" and "useTextSelf" in record.params:
+        params = _radio(record.params)
     elif "rules" in record.params or "ruleVariables" in record.params:
         params = deepcopy(record.params)
     else:
         return record
+    _say_audiences(params.get("rules", []), str(record.params.get("useTextScope", "")))
     # Validated rules run and open in the editor; raw ones stop both.
     params["rules"] = validate_rules(params.get("rules", []))
     params["ruleVariables"] = validate_variables(params.get("ruleVariables", []))
@@ -95,4 +101,45 @@ def _dice(old: dict[str, Any]) -> dict[str, Any]:
 def _sign(old: dict[str, Any]) -> dict[str, Any]:
     params = _base("sign", old)
     params["ruleVariables"][0]["initial"] = str(old.get("text", ""))
+    return params
+
+
+def _say_audiences(rules: object, use_text_scope: str) -> None:
+    """Give each Say saved with a `to` audience the same readers as Who and Where."""
+    if not isinstance(rules, list):
+        return
+    # Others reached wherever the item's own use text did.
+    others = {"region": "region", "everyone": "grid"}.get(use_text_scope, "nearby")
+    audiences = {
+        "actor": ("actor", "nearby"),
+        "others": ("others", others),
+        "nearby": ("everyone", "nearby"),
+        "region": ("everyone", "region"),
+        "everyone": ("everyone", "grid"),
+    }
+    for entry in rules:
+        actions = entry.get("actions") if isinstance(entry, dict) else None
+        for part in actions if isinstance(actions, list) else []:
+            args = part.get("args") if isinstance(part, dict) else None
+            if part.get("kind") == "say" and isinstance(args, dict) and "to" in args:
+                args["who"], args["where"] = audiences.get(
+                    args.pop("to"), ("everyone", "nearby")
+                )
+
+
+def _radio(old: dict[str, Any]) -> dict[str, Any]:
+    from .items.types.radio_station.definition import SWITCH_RULE
+
+    params = deepcopy(old)
+    rule = deepcopy(SWITCH_RULE)
+    scope = str(params.pop("useTextScope", "everyone"))
+    says = [part for part in rule["actions"] if part["kind"] == "say"]
+    for action, key in zip(says, ("useTextSelf", "useTextOthers")):
+        text = params.pop(key, None)
+        if text is not None:
+            action["args"]["text"] = str(text)
+    says[1]["args"]["where"] = {"nearby": "nearby", "region": "region"}.get(
+        scope, "grid"
+    )
+    params["rules"] = [rule, *params.get("rules", [])]
     return params

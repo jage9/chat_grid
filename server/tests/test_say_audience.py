@@ -81,3 +81,85 @@ def test_widgets_have_no_use_text_fields(world: World):
     widget = world.server.item_service.default_item(actor, "widget")
     ids = {row["id"] for row in editor_fields(widget)}
     assert not ids & {"useTextSelf", "useTextOthers", "useTextScope"}
+
+
+def load(tmp_path, *records):
+    import json
+
+    from app.item_service import ItemService
+
+    from .test_legacy_wheel_dice import record
+
+    state_file = tmp_path / "items.json"
+    state_file.write_text(
+        json.dumps([record(*entry) for entry in records]), encoding="utf-8"
+    )
+    return ItemService(state_file=state_file).items
+
+
+def audiences(item) -> list[tuple]:
+    return [
+        (part["args"]["text"], part["args"]["who"], part["args"]["where"])
+        for entry in item.params["rules"]
+        for part in entry["actions"]
+        if part["kind"] == "say"
+    ]
+
+
+def test_saved_say_actions_keep_their_readers(tmp_path):
+    def says(*targets):
+        return [{"kind": "say", "args": {"text": to, "to": to}} for to in targets]
+
+    items = load(
+        tmp_path,
+        (
+            "bell",
+            "widget",
+            {
+                "useTextScope": "region",
+                "rules": [
+                    {
+                        "id": "r",
+                        "when": {"kind": "used"},
+                        "actions": says("actor", "others", "nearby", "everyone"),
+                    }
+                ],
+            },
+        ),
+        (
+            "plain",
+            "widget",
+            {"rules": [rule([{"kind": "say", "args": {"text": "x"}}])]},
+        ),
+    )
+    assert audiences(items["bell"]) == [
+        ("actor", "actor", "nearby"),
+        # Others reached wherever the item's own use text did.
+        ("others", "others", "region"),
+        ("nearby", "everyone", "nearby"),
+        ("everyone", "everyone", "grid"),
+    ]
+    # A Say without a recorded audience reaches everyone nearby, as before.
+    assert audiences(items["plain"]) == [("x", "everyone", "nearby")]
+
+
+def test_saved_radios_gain_their_switch_rule_once(tmp_path):
+    old = {
+        "enabled": True,
+        "useTextSelf": "You tune {item} {result}.",
+        "useTextOthers": "{actor} tunes {item} {result}.",
+        "useTextScope": "nearby",
+        "rules": [rule([{"kind": "say", "args": {"text": "Own.", "to": "actor"}}])],
+    }
+    items = load(
+        tmp_path, ("old", "radio_station", old), ("new", "radio_station", {"rules": []})
+    )
+    radio = items["old"]
+    assert [entry["id"] for entry in radio.params["rules"]] == ["switch", "r1"]
+    assert audiences(radio)[:2] == [
+        ("You tune {item} {result}.", "actor", "nearby"),
+        ("{actor} tunes {item} {result}.", "others", "nearby"),
+    ]
+    assert "useTextSelf" not in radio.params
+    # A radio saved after this change keeps the rules it was saved with.
+    assert items["new"].params["rules"] == []

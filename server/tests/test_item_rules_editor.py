@@ -107,7 +107,8 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
         "Welcome, {actor}."
     )
     labels = [row.label for row in editor.view.rows]
-    assert "Who, others" in labels and "Where, nearby" in labels
+    assert "Who, everyone" in labels and "Where, nearby" in labels
+    assert (await editor.adjust("Who", "previous")).message == "others"
     assert (await editor.adjust("Who", "previous")).message == "actor"
     # Where changes nothing for the actor alone, so it is not offered.
     assert not any(row.label.startswith("Where") for row in editor.view.rows)
@@ -206,7 +207,6 @@ async def test_leaving_a_changed_draft_asks_first_and_test_and_watch_trace(
     await editor.send(editor.view.back)
     await editor.choose("Add action")
     await editor.type_into("Text", "Hands free")
-    await editor.adjust("Who", "next")
     await editor.send(editor.view.back)
     await editor.choose("Save rule")
 
@@ -362,15 +362,15 @@ async def test_parts_and_variables_move_from_their_actions_menu(world: World):
         await editor.choose("Add action")
         await editor.type_into("Text", text)
         await editor.send(editor.view.back)
-    moved = await editor.menu("Then: say to others nearby: B", "up")
+    moved = await editor.menu("Then: say to everyone nearby: B", "up")
     assert moved.message == "Moved to 1."
     assert moved.view.focus == "actions:0"
     then = [r.label for r in moved.view.rows if r.label.startswith("Then")]
     assert [label[-1] for label in then] == ["B", "A"]
-    await editor.choose("Then: say to others nearby: B")
+    await editor.choose("Then: say to everyone nearby: B")
     assert not any(r.label.startswith("Move") for r in editor.view.rows)
     await editor.send(editor.view.back)
-    removed = await editor.menu("Then: say to others nearby: A", "remove")
+    removed = await editor.menu("Then: say to everyone nearby: A", "remove")
     assert removed.message == "Removed."
     await editor.choose("Save rule")
     assert [a["args"]["text"] for a in item.params["rules"][0]["actions"]] == ["B"]

@@ -59,7 +59,7 @@ Rules let an item respond in new ways without a new item type. A rule reads "whe
   - **Once per person**: once per visit (until logout), once every so many minutes, or ever. A turn is used only when the rule's actions run.
   - **Is owner**: the player owns the item.
 - **Actions** run in order.
-  - **Say**: send text. **Who** chooses the readers: **actor** is only the player who caused the rule, **others** is everyone in range except that player and **everyone** includes them. **Where** sets the range for others and everyone: **nearby** players within the item's sound range (its emit range), the **region** the item is in (nearby players outside every region) or the whole **grid**. Where is not offered for actor. Each reader gets the line once. Text can include `{actor}`, `{item}`, `{result}`, `{description}` (the item's description) and `{var:name}`.
+  - **Say**: send text. **Who** chooses the readers: **actor** is only the player who caused the rule, **others** is everyone in range except that player and **everyone**, the default, includes them. **Where** sets the range for others and everyone: **nearby** players within the item's sound range (its emit range), the **region** the item is in (nearby players outside every region) or the whole **grid**. Where is not offered for actor. Each reader gets the line once. Text can include `{actor}`, `{item}`, `{result}`, `{description}` (the item's description) and `{var:name}`.
   - **Play sound**: play a library sound from the item. **Volume** is a percent of the sound's library volume, 100 by default.
   - **Set variable**: set a variable, or add to a number. The value can include placeholders.
   - **Switch setting**: turn one of the item's own on/off settings on or off, or flip it, such as a radio's **Enabled** or a widget's **On**. The change goes through the same checks as an edit in the item's properties, and players see it right away. Later actions read the new state, `on` or `off`, as `{result}`.
@@ -143,7 +143,7 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
   - `directional=true`
 
 ### Use
-- `use` runs the radio's starting **Switch** rule: it flips `enabled`, tells the user privately and tells everyone else on the grid. Edit the rule to change its wording or reach.
+- `use` runs the radio's starting **Switch** rule: it flips `enabled`, tells the user privately and tells everyone else on the grid. Edit the rule to change its wording or reach. Radios saved before this rule existed gain it when the grid loads, using their old use text.
 - `secondary use` reports now-playing metadata (`Playing <song> from <station>`), or `<title> is off` when disabled.
 - A radio with a playlist offers Next station or track, Previous station or track, Repeat, and Shuffle in its item actions. These are shared controls for anyone who can operate the radio. Other radios can use the same playlist with their own selections.
 

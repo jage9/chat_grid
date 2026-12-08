@@ -105,7 +105,7 @@ KINDS = (
                 "tooltip": "Actor reads it alone: the person who caused the rule. Others reaches everyone in range except that person. Everyone includes them.",
                 "valueType": "list",
                 "options": ["actor", "others", "everyone"],
-                "default": "others",
+                "default": "everyone",
             },
             {
                 "id": "where",
