@@ -100,12 +100,10 @@ describe('TeleportTransitionController', () => {
     });
 
     controller.handle(startEvent);
-    expect(controller.destination()).toEqual({ x: 20, y: 30, z: 2 });
     controller.handle({ ...startEvent, phase: 'cancel' });
     controller.handle(completeEvent);
 
     expect(controller.isActive()).toBe(false);
-    expect(controller.destination()).toBeNull();
     expect(setGain).toHaveBeenLastCalledWith(1, 0);
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onComplete).not.toHaveBeenCalled();
@@ -140,7 +138,6 @@ describe('TeleportTransitionController', () => {
     controller.reset();
 
     expect(controller.isActive()).toBe(false);
-    expect(controller.destination()).toBeNull();
     expect(setGain).toHaveBeenLastCalledWith(1, 0);
   });
 });

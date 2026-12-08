@@ -113,7 +113,11 @@ function installMedia(prepare?: (element: TestMedia) => void) {
   return { audio, elements, sources };
 }
 
-function setupItemAudio(audio: AudioEngine, audioPreparation?: () => AudioPreparation | null) {
+function setupItemAudio(
+  audio: AudioEngine,
+  audioPreparation?: () => AudioPreparation | null,
+  itemAcousticMix: (id: string) => { gain: number; lowpassHz: number } = () => ({ gain: 1, lowpassHz: 20_000 }),
+) {
   const state = createInitialState();
   state.session.setConnected(true);
   state.player.applyPosition({ ...state.player.snapshot, ...listener });
@@ -125,7 +129,7 @@ function setupItemAudio(audio: AudioEngine, audioPreparation?: () => AudioPrepar
     audioPreparation,
     isSessionRunning: () => state.session.running,
     resolveSoundUrl: (url: string) => url,
-    itemAcousticMix: () => ({ gain: 1, lowpassHz: 20_000 }),
+    itemAcousticMix,
   } as unknown as ItemBehaviorDeps);
   const owners = () => [...sourceRegistry(context.audio()).sources.values()].map(source => source.ownerId).sort();
   return { state, registry, owners, updateStatus };
@@ -230,38 +234,93 @@ it('visits only nearby playback candidates on a movement refresh in a 608-item w
   }
 });
 
-it('opens a planned teleport destination early, keeps playing sources and skips unplanned route sources', async () => {
-  const { audio, elements } = installMedia();
+it('plays prepared route sources as a teleport passes them, including one that starts late', async () => {
+  const starts = new Map<TestMedia, () => void>();
+  const { audio, elements } = installMedia(element => {
+    element.play = vi.fn(() => new Promise<void>(resolve => starts.set(element, () => { element.paused = false; resolve(); })));
+  });
+  const media = new Map<TestMedia, Node>();
+  Object.assign(context, { createMediaElementSource: (element: TestMedia) => {
+    const source = new Node(context, 'media');
+    media.set(element, source);
+    return source;
+  } });
+  const store = new WorldAcousticStore();
   let preparation: AudioPreparation | null = null;
-  const { state, registry, owners } = setupItemAudio(audio, () => preparation);
+  const { state, registry, owners } = setupItemAudio(audio, () => preparation, id => store.mix(id));
   const place = (id: string, x: number) => ({ ...item(id, 'widget', { emitSound: `/${id}.ogg` }), x });
-  for (const source of [place('origin', 1), place('passing', 50), place('destination', 101)]) state.world.upsert('items', source);
+  for (const source of [place('origin', 1), place('edge', 18), place('passing', 50), place('brief', 75), place('destination', 101)]) {
+    state.world.upsert('items', source);
+  }
+  const plan = (id: string, x: number) => ({ id: itemAudioId(id), x, y: 0, z: 0, acousticZoneId: 'floor:0', gain: 1, lowpassHz: 20_000, barriers: [] });
+  const element = (id: string) => elements.find(candidate => candidate.src.includes(`/${id}.ogg`));
+  const gain = (id: string) => path(media.get(element(id)!)!, context.destination)!.reduce((total, node) => total * node.gain.value, 1);
+  const moveTo = async (x: number) => {
+    state.player.applyPosition({ ...state.player.snapshot, x });
+    await registry.refreshAudio(true);
+    audio.updateSpatialSamples(state.player.snapshot);
+  };
+  store.apply({ type: 'world_acoustics', reset: true, upserts: [plan('origin', 1)], removedIds: [] });
   await registry.refreshAudio(true);
-  expect(owners()).toEqual(['origin']);
+  // The edge source is preloaded at the origin, but out of the grid's range there.
+  expect(owners()).toEqual(['edge', 'origin']);
 
-  // The grid planned the destination, but not the source the trip passes quickly.
-  preparation = { points: [{ ...listener, x: 100 }], planned: id => id === 'item:destination' };
-  await registry.refreshAudio(true);
-  expect(owners()).toEqual(['destination', 'origin']);
-  state.player.applyPosition({ ...state.player.snapshot, x: 50 });
-  await registry.refreshAudio(true);
-  expect(owners()).toEqual(['destination']);
+  // The grid plans every source on the route and prepares only those heard for long enough.
+  store.apply({ type: 'world_acoustics', reset: false, removedIds: [],
+    upserts: [plan('edge', 18), plan('passing', 50), plan('brief', 75), plan('destination', 101)],
+    preparedIds: [itemAudioId('passing'), itemAudioId('destination')] });
+  preparation = { ids: store.preparedIds };
+  await moveTo(0);
+  expect(owners()).toEqual(['destination', 'edge', 'origin', 'passing']);
+  expect(gain('passing')).toBe(0);
+  for (const [media, start] of starts) if (media !== element('passing')) start();
 
-  // Arrival reuses the prepared element instead of reopening the stream.
-  state.player.applyPosition({ ...state.player.snapshot, x: 100 });
+  // The already-loaded edge source is audible on a brief crossing.
+  await moveTo(18);
+  expect(gain('edge')).toBeGreaterThan(0);
+
+  // A prepared source whose playback starts late joins without a restart.
+  const passing = element('passing')!;
+  await moveTo(50);
+  expect(passing.paused).toBe(true);
+  expect(gain('passing')).toBeGreaterThan(0);
+  starts.get(passing)!();
+  await moveTo(51);
+  expect(passing.paused).toBe(false);
+  expect(passing.play).toHaveBeenCalledOnce();
+  expect(gain('passing')).toBeGreaterThan(0);
+
+  // An unprepared source on the route is not opened, even in range.
+  await moveTo(75);
+  expect(owners()).toEqual(['destination', 'passing']);
+  expect(gain('passing')).toBe(0);
+
+  // Arrival keeps the prepared destination element and releases the rest.
+  await moveTo(101);
   preparation = null;
   await registry.refreshAudio(true);
   expect(owners()).toEqual(['destination']);
-  expect(elements).toHaveLength(2);
+  expect(gain('destination')).toBeGreaterThan(0);
+  expect(element('destination')!.play).toHaveBeenCalledOnce();
+  expect(elements).toHaveLength(4);
+  registry.resetWorld();
+});
 
-  // Cancelling at the origin releases whatever was prepared.
-  state.player.applyPosition({ ...state.player.snapshot, x: 0 });
-  preparation = { points: [{ ...listener, x: 100 }], planned: () => true };
+it('releases prepared sources when a teleport is cancelled or the world is reset', async () => {
+  const { audio } = installMedia();
+  let preparation: AudioPreparation | null = { ids: new Set([itemAudioId('destination')]) };
+  const { state, registry, owners } = setupItemAudio(audio, () => preparation);
+  state.world.upsert('items', { ...item('destination', 'widget', { emitSound: '/destination.ogg' }), x: 101 });
   await registry.refreshAudio(true);
-  expect(owners()).toEqual(['destination', 'origin']);
+  expect(owners()).toEqual(['destination']);
   preparation = null;
   await registry.refreshAudio(true);
-  expect(owners()).toEqual(['origin']);
+  expect(owners()).toEqual([]);
+
+  const store = new WorldAcousticStore();
+  store.apply({ type: 'world_acoustics', reset: false, upserts: [], removedIds: [], preparedIds: [itemAudioId('destination')] });
+  store.apply({ type: 'world_acoustics', reset: true, upserts: [], removedIds: [] });
+  expect(store.preparedIds.size).toBe(0);
   registry.resetWorld();
 });
 

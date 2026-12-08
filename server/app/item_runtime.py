@@ -147,7 +147,7 @@ class ItemAudioAdmission(Protocol):
         destination: tuple[int, int, int],
         duration_ms: int,
         travel: bool,
-    ) -> object | None:
+    ) -> object:
         """Plan a teleport's destination and route sources without moving the listener."""
         ...
 
@@ -624,11 +624,12 @@ class ItemRuntime:
     ) -> None:
         """Send destination and route acoustic plans before a teleport starts."""
 
-        packet = self.host.world_acoustics.prepare_route(
-            client, origin, destination, duration_ms, travel
+        await self.delivery.send(
+            client,
+            self.host.world_acoustics.prepare_route(
+                client, origin, destination, duration_ms, travel
+            ),
         )
-        if packet is not None:
-            await self.delivery.send(client, packet)
 
     def client_has_permission(self, client: ClientConnection, key: str) -> bool:
         """Return whether a client has one item-related permission."""

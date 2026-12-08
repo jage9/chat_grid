@@ -120,38 +120,58 @@ class _Entry:
         )
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Route:
     """Presentation points of one in-flight teleport; never an authoritative position."""
 
     destination: AcousticPoint
     samples: tuple[AcousticPoint, ...] = ()
     sample_ms: float = 0.0
+    _admissions: dict[
+        str,
+        tuple[WorldAudioSource, tuple[AcousticPoint, AcousticPoint, bool] | None],
+    ] = field(default_factory=dict)
 
     def admission(
         self, source: WorldAudioSource
-    ) -> tuple[AcousticPoint, AcousticPoint] | None:
-        """Return the listener and source points that prepare one source, if any.
+    ) -> tuple[AcousticPoint, AcousticPoint, bool] | None:
+        """Return the listener and source points the trip hears a source from, if any.
 
-        Destination sources are always prepared. A source along a travel route
-        is prepared only when the route stays in its range long enough to hear.
+        The flag says whether the trip hears it long enough to open it in advance:
+        always at the destination, and along a route for ``MIN_ROUTE_DWELL_MS``.
+        A brief crossing still gets a plan, so a source already playing stays audible.
         """
+        cached = self._admissions.get(source.id)
+        if cached is not None and cached[0] is source:
+            return cached[1]
+        result: tuple[AcousticPoint, AcousticPoint, bool] | None
         position = source.admission_point(self.destination)
         if position is not None:
-            return self.destination, position
-        admitted = [
-            (point, position)
-            for point in self.samples
-            if (position := source.admission_point(point)) is not None
-        ]
-        if len(admitted) * self.sample_ms < MIN_ROUTE_DWELL_MS:
-            return None
-        return min(
-            admitted,
-            key=lambda pair: dist(
-                (pair[0].x, pair[0].y, pair[0].z), (pair[1].x, pair[1].y, pair[1].z)
-            ),
-        )
+            result = (self.destination, position, True)
+        else:
+            admitted = [
+                (point, position)
+                for point in self.samples
+                if (position := source.admission_point(point)) is not None
+            ]
+            nearest = min(
+                admitted,
+                key=lambda pair: dist(
+                    (pair[0].x, pair[0].y, pair[0].z),
+                    (pair[1].x, pair[1].y, pair[1].z),
+                ),
+                default=None,
+            )
+            result = (
+                None
+                if nearest is None
+                else (
+                    *nearest,
+                    len(admitted) * self.sample_ms >= MIN_ROUTE_DWELL_MS,
+                )
+            )
+        self._admissions[source.id] = (source, result)
+        return result
 
 
 @dataclass
@@ -217,6 +237,8 @@ class WorldAcoustics:
         )
 
     def _load(self) -> None:
+        # A restored world replaces the sources any in-flight preparation named.
+        self.routes.clear()
         self.catalog = WorldAudioCatalog()
         self.entries.clear()
         self.private_sources.clear()
@@ -623,7 +645,7 @@ class WorldAcoustics:
             if position is None and source is not None and route is not None:
                 prepared = route.admission(source)
                 if prepared is not None:
-                    listener_point, position = prepared
+                    listener_point, position, _lasting = prepared
             if position is None:
                 if identity in entries:
                     self._remove_entry(listener.id, identity)
@@ -685,10 +707,13 @@ class WorldAcoustics:
         destination: tuple[int, int, int],
         duration_ms: int,
         travel: bool,
-    ) -> WorldAcousticsPacket | None:
-        """Plan destination sources, and a travel route's lasting ones, before a teleport.
+    ) -> WorldAcousticsPacket:
+        """Plan the sources a teleport will hear and name those to open in advance.
 
-        The listener's canonical position and admission are unchanged. Its next
+        Every source heard at the destination or along a travel route gets a plan.
+        ``preparedIds`` lists the ones the browser should open now: destination
+        sources, and route sources the trip stays near long enough to hear. The
+        listener's canonical position and admission are unchanged. Its next
         position commit, at arrival or cancellation, withdraws what it no longer hears.
         """
         self._ensure_loaded()
@@ -714,7 +739,21 @@ class WorldAcoustics:
             )
             candidates = self.catalog.volumes.intersecting(path_bounds(samples[0], end))
         self.dirty.setdefault(listener.id, {}).update(dict.fromkeys(candidates, True))
-        return self.project(listener, None)
+        route = self.routes[listener.id]
+        point = acoustic_point(listener)
+        prepared = sorted(
+            identity
+            for identity in candidates
+            if (source := self.catalog.sources.get(identity)) is not None
+            and source.admission_point(point) is None
+            and (admission := route.admission(source)) is not None
+            and admission[2]
+        )
+        packet = self.project(listener, None) or WorldAcousticsPacket(
+            upserts=[], removedIds=[]
+        )
+        packet.preparedIds = prepared
+        return packet
 
     def environment_id(self, point: AcousticPoint) -> str | None:
         """Share indexed selections across world, microphone and local-feedback adapters."""

@@ -501,6 +501,7 @@ async def test_fade_plans_destination_before_start_and_cancel_withdraws_it(
         if isinstance(p, WorldAcousticsPacket)
     ]
     assert [source.id for plan in plans for source in plan.upserts] == [source]
+    assert [plan.preparedIds for plan in plans] == [[source]]
     assert (client.x, client.y, client.z) == (5, 6, 0)
 
     await sleep.wait_for_call(1)

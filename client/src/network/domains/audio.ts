@@ -49,6 +49,7 @@ export const worldAcousticsSchema = z.object({
     x: z.number().finite(), y: z.number().finite(), z: z.number().finite(), acousticZoneId: z.string(),
   })),
   removedIds: z.array(z.string()),
+  preparedIds: z.array(z.string()).nullish(),
 });
 
 export type WorldAcousticsMessage = z.infer<typeof worldAcousticsSchema>;

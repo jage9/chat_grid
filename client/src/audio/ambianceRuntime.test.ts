@@ -240,14 +240,14 @@ describe('AmbianceRuntime', () => {
     runtime.cleanup();
   });
 
-  it('starts a planned teleport destination silently and joins it on arrival without restarting', async () => {
+  it('starts a prepared teleport destination silently and joins it on arrival without restarting', async () => {
     const context = new FakeAudioContext();
     const mediaInstall = installMedia();
     const runtime = new AmbianceRuntime(makeAudio(context), () => ({ gain: 1, lowpassHz: 20_000 }));
     runtime.setTypes([{ id: 'water', title: 'Water', url: '/sounds/water.ogg' }, { id: 'wind', title: 'Wind', url: '/sounds/wind.ogg' }]);
     const destination = region();
     const passing = region({ id: 'region-b', soundId: 'wind', startX: 12, endX: 14 });
-    const preparation = { points: [listener()], planned: (id: string) => id === 'ambiance:region-a' };
+    const preparation = { ids: new Set(['ambiance:region-a']) };
 
     runtime.update([destination, passing], listener({ x: 30 }), true, preparation);
     await Promise.resolve();
@@ -256,7 +256,7 @@ describe('AmbianceRuntime', () => {
     const gain = (context.gains.find(node => (node as unknown as { gain: FakeParam }).gain.setTargetAtTime.mock.calls.length) as unknown as { gain: FakeParam }).gain;
     expect(gain.value).toBe(0);
 
-    // The grid did not plan the region the trip passes, so it is not opened.
+    // The grid did not prepare the region the trip passes, so it is not opened.
     runtime.update([destination, passing], listener({ x: 13 }), true, preparation);
     expect(mediaInstall.media).toHaveLength(1);
 

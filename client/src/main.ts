@@ -1377,14 +1377,9 @@ function stopTeleportLoopAudio(): void {
   activeTeleportLoopStop = null;
 }
 
-/** Prepare the active teleport's destination with the sources the grid planned for it. */
+/** Open the sources the grid prepared for the active teleport. */
 function teleportAudioPreparation(): AudioPreparation | null {
-  const destination = teleportTransition.destination();
-  if (!destination) return null;
-  return {
-    points: [{ ...destination, acousticZoneId: `floor:${destination.z}` }],
-    planned: id => worldAcousticStore.planned(id),
-  };
+  return teleportTransition.isActive() ? { ids: worldAcousticStore.preparedIds } : null;
 }
 
 /** Use the moving listener for presentation while the server owns the player's square. */

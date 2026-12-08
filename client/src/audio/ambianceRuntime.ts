@@ -214,10 +214,9 @@ export class AmbianceRuntime {
     for (const region of ambiances) {
       if (!region || typeof region.id !== 'string') continue;
       const type = this.soundType(region.soundId);
-      const planned = !preparation || preparation.planned(ambianceAudioId(region.id));
-      if (type && preparation && planned && !isAmbianceAudibleAt(region, listener)
-        && preparation.points.some(point => isAmbianceAudibleAt(region, point))) {
-        // Start a planned destination or route region silently; spatial mixing takes over on approach.
+      const prepared = preparation?.ids.has(ambianceAudioId(region.id)) ?? false;
+      if (type && prepared && !isAmbianceAudibleAt(region, listener)) {
+        // Start a prepared destination or route region silently; spatial mixing takes over on approach.
         const output = this.ensureOutput(region, type);
         if (!output) continue;
         activeIds.add(region.id);
@@ -247,8 +246,8 @@ export class AmbianceRuntime {
       }
 
       activeIds.add(region.id);
-      // During a teleport, open only regions the grid planned for the trip.
-      if (!planned && !this.outputs.has(region.id)) continue;
+      // During a teleport, open only the regions the grid prepared for the trip.
+      if (preparation && !prepared && !this.outputs.has(region.id)) continue;
       const output = this.ensureOutput(region, type);
       if (!output) continue;
       output.silentUntil = undefined;

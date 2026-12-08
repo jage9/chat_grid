@@ -259,29 +259,31 @@ def _emitter(world, actor, x, y, z=0):
     return item_source_id(item.id)
 
 
-def _planned_before_start(world, actor):
+def _sent_before_start(world, actor):
     packets = world.transport.packets_to(actor)
     start = next(
         index
         for index, packet in enumerate(packets)
         if isinstance(packet, TeleportTransitionPacket) and packet.phase == "start"
     )
-    return {
-        source.id: source
+    [preparation] = [
+        packet
         for packet in packets[:start]
-        if isinstance(packet, WorldAcousticsPacket)
-        for source in packet.upserts
-    }
+        if isinstance(packet, WorldAcousticsPacket) and packet.preparedIds is not None
+    ]
+    return {source.id: source for source in preparation.upserts}, set(
+        preparation.preparedIds
+    )
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("target_x", "passing_heard"),
+    ("target_x", "opens_passing"),
     [(65, True), (245, False)],
-    ids=["three-second-route-hears-passing-source", "fast-route-skips-it"],
+    ids=["three-second-route-opens-passing-source", "fast-route-only-plans-it"],
 )
-async def test_travel_prepares_destination_and_lasting_route_sources(
-    make_world, target_x, passing_heard
+async def test_travel_plans_route_sources_and_opens_only_lasting_ones(
+    make_world, target_x, opens_passing
 ):
     world = make_world(grid_size=300)
     actor = world.join("Actor", x=5, y=5)
@@ -296,13 +298,14 @@ async def test_travel_prepares_destination_and_lasting_route_sources(
     assert (await request(world, actor, "user", target.id)).ok
     await sleep.wait_for_call(1)
     assert sleep.calls == [3.0]
-    planned = _planned_before_start(world, actor)
-    assert destination in planned and origin not in planned
-    assert (passing in planned) is passing_heard
+    planned, prepared = _sent_before_start(world, actor)
+    # A brief crossing still gets a plan, so a source already playing stays audible.
+    assert destination in planned and passing in planned and origin not in planned
+    assert planned[passing].gain > 0
+    # Only sources heard long enough are opened in advance.
+    assert prepared == ({destination, passing} if opens_passing else {destination})
     # Canonical position is untouched; the passing plan is traced from the route.
     assert (actor.x, actor.y) == (5, 5)
-    if passing_heard:
-        assert planned[passing].gain > 0
 
     sleep.release_next()
     await _wait_for_transition_end(world.server, actor)
