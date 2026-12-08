@@ -369,7 +369,7 @@ def run_mount(mount, build):
                     received = receive(visitor, "chat_message")
                     while received.get("message") != "Compose two-client test":
                         received = receive(visitor, "chat_message")
-                    send(admin, "item_add", itemType="dice")
+                    send(admin, "item_add", itemType="widget")
                     result = receive(admin, "item_action_result")
                     assert result["ok"], result
                     item_id = result["itemId"]
