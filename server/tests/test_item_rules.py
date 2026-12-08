@@ -657,3 +657,66 @@ async def test_turnstile_runs_only_for_people_entering_from_one_side(world: Worl
         "Walker leaves.",
         "Walker enters.",
     ]
+
+
+async def test_wait_lets_go_of_the_world_gate_and_stops_after_an_edit(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    engine = world.server.item_runtime.rules
+    waiting = asyncio.Event()
+    resume = asyncio.Event()
+
+    async def held_sleep(_seconds: float) -> None:
+        waiting.set()
+        await resume.wait()
+
+    engine.sleep = held_sleep
+    wait = {"kind": "wait", "args": {"seconds": 2}}
+    item = place(
+        world, owner, rules=[rule([say("Ding."), wait, say("Dong.")], rule_id="bell")]
+    )
+    world.transport.clear()
+    world.server.item_runtime.item_last_use_ms.clear()
+    await world.server._handle_message(
+        owner, json.dumps({"type": "item_use", "itemId": item.id})
+    )
+    await asyncio.wait_for(waiting.wait(), 1)
+    # A restore can take the gate while the rule waits.
+    async with asyncio.timeout(1):
+        async with world.server._world_gate.operation(exclusive=True):
+            pass
+    resume.set()
+    await engine.settle()
+    assert chat(world, owner)[-2:] == ["Ding.", "Dong."]
+
+    # Editing the rule during the wait stops the rest of it.
+    waiting.clear()
+    resume.clear()
+    world.transport.clear()
+    world.server.item_runtime.item_last_use_ms.clear()
+    await world.server._handle_message(
+        owner, json.dumps({"type": "item_use", "itemId": item.id})
+    )
+    await asyncio.wait_for(waiting.wait(), 1)
+    item.params["rules"] = [rule([say("Ding.")], rule_id="bell", author=owner.user_id)]
+    resume.set()
+    await engine.settle()
+    assert "Dong." not in chat(world, owner)
+
+
+async def test_pick_random_and_roll_set_the_result(world: World, monkeypatch):
+    from app.item_rules.kinds import actions
+
+    owner = world.join("Owner", x=20, y=20)
+    monkeypatch.setattr(actions.random, "choice", lambda choices: choices[-1])
+    monkeypatch.setattr(actions.random, "randint", lambda low, high: high)
+    pick = {"kind": "pick_random", "args": {"choices": "red, , blue"}}
+    roll = {"kind": "roll", "args": {"count": 2, "sides": 6}}
+    item = place(
+        world,
+        owner,
+        useTextOthers="",
+        rules=[rule([pick, say("Picked {result}."), roll, say("Rolled {result}.")])],
+    )
+    world.transport.clear()
+    await use(world, owner, item)
+    assert chat(world, owner)[-2:] == ["Picked blue.", "Rolled 12."]

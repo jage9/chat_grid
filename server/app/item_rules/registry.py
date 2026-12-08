@@ -28,6 +28,8 @@ class RuleContext:
     rule: Mapping[str, Any]
     actor: ClientConnection | None
     values: dict[str, str] = field(default_factory=dict)
+    # Waits this long without holding the world gate; set for owned firings.
+    pause: Callable[[float], Awaitable[None]] | None = None
 
 
 @dataclass(frozen=True)

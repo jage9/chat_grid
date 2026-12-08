@@ -103,7 +103,14 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
     )
     assert (await editor.adjust("To", "previous")).message == "actor"
     kinds = await editor.choose("Kind")
-    assert [r.label for r in kinds.view.rows] == ["Say", "Play sound", "Set variable"]
+    assert [r.label for r in kinds.view.rows] == [
+        "Say",
+        "Play sound",
+        "Set variable",
+        "Wait",
+        "Pick random",
+        "Roll dice",
+    ]
     await editor.send(kinds.view.back)
     await editor.send(editor.view.back)
     saved = await editor.choose("Save rule")
@@ -200,8 +207,10 @@ async def test_leaving_a_changed_draft_asks_first_and_test_and_watch_trace(
     )
     assert "Hands free" not in chat(world, owner)
     ran = await editor.choose("Run now")
-    assert ran.message.endswith("say to nearby: Hands free: done.")
+    assert ran.message == "Running."
+    await world.server.item_runtime.rules.settle()
     assert "Hands free" in chat(world, owner)
+    assert "Rules, Bell, rule 1: say to nearby: Hands free: done." in chat(world, owner)
     await editor.send(editor.view.back)
     assert (await editor.choose("Watch")).message == "on"
     world.transport.clear()
