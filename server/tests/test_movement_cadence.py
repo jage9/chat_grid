@@ -30,7 +30,7 @@ async def test_platform_cadence_rejects_early_steps_and_accepts_the_deadline(
     now = [10_000]
     monkeypatch.setattr(server.item_service, "now_ms", lambda: now[0])
     await send(world, client, type="move", dx=1, dy=0)
-    now[0] += interval - min(20, interval // 10) - 1
+    now[0] += interval - min(40, interval // 5) - 1
     await send(world, client, type="move", dx=1, dy=0)
     assert client.x == 6
     now[0] = 10_000 + interval
@@ -76,10 +76,10 @@ async def test_single_step_incline_uses_its_cadence_from_either_landing(
     assert (client.x, client.y, client.z) == (5, 5, 0)
     assert world.transport.packets_of_type(observer, WorldSoundPacket) == []
     assert client.climb_task is not None and client.z == 0
-    now[0] += 979
+    now[0] += 959
     await send(world, client, type="climb", direction="up")
     assert client.climb_repeat is None
-    now[0] += 21
+    now[0] += 41
     release.set()
     await client.climb_task
     assert (client.x, client.y, client.z) == (5 + length, 5, 40)
@@ -305,3 +305,11 @@ async def test_rotation_refreshes_the_selected_climb_timing(world, direction):
         await send(world, client, type="turn", direction="right")
     rotated = world.transport.last_packet_of_type(client, MovementPolicyPacket)
     assert (rotated.climbUpMs if direction == "up" else rotated.climbDownMs) == 1000
+
+
+def test_default_walk_accepts_a_step_up_to_40_ms_early(world):
+    server = world.server
+    client = world.join("walker")
+    assert server.movement.consume_budget(client, 10_000, 1, 200)
+    assert not server.movement.consume_budget(client, 10_159, 1, 200)
+    assert server.movement.consume_budget(client, 10_160, 1, 200)

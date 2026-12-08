@@ -56,6 +56,12 @@ PACKET_LOGGER = logging.getLogger("chgrid.server.packet")
 MOVEMENT_TICK_MS = 200
 MOVEMENT_MAX_STEPS_PER_TICK = 1
 
+
+def movement_jitter_ms(interval_ms: int) -> int:
+    """Return how early a step may arrive and still count, for transport jitter."""
+    return min(40, interval_ms // 5)
+
+
 ClimbDirection = Literal["up", "down"]
 Origin = tuple[int, int, int]
 
@@ -216,7 +222,7 @@ class MovementRuntime:
             deadline = max(deadline, client.last_movement_at_ms + interval_ms)
         # Keep a small allowance for transport jitter while retaining the
         # accumulated deadline, so early packets cannot increase sustained speed.
-        jitter_ms = min(20, interval_ms // 10)
+        jitter_ms = movement_jitter_ms(interval_ms)
         tolerance = (
             interval_ms * (self.max_steps_per_tick - requested_delta) + jitter_ms
         )
@@ -264,8 +270,10 @@ class MovementRuntime:
         """
         if client.climb_task is not None:
             # Preserve one held-key repeat arriving just ahead of the landing.
-            if self.services.now_ms() >= client.next_movement_at_ms - min(
-                20, client.last_movement_interval_ms // 10
+            if (
+                self.services.now_ms()
+                >= client.next_movement_at_ms
+                - movement_jitter_ms(client.last_movement_interval_ms)
             ):
                 client.climb_repeat = direction
             return
