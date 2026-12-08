@@ -381,6 +381,29 @@ describe('item interaction controller', () => {
     });
   });
 
+  it('speaks target loading only while the recipient request is still slow', () => {
+    vi.useFakeTimers();
+    try {
+      const fixture = createFixture();
+      const requestHandTargets = () => {
+        fixture.controller.beginItemManagement(fixture.held);
+        fixture.controller.handleItemManageOptionsModeInput('ArrowDown', 'ArrowDown');
+        fixture.controller.handleItemManageOptionsModeInput('Enter', 'Enter');
+      };
+      requestHandTargets();
+      vi.advanceTimersByTime(100);
+      fixture.controller.handleItemHandTargets({ type: 'item_hand_targets', itemId: fixture.held.id,
+        targets: [{ userId: 'nearby', username: 'Nearby', online: true }] });
+      requestHandTargets();
+      fixture.controller.handleItemManageOptionsModeInput('Escape', 'Escape');
+      vi.advanceTimersByTime(1000);
+      expect(fixture.deps.updateStatus).not.toHaveBeenCalledWith('Loading users...');
+      requestHandTargets();
+      vi.advanceTimersByTime(500);
+      expect(fixture.deps.updateStatus.mock.calls.filter(([message]) => message === 'Loading users...')).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('ignores stale target replies and clears a cancelled target selection', () => {
     const fixture = createFixture();
     fixture.controller.beginItemManagement(fixture.held);

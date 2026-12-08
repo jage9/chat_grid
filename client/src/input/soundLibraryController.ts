@@ -6,6 +6,7 @@ import type { SoundKind, SoundLibraryRequest, SoundLibraryResult, SoundPurpose, 
 import { createMenuCursor } from './menuCursor';
 import { createFieldEditorSession } from './fieldEditorSession';
 import { createOwnedInteraction } from './ownedInteraction';
+import { createPendingAnnouncement } from './pendingAnnouncement';
 
 export type SoundPickerRequest = {
   title: string;
@@ -45,6 +46,9 @@ function base64(buffer: ArrayBuffer): string {
 
 /** Browse the grid's sounds with the same list, text and action controls as other properties. */
 export function createSoundLibraryController(deps: Dependencies) {
+  const progress = createPendingAnnouncement(deps.status);
+  /** Any result, refusal or prompt from this screen supersedes pending progress speech. */
+  const status = (message: string) => { progress.cancel(); deps.status(message); };
   const pending = new Map<string, { resolve: (result?: SoundLibraryResult) => void; openingUpload: boolean }>();
   let sequence = 0;
   let picker: SoundPickerRequest | null = null;
@@ -63,7 +67,7 @@ export function createSoundLibraryController(deps: Dependencies) {
   let uploading: string | undefined;
   let fileInput: HTMLInputElement | undefined;
   let latestRefresh: Promise<SoundLibraryResult | undefined> | undefined;
-  const fields = createFieldEditorSession({ state: deps.state, status: deps.status,
+  const fields = createFieldEditorSession({ state: deps.state, status,
     cue: deps.cue, setReplace: deps.setReplaceTextOnNextType, text: (code, key, maxLength, ctrl = false, replace = false) => deps.applyTextInputEdit(code, key, maxLength, ctrl, replace),
     enter: () => { view = 'text'; deps.state.mode = 'soundLibrary'; deps.focus(); },
   });
@@ -123,21 +127,21 @@ export function createSoundLibraryController(deps: Dependencies) {
   }
 
   async function togglePreview(resource: SoundResource): Promise<void> {
-    if (preview?.id === resource.id) { stopPreview(); deps.status('Preview stopped.'); return; }
+    if (preview?.id === resource.id) { stopPreview(); status('Preview stopped.'); return; }
     stopPreview();
     const url = resource.url || resource.entries?.[0]?.url;
-    if (!url) { deps.status(resource.warning || 'There is no playable source for this sound.'); return; }
+    if (!url) { status(resource.warning || 'There is no playable source for this sound.'); return; }
     const active: Preview = { id: resource.id, controller: new AbortController(), timeout: window.setTimeout(failed, 10000) };
     preview = active;
     function failed(): void {
       if (preview !== active) return;
       stopPreview();
-      deps.status('The browser could not play this sound. Check the link and try Preview again.');
+      status('The browser could not play this sound. Check the link and try Preview again.');
     }
     const ended = () => {
       if (preview !== active) return;
       stopPreview();
-      deps.status('Preview finished.');
+      status('Preview finished.');
     };
     try {
       const adapter = await deps.createPreview(deps.url(url), active.controller.signal);
@@ -152,7 +156,7 @@ export function createSoundLibraryController(deps: Dependencies) {
       element.addEventListener('error', failed, { once: true });
       element.addEventListener('ended', ended, { once: true });
       await adapter.play();
-      if (preview === active) { window.clearTimeout(active.timeout); deps.status('Preview started.'); }
+      if (preview === active) { window.clearTimeout(active.timeout); status('Preview started.'); }
     } catch { failed(); }
   }
 
@@ -163,7 +167,7 @@ export function createSoundLibraryController(deps: Dependencies) {
 
   function close(active: SoundPickerRequest | null = picker): boolean {
     if (!picker || picker !== active) return false;
-    dialogs.reset(); fields.reset(); navigation.reset(); latestRefresh = undefined;
+    dialogs.reset(); fields.reset(); navigation.reset(); progress.cancel(); latestRefresh = undefined;
     picker = null;
     rows = [];
     if (uploading) cancelUpload(uploading);
@@ -185,13 +189,20 @@ export function createSoundLibraryController(deps: Dependencies) {
   function select(value: string): void { const active = picker; if (close(active)) active?.onSelect?.(value); }
 
   function show(title: string, next: Row[], onBack: () => void, selected?: string): void {
-    dialogs.reset(); fields.reset();
+    dialogs.reset(); fields.reset(); progress.cancel();
     rows = next;
     navigation.open(rows, selected);
     back = onBack;
     deps.state.mode = 'soundLibrary';
     deps.focus();
     deps.announce(title, rows[navigation.index]?.label ?? 'No sounds are available.');
+  }
+
+  /** Enter the busy view and say what the grid is doing only if it is still working after half a second. */
+  function wait(message: string): void {
+    const active = picker;
+    view = 'busy';
+    progress.start(message, () => picker === active && view === 'busy');
   }
 
   function sources(): void {
@@ -215,7 +226,7 @@ export function createSoundLibraryController(deps: Dependencies) {
     catalog = response;
     if (!response.ok) {
       if (view === 'busy' && !source) sources();
-      deps.status(response.message);
+      status(response.message);
       return;
     }
     if (!source && view === 'busy') {
@@ -232,7 +243,7 @@ export function createSoundLibraryController(deps: Dependencies) {
     }
     selectedId = focusId ?? selectedId;
     if (source && (view === 'list' || showList)) renderList(selectedId);
-    if (message) deps.status(message);
+    if (message) status(message);
   }
 
   function renderList(selected?: string): void {
@@ -257,7 +268,7 @@ export function createSoundLibraryController(deps: Dependencies) {
     const active = picker;
     const field = id === 'filter' ? { id, label: 'Filter sounds', tooltip: 'Filter this list by name.', valueType: 'text', maxLength: 120 }
       : catalog?.fields?.find(candidate => candidate.id === id);
-    if (!field) { deps.status('The grid has not provided this sound field. Reopen the sound library.'); return; }
+    if (!field) { status('The grid has not provided this sound field. Reopen the sound library.'); return; }
     fields.open({ id, label: field.label, value: initial, inputMode: id === 'url' ? 'url' : 'text', metadata: () => id === 'filter' ? field : catalog?.fields?.find(candidate => candidate.id === id),
       active: () => picker === active,
       submit: () => true,
@@ -268,14 +279,13 @@ export function createSoundLibraryController(deps: Dependencies) {
 
   function denied(message: string): void {
     view = fields.getTextEntry() ? 'text' : 'actions';
-    if (!fields.reject(message)) deps.status(message);
+    if (!fields.reject(message)) status(message);
   }
 
   async function apply(values: RequestValues, resource?: SoundResource): Promise<void> {
     const active = picker;
-    view = 'busy';
+    wait(values.action === 'rename' ? 'Saving.' : 'Checking source.');
     deps.state.mode = 'soundLibrary';
-    deps.status(values.action === 'rename' ? 'Saving.' : 'Checking source.');
     const response = await request(values);
     if (!response || picker !== active) return;
     if (!response.ok) { denied(response.message); return; }
@@ -315,7 +325,7 @@ export function createSoundLibraryController(deps: Dependencies) {
     input.addEventListener('change', () => {
       const file = input.files?.[0]; input.remove(); if (fileInput !== input) return; fileInput = undefined;
       if (!file || picker !== active) return;
-      if (file.size > (catalog?.maxUploadBytes ?? 25_000_000)) { deps.status('This file exceeds the grid upload limit.'); return; }
+      if (file.size > (catalog?.maxUploadBytes ?? 25_000_000)) { status('This file exceeds the grid upload limit.'); return; }
       if (resource) { void upload(file, undefined, resource); return; }
       prompt('name', file.name.replace(/\.[^.]+$/, ''), name => { void upload(file, name.trim()); }, () => renderList());
     });
@@ -325,8 +335,7 @@ export function createSoundLibraryController(deps: Dependencies) {
 
   async function upload(file: File, name: string | undefined, resource?: SoundResource): Promise<void> {
     const active = picker;
-    view = 'busy';
-    deps.status('Uploading.');
+    wait('Uploading.');
     const start = await request({ action: 'begin_upload', filename: file.name, name, soundId: resource?.id });
     if (!start?.ok || !start.uploadId || !start.chunkBytes) { if (picker === active && start) denied(start.message); return; }
     const uploadId = start.uploadId;
@@ -339,7 +348,7 @@ export function createSoundLibraryController(deps: Dependencies) {
         const response = await request({ action: 'upload_chunk', uploadId, data: base64(bytes) });
         if (!response || picker !== active) return;
         if (!response.ok) { denied(response.message); return; }
-        deps.status(`Uploaded ${Math.min(100, Math.round((offset + bytes.byteLength) / file.size * 100))} percent.`);
+        progress.progress(`Uploaded ${Math.min(100, Math.round((offset + bytes.byteLength) / file.size * 100))} percent.`);
       }
       const completed = await request({ action: 'finish_upload', uploadId });
       if (completed?.ok) uploading = undefined;
@@ -372,7 +381,7 @@ export function createSoundLibraryController(deps: Dependencies) {
       const current = catalog?.sounds?.find(candidate => candidate.id === resource.id);
       const permitted = current && (action.id === 'preview' || action.id === 'choose'
         || (action.id === 'remove' ? current.canRemove : current.canEdit));
-      if (!permitted) { deps.status('This sound action is no longer available.'); return; }
+      if (!permitted) { status('This sound action is no longer available.'); return; }
       action.run();
     } }));
   }
@@ -388,7 +397,7 @@ export function createSoundLibraryController(deps: Dependencies) {
       },
       select: () => {
         const current = catalog?.sounds?.find(candidate => candidate.id === resource.id);
-        if (!current?.canRemove) { showActions(resource); deps.status('This sound action is no longer available.'); return; }
+        if (!current?.canRemove) { showActions(resource); status('This sound action is no longer available.'); return; }
         void apply({ action: 'remove', soundId: resource.id });
       },
       cancel: () => showActions(resource),
@@ -397,28 +406,28 @@ export function createSoundLibraryController(deps: Dependencies) {
 
   function showActions(resource: SoundResource): void {
     const current = catalog?.sounds?.find(candidate => candidate.id === resource.id);
-    if (!current) { renderList(); deps.status('This sound is no longer available.'); return; }
+    if (!current) { renderList(); status('This sound is no longer available.'); return; }
     view = 'actions'; show(current.name, resourceActions(current), () => renderList(current.id));
   }
 
   async function testSource(resource: SoundResource): Promise<void> {
     const active = picker;
-    view = 'busy'; deps.status('Testing source.');
+    wait('Testing source.');
     const response = await request({ action: 'test', soundId: resource.id });
     if (!response || picker !== active) return;
     const url = resource.url || resource.entries?.[0]?.url;
     const playable = !response.ok || !url || await testPlayback(url);
     if (picker !== active) return;
     view = 'actions';
-    deps.status(playable ? response.message : 'The grid reached this source, but the browser could not play it.');
+    status(playable ? response.message : 'The grid reached this source, but the browser could not play it.');
   }
 
   async function showReplacements(resource: SoundResource): Promise<void> {
     const active = picker;
-    view = 'busy'; deps.status('Finding replacement sounds.');
+    wait('Finding replacement sounds.');
     const choices = await request({ action: 'list', purpose: 'manage', soundId: resource.id });
     if (!choices || picker !== active) return;
-    if (!choices.ok) { showActions(resource); deps.status(choices.message); return; }
+    if (!choices.ok) { showActions(resource); status(choices.message); return; }
     view = 'actions';
     const alternatives = (choices.sounds ?? []).filter(sound => sound.id !== resource.id);
     show('Replace all uses', alternatives.map(sound => ({ id: sound.id, label: sound.name, tooltip: `Replace uses of ${resource.name}.`,
@@ -442,7 +451,7 @@ export function createSoundLibraryController(deps: Dependencies) {
     navigation.reconcile(rows);
     if (shiftKey && code === 'Enter' && rows[navigation.index]?.resource) { if (!repeat) void togglePreview(rows[navigation.index].resource!); return; }
     const control = navigation.handle(code, keyValue, rows, { label: entry => entry.label, searchLabel: entry => entry.resource?.name ?? entry.label,
-      tooltip: entry => entry.tooltip, updateStatus: deps.status, blip: deps.blip });
+      tooltip: entry => entry.tooltip, updateStatus: status, blip: deps.blip });
     if (control.type === 'move') selectedId = navigation.selectedId;
     else if (control.type === 'select' && !repeat) rows[navigation.index]?.run();
   }
@@ -463,7 +472,7 @@ export function createSoundLibraryController(deps: Dependencies) {
     returnMode = deps.state.mode;
     picker = active; catalog = null; source = undefined; filter = ''; selectedId = undefined;
     if (active.current && active.current !== 'none') {
-      view = 'busy';
+      wait('Loading sounds.');
       deps.state.mode = 'soundLibrary';
       deps.focus();
     } else sources();

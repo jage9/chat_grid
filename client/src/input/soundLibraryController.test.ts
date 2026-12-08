@@ -144,6 +144,7 @@ describe('sound picker', () => {
     expect(probe.crossOrigin).toBe('anonymous');
     probe.dispatchEvent(new Event('canplay'));
     await vi.waitFor(() => expect(status.mock.lastCall).toEqual(['Source is reachable.']));
+    expect(status).not.toHaveBeenCalledWith('Testing source.');
     expect(createPreview).not.toHaveBeenCalled();
     expect(probe.play).not.toHaveBeenCalled();
     expect(probe.removeAttribute).toHaveBeenCalledOnce();
@@ -286,6 +287,31 @@ describe('sound picker', () => {
     reply({ sounds: [...sounds, { id: 'sample', name: 'Sample', kind: 'recording', source: 'upload' }], canUpload: true });
     await Promise.resolve();
     expect(status.mock.lastCall).toEqual(['Sounds, Sample']);
+    expect(status.mock.calls.flat().filter(message => message.startsWith('Upload'))).toEqual([]);
+  });
+
+  it('speaks upload progress only after half a second and then throttles it', async () => {
+    vi.useFakeTimers();
+    try {
+      const { open, key, send, reply, enterText, status } = setup();
+      await open('manage'); key('Enter'); key('Enter');
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+      const file = new File(['abc'], 'sample.ogg');
+      vi.spyOn(file, 'slice').mockImplementation((start = 0, end = 3) => ({ arrayBuffer: async () => new TextEncoder().encode('abc'.slice(start, end)).buffer } as Blob));
+      Object.defineProperty(input, 'files', { value: [file] }); input.dispatchEvent(new Event('change'));
+      enterText('Sample');
+      const spoken = () => status.mock.calls.flat().filter(message => message.startsWith('Upload'));
+      await vi.advanceTimersByTimeAsync(499);
+      expect(spoken()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(spoken()).toEqual(['Uploading.']);
+      reply({ uploadId: 'pending', chunkBytes: 1 }); await vi.advanceTimersByTimeAsync(0);
+      reply({}); await vi.advanceTimersByTimeAsync(2000);
+      reply({}); await vi.advanceTimersByTimeAsync(0);
+      reply({}); await vi.advanceTimersByTimeAsync(0);
+      expect(send.mock.lastCall![0]).toMatchObject({ action: 'finish_upload' });
+      expect(spoken()).toEqual(['Uploading.', 'Uploaded 67 percent.']);
+    } finally { vi.useRealTimers(); }
   });
 
   it('does not reannounce source choices or replace a prompt when a list reply arrives late', async () => {
