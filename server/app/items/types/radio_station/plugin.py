@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from ..plugin_helpers import build_item_module
-from ...switch_capability import switch_capability
+from ...switch_capability import SWITCH_USE_TEXT, switch_capability
+from ...use_text_capability import use_text_capability
 from ...playback_capability import playback_capability
 from ...timed_capability import timed_capability
 from . import actions, definition, validator
@@ -18,6 +19,7 @@ ITEM_TYPE_PLUGIN = {
             switch_capability(invalid="reject"),
             playback_capability(),
             timed_capability(),
+            use_text_capability(SWITCH_USE_TEXT),
         ),
         validate_update=validator.validate_update,
         hydrate=validator.hydrate,

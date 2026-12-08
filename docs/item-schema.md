@@ -90,6 +90,19 @@ The whiteboard's `useSound` is `sounds/whiteboard.ogg`. The server plays it once
 
 Signs store their text in `params.text`, initially an empty string, with a 1,000-character maximum. Whiteboards store an ordered `params.entries` list, initially empty. Each entry has a stable `id` and nonblank `text` of at most 255 characters. The server assigns the ID on append and erases by ID so concurrent changes cannot shift an erasure to another message. A board holds at most 20 entries.
 
+### Use text params (`wheel`, `dice`, `widget`, `radio_station`, `teleporter`)
+
+| Param | Default | Validation |
+| --- | --- | --- |
+| `useTextSelf` | Type wording, such as `You spin {item}.` | String, up to 255 characters. |
+| `useTextOthers` | Type wording, such as `{actor} spins {item}.` | String, up to 255 characters. Empty keeps uses private. |
+| `resultText` | `{result}` (wheel only) | String, up to 255 characters. |
+| `useTextScope` | `nearby` | `nearby`, `region` or `everyone`. |
+
+Type defaults: dice `You rolled {item}: {result}.` / `{actor} rolled {item}: {result}.`; wheel `You spin {item}.` / `{actor} spins {item}.`; widget and radio `You turn {result} {item}.` / `{actor} turns {result} {item}.`; teleporter `You teleport to {result}.` / `{actor} teleports to {result}.` Loading a saved item fills missing templates from these defaults.
+
+Only `{actor}`, `{item}` and `{result}` are replaced. Rendered text is capped at 500 characters.
+
 ### Shared emitter params (all types except `radio_station`, `sign`, and `whiteboard`)
 
 The server composes these defaults and controls into eligible plugins: `emitSound` (type default: clock ticking, teleporter whirr, or empty), `emitVolume=100`, `emitRange` (type default), `emitSoundSpeed=50`, `emitSoundTempo=50`, `emitInitialDelay=0`, `emitLoopDelay=0`, `emitEffects=[]`, `directional` (type default), and `facing=0`. Authored type defaults take precedence. Loading saved items fills missing parameters from the current type defaults; explicit saved values, including empty sounds and zero volume, take precedence. Changing volume does not clear the sound.

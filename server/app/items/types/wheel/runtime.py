@@ -33,11 +33,11 @@ class WheelRuntime:
         self, client: ClientConnection, item: WorldItem, result: ItemUseResult
     ) -> None:
         """Retain each independently overlapping spin until its announcement completes."""
-        if result.delayed_self_message is None or result.delayed_others_message is None:
+        if result.delayed_self_message is None:
             return
 
         self_message = result.delayed_self_message
-        others_message = result.delayed_others_message
+        others_message = result.delayed_others_message or ""
 
         async def publish() -> None:
             await self.sleep(3)
@@ -46,14 +46,7 @@ class WheelRuntime:
                 or client.websocket not in self.host.clients
             ):
                 return
-            await self.host.delivery.broadcast(
-                BroadcastChatMessagePacket(
-                    type="chat_message",
-                    message=others_message,
-                    system=True,
-                ),
-                exclude=client,
-            )
+            await self.host.send_item_text(item, others_message, exclude=client)
             await self.host.delivery.send(
                 client,
                 BroadcastChatMessagePacket(

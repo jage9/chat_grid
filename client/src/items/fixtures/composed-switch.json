@@ -9,6 +9,9 @@
       "height",
       "enabled",
       "useSound",
+      "useTextSelf",
+      "useTextOthers",
+      "useTextScope",
       "emitSound",
       "emitVolume",
       "emitRange",
@@ -36,6 +39,10 @@
     "title": "Workshop source",
     "version": 1,
     "params": {
+      "enabled": true,
+      "useTextSelf": "You turn {result} {item}.",
+      "useTextOthers": "{actor} turns {result} {item}.",
+      "useTextScope": "nearby",
       "directional": false,
       "facing": 0,
       "emitRange": 15,
@@ -46,7 +53,6 @@
       "emitLoopDelay": 0,
       "emitEffects": [],
       "emitSound": "",
-      "enabled": true,
       "useSound": ""
     },
     "editorFields": [
@@ -81,6 +87,21 @@
         "displayValue": "none"
       },
       {
+        "id": "useTextSelf",
+        "value": "You turn {result} {item}.",
+        "displayValue": "You turn {result} {item}."
+      },
+      {
+        "id": "useTextOthers",
+        "value": "{actor} turns {result} {item}.",
+        "displayValue": "{actor} turns {result} {item}."
+      },
+      {
+        "id": "useTextScope",
+        "value": "nearby",
+        "displayValue": "nearby"
+      },
+      {
         "id": "emitSound",
         "value": "",
         "displayValue": "none"
@@ -100,6 +121,7 @@
     "title": "Workshop source",
     "version": 2,
     "params": {
+      "enabled": false,
       "directional": false,
       "facing": 0,
       "emitRange": 15,
@@ -110,8 +132,10 @@
       "emitLoopDelay": 0.0,
       "emitEffects": [],
       "emitSound": "",
-      "enabled": false,
-      "useSound": ""
+      "useSound": "",
+      "useTextSelf": "You turn {result} {item}.",
+      "useTextOthers": "{actor} turns {result} {item}.",
+      "useTextScope": "nearby"
     },
     "editorFields": [
       {
@@ -143,6 +167,21 @@
         "id": "useSound",
         "value": "",
         "displayValue": "none"
+      },
+      {
+        "id": "useTextSelf",
+        "value": "You turn {result} {item}.",
+        "displayValue": "You turn {result} {item}."
+      },
+      {
+        "id": "useTextOthers",
+        "value": "{actor} turns {result} {item}.",
+        "displayValue": "{actor} turns {result} {item}."
+      },
+      {
+        "id": "useTextScope",
+        "value": "nearby",
+        "displayValue": "nearby"
       },
       {
         "id": "emitSound",
@@ -191,6 +230,7 @@
     "title": "Keep my draft",
     "version": 3,
     "params": {
+      "enabled": false,
       "directional": false,
       "facing": 0,
       "emitRange": 15,
@@ -201,8 +241,10 @@
       "emitLoopDelay": 0.0,
       "emitEffects": [],
       "emitSound": "",
-      "enabled": false,
-      "useSound": ""
+      "useSound": "",
+      "useTextSelf": "You turn {result} {item}.",
+      "useTextOthers": "{actor} turns {result} {item}.",
+      "useTextScope": "nearby"
     },
     "editorFields": [
       {
@@ -234,6 +276,21 @@
         "id": "useSound",
         "value": "",
         "displayValue": "none"
+      },
+      {
+        "id": "useTextSelf",
+        "value": "You turn {result} {item}.",
+        "displayValue": "You turn {result} {item}."
+      },
+      {
+        "id": "useTextOthers",
+        "value": "{actor} turns {result} {item}.",
+        "displayValue": "{actor} turns {result} {item}."
+      },
+      {
+        "id": "useTextScope",
+        "value": "nearby",
+        "displayValue": "nearby"
       },
       {
         "id": "emitSound",

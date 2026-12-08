@@ -36,6 +36,7 @@ class ItemUseResult:
     teleport_destination: tuple[int, int, int] | None = None
     play_use_sound: bool = True
     interaction: ItemInteractionView | None = None
+    result_text: str | None = None
 
 
 @dataclass(frozen=True)

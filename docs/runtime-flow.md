@@ -438,6 +438,10 @@ The browser interpolates locally for continuous playback. Cabin and landing
 passenger notices are targeted by the server when boarding or leaving succeeds,
 including an exit that falls to a lower platform. Chimes and door recordings
 continue to use the existing server sound packets and direction selection.
+### Use text delivery
+
+After a successful use, `item_text.present_use` applies the item's use text templates to the type's `result_text`. `ItemRuntime.send_item_text` delivers the others line by the item's `useTextScope`. Nearby uses `WorldAcoustics.item_listeners`, the same range and footprint admission as the item's use sound. Region compares named-region membership at the item's sound source, which is the carrier for a held item. Everyone uses the ordinary broadcast. Secondary use and the wheel's delayed result use the same delivery. Packages reach it through `RuntimeServices.send_item_text`.
+
 ### Ordinary item interactions
 
 An item plugin can return an interaction view from use/secondary use and expose

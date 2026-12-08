@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import asyncio
 import logging
 from copy import deepcopy
 from collections.abc import Awaitable, Callable
@@ -31,6 +32,8 @@ from .item_playback import emit_reference
 from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
 from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
+from .item_text import present_use
+from .items.use_text_capability import DEFAULT_USE_TEXT_SCOPE
 from .item_mutations import AuthoredSnapshot, commit_item_mutation
 from .item_targets import items_at_position, nearby_items
 from .item_geometry import (
@@ -43,6 +46,7 @@ from .item_geometry import (
 )
 from .platform_service import PlatformService
 from .incline_service import InclineService
+from .region_service import RegionService
 from .sound_library import SoundLibrary
 from .items.runtime_packets import RuntimePacketRegistry
 from .items.runtime_services import RuntimeServices, runtime_services
@@ -125,6 +129,10 @@ class ItemAudioAdmission(Protocol):
         """Return a source origin for a subsequently projected world sound event."""
         ...
 
+    def item_listeners(self, item: WorldItem) -> list[ClientConnection]:
+        """Return the active listeners an item's use sound would reach."""
+        ...
+
 
 class ItemRuntimeHost(Protocol):
     """Server operations required by authoritative item orchestration."""
@@ -137,6 +145,7 @@ class ItemRuntimeHost(Protocol):
     max_items_per_user: int
     platform_service: PlatformService
     incline_service: InclineService
+    region_service: RegionService
     sound_library: SoundLibrary
     world_events: WorldEvents
     proximity: Proximity
@@ -1541,7 +1550,9 @@ class ItemRuntime:
             return
         before = AuthoredSnapshot.capture(use_item)
         try:
-            use_result = handler.use(use_item, client.nickname)
+            use_result = present_use(
+                use_item, client.nickname, handler.use(use_item, client.nickname)
+            )
         except ValueError as exc:
             await self.send_result(client, False, "use", str(exc), use_item.id)
             return
@@ -1595,15 +1606,7 @@ class ItemRuntime:
             await self.broadcast_item(use_item)
 
         self.item_last_use_ms[use_item.id] = now_ms
-        if use_result.others_message:
-            await self.delivery.broadcast(
-                BroadcastChatMessagePacket(
-                    type="chat_message",
-                    message=use_result.others_message,
-                    system=True,
-                ),
-                exclude=client,
-            )
+        await self.send_item_text(use_item, use_result.others_message, exclude=client)
         if use_result.play_use_sound:
             await self._play_item_use_sound(use_item)
         after_use = runtime.after_use
@@ -1711,15 +1714,9 @@ class ItemRuntime:
             )
             self.request_state_save()
             await self.broadcast_item(secondary_item)
-        if secondary_result.others_message.strip():
-            await self.delivery.broadcast(
-                BroadcastChatMessagePacket(
-                    type="chat_message",
-                    message=secondary_result.others_message,
-                    system=True,
-                ),
-                exclude=client,
-            )
+        await self.send_item_text(
+            secondary_item, secondary_result.others_message, exclude=client
+        )
         await self.send_result(
             client,
             True,
@@ -2034,6 +2031,52 @@ class ItemRuntime:
         """Return user-facing item type wording for chat/status strings."""
 
         return ITEM_TYPE_LABELS[item.type]
+
+    async def send_item_text(
+        self,
+        item: WorldItem,
+        message: str,
+        *,
+        exclude: ClientConnection | None = None,
+    ) -> None:
+        """Deliver an item's use text to the players its scope reaches.
+
+        Nearby reaches the listeners its use sound would reach. Region reaches
+        players sharing a named region with the item, or nearby players when it
+        is outside every region. Everyone reaches the whole grid.
+        """
+        if not message.strip():
+            return
+        packet = BroadcastChatMessagePacket(
+            type="chat_message", message=message, system=True
+        )
+        scope = item.params.get("useTextScope", DEFAULT_USE_TEXT_SCOPE)
+        if scope == "everyone":
+            await self.delivery.broadcast(packet, exclude=exclude)
+            return
+        recipients = self.host.world_acoustics.item_listeners(item)
+        if scope == "region":
+            x, y, z, _zone = self.get_sound_source(item)
+            regions = self.host.region_service.at_position
+            shared = {region.id for region in regions(x, y, z)}
+            if shared:
+                recipients = [
+                    client
+                    for client in self.clients.values()
+                    if client.authenticated
+                    and client.world_ready
+                    and not client.revoked
+                    and not client.session_replaced
+                    and shared
+                    & {region.id for region in regions(client.x, client.y, client.z)}
+                ]
+        await asyncio.gather(
+            *(
+                self.delivery.send(client, packet)
+                for client in recipients
+                if client is not exclude
+            )
+        )
 
     async def _play_item_use_sound(self, item: WorldItem) -> None:
         """Play the configured one-shot sound from the item's current location."""
