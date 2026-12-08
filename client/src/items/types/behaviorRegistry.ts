@@ -10,6 +10,7 @@ import type { AudioLayerState } from '../../types/audio';
 import type { SpatialAudioPosition } from '../../audio/audioEngine';
 import type { MobileTextEntry } from '../../input/mobileController';
 import { ItemAudioIndex } from './itemAudioIndex';
+import { ITEM_AUDIO_ROLES, itemAudioId, itemAudioOwner } from '../../audio/worldAudioIdentity';
 import { type ItemAudioBehavior, type ItemBehavior, type ItemBehaviorDeps, type ItemBehaviorPlugin, type ItemLocalAction } from './runtimeShared';
 
 const AUDIO_REFRESH_MS = 500;
@@ -266,16 +267,27 @@ export class ItemBehaviorRegistry {
     this.audioRefresh = Promise.resolve().then(async () => {
       if (generation !== this.audioGeneration) return;
       const candidates = this.audioIndex.query(listener);
+      const preparation = this.deps.audioPreparation?.() ?? null;
+      for (const anchor of preparation?.ids ?? []) {
+        const id = itemAudioOwner(anchor);
+        if (id) this.audioIndex.include(candidates, id);
+      }
+      const prepared = (item: WorldItem) => !!preparation && ITEM_AUDIO_ROLES.some(role => preparation.ids.has(itemAudioId(item.id, role)));
       const { player } = this.deps.state;
       for (const id of this.carriedAudioItems.get(player.id ?? '') ?? []) this.audioIndex.include(candidates, id);
       if (player.elevatorItemId) this.audioIndex.include(candidates, player.elevatorItemId);
       for (const { audio } of this.behaviors) {
         if (generation !== this.audioGeneration) return;
         if (!audio) continue;
-        const ids = new Set(candidates.get(audio));
-        for (const id of audio.runtime.activeItemIds()) ids.add(id);
+        const active = new Set(audio.runtime.activeItemIds());
+        // During a teleport, open only the sources the grid prepared for the trip.
+        const ids = new Set([...candidates.get(audio) ?? []].filter(id => {
+          const item = this.deps.state.world.items.get(id);
+          return !preparation || (item !== undefined && prepared(item));
+        }));
+        for (const id of active) ids.add(id);
         const items = Array.from(ids, id => this.deps.state.world.items.get(id)).filter(item => item !== undefined);
-        await audio.runtime.sync(items, listener, isCurrentItem);
+        await audio.runtime.sync(items, listener, isCurrentItem, prepared);
       }
     }).finally(() => {
       if (generation !== this.audioGeneration) return;

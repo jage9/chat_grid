@@ -5,6 +5,8 @@ import type { AcousticMix } from './acoustics';
 /** Keep independent receipt clocks so unrelated deltas cannot restart cabin curves. */
 export class WorldAcousticStore {
   listenerEnvironmentId: string | null = null;
+  /** Anchors the grid named for advance loading on the current teleport. */
+  preparedIds: ReadonlySet<string> = new Set();
   private readonly entries = new Map<string, { source: WorldAcousticsMessage['upserts'][number]; receivedAt: number }>();
 
   constructor(private readonly now: () => number = () => performance.now()) {}
@@ -12,6 +14,7 @@ export class WorldAcousticStore {
   apply(message: WorldAcousticsMessage): void {
     if (message.reset) this.clear();
     if (message.listenerContext) this.listenerEnvironmentId = message.listenerContext.environmentId ?? null;
+    if (message.preparedIds) this.preparedIds = new Set(message.preparedIds);
     for (const identity of message.removedIds) this.entries.delete(identity);
     const receivedAt = this.now();
     for (const source of message.upserts) this.entries.set(source.id, { source, receivedAt });
@@ -27,8 +30,14 @@ export class WorldAcousticStore {
     return source && { sourceEnvironmentId: source.sourceEnvironmentId, listenerEnvironmentId: source.listenerEnvironmentId };
   }
 
+  /** Forget the finished teleport's prepared sources. */
+  clearPrepared(): void {
+    this.preparedIds = new Set();
+  }
+
   clear(): void {
     this.listenerEnvironmentId = null;
+    this.clearPrepared();
     this.entries.clear();
   }
 }

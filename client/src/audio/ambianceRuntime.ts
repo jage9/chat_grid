@@ -9,6 +9,7 @@ import { normalizeAcousticMix, type AcousticMix } from './acoustics';
 import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime } from './effects';
 import { freshRadioPlaybackUrl } from './mediaUrl';
 import { AudioEngine, type SpatialAudioPosition } from './audioEngine';
+import type { AudioPreparation } from './teleportTransition';
 import {
   resolveSpatialMix,
   SPATIAL_TIME_CONSTANT_SECONDS,
@@ -115,6 +116,11 @@ export function isAmbianceOnListenerFloor(region: AmbianceRegion, listener: Spat
   return Number.isFinite(region.floorZ) && (region.floorZ === listener.z || listener.acousticZoneId.startsWith('elevator:'));
 }
 
+function isAmbianceAudibleAt(region: AmbianceRegion, listener: SpatialAudioPosition): boolean {
+  const resolution = resolveAmbianceSpatialResolution(region, listener);
+  return Boolean(resolution && isAmbianceOnListenerFloor(region, listener) && (resolution.inside || resolution.falloff > 0));
+}
+
 type SharedMediaSource = {
   adapter: MediaAdapter;
   url: string;
@@ -182,7 +188,12 @@ export class AmbianceRuntime {
   }
 
   /** Synchronizes active regions and applies the current listener mix. */
-  update(ambiances: Iterable<AmbianceRegion>, listener: SpatialAudioPosition, enabled: boolean): void {
+  update(
+    ambiances: Iterable<AmbianceRegion>,
+    listener: SpatialAudioPosition,
+    enabled: boolean,
+    preparation: AudioPreparation | null = null,
+  ): void {
     if (!enabled) {
       if (this.layerEnabled) this.generation += 1;
       this.layerEnabled = false;
@@ -203,6 +214,17 @@ export class AmbianceRuntime {
     for (const region of ambiances) {
       if (!region || typeof region.id !== 'string') continue;
       const type = this.soundType(region.soundId);
+      const prepared = preparation?.ids.has(ambianceAudioId(region.id)) ?? false;
+      if (type && prepared && !isAmbianceAudibleAt(region, listener)) {
+        // Start a prepared destination or route region silently; spatial mixing takes over on approach.
+        const output = this.ensureOutput(region, type);
+        if (!output) continue;
+        activeIds.add(region.id);
+        output.silentUntil = undefined;
+        renderSource(output, this.audio.context, null, { gain: 1, lowpassHz: 20_000 }, SPATIAL_TIME_CONSTANT_SECONDS);
+        void this.tryStartMedia(output.media, this.generation);
+        continue;
+      }
       const resolution = resolveAmbianceSpatialResolution(region, listener);
       if (!type || !resolution || !isAmbianceOnListenerFloor(region, listener)) {
         this.cleanupOutput(region.id);
@@ -224,19 +246,10 @@ export class AmbianceRuntime {
       }
 
       activeIds.add(region.id);
-      let output: AmbianceOutput | undefined = this.outputs.get(region.id);
-      if (output && (output.soundId !== region.soundId || output.url !== type.url)) {
-        this.cleanupOutput(region.id);
-        output = undefined;
-      }
-      if (!output) {
-        if (!this.canAttemptPlay(type.url)) continue;
-        const created = this.createOutput(region, type);
-        if (!created) continue;
-        output = created;
-        this.outputs.set(region.id, created);
-      ownSourceRenderer(this.outputs.get(region.id)!, () => this.cleanupOutput(region.id));
-      }
+      // During a teleport, open only the regions the grid prepared for the trip.
+      if (preparation && !prepared && !this.outputs.has(region.id)) continue;
+      const output = this.ensureOutput(region, type);
+      if (!output) continue;
       output.silentUntil = undefined;
       this.applyOutputMix(output, region, listener);
       void this.tryStartMedia(output.media, this.generation);
@@ -245,6 +258,21 @@ export class AmbianceRuntime {
     for (const regionId of Array.from(this.outputs.keys())) {
       if (!activeIds.has(regionId)) this.cleanupOutput(regionId);
     }
+  }
+
+  private ensureOutput(region: AmbianceRegion, type: PlayableAmbiance): AmbianceOutput | undefined {
+    let output = this.outputs.get(region.id);
+    if (output && (output.soundId !== region.soundId || output.url !== type.url)) {
+      this.cleanupOutput(region.id);
+      output = undefined;
+    }
+    if (output) return output;
+    if (!this.canAttemptPlay(type.url)) return undefined;
+    const created = this.createOutput(region, type);
+    if (!created) return undefined;
+    this.outputs.set(region.id, created);
+    ownSourceRenderer(created, () => this.cleanupOutput(region.id));
+    return created;
   }
 
   /** Stops current playback, invalidates late play promises, and is reusable. */

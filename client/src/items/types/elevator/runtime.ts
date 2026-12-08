@@ -105,6 +105,7 @@ export class ElevatorAudioRuntime {
     items: Iterable<WorldItem>,
     listener: { x: number; y: number; z: number },
     isCurrentItem: (item: WorldItem) => boolean = () => true,
+    prepared: (item: WorldItem) => boolean = () => false,
   ): Promise<void> {
     if (!this.layerEnabled) return;
     const validIds = new Set<string>();
@@ -112,7 +113,7 @@ export class ElevatorAudioRuntime {
     let audioCtx = this.audio.context;
 
     for (const item of items) {
-      if (!this.shouldPlay(item, listener)) {
+      if (!prepared(item) && !this.shouldPlay(item, listener)) {
         this.cleanup(item.id);
         continue;
       }

@@ -12,6 +12,7 @@ import type { MobileTextEntry } from '../../input/mobileController';
 import type { OptionSelectorRequest } from '../../input/optionSelector';
 import type { WorldState } from '../../state/worldState';
 import type { AudioAdmissionBounds } from './itemAudioIndex';
+import type { AudioPreparation } from '../../audio/teleportTransition';
 
 /** Shared dependencies made available to all client item behavior modules. */
 export type ItemBehaviorDeps = {
@@ -23,6 +24,8 @@ export type ItemBehaviorDeps = {
   audio: Pick<AudioEngine, 'ensureContext' | 'context' | 'getOutputDestinationNode' | 'registerSpatialUpdater'
     | 'resolveSpatialTransmission' | 'sfxUiBlip' | 'sfxUiCancel'>;
   listener: () => SpatialAudioPosition;
+  /** Sources the grid prepared for the active teleport, if one is running. */
+  audioPreparation?: () => AudioPreparation | null;
   isSessionRunning: () => boolean;
   isItemAudioEnabled: () => boolean;
   resolveSoundUrl: (sound: string) => string;
@@ -80,7 +83,8 @@ export type ItemAudioBehavior = {
     admissionBounds: (item: WorldItem) => AudioAdmissionBounds | undefined;
     activeItemIds: () => Iterable<string>;
     setLayerEnabled: (enabled: boolean) => void;
-    sync: (items: Iterable<WorldItem>, listener: AudioPosition, isCurrentItem: (item: WorldItem) => boolean) => Promise<void>;
+    /** Keep sources in range of the listener, and any the grid prepared for a teleport. */
+    sync: (items: Iterable<WorldItem>, listener: AudioPosition, isCurrentItem: (item: WorldItem) => boolean, prepared?: (item: WorldItem) => boolean) => Promise<void>;
     updateSpatialAudio: (items: ReadonlyMap<string, WorldItem>, listener: AudioPosition) => void;
     cleanup: (itemId: string) => void;
     cleanupAll: () => void;

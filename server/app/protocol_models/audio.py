@@ -102,6 +102,8 @@ class WorldAcousticsPacket(BasePacket):
     upserts: list[WorldAcousticSource]
     removedIds: list[str]
     listenerContext: AudioListenerContext | None = None
+    # Sent once before a teleport starts: anchors to open in advance for the trip.
+    preparedIds: list[str] | None = None
 
 
 class ItemSoundPlayback(BaseModel):

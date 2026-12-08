@@ -4,8 +4,14 @@ import json
 
 import pytest
 
-from app.models import Platform, TeleportTargetResultPacket, TeleportTransitionPacket
+from app.models import (
+    Platform,
+    TeleportTargetResultPacket,
+    TeleportTransitionPacket,
+    WorldAcousticsPacket,
+)
 from app.teleport_targets import item_teleport_landing, list_teleport_duration
+from app.world_audio_sources import item_source_id
 
 from .test_teleport_runtime import ControlledSleep, _wait_for_transition_end
 
@@ -243,3 +249,66 @@ async def test_rejections_and_external_relocation_keep_authoritative_positions(w
     sleep.release_next()
     await _wait_for_transition_end(world.server, actor)
     assert (actor.x, actor.y, actor.z) == (0, 0, 0)
+
+
+def _emitter(world, actor, x, y, z=0):
+    item = world.server.item_service.default_item(actor, "radio_station")
+    item.x, item.y, item.z = x, y, z
+    item.params.update(emitSound="/sounds/test.ogg", emitRange=15)
+    world.server.item_service.add_item(item)
+    return item_source_id(item.id)
+
+
+def _sent_before_start(world, actor):
+    packets = world.transport.packets_to(actor)
+    start = next(
+        index
+        for index, packet in enumerate(packets)
+        if isinstance(packet, TeleportTransitionPacket) and packet.phase == "start"
+    )
+    [preparation] = [
+        packet
+        for packet in packets[:start]
+        if isinstance(packet, WorldAcousticsPacket) and packet.preparedIds is not None
+    ]
+    return {source.id: source for source in preparation.upserts}, set(
+        preparation.preparedIds
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("target_x", "opens_passing"),
+    [(65, True), (245, False)],
+    ids=["three-second-route-opens-passing-source", "fast-route-only-plans-it"],
+)
+async def test_travel_plans_route_sources_and_opens_only_lasting_ones(
+    make_world, target_x, opens_passing
+):
+    world = make_world(grid_size=300)
+    actor = world.join("Actor", x=5, y=5)
+    target = world.join("Target", x=target_x, y=5)
+    origin = _emitter(world, actor, 7, 5)
+    passing = _emitter(world, actor, (5 + target_x) // 2, 5)
+    destination = _emitter(world, actor, target_x + 2, 5)
+    world.server.world_acoustics.project(actor, object())
+    sleep = ControlledSleep()
+    world.server.item_runtime.teleport._sleep = sleep
+
+    assert (await request(world, actor, "user", target.id)).ok
+    await sleep.wait_for_call(1)
+    assert sleep.calls == [3.0]
+    planned, prepared = _sent_before_start(world, actor)
+    # A brief crossing still gets a plan, so a source already playing stays audible.
+    assert destination in planned and passing in planned and origin not in planned
+    assert planned[passing].gain > 0
+    # Only sources heard long enough are opened in advance.
+    assert prepared == ({destination, passing} if opens_passing else {destination})
+    # Canonical position is untouched; the passing plan is traced from the route.
+    assert (actor.x, actor.y) == (5, 5)
+
+    sleep.release_next()
+    await _wait_for_transition_end(world.server, actor)
+    entries = world.server.world_acoustics.entries[actor.id]
+    assert destination in entries and origin not in entries and passing not in entries
+    assert actor.id not in world.server.world_acoustics.routes

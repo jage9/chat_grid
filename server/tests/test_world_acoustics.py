@@ -692,3 +692,25 @@ async def test_normal_elevator_use_projects_opening_phase_and_targeted_boarding(
         ].plan.barriers
         == ()
     )
+
+
+async def test_restore_drops_teleport_preparation_and_its_route_plans(make_world):
+    world = make_world()
+    listener = world.join("Listener", x=0, y=0)
+    destination = emitter(world, listener, x=30, y=0)
+    initialize(world, listener)
+    projection = world.server.world_acoustics
+    prepared = projection.prepare_route(listener, (0, 0, 0), (30, 0, 0), 2000, False)
+    assert prepared.preparedIds == [item_source_id(destination.id)]
+    await world.server.delivery.broadcast(
+        WorldRestoredPacket(
+            type="world_restored",
+            items=[destination],
+            structures=[],
+            regions=[],
+            ambiances=[],
+        )
+    )
+    reset = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
+    assert reset.reset and reset.upserts == []
+    assert listener.id not in projection.routes

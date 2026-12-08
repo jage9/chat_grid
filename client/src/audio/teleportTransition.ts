@@ -3,6 +3,13 @@
 export type TeleportTransitionPhase = 'start' | 'arrive' | 'complete' | 'cancel';
 
 type Point = { x: number; y: number; z: number };
+
+/**
+ * Sources the grid named for advance loading on an active teleport. They open
+ * and stay loaded for the trip; other new sources wait until arrival, so a
+ * fast trip does not open streams the listener would barely hear.
+ */
+export type AudioPreparation = { ids: ReadonlySet<string> };
 export type TeleportTravel = { origin: Point; destination: Point; durationMs: number; startedAtMs: number };
 
 /** Sample the server-timed route for local spatial playback and rendering. */
