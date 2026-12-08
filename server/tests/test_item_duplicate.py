@@ -114,7 +114,7 @@ async def test_rejected_duplicate_creates_neither_item_nor_song(make_world, reas
     service.dataset(PIANO_SONGS).songs["song"] = {"notes": []}
     service.add_item(source)
     if reason == "quota":
-        service.add_item(service.default_item(actor, "dice"))
+        service.add_item(service.default_item(actor, "widget"))
     elif reason == "carried":
         source.carrierId = owner.id
     before = set(service.items)
@@ -130,7 +130,7 @@ async def test_rejected_duplicate_creates_neither_item_nor_song(make_world, reas
 async def test_duplicate_consumes_the_shared_creation_budget(make_world):
     world = make_world()
     actor = world.join("copier")
-    source = world.server.item_service.default_item(actor, "dice")
+    source = world.server.item_service.default_item(actor, "widget")
     world.server.item_service.add_item(source)
     for _ in range(10):
         assert (await duplicate(world, actor, source)).ok

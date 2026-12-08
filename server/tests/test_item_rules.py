@@ -66,9 +66,8 @@ async def test_used_rule_says_result_and_counts_without_changing_version(world: 
     dice = place(
         world,
         actor,
-        "dice",
-        number=1,
-        sides=1,
+        "widget",
+        switchOnUse=False,
         useTextOthers="",
         ruleVariables=[{"name": "count", "valueType": "number", "initial": 0}],
         rules=[
@@ -78,7 +77,7 @@ async def test_used_rule_says_result_and_counts_without_changing_version(world: 
                         "kind": "set_variable",
                         "args": {"name": "count", "operation": "add", "value": "1"},
                     },
-                    say("{actor} got {result}, roll {var:count}"),
+                    say("{actor} used {item}, roll {var:count}"),
                 ]
             )
         ],
@@ -89,7 +88,10 @@ async def test_used_rule_says_result_and_counts_without_changing_version(world: 
     await use(world, actor, dice)
     await use(world, actor, dice)
 
-    assert chat(world, nearby) == ["Roller got 1, roll 1", "Roller got 1, roll 2"]
+    assert chat(world, nearby) == [
+        "Roller used widget, roll 1",
+        "Roller used widget, roll 2",
+    ]
     assert chat(world, actor) == chat(world, nearby)
     assert chat(world, distant) == []
     assert dice.version == version

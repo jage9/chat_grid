@@ -48,7 +48,7 @@ async def test_elevator_failure_returns_car_to_idle(
     elevator.id = "elevator-1"
     elevator.params.update({"currentZ": 0, "targetZ": 40, "state": "moving"})
     server.item_service.add_item(elevator)
-    carried = server.item_service.default_item(second, "dice")
+    carried = server.item_service.default_item(second, "widget")
     carried.carrierId = second.id
     server.item_service.add_item(carried)
 
@@ -112,7 +112,7 @@ async def test_disconnect_announces_departure_when_cleanup_fails(
     leaving.authenticated = True
     leaving.user_id = "42"
     server.clients[websocket] = leaving  # type: ignore[index]
-    carried = server.item_service.default_item(leaving, "dice")
+    carried = server.item_service.default_item(leaving, "widget")
     carried.carrierId = leaving.id
     server.item_service.add_item(carried)
     monkeypatch.setattr(server.auth_service, "set_last_position", _fail_position_write)
@@ -217,7 +217,7 @@ async def test_recovery_skips_items_and_riders_gone_mid_broadcast(
     elevator.id = "elevator-1"
     elevator.params.update({"currentZ": 0, "targetZ": 40, "state": "moving"})
     server.item_service.add_item(elevator)
-    carried = server.item_service.default_item(second, "dice")
+    carried = server.item_service.default_item(second, "widget")
     carried.carrierId = second.id
     server.item_service.add_item(carried)
 

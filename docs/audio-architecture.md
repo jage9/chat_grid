@@ -60,8 +60,6 @@ auditions remain audible with Item off. Remote piano playback follows Item.
 Current defaults:
 
 - `radio_station`: `useSound=none`, `emitSound=none`
-- `dice`: `useSound=sounds/roll.ogg`, `emitSound=none`
-- `wheel`: `useSound=sounds/spin.ogg`, `emitSound=none`
 - `clock`: `useSound=none`, `emitSound=sounds/clock.ogg`
 
 `emitSound` uses a base gain multiplier of `0.3` before spatial attenuation.

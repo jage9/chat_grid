@@ -216,7 +216,7 @@ def test_missing_item_type_preserves_startup_files_for_package_reinstall(
     world = make_world(state_file=path)
     builder = world.connect("Builder")
     items = world.server.item_service
-    for item_type in ("dice", "piano"):
+    for item_type in ("widget", "piano"):
         items.add_item(items.default_item(builder, item_type))
     recordings = {"lesson": {"notes": []}}
     items.dataset(PIANO_SONGS).songs.update(recordings)
@@ -235,14 +235,14 @@ def test_missing_item_type_preserves_startup_files_for_package_reinstall(
     assert restored.dataset(PIANO_SONGS).songs == recordings
 
 
-@pytest.mark.parametrize("item_type", ["piano", "widget"])
+@pytest.mark.parametrize("item_type", ["piano", "clock"])
 def test_checkpoint_requiring_missing_type_preserves_live_world(
     tmp_path, world, monkeypatch, item_type
 ):
     path = tmp_path / "items.json"
     store, items, *_ = create_store(path)
     builder = world.connect("Builder")
-    dice = items.default_item(builder, "dice")
+    dice = items.default_item(builder, "widget")
     items.add_item(dice)
     optional = items.default_item(builder, item_type)
     items.add_item(optional)

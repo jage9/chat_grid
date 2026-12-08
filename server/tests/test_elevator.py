@@ -217,7 +217,7 @@ def test_same_xy_on_another_floor_is_not_the_same_item_square(make_world) -> Non
     world = make_world(grid_size=41)
     server = world.server
     client = world.join("tester", x=10, y=10, z=40, client_id="u1")
-    item = server.item_service.default_item(client, "dice")
+    item = server.item_service.default_item(client, "widget")
     item.z = 0
 
     assert not server.item_runtime.item_is_on_client_square(item, client)
@@ -522,10 +522,10 @@ async def test_elevator_arrival_moves_rider_and_carried_item(
         }
     )
     server.item_service.add_item(elevator)
-    carried = server.item_service.default_item(client, "dice")
+    carried = server.item_service.default_item(client, "widget")
     carried.carrierId = client.id
     server.item_service.add_item(carried)
-    carried_two = server.item_service.default_item(client, "wheel")
+    carried_two = server.item_service.default_item(client, "widget")
     carried_two.carrierId = client.id
     server.item_service.add_item(carried_two)
 
@@ -917,7 +917,7 @@ def test_persisted_transient_carried_item_is_dropped_safely(tmp_path: Path) -> N
             [
                 {
                     "id": "dice-1",
-                    "type": "dice",
+                    "type": "widget",
                     "title": "Dice",
                     "x": 10,
                     "y": 10,

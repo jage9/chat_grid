@@ -41,7 +41,7 @@ def test_uninstalled_packages_preserve_their_items_and_allow_other_worlds_to_sta
     original = make_world(state_file=path)
     items = original.server.item_service
     builder = original.connect("Builder")
-    for item_type in ("dice", "piano"):
+    for item_type in ("widget", "piano"):
         items.add_item(items.default_item(builder, item_type))
     original.server.world_store.save()
     before = {f.name: f.read_bytes() for f in tmp_path.glob("*.json")}

@@ -297,7 +297,7 @@ async def test_bounds_keep_ownership_and_fixed_type_validation(world):
     )
     assert not result.ok
     assert widget.endX is None
-    dice = service.default_item(owner, "dice")
+    dice = service.default_item(owner, "clock")
     service.add_item(dice)
     result = await action(
         world,

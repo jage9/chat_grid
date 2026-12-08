@@ -11,7 +11,7 @@ def test_item_persistence_omits_global_type_properties(tmp_path: Path, world) ->
     service = ItemService(state_file=state_file)
     client = world.connect("user...", client_id="u1", x=3, y=4)
 
-    item = service.default_item(client, "dice")
+    item = service.default_item(client, "whiteboard")
     service.add_item(item)
     service.save_state()
 
@@ -24,6 +24,6 @@ def test_item_persistence_omits_global_type_properties(tmp_path: Path, world) ->
 
     reloaded = ItemService(state_file=state_file)
     loaded_item = reloaded.items[item.id]
-    assert loaded_item.useSound == "sounds/roll.ogg"
+    assert loaded_item.useSound == "sounds/whiteboard.ogg"
     assert loaded_item.emitSound is None
     assert "usable" in loaded_item.capabilities

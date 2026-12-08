@@ -99,7 +99,7 @@ async def test_replacement_drains_state_drops_inventory_and_does_not_wait_for_ol
     old = await login(grid, "handoff", socket=old_socket)
     await packet(grid, old, type="welcome_ready")
     old.x, old.y, old.z, old.facing_deg = 4, 5, 0, 90
-    item = grid.server.item_service.default_item(old, "dice")
+    item = grid.server.item_service.default_item(old, "widget")
     item.carrierId = old.id
     grid.server.item_service.add_item(item)
     observer = grid.join("observer")

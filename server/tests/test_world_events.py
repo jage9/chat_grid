@@ -248,7 +248,7 @@ async def test_item_scopes_are_retired_without_recipients_and_uses_only_after_ac
 ):
     server = world.server
     actor = world.join("Actor")
-    item = server.item_service.default_item(actor, "dice")
+    item = server.item_service.default_item(actor, "widget")
     server.item_service.add_item(item)
     received = []
 
@@ -338,7 +338,7 @@ async def test_carried_source_and_handoff_follow_normal_movement_without_false_c
     observer = world.join("Observer", client_id="observer")
     for actor in (carrier, receiver, observer):
         await server.runtime_events.connected(actor)
-    item = server.item_service.default_item(carrier, "dice")
+    item = server.item_service.default_item(carrier, "widget")
     server.item_service.add_item(item)
     received = []
 

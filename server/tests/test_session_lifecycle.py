@@ -8,6 +8,7 @@ import pytest
 
 from websockets.asyncio.server import ServerConnection
 
+from app.item_presets import apply_preset
 from app.models import (
     BroadcastChatMessagePacket,
     BroadcastPositionPacket,
@@ -72,6 +73,10 @@ async def login(world, username):
     return client
 
 
+async def no_wait(_seconds: float) -> None:
+    return None
+
+
 async def busy_session(world, username, observer):
     """Log in, then confirm each piece of held or scheduled work was accepted."""
     server, transport = world.server, world.transport
@@ -83,11 +88,11 @@ async def busy_session(world, username, observer):
     seen = transport.last_packet_of_type(observer, BroadcastPositionPacket)
     assert (seen.id, seen.x) == (actor.id, actor.x)
 
-    wheel = server.item_service.default_item(actor, "wheel")
+    wheel = server.item_service.default_item(actor, "widget")
+    apply_preset(wheel, "wheel")
     server.item_service.add_item(wheel)
     await send(world, actor, type="item_use", itemId=wheel.id)
-    spins = server.item_runtime.runtimes["wheel"].tasks
-    assert (wheel.id, actor.id) in spins.values(), "no wheel result was scheduled"
+    assert server.item_runtime.rules._running, "no wheel result was scheduled"
 
     piano = server.item_service.default_item(actor, "piano")
     server.item_service.add_item(piano)
@@ -134,9 +139,12 @@ async def test_repeated_sessions_leave_no_server_state_behind(world):
     server.auth_service.register("stay", "password99")
     server.auth_service.register("leave", "password99")
     observer = await login(world, "stay")
+    server.item_runtime.rules.sleep = no_wait
 
     for cycle in range(3):
         actor = await busy_session(world, "leave", observer)
+        # A rule firing outlives its actor by design; let the spin finish.
+        await server.item_runtime.rules.settle()
         actor.revoked = True
         async with server._world_gate.operation():
             await server._disconnect_client(actor)

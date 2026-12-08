@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
-import re
-from typing import cast
 
 import pytest
 
 from app.item_type_handlers import get_item_type_handler
-from app.items.types.wheel.runtime import WheelRuntime
 from app.models import BroadcastChatMessagePacket, ItemActionResultPacket
 from app.protocol_models.spaces import NamedRegion
 
@@ -33,16 +29,6 @@ async def use(world: World, actor, item) -> ItemActionResultPacket:
     return world.transport.last_packet_of_type(actor, ItemActionResultPacket)
 
 
-def instant_wheel(world: World) -> WheelRuntime:
-    runtime = cast(WheelRuntime, world.server.item_runtime.runtimes["wheel"])
-
-    async def no_wait(_seconds: float) -> None:
-        return None
-
-    runtime.sleep = no_wait
-    return runtime
-
-
 def place(world: World, actor, item_type: str, **params):
     item = world.server.item_service.default_item(actor, item_type)
     item.params.update(params)
@@ -50,41 +36,36 @@ def place(world: World, actor, item_type: str, **params):
     return item
 
 
-async def test_default_dice_text_reaches_only_nearby_players(world: World):
-    actor = world.join("Roller", x=20, y=20)
+async def test_default_widget_text_reaches_only_nearby_players(world: World):
+    actor = world.join("Switcher", x=20, y=20)
     nearby = world.join("Near", x=22, y=20)
     distant = world.join("Far", x=0, y=0)
-    dice = place(world, actor, "dice")
+    widget = place(world, actor, "widget")
     world.transport.clear()
 
-    result = await use(world, actor, dice)
+    result = await use(world, actor, widget)
 
-    assert re.fullmatch(r"You rolled Dice: \d+, \d+ \(total \d+\)\.", result.message)
-    assert len(chat(world, nearby)) == 1
-    assert re.fullmatch(
-        r"Roller rolled Dice: \d+, \d+ \(total \d+\)\.", chat(world, nearby)[0]
-    )
+    assert result.message == "You turn off widget."
+    assert chat(world, nearby) == ["Switcher turns off widget."]
     assert chat(world, distant) == []
 
 
 async def test_custom_text_renders_known_placeholders_only(world: World):
-    actor = world.join("Roller", x=20, y=20)
+    actor = world.join("Switcher", x=20, y=20)
     nearby = world.join("Near", x=21, y=20)
-    dice = place(
+    widget = place(
         world,
         actor,
-        "dice",
-        number=1,
-        sides=1,
-        useTextSelf="{actor} shakes {item}: {result} {missing} {item.__class__}",
-        useTextOthers="{actor} shook {item}",
+        "widget",
+        useTextSelf="{actor} flips {item}: {result} {missing} {item.__class__}",
+        useTextOthers="{actor} flipped {item}",
     )
     world.transport.clear()
 
-    result = await use(world, actor, dice)
+    result = await use(world, actor, widget)
 
-    assert result.message == "Roller shakes Dice: 1 {missing} {item.__class__}"
-    assert chat(world, nearby) == ["Roller shook Dice"]
+    assert result.message == "Switcher flips widget: off {missing} {item.__class__}"
+    assert chat(world, nearby) == ["Switcher flipped widget"]
 
 
 async def test_everyone_and_region_scopes(world: World):
@@ -108,41 +89,22 @@ async def test_everyone_and_region_scopes(world: World):
     assert chat(world, outside) == []
 
 
-async def test_empty_others_text_keeps_wheel_private(world: World):
-    actor = world.join("Spinner", x=20, y=20)
+async def test_empty_others_text_keeps_a_use_private(world: World):
+    actor = world.join("Switcher", x=20, y=20)
     nearby = world.join("Near", x=21, y=20)
-    wheel = place(world, actor, "wheel", spaces="only", useTextOthers="")
-    runtime = instant_wheel(world)
+    widget = place(world, actor, "widget", useTextOthers="")
     world.transport.clear()
 
-    result = await use(world, actor, wheel)
-    await asyncio.gather(*tuple(runtime.tasks))
+    result = await use(world, actor, widget)
 
-    assert result.message == "You spin wheel."
-    assert chat(world, actor) == ["only"]
+    assert result.message == "You turn off widget."
     assert chat(world, nearby) == []
-
-
-async def test_wheel_result_text_reaches_nearby_only(world: World):
-    actor = world.join("Spinner", x=20, y=20)
-    nearby = world.join("Near", x=21, y=20)
-    distant = world.join("Far", x=0, y=0)
-    wheel = place(world, actor, "wheel", spaces="only", resultText="Landed: {result}")
-    runtime = instant_wheel(world)
-    world.transport.clear()
-
-    await use(world, actor, wheel)
-    await asyncio.gather(*tuple(runtime.tasks))
-
-    assert chat(world, actor) == ["Landed: only"]
-    assert chat(world, nearby) == ["Spinner spins wheel.", "Landed: only"]
-    assert chat(world, distant) == []
 
 
 def test_use_text_fields_are_validated(world: World):
     actor = world.join("Builder")
-    item = world.server.item_service.default_item(actor, "wheel")
-    handler = get_item_type_handler("wheel")
+    item = world.server.item_service.default_item(actor, "widget")
+    handler = get_item_type_handler("widget")
     with pytest.raises(ValueError):
         handler.validate_update(item, {**item.params, "useTextScope": "floor"})
     with pytest.raises(ValueError):

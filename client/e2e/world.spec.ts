@@ -97,8 +97,8 @@ test('repeated movement, overlapping item sounds and reconnects leave no audio p
   const playing = await trackAudio(listener);
   await login(player);
   await login(listener, 'helper');
-  await addItem(player, 'd', 'dice');
-  const diceSquare = await square(player, playerApp);
+  await addItem(player, 'w', 'widget');
+  const widgetSquare = await square(player, playerApp);
   await step(player, playerApp, 'ArrowRight');
   await addItem(player, 'c', 'clock');
   await step(player, playerApp, 'ArrowLeft');
@@ -107,17 +107,17 @@ test('repeated movement, overlapping item sounds and reconnects leave no audio p
   for (let cycle = 0; cycle < 3; cycle++) {
     await step(player, playerApp, 'ArrowRight');
     await step(player, playerApp, 'ArrowLeft');
-    expect(await square(player, playerApp)).toBe(diceSquare);
-    // The dice has a short use cooldown, so a roll right after the last may be refused.
+    expect(await square(player, playerApp)).toBe(widgetSquare);
+    // The widget has a short use cooldown, so a use right after the last may be refused.
     await expect(async () => {
       await player.keyboard.press('Enter');
-      await expect.poll(async () => (await listenerApp.spoken()).filter(text => text.startsWith('tester rolled Dice')).length,
+      await expect.poll(async () => (await listenerApp.spoken()).filter(text => text.startsWith('tester turns')).length,
         { timeout: 1000 }).toBe(cycle + 1);
     }).toPass({ timeout: 10_000 });
     await reconnect(player);
     await reconnect(listener);
   }
-  await deleteItem(player, 'dice');
+  await deleteItem(player, 'widget');
   await step(player, playerApp, 'ArrowRight');
   await deleteItem(player, 'clock');
   await expect.poll(playing, { timeout: 10_000 }).toBe(0);
