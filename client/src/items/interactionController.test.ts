@@ -55,15 +55,19 @@ describe('server-authored ordinary interactions', () => {
     const opened = t.send.mock.lastCall![0];
     expect(opened).toMatchObject({ type: 'item_interaction', itemId: 'item', action: { id: 'rules.list' } });
     const cooldown = { id: 'cooldown', label: 'Cooldown, 0', tooltip: 'Wait between runs.', action: { id: 'rules.set', data: {} }, adjust: { id: 'rules.set', data: { mode: 'adjust' } } };
-    const view = { id: 'rule', kind: 'list', title: 'Edit rule', rows: [cooldown] };
+    const save = { id: 'save', label: 'Save rule', tooltip: 'Save it.', action: { id: 'rules.save', data: {} } };
+    const view = { id: 'rule', kind: 'list', title: 'Edit rule', rows: [cooldown, save] };
     t.show(view, opened.requestId, true, 'Edit rule. Cooldown, 0');
     expect(t.state.ui.mode).toBe('itemInteraction');
     t.input('ArrowRight');
     const adjusted = t.send.mock.lastCall![0];
     expect(adjusted).toMatchObject({ action: cooldown.adjust, value: 'next' });
     t.status.mockClear();
-    t.show({ ...view, rows: [{ ...cooldown, label: 'Cooldown, 500' }] }, adjusted.requestId, true, '500');
+    t.show({ ...view, rows: [{ ...cooldown, label: 'Cooldown, 500' }, save] }, adjusted.requestId, true, '500');
     expect(t.status.mock.calls).toEqual([['500']]);
+    t.input('ArrowDown');
+    t.input('ArrowUp');
+    expect(t.status).toHaveBeenLastCalledWith('Cooldown, 500');
   });
 
   it('preserves raw interaction text and consumes live limits through shared entry', () => {

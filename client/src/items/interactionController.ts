@@ -37,7 +37,10 @@ export function createInteractionController(deps: Deps) {
   let version: number | undefined;
   let pending: {
     requestId: string;
+    /** Set only when typed text was submitted, so a refusal returns to the draft. */
     text?: string;
+    /** A Left/Right or Page adjustment, announced through the shared property feedback. */
+    adjust?: boolean;
   } | null = null;
   const fieldEditor = createFieldEditorSession({ state: deps.state.ui, status: deps.status,
     cue: ok => ok ? deps.blip() : deps.cancel(), setReplace: deps.setReplaceTextOnNextType,
@@ -76,11 +79,11 @@ export function createInteractionController(deps: Deps) {
     if (message.reason) deps.status(message.reason);
     return true;
   }
-  function send(action: ItemInteractionAction, value?: string): boolean {
+  function send(action: ItemInteractionAction, value?: string, kind: 'text' | 'adjust' | 'choice' = 'choice'): boolean {
     if (!itemId || pending)
       return false;
     const requestId = `interaction-${++sequence}`;
-    pending = { requestId, text: value };
+    pending = { requestId, ...(kind === 'text' ? { text: value } : {}), ...(kind === 'adjust' ? { adjust: true } : {}) };
     waiting.start('Working...', () => pending?.requestId === requestId);
     deps.send({ type: 'item_interaction', itemId, requestId, action, value, ...(sessionId ? { sessionId } : {}) });
     return true;
@@ -99,7 +102,7 @@ export function createInteractionController(deps: Deps) {
       fieldEditor.open({ id: next.id, label: next.title, value: next.value, trim: false, replace: false,
         metadata: () => view === next ? { valueType: 'text', maxLength: next.maxLength } : undefined,
         active: () => view === next && deps.state.ui.mode === 'itemInteractionText',
-        submit: value => next.submit ? send(next.submit, String(value)) : false,
+        submit: value => next.submit ? send(next.submit, String(value), 'text') : false,
         submitted: () => {}, cancel: () => { if (pending) return false; back(); } });
     } else if (next.kind === 'confirm') {
       fieldEditor.delegate<void>({ active: () => view === next,
@@ -149,7 +152,9 @@ export function createInteractionController(deps: Deps) {
       if (mayPresent) present(message.view, !message.message);
       else view = message.view;
     }
-    if (message.message)
+    if (submitted?.adjust && message.message)
+      fieldEditor.confirm(message.message);
+    else if (message.message)
       deps.status(message.message);
   }
   function reconcile(): void {
@@ -187,7 +192,7 @@ export function createInteractionController(deps: Deps) {
     const selected = view.rows[navigation().index];
     const operation = adjustments[input.code];
     if (operation && selected?.adjust) {
-      if (!pending) send(selected.adjust, operation);
+      if (!pending) send(selected.adjust, operation, 'adjust');
       return true;
     }
     const previous = navigation().selectedId;

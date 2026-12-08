@@ -6,6 +6,7 @@ LABEL = "piano"
 TOOLTIP = "Playable keyboard instrument with multiple synth voices."
 EDITABLE_PROPERTIES: tuple[str, ...] = (
     "title",
+    "description",
     "instrument",
     "voiceMode",
     "octave",

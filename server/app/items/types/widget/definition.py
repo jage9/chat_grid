@@ -9,6 +9,7 @@ VARIABLE_BOUNDS = True
 TOOLTIP = "An object with a configurable area, emitted audio and a sound when used."
 EDITABLE_PROPERTIES: tuple[str, ...] = (
     "title",
+    "description",
     "width",
     "depth",
     "height",

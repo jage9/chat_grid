@@ -19,6 +19,7 @@ INSPECT_PROPERTIES = ("stationName", "nowPlaying")
 TOOLTIP = "Play a recording, live station or playlist for nearby listeners."
 EDITABLE_PROPERTIES: tuple[str, ...] = (
     "title",
+    "description",
     "emitSound",
     "enabled",
     "emitVolume",

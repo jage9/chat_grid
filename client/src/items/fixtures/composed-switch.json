@@ -4,12 +4,12 @@
     "type": "widget",
     "editableProperties": [
       "title",
+      "description",
       "width",
       "depth",
       "height",
       "enabled",
       "useSound",
-      "description",
       "tags",
       "useTextSelf",
       "useTextOthers",
@@ -68,6 +68,11 @@
         "displayValue": "Workshop source"
       },
       {
+        "id": "description",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
         "id": "width",
         "value": 1,
         "displayValue": "1"
@@ -89,11 +94,6 @@
       },
       {
         "id": "useSound",
-        "value": "",
-        "displayValue": "none"
-      },
-      {
-        "id": "description",
         "value": "",
         "displayValue": "none"
       },
@@ -164,6 +164,11 @@
         "displayValue": "Workshop source"
       },
       {
+        "id": "description",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
         "id": "width",
         "value": 1,
         "displayValue": "1"
@@ -185,11 +190,6 @@
       },
       {
         "id": "useSound",
-        "value": "",
-        "displayValue": "none"
-      },
-      {
-        "id": "description",
         "value": "",
         "displayValue": "none"
       },
@@ -287,6 +287,11 @@
         "displayValue": "Keep my draft"
       },
       {
+        "id": "description",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
         "id": "width",
         "value": 1,
         "displayValue": "1"
@@ -308,11 +313,6 @@
       },
       {
         "id": "useSound",
-        "value": "",
-        "displayValue": "none"
-      },
-      {
-        "id": "description",
         "value": "",
         "displayValue": "none"
       },
