@@ -101,7 +101,7 @@ async def serialized_session(
         "Admission must include the world",
     )
     capture("world-admission")
-    await send(actor, type="item_add", itemType="sign")
+    await send(actor, type="item_add", itemType="widget", preset="sign")
     created = transport.last_packet_of_type(actor, ItemActionResultPacket)
     require(created.ok, created.message)
     item = next(iter(server.items.values()))
