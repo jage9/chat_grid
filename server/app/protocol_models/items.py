@@ -279,6 +279,8 @@ class WorldItem(BaseModel):
     soundPlayback: ItemSoundPlayback | None = None
     params: dict
     carrierId: str | None = None
+    # Server-only rule variables and memory; saved with the world, never sent.
+    ruleState: dict = Field(default_factory=dict, exclude=True)
     display: dict[str, str] | None = None
     elevatorAcousticPhase: ElevatorAcousticPhase | None = None
     elevatorTravelZ: int | None = None
@@ -311,6 +313,7 @@ class PersistedWorldItem(BaseModel):
     version: int
     params: dict
     carrierId: str | None = None
+    ruleState: dict | None = None
 
 
 class ItemUpsertPacket(BasePacket):

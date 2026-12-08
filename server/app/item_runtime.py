@@ -33,6 +33,7 @@ from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
 from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
 from .item_text import present_use
+from .item_rules.engine import RuleEngine
 from .items.use_text_capability import DEFAULT_USE_TEXT_SCOPE
 from .item_mutations import AuthoredSnapshot, commit_item_mutation
 from .item_targets import items_at_position, nearby_items
@@ -185,6 +186,7 @@ class ItemRuntime:
         self.host = host
         self.delivery = host.delivery
         self.item_last_use_ms: dict[str, int] = {}
+        self.rules = RuleEngine(self)
         self.item_sessions = ItemSessions(self)
         self.playback = ItemPlaybackRuntime(
             host.sound_library,
@@ -890,6 +892,15 @@ class ItemRuntime:
         item = self.item_service.default_item(client, source.type)
         item.title = source.title
         item.params = deepcopy(source.params)
+        rules_dropped = False
+        if item.params.get("rules"):
+            # Copied rules run with the copier's permissions, so they need theirs.
+            if self.client_has_permission(client, "item.rules"):
+                for rule in item.params["rules"]:
+                    rule["authorId"] = client.user_id or client.id
+            else:
+                item.params["rules"] = []
+                rules_dropped = True
         for field, start, new in zip(
             END_COORDINATES, (source.x, source.y, source.z), (item.x, item.y, item.z)
         ):
@@ -930,7 +941,8 @@ class ItemRuntime:
             client,
             True,
             "duplicate",
-            f"You duplicated {item.title} ({self._item_type_label(item)}) here.",
+            f"You duplicated {item.title} ({self._item_type_label(item)}) here."
+            + (" Its rules were not copied." if rules_dropped else ""),
             item.id,
         )
 
@@ -1622,6 +1634,7 @@ class ItemRuntime:
             use_item.id,
             interaction=use_result.interaction,
         )
+        await self.rules.fire("used", use_item, client, use_result.result_text)
         schedule_result = runtime.schedule_result
         if schedule_result is not None:
             schedule_result(client, use_item, use_result)
@@ -1724,6 +1737,9 @@ class ItemRuntime:
             secondary_result.self_message,
             secondary_item.id,
             interaction=secondary_result.interaction,
+        )
+        await self.rules.fire(
+            "secondary_used", secondary_item, client, secondary_result.result_text
         )
         return
 
@@ -2038,6 +2054,7 @@ class ItemRuntime:
         message: str,
         *,
         exclude: ClientConnection | None = None,
+        scope: str | None = None,
     ) -> None:
         """Deliver an item's use text to the players its scope reaches.
 
@@ -2050,7 +2067,7 @@ class ItemRuntime:
         packet = BroadcastChatMessagePacket(
             type="chat_message", message=message, system=True
         )
-        scope = item.params.get("useTextScope", DEFAULT_USE_TEXT_SCOPE)
+        scope = scope or item.params.get("useTextScope", DEFAULT_USE_TEXT_SCOPE)
         if scope == "everyone":
             await self.delivery.broadcast(packet, exclude=exclude)
             return
@@ -2078,10 +2095,24 @@ class ItemRuntime:
             )
         )
 
+    async def send_text_to(self, client: ClientConnection, message: str) -> None:
+        """Send one line of item text to a single player."""
+        if message.strip():
+            await self.delivery.send(
+                client,
+                BroadcastChatMessagePacket(
+                    type="chat_message", message=message, system=True
+                ),
+            )
+
     async def _play_item_use_sound(self, item: WorldItem) -> None:
         """Play the configured one-shot sound from the item's current location."""
 
-        reference = self._resolve_item_use_sound(item)
+        await self.play_item_sound(item, self._resolve_item_use_sound(item))
+
+    async def play_item_sound(self, item: WorldItem, reference: str | None) -> None:
+        """Play a one-shot library sound from the item's current location."""
+
         sound = self.host.sound_library.resolve(reference) if reference else None
         if sound:
             x, y, z, zone = self.get_sound_source(item)

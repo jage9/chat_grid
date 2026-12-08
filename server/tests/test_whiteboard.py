@@ -60,7 +60,11 @@ async def test_board_opens_through_authorized_use_and_secondary_without_sounds(w
         definition.emit_sound is None
         and definition.use_sound == "sounds/whiteboard.ogg"
     )
-    assert ITEM_TYPE_EDITABLE_PROPERTIES["whiteboard"] == ("title",)
+    assert ITEM_TYPE_EDITABLE_PROPERTIES["whiteboard"] == (
+        "title",
+        "description",
+        "tags",
+    )
 
 
 @pytest.mark.asyncio

@@ -48,8 +48,13 @@ async def test_sign_reads_only_to_user_and_preserves_long_text_on_reload(
     service = ItemService(state_file=state_file)
     service.add_item(world.server.items[item.id])
     service.save_state()
-    assert ItemService(state_file=state_file).items[item.id].params == {"text": text}
-    assert ITEM_TYPE_EDITABLE_PROPERTIES["sign"] == ("title", "text")
+    assert ItemService(state_file=state_file).items[item.id].params["text"] == text
+    assert ITEM_TYPE_EDITABLE_PROPERTIES["sign"] == (
+        "title",
+        "text",
+        "description",
+        "tags",
+    )
     assert ITEM_TYPE_PROPERTY_METADATA["sign"]["text"]["maxLength"] == 1000
 
 

@@ -1,0 +1,156 @@
+"""Validate stored rules and typed variables, and convert values between them."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from ..property_controls import validate_field_value
+from .registry import RULE_KINDS
+
+MAX_RULES = 50
+MAX_CONDITIONS = 20
+MAX_ACTIONS = 20
+MAX_VARIABLES = 16
+MAX_TEXT_VALUE = 80
+MAX_COOLDOWN_MS = 3_600_000
+VARIABLE_TYPES = ("number", "text", "boolean", "list")
+_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,31}$")
+_TRUE = {"on", "true", "yes", "1"}
+_FALSE = {"off", "false", "no", "0"}
+
+
+def variable_row(declaration: dict[str, Any]) -> dict[str, Any]:
+    """Describe a declared variable as ordinary property metadata."""
+    kind = declaration["valueType"]
+    row: dict[str, Any] = {"id": declaration["name"], "valueType": kind}
+    if kind == "number":
+        row["range"] = {
+            "min": declaration.get("min", -1_000_000),
+            "max": declaration.get("max", 1_000_000),
+            "step": 1,
+        }
+    elif kind == "text":
+        row["maxLength"] = MAX_TEXT_VALUE
+    elif kind == "list":
+        row["options"] = list(declaration.get("options", []))
+    return row
+
+
+def coerce(declaration: dict[str, Any], raw: object) -> object:
+    """Turn a typed or written value into the variable's type, or raise ValueError."""
+    kind = declaration["valueType"]
+    value: object = raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if kind == "number":
+            try:
+                number = float(text)
+            except ValueError as exc:
+                raise ValueError(f"{declaration['name']} needs a number.") from exc
+            value = int(number) if number.is_integer() else number
+        elif kind == "boolean":
+            if text.lower() not in _TRUE | _FALSE:
+                raise ValueError(f"{declaration['name']} needs on or off.")
+            value = text.lower() in _TRUE
+    validate_field_value(variable_row(declaration), value)
+    return value
+
+
+def validate_variables(raw: object) -> list[dict[str, Any]]:
+    """Accept up to 16 uniquely named, typed variable declarations."""
+    if not isinstance(raw, list) or len(raw) > MAX_VARIABLES:
+        raise ValueError(f"An item holds up to {MAX_VARIABLES} variables.")
+    accepted: list[dict[str, Any]] = []
+    for entry in raw:
+        if not isinstance(entry, dict) or not _NAME.match(str(entry.get("name", ""))):
+            raise ValueError(
+                "Variable names start with a letter and use letters, digits or underscores."
+            )
+        if entry.get("valueType") not in VARIABLE_TYPES:
+            raise ValueError("Variables are numbers, text, on/off or lists.")
+        declaration = {"name": entry["name"], "valueType": entry["valueType"]}
+        if entry["valueType"] == "list":
+            options = entry.get("options")
+            if (
+                not isinstance(options, list)
+                or not options
+                or len(options) > 100
+                or any(
+                    not isinstance(o, str) or not o or len(o) > MAX_TEXT_VALUE
+                    for o in options
+                )
+            ):
+                raise ValueError("A list variable needs 1 to 100 options.")
+            declaration["options"] = list(dict.fromkeys(options))
+        if entry["valueType"] == "number":
+            for bound in ("min", "max"):
+                if bound in entry:
+                    declaration[bound] = entry[bound]
+        default = {"number": 0, "text": "", "boolean": False}.get(
+            entry["valueType"], declaration.get("options", [""])[0]
+        )
+        declaration["initial"] = coerce(declaration, entry.get("initial", default))
+        if any(other["name"] == declaration["name"] for other in accepted):
+            raise ValueError(f"Variable {declaration['name']} is declared twice.")
+        accepted.append(declaration)
+    return accepted
+
+
+def _part(raw: object, role: str) -> dict[str, Any]:
+    if not isinstance(raw, dict) or not isinstance(raw.get("kind"), str):
+        raise ValueError("Each rule part needs a kind.")
+    kind = RULE_KINDS.get(raw["kind"])
+    if kind is None:
+        # Keep parts whose kind is unavailable; the engine skips and reports them.
+        return dict(raw)
+    if kind.role != role:
+        raise ValueError(f"{kind.label} is not a {role}.")
+    part: dict[str, Any] = {"kind": kind.kind}
+    if kind.fields:
+        try:
+            part["args"] = kind.resolve(raw.get("args"))
+        except ValueError as exc:
+            raise ValueError(f"{kind.label}: {exc}") from exc
+    if role == "condition" and raw.get("negate"):
+        part["negate"] = True
+    return part
+
+
+def validate_rules(raw: object) -> list[dict[str, Any]]:
+    """Normalize stored rules, enforcing limits and each known kind's fields."""
+    if not isinstance(raw, list) or len(raw) > MAX_RULES:
+        raise ValueError(f"An item holds up to {MAX_RULES} rules.")
+    accepted: list[dict[str, Any]] = []
+    for entry in raw:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+            raise ValueError("Each rule needs an id.")
+        conditions = entry.get("conditions", [])
+        actions = entry.get("actions", [])
+        if not isinstance(conditions, list) or len(conditions) > MAX_CONDITIONS:
+            raise ValueError(f"A rule holds up to {MAX_CONDITIONS} conditions.")
+        if not isinstance(actions, list) or len(actions) > MAX_ACTIONS:
+            raise ValueError(f"A rule holds up to {MAX_ACTIONS} actions.")
+        cooldown = entry.get("cooldownMs", 0)
+        if (
+            isinstance(cooldown, bool)
+            or not isinstance(cooldown, int)
+            or not 0 <= cooldown <= MAX_COOLDOWN_MS
+        ):
+            raise ValueError(
+                "Rule cooldown must be between 0 and 3,600,000 milliseconds."
+            )
+        accepted.append(
+            {
+                "id": entry["id"][:64],
+                "enabled": entry.get("enabled", True) is not False,
+                "when": _part(entry.get("when"), "trigger"),
+                "conditions": [_part(part, "condition") for part in conditions],
+                "actions": [_part(part, "action") for part in actions],
+                "cooldownMs": cooldown,
+                "authorId": str(entry.get("authorId", "")),
+            }
+        )
+    if len({rule["id"] for rule in accepted}) != len(accepted):
+        raise ValueError("Rule ids must be unique.")
+    return accepted

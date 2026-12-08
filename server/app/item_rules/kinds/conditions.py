@@ -1,0 +1,216 @@
+"""Conditions checked in order before a rule's actions run."""
+
+from __future__ import annotations
+
+import random
+
+from ..registry import Args, RuleContext, RuleKind
+
+SEEN_LIMIT = 500
+
+
+def _chance(_ctx: RuleContext, args: Args) -> bool:
+    return random.randint(1, 100) <= args["percent"]  # nosec B311
+
+
+def _holding(ctx: RuleContext, args: Args) -> bool:
+    actor = ctx.actor
+    if actor is None:
+        return False
+    held = [item for item in ctx.engine.items() if item.carrierId == actor.id]
+    if args["match"] == "any":
+        return bool(held)
+    wanted = args["value"].strip().lower()
+    if args["match"] == "item":
+        return any(item.id == args["value"].strip() for item in held)
+    return any(
+        wanted in {tag.strip() for tag in str(item.params.get("tags", "")).split(",")}
+        for item in held
+    )
+
+
+def _variable(ctx: RuleContext, args: Args) -> bool:
+    declaration = ctx.engine.declaration(ctx.item, args["name"])
+    if declaration is None:
+        return False
+    from ..model import coerce
+
+    try:
+        expected = coerce(declaration, args["value"])
+    except ValueError:
+        return False
+    current = ctx.engine.variables(ctx.item)[args["name"]]
+    if args["comparison"] == "equals":
+        return current == expected
+    if not isinstance(current, (int, float)) or not isinstance(expected, (int, float)):
+        return False
+    return current < expected if args["comparison"] == "less" else current > expected
+
+
+def _account(ctx: RuleContext) -> str | None:
+    return (ctx.actor.user_id or ctx.actor.id) if ctx.actor is not None else None
+
+
+def _once_check(ctx: RuleContext, args: Args) -> bool:
+    account = _account(ctx)
+    if account is None or ctx.actor is None:
+        return False
+    key = (ctx.item.id, str(ctx.rule["id"]))
+    if args["period"] == "visit":
+        return key not in ctx.engine.visits(ctx.actor)
+    last = ctx.engine.seen(ctx.item, key[1]).get(account)
+    if last is None:
+        return True
+    if args["period"] == "ever":
+        return False
+    return ctx.engine.now_ms() - last >= args["minutes"] * 60_000
+
+
+def _once_commit(ctx: RuleContext, args: Args) -> None:
+    account = _account(ctx)
+    if account is None or ctx.actor is None:
+        return
+    rule_id = str(ctx.rule["id"])
+    if args["period"] == "visit":
+        ctx.engine.visits(ctx.actor).add((ctx.item.id, rule_id))
+        return
+    seen = ctx.engine.seen(ctx.item, rule_id)
+    seen.pop(account, None)
+    seen[account] = ctx.engine.now_ms()
+    while len(seen) > SEEN_LIMIT:
+        seen.pop(next(iter(seen)))
+    ctx.engine.state_changed()
+
+
+def _is_owner(ctx: RuleContext, _args: Args) -> bool:
+    return ctx.actor is not None and ctx.actor.user_id == ctx.item.createdBy
+
+
+KINDS = (
+    RuleKind(
+        kind="chance",
+        role="condition",
+        label="Chance",
+        help="Continue only some of the time.",
+        fields=(
+            {
+                "id": "percent",
+                "label": "Percent",
+                "tooltip": "How often the rule continues, from 1 to 100 percent.",
+                "valueType": "number",
+                "range": {"min": 1, "max": 100, "step": 1},
+                "default": 50,
+            },
+        ),
+        describe=lambda args: f"{args['percent']}% chance",
+        check=_chance,
+    ),
+    RuleKind(
+        kind="holding",
+        role="condition",
+        label="Holding",
+        help="Continue when the person is holding a matching item.",
+        needs_actor=True,
+        fields=(
+            {
+                "id": "match",
+                "label": "Match",
+                "tooltip": "Any item, an item with a tag, or one specific item by ID.",
+                "valueType": "list",
+                "options": ["any", "tag", "item"],
+                "default": "tag",
+            },
+            {
+                "id": "value",
+                "label": "Tag or item ID",
+                "tooltip": "The tag, or the item ID, the held item must have.",
+                "valueType": "text",
+                "maxLength": 128,
+                "default": "",
+                "visibleWhen": {"match": "!any"},
+            },
+        ),
+        describe=lambda args: (
+            "holding any item"
+            if args["match"] == "any"
+            else f"holding {args['match']} {args['value']}"
+        ),
+        check=_holding,
+    ),
+    RuleKind(
+        kind="variable",
+        role="condition",
+        label="Variable",
+        help="Continue when one of this item's variables compares as chosen.",
+        fields=(
+            {
+                "id": "name",
+                "label": "Variable",
+                "tooltip": "The variable to compare.",
+                "valueType": "text",
+                "maxLength": 32,
+                "default": "",
+            },
+            {
+                "id": "comparison",
+                "label": "Comparison",
+                "tooltip": "Equals works for every type. Less and greater compare numbers.",
+                "valueType": "list",
+                "options": ["equals", "less", "greater"],
+                "default": "equals",
+            },
+            {
+                "id": "value",
+                "label": "Value",
+                "tooltip": "The value to compare against, written as text.",
+                "valueType": "text",
+                "maxLength": 80,
+                "default": "",
+            },
+        ),
+        describe=lambda args: f"{args['name']} {args['comparison']} {args['value']}",
+        check=_variable,
+    ),
+    RuleKind(
+        kind="once_per_actor",
+        role="condition",
+        label="Once per person",
+        help="Continue only if this person hasn't triggered the rule recently. A turn is used only when the actions run.",
+        needs_actor=True,
+        fields=(
+            {
+                "id": "period",
+                "label": "Period",
+                "tooltip": "Visit resets when the person logs out. Minutes waits a set time. Ever never repeats.",
+                "valueType": "list",
+                "options": ["visit", "minutes", "ever"],
+                "default": "visit",
+            },
+            {
+                "id": "minutes",
+                "label": "Minutes",
+                "tooltip": "How long before the same person can trigger the rule again.",
+                "valueType": "number",
+                "range": {"min": 1, "max": 10080, "step": 1},
+                "default": 60,
+                "visibleWhen": {"period": "minutes"},
+            },
+        ),
+        describe=lambda args: (
+            f"once every {args['minutes']} minutes per person"
+            if args["period"] == "minutes"
+            else f"once per {'visit' if args['period'] == 'visit' else 'person'}"
+        ),
+        check=_once_check,
+        commit=_once_commit,
+    ),
+    RuleKind(
+        kind="is_owner",
+        role="condition",
+        label="Is owner",
+        help="Continue when the person owns this item.",
+        needs_actor=True,
+        describe=lambda _args: "the person owns this item",
+        check=_is_owner,
+    ),
+)

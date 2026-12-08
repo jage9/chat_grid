@@ -21,7 +21,9 @@
       "facing",
       "useTextSelf",
       "useTextOthers",
-      "useTextScope"
+      "useTextScope",
+      "description",
+      "tags"
     ],
     "propertyMetadata": {
       "title": {
@@ -53,6 +55,10 @@
       "useTextSelf": "You turn {result} {item}.",
       "useTextOthers": "{actor} turns {result} {item}.",
       "useTextScope": "nearby",
+      "description": "",
+      "tags": "",
+      "rules": [],
+      "ruleVariables": [],
       "useSound": ""
     },
     "editorFields": [
@@ -110,6 +116,16 @@
         "id": "useTextScope",
         "value": "nearby",
         "displayValue": "nearby"
+      },
+      {
+        "id": "description",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "tags",
+        "value": "",
+        "displayValue": "none"
       }
     ]
   },
@@ -135,7 +151,11 @@
       "useSound": "",
       "useTextSelf": "You turn {result} {item}.",
       "useTextOthers": "{actor} turns {result} {item}.",
-      "useTextScope": "nearby"
+      "useTextScope": "nearby",
+      "description": "",
+      "tags": "",
+      "rules": [],
+      "ruleVariables": []
     },
     "editorFields": [
       {
@@ -192,6 +212,16 @@
         "id": "useTextScope",
         "value": "nearby",
         "displayValue": "nearby"
+      },
+      {
+        "id": "description",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "tags",
+        "value": "",
+        "displayValue": "none"
       }
     ]
   },
@@ -244,7 +274,11 @@
       "useSound": "",
       "useTextSelf": "You turn {result} {item}.",
       "useTextOthers": "{actor} turns {result} {item}.",
-      "useTextScope": "nearby"
+      "useTextScope": "nearby",
+      "description": "",
+      "tags": "",
+      "rules": [],
+      "ruleVariables": []
     },
     "editorFields": [
       {
@@ -301,6 +335,16 @@
         "id": "useTextScope",
         "value": "nearby",
         "displayValue": "nearby"
+      },
+      {
+        "id": "description",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "tags",
+        "value": "",
+        "displayValue": "none"
       }
     ]
   }

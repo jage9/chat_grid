@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..plugin_helpers import build_item_module
+from ...rules_capability import rules_capability
 from ...text_capability import TextPolicy, text_capability
 from . import definition
 
@@ -21,6 +22,7 @@ ITEM_TYPE_PLUGIN = {
                 ),
                 blank_readout="This sign is blank.",
             ),
+            rules_capability(),
         ),
     ),
 }
