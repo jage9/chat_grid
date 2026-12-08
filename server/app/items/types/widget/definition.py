@@ -77,7 +77,7 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "maxLength": 80,
     },
     "enabled": {
-        "label": "On",
+        "label": "Enabled",
         "valueType": "boolean",
         "tooltip": "Whether the widget is on. Its emitted sound plays only while it is on.",
     },

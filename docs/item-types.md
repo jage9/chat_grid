@@ -10,7 +10,7 @@ Sign text and board messages are saved with the item. Duplicates have independen
 
 ## Widget switching
 
-A plain widget starts with no rules, so using it does nothing until you give it some. The **Switch** preset is a widget with a **Switch** rule: when used, it flips **On** (saved as `enabled`) and tells the user and others nearby that it turned on or off. A widget's emitted sound plays while it is on and stops when it is off. Its **Use sound** is separate: a one-shot that plays on every use, whichever way it switches. Edit the Switch rule to change its wording or add conditions, or delete it so using the widget no longer switches it. To play different sounds for on and off, give each state its own rule with a **Setting** condition and **Play sound**. Widgets have no use text of their own; rules say everything a widget reports. Use text saved on older widgets is ignored.
+A plain widget starts with no rules, so using it does nothing until you give it some. The **Switch** preset is a widget with a **Switch** rule: when used, it flips **Enabled** and tells the user and others nearby that it turned on or off. A widget's emitted sound plays while it is on and stops when it is off. Its **Use sound** is separate: a one-shot that plays on every use, whichever way it switches. Edit the Switch rule to change its wording or add conditions, or delete it so using the widget no longer switches it. To play different sounds for on and off, give each state its own rule with a **Setting** condition and **Play sound**. Widgets have no use text of their own; rules say everything a widget reports. Use text saved on older widgets is ignored.
 
 ## Widget dimensions
 
@@ -54,7 +54,7 @@ Rules let an item respond in new ways without a new item type. A rule reads "whe
 - **Conditions** are checked in order; the first that fails stops the rule. Each can be turned around with **Not**.
   - **Chance**: continue some percent of the time.
   - **Holding**: the player holds any item, an item with a tag, or a specific item.
-  - **Setting**: one of the item's on/off settings, such as a widget's **On**, is on, or off.
+  - **Setting**: one of the item's on/off settings, such as a widget's **Enabled**, is on, or off.
   - **Variable**: one of the item's variables equals, is less than or is greater than a value.
   - **Once per person**: once per visit (until logout), once every so many minutes, or ever. A turn is used only when the rule's actions run.
   - **Is owner**: the player owns the item.
@@ -62,7 +62,7 @@ Rules let an item respond in new ways without a new item type. A rule reads "whe
   - **Say**: send text. **Who** chooses the readers: **actor** is only the player who caused the rule, **others** is everyone in range except that player and **everyone**, the default, includes them. **Where** sets the range for others and everyone: **nearby** players within the item's sound range (its emit range), the **region** the item is in (nearby players outside every region) or the whole **grid**. Where is not offered for actor. Each reader gets the line once. Text can include `{actor}`, `{item}`, `{result}`, `{description}` (the item's description) and `{var:name}`.
   - **Play sound**: play a library sound from the item. **Volume** is a percent of the sound's library volume, 100 by default.
   - **Set variable**: set a variable, or add to a number. The value can include placeholders.
-  - **Switch setting**: turn one of the item's own on/off settings on or off, or flip it, such as a radio's **Enabled** or a widget's **On**. The change goes through the same checks as an edit in the item's properties, and players see it right away. Later actions read the new state, `on` or `off`, as `{result}`.
+  - **Switch setting**: turn one of the item's own on/off settings on or off, or flip it, such as a radio or widget's **Enabled**. The change goes through the same checks as an edit in the item's properties, and players see it right away. Later actions read the new state, `on` or `off`, as `{result}`.
   - **Wait**: pause 0.1 to 30 seconds before the next action. If the item or the rule changes or is deleted meanwhile, the rest of the rule doesn't run.
   - **Pick random**: pick one of a comma-separated list of choices. Later actions read it as `{result}`.
   - **Roll dice**: roll 1 to 100 dice of 1 to 100 sides. **Dice** and **Sides** accept a number or a variable such as `{var:number}`. Later actions read the rolls as `{result}`, such as `3, 5 (total 8)` for two dice.
