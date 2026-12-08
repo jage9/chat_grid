@@ -96,6 +96,7 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "maxLength": 2048,
     },
     "enabled": {
+        "label": "Enabled",
         "valueType": "boolean",
         "tooltip": "Turns playback on or off for this radio.",
     },

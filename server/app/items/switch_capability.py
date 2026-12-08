@@ -37,6 +37,7 @@ def switch_capability(
         defaults={"enabled": True},
         metadata={
             "enabled": {
+                "label": "Enabled",
                 "valueType": "boolean",
                 "tooltip": "Turn this item on or off.",
             }
