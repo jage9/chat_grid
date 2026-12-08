@@ -92,7 +92,8 @@ class SoundResource(BaseModel):
     duration: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     blob: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     mime: str | None = None
-    volume: int = Field(default=100, ge=0, le=100)
+    # Percent; None is full volume, so saves of untouched sounds stay unchanged.
+    volume: int | None = Field(default=None, ge=0, le=100)
 
 
 def normalize_item_sound_links(
@@ -291,7 +292,8 @@ class SoundLibrary:
         None means full volume, so packets leave the field out.
         """
         resource = self.find(reference[6:]) if reference.startswith("sound:") else None
-        percent = (resource.volume if resource else 100) * volume
+        own = resource.volume if resource and resource.volume is not None else 100
+        percent = own * volume
         return None if percent == 10000 else percent / 10000
 
     def playable_url(self, resource: SoundResource) -> str:
@@ -482,7 +484,11 @@ class SoundLibrary:
                 volume = request.volume
                 if volume is None or not 0 <= volume <= 100:
                     raise SoundSourceError("Volume must be 0 to 100 percent.")
-                self._save(resource.model_copy(update={"volume": volume}))
+                self._save(
+                    resource.model_copy(
+                        update={"volume": None if volume == 100 else volume}
+                    )
+                )
                 result.message = f"Volume set to {volume} percent."
             elif action == "remove":
                 used_by = usages(resource.id)
