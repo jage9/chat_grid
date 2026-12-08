@@ -3074,7 +3074,8 @@ void loadGridBranding(withBase('auth/session/branding'), dom.connectionStatus, a
 // Pointer item actions use the same command palette and confirmation controls as keyboard actions.
 function openPointerItemMenu(event: MouseEvent): void {
   if (state.session.running && ((ui.mode === 'effectSelect' && effectEditor.getTextEntry() === null)
-    || (ui.mode === 'soundLibrary' && soundLibrary.getTextEntry() === null))) {
+    || (ui.mode === 'soundLibrary' && soundLibrary.getTextEntry() === null)
+    || itemBehaviorRegistry.canOpenModeCommandPalette(ui.mode))) {
     event.preventDefault();
     dom.canvas.focus();
     openCommandPalette();

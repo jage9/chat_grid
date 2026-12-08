@@ -171,6 +171,11 @@ export function createInteractionController(deps: Deps) {
   function commands(): Array<CommandDescriptor & {
     run: () => void;
   }> {
+    if (view?.kind === 'text') {
+      const offered = view;
+      return offered.inserts.map(insert => ({ id: `insert:${insert.value}`, label: insert.label, tooltip: insert.tooltip, shortcut: '', section: 'Variables',
+        run: () => { if (view === offered) insertText(insert.label, insert.value, offered.maxLength); } }));
+    }
     if (!view || view.kind !== 'list')
       return [];
     const offered = view;
@@ -210,6 +215,19 @@ export function createInteractionController(deps: Deps) {
     }
     return true;
   }
+  /** Insert offered text, such as a variable, at the cursor of the open text field. */
+  function insertText(label: string, value: string, maxLength: number): void {
+    const ui = deps.state.ui;
+    if (Array.from(ui.nicknameInput).length + Array.from(value).length > maxLength) {
+      deps.status(`No room for ${label}.`);
+      deps.cancel();
+      return;
+    }
+    ui.nicknameInput = ui.nicknameInput.slice(0, ui.cursorPos) + value + ui.nicknameInput.slice(ui.cursorPos);
+    ui.cursorPos += value.length;
+    deps.setReplaceTextOnNextType(false);
+    deps.status(`${label} inserted.`);
+  }
   /** Pick a library sound with the shared chooser, then send it with the row's action. */
   function chooseSound(row: ItemInteractionView['rows'][number]): void {
     const offered = view;
@@ -234,5 +252,9 @@ export function createInteractionController(deps: Deps) {
     const entry = deps.state.ui.mode === 'itemInteractionText' && view?.kind === 'text' ? fieldEditor.getTextEntry() : null;
     return entry && view ? { ...entry, submitLabel: view.submitLabel } : null;
   }
-  return { open, reset, result, closed, reconcile, commands, handleInput, textEntry };
+  /** Whether the open text field offers anything for its command menu. */
+  function offersInserts(): boolean {
+    return view?.kind === 'text' && view.inserts.length > 0;
+  }
+  return { open, reset, result, closed, reconcile, commands, handleInput, textEntry, offersInserts };
 }

@@ -149,7 +149,7 @@ export const itemInteractionViewSchema = z.object({
   id:z.string(),kind:z.enum(['list','text','confirm']),title:z.string(),message:z.string().default(''),focus:z.string().default(''),
   rows:z.array(itemInteractionRowSchema).default([]),commands:z.array(itemInteractionRowSchema).default([]),
   back:itemInteractionActionSchema.nullish(),refresh:itemInteractionActionSchema.nullish(),submit:itemInteractionActionSchema.nullish(),
-  label:z.string().default('Text'),value:z.string().default(''),maxLength:z.number().int().min(1).max(10000).default(1000),submitLabel:z.string().default('Save'),
+  label:z.string().default('Text'),value:z.string().default(''),inserts:z.array(z.object({label:z.string(),value:z.string(),tooltip:z.string().default('')})).default([]),maxLength:z.number().int().min(1).max(10000).default(1000),submitLabel:z.string().default('Save'),
 });
 
 export type ItemInteractionView = z.infer<typeof itemInteractionViewSchema>;

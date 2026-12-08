@@ -309,3 +309,31 @@ describe('held keys after focus loss', () => {
     }
   });
 });
+
+describe('command menu keys in a text field', () => {
+  it('types Shift+K but opens commands from the context menu key', () => {
+    const dom = setUpKeyboardDom();
+    const state = Object.assign(new InterfaceState(), { running: true });
+    state.mode = 'itemInteractionText';
+    const handleModeInput = vi.fn();
+    const openCommandPalette = vi.fn();
+    setupKeyboardInputHandlers({
+      dom, ui: state, isRunning: () => true, handleModeInput, onModeKeyUp: vi.fn(),
+      isTextEditingMode: () => true,
+      closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
+      canOpenCommandPaletteInMode: () => true, openCommandPalette,
+      onPointerContextMenu: vi.fn(), getModeKeyUpTarget: () => null, onReleaseAllKeys: vi.fn(),
+      pasteIntoActiveTextInput: () => false, updateStatus: vi.fn(), setReplaceTextOnNextType: vi.fn(),
+    });
+    dom.canvas.focus();
+    const press = (code: string, key: string, shiftKey = false) => {
+      dom.canvas.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code, key, shiftKey }));
+      dom.canvas.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, cancelable: true, code, key, shiftKey }));
+    };
+    press('KeyK', 'K', true);
+    expect(openCommandPalette).not.toHaveBeenCalled();
+    expect(handleModeInput).toHaveBeenCalledWith(expect.objectContaining({ code: 'KeyK', key: 'K' }));
+    press('ContextMenu', 'ContextMenu');
+    expect(openCommandPalette).toHaveBeenCalledTimes(1);
+  });
+});

@@ -180,9 +180,10 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
     const freshPress = !event.repeat && !keysDown.has(code);
     keysDown.add(code);
 
+    // In a text field Shift+K types a letter; only the context menu keys open commands there.
     const opensCommandPalette =
       deps.canOpenCommandPaletteInMode(deps.ui.mode) &&
-      opensActionMenu(code, event.shiftKey);
+      (deps.isTextEditingMode(deps.ui.mode) ? isContextMenuShortcut(code, event.shiftKey) : opensActionMenu(code, event.shiftKey));
     if (opensCommandPalette) {
       if (isContextMenuShortcut(code, event.shiftKey)) armContextMenuGuard();
       deps.openCommandPalette();

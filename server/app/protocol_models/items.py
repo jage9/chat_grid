@@ -119,6 +119,14 @@ class ItemInteractionSound(BaseModel):
     value: str = Field(default="", max_length=2048)
 
 
+class ItemInteractionInsert(BaseModel):
+    """Text a text view offers to insert at the cursor, such as a variable."""
+
+    label: str
+    value: str = Field(min_length=1, max_length=64)
+    tooltip: str = ""
+
+
 class ItemInteractionRow(BaseModel):
     """Accessible row or shortcut in a server-authored interaction."""
 
@@ -154,6 +162,8 @@ class ItemInteractionView(BaseModel):
     maxLength: int = Field(default=1000, ge=1, le=10000)
     submitLabel: str = "Save"
     label: str = "Text"
+    # Offered from the text field's command menu and inserted at the cursor.
+    inserts: list[ItemInteractionInsert] = Field(default_factory=list, max_length=64)
     requiresProximity: bool = Field(default=True, exclude=True)
     sessionKind: ItemSessionKind = Field(default="interaction", exclude=True)
 
