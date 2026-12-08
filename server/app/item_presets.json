@@ -231,5 +231,49 @@
         }
       ]
     }
+  },
+  {
+    "id": "switch",
+    "label": "Switch",
+    "tooltip": "Turn on or off when used, starting or stopping its emitted sound.",
+    "type": "widget",
+    "title": "Switch",
+    "params": {
+      "rules": [
+        {
+          "id": "switch",
+          "enabled": true,
+          "when": {
+            "kind": "used"
+          },
+          "conditions": [],
+          "actions": [
+            {
+              "kind": "switch_setting",
+              "args": {
+                "setting": "enabled",
+                "state": "flip"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "You turn {result} {item}.",
+                "to": "actor"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "{actor} turns {result} {item}.",
+                "to": "others"
+              }
+            }
+          ],
+          "cooldownMs": 0,
+          "authorId": "preset"
+        }
+      ]
+    }
   }
 ]

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from app.item_presets import apply_preset
 from app.item_mutations import AuthoredSnapshot, commit_item_mutation
 from app.item_type_handlers import ITEM_TYPE_HANDLERS
 from app.item_types import ItemUseResult
@@ -75,6 +76,8 @@ async def test_accepted_switch_action_invalidates_an_older_property_set(world, k
     server = world.server
     actor = world.join("Builder")
     item = server.item_service.default_item(actor, kind)
+    if kind == "widget":
+        apply_preset(item, "switch")  # a widget switches through this preset's rule
     server.item_service.add_item(item)
     original = item.version
     await server._handle_message(
@@ -165,6 +168,7 @@ async def switch_editor_case(world):
     server = world.server
     actor = world.join("Builder", client_id="builder")
     item = server.item_service.default_item(actor, "widget")
+    apply_preset(item, "switch")  # a widget switches through this preset's rule
     item.id, item.title, item.createdAt, item.updatedAt = (
         "switch-item",
         "Workshop source",

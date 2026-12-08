@@ -2,29 +2,7 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
-
 from ....item_geometry import ITEM_SPAN_LIMIT
-
-# Every new widget starts with this rule. A builder can change its wording,
-# add a condition or remove it so the widget no longer switches.
-SWITCH_RULE: dict = {
-    "id": "switch",
-    "enabled": True,
-    # Stored in its validated form: a firing stops if its rule no longer matches.
-    "when": {"kind": "used"},
-    "conditions": [],
-    "actions": [
-        {"kind": "switch_setting", "args": {"setting": "enabled", "state": "flip"}},
-        {"kind": "say", "args": {"text": "You turn {result} {item}.", "to": "actor"}},
-        {
-            "kind": "say",
-            "args": {"text": "{actor} turns {result} {item}.", "to": "others"},
-        },
-    ],
-    "cooldownMs": 0,
-    "authorId": "preset",
-}
 
 LABEL = "widget"
 VARIABLE_BOUNDS = True
@@ -48,7 +26,6 @@ DIRECTIONAL = False
 DEFAULT_TITLE = "widget"
 DEFAULT_PARAMS: dict = {
     "enabled": True,
-    "rules": [deepcopy(SWITCH_RULE)],
     "directional": False,
     "facing": 0,
     "emitRange": 15,

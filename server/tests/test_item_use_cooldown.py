@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from typing import cast
+from app.item_presets import apply_preset
 from app.items.types.piano.songs import PIANO_SONGS
 from app.items.types.piano.runtime import PianoRuntime
 
@@ -263,6 +264,7 @@ async def test_item_use_revalidates_updated_params(
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=6, permissions={"item.use"}, client_id="u1")
     item = server.item_service.default_item(client, "widget")
+    apply_preset(item, "switch")  # a widget switches through this preset's rule
     item.params["hackedFlag"] = True
     server.item_service.add_item(item)
 
@@ -452,6 +454,7 @@ async def test_widget_update_and_use(
         "tester", x=5, y=6, permissions={"item.edit.own", "item.use"}, client_id="u1"
     )
     item = server.item_service.default_item(client, "widget")
+    apply_preset(item, "switch")  # a widget switches through this preset's rule
     server.item_service.add_item(item)
 
     now_ms = 50_000
