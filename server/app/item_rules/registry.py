@@ -52,7 +52,8 @@ class RuleKind:
     needs_actor: bool = False
     check: Callable[[RuleContext, Args], bool] | None = None
     commit: Callable[[RuleContext, Args], None] | None = None
-    run: Callable[[RuleContext, Args], Awaitable[None]] | None = None
+    # Returns None once applied, or a short reason the action did nothing.
+    run: Callable[[RuleContext, Args], Awaitable[str | None]] | None = None
     # A trigger whose arguments narrow the event, such as a direction.
     matches: Callable[[Args, Mapping[str, Any]], bool] | None = None
 

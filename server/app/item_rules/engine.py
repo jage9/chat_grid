@@ -146,25 +146,31 @@ class RuleEngine:
             values[f"var:{name}"] = _format(value)
         return render(template, values, limit)
 
-    async def say(self, ctx: RuleContext, template: str, to: str) -> None:
-        """Send rendered text to the actor or to a use-text scope."""
+    async def say(self, ctx: RuleContext, template: str, to: str) -> str | None:
+        """Send rendered text to the actor or to a use-text scope; see `Outcome`."""
         # A shown text variable, such as a sign's text, is read out in full.
         message = self.render(ctx, template, limit=MAX_TEXT_VARIABLE)
+        if not message.strip():
+            return "there is nothing to say."
         if to == "actor":
-            if ctx.actor is not None and self._live(ctx.actor):
-                await self.runtime.send_text_to(ctx.actor, message)
-            return
+            if ctx.actor is None or not self._live(ctx.actor):
+                return "the person has left."
+            await self.runtime.send_text_to(ctx.actor, message)
+            return None
         if to == "others":
             # Everyone the item's use text reaches, except the person who caused it.
             await self.runtime.send_item_text(ctx.item, message, exclude=ctx.actor)
-            return
+            return None
         await self.runtime.send_item_text(ctx.item, message, scope=to)
+        return None
 
     async def play_sound(
         self, item: WorldItem, reference: str, volume: int = 100
-    ) -> None:
+    ) -> str | None:
         """Play a library sound from the item at a percent of its library volume."""
-        await self.runtime.play_item_sound(item, reference, volume)
+        if not await self.runtime.play_item_sound(item, reference, volume):
+            return "the sound is not in the library."
+        return None
 
     async def publish_shown(self, item: WorldItem) -> None:
         """Send everyone an item's shown variables after a rule-state change.
@@ -176,11 +182,11 @@ class RuleEngine:
 
     async def change_variable(
         self, ctx: RuleContext, name: str, operation: str, raw: str
-    ) -> None:
+    ) -> str | None:
         """Set or add to a declared variable; an invalid value leaves it unchanged."""
         declaration = self.declaration(ctx.item, name)
         if declaration is None:
-            return
+            return f"there is no variable named {name}."
         try:
             value = coerce(declaration, self.render(ctx, raw))
             if operation == "add":
@@ -188,21 +194,24 @@ class RuleEngine:
                 if not isinstance(current, (int, float)) or not isinstance(
                     value, (int, float)
                 ):
-                    return
+                    return f"{name} is not a number."
                 value = coerce(declaration, current + value)
-        except ValueError:
-            return
+        except ValueError as exc:
+            return str(exc)
         ctx.item.ruleState.setdefault("vars", {})[name] = value
         self.state_changed()
         # ponytail: one broadcast per shown change; coalesce if busy rules flood.
         if declaration.get("shown"):
             await self.runtime.broadcast_item(ctx.item)
+        return None
 
-    async def switch_setting(self, ctx: RuleContext, key: str, state: str) -> None:
+    async def switch_setting(
+        self, ctx: RuleContext, key: str, state: str
+    ) -> str | None:
         """Change one on/off setting through the item's ordinary edit rules."""
         item = ctx.item
         if key not in {field["id"] for field in switch_fields(item)}:
-            return
+            return f"this item has no {key} setting."
         current = next(
             (row["value"] for row in editor_fields(item) if row["id"] == key), False
         )
@@ -210,14 +219,15 @@ class RuleEngine:
         # Later actions read the setting's new state, as a switch's use text did.
         ctx.values["result"] = "on" if value else "off"
         if value == current:
-            return
+            return None
         author = str(ctx.rule.get("authorId", ""))
         try:
             self.runtime.apply_field(item, key, value, (author, "Item rules"))
-        except ValueError:
-            return
+        except ValueError as exc:
+            return f"the change was refused: {exc}"
         self.runtime.request_state_save()
         await self.runtime.broadcast_item(item)
+        return None
 
     def offers(self, item: WorldItem, trigger: str) -> bool:
         """Whether an enabled rule with actions runs on this trigger, whatever its conditions."""
@@ -520,8 +530,11 @@ class RuleEngine:
                 trace.append(f"Stopped: {stopped}")
                 return trace
             if kind.run is not None:
-                await kind.run(ctx, args)
-                trace.append(f"{kind.describe(args)}: done.")
+                # An action that did nothing says why; later actions still run, and a
+                # once-per-person rule still counts, since its conditions passed.
+                skipped = await kind.run(ctx, args)
+                outcome = f"skipped, {skipped}" if skipped else "done."
+                trace.append(f"{kind.describe(args)}: {outcome}")
         if not ctx.rule["actions"]:
             trace.append("No actions to run.")
         return trace

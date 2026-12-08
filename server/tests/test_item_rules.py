@@ -849,3 +849,40 @@ async def test_rule_changes_to_a_shown_variable_reach_watchers_without_a_new_ver
     await editor.choose("Reset")
     assert watched() == [0]
     assert counter.version == version
+
+
+async def test_a_firing_reports_actions_that_did_nothing_and_carries_on(world: World):
+    actor = world.join("Roller", x=20, y=20)
+    item = place(
+        world,
+        actor,
+        ruleVariables=[
+            {"name": "count", "valueType": "number", "initial": 0},
+            {"name": "big", "valueType": "text", "initial": "inf"},
+        ],
+        rules=[
+            rule(
+                [
+                    {
+                        "kind": "set_variable",
+                        "args": {"name": "count", "operation": "set", "value": "abc"},
+                    },
+                    {"kind": "roll", "args": {"count": "{var:big}", "sides": "6"}},
+                    {"kind": "pick_random", "args": {"choices": " , "}},
+                    say("after", "actor"),
+                ]
+            )
+        ],
+    )
+    stored = item.params["rules"][0]
+    world.transport.clear()
+    trace = await world.server.item_runtime.rules.run_rule(item, stored, actor)
+    outcomes = [line.rsplit(": ", 1)[1] for line in trace]
+    assert outcomes == [
+        "skipped, count needs a number.",
+        "skipped, the number of dice is not a number.",
+        "skipped, there are no choices.",
+        "done.",
+    ]
+    assert item.ruleState.get("vars", {}).get("count", 0) == 0
+    assert chat(world, actor) == ["after"]
