@@ -111,3 +111,27 @@ async def test_a_converted_wheel_spins_and_opens_its_rules(make_world, tmp_path:
     assert chat(world, spinner)[-1] == "Got red"
     opened = await Editor(world, spinner, wheel).open()
     assert opened.ok, opened.message
+
+
+async def test_dice_saved_by_the_first_conversion_roll_again(
+    make_world, tmp_path: Path
+):
+    from app.item_presets import ITEM_PRESETS
+
+    from .test_item_rules import chat, use
+    from .test_item_rules_editor import Editor
+
+    # The first conversion saved the preset's rules as written, without the
+    # fields an edit fills in.
+    saved = record(
+        "d6", "widget", json.loads(json.dumps(ITEM_PRESETS["dice"]["params"]))
+    )
+    saved.update(x=20, y=20)
+    state_file = tmp_path / "items.json"
+    state_file.write_text(json.dumps([saved]), encoding="utf-8")
+    world = make_world(state_file=state_file)
+    roller = world.join("Roller", x=20, y=20)
+    dice = world.server.items["d6"]
+    await use(world, roller, dice)
+    assert chat(world, roller)[-1].startswith("You rolled d6: ")
+    assert (await Editor(world, roller, dice).open()).ok
