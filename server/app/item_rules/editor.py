@@ -24,6 +24,8 @@ from ..protocol_models.items import (
     ItemInteractionAction,
     ItemInteractionInsert,
     ItemInteractionRow,
+    ItemInteractionField,
+    ItemInteractionOption,
     ItemInteractionSound,
     ItemInteractionView,
 )
@@ -466,7 +468,7 @@ class RulesEditor:
             ),
             row(
                 "when",
-                self._describe(rule["when"]),
+                f"Trigger: {self._describe(rule['when'])}",
                 self._help(rule["when"]),
                 act("part", section="when"),
             ),
@@ -1060,6 +1062,18 @@ class RulesEditor:
                 id=action.id, data={**action.data, "mode": "adjust"}
             )
         built = row(row_id, label, meta.get("tooltip", ""), action, adjust)
+        if meta.get("valueType"):
+            built.field = ItemInteractionField(
+                valueType=meta["valueType"],
+                value="" if current is None else str(current),
+                range=meta.get("range"),
+                options=[
+                    ItemInteractionOption(
+                        **(o if isinstance(o, dict) else {"id": o, "label": o})
+                    )
+                    for o in meta.get("options", [])
+                ],
+            )
         if meta.get("valueType") == "sound":
             built.sound = ItemInteractionSound(
                 purpose=meta.get("soundPurpose", "one-shot"), value=str(current or "")

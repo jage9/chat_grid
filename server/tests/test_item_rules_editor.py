@@ -78,7 +78,7 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
     assert added.message == "Edit rule. Enabled, on"
     assert [r.label for r in editor.view.rows] == [
         "Enabled, on",
-        "When used",
+        "Trigger: When used",
         "Add condition",
         "Add action",
         "Cooldown, 0",
@@ -86,10 +86,18 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
     ]
     cooldown = editor.row("Cooldown")
     assert "Milliseconds" in cooldown.tooltip and cooldown.adjust is not None
+    # The shared help reads the range from the row's field.
+    assert cooldown.field is not None and cooldown.field.range is not None
+    assert (cooldown.field.range.min, cooldown.field.range.max) == (0, 3_600_000)
+    assert cooldown.field.range.step == 500
     assert (await editor.adjust("Cooldown", "next")).message == "500"
 
     action = await editor.choose("Add action")
     assert action.message == "Action. Kind, Say"
+    # Each kind carries its own help, read for the chosen one.
+    kind_field = editor.row("Kind").field
+    assert kind_field is not None and kind_field.value == "say"
+    assert kind_field.options[0].label == "Say" and kind_field.options[0].tooltip
     assert (await editor.type_into("Text", "Welcome, {actor}.")).message == (
         "Welcome, {actor}."
     )

@@ -77,6 +77,20 @@ describe('server-authored ordinary interactions', () => {
     expect(t.status).toHaveBeenLastCalledWith('Cooldown, 500');
   });
 
+  it('reads a field row’s range and its current choice through the shared help', () => {
+    const t = setup();
+    const cooldown = { id: 'cooldown', label: 'Cooldown, 0', tooltip: 'Wait between runs.', action: { id: 'rules.set', data: {} },
+      field: { valueType: 'number', value: '0', range: { min: 0, max: 3600000, step: 500 }, options: [] } };
+    const kind = { id: 'kind', label: 'Kind, Say', tooltip: 'What this part does.', action: { id: 'rules.set', data: {} },
+      field: { valueType: 'list', value: 'say', options: [{ id: 'say', label: 'Say', tooltip: 'Send a line of text.' }, { id: 'play', label: 'Play sound', tooltip: 'Play a sound.' }] } };
+    t.show({ id: 'rule', kind: 'list', title: 'Edit rule', rows: [cooldown, kind] });
+    t.input('Space');
+    expect(t.status).toHaveBeenLastCalledWith(expect.stringContaining('Range: 0 to 3600000 step 500.'));
+    t.input('ArrowDown');
+    t.input('Space');
+    expect(t.status).toHaveBeenLastCalledWith(expect.stringContaining('What this part does. Say: Send a line of text.'));
+  });
+
   it('preserves raw interaction text and consumes live limits through shared entry', () => {
     const t = setup(), projected = t.show({ ...editor, value: '  raw  ' })!;
     expect(t.controller.textEntry()?.value).toBe('  raw  '); projected.maxLength = 5;
