@@ -20,6 +20,7 @@ import { audioDiagnostics } from './diagnostics';
 import { TravelatorPresentation } from '../input/travelatorMovement';
 import { ItemBehaviorRegistry } from '../items/types/behaviorRegistry';
 import type { ItemBehaviorDeps } from '../items/types/runtimeShared';
+import type { AudioPreparation } from './teleportTransition';
 
 const parameter = (value = 0) => ({ value,
   setValueAtTime: vi.fn(function (this: { value: number }, next: number) { this.value = next; }),
@@ -112,7 +113,7 @@ function installMedia(prepare?: (element: TestMedia) => void) {
   return { audio, elements, sources };
 }
 
-function setupItemAudio(audio: AudioEngine) {
+function setupItemAudio(audio: AudioEngine, audioPreparation?: () => AudioPreparation | null) {
   const state = createInitialState();
   state.session.setConnected(true);
   state.player.applyPosition({ ...state.player.snapshot, ...listener });
@@ -121,6 +122,7 @@ function setupItemAudio(audio: AudioEngine) {
     state, audio, updateStatus,
     setReplaceTextOnNextType: vi.fn(),
     listener: () => state.player.snapshot,
+    audioPreparation,
     isSessionRunning: () => state.session.running,
     resolveSoundUrl: (url: string) => url,
     itemAcousticMix: () => ({ gain: 1, lowpassHz: 20_000 }),
@@ -226,6 +228,41 @@ it('visits only nearby playback candidates on a movement refresh in a 608-item w
     scans.mockRestore(); emitter.mockRestore(); radio.mockRestore(); elevator.mockRestore();
     registry.resetWorld();
   }
+});
+
+it('opens a planned teleport destination early, keeps playing sources and skips unplanned route sources', async () => {
+  const { audio, elements } = installMedia();
+  let preparation: AudioPreparation | null = null;
+  const { state, registry, owners } = setupItemAudio(audio, () => preparation);
+  const place = (id: string, x: number) => ({ ...item(id, 'widget', { emitSound: `/${id}.ogg` }), x });
+  for (const source of [place('origin', 1), place('passing', 50), place('destination', 101)]) state.world.upsert('items', source);
+  await registry.refreshAudio(true);
+  expect(owners()).toEqual(['origin']);
+
+  // The grid planned the destination, but not the source the trip passes quickly.
+  preparation = { points: [{ ...listener, x: 100 }], planned: id => id === 'item:destination' };
+  await registry.refreshAudio(true);
+  expect(owners()).toEqual(['destination', 'origin']);
+  state.player.applyPosition({ ...state.player.snapshot, x: 50 });
+  await registry.refreshAudio(true);
+  expect(owners()).toEqual(['destination']);
+
+  // Arrival reuses the prepared element instead of reopening the stream.
+  state.player.applyPosition({ ...state.player.snapshot, x: 100 });
+  preparation = null;
+  await registry.refreshAudio(true);
+  expect(owners()).toEqual(['destination']);
+  expect(elements).toHaveLength(2);
+
+  // Cancelling at the origin releases whatever was prepared.
+  state.player.applyPosition({ ...state.player.snapshot, x: 0 });
+  preparation = { points: [{ ...listener, x: 100 }], planned: () => true };
+  await registry.refreshAudio(true);
+  expect(owners()).toEqual(['destination', 'origin']);
+  preparation = null;
+  await registry.refreshAudio(true);
+  expect(owners()).toEqual(['origin']);
+  registry.resetWorld();
 });
 
 it('keeps the exact warm and active margins, three-dimensional cabin range and occupied exception', async () => {

@@ -15,7 +15,9 @@ from app.models import (
     ItemUpsertPacket,
     LocationArrivalPacket,
     TeleportTransitionPacket,
+    WorldAcousticsPacket,
 )
+from app.world_audio_sources import item_source_id
 
 
 class ControlledSleep:
@@ -465,3 +467,52 @@ async def test_transition_captures_destination_and_cancels_on_task_failure(
     ]
     assert phases == ["start", "arrive", "cancel"]
     assert not server.item_runtime.is_teleporting(client)
+
+
+@pytest.mark.asyncio
+async def test_fade_plans_destination_before_start_and_cancel_withdraws_it(
+    world,
+) -> None:
+    """Destination sources are planned while the origin fades, then released."""
+
+    server, transport = world.server, world.transport
+    client = world.join("tester", x=5, y=6, z=0)
+    teleporter = server.item_service.default_item(client, "teleporter")
+    teleporter.params["destination"] = "30, 30, 40"
+    server.item_service.add_item(teleporter)
+    landing = server.item_service.default_item(client, "radio_station")
+    landing.x, landing.y, landing.z = 32, 30, 40
+    landing.params.update(emitSound="/sounds/test.ogg", emitRange=15)
+    server.item_service.add_item(landing)
+    source = item_source_id(landing.id)
+    server.world_acoustics.project(client, object())
+    assert source not in server.world_acoustics.entries[client.id]
+    sleep = ControlledSleep()
+    server.item_runtime.teleport._sleep = sleep
+
+    await server._handle_message(
+        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
+    )
+    packets = transport.packets_to(client)
+    start = transport.last_packet_of_type(client, TeleportTransitionPacket)
+    plans = [
+        p
+        for p in packets[: packets.index(start)]
+        if isinstance(p, WorldAcousticsPacket)
+    ]
+    assert [source.id for plan in plans for source in plan.upserts] == [source]
+    assert (client.x, client.y, client.z) == (5, 6, 0)
+
+    await sleep.wait_for_call(1)
+    server.platform_service.platforms.pop("second-floor")
+    sleep.release_next()
+    await _wait_for_transition_end(server, client)
+    assert (
+        transport.last_packet_of_type(client, TeleportTransitionPacket).phase
+        == "cancel"
+    )
+    assert (
+        source in transport.last_packet_of_type(client, WorldAcousticsPacket).removedIds
+    )
+    assert source not in server.world_acoustics.entries[client.id]
+    assert client.id not in server.world_acoustics.routes

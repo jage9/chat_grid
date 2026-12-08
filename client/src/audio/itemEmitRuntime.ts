@@ -175,6 +175,7 @@ export class ItemEmitRuntime {
     items: Iterable<WorldItem>,
     listener: { x: number; y: number; z: number },
     isCurrentItem: (item: WorldItem) => boolean = () => true,
+    prepared: readonly { x: number; y: number; z: number }[] = [],
   ): Promise<void> {
     if (!this.layerEnabled) return;
     const generation = this.generation;
@@ -191,7 +192,7 @@ export class ItemEmitRuntime {
         this.cleanup(item.id);
         continue;
       }
-      if (!this.shouldKeepRuntime(item, listener, this.outputs.has(item.id))) {
+      if (![listener, ...prepared].some(point => this.shouldKeepRuntime(item, point, this.outputs.has(item.id)))) {
         this.cleanup(item.id, { preserveSchedule: true });
         continue;
       }

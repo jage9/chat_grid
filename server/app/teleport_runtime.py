@@ -34,6 +34,16 @@ async def _silent_landing(
     pass
 
 
+async def _no_audio_preparation(
+    client: ClientConnection,
+    origin: TeleportDestination,
+    destination: TeleportDestination,
+    duration_ms: int,
+    travel: bool,
+) -> None:
+    pass
+
+
 @dataclass(frozen=True)
 class TeleportRuntimeCallbacks:
     """Server operations required by the generic teleport runtime."""
@@ -47,6 +57,10 @@ class TeleportRuntimeCallbacks:
     landing_audio: Callable[
         [ClientConnection, TeleportDestination], Awaitable[None]
     ] = _silent_landing
+    prepare_audio: Callable[
+        [ClientConnection, TeleportDestination, TeleportDestination, int, bool],
+        Awaitable[None],
+    ] = _no_audio_preparation
 
 
 @dataclass
@@ -141,6 +155,11 @@ class TeleportRuntime:
             if client.riding_travelator_id is not None:
                 client.riding_travelator_id = None
                 await self.delivery.broadcast(client_position_packet(client))
+            # Plans precede the start phase so the browser can open destination
+            # and route sources while the origin is still audible.
+            await self.callbacks.prepare_audio(
+                client, state.origin, frozen_destination, duration_ms, style == "travel"
+            )
             await self.delivery.send(
                 client,
                 self._transition_packet("start", state),

@@ -215,6 +215,7 @@ export class RadioStationRuntime {
     items: Iterable<WorldItem>,
     listener: { x: number; y: number; z: number },
     isCurrentItem: (item: WorldItem) => boolean = () => true,
+    prepared: readonly { x: number; y: number; z: number }[] = [],
   ): Promise<void> {
     if (!this.layerEnabled) return;
     const generation = this.generation;
@@ -222,7 +223,7 @@ export class RadioStationRuntime {
     for (const item of items) {
       if (item.type !== 'radio_station') continue;
       validIds.add(item.id);
-      if (!this.shouldKeepRuntime(item, listener, this.itemRadioOutputs.has(item.id))) {
+      if (![listener, ...prepared].some(point => this.shouldKeepRuntime(item, point, this.itemRadioOutputs.has(item.id)))) {
         this.cleanup(item.id);
         continue;
       }

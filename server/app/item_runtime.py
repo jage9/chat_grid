@@ -140,6 +140,17 @@ class ItemAudioAdmission(Protocol):
         """Return the active listeners an item's use sound would reach."""
         ...
 
+    def prepare_route(
+        self,
+        listener: ClientConnection,
+        origin: tuple[int, int, int],
+        destination: tuple[int, int, int],
+        duration_ms: int,
+        travel: bool,
+    ) -> object | None:
+        """Plan a teleport's destination and route sources without moving the listener."""
+        ...
+
 
 class ItemRuntimeHost(Protocol):
     """Server operations required by authoritative item orchestration."""
@@ -228,6 +239,7 @@ class ItemRuntime:
                     landing_audio=lambda client, origin: (
                         self.host.movement.publish_landing(client, origin)
                     ),
+                    prepare_audio=self._prepare_teleport_audio,
                 )
             )
             self.bind_event_subscriptions()
@@ -601,6 +613,22 @@ class ItemRuntime:
             carried.updatedBy = actor_id
             carried.updatedByName = actor_name
             await self.broadcast_item(carried)
+
+    async def _prepare_teleport_audio(
+        self,
+        client: ClientConnection,
+        origin: tuple[int, int, int],
+        destination: tuple[int, int, int],
+        duration_ms: int,
+        travel: bool,
+    ) -> None:
+        """Send destination and route acoustic plans before a teleport starts."""
+
+        packet = self.host.world_acoustics.prepare_route(
+            client, origin, destination, duration_ms, travel
+        )
+        if packet is not None:
+            await self.delivery.send(client, packet)
 
     def client_has_permission(self, client: ClientConnection, key: str) -> bool:
         """Return whether a client has one item-related permission."""

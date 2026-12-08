@@ -3,6 +3,17 @@
 export type TeleportTransitionPhase = 'start' | 'arrive' | 'complete' | 'cancel';
 
 type Point = { x: number; y: number; z: number };
+
+/**
+ * Sources to open early during a teleport. Prepared points keep sources in
+ * range; a new source opens only after the grid has planned it, so a fast
+ * trip does not open streams the listener would barely hear.
+ */
+export type AudioPreparation = {
+  points: readonly (Point & { acousticZoneId: string })[];
+  /** Whether the grid has sent a plan for an anchor or for any role of an owner. */
+  planned: (anchorOrOwnerId: string) => boolean;
+};
 export type TeleportTravel = { origin: Point; destination: Point; durationMs: number; startedAtMs: number };
 
 /** Sample the server-timed route for local spatial playback and rendering. */
@@ -67,12 +78,18 @@ function transitionHalfDuration(durationMs: number): number {
  */
 export class TeleportTransitionController {
   private activePhase: ActivePhase | null = null;
+  private target: Point | null = null;
 
   constructor(private readonly options: TeleportTransitionControllerOptions) {}
 
   /** Returns whether movement should remain blocked by an active transition. */
   isActive(): boolean {
     return this.activePhase !== null;
+  }
+
+  /** Returns the active transition's server-authored destination. */
+  destination(): Point | null {
+    return this.target;
   }
 
   /** Handles one server transition phase. Stale terminal phases are ignored. */
@@ -82,6 +99,7 @@ export class TeleportTransitionController {
     switch (event.phase) {
       case 'start':
         this.activePhase = event.style === 'travel' ? 'travel' : 'fadingOut';
+        this.target = { x: event.x, y: event.y, z: event.z };
         if (this.activePhase === 'fadingOut') this.options.setWorldTransitionGain(SILENT_GAIN, halfDurationMs);
         this.options.onStart?.(event);
         return;
@@ -104,6 +122,7 @@ export class TeleportTransitionController {
         if (this.activePhase === null) return;
         if (this.activePhase !== 'travel') this.options.setWorldTransitionGain(FULL_GAIN, 0);
         this.activePhase = null;
+        this.target = null;
         this.options.onComplete?.(event);
         return;
 
@@ -111,6 +130,7 @@ export class TeleportTransitionController {
         if (this.activePhase === null) return;
         if (this.activePhase !== 'travel') this.options.setWorldTransitionGain(FULL_GAIN, 0);
         this.activePhase = null;
+        this.target = null;
         this.options.onCancel?.(event);
         return;
     }
@@ -119,6 +139,7 @@ export class TeleportTransitionController {
   /** Clears local transition state, such as when disconnecting or resetting. */
   reset(): void {
     this.activePhase = null;
+    this.target = null;
     this.options.setWorldTransitionGain(FULL_GAIN, 0);
   }
 }

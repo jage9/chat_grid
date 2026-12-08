@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
+from math import ceil, dist
 from typing import TYPE_CHECKING
 from weakref import ReferenceType, ref
 
@@ -15,6 +16,7 @@ from .acoustic_environments import (
     region_environment,
     environment_event,
 )
+from .acoustic_zones import floor_acoustic_zone_id
 from .client import ClientConnection
 from .protocol_models.builder import (
     AmbianceRemovePacket,
@@ -55,6 +57,11 @@ from .world_audio_sources import (
 
 if TYPE_CHECKING:
     from .server import SignalingServer
+
+# A travelling listener only opens sources it will hear for at least this long.
+MIN_ROUTE_DWELL_MS = 1000
+ROUTE_SAMPLE_SQUARES = 0.5
+MAX_ROUTE_SAMPLES = 256
 
 
 def path_bounds(first: AcousticPoint, second: AcousticPoint) -> Bounds:
@@ -113,6 +120,40 @@ class _Entry:
         )
 
 
+@dataclass(frozen=True)
+class _Route:
+    """Presentation points of one in-flight teleport; never an authoritative position."""
+
+    destination: AcousticPoint
+    samples: tuple[AcousticPoint, ...] = ()
+    sample_ms: float = 0.0
+
+    def admission(
+        self, source: WorldAudioSource
+    ) -> tuple[AcousticPoint, AcousticPoint] | None:
+        """Return the listener and source points that prepare one source, if any.
+
+        Destination sources are always prepared. A source along a travel route
+        is prepared only when the route stays in its range long enough to hear.
+        """
+        position = source.admission_point(self.destination)
+        if position is not None:
+            return self.destination, position
+        admitted = [
+            (point, position)
+            for point in self.samples
+            if (position := source.admission_point(point)) is not None
+        ]
+        if len(admitted) * self.sample_ms < MIN_ROUTE_DWELL_MS:
+            return None
+        return min(
+            admitted,
+            key=lambda pair: dist(
+                (pair[0].x, pair[0].y, pair[0].z), (pair[1].x, pair[1].y, pair[1].z)
+            ),
+        )
+
+
 @dataclass
 class _PrivateSources:
     """Active playback anchors and their audible footprints for one recipient."""
@@ -149,6 +190,7 @@ class WorldAcoustics:
         self.listener_index: SpatialVolumes[str] = SpatialVolumes()
         self.entries: dict[str, dict[str, _Entry]] = {}
         self.private_sources: dict[str, _PrivateSources] = {}
+        self.routes: dict[str, _Route] = {}
         self.subscribers: dict[str, set[str]] = {}
         self.paths: SpatialVolumes[tuple[str, str]] = SpatialVolumes()
         self.dirty: dict[str, dict[str, bool]] = {}
@@ -397,6 +439,8 @@ class WorldAcoustics:
         if isinstance(
             event, (BroadcastPositionPacket, BroadcastTeleportCompletePacket)
         ):
+            # The authoritative arrival or cancellation supersedes any preparation.
+            self.routes.pop(event.id, None)
             listener = self.listeners.get(event.id)
             if listener is not None:
                 self._index_listener(listener)
@@ -529,6 +573,7 @@ class WorldAcoustics:
             self._remove_entry(identity, source)
         self.entries.pop(identity, None)
         self.private_sources.pop(identity, None)
+        self.routes.pop(identity, None)
         self.dirty.pop(identity, None)
         self.listeners.pop(identity, None)
         self.listener_index.remove(identity)
@@ -573,6 +618,12 @@ class WorldAcoustics:
         for identity in sorted(identities):
             source = private_sources.get(identity) or self.catalog.sources.get(identity)
             position = source.admission_point(point) if source else None
+            listener_point = point
+            route = self.routes.get(listener.id)
+            if position is None and source is not None and route is not None:
+                prepared = route.admission(source)
+                if prepared is not None:
+                    listener_point, position = prepared
             if position is None:
                 if identity in entries:
                     self._remove_entry(listener.id, identity)
@@ -580,19 +631,24 @@ class WorldAcoustics:
                 continue
             previous = entries.get(identity)
             entry = self._resolve_entry(
-                point,
+                listener_point,
                 position,
                 previous if not identities[identity] else None,
             )
             self._remove_entry(listener.id, identity)
             entries[identity] = entry
             self.subscribers.setdefault(identity, set()).add(listener.id)
-            self.paths.upsert((listener.id, identity), path_bounds(point, position))
+            self.paths.upsert(
+                (listener.id, identity), path_bounds(listener_point, position)
+            )
             zones = tuple(
                 sorted(
                     {
                         zone
-                        for zone in (point.acoustic_zone_id, position.acoustic_zone_id)
+                        for zone in (
+                            listener_point.acoustic_zone_id,
+                            position.acoustic_zone_id,
+                        )
                         if not zone.startswith("floor:")
                     }
                 )
@@ -621,6 +677,44 @@ class WorldAcoustics:
             removedIds=removed,
             listenerContext=AudioListenerContext(environmentId=listener_environment),
         )
+
+    def prepare_route(
+        self,
+        listener: ClientConnection,
+        origin: tuple[int, int, int],
+        destination: tuple[int, int, int],
+        duration_ms: int,
+        travel: bool,
+    ) -> WorldAcousticsPacket | None:
+        """Plan destination sources, and a travel route's lasting ones, before a teleport.
+
+        The listener's canonical position and admission are unchanged. Its next
+        position commit, at arrival or cancellation, withdraws what it no longer hears.
+        """
+        self._ensure_loaded()
+        end = AcousticPoint(*destination, floor_acoustic_zone_id(destination[2]))
+        if not travel:
+            self.routes[listener.id] = _Route(end)
+            candidates = self.catalog.volumes.at(*destination)
+        else:
+            count = min(
+                MAX_ROUTE_SAMPLES,
+                ceil(dist(origin, destination) / ROUTE_SAMPLE_SQUARES) + 1,
+            )
+            samples = []
+            for index in range(count):
+                share = index / max(1, count - 1)
+                x, y, z = (
+                    start + (stop - start) * share
+                    for start, stop in zip(origin, destination)
+                )
+                samples.append(AcousticPoint(x, y, z, floor_acoustic_zone_id(round(z))))
+            self.routes[listener.id] = _Route(
+                end, tuple(samples), max(0, duration_ms) / count
+            )
+            candidates = self.catalog.volumes.intersecting(path_bounds(samples[0], end))
+        self.dirty.setdefault(listener.id, {}).update(dict.fromkeys(candidates, True))
+        return self.project(listener, None)
 
     def environment_id(self, point: AcousticPoint) -> str | None:
         """Share indexed selections across world, microphone and local-feedback adapters."""

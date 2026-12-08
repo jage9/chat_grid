@@ -18,7 +18,7 @@ import { EffectPreview } from './audio/effectPreview';
 import { getProxyUrlForMedia, shouldProxyExternalMediaUrl } from './audio/mediaUrl';
 import { withAppBase as withBase } from './appPath';
 import { AmbianceRuntime } from './audio/ambianceRuntime';
-import { TeleportTransitionController, travelPosition, type TeleportTravel } from './audio/teleportTransition';
+import { TeleportTransitionController, travelPosition, type AudioPreparation, type TeleportTravel } from './audio/teleportTransition';
 import { WorldAudioRouter, WORLD_FOOTSTEP_GAIN } from './audio/worldAudio';
 import {
   applyPastedText,
@@ -509,7 +509,7 @@ const teleportTransition = new TeleportTransitionController({
       if (teleportTransition.isActive() && token === activeTeleportLoopToken) activeTeleportLoopStop = stop;
       else stop?.();
     });
-    if (activeTeleport) void refreshAudioSubscriptions(true);
+    void refreshAudioSubscriptions(true);
   },
   onArrive: () => { void refreshAudioSubscriptions(true); },
   onComplete: (event) => {
@@ -565,6 +565,7 @@ const itemBehaviorRegistry = new ItemBehaviorRegistry({
   state,
   audio,
   listener: currentListener,
+  audioPreparation: teleportAudioPreparation,
   isSessionRunning: () => state.session.running,
   isItemAudioEnabled: () => audioLayerPreferences.isEnabled('item'),
   resolveSoundUrl: resolveIncomingSoundUrl,
@@ -1376,6 +1377,16 @@ function stopTeleportLoopAudio(): void {
   activeTeleportLoopStop = null;
 }
 
+/** Prepare the active teleport's destination with the sources the grid planned for it. */
+function teleportAudioPreparation(): AudioPreparation | null {
+  const destination = teleportTransition.destination();
+  if (!destination) return null;
+  return {
+    points: [{ ...destination, acousticZoneId: `floor:${destination.z}` }],
+    planned: id => worldAcousticStore.planned(id),
+  };
+}
+
 /** Use the moving listener for presentation while the server owns the player's square. */
 function currentListener(): SpatialAudioPosition {
   return activeTeleport
@@ -1402,7 +1413,7 @@ function gameLoop(): void {
   peerTravelatorAudio.update(state.world.peers.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
   peerManager.updateVoiceAcoustics();
   audio.setListenerFacing(state.player.facingDeg);
-  ambianceRuntime.update(state.world.ambiances.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
+  ambianceRuntime.update(state.world.ambiances.values(), listenerPosition, audioLayerPreferences.isEnabled('world'), teleportAudioPreparation());
   audio.updateSpatialAudio(peerManager.getPeers(), listenerPosition);
   audio.updateSpatialSamples(listenerPosition);
   renderer.draw(state, activeTeleport ? { ...state.player.snapshot, ...listenerPosition } : state.player.snapshot);

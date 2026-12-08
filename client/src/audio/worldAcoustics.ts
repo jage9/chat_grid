@@ -22,6 +22,14 @@ export class WorldAcousticStore {
     return entry ? voiceAcousticMix(entry.source, Math.max(0, this.now() - entry.receivedAt)) : { gain: 0, lowpassHz: 20_000 };
   }
 
+  /** Whether the grid planned this anchor, or any role of this owner. */
+  planned(anchorOrOwnerId: string): boolean {
+    if (this.entries.has(anchorOrOwnerId)) return true;
+    const prefix = `${anchorOrOwnerId}:`;
+    for (const identity of this.entries.keys()) if (identity.startsWith(prefix)) return true;
+    return false;
+  }
+
   environmentIds(identity: string): { sourceEnvironmentId?: string | null; listenerEnvironmentId?: string | null } | undefined {
     const source = this.entries.get(identity)?.source;
     return source && { sourceEnvironmentId: source.sourceEnvironmentId, listenerEnvironmentId: source.listenerEnvironmentId };
