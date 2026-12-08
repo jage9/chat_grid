@@ -87,7 +87,9 @@ def test_saved_wheels_and_dice_become_rule_presets(tmp_path: Path) -> None:
         (entry["name"], entry["initial"]) for entry in dice.params["ruleVariables"]
     ] == [("number", 1), ("sides", 20)]
     roll = dice.params["rules"][0]
-    assert [part["args"].get("text") for part in roll["actions"][1:]] == [
+    assert [
+        part["args"].get("text") for part in roll["actions"] if part["kind"] == "say"
+    ] == [
         "You toss {item}: {result}.",
         "{actor} tosses {item}: {result}.",
     ]

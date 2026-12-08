@@ -154,15 +154,21 @@ async def test_coin_plays_its_own_sound_and_a_plain_wheel_spins(world: World):
 async def test_presets_set_their_own_use_cooldowns(world: World, monkeypatch):
     builder = world.join("Builder", x=20, y=20)
     expected = {
-        "wheel": 4000,
-        "dice": 1000,
-        "magic_8_ball": 3000,
-        "coin": 1000,
-        "sign": 0,
+        "wheel": (4000, [3]),
+        "dice": (1000, [0.5]),
+        "magic_8_ball": (3000, [2]),
+        "coin": (2000, [1]),
+        "sign": (0, []),
     }
-    for preset, cooldown in expected.items():
+    for preset, (cooldown, waits) in expected.items():
         item = world.server.items[(await add(world, builder, "widget", preset)).itemId]
         assert item.params["useCooldownMs"] == cooldown, preset
+        assert [
+            part["args"]["seconds"]
+            for entry in item.params["rules"]
+            for part in entry["actions"]
+            if part["kind"] == "wait"
+        ] == waits, preset
 
     ball = item = world.server.items[
         (await add(world, builder, "widget", "magic_8_ball")).itemId

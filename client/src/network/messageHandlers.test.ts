@@ -886,3 +886,19 @@ it('lets the registered piano claim its use feedback before the generic locate c
   expect(audioUiConfirm).toHaveBeenCalledOnce();
   expect(playLocateToneAt).not.toHaveBeenCalled();
 });
+
+it('plays the locate cue on use only when the item has no use sound of its own', async () => {
+  const playLocateToneAt = vi.fn();
+  const { handler, state } = setupRemoteMovement({ playLocateToneAt });
+  const widget = (id: string, useSound: string) => state.world.upsert('items', {
+    id, type: 'widget', title: id, x: 2, y: 3, z: 0,
+    createdBy: 'self', updatedBy: 'self', createdAt: 1, updatedAt: 1, version: 1,
+    capabilities: [], occupiedOffsets: [{ x: 0, y: 0 }], params: { useSound },
+  });
+  widget('coin', 'sounds/coin.ogg');
+  widget('plain', '');
+  await handler({ type: 'item_action_result', itemId: 'coin', action: 'use', ok: true, message: '' });
+  expect(playLocateToneAt).not.toHaveBeenCalled();
+  await handler({ type: 'item_action_result', itemId: 'plain', action: 'use', ok: true, message: '' });
+  expect(playLocateToneAt).toHaveBeenCalledExactlyOnceWith(2, 3, 0);
+});
