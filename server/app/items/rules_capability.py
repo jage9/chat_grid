@@ -55,7 +55,7 @@ def rules_capability() -> ItemCapability:
             "description": {
                 "valueType": "text",
                 "label": "Description",
-                "tooltip": "What players read when they inspect this item. It is shown exactly as written; placeholders such as {actor} or {var:name} are not filled in.",
+                "tooltip": "What players read when they inspect this item.",
                 "maxLength": MAX_DESCRIPTION_LENGTH,
             },
             "tags": {

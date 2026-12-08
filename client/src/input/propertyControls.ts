@@ -10,7 +10,10 @@ export type PropertyControlMetadata = {
   minLength?: number;
   options?: readonly (string | PropertyOption)[];
   range?: { min: number; max: number; step?: number; anchor?: number };
+  /** Text the field offers to insert at the cursor, such as variables. */
+  inserts?: readonly TextInsert[];
 };
+import type { TextInsert } from './textInserts';
 const KEY_OPERATIONS: Record<string, RelativePropertyOperation> = {
   ArrowLeft: 'previous', ArrowRight: 'next', PageUp: 'pageUp', PageDown: 'pageDown',
 };

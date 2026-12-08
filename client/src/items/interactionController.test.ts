@@ -30,20 +30,11 @@ const row = { id: 'add', label: 'Add message', tooltip: 'Write a message.', acti
 const list = { id: 'messages', kind: 'list', title: 'Notes', rows: [row], commands: [row] };
 const editor = { id: 'draft', kind: 'text', title: 'Message', maxLength: 17, submit: { id: 'save', data: { expected: 'original' } }, back: { id: 'read' }, value: 'Original', submitLabel: 'Write' };
 describe('server-authored ordinary interactions', () => {
-  it('offers the variables of a text field in its command menu and inserts one at the cursor', () => {
+  it('passes a text view’s variables to the shared text entry', () => {
     const t = setup();
-    t.show({ ...editor, value: 'Hi !', maxLength: 20, inserts: [{ label: 'actor', value: '{actor}', tooltip: 'Who caused it.' }] });
-    expect(t.controller.offersInserts()).toBe(true);
-    t.state.ui.cursorPos = 3;
-    const [command] = t.controller.commands();
-    expect(command).toMatchObject({ label: 'actor', tooltip: 'Who caused it.', section: 'Variables' });
-    command.run();
-    expect(t.state.ui.nicknameInput).toBe('Hi {actor}!');
-    expect(t.state.ui.cursorPos).toBe(10);
-    expect(t.status).toHaveBeenLastCalledWith('actor inserted.');
-    t.state.ui.nicknameInput = 'x'.repeat(15);
-    t.controller.commands()[0].run();
-    expect(t.status).toHaveBeenLastCalledWith('No room for actor.');
+    const inserts = [{ label: 'actor', value: '{actor}', tooltip: 'Who caused it.' }];
+    t.show({ ...editor, inserts });
+    expect(t.controller.textEntry()?.inserts).toEqual(inserts);
   });
 
   it('picks a sound with the shared chooser and speaks a slow request once', () => {

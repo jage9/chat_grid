@@ -12,7 +12,7 @@ This document is the authoritative keymap for the client.
 
 In property editors, moving to a setting reads its name and current value. Adjusting the selected setting reads only the new value. For example, stepping a door's unlock timeout from 10 to 11 seconds reads “11 seconds.” Validation errors still explain what needs to change.
 
-Press Space on a property row or in its option list to hear what the setting or choice changes. Shared help reads the range and step once for numeric properties. An accepted adjustment plays a blip and speaks the value. In a numeric editor, Up and Down move one step, and Page Up and Page Down move ten. Text fields and private PIN entry keep their typing controls.
+Press Space on a property row or in its option list to hear what the setting or choice changes. Shared help reads the range and step once for numeric properties. An accepted adjustment plays a blip and speaks the value. In a numeric editor, Up and Down move one step, and Page Up and Page Down move ten. Text fields and private PIN entry keep their typing controls. While typing in a field that offers variables, such as use text or rule text, right-click, Applications or Shift+F10 opens **Variables**. Choosing one inserts it at the cursor.
 
 For saved platforms and items, you can press adjustment keys again or move to another property while an edit is pending. Each step builds on the server's accepted value. A successful adjustment is spoken only while its property is selected.
 
@@ -66,7 +66,7 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - `Shift+I`: List unheld items on all elevations, nearest occupied point first by three-dimensional distance. Each entry gives its direction and relative height. Teleport to the selected item with `Enter`. The grid chooses the closest occupied square on a platform with **Teleportable** turned on
 - `Shift+A`: Add item. Browse item types alphabetically or type the first letter of a name. Presets, such as **Magic 8-ball, preset**, follow the base types. If your role or ownership quota prevents creation, the shortcut announces the grid's reason.
 - `O`: Edit item properties
-- `Shift+O`: Inspect all item properties
+- `Shift+O`: Inspect all item properties. The first row is the item's type. Elsewhere, including `I`, `Shift+I`, arriving on a square and choosing among several items, an item is named by its title only
 - `Shift+D`: Pick up or drop item
 - `Z`: Manage items on your square or in your hands.
 - `Duplicate here` in item management creates a separate copy on your square, owned by you, and returns you to the grid with a status message. Anyone with item creation permission can duplicate another user's ground item, including from the item list or map. The usual creation quota and rate limit apply.

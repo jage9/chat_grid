@@ -1,15 +1,15 @@
 {
   "location": "1, 1, 0, Closet, Studio, Ground floor.",
   "items": [
-    {"id":"box","presence":"","label":"Cabinet (widget)","x":1,"y":1,"z":0,"location":"1, 1, 0, Closet, Studio, Ground floor","direction":"here","carrying":"","description":"Cabinet (widget), here, 1, 1, 0, Closet, Studio, Ground floor"}
+    {"id":"box","presence":"","label":"Cabinet","x":1,"y":1,"z":0,"location":"1, 1, 0, Closet, Studio, Ground floor","direction":"here","carrying":"","description":"Cabinet, here, 1, 1, 0, Closet, Studio, Ground floor"}
   ],
   "users": [
     {"id":"peer","presence":"last seen now","label":"Alex","x":2,"y":1,"z":0,"location":"2, 1, 0, Studio, Ground floor","direction":"1 square directly east","carrying":"","description":"Alex, 1 square directly east, 2, 1, 0, Studio, Ground floor"}
   ],
   "crossElevationItems": [
-    {"id":"upper-box","presence":"","label":"Upper cabinet (widget)","x":1,"y":1,"z":40,"location":"1, 1, 40, Second floor","direction":"40 squares above","carrying":"","description":"Upper cabinet (widget), 40 squares above, 1, 1, 40, Second floor"}
+    {"id":"upper-box","presence":"","label":"Upper cabinet","x":1,"y":1,"z":40,"location":"1, 1, 40, Second floor","direction":"40 squares above","carrying":"","description":"Upper cabinet, 40 squares above, 1, 1, 40, Second floor"}
   ],
-  "westAndBelow": "Old Timey Radio (radio), 429 squares west and below, 0, 0, 0, Ground floor",
+  "westAndBelow": "Old Timey Radio, 429 squares west and below, 0, 0, 0, Ground floor",
   "platformExit": {
     "type":"location_arrival","x":2,"y":1,"z":0,"acousticZoneId":"floor:0",
     "entries":[{"label":"Gallery, east","navigation":{"dx":1,"dy":0,"dz":0}}],
@@ -18,7 +18,7 @@
   "itemBeforeExit": {
     "type":"location_arrival","x":2,"y":2,"z":0,"acousticZoneId":"floor:0",
     "entries":[
-      {"label":"Cabinet (widget)"},
+      {"label":"Cabinet"},
       {"label":"Gallery, east","navigation":{"dx":1,"dy":0,"dz":0}}
     ],
     "hasItem":true,"hasUser":false
@@ -27,7 +27,7 @@
     "type":"location_arrival","x":1,"y":1,"z":0,"acousticZoneId":"floor:0",
     "entries":[
       {"label":"Closet","navigation":{"dx":0,"dy":0,"dz":0}},
-      {"label":"Cabinet (widget)"},
+      {"label":"Cabinet"},
       {"label":"Door north (Studio)","navigation":{"dx":0,"dy":1,"dz":0}}
     ],
     "hasItem":true,"hasUser":false

@@ -19,7 +19,7 @@ describe('server item fields', () => {
       ...projection,
     };
     expect(getEditableItemPropertyKeys(item)).toEqual(['width', 'title']);
-    expect(getInspectItemPropertyKeys(item)).toEqual(['width', 'title', 'type']);
+    expect(getInspectItemPropertyKeys(item)).toEqual(['type', 'width', 'title']);
     const presentation = createItemPropertyPresentation();
     expect(presentation.getItemPropertyValue(item, 'title')).toBe('Canonical');
     expect(presentation.getItemPropertyValue(item, 'width')).toBe('3');

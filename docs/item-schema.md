@@ -100,7 +100,7 @@ Signs store their text in `params.text`, initially an empty string, with a 1,000
 | `useTextSelf` | Type wording, such as `You spin {item}.` | String, up to 255 characters. |
 | `useTextOthers` | Type wording, such as `{actor} spins {item}.` | String, up to 255 characters. Empty keeps uses private. |
 | `resultText` | `{result}` (wheel only) | String, up to 255 characters. |
-| `useTextScope` | `nearby` | `nearby`, `region` or `everyone`. |
+| `useTextScope` | `nearby` (`everyone` on the radio) | `nearby`, `region` or `everyone`. |
 
 Type defaults: dice `You rolled {item}: {result}.` / `{actor} rolled {item}: {result}.`; wheel `You spin {item}.` / `{actor} spins {item}.`; widget and radio `You turn {result} {item}.` / `{actor} turns {result} {item}.`; teleporter `You teleport to {result}.` / `{actor} teleports to {result}.` Loading a saved item fills missing templates from these defaults.
 
