@@ -32,7 +32,7 @@
       "enabled": {
         "valueType": "boolean",
         "tooltip": "Whether the widget is on. Its emitted sound plays only while it is on.",
-        "label": "On"
+        "label": "Enabled"
       }
     }
   },
