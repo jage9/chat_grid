@@ -13,6 +13,7 @@ from typing import Any
 
 from .choice_list import join_choices
 from .item_presets import ITEM_PRESETS
+from .item_rules.model import validate_rules, validate_variables
 from .protocol_models.items import PersistedWorldItem
 
 # Settings both old types and the widget understand, kept as they were.
@@ -20,14 +21,24 @@ _KEPT = ("description", "useTextScope", "rules", "ruleVariables", "tags")
 
 
 def upgrade_legacy_item(record: PersistedWorldItem) -> PersistedWorldItem:
-    """Return the record as a widget preset when it is a saved wheel or dice."""
+    """Return the record as a widget preset when it is a saved wheel or dice.
+
+    Every record's rules and variables are stored as an edit would store them,
+    which also repairs wheels and dice an earlier conversion saved unvalidated.
+    """
     if record.type == "wheel":
         params = _wheel(record.params)
     elif record.type == "dice":
         params = _dice(record.params)
+    elif "rules" in record.params or "ruleVariables" in record.params:
+        params = deepcopy(record.params)
     else:
         return record
-    return record.model_copy(update={"type": "widget", "params": params})
+    # Validated rules run and open in the editor; raw ones stop both.
+    params["rules"] = validate_rules(params.get("rules", []))
+    params["ruleVariables"] = validate_variables(params.get("ruleVariables", []))
+    new_type = "widget" if record.type in {"wheel", "dice"} else record.type
+    return record.model_copy(update={"type": new_type, "params": params})
 
 
 def _base(preset_id: str, old: dict[str, Any]) -> dict[str, Any]:
