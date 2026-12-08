@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { login, status, watch } from './grid';
+import { login, pressUntil, status, watch } from './grid';
 
 async function openRules(page: Page) {
   await page.keyboard.press('z');
@@ -50,8 +50,8 @@ async function finishSayRule(page: Page, text: string, variable?: string) {
   await page.keyboard.type(text);
   let saved = text;
   if (variable) {
-    // The text field's command menu offers the rule's variables.
-    await page.keyboard.press('Shift+F10');
+    // Right-clicking the text field opens its variables.
+    await page.locator('#gameCanvas').click({ button: 'right' });
     await expect(status(page)).toContainText('actor');
     await page.keyboard.press('Enter');
     await expect(status(page)).toHaveText(`${variable} inserted.`);
@@ -81,6 +81,20 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
   await builder.keyboard.press('Enter');
   await expect(status(builder)).toHaveText(/^You placed Magic 8-ball [(]wheel[)]/);
+
+  // Use text offers the same variables from its command menu.
+  await builder.keyboard.press('o');
+  await pressUntil(builder, 'u', /^Use text [(]you[)]/);
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toContainText('Edit Use text (you)');
+  await builder.keyboard.press('End');
+  await builder.keyboard.press('Shift+F10');
+  await expect(status(builder)).toContainText('Variables');
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText('actor inserted.');
+  await builder.keyboard.press('Escape');
+  await builder.keyboard.press('Escape');
+  await expect(builder.locator('#gameCanvas')).toBeFocused();
 
   // The other admin starts a rule before the builder saves one.
   await openRules(other);

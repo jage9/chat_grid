@@ -16,6 +16,20 @@ from .item_types import ItemUseResult
 from .protocol_models.items import WorldItem
 
 MAX_RENDERED_LENGTH = 500
+# Offered from a template field's command menu and inserted at the cursor.
+TEMPLATE_VARIABLES: tuple[dict[str, str], ...] = (
+    {
+        "label": "actor",
+        "value": "{actor}",
+        "tooltip": "The name of the person who used the item.",
+    },
+    {"label": "item", "value": "{item}", "tooltip": "This item's name."},
+    {
+        "label": "result",
+        "value": "{result}",
+        "tooltip": "The outcome of the use, such as the space a wheel lands on.",
+    },
+)
 _PLACEHOLDER = re.compile(r"\{([a-z]+(?::[A-Za-z][A-Za-z0-9_]*)?)\}")
 
 

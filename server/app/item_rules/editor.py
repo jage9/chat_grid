@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..choice_list import join_choices
 from ..item_editor import _visible
+from ..item_text import TEMPLATE_VARIABLES
 from ..item_mutations import AuthoredSnapshot, commit_item_mutation
 from ..item_type_handlers import get_item_type_handler
 from ..item_types import ItemInteractionResult
@@ -44,17 +45,7 @@ if TYPE_CHECKING:
 
 PREFIX = "rules."
 BUILT_IN_VARIABLES = (
-    ItemInteractionInsert(
-        label="actor",
-        value="{actor}",
-        tooltip="The name of the person who caused the rule.",
-    ),
-    ItemInteractionInsert(label="item", value="{item}", tooltip="This item's name."),
-    ItemInteractionInsert(
-        label="result",
-        value="{result}",
-        tooltip="The outcome of the item's own use, such as the space a wheel lands on.",
-    ),
+    *(ItemInteractionInsert(**entry) for entry in TEMPLATE_VARIABLES),
     ItemInteractionInsert(
         label="description", value="{description}", tooltip="This item's description."
     ),

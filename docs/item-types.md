@@ -28,9 +28,9 @@ Templates can include `{actor}` for the user's name, `{item}` for the item's nam
 
 Leave **Use text (others)** empty to keep uses private to the user. A private wheel announces its result only to the spinner.
 
-**Who hears it** chooses the other players who read the use text:
+**Who hears it** chooses the other players who read the use text. It starts as **Nearby**, except on the radio, which starts as **Everyone**:
 
-- **Nearby** (default) reaches players within the item's sound range, measured to the nearest square of a broad item or from the carrier of a held item. These are the players who hear its use sound.
+- **Nearby** reaches players within the item's sound range, measured to the nearest square of a broad item or from the carrier of a held item. These are the players who hear its use sound.
 - **Region** reaches players who share a named region with the item. Outside every region it reaches nearby players.
 - **Everyone** reaches the whole grid.
 

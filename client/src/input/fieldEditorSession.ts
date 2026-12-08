@@ -68,7 +68,7 @@ export function createFieldEditorSession(deps: TextEditorDependencies & {
         presentation: () => {
           const range = edit?.metadata()?.range;
           return { label: next.label, maxLength: limit(),
-            inputMode: next.inputMode ?? (range && range.min >= 0 && (range.step ?? 1) < 1 ? 'decimal' : 'text'), submitLabel: 'Save' };
+            inputMode: next.inputMode ?? (range && range.min >= 0 && (range.step ?? 1) < 1 ? 'decimal' : 'text'), submitLabel: 'Save', inserts: edit?.metadata()?.inserts };
         },
         cancel: () => { deps.setReplace(false); if (next.cancel() !== false) deps.cue(false); },
       });

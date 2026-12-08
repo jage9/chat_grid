@@ -83,7 +83,7 @@ export async function trackAudio(page: Page) {
 }
 
 /** Press a first letter until the list reaches `text`; other rows may share the letter. */
-export async function pressUntil(page: Page, letter: string, text: string) {
+export async function pressUntil(page: Page, letter: string, text: string | RegExp) {
   for (let tries = 0; ; tries += 1) {
     await page.keyboard.press(letter);
     try {

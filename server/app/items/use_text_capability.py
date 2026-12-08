@@ -5,12 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .capabilities import ItemCapability
+from ..item_text import TEMPLATE_VARIABLES
 from ..protocol_models.items import WorldItem
 
 USE_TEXT_SCOPES: tuple[str, ...] = ("nearby", "region", "everyone")
 DEFAULT_USE_TEXT_SCOPE = "nearby"
 MAX_TEMPLATE_LENGTH = 255
-PLACEHOLDER_HELP = "Use {actor} for the user's name, {item} for this item's name and {result} for the outcome."
 
 
 @dataclass(frozen=True)
@@ -22,8 +22,10 @@ class UseText:
     result: str | None = None
 
 
-def use_text_capability(defaults: UseText) -> ItemCapability:
-    """Own use text fields, starting from the type's current wording."""
+def use_text_capability(
+    defaults: UseText, scope: str = DEFAULT_USE_TEXT_SCOPE
+) -> ItemCapability:
+    """Own use text fields, starting from the type's wording and audience."""
     templates = {"useTextSelf": defaults.actor, "useTextOthers": defaults.others}
     if defaults.result is not None:
         templates["resultText"] = defaults.result
@@ -49,20 +51,19 @@ def use_text_capability(defaults: UseText) -> ItemCapability:
                     f"{labels[key]} must be {MAX_TEMPLATE_LENGTH} characters or less."
                 )
             accepted[key] = value
-        scope = params.get(
-            "useTextScope", item.params.get("useTextScope", DEFAULT_USE_TEXT_SCOPE)
-        )
-        if scope not in USE_TEXT_SCOPES:
+        chosen = params.get("useTextScope", item.params.get("useTextScope", scope))
+        if chosen not in USE_TEXT_SCOPES:
             raise ValueError("Who hears it must be nearby, region or everyone.")
-        accepted["useTextScope"] = scope
+        accepted["useTextScope"] = chosen
         return accepted
 
     metadata: dict[str, dict[str, object]] = {
         key: {
             "valueType": "text",
             "label": labels[key],
-            "tooltip": f"{tooltips[key]} {PLACEHOLDER_HELP} Default: {default or 'empty'}",
+            "tooltip": f"{tooltips[key]} Default: {default or 'empty'}",
             "maxLength": MAX_TEMPLATE_LENGTH,
+            "inserts": [dict(entry) for entry in TEMPLATE_VARIABLES],
         }
         for key, default in templates.items()
     }
@@ -75,7 +76,7 @@ def use_text_capability(defaults: UseText) -> ItemCapability:
     keys = (*templates, "useTextScope")
     return ItemCapability(
         name="use_text",
-        defaults={**templates, "useTextScope": DEFAULT_USE_TEXT_SCOPE},
+        defaults={**templates, "useTextScope": scope},
         metadata=metadata,
         editable=keys,
         validate=validate,
