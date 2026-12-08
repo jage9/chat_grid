@@ -14,9 +14,9 @@ ITEM_TYPE_PLUGIN = {
     "module": build_item_module(
         definition,
         capabilities=(
-            emitter_capability(definition, always_visible=("emitRange",)),
             switch_capability(),
             use_text_capability(SWITCH_USE_TEXT),
+            emitter_capability(definition, always_visible=("emitRange",)),
         ),
         validate_update=validator.validate_update,
         project_display=geometry.project_display,
