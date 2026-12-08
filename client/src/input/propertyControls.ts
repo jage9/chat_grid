@@ -107,9 +107,13 @@ export function describePropertyHelp(
   label: string,
   metadata: PropertyControlMetadata | undefined,
   editable: boolean,
+  value?: unknown,
 ): string {
   if (isReadonlyProperty(metadata)) return `${metadata?.tooltip ?? `${label}.`} Read only.`;
   const parts = [metadata?.tooltip ?? `${label}.`];
+  // A choice that explains itself is read for the current value.
+  const chosen = getPropertyOptions(metadata).find(option => option.id === String(value));
+  if (chosen?.tooltip) parts.push(`${chosen.label}: ${chosen.tooltip}`);
   if (metadata?.valueType) parts.push(`Type: ${metadata.valueType}.`);
   if (metadata?.range) {
     const stepText = metadata.range.step !== undefined ? ` step ${metadata.range.step}` : '';

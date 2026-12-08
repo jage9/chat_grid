@@ -3,6 +3,7 @@ import type { CommandDescriptor, ModeInput } from '../input/commandTypes';
 import { createMenuCursor, type MenuCursor } from '../input/menuCursor';
 import { createFieldEditorSession } from '../input/fieldEditorSession';
 import { createPendingAnnouncement } from '../input/pendingAnnouncement';
+import { describePropertyHelp } from '../input/propertyControls';
 import type { SoundPickerRequest } from '../input/soundLibraryController';
 import type { MobileTextEntry } from '../input/mobileController';
 import type { IncomingMessage, OutgoingMessage, ItemInteractionView, ItemInteractionAction } from '../network/protocol';
@@ -201,7 +202,8 @@ export function createInteractionController(deps: Deps) {
       return true;
     }
     const previous = navigation().selectedId;
-    const control = navigation().handle(input.code, input.key, view.rows, { label: row => row.label, tooltip: row => row.tooltip, updateStatus: deps.status, blip: deps.blip });
+    const control = navigation().handle(input.code, input.key, view.rows, { label: row => row.label, updateStatus: deps.status, blip: deps.blip,
+      tooltip: row => row.field ? describePropertyHelp(row.label, { ...row.field, range: row.field.range ?? undefined, tooltip: row.tooltip || undefined }, true, row.field.value) : row.tooltip });
     if (control.type === 'select' && previous && !view.rows.some(row => row.id === previous)) {
       deps.status('This action is no longer available.'); deps.cancel(); return true;
     }

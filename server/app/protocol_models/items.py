@@ -127,6 +127,23 @@ class ItemInteractionInsert(BaseModel):
     tooltip: str = ""
 
 
+class ItemInteractionOption(BaseModel):
+    """One choice of a list field, with help for choosing it."""
+
+    id: str
+    label: str
+    tooltip: str = ""
+
+
+class ItemInteractionField(BaseModel):
+    """What the shared property help reads for an adjustable row."""
+
+    valueType: str
+    value: str = ""
+    range: dict[str, float] | None = None
+    options: list[ItemInteractionOption] = Field(default_factory=list)
+
+
 class ItemInteractionRow(BaseModel):
     """Accessible row or shortcut in a server-authored interaction."""
 
@@ -139,6 +156,8 @@ class ItemInteractionRow(BaseModel):
     adjust: ItemInteractionAction | None = None
     # Enter opens the shared sound chooser; the choice is sent with `action`.
     sound: ItemInteractionSound | None = None
+    # Type, range and options for the shared Space help of a field row.
+    field: ItemInteractionField | None = None
 
 
 ItemSessionKind = Annotated[str, Field(min_length=1, max_length=96, pattern=r"\S")]
