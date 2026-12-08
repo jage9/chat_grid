@@ -2158,10 +2158,13 @@ class ItemRuntime:
 
         await self.play_item_sound(item, self._resolve_item_use_sound(item))
 
-    async def play_item_sound(self, item: WorldItem, reference: str | None) -> None:
-        """Play a one-shot library sound from the item's current location."""
+    async def play_item_sound(
+        self, item: WorldItem, reference: str | None, volume: int = 100
+    ) -> None:
+        """Play a one-shot sound from the item at a percent of its library volume."""
 
-        sound = self.host.sound_library.resolve(reference) if reference else None
+        library = self.host.sound_library
+        sound = library.resolve(reference) if reference else None
         if sound:
             x, y, z, zone = self.get_sound_source(item)
             await self.delivery.broadcast(
@@ -2174,6 +2177,7 @@ class ItemRuntime:
                     z=z,
                     acousticZoneId=zone,
                     range=self.get_emit_range(item),
+                    gain=library.gain(reference or "", volume),
                 )
             )
 

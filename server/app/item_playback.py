@@ -80,6 +80,7 @@ class ItemPlayback:
                     url=self.library.playable_url(resource),
                     entryName=resource.name,
                     duration=resource.duration,
+                    gain=self.library.gain(reference),
                 )
             if reference.startswith("sound:"):
                 return ItemSoundPlayback(kind="recording")
@@ -117,6 +118,7 @@ class ItemPlayback:
             duration=state.verified_durations.get(state.index, entry.duration),
             repeat=state.repeat,
             shuffle=state.shuffle,
+            gain=self.library.gain(reference),
         )
 
     def operate(

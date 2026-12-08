@@ -168,7 +168,8 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - Ownership transfer is account-based and permits ground items on the sender’s square or items held by the sender; recipients may be offline, distant, or at carrying capacity. Handing an item changes only possession, requires the sender to hold it, and validates recipient eligibility again on execution. Failed handoffs leave ownership, carrier, position, and audit fields unchanged.
 - Piano runtime control no longer depends on parsing `item_action_result.message` text.
 - `item_piano_status` carries machine-readable piano events (`use_mode_entered`, record/playback transitions).
-- `item_use_sound` contains absolute item world coordinates (`x`, `y`, `z`), source `acousticZoneId`, and sound path.
+- `item_use_sound` contains absolute item world coordinates (`x`, `y`, `z`), source `acousticZoneId`, and sound path. Like `world_sound`, it may carry `gain`: the library sound's volume times a rule's **Volume**, left out at full volume. An item's `soundPlayback.gain` carries the library volume for its emitted sound, and ambiances apply the library `volume` from the sound catalog.
+- `sound_library` action `set_volume` takes `soundId` and an integer `volume` of 0 to 100. Catalog rows report each sound's `volume`.
   - For carried items, source coordinates and acoustic zone resolve to the carrier's current placement.
 - `item_clock_announce` contains:
   - `itemId`

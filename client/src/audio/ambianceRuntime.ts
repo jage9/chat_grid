@@ -125,7 +125,8 @@ type SharedMediaSource = {
   started: boolean;
 };
 
-type PlayableAmbiance = AmbianceType & { kind?: "recording" | "stream" };
+/** `volume` is the library sound's own percent, applied on top of the region's. */
+type PlayableAmbiance = AmbianceType & { kind?: "recording" | "stream"; volume?: number };
 
 type AmbianceOutput = {
   soundId: string;
@@ -404,7 +405,7 @@ export class AmbianceRuntime {
     // Keep resolveSpatialMix's shared direction/pan, but replace its shaped
     // distance gain with the rectangle's squared falloff.
     const mix = baseMix
-      ? { ...baseMix, gain: resolution.volume * resolution.falloff }
+      ? { ...baseMix, gain: resolution.volume * resolution.falloff * (this.soundType(region.soundId)?.volume ?? 100) / 100 }
       : null;
     renderSource(output, audioCtx, mix, acoustic, undefined, resolution.source);
   }

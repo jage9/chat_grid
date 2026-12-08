@@ -115,6 +115,7 @@ class ItemSoundPlayback(BaseModel):
     elapsedMs: int = 0
     duration: float | None = None
     entryName: str | None = None
+    gain: float | None = None
     repeat: Literal["off", "one", "all"] | None = None
     shuffle: bool | None = None
 
@@ -147,6 +148,7 @@ class ItemUseSoundPacket(WorldSoundEvent):
     z: int
     acousticZoneId: str
     range: int | None = None
+    gain: float | None = None
 
 
 class WorldSoundPacket(WorldSoundEvent):

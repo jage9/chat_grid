@@ -284,7 +284,7 @@ export function createSoundLibraryController(deps: Dependencies) {
 
   async function apply(values: RequestValues, resource?: SoundResource): Promise<void> {
     const active = picker;
-    wait(values.action === 'rename' ? 'Saving.' : 'Checking source.');
+    wait(values.action === 'rename' || values.action === 'set_volume' ? 'Saving.' : 'Checking source.');
     deps.state.mode = 'soundLibrary';
     const response = await request(values);
     if (!response || picker !== active) return;
@@ -372,6 +372,8 @@ export function createSoundLibraryController(deps: Dependencies) {
       if (resource.source === 'link') actions.push({ id: 'change_url', label: 'Change URL', tooltip: `Change the link used by ${resource.useCount ?? 0} sound fields, keeping its name and type.`,
         run: () => prompt('url', resource.sourceUrl ?? resource.url ?? '', url => void apply({ action: 'replace_link', soundId: resource.id, url }, resource), () => showActions(resource)) });
       else actions.push({ id: 'replace_file', label: 'Replace file', tooltip: `Upload a new file for ${resource.useCount ?? 0} sound fields, keeping its name.`, run: () => chooseFile(resource) });
+      actions.push({ id: 'volume', label: `Volume, ${resource.volume ?? 100} percent`, tooltip: 'Set how loud this sound plays everywhere it is used.',
+        run: () => prompt('volume', String(resource.volume ?? 100), volume => void apply({ action: 'set_volume', soundId: resource.id, volume: Number(volume) }, resource), () => showActions(resource)) });
       if (resource.useCount) actions.push({ id: 'replace_all', label: 'Replace all uses', tooltip: `Assign a different library sound to ${resource.useCount} sound fields.`, run: () => void showReplacements(resource) });
     }
     if (resource.canRemove) actions.push({ id: 'remove', label: 'Delete sound', tooltip: 'Delete this unused library sound.', run: () => confirmRemoval(resource) });

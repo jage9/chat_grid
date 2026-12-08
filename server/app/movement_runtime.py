@@ -624,9 +624,12 @@ class MovementRuntime:
         the mover hears it at their own position while listeners hear it at
         the wall.
         """
-        sound = self.services.sound_library.resolve(wall.contactSound.strip())
+        reference = wall.contactSound.strip()
+        sound = self.services.sound_library.resolve(reference)
         if not sound:
             return
+        library_gain = self.services.sound_library.gain(reference)
+        gain = 1.0 if library_gain is None else library_gain
         delivery = self.services.delivery
         await delivery.send(
             mover,
@@ -637,6 +640,7 @@ class MovementRuntime:
                 y=mover.y,
                 z=mover.z,
                 acousticZoneId=client_acoustic_zone_id(mover),
+                gain=gain,
             ),
         )
         await delivery.broadcast(
@@ -647,6 +651,7 @@ class MovementRuntime:
                 y=mover.y,
                 z=wall.floorZ,
                 acousticZoneId=floor_acoustic_zone_id(wall.floorZ),
+                gain=gain,
             ),
             exclude=mover,
         )

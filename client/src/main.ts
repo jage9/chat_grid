@@ -367,7 +367,7 @@ function resolveWorldAcousticMix(source: SpatialAudioPosition, _listener: Spatia
 const ambianceRuntime = new AmbianceRuntime(audio, resolveWorldAcousticMix, (reference) => {
   const sound = soundCatalog.find(reference);
   if (!sound?.url || sound.kind === 'playlist') return undefined;
-  return { id: sound.id, title: sound.name, url: resolveIncomingSoundUrl(reference), kind: sound.kind };
+  return { id: sound.id, title: sound.name, url: resolveIncomingSoundUrl(reference), kind: sound.kind, volume: sound.volume };
 });
 
 const worldAudio = new WorldAudioRouter(

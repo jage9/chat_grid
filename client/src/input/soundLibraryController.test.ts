@@ -9,6 +9,7 @@ import type { ConfirmationRequest } from './confirmationController';
 
 const fields = [
   { id: 'name', label: 'Name', tooltip: 'Name this sound in the shared library.', valueType: 'text', minLength: 1, maxLength: 120 },
+  { id: 'volume', label: 'Volume', tooltip: 'How loud this sound plays everywhere it is used, as a percent.', valueType: 'number', range: { min: 0, max: 100, step: 1 } },
   { id: 'url', label: 'Public audio URL', tooltip: 'Use a public audio recording, stream or playlist URL.', valueType: 'text', minLength: 1, maxLength: 2048 },
 ];
 const sounds: NonNullable<SoundLibraryResult['sounds']> = [
@@ -210,6 +211,20 @@ describe('sound picker', () => {
     reply({ message: 'Sound replaced.', soundId: 'station' }); await Promise.resolve();
     reply({ sounds: sounds.map(sound => sound.id === 'station' ? { ...sound, url: 'https://example.com/terminal' } : sound), canAddLink: true }); await Promise.resolve();
     expect(status.mock.calls.slice(-2)).toEqual([['Links, Airport'], ['Sound replaced.']]);
+  });
+
+  it('sets a library volume from its actions and shows the accepted value', async () => {
+    const { open, key, action, controller, enterText, send, reply, status } = setup();
+    await open('manage'); key('ArrowDown'); key('Enter'); key('ArrowDown');
+    expect(controller.getContextCommands().map(command => command.label)).toContain('Volume, 100 percent');
+    action('volume').run();
+    expect(controller.getTextEntry()).toMatchObject({ label: 'Volume', value: '100' });
+    enterText('40');
+    expect(send.mock.lastCall![0]).toEqual({ type: 'sound_library', requestId: expect.any(String), action: 'set_volume', soundId: 'station', volume: 40 });
+    reply({ message: 'Volume set to 40 percent.', soundId: 'station' }); await Promise.resolve();
+    reply({ sounds: sounds.map(sound => sound.id === 'station' ? { ...sound, volume: 40 } : sound), canAddLink: true }); await Promise.resolve();
+    expect(status.mock.calls.slice(-2)).toEqual([['Links, Airport'], ['Volume set to 40 percent.']]);
+    expect(controller.getContextCommands().map(command => command.label)).toContain('Volume, 40 percent');
   });
 
   it('replaces an uploaded file without asking for a name and returns to its actions on cancel', async () => {

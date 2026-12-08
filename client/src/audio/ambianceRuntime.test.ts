@@ -240,6 +240,20 @@ describe('AmbianceRuntime', () => {
     runtime.cleanup();
   });
 
+  it('plays a library ambiance at its library volume', async () => {
+    const context = new FakeAudioContext();
+    const mediaInstall = installMedia();
+    const runtime = new AmbianceRuntime(makeAudio(context), () => ({ gain: 1, lowpassHz: 20_000 }),
+      reference => reference === 'sound:rain' ? { id: 'rain', title: 'Rain', url: '/rain.ogg', kind: 'recording', volume: 25 } : undefined);
+    runtime.update([region({ soundId: 'sound:rain' })], listener(), true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mediaInstall.media).toHaveLength(1);
+    const outputGains = context.gains.filter((gain) => (gain as unknown as { gain: FakeParam }).gain.setTargetAtTime.mock.calls.length);
+    expect(outputGains.map((gain) => (gain as unknown as { gain: FakeParam }).gain.value)).toEqual([0.125]);
+    runtime.cleanup();
+  });
+
   it('stops and releases same-floor sources on a layer toggle or floor change', async () => {
     const context = new FakeAudioContext();
     const audio = makeAudio(context);
