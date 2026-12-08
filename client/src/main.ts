@@ -741,7 +741,7 @@ const soundLibrary = createSoundLibraryController({
   url: resolveIncomingSoundUrl,
   blip: () => audio.sfxUiBlip(),
   cue: ok => { if (ok) audio.sfxUiConfirm(); else audio.sfxUiCancel(); },
-  createPreview: (url, signal) => audio.createUiMedia(url, { preload: 'metadata', signal }),
+  createPreview: (url, signal, gain) => audio.createUiMedia(url, { preload: 'metadata', signal, gain }),
 });
 const confirmationController = createConfirmationController({
   state: ui,

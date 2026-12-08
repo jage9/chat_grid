@@ -35,7 +35,7 @@ type Dependencies = {
   closeConfirmation: (request: ConfirmationRequest) => boolean;
   blip: () => void;
   cue: (ok: boolean) => void;
-  createPreview: (url: string, signal: AbortSignal) => Promise<Pick<MediaAdapter, 'element' | 'play' | 'dispose'> | null>;
+  createPreview: (url: string, signal: AbortSignal, gain: number) => Promise<Pick<MediaAdapter, 'element' | 'play' | 'dispose'> | null>;
 };
 
 function base64(buffer: ArrayBuffer): string {
@@ -144,7 +144,9 @@ export function createSoundLibraryController(deps: Dependencies) {
       status('Preview finished.');
     };
     try {
-      const adapter = await deps.createPreview(deps.url(url), active.controller.signal);
+      // Preview at the sound's latest accepted library volume.
+      const volume = catalog?.sounds?.find(sound => sound.id === resource.id)?.volume ?? resource.volume ?? 100;
+      const adapter = await deps.createPreview(deps.url(url), active.controller.signal, volume / 100);
       if (preview !== active) { adapter?.dispose(); return; }
       if (!adapter) { failed(); return; }
       const { element } = adapter;

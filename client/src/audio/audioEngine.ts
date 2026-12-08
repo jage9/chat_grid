@@ -146,7 +146,8 @@ export class AudioEngine {
   }
 
   /** Route local media auditions through the shared output device and master gain. */
-  async createUiMedia(url: string, options: { preload?: 'none' | 'metadata'; signal?: AbortSignal;
+  /** `gain` scales the media, such as a library sound previewed at its library volume. */
+  async createUiMedia(url: string, options: { preload?: 'none' | 'metadata'; signal?: AbortSignal; gain?: number;
     route?: (source: AudioNode, output: AudioNode) => void } = {}): Promise<MediaAdapter | null> {
     await this.ensureContext();
     const context = this.audioCtx;
@@ -155,7 +156,14 @@ export class AudioEngine {
     const adapter = createMediaAdapter(context, url, { preload: options.preload, reset: true });
     try {
       if (options.route) options.route(adapter.source, output);
-      else adapter.source.connect(output);
+      else if (options.gain !== undefined) {
+        const level = context.createGain();
+        level.gain.value = Math.max(0, Number.isFinite(options.gain) ? options.gain : 1);
+        adapter.source.connect(level);
+        level.connect(output);
+        const dispose = adapter.dispose.bind(adapter);
+        adapter.dispose = () => { dispose(); level.disconnect(); };
+      } else adapter.source.connect(output);
       return adapter;
     } catch (error) {
       adapter.dispose();
