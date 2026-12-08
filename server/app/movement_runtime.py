@@ -103,10 +103,6 @@ class MovementServices:
     persist_position: Callable[..., None]
     observe_travelator: Callable[[ClientConnection, int], bool]
     sync_carried: Callable[[ClientConnection], Awaitable[None]]
-    # Item rules that react to walking onto or off an item.
-    stepped: Callable[
-        [ClientConnection, tuple[int, int, int], tuple[int, int, int]], None
-    ] = lambda *_: None
 
 
 @dataclass
@@ -601,8 +597,6 @@ class MovementRuntime:
         for crossed_wall in crossed_walls:
             await self._wall_contact(crossed_wall, client)
         await services.sync_carried(client)
-        if moved:
-            services.stepped(client, origin, (client.x, client.y, client.z))
 
     async def _edge_contact(self, client: ClientConnection) -> None:
         """Play the shared contact sound for a step past a platform or incline edge."""
