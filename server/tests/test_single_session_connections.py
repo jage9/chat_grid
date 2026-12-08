@@ -41,13 +41,13 @@ async def grid(make_world, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         auth_db_path=tmp_path / "auth.db", state_file=tmp_path / "world.json"
     )
     monkeypatch.setattr(
-        world.server, "_sleep_auth_failure_jitter", lambda: asyncio.sleep(0)
+        world.server.admission, "failure_jitter", lambda: asyncio.sleep(0)
     )
     yield world
-    for task in list(world.server._session_retirement_tasks):
+    for task in list(world.server.admission.retirement_tasks):
         task.cancel()
     await asyncio.gather(
-        *world.server._session_retirement_tasks, return_exceptions=True
+        *world.server.admission.retirement_tasks, return_exceptions=True
     )
     world.server._flush_state_save()
     world.server.auth_service.close()
@@ -141,7 +141,7 @@ async def test_replacement_drains_state_drops_inventory_and_does_not_wait_for_ol
         assert not grid.transport.packets_of_type(observer, UserLeftPacket)
     finally:
         old_socket.release.set()
-        await asyncio.gather(*grid.server._session_retirement_tasks)
+        await asyncio.gather(*grid.server.admission.retirement_tasks)
 
 
 @pytest.mark.asyncio

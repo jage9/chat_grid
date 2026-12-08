@@ -171,7 +171,7 @@ async def test_admission_sends_first_snapshot_then_refreshes_both_voice_peers(
     source.role = "admin"
     source.permissions = server.auth_service.list_all_permissions()
 
-    welcome = server._activate_authenticated_client(source)
+    welcome = server.admission.activate(source)
     assert welcome is not None and not source.world_ready
     source.x, source.y, source.z = listener.x + 2, listener.y, listener.z
     source.permissions = {"voice.send"}

@@ -33,7 +33,7 @@ async def stop_server(server: SignalingServer) -> None:
     """
 
     def retire_sessions() -> Awaitable[None]:
-        return cancel_and_join(tuple(server._session_retirement_tasks))
+        return cancel_and_join(tuple(server.admission.retirement_tasks))
 
     def retire_reboot() -> Awaitable[None]:
         return server.chat.cancel_reboot()

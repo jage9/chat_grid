@@ -8,6 +8,9 @@
   - `public/sounds/`: all client sound assets.
 - `server/`: Python signaling service.
   - `app/server.py`: websocket lifecycle + packet routing.
+  - `app/session_admission.py`: login, session replacement and world entry.
+  - `app/movement_runtime.py`: walking, climbing and travelator steps.
+  - `app/domains/`: packet handlers for chat, grid settings, administration and building.
   - `app/delivery.py`: packet delivery to clients (send, broadcast) over a transport adapter; tests use the recording transport via the `world` fixture.
   - `app/client.py`: client connection model.
   - `app/item_service.py`: item persistence + hydration.

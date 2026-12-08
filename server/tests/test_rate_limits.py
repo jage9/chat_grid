@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 
 from app.builder_authoring import revision
-from app.server import AUTH_RATE_LIMIT_PER_IDENTITY, AUTH_RATE_LIMIT_PER_IP
+from app.session_admission import AUTH_RATE_LIMIT_PER_IDENTITY, AUTH_RATE_LIMIT_PER_IP
 from app.config import RateLimitsConfigSection
 from app.models import (
     AuthLoginPacket,
@@ -86,17 +86,17 @@ def test_auth_failure_budgets_for_accounts_sharing_an_address(world: World) -> N
     bob_login = alice_login.model_copy(update={"username": "bob"})
 
     for _ in range(AUTH_RATE_LIMIT_PER_IDENTITY):
-        server._record_auth_failure(alice, alice_login)
-    assert server._is_auth_rate_limited(alice, alice_login)
-    assert not server._is_auth_rate_limited(bob, bob_login)
-    assert not server._is_auth_rate_limited(other_household, alice_login)
+        server.admission.record_failure(alice, alice_login)
+    assert server.admission.is_rate_limited(alice, alice_login)
+    assert not server.admission.is_rate_limited(bob, bob_login)
+    assert not server.admission.is_rate_limited(other_household, alice_login)
 
     for i in range(AUTH_RATE_LIMIT_PER_IP - AUTH_RATE_LIMIT_PER_IDENTITY):
-        server._record_auth_failure(
+        server.admission.record_failure(
             alice, alice_login.model_copy(update={"username": f"user{i}"})
         )
-    assert server._is_auth_rate_limited(bob, bob_login)
-    assert not server._is_auth_rate_limited(other_household, bob_login)
+    assert server.admission.is_rate_limited(bob, bob_login)
+    assert not server.admission.is_rate_limited(other_household, bob_login)
 
 
 @pytest.mark.asyncio

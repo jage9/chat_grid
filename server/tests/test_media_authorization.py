@@ -112,7 +112,7 @@ async def test_signaling_retirement_also_retires_media(world, monkeypatch, event
         monkeypatch.setattr(world.server.delivery, "send", AsyncMock())
         socket = SimpleNamespace(close=AsyncMock())
         client.websocket = socket
-        await world.server._handle_auth_packet(
+        await world.server.admission.handle_auth(
             client, AuthLogoutPacket(type="auth_logout")
         )
         socket.close.assert_awaited_once()

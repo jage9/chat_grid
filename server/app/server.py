@@ -5,8 +5,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
-from collections import deque
-from dataclasses import replace
 from getpass import getpass
 import ipaddress
 import json
@@ -27,23 +25,19 @@ from websockets.asyncio.server import ServerConnection, serve
 from websockets.datastructures import Headers, MultipleValuesError
 from websockets.http11 import Request as HttpRequest, Response as HttpResponse
 from websockets.typing import Origin
-from websockets.protocol import State
 
 from . import builder_list, command_palette
-from .auth_service import AuthError, AuthService, AuthSession, VerifiedLogin
+from .auth_service import AuthError, AuthService
 from .teleport_targets import TeleportTargetRuntime, TeleportTargetCallbacks
 from .media_authorization import MediaAuthorization, TOKEN_TTL_SECONDS
 from .names import (
-    NICKNAME_MAX_LENGTH,
     TEXT_POLICY,
-    normalize_nickname,
     normalize_username,
 )
 from . import effect_editor
 from .world_readouts import entry as readout_entry, readout, project_arrival
 from .acoustic_zones import (
     client_acoustic_zone_id,
-    client_position_packet,
     floor_acoustic_zone_id,
 )
 from .voice_acoustics import VoiceAcoustics
@@ -56,8 +50,9 @@ from .travelator_runtime import TravelatorRuntime
 from .incline_service import (
     InclineService,
 )
-from .movement import FACING_DEGREES, FACING_LABELS
+from .movement import FACING_LABELS
 from .movement_runtime import MovementRuntime, MovementServices
+from .session_admission import AdmissionServices, SessionAdmission
 from .locate import locate
 from .protocol_models.builder import InclineRemovePacket, InclineUpsertPacket
 from .platform_service import PlatformService
@@ -139,7 +134,6 @@ from .protocol_models.items import (
     WorldItem,
 )
 from .protocol_models.player import (
-    BroadcastNicknamePacket,
     LocatePacket,
     BroadcastPositionPacket,
     WorldReadoutPacket,
@@ -149,16 +143,11 @@ from .protocol_models.player import (
     TeleportTransitionPacket,
 )
 from .protocol_models.session import (
-    AuthLoginPacket,
-    AuthLogoutPacket,
     AuthPermissionsPacket,
     SessionReplacedPacket,
-    AuthRegisterPacket,
-    AuthRequiredPacket,
     GridBrandingPacket,
     AuthResultPacket,
     AuthResumePacket,
-    AuthReconnectPacket,
     LiveKitTokenPacket,
     LiveKitTokenRequestPacket,
     LiveKitUnavailablePacket,
@@ -203,12 +192,6 @@ LAST_SEEN_PERSIST_DEBOUNCE_MS = 30_000
 ITEM_CHANGE_RATE_LIMIT_MESSAGE = (
     "You are changing items too quickly. Please wait a moment."
 )
-AUTH_HASH_MAX_CONCURRENCY = 8
-AUTH_RATE_LIMIT_WINDOW_S = 30.0
-AUTH_RATE_LIMIT_PER_IP = 20
-AUTH_RATE_LIMIT_PER_IDENTITY = 8
-AUTH_FAILURE_JITTER_MIN_MS = 0.02
-AUTH_FAILURE_JITTER_MAX_MS = 0.08
 RADIO_METADATA_POLL_INTERVAL_S = 10.0
 RADIO_METADATA_TIMEOUT_S = 6.0
 RADIO_METADATA_MAX_CONCURRENCY = 4
@@ -225,8 +208,6 @@ AUTH_SESSION_COOKIE_CLEAR_PATH = "auth/session/clear"
 AUTH_SESSION_COOKIE_CHECK_PATH = "auth/session/check"
 WEBSOCKET_PATH = "ws"
 AUTH_SESSION_COOKIE_CLIENT_HEADER = "X-Chgrid-Auth-Client"
-AUTH_LOGIN_FAILURE_MESSAGE = "We couldn't log you in. Check your details and try again."
-AUTH_RESUME_FAILURE_MESSAGE = "We couldn't restore your session. Please log in again."
 
 
 class SignalingServer:
@@ -279,7 +260,6 @@ class SignalingServer:
         self.clients: dict[ServerConnection, ClientConnection] = {}
         self.authenticated_clients: dict[ServerConnection, ClientConnection] = {}
         self._world_tasks = RuntimeTasks()
-        self._session_retirement_tasks: set[asyncio.Task[None]] = set()
         self.delivery = Delivery(transport or WebsocketTransport(), self.clients)
         resolved_auth_db_path = auth_db_path or Path.cwd() / "runtime" / "chatgrid.db"
         auth_secret = (
@@ -520,6 +500,54 @@ class SignalingServer:
         )
         self.chat.register(self._world_handlers)
         self.movement.register(self._world_handlers)
+        self.admission = SessionAdmission(
+            AdmissionServices(
+                auth=self.auth_service,
+                delivery=self.delivery,
+                gate=self._world_gate,
+                platforms=self.platform_service,
+                clients=lambda: self.clients,
+                authenticated=lambda: self.authenticated_clients,
+                now_ms=lambda: self.item_service.now_ms(),
+                client_ip=lambda client: self._client_ip(client),
+                auth_policy=lambda: self._auth_policy(),
+                branding=lambda: (
+                    self.grid_name,
+                    self.welcome_message,
+                    self.server_version,
+                    self.instance_id,
+                ),
+                nickname_taken=lambda nickname, client_id: self.chat.nickname_taken(
+                    nickname, exclude_client_id=client_id
+                ),
+                refresh_permissions=lambda client: self._refresh_client_permissions(
+                    client
+                ),
+                has_permission=lambda client, key: self._client_has_permission(
+                    client, key
+                ),
+                admin_menu_actions=lambda client: (
+                    self._build_admin_menu_actions_for_client(client)
+                ),
+                revoke_media=lambda client: self.media_authorization.change(
+                    client.id, None, client.media_token_expires_at
+                ),
+                persist_position=lambda client, **options: (
+                    self._persist_client_position(client, **options)
+                ),
+                persist_last_seen=lambda client, **options: (
+                    self._persist_client_last_seen(client, **options)
+                ),
+                world_snapshot=lambda client: self._welcome_packet(client),
+                expire_doors=lambda: self.door_runtime.expire(),
+                connected=lambda client: self.runtime_events.connected(client),
+                send_media_token=lambda client: self._send_livekit_token(client),
+                disconnect=lambda client: self._disconnect_client(client),
+                close_with_auth_failure=lambda client, message: (
+                    self._close_with_auth_failure(client, message)
+                ),
+            )
+        )
         self.livekit_url = (livekit_url or "").strip()
         self.livekit_api_key = (livekit_api_key or "").strip()
         self.livekit_api_secret = (livekit_api_secret or "").strip()
@@ -558,9 +586,6 @@ class SignalingServer:
         self._pending_state_save_started_at: float | None = None
         self._last_position_persist_ms_by_user: dict[str, int] = {}
         self._last_seen_persist_ms_by_user: dict[str, int] = {}
-        self._auth_hash_semaphore = asyncio.Semaphore(AUTH_HASH_MAX_CONCURRENCY)
-        self._auth_failures_by_ip: dict[str, deque[float]] = {}
-        self._auth_failures_by_identity: dict[str, deque[float]] = {}
         self.door_runtime = DoorRuntime(
             self.structure_service,
             now_ms=self.item_service.now_ms,
@@ -1311,87 +1336,6 @@ class SignalingServer:
         except ValueError:
             return None
 
-    @staticmethod
-    def _prune_failure_window(bucket: deque[float], now_s: float) -> None:
-        """Drop expired auth-failure timestamps outside the active limit window."""
-
-        threshold = now_s - AUTH_RATE_LIMIT_WINDOW_S
-        while bucket and bucket[0] < threshold:
-            bucket.popleft()
-
-    def _auth_identity_key(self, client: ClientConnection, packet: ClientPacket) -> str:
-        """Build username/IP scoped key used for auth failure throttling."""
-
-        if isinstance(packet, (AuthLoginPacket, AuthRegisterPacket)):
-            username = normalize_username(packet.username)
-        elif isinstance(packet, AuthResumePacket):
-            username = "resume"
-        elif isinstance(packet, AuthReconnectPacket):
-            username = "reconnect"
-        else:
-            username = "unknown"
-        return f"{self._client_ip(client)}::{username}"
-
-    def _is_auth_rate_limited(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> bool:
-        """Return True when recent auth failures exceed IP or identity thresholds."""
-
-        now_s = time.monotonic()
-        ip_key = self._client_ip(client)
-        identity_key = self._auth_identity_key(client, packet)
-
-        ip_bucket = self._auth_failures_by_ip.setdefault(ip_key, deque())
-        identity_bucket = self._auth_failures_by_identity.setdefault(
-            identity_key, deque()
-        )
-        self._prune_failure_window(ip_bucket, now_s)
-        self._prune_failure_window(identity_bucket, now_s)
-
-        return (
-            len(ip_bucket) >= AUTH_RATE_LIMIT_PER_IP
-            or len(identity_bucket) >= AUTH_RATE_LIMIT_PER_IDENTITY
-        )
-
-    def _record_auth_failure(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> None:
-        """Record a failed auth attempt for IP and identity-scoped throttling."""
-
-        now_s = time.monotonic()
-        ip_key = self._client_ip(client)
-        identity_key = self._auth_identity_key(client, packet)
-        self._auth_failures_by_ip.setdefault(ip_key, deque()).append(now_s)
-        self._auth_failures_by_identity.setdefault(identity_key, deque()).append(now_s)
-
-    def _clear_auth_failures(
-        self, client: ClientConnection, packet: ClientPacket
-    ) -> None:
-        """Clear identity-scoped auth failures after a successful authentication."""
-
-        now_s = time.monotonic()
-        identity_key = self._auth_identity_key(client, packet)
-        bucket = self._auth_failures_by_identity.get(identity_key)
-        if not bucket:
-            return
-        bucket.clear()
-        self._prune_failure_window(bucket, now_s)
-
-    async def _sleep_auth_failure_jitter(self) -> None:
-        """Apply small randomized delay to reduce high-resolution auth timing probes."""
-
-        await asyncio.sleep(
-            SYSTEM_RANDOM.uniform(
-                AUTH_FAILURE_JITTER_MIN_MS, AUTH_FAILURE_JITTER_MAX_MS
-            )
-        )
-
-    async def _run_auth_hash_task(self, func, /, *args, **kwargs):
-        """Run auth service call in a worker thread behind bounded hash concurrency."""
-
-        async with self._auth_hash_semaphore:
-            return await asyncio.to_thread(func, *args, **kwargs)
-
     def _is_in_bounds(self, x: int, y: int) -> bool:
         """Check whether a coordinate is inside server-authoritative world bounds."""
 
@@ -1476,13 +1420,13 @@ class SignalingServer:
                 else self._session_token_from_websocket_cookie(websocket)
             )
             if cookie_token:
-                await self._handle_auth_packet(
+                await self.admission.handle_auth(
                     client,
                     AuthResumePacket(type="auth_resume", sessionToken=cookie_token),
                     cookie_handshake=True,
                 )
             if not client.authenticated:
-                await self._send_auth_required(client)
+                await self.admission.send_auth_required(client)
             async for raw_message in websocket:
                 if isinstance(raw_message, bytes):
                     raw_message = raw_message.decode("utf-8", errors="replace")
@@ -1706,141 +1650,6 @@ class SignalingServer:
             LiveKitTokenPacket(type="livekit_token", token=token, url=self.livekit_url),
         )
 
-    def _prepare_client_nickname(self, client: ClientConnection) -> None:
-        """Reserve and persist canonical spelling before any identity packet is sent."""
-        try:
-            nickname = normalize_nickname(client.nickname)
-        except ValueError:
-            nickname = normalize_nickname(client.username or "User")
-        base = nickname
-        suffix = 1
-        while self.chat.nickname_taken(nickname, exclude_client_id=client.id):
-            suffix += 1
-            ending = f" ({suffix})"
-            nickname = base[: NICKNAME_MAX_LENGTH - len(ending)] + ending
-        if nickname != client.nickname and client.user_id:
-            self.auth_service.set_last_nickname(client.user_id, nickname)
-        client.nickname = nickname
-
-    async def _send_authenticated_welcome(self, client: ClientConnection) -> None:
-        """Prepare identity and send only version preflight before world admission."""
-
-        self._prepare_client_nickname(client)
-        saved_x = getattr(client, "saved_x", None)
-        saved_y = getattr(client, "saved_y", None)
-        saved_z = getattr(client, "saved_z", None)
-        saved_facing_deg = getattr(client, "saved_facing_deg", None)
-        if (
-            isinstance(saved_x, int)
-            and isinstance(saved_y, int)
-            and isinstance(saved_z, int)
-            and self.platform_service.contains(saved_x, saved_y, saved_z)
-        ):
-            client.x = saved_x
-            client.y = saved_y
-            client.z = saved_z
-        else:
-            client.x, client.y, client.z = self.platform_service.spawn()
-        client.facing_deg = (
-            saved_facing_deg
-            if isinstance(saved_facing_deg, int) and saved_facing_deg in FACING_DEGREES
-            else 0
-        )
-        now_ms = self.item_service.now_ms()
-        self._refresh_client_permissions(client)
-        client.last_position_update_ms = now_ms
-        client.next_movement_at_ms = 0
-        client.last_movement_at_ms = None
-        client.last_movement_interval_ms = 0
-        client.world_ready = False
-        await self.delivery.send(
-            client,
-            WelcomePacket(
-                type="welcome",
-                preflight=True,
-                id=client.id,
-                player=RemoteUser(
-                    id=client.id,
-                    userId=client.user_id,
-                    nickname=client.nickname,
-                    x=client.x,
-                    y=client.y,
-                    z=client.z,
-                    facingDeg=client.facing_deg,
-                    acousticZoneId=client_acoustic_zone_id(client),
-                ),
-                users=[],
-                serverInfo={
-                    "instanceId": self.instance_id,
-                    "serverVersion": self.server_version,
-                    "expectedClientRevision": self.server_version,
-                },
-            ),
-        )
-
-    def _activate_authenticated_client(
-        self, client: ClientConnection
-    ) -> WelcomePacket | None:
-        """Capture admission and enroll a pending recipient under the exclusive gate."""
-
-        if client.revoked:
-            return None
-        if (
-            client.websocket in self.clients
-            or client.websocket in self.delivery.pending_admissions
-        ):
-            return None
-        # Reserve this recipient's first write before enabling broadcasts.
-        self._refresh_client_permissions(client)
-        if not self.platform_service.contains(client.x, client.y, client.z):
-            client.x, client.y, client.z = self.platform_service.spawn()
-            self._persist_client_position(client, force=True)
-        snapshot = self._welcome_packet(client)
-        client.admission_barrier = asyncio.Event()
-        self.delivery.pending_admissions[client.websocket] = client
-        return snapshot
-
-    async def _publish_authenticated_client(self, client: ClientConnection) -> None:
-        """Announce admitted presence and voice credentials outside the admission gate."""
-
-        if client.revoked:
-            return
-        # Pending recipients receive map changes but do not participate in
-        # occupant relocation until their first snapshot is delivered.
-        if not self.platform_service.contains(client.x, client.y, client.z):
-            client.x, client.y, client.z = self.platform_service.spawn()
-            self._persist_client_position(client, force=True)
-            await self.delivery.send(client, client_position_packet(client))
-        await self.runtime_events.connected(client)
-        self._persist_client_last_seen(client, force=True)
-        LOGGER.info(
-            "client authenticated id=%s user_id=%s username=%s total=%d",
-            client.id,
-            client.user_id,
-            client.username,
-            len(self.clients),
-        )
-        await self.delivery.broadcast(
-            client_position_packet(client),
-            exclude=client,
-        )
-
-        await self._send_livekit_token(client)
-        await self.delivery.broadcast(
-            BroadcastNicknamePacket(
-                type="update_nickname", id=client.id, nickname=client.nickname
-            ),
-            exclude=client,
-        )
-        await self.delivery.broadcast(
-            BroadcastChatMessagePacket(
-                type="chat_message",
-                message=f"{client.nickname} has logged in.",
-                system=True,
-            ),
-            exclude=client,
-        )
-
     def _grid_branding(self) -> GridBrandingPacket:
         return GridBrandingPacket(
             gridName=self.grid_name, welcomeMessage=self.welcome_message
@@ -1849,378 +1658,6 @@ class SignalingServer:
     async def _publish_grid_branding(self) -> None:
         """Update the title of active sessions after a saved branding edit."""
         await self.delivery.broadcast(self._grid_branding())
-
-    async def _send_auth_required(self, client: ClientConnection) -> None:
-        """Keep unauthenticated transports open for an intentional credential login."""
-
-        await self.delivery.send(
-            client,
-            AuthRequiredPacket(
-                type="auth_required",
-                message="Authentication required.",
-                authPolicy=self._auth_policy(),
-                gridName=self.grid_name,
-                welcomeMessage=self.welcome_message,
-                serverVersion=self.server_version or None,
-                # Cached 0.1.x pages use this key to request their first refresh.
-                expectedClientRevision=self.server_version or None,
-            ),
-        )
-
-    @staticmethod
-    def _socket_open(client: ClientConnection) -> bool:
-        """Reject completed hash work after the requesting transport has closed."""
-
-        return getattr(
-            client.websocket, "state", State.OPEN
-        ) == State.OPEN and not getattr(client.websocket, "closed", False)
-
-    async def _close_replaced_session(self, client: ClientConnection) -> None:
-        """Notify an already-retired connection, then close without blocking its winner."""
-
-        try:
-            await self.delivery.send(client, SessionReplacedPacket())
-        finally:
-            await client.websocket.close()
-
-    def _schedule_session_close(self, client: ClientConnection) -> None:
-        """Track terminal shutdown separately from canonical world cleanup."""
-
-        task = asyncio.create_task(self._close_replaced_session(client))
-        self._session_retirement_tasks.add(task)
-
-        def finished(done: asyncio.Task[None]) -> None:
-            self._session_retirement_tasks.discard(done)
-            if not done.cancelled() and done.exception() is not None:
-                LOGGER.warning(
-                    "replaced session close failed id=%s: %s",
-                    client.id,
-                    done.exception(),
-                )
-
-        task.add_done_callback(finished)
-
-    async def _admit_authentication(
-        self,
-        client: ClientConnection,
-        session: AuthSession | None,
-        proof: VerifiedLogin | None,
-        resume_token: str | None = None,
-        reconnect_token: str | None = None,
-    ) -> AuthSession:
-        """Serialize session claims with world operations and fully retire old presence."""
-
-        async with self._world_gate.operation(exclusive=True):
-            if client.revoked or not self._socket_open(client):
-                raise AuthError("Connection closed before authentication completed.")
-            if proof is not None:
-                session = self.auth_service.create_login_session(proof)
-            elif reconnect_token:
-                session = self.auth_service.claim_reconnect(reconnect_token)
-            elif session is not None:
-                session = replace(
-                    self.auth_service.resume(session.token),
-                    reconnect_token=session.reconnect_token,
-                )
-            elif resume_token:
-                session = self.auth_service.resume(resume_token)
-            else:
-                raise AuthError("Missing authentication result.")
-            previous = [
-                old
-                for old in self._connections_for_user(session.user.id)
-                if old is not client
-            ]
-            if (
-                proof is None
-                and not reconnect_token
-                and any(not old.revoked and self._socket_open(old) for old in previous)
-            ):
-                raise AuthError(
-                    "This account is already signed in. Use password login to replace it.",
-                    clear_resume_hint=True,
-                )
-            # No await between durable token replacement and refusing old requests.
-            for old in previous:
-                old.revoked = True
-                old.permissions = set()
-                if proof is not None or reconnect_token:
-                    old.session_replaced = True
-            for old in previous:
-                await self._disconnect_client(old)
-                if proof is not None or reconnect_token:
-                    self._schedule_session_close(old)
-            # Cleanup can restore an elevator landing and drop carried items. Load
-            # the final canonical position only after that state has been persisted.
-            if previous:
-                user = self.auth_service.get_user_by_id(session.user.id)
-                if user is None or user.status != "active":
-                    raise AuthError("Account is disabled.")
-                session = AuthSession(
-                    session.session_id,
-                    session.token,
-                    user,
-                    session.reconnect_token,
-                )
-            if client.revoked or not self._socket_open(client):
-                if proof is not None or reconnect_token:
-                    if reconnect_token:
-                        self.auth_service.revoke_session_and_reconnect(session.token)
-                    else:
-                        self.auth_service.revoke(session.token)
-                raise AuthError("Connection closed before authentication completed.")
-            client.authenticated = True
-            self.authenticated_clients[client.websocket] = client
-            client.user_id = session.user.id
-            client.username = session.user.username
-            client.role = session.user.role
-            client.permissions = set(session.user.permissions)
-            client.session_token = session.token
-            client.nickname = session.user.last_nickname or client.nickname
-            self._prepare_client_nickname(client)
-            client.saved_x = session.user.last_x
-            client.saved_y = session.user.last_y
-            client.saved_z = session.user.last_z
-            client.saved_facing_deg = session.user.last_facing_deg
-            return session
-
-    async def _handle_auth_packet(
-        self,
-        client: ClientConnection,
-        packet: ClientPacket,
-        *,
-        cookie_handshake: bool = False,
-    ) -> bool:
-        """Handle pre-auth packets; returns True when packet was an auth command."""
-
-        if client.authenticated and isinstance(
-            packet,
-            (
-                AuthLoginPacket,
-                AuthRegisterPacket,
-                AuthResumePacket,
-                AuthReconnectPacket,
-            ),
-        ):
-            await self.delivery.send(
-                client,
-                AuthResultPacket(
-                    type="auth_result",
-                    ok=False,
-                    message="Already authenticated.",
-                    authPolicy=self._auth_policy(),
-                ),
-            )
-            return True
-
-        if isinstance(
-            packet,
-            (
-                AuthLoginPacket,
-                AuthRegisterPacket,
-                AuthResumePacket,
-                AuthReconnectPacket,
-            ),
-        ) and self._is_auth_rate_limited(client, packet):
-            LOGGER.warning(
-                "auth rate limited id=%s ip=%s packet=%s",
-                client.id,
-                self._client_ip(client),
-                packet.type,
-            )
-            await self._sleep_auth_failure_jitter()
-            await self.delivery.send(
-                client,
-                AuthResultPacket(
-                    type="auth_result",
-                    ok=False,
-                    message="Too many authentication attempts. Try again shortly.",
-                    authPolicy=self._auth_policy(),
-                ),
-            )
-            return True
-
-        try:
-            session: AuthSession | None = None
-            proof: VerifiedLogin | None = None
-            resume_token: str | None = None
-            reconnect_token: str | None = None
-            if isinstance(packet, AuthRegisterPacket):
-                session = await self._run_auth_hash_task(
-                    self.auth_service.register,
-                    packet.username,
-                    packet.password,
-                    email=packet.email,
-                )
-            elif isinstance(packet, AuthLoginPacket):
-                proof = await self._run_auth_hash_task(
-                    self.auth_service.verify_login, packet.username, packet.password
-                )
-            elif isinstance(packet, AuthResumePacket):
-                resume_token = packet.sessionToken
-            elif isinstance(packet, AuthReconnectPacket):
-                reconnect_token = packet.reconnectToken
-            elif isinstance(packet, AuthLogoutPacket):
-                self.media_authorization.change(
-                    client.id, None, client.media_token_expires_at
-                )
-                if client.session_token:
-                    self.auth_service.revoke_session_and_reconnect(client.session_token)
-                    client.session_token = None
-                client.permissions = set()
-                LOGGER.info(
-                    "auth logout id=%s ip=%s username=%s",
-                    client.id,
-                    self._client_ip(client),
-                    client.username,
-                )
-                await self.delivery.send(
-                    client,
-                    AuthResultPacket(
-                        type="auth_result",
-                        ok=True,
-                        message="Logged out.",
-                        authPolicy=self._auth_policy(),
-                    ),
-                )
-                await client.websocket.close()
-                return True
-            else:
-                return False
-            # Once issuance starts, finish canonical cleanup even if this websocket
-            # disappears. Cancelled Argon verification never reaches this operation.
-            admission = asyncio.create_task(
-                self._admit_authentication(
-                    client, session, proof, resume_token, reconnect_token
-                )
-            )
-            interrupted = False
-            while not admission.done():
-                try:
-                    await asyncio.shield(admission)
-                except asyncio.CancelledError:
-                    interrupted = True
-            session = admission.result()
-            if interrupted:
-                raise asyncio.CancelledError
-            LOGGER.info(
-                "auth %s success id=%s ip=%s username=%s user_id=%s",
-                packet.type.removeprefix("auth_"),
-                client.id,
-                self._client_ip(client),
-                session.user.username,
-                session.user.id,
-            )
-        except AuthError as exc:
-            if isinstance(
-                packet,
-                (
-                    AuthLoginPacket,
-                    AuthRegisterPacket,
-                    AuthResumePacket,
-                    AuthReconnectPacket,
-                ),
-            ):
-                self._record_auth_failure(client, packet)
-                await self._sleep_auth_failure_jitter()
-            response_message = str(exc)
-            if isinstance(packet, AuthLoginPacket):
-                response_message = AUTH_LOGIN_FAILURE_MESSAGE
-            elif isinstance(packet, AuthResumePacket):
-                response_message = (
-                    AUTH_RESUME_FAILURE_MESSAGE
-                    if exc.clear_resume_hint
-                    else "We couldn't restore your session. Please try connecting again."
-                )
-            elif isinstance(packet, AuthReconnectPacket) and exc.clear_resume_hint:
-                response_message = "That reconnect token is invalid or expired."
-            LOGGER.warning(
-                "auth failure id=%s ip=%s packet=%s reason=%s",
-                client.id,
-                self._client_ip(client),
-                packet.type,
-                str(exc),
-            )
-            await self.delivery.send(
-                client,
-                AuthResultPacket(
-                    type="auth_result",
-                    ok=False,
-                    message=response_message,
-                    clearResumeHint=(
-                        isinstance(packet, (AuthResumePacket, AuthReconnectPacket))
-                        and exc.clear_resume_hint
-                    ),
-                    authPolicy=self._auth_policy(),
-                ),
-            )
-            if isinstance(packet, AuthResumePacket) and not cookie_handshake:
-                await self._send_auth_required(client)
-            return True
-        except Exception:
-            if isinstance(
-                packet,
-                (
-                    AuthLoginPacket,
-                    AuthRegisterPacket,
-                    AuthResumePacket,
-                    AuthReconnectPacket,
-                ),
-            ):
-                self._record_auth_failure(client, packet)
-                await self._sleep_auth_failure_jitter()
-            LOGGER.exception(
-                "auth unexpected error id=%s ip=%s packet=%s",
-                client.id,
-                self._client_ip(client),
-                packet.type,
-            )
-            await self.delivery.send(
-                client,
-                AuthResultPacket(
-                    type="auth_result",
-                    ok=False,
-                    message="Authentication failed due to a server error. Please try again.",
-                    authPolicy=self._auth_policy(),
-                ),
-            )
-            if isinstance(packet, AuthResumePacket) and not cookie_handshake:
-                await self._send_auth_required(client)
-            return True
-
-        if isinstance(
-            packet,
-            (
-                AuthLoginPacket,
-                AuthRegisterPacket,
-                AuthResumePacket,
-                AuthReconnectPacket,
-            ),
-        ):
-            self._clear_auth_failures(client, packet)
-
-        if client.revoked:
-            return True
-        await self.delivery.send(
-            client,
-            AuthResultPacket(
-                type="auth_result",
-                ok=True,
-                message="Authenticated.",
-                sessionToken=session.token,
-                reconnectToken=session.reconnect_token,
-                username=session.user.username,
-                role=session.user.role,
-                voiceSendAllowed=self._client_has_permission(client, "voice.send"),
-                adminMenuActions=self._build_admin_menu_actions_for_client(client),
-                nickname=client.nickname,
-                authPolicy=self._auth_policy(),
-            ),
-        )
-        async with self._world_gate.operation():
-            if not client.revoked:
-                await self._send_authenticated_welcome(client)
-        return True
 
     def _build_ui_definitions(self, client: ClientConnection | None = None) -> dict:
         """Build server-owned UI definitions for item/menu rendering."""
@@ -2554,7 +1991,7 @@ class SignalingServer:
                 PACKET_LOGGER.warning("invalid packet from id=%s: %s", client.id, exc)
             return
 
-        if await self._handle_auth_packet(client, packet):
+        if await self.admission.handle_auth(client, packet):
             return
         if not client.authenticated:
             await self.delivery.send(
@@ -2568,29 +2005,7 @@ class SignalingServer:
             return
 
         if isinstance(packet, WelcomeReadyPacket):
-            rejection = None
-            snapshot = None
-            await self.door_runtime.expire()
-            async with self._world_gate.operation(exclusive=True):
-                if client.revoked:
-                    return
-                user = self.auth_service.get_user_by_id(client.user_id or "")
-                if user is None:
-                    rejection = "Account deleted."
-                elif user.status != "active":
-                    rejection = "Account is disabled."
-                else:
-                    snapshot = self._activate_authenticated_client(client)
-            if rejection is not None:
-                await self._close_with_auth_failure(client, rejection)
-            elif snapshot is not None:
-                try:
-                    admitted = await self.delivery.admit(client, snapshot)
-                finally:
-                    if not client.world_ready:
-                        self.clients.pop(client.websocket, None)
-                if admitted:
-                    await self._publish_authenticated_client(client)
+            await self.admission.enter_world(client)
             return
 
         if isinstance(packet, WorldSoundInterestPacket):

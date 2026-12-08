@@ -132,7 +132,7 @@ async def test_login_that_finishes_after_a_ban_is_rejected(
 
     monkeypatch.setattr(auth_service, "verify_login", login_then_ban)
     monkeypatch.setattr(
-        world.server, "_sleep_auth_failure_jitter", lambda: asyncio.sleep(0)
+        world.server.admission, "failure_jitter", lambda: asyncio.sleep(0)
     )
 
     client = await log_in(world, username)
