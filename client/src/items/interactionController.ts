@@ -2,6 +2,8 @@ import type { ConfirmationRequest } from '../input/confirmationController';
 import type { CommandDescriptor, ModeInput } from '../input/commandTypes';
 import { createMenuCursor, type MenuCursor } from '../input/menuCursor';
 import { createFieldEditorSession } from '../input/fieldEditorSession';
+import { createPendingAnnouncement } from '../input/pendingAnnouncement';
+import type { SoundPickerRequest } from '../input/soundLibraryController';
 import type { MobileTextEntry } from '../input/mobileController';
 import type { IncomingMessage, OutgoingMessage, ItemInteractionView, ItemInteractionAction } from '../network/protocol';
 import { type GameState } from '../state/gameState';
@@ -19,6 +21,8 @@ type Deps = {
   cancel: () => void;
   applyTextInputEdit: (code: string, key: string, maxLength: number, ctrlKey: boolean) => void;
   setReplaceTextOnNextType: (value: boolean) => void;
+  openSoundPicker?: (request: SoundPickerRequest) => boolean;
+  closeSoundPicker?: (request: SoundPickerRequest) => boolean;
 };
 const adjustments: Record<string, string> = { ArrowLeft: 'previous', ArrowRight: 'next', PageUp: 'pageUp', PageDown: 'pageDown' };
 /** Present server-authored ordinary interactions without item-specific modes or rules. */
@@ -29,6 +33,7 @@ export function createInteractionController(deps: Deps) {
   const menus = new Map<string, MenuCursor>();
   let sequence = 0;
   let opening = false;
+  const waiting = createPendingAnnouncement(deps.status);
   let version: number | undefined;
   let pending: {
     requestId: string;
@@ -51,6 +56,7 @@ export function createInteractionController(deps: Deps) {
     itemId = null;
     view = null;
     pending = null;
+    waiting.cancel();
     opening = false;
     version = undefined;
     menus.clear();
@@ -75,6 +81,7 @@ export function createInteractionController(deps: Deps) {
       return false;
     const requestId = `interaction-${++sequence}`;
     pending = { requestId, text: value };
+    waiting.start('Working...', () => pending?.requestId === requestId);
     deps.send({ type: 'item_interaction', itemId, requestId, action, value, ...(sessionId ? { sessionId } : {}) });
     return true;
   }
@@ -113,6 +120,7 @@ export function createInteractionController(deps: Deps) {
       return;
     const submitted = pending;
     pending = null;
+    waiting.cancel();
     if (message.close) {
       close(false);
       deps.status(message.message);
@@ -187,13 +195,28 @@ export function createInteractionController(deps: Deps) {
     if (control.type === 'select' && previous && !view.rows.some(row => row.id === previous)) {
       deps.status('This action is no longer available.'); deps.cancel(); return true;
     }
-    if (control.type === 'select' && view.rows[navigation().index])
-      send(view.rows[navigation().index].action);
+    const chosen = view.rows[navigation().index];
+    if (control.type === 'select' && chosen?.sound && deps.openSoundPicker) chooseSound(chosen);
+    else if (control.type === 'select' && chosen)
+      send(chosen.action);
     else if (control.type === 'cancel' && !pending) {
       back();
       deps.cancel();
     }
     return true;
+  }
+  /** Pick a library sound with the shared chooser, then send it with the row's action. */
+  function chooseSound(row: ItemInteractionView['rows'][number]): void {
+    const offered = view;
+    const sound = row.sound!;
+    fieldEditor.delegate<string>({ active: () => view === offered,
+      open: (onSelect, onCancel) => {
+        const request: SoundPickerRequest = { title: `Select ${row.label.split(',')[0]}`, purpose: sound.purpose, current: sound.value, allowNone: true, onSelect, onCancel };
+        if (!deps.openSoundPicker?.(request)) { onCancel(); return; }
+        return () => { deps.closeSoundPicker?.(request); };
+      },
+      select: value => { deps.state.ui.mode = 'itemInteraction'; send(row.action, value === 'none' ? '' : value); },
+      cancel: () => { deps.state.ui.mode = 'itemInteraction'; deps.status(row.label); } });
   }
   /** Start a server-authored interaction, such as an item's rules, from outside the item's use. */
   function open(target: string, action: ItemInteractionAction): void {

@@ -55,6 +55,7 @@ KINDS = (
                 "label": "Sound",
                 "tooltip": "The sound to play from this item.",
                 "valueType": "sound",
+                "soundPurpose": "one-shot",
                 "maxLength": 2048,
                 "default": "",
             },

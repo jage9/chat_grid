@@ -143,7 +143,7 @@ export const itemElevatorStatusSchema = z.object({
 
 export const itemInteractionActionSchema = z.object({id:z.string(),data:z.record(z.string(),z.string()).default({})});
 
-export const itemInteractionRowSchema = z.object({id:z.string(),label:z.string(),tooltip:z.string(),action:itemInteractionActionSchema,shortcut:z.string().default(''),adjust:itemInteractionActionSchema.nullish()});
+export const itemInteractionRowSchema = z.object({id:z.string(),label:z.string(),tooltip:z.string(),action:itemInteractionActionSchema,shortcut:z.string().default(''),adjust:itemInteractionActionSchema.nullish(),sound:z.object({purpose:z.enum(['one-shot','continuous']).default('one-shot'),value:z.string().default('')}).nullish()});
 
 export const itemInteractionViewSchema = z.object({
   id:z.string(),kind:z.enum(['list','text','confirm']),title:z.string(),message:z.string().default(''),focus:z.string().default(''),

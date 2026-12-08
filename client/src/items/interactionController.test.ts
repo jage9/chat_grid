@@ -6,6 +6,7 @@ import { createConfirmationController } from '../input/confirmationController';
 import { createInteractionController } from './interactionController';
 import { closeItemSessionUi } from '../input/itemSessionLifecycle';
 import { handleListControlKey } from '../input/listController';
+import type { SoundPickerRequest } from '../input/soundLibraryController';
 function setup(kind = 'whiteboard') {
   const state = createInitialState();
   state.player.identify('self');
@@ -13,20 +14,41 @@ function setup(kind = 'whiteboard') {
   state.world.upsert('items', item);
   const status = vi.fn(), send = vi.fn(), applyTextInputEdit = vi.fn();
   const confirmation = createConfirmationController({ state: state.ui, announceMenuEntry: status, updateStatus: status, blip: vi.fn(), cancel: vi.fn() });
-  const controller = createInteractionController({ state, send, status, confirm: confirmation.open, closeConfirmation: confirmation.close, blip: vi.fn(), cancel: vi.fn(), applyTextInputEdit, setReplaceTextOnNextType: vi.fn() });
+  const pickers: SoundPickerRequest[] = [];
+  const controller = createInteractionController({ state, send, status, confirm: confirmation.open, closeConfirmation: confirmation.close, blip: vi.fn(), cancel: vi.fn(), applyTextInputEdit, setReplaceTextOnNextType: vi.fn(),
+    openSoundPicker: request => { pickers.push(request); state.ui.mode = 'soundLibrary'; return true; }, closeSoundPicker: () => true });
   const show = (view: unknown, requestId?: string, ok = true, message = '') => {
     const projected = view ? itemInteractionViewSchema.parse(view) : null;
     controller.result({ type: 'item_interaction_result', sessionKind: 'interaction', itemId: 'item', requestId, ok, message, sessionId: 'session', view: projected, close: false });
     return projected;
   };
   const input = (code: string, key = '', shiftKey = false) => controller.handleInput(state.ui.mode, { code, key, shiftKey, ctrlKey: false });
-  return { state, item, status, send, controller, show, input, confirmation, applyTextInputEdit };
+  return { state, item, status, send, controller, show, input, confirmation, applyTextInputEdit, pickers };
 }
 const action = { id: 'write', data: {} };
 const row = { id: 'add', label: 'Add message', tooltip: 'Write a message.', action, shortcut: 'Shift+Enter' };
 const list = { id: 'messages', kind: 'list', title: 'Notes', rows: [row], commands: [row] };
 const editor = { id: 'draft', kind: 'text', title: 'Message', maxLength: 17, submit: { id: 'save', data: { expected: 'original' } }, back: { id: 'read' }, value: 'Original', submitLabel: 'Write' };
 describe('server-authored ordinary interactions', () => {
+  it('picks a sound with the shared chooser and speaks a slow request once', () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      const row = { id: 'sound', label: 'Sound, Spin', tooltip: 'The sound to play.', action: { id: 'rules.set', data: { field: 'arg:sound' } }, sound: { purpose: 'one-shot', value: 'sound:builtin-spin' } };
+      t.show({ id: 'part', kind: 'list', title: 'Action', rows: [row] });
+      t.input('Enter');
+      expect(t.pickers[0]).toMatchObject({ title: 'Select Sound', purpose: 'one-shot', current: 'sound:builtin-spin' });
+      t.pickers[0].onSelect!('sound:builtin-roll');
+      expect(t.state.ui.mode).toBe('itemInteraction');
+      expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ action: row.action, value: 'sound:builtin-roll' }));
+      t.status.mockClear();
+      vi.advanceTimersByTime(499);
+      expect(t.status).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(t.status.mock.calls).toEqual([['Working...']]);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('opens a view on request, adjusts a row through the grid and speaks only the accepted value', () => {
     const t = setup();
     t.controller.open('item', { id: 'rules.list', data: { fresh: '1' } });

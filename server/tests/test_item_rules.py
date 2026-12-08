@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import pytest
@@ -45,6 +46,7 @@ async def use(world: World, actor, item) -> ItemActionResultPacket:
     await world.server._handle_message(
         actor, json.dumps({"type": "item_use", "itemId": item.id})
     )
+    await world.server.item_runtime.rules.settle()
     return world.transport.last_packet_of_type(actor, ItemActionResultPacket)
 
 
@@ -415,3 +417,146 @@ def test_list_variable_options_accept_quoted_text():
     )
     assert declaration["options"] == ["calm", "wary, alert"]
     assert declaration["initial"] == "calm"
+
+
+async def _hold_first_say(world: World, monkeypatch) -> asyncio.Event:
+    """Make the first nearby say wait until the returned event is set."""
+    runtime = world.server.item_runtime
+    original = runtime.send_item_text
+    release = asyncio.Event()
+    held = False
+
+    async def slow(target, message, **kwargs):
+        nonlocal held
+        if not held and kwargs.get("scope"):
+            held = True
+            await release.wait()
+        await original(target, message, **kwargs)
+
+    monkeypatch.setattr(runtime, "send_item_text", slow)
+    return release
+
+
+async def test_deleting_or_restoring_stops_a_running_firing(world: World, monkeypatch):
+    owner = world.join("Owner", x=20, y=20)
+    runtime = world.server.item_runtime
+    for stop in ("delete", "restore"):
+        item = place(
+            world,
+            owner,
+            rules=[rule([say("first"), say("after", to="actor")], rule_id=stop)],
+        )
+        release = await _hold_first_say(world, monkeypatch)
+        world.transport.clear()
+        world.server.item_runtime.item_last_use_ms.clear()
+        await world.server._handle_message(
+            owner, json.dumps({"type": "item_use", "itemId": item.id})
+        )
+        await asyncio.sleep(0)
+        if stop == "delete":
+            await world.server._handle_message(
+                owner, json.dumps({"type": "item_delete", "itemId": item.id})
+            )
+        else:
+            await runtime.shutdown()
+        release.set()
+        await runtime.rules.settle()
+        assert "after" not in chat(world, owner)
+        assert not runtime.rules._cooldowns
+        monkeypatch.undo()
+        if stop == "restore":
+            await runtime.start()
+
+
+async def test_overlapping_firings_share_once_per_person_memory(
+    world: World, monkeypatch
+):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(
+        world,
+        owner,
+        rules=[
+            rule(
+                [say("hi")],
+                conditions=[{"kind": "once_per_actor", "args": {"period": "visit"}}],
+            )
+        ],
+    )
+    release = await _hold_first_say(world, monkeypatch)
+    world.transport.clear()
+    runtime = world.server.item_runtime
+    for _ in range(2):
+        runtime.item_last_use_ms.clear()
+        runtime.rules.fire("used", item, owner)
+    await asyncio.sleep(0)
+    release.set()
+    await runtime.rules.settle()
+    assert chat(world, owner).count("hi") == 1
+
+
+async def test_watching_needs_edit_rights_on_this_item(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner, rules=[rule([say("ding")])])
+    other = world.join("Other", x=20, y=20, permissions={"item.rules", "item.use"})
+    other.rule_watch = item.id
+    await use(world, owner, item)
+    assert not any(line.startswith("Rules,") for line in chat(world, other))
+
+
+async def test_stored_value_of_a_changed_declaration_falls_back_to_its_start(
+    world: World,
+):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(
+        world,
+        owner,
+        ruleVariables=[
+            {
+                "name": "mood",
+                "valueType": "list",
+                "options": ["calm"],
+                "initial": "calm",
+            }
+        ],
+    )
+    item.ruleState = {"vars": {"mood": "angry"}}
+    assert world.server.item_runtime.rules.variables(item) == {"mood": "calm"}
+
+
+async def test_cooldown_starts_only_when_conditions_pass(world: World, monkeypatch):
+    actor = world.join("Visitor", x=20, y=20)
+    rolls = iter([90, 10, 10])
+    monkeypatch.setattr(
+        "app.item_rules.kinds.conditions.random.randint", lambda *_: next(rolls)
+    )
+    stored = rule(
+        [say("lucky", "actor")],
+        conditions=[{"kind": "chance", "args": {"percent": 50}}],
+    )
+    stored["cooldownMs"] = 60_000
+    item = place(world, actor, useTextSelf="", useTextOthers="", rules=[stored])
+    world.transport.clear()
+    for _ in range(3):
+        await use(world, actor, item)
+    # The failed roll left no cooldown; the next roll ran and started one.
+    assert chat(world, actor) == ["lucky"]
+
+
+async def test_an_actor_who_leaves_mid_firing_gets_nothing_and_others_still_hear(
+    world: World, monkeypatch
+):
+    owner = world.join("Owner", x=20, y=20)
+    visitor = world.join("Visitor", x=20, y=20)
+    item = place(
+        world, owner, rules=[rule([say("first"), say("bye", "actor"), say("last")])]
+    )
+    release = await _hold_first_say(world, monkeypatch)
+    world.transport.clear()
+    world.server.item_runtime.rules.fire("used", item, visitor)
+    await asyncio.sleep(0)
+    async with world.server._world_gate.operation():
+        await world.server._disconnect_client(visitor)
+    release.set()
+    await world.server.item_runtime.rules.settle()
+    assert "bye" not in chat(world, visitor)
+    assert "last" in chat(world, owner)

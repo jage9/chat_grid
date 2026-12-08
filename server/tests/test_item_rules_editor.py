@@ -185,10 +185,15 @@ async def test_leaving_a_changed_draft_asks_first_and_test_and_watch_trace(
     await editor.choose("Save rule")
 
     await editor.choose("1.")
-    tested = await editor.choose("Test")
-    assert tested.message == (
-        "not holding tag : passed. say to nearby: Hands free: done."
+    world.transport.clear()
+    checked = await editor.choose("Check")
+    assert checked.message == (
+        "not holding tag : passed. say to nearby: Hands free: would run."
     )
+    assert "Hands free" not in chat(world, owner)
+    ran = await editor.choose("Run now")
+    assert ran.message.endswith("say to nearby: Hands free: done.")
+    assert "Hands free" in chat(world, owner)
     await editor.send(editor.view.back)
     assert (await editor.choose("Watch")).message == "on"
     world.transport.clear()
@@ -239,3 +244,23 @@ async def test_move_delete_variables_and_reset(world: World):
     reset = await editor.choose("Reset")
     assert reset.message == "Values and memory reset."
     assert item.ruleState == {} and not owner.rule_visits
+
+
+async def test_a_sound_field_offers_the_chooser_and_checks_the_library(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("Add rule")
+    await editor.choose("Add action")
+    await editor.adjust("Kind", "next")
+    sound = editor.row("Sound")
+    assert sound.label == "Sound, none"
+    assert sound.sound.purpose == "one-shot" and sound.sound.value == ""
+
+    missing = await editor.send(sound.action, "sound:no-such-sound")
+    assert not missing.ok
+    picked = await editor.send(sound.action, "sound:builtin-roll")
+    assert picked.message == "Dice roll"
+    assert editor.row("Sound").label == "Sound, Dice roll"
+    assert editor.view.title == "Action"

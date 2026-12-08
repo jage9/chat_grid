@@ -12,6 +12,8 @@ export function createInteractionBehavior(deps: ItemBehaviorDeps): ItemBehavior 
     cancel: () => deps.audio.sfxUiCancel(),
     applyTextInputEdit: deps.applyTextInputEdit,
     setReplaceTextOnNextType: deps.setReplaceTextOnNextType,
+    openSoundPicker: deps.openSoundPicker,
+    closeSoundPicker: deps.closeSoundPicker,
   });
   const ownsMenu = (mode: string) => mode === 'itemInteraction';
   return {

@@ -9,6 +9,7 @@ checked against the current item and the author's permissions.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +22,7 @@ from ..property_controls import display_value, resolve_adjustment, validate_fiel
 from ..protocol_models.items import (
     ItemInteractionAction,
     ItemInteractionRow,
+    ItemInteractionSound,
     ItemInteractionView,
 )
 from .model import (
@@ -118,22 +120,31 @@ def row(
     )
 
 
-def describe(part: dict[str, Any]) -> str:
-    """Describe one trigger, condition or action as a phrase."""
+def describe(part: dict[str, Any], name: Callable[[str], str] = str) -> str:
+    """Describe one trigger, condition or action as a phrase.
+
+    `name` turns a sound reference into the name players know it by.
+    """
     kind = RULE_KINDS.get(part["kind"])
     if kind is None:
         return f"unavailable {part['kind']}"
-    text = kind.describe(part.get("args", {}))
+    args = dict(part.get("args", {}))
+    for field in kind.fields:
+        if field.get("valueType") == "sound" and args.get(field["id"]):
+            args[field["id"]] = name(args[field["id"]])
+    text = kind.describe(args)
     return f"not {text}" if part.get("negate") else text
 
 
-def summarize(rule: dict[str, Any]) -> str:
+def summarize(rule: dict[str, Any], name: Callable[[str], str] = str) -> str:
     """Read a rule as one sentence."""
-    sentence = f"When {describe(rule['when']).removeprefix('When ')}"
+    sentence = f"When {describe(rule['when'], name).removeprefix('When ')}"
     if rule["conditions"]:
-        sentence += ", if " + " and ".join(describe(p) for p in rule["conditions"])
+        sentence += ", if " + " and ".join(
+            describe(p, name) for p in rule["conditions"]
+        )
     sentence += ", " + (
-        ", then ".join(describe(p) for p in rule["actions"]) or "do nothing"
+        ", then ".join(describe(p, name) for p in rule["actions"]) or "do nothing"
     )
     return sentence if sentence.endswith((".", "!", "?")) else sentence + "."
 
@@ -196,6 +207,21 @@ class RulesEditor:
 
     def __init__(self, runtime: ItemRuntime) -> None:
         self.runtime = runtime
+
+    def sound_name(self, reference: str) -> str:
+        """Name a sound reference the way the sound chooser does."""
+        found = (
+            self.runtime.host.sound_library.find(reference.removeprefix("sound:"))
+            if reference.startswith("sound:")
+            else None
+        )
+        return found.name if found else reference
+
+    def _describe(self, part: dict[str, Any]) -> str:
+        return describe(part, self.sound_name)
+
+    def _summarize(self, rule: dict[str, Any]) -> str:
+        return summarize(rule, self.sound_name)
 
     # Access
 
@@ -285,7 +311,7 @@ class RulesEditor:
             rows.append(
                 row(
                     f"rule:{rule['id']}",
-                    f"{index}. {'' if rule['enabled'] else 'Off. '}{summarize(rule)}",
+                    f"{index}. {'' if rule['enabled'] else 'Off. '}{self._summarize(rule)}",
                     "Edit, test, move or delete this rule.",
                     act("menu", rule=rule["id"]),
                 )
@@ -321,10 +347,16 @@ class RulesEditor:
         rows = [
             row("edit", "Edit", "Change this rule.", act("edit", rule=rule_id)),
             row(
-                "test",
-                "Test",
-                "Run this rule now as you and hear each step. Cooldown and chance are skipped, and once-per-person turns are not used. Its actions happen for real.",
+                "check",
+                "Check",
+                "Hear whether this rule would run for you now, step by step. Nothing happens: actions are only named, chance always passes, and cooldown and once-per-person memory are ignored and left unchanged.",
                 act("test", rule=rule_id),
+            ),
+            row(
+                "run",
+                "Run now",
+                "Run this rule for real as if you had used the item, and hear each step. Cooldown, chance and once-per-person memory apply.",
+                act("test", rule=rule_id, real=1),
             ),
             row(
                 "up",
@@ -345,12 +377,14 @@ class RulesEditor:
                 act("delete", rule=rule_id),
             ),
         ]
-        view = self._view("rules.menu", summarize(rule), rows, back=act("list"))
+        view = self._view("rules.menu", self._summarize(rule), rows, back=act("list"))
         return ItemInteractionResult(view=view, message=f"{view.title} Edit")
 
     async def _do_test(self, client, item, state, data, value) -> ItemInteractionResult:
         _, rule = self._stored(item, data.get("rule", ""))
-        trace = await self.runtime.rules.run_rule(item, rule, client, testing=True)
+        trace = await self.runtime.rules.run_rule(
+            item, rule, client, dry_run=not data.get("real")
+        )
         result = await self._do_menu(client, item, state, data, value)
         return ItemInteractionResult(view=result.view, message=" ".join(trace))
 
@@ -375,7 +409,7 @@ class RulesEditor:
             id="rules.delete",
             kind="confirm",
             title="Delete rule",
-            message=f"Delete rule: {summarize(rule)}",
+            message=f"Delete rule: {self._summarize(rule)}",
             back=act("menu", rule=rule["id"]),
             submit=act("delete_confirmed", rule=rule["id"]),
             requiresProximity=False,
@@ -424,7 +458,7 @@ class RulesEditor:
             ),
             row(
                 "when",
-                describe(rule["when"]),
+                self._describe(rule["when"]),
                 self._help(rule["when"]),
                 act("part", section="when"),
             ),
@@ -434,7 +468,7 @@ class RulesEditor:
                 rows.append(
                     row(
                         f"{section}:{index}",
-                        f"{prefix}: {describe(part)}",
+                        f"{prefix}: {self._describe(part)}",
                         self._help(part),
                         act("part", section=section, index=index),
                     )
@@ -650,7 +684,8 @@ class RulesEditor:
         await self._commit(client, item, {"rules": rules})
         state["rule"] = None
         return ItemInteractionResult(
-            view=self._list_view(client, item), message=f"Saved. {summarize(draft)}"
+            view=self._list_view(client, item),
+            message=f"Saved. {self._summarize(draft)}",
         )
 
     # Variables
@@ -919,8 +954,15 @@ class RulesEditor:
         else:
             return self._text_view(meta, current, data)
         validate_field_value(meta, new)
+        if meta.get("valueType") == "sound" and new:
+            self.runtime.host.sound_library.validate_reference(
+                str(new), continuous=meta.get("soundPurpose") == "continuous"
+            )
         setter(new)
-        return self._screen_for(item, state, data, display_value(new, meta))
+        shown = display_value(new, meta)
+        if meta.get("valueType") == "sound":
+            shown = self.sound_name(str(new)) if new else "none"
+        return self._screen_for(item, state, data, shown)
 
     def _text_view(self, meta, current, data) -> ItemInteractionResult:
         location = {k: v for k, v in data.items() if k != "mode"}
@@ -984,6 +1026,8 @@ class RulesEditor:
         action: ItemInteractionAction,
     ) -> ItemInteractionRow:
         shown = display_value(current, meta) if current is not None else ""
+        if meta.get("valueType") == "sound":
+            shown = self.sound_name(shown) if shown else "none"
         label = (
             f"{meta.get('label', row_id)}, {shown}"
             if shown != ""
@@ -994,7 +1038,12 @@ class RulesEditor:
             adjust = ItemInteractionAction(
                 id=action.id, data={**action.data, "mode": "adjust"}
             )
-        return row(row_id, label, meta.get("tooltip", ""), action, adjust)
+        built = row(row_id, label, meta.get("tooltip", ""), action, adjust)
+        if meta.get("valueType") == "sound":
+            built.sound = ItemInteractionSound(
+                purpose=meta.get("soundPurpose", "one-shot"), value=str(current or "")
+            )
+        return built
 
     @staticmethod
     def _view(

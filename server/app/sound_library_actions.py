@@ -13,6 +13,7 @@ from websockets.http11 import Request, Response
 from .builder_list import with_sort_key
 from .item_playback import emit_reference
 from .protocol_models.builder import AmbianceUpsertPacket
+from .item_rules.registry import RULE_KINDS
 from .protocol_models.items import WorldItem
 from .sound_library import (
     LINK_PERMISSION,
@@ -36,6 +37,9 @@ def used_resources(server: SignalingServer) -> dict[str, list[str]]:
         for _, label, reference in _item_sounds(item):
             if reference.startswith("sound:"):
                 uses[reference[6:]].append(f"{item.title}, {label}")
+        for _, _, number, reference in _rule_sounds(item):
+            if reference.startswith("sound:"):
+                uses[reference[6:]].append(f"{item.title}, rule {number}")
     for region in server.ambiance_service.ambiances.values():
         if region.soundId.startswith("sound:"):
             uses[region.soundId[6:]].append(f"{region.name}, Ambiance")
@@ -43,6 +47,20 @@ def used_resources(server: SignalingServer) -> dict[str, list[str]]:
         if wall.contactSound.startswith("sound:"):
             uses[wall.contactSound[6:]].append(f"{wall.title}, Contact sound")
     return uses
+
+
+def _rule_sounds(item: WorldItem) -> list[tuple[dict, str, int, str]]:
+    """Return (args, field, rule number, reference) for each rule sound field."""
+    found = []
+    for number, rule in enumerate(item.params.get("rules", []), start=1):
+        for part in (rule["when"], *rule["conditions"], *rule["actions"]):
+            kind = RULE_KINDS.get(part["kind"])
+            args = part.get("args", {})
+            for field in kind.fields if kind else ():
+                reference = args.get(field["id"])
+                if field.get("valueType") == "sound" and isinstance(reference, str):
+                    found.append((args, field["id"], number, reference))
+    return found
 
 
 def _use_reference(item: WorldItem) -> str:
@@ -67,7 +85,11 @@ def _replacement_rows(
     one_shot = any(
         wall.contactSound == reference
         for wall in server.structure_service.structures.values()
-    ) or any(_use_reference(item) == reference for item in server.items.values())
+    ) or any(
+        _use_reference(item) == reference
+        or any(ref == reference for *_, ref in _rule_sounds(item))
+        for item in server.items.values()
+    )
     has_ambiance = any(
         region.soundId == reference
         for region in server.ambiance_service.ambiances.values()
@@ -171,7 +193,17 @@ async def _replace_all(
         (item, [field for field, _, value in _item_sounds(item) if value == old])
         for item in server.items.values()
     ]
-    items = [(item, fields) for item, fields in candidates if fields]
+    rule_uses = [
+        (item, args, field)
+        for item in server.items.values()
+        for args, field, _, reference in _rule_sounds(item)
+        if reference == old
+    ]
+    items = [
+        (item, fields)
+        for item, fields in candidates
+        if fields or any(used is item for used, _, _ in rule_uses)
+    ]
     regions = [
         region
         for region in server.ambiance_service.ambiances.values()
@@ -186,6 +218,7 @@ async def _replace_all(
         server.sound_library.validate_reference(
             new,
             continuous=not walls
+            and not rule_uses
             and all("useSound" not in fields for _, fields in items),
         )
         if regions:
@@ -194,6 +227,8 @@ async def _replace_all(
         result.message = str(exc)
         return result
 
+    for _, args, field in rule_uses:
+        args[field] = new
     for item, fields in items:
         item.params = {**item.params, **dict.fromkeys(fields, new)}
         if "emitSound" in fields:
@@ -215,7 +250,12 @@ async def _replace_all(
         )
     for wall in walls:
         await server._publish_door_wall(wall)
-    count = sum(len(fields) for _, fields in items) + len(regions) + len(walls)
+    count = (
+        sum(len(fields) for _, fields in items)
+        + len(rule_uses)
+        + len(regions)
+        + len(walls)
+    )
     result.ok = True
     result.message = (
         f"Replaced {count} sound {'assignment' if count == 1 else 'assignments'}."

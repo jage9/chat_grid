@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from ..item_text import render
+from ..runtime_tasks import RuntimeTasks
 from .model import coerce
 from .registry import RULE_KINDS, RuleContext
 
@@ -30,14 +32,39 @@ def _format(value: object) -> str:
 class RuleEngine:
     """Check and run an item's rules for a trigger, within cooldowns and budgets.
 
-    Rules run inline on the path that caused them, after that path's own
-    result was sent. Each firing rechecks the current item and stored rules.
+    Each firing is an owned task keyed by its item, started after the path
+    that caused it has sent its own result. Deleting the item or restoring
+    the world cancels it. Before every action the firing rechecks that the
+    item, the stored rule and its author's permission still hold, so later
+    kinds that wait can build on the same checks.
     """
 
     def __init__(self, runtime: ItemRuntime) -> None:
         self.runtime = runtime
         self._cooldowns: dict[tuple[str, str], int] = {}
         self._firings: dict[str, deque[int]] = {}
+        self._work = RuntimeTasks()
+        self._running: set[asyncio.Task[None]] = set()
+
+    # Lifecycle
+
+    async def item_removed(self, item: WorldItem) -> None:
+        """Stop the item's firings and forget its cooldowns."""
+        self._firings.pop(item.id, None)
+        for key in [key for key in self._cooldowns if key[0] == item.id]:
+            del self._cooldowns[key]
+        await self._work.cancel(item.id)
+
+    async def shutdown(self) -> None:
+        """Stop every firing and forget all timing before a world restore."""
+        self._cooldowns.clear()
+        self._firings.clear()
+        await self._work.close()
+
+    async def settle(self) -> None:
+        """Wait for firings already started, for callers that need their effects."""
+        while self._running:
+            await asyncio.wait(set(self._running))
 
     # Services used by rule kinds
 
@@ -69,10 +96,15 @@ class RuleEngine:
     def variables(item: WorldItem) -> dict[str, Any]:
         """Return each declared variable's current value."""
         stored = item.ruleState.get("vars", {})
-        return {
-            entry["name"]: stored.get(entry["name"], entry["initial"])
-            for entry in item.params.get("ruleVariables", [])
-        }
+        values: dict[str, Any] = {}
+        for entry in item.params.get("ruleVariables", []):
+            value = stored.get(entry["name"], entry["initial"])
+            try:
+                # A declaration can change type or choices after a value was stored.
+                values[entry["name"]] = coerce(entry, value)
+            except ValueError:
+                values[entry["name"]] = entry["initial"]
+        return values
 
     @staticmethod
     def visits(actor: ClientConnection) -> set[tuple[str, str]]:
@@ -95,7 +127,7 @@ class RuleEngine:
         """Send rendered text to the actor or to a use-text scope."""
         message = self.render(ctx, template)
         if to == "actor":
-            if ctx.actor is not None:
+            if ctx.actor is not None and self._live(ctx.actor):
                 await self.runtime.send_text_to(ctx.actor, message)
             return
         await self.runtime.send_item_text(ctx.item, message, scope=to)
@@ -127,12 +159,29 @@ class RuleEngine:
 
     # Firing
 
-    async def fire(
+    def fire(
         self,
         trigger: str,
         item: WorldItem,
         actor: ClientConnection | None,
         result: str | None = None,
+    ) -> None:
+        """Start the item's matching rules, in order, as one owned task."""
+        if not any(
+            rule.get("enabled", True) and rule["when"].get("kind") == trigger
+            for rule in item.params.get("rules", [])
+        ):
+            return
+        task = self._work.spawn(item.id, self._fire(trigger, item, actor, result))
+        self._running.add(task)
+        task.add_done_callback(self._running.discard)
+
+    async def _fire(
+        self,
+        trigger: str,
+        item: WorldItem,
+        actor: ClientConnection | None,
+        result: str | None,
     ) -> None:
         """Run every enabled rule on the item whose trigger matches.
 
@@ -156,13 +205,16 @@ class RuleEngine:
                         await self.runtime.send_text_to(client, prefix + line)
 
     def watchers(self, item: WorldItem) -> list[ClientConnection]:
-        """Return sessions watching this item's rules that may still edit rules."""
+        """Return sessions watching this item's rules that may still edit them."""
         return [
             client
             for client in self.runtime.clients.values()
             if client.rule_watch == item.id
-            and self.runtime.client_has_permission(client, "item.rules")
+            and self.runtime.rules_editor.permission_error(client, item) is None
         ]
+
+    def _live(self, client: ClientConnection) -> bool:
+        return self.runtime.clients.get(client.websocket) is client
 
     async def run_rule(
         self,
@@ -171,12 +223,12 @@ class RuleEngine:
         actor: ClientConnection | None,
         result: str | None = None,
         *,
-        testing: bool = False,
+        dry_run: bool = False,
     ) -> list[str]:
         """Run one stored rule and return a step-by-step trace of what happened.
 
-        A test run skips the cooldown, the item's busy limit and chance, and
-        does not use up once-per-person turns.
+        A dry run checks conditions without running actions, skips the
+        cooldown, the item's busy limit and chance, and remembers nothing.
         """
         parts = (rule["when"], *rule["conditions"], *rule["actions"])
         missing = next((p["kind"] for p in parts if p["kind"] not in RULE_KINDS), None)
@@ -184,7 +236,7 @@ class RuleEngine:
             return [f"Skipped: kind '{missing}' is not available."]
         if not self._author_may_run(rule):
             return ["Skipped: the rule's author can no longer edit rules."]
-        if not testing and (refusal := self._admit(item, rule)):
+        if not dry_run and (refusal := self._admit(item, rule)):
             return [f"Skipped: {refusal}"]
         ctx = RuleContext(
             self,
@@ -197,9 +249,9 @@ class RuleEngine:
                 "result": result or "",
             },
         )
-        return await self._run(ctx, testing)
+        return await self._run(ctx, dry_run)
 
-    def _author_may_run(self, rule: dict[str, Any]) -> bool:
+    def _author_may_run(self, rule: Mapping[str, Any]) -> bool:
         author = rule.get("authorId", "")
         online = next(
             (c for c in self.runtime.clients.values() if c.user_id == author), None
@@ -221,7 +273,16 @@ class RuleEngine:
         if len(firings) >= ITEM_BUDGET:
             return f"the item ran {ITEM_BUDGET} rules in the last 10 seconds."
         firings.append(now)
-        self._cooldowns[key] = now
+        return None
+
+    def _still_current(self, ctx: RuleContext) -> str | None:
+        item = self.runtime.items.get(ctx.item.id)
+        if item is not ctx.item:
+            return "the item is gone."
+        if not any(r["id"] == ctx.rule["id"] for r in item.params.get("rules", [])):
+            return "the rule was removed."
+        if not self._author_may_run(ctx.rule):
+            return "the rule's author can no longer edit rules."
         return None
 
     async def _run(self, ctx: RuleContext, testing: bool) -> list[str]:
@@ -236,7 +297,7 @@ class RuleEngine:
                 trace.append(f"Stopped at {label}: no person caused this.")
                 return trace
             if testing and kind.kind == "chance":
-                trace.append(f"{label}: passed (chance is skipped in a test).")
+                trace.append(f"{label}: passed (chance is skipped in a check).")
                 continue
             if kind.check is None:
                 return trace
@@ -245,19 +306,28 @@ class RuleEngine:
                 trace.append(f"Stopped at {label}: failed.")
                 return trace
             trace.append(f"{label}: passed.")
+        if not testing:
+            # The cooldown starts once conditions pass. Remember before acting,
+            # so an overlapping firing sees the cooldown and turn as used.
+            self._cooldowns[(ctx.item.id, ctx.rule["id"])] = self.now_ms()
+            for kind, part in conditions:
+                if kind.commit is not None and not part.get("negate"):
+                    kind.commit(ctx, part.get("args", {}))
         for part in ctx.rule["actions"]:
             kind = RULE_KINDS[part["kind"]]
             args = part.get("args", {})
             if kind.needs_actor and ctx.actor is None:
                 trace.append(f"{kind.describe(args)}: skipped, no person.")
                 continue
+            if testing:
+                trace.append(f"{kind.describe(args)}: would run.")
+                continue
+            if stopped := self._still_current(ctx):
+                trace.append(f"Stopped: {stopped}")
+                return trace
             if kind.run is not None:
                 await kind.run(ctx, args)
                 trace.append(f"{kind.describe(args)}: done.")
-        if not testing:
-            for kind, part in conditions:
-                if kind.commit is not None and not part.get("negate"):
-                    kind.commit(ctx, part.get("args", {}))
         if not ctx.rule["actions"]:
             trace.append("No actions to run.")
         return trace

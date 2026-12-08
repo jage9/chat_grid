@@ -395,3 +395,37 @@ async def test_library_fields_and_stale_rename_use_current_permissions(
     )
     assert renamed.ok and renamed.message == "Sound renamed."
     assert world.server.sound_library.find(resource.id).name == "Accepted name"
+
+
+async def test_rule_sounds_count_as_uses_and_follow_replace_all(make_world, tmp_path):
+    world = make_world(state_file=tmp_path / "items.json")
+    editor = world.join("Editor")
+    rattle = await upload(world, editor, audio_bytes())
+    item = world.server.item_service.default_item(editor, "widget")
+    item.title = "Bell"
+    sound = {"kind": "play_sound", "args": {"sound": f"sound:{rattle.soundId}"}}
+    item.params["rules"] = [
+        {
+            "id": "r1",
+            "enabled": True,
+            "when": {"kind": "used"},
+            "conditions": [],
+            "actions": [sound],
+            "cooldownMs": 0,
+            "authorId": editor.user_id,
+        }
+    ]
+    world.server.item_service.add_item(item)
+    version = item.version
+
+    removed = await request(world, editor, "remove", soundId=rattle.soundId)
+    assert not removed.ok and "used by 1" in removed.message
+    replaced = await request(
+        world,
+        editor,
+        "replace_all",
+        soundId=rattle.soundId,
+        replacementId="builtin-roll",
+    )
+    assert replaced.ok and replaced.message == "Replaced 1 sound assignment."
+    assert sound["args"]["sound"] == "sound:builtin-roll" and item.version > version

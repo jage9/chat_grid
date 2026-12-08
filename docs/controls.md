@@ -314,10 +314,11 @@ Right-click an item on the map to open its actions. In the item list (Shift+I), 
 **Rules**, in Item actions and in the `Z` menu, opens the item's rule list when you may edit its rules:
 
 - The first rows are **Watch rule traces** (on or off), **Add rule**, then each rule read as a sentence, then **Variables**.
-- Enter on a rule offers **Edit**, **Test**, **Move up**, **Move down** and **Delete**. Delete asks you to press Enter again.
-- The rule editor lists **Enabled**, **When**, each **If** condition, **Add condition**, each **Then** action, **Add action**, **Cooldown** and **Save rule**. Enter on a trigger, condition or action opens its fields: **Kind**, **Not** for conditions, the kind's own fields, **Move up**, **Move down** and **Remove**. These use the shared [property editor controls](#property-editors).
+- Enter on a rule offers **Edit**, **Check**, **Run now**, **Move up**, **Move down** and **Delete**. Delete asks you to press Enter again.
+- The rule editor lists **Enabled**, **When**, each **If** condition, **Add condition**, each **Then** action, **Add action**, **Cooldown** and **Save rule**. Enter on a trigger, condition or action opens its fields: **Kind**, **Not** for conditions, the kind's own fields, **Move up**, **Move down** and **Remove**. These use the shared [property editor controls](#property-editors). Enter on a sound field opens the sound chooser.
 - Left and Right change on/off, number and choice rows in place; Enter on a text row opens it for typing. Changes are held by the grid until **Save rule** or **Save variables**. Escape with unsaved changes asks whether to discard them.
-- **Test** reads the rule's steps. While watching, each step of a real firing arrives as a private message.
+- **Check** reads whether the rule would run for you now without doing anything. **Run now** runs it for real and reads each step. While watching, each step of a real firing arrives as a private message.
+- If the grid takes more than half a second to answer, you hear "Working..." once.
 - If someone else changed the item after you started editing, saving is refused and your draft stays open. Save again to keep your version.
 - Watching stays on after you close the editor, until you turn it off or log out.
 

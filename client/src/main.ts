@@ -583,6 +583,12 @@ const itemBehaviorRegistry = new ItemBehaviorRegistry({
   withBase,
   confirm: (request) => confirmationController.open(request),
   closeConfirmation: (request) => confirmationController.close(request),
+  openSoundPicker: (request) => {
+    if (!state.session.serverCapabilities.includes('sound_library')) return false;
+    soundLibrary.open(request);
+    return true;
+  },
+  closeSoundPicker: (request) => soundLibrary.close(request),
   applyTextInputEdit,
   setReplaceTextOnNextType,
 });

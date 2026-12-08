@@ -381,7 +381,14 @@ class ItemRuntime:
         for kind in tuple(self._event_releases):
             self._release_events(kind)
         self.item_last_use_ms.clear()
-        return self.teleport.shutdown()
+        teleport = self.teleport.shutdown()
+        rules = self.rules.shutdown()
+
+        async def stopped() -> None:
+            await rules
+            await teleport
+
+        return stopped()
 
     def _dispose_registrations(self) -> None:
         self._packages.dispose()
@@ -1192,6 +1199,7 @@ class ItemRuntime:
             callback = runtime.item_removed
             if callback is not None:
                 await callback(delete_item)
+        await self.rules.item_removed(delete_item)
         self.item_service.remove_item(delete_item.id)
         self.item_last_use_ms.pop(delete_item.id, None)
         await self.delivery.broadcast(
@@ -1646,7 +1654,7 @@ class ItemRuntime:
             use_item.id,
             interaction=use_result.interaction,
         )
-        await self.rules.fire("used", use_item, client, use_result.result_text)
+        self.rules.fire("used", use_item, client, use_result.result_text)
         schedule_result = runtime.schedule_result
         if schedule_result is not None:
             schedule_result(client, use_item, use_result)
@@ -1750,7 +1758,7 @@ class ItemRuntime:
             secondary_item.id,
             interaction=secondary_result.interaction,
         )
-        await self.rules.fire(
+        self.rules.fire(
             "secondary_used", secondary_item, client, secondary_result.result_text
         )
         return
