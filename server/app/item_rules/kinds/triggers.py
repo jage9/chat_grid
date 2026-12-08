@@ -18,6 +18,17 @@ def _side_field(field_id: str, label: str, tooltip: str) -> dict:
     }
 
 
+def _range_field() -> dict:
+    return {
+        "id": "squares",
+        "label": "Squares",
+        "tooltip": "How near counts, in squares from the item's nearest square, measured straight across.",
+        "valueType": "number",
+        "range": {"min": 1, "max": 30, "step": 1},
+        "default": 3,
+    }
+
+
 def _side_matches(field_id: str):
     # A diagonal step counts for both of its sides.
     return lambda args, event: (
@@ -76,5 +87,25 @@ KINDS = (
         ),
         needs_actor=True,
         matches=_side_matches("toward"),
+    ),
+    RuleKind(
+        kind="came_in_range",
+        role="trigger",
+        label="Comes within range",
+        help="Runs when someone moves from farther away to within a number of squares of this item, on its floor.",
+        describe=lambda args: f"When someone comes within {args['squares']} squares",
+        fields=(_range_field(),),
+        needs_actor=True,
+        matches=lambda args, event: event["after"] <= args["squares"] < event["before"],
+    ),
+    RuleKind(
+        kind="left_range",
+        role="trigger",
+        label="Leaves range",
+        help="Runs when someone moves from within a number of squares of this item to farther away.",
+        describe=lambda args: f"When someone goes beyond {args['squares']} squares",
+        fields=(_range_field(),),
+        needs_actor=True,
+        matches=lambda args, event: event["before"] <= args["squares"] < event["after"],
     ),
 )

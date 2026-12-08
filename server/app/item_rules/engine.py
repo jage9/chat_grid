@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from ..item_editor import editor_fields, switch_fields
-from ..item_geometry import item_occupies_cell
+from ..item_geometry import item_occupies_cell, nearest_item_cell
 from ..item_text import MAX_RENDERED_LENGTH, render
 from ..runtime_tasks import RuntimeTasks
 from .model import coerce, current_values
@@ -340,6 +340,18 @@ class RuleEngine:
                 self.fire("stepped_on", item, actor, event={"sides": came_from})
             elif was and not now:
                 self.fire("stepped_off", item, actor, event={"sides": toward})
+            if any(
+                rule["when"]["kind"] in {"came_in_range", "left_range"}
+                for rule in item.params["rules"]
+            ):
+                # Each rule's trigger compares both distances with its own range.
+                event = {
+                    "before": _distance(item, origin),
+                    "after": _distance(item, target),
+                }
+                if event["before"] != event["after"]:
+                    self.fire("came_in_range", item, actor, event=event)
+                    self.fire("left_range", item, actor, event=event)
 
     def watchers(self, item: WorldItem) -> list[ClientConnection]:
         """Return sessions watching this item's rules that may still edit them."""
@@ -512,3 +524,11 @@ class RuleEngine:
                                 f"{item.title}, rule {index}: variable '{name}' is not declared."
                             )
         return found
+
+
+def _distance(item: WorldItem, point: tuple[int, int, int]) -> float:
+    """Distance in squares from a point to the item's nearest square on its floor."""
+    cell = nearest_item_cell(item, *point)
+    if cell is None:
+        return float("inf")
+    return ((cell[0] - point[0]) ** 2 + (cell[1] - point[1]) ** 2) ** 0.5
