@@ -429,3 +429,56 @@ async def test_rule_sounds_count_as_uses_and_follow_replace_all(make_world, tmp_
     )
     assert replaced.ok and replaced.message == "Replaced 1 sound assignment."
     assert sound["args"]["sound"] == "sound:builtin-roll" and item.version > version
+
+
+async def test_library_volume_scales_every_play_of_the_sound(make_world, tmp_path):
+    from app.protocol_models.audio import ItemUseSoundPacket
+
+    world = make_world(state_file=tmp_path / "items.json")
+    editor = world.join("Editor")
+    rattle = await upload(world, editor, audio_bytes())
+    reference = f"sound:{rattle.soundId}"
+
+    refused = await request(
+        world, editor, "set_volume", soundId=rattle.soundId, volume=150
+    )
+    assert not refused.ok and refused.message == "Volume must be 0 to 100 percent."
+    changed = await request(
+        world, editor, "set_volume", soundId=rattle.soundId, volume=40
+    )
+    assert changed.ok and changed.message == "Volume set to 40 percent."
+    listed = await request(world, editor, "list")
+    assert [row["volume"] for row in listed.sounds if row["id"] == rattle.soundId] == [
+        40
+    ]
+
+    item = world.server.item_service.default_item(editor, "widget")
+    item.params["useSound"] = reference
+    item.params["emitSound"] = reference
+    item.params["rules"] = [
+        {
+            "id": "r1",
+            "enabled": True,
+            "when": {"kind": "used"},
+            "conditions": [],
+            "actions": [
+                {"kind": "play_sound", "args": {"sound": reference, "volume": 50}}
+            ],
+            "cooldownMs": 0,
+            "authorId": editor.user_id,
+        }
+    ]
+    world.server.item_service.add_item(item)
+    world.transport.clear()
+    await world.server._handle_message(
+        editor, json.dumps({"type": "item_use", "itemId": item.id})
+    )
+    await world.server.item_runtime.rules.settle()
+
+    gains = [
+        packet.gain
+        for packet in world.transport.packets_of_type(editor, ItemUseSoundPacket)
+    ]
+    assert gains == [0.4, 0.2]
+    playback = world.server.item_runtime.playback.source(item, 0)
+    assert playback is not None and playback.gain == 0.4

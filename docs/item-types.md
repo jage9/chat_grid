@@ -59,7 +59,7 @@ Rules let an item respond in new ways without a new item type. A rule reads "whe
   - **Is owner**: the player owns the item.
 - **Actions** run in order.
   - **Say**: send text to the player who caused the rule (**actor**), to everyone the item's use text reaches except that player (**others**), or to nearby players, the region or everyone, like use text. Text can include `{actor}`, `{item}`, `{result}`, `{description}` (the item's description) and `{var:name}`.
-  - **Play sound**: play a library sound from the item.
+  - **Play sound**: play a library sound from the item. **Volume** is a percent of the sound's library volume, 100 by default.
   - **Set variable**: set a variable, or add to a number. The value can include placeholders.
   - **Switch setting**: turn one of the item's own on/off settings on or off, or flip it, such as a radio's or widget's **Enabled**. The change goes through the same checks as an edit in the item's properties, and players see it right away.
   - **Wait**: pause 0.1 to 30 seconds before the next action. If the item or the rule changes or is deleted meanwhile, the rest of the rule doesn't run.

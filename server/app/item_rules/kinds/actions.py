@@ -18,7 +18,7 @@ async def _say(ctx: RuleContext, args: Args) -> None:
 
 
 async def _play_sound(ctx: RuleContext, args: Args) -> None:
-    await ctx.engine.play_sound(ctx.item, args["sound"])
+    await ctx.engine.play_sound(ctx.item, args["sound"], int(args["volume"]))
 
 
 async def _set_variable(ctx: RuleContext, args: Args) -> None:
@@ -103,8 +103,23 @@ KINDS = (
                 "maxLength": 2048,
                 "default": "",
             },
+            {
+                "id": "volume",
+                "label": "Volume",
+                "tooltip": "How loud this action plays the sound, as a percent of its library volume.",
+                "valueType": "number",
+                "range": {"min": 0, "max": 100, "step": 5},
+                "default": 100,
+            },
         ),
-        describe=lambda args: f"play {args['sound'] or 'no sound'}",
+        describe=lambda args: (
+            f"play {args['sound'] or 'no sound'}"
+            + (
+                ""
+                if args.get("volume", 100) == 100
+                else f" at {args['volume']} percent"
+            )
+        ),
         run=_play_sound,
     ),
     RuleKind(

@@ -6,6 +6,7 @@ export const itemSoundPlaybackSchema = z.object({
   url: z.string().nullish(),
   entryKind: z.enum(['recording', 'stream']).nullish(),
   entryName: z.string().nullish(),
+  gain: z.number().nonnegative().nullish(),
   sequence: z.number().int().positive().nullish(),
   actionRevision: z.number().int().positive().nullish(),
   elapsedMs: z.number().int().nonnegative(),
@@ -74,6 +75,7 @@ export const itemUseSoundSchema = z.object({
   z: z.number().int(),
   acousticZoneId: z.string().min(1),
   range: z.number().int().positive().optional(),
+  gain: z.number().nonnegative().optional(),
 });
 
 export const itemClockAnnounceSchema = z.object({

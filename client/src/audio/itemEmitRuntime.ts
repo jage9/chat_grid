@@ -417,7 +417,7 @@ export class ItemEmitRuntime {
           rearGain: 0.4,
         },
       }) : null;
-      const emitVolume = volumePercentToGain(item.params.emitVolume, 100);
+      const emitVolume = volumePercentToGain(item.params.emitVolume, 100) * (item.soundPlayback?.gain ?? 1);
       const scaledMix = mix ? { ...mix, gain: mix.gain * emitVolume } : null;
       renderSource(output, audioCtx, scaledMix, acoustic, undefined, sourcePosition);
       if (!(managed && !streaming && output.element.ended)) this.tryStartEmitPlayback(itemId, output.element);

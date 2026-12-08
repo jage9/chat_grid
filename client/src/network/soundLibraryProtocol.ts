@@ -20,6 +20,7 @@ export const soundResourceSchema = z.object({
     duration: z.number().positive().nullish(),
   })).nullish(),
   warning: z.string().nullish(),
+  volume: z.number().int().min(0).max(100).optional(),
   canEdit: z.boolean().optional(),
   canRemove: z.boolean().optional(),
   useCount: z.number().int().nonnegative().optional(),

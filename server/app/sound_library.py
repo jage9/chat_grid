@@ -92,6 +92,8 @@ class SoundResource(BaseModel):
     duration: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     blob: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     mime: str | None = None
+    # Percent; None is full volume, so saves of untouched sounds stay unchanged.
+    volume: int | None = Field(default=None, ge=0, le=100)
 
 
 def normalize_item_sound_links(
@@ -284,6 +286,16 @@ class SoundLibrary:
         resource = self.find(reference[6:])
         return self.playable_url(resource) if resource else ""
 
+    def gain(self, reference: str, volume: int = 100) -> float | None:
+        """Return the playback gain for a library sound at a percent volume.
+
+        None means full volume, so packets leave the field out.
+        """
+        resource = self.find(reference[6:]) if reference.startswith("sound:") else None
+        own = resource.volume if resource and resource.volume is not None else 100
+        percent = own * volume
+        return None if percent == 10000 else percent / 10000
+
     def playable_url(self, resource: SoundResource) -> str:
         """Return a playback URL if the required source is present."""
         if resource.blob:
@@ -403,6 +415,13 @@ class SoundLibrary:
                         "maxLength": MAX_SOUND_NAME_LENGTH,
                     },
                     {
+                        "id": "volume",
+                        "label": "Volume",
+                        "tooltip": "How loud this sound plays everywhere it is used, as a percent.",
+                        "valueType": "number",
+                        "range": {"min": 0, "max": 100, "step": 1},
+                    },
+                    {
                         "id": "url",
                         "label": "Public audio URL",
                         "tooltip": "Use a public audio recording, stream or playlist URL.",
@@ -461,6 +480,16 @@ class SoundLibrary:
                     resource.model_copy(update={"name": self._name(request.name)})
                 )
                 result.message = "Sound renamed."
+            elif action == "set_volume":
+                volume = request.volume
+                if volume is None or not 0 <= volume <= 100:
+                    raise SoundSourceError("Volume must be 0 to 100 percent.")
+                self._save(
+                    resource.model_copy(
+                        update={"volume": None if volume == 100 else volume}
+                    )
+                )
+                result.message = f"Volume set to {volume} percent."
             elif action == "remove":
                 used_by = usages(resource.id)
                 if used_by:

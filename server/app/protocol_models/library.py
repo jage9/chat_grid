@@ -18,6 +18,7 @@ class SoundLibraryRequest(BasePacket):
         "list",
         "add_link",
         "rename",
+        "set_volume",
         "replace_link",
         "replace_all",
         "remove",
@@ -32,6 +33,7 @@ class SoundLibraryRequest(BasePacket):
     replacementId: str | None = Field(default=None, max_length=96)
     name: str | None = Field(default=None, max_length=MAX_SOUND_NAME_LENGTH)
     url: str | None = Field(default=None, max_length=MAX_URL_LENGTH)
+    volume: int | None = None
     kind: SoundKind | None = None
     filename: str | None = Field(default=None, max_length=255)
     uploadId: str | None = Field(default=None, max_length=64)

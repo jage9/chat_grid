@@ -159,9 +159,11 @@ class RuleEngine:
             return
         await self.runtime.send_item_text(ctx.item, message, scope=to)
 
-    async def play_sound(self, item: WorldItem, reference: str) -> None:
-        """Play a library sound from the item."""
-        await self.runtime.play_item_sound(item, reference)
+    async def play_sound(
+        self, item: WorldItem, reference: str, volume: int = 100
+    ) -> None:
+        """Play a library sound from the item at a percent of its library volume."""
+        await self.runtime.play_item_sound(item, reference, volume)
 
     def change_variable(
         self, ctx: RuleContext, name: str, operation: str, raw: str
