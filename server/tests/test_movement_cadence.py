@@ -218,19 +218,30 @@ async def test_current_surface_timing_is_projected_at_welcome_and_after_edit(wor
     assert policy.walkMs == policy.climbUpMs == policy.climbDownMs == 100
 
 
-@pytest.mark.parametrize("interval", [100, 1000])
-def test_jitter_allowance_does_not_accumulate_extra_steps(world, interval):
+@pytest.mark.parametrize(("interval", "jitter"), [(100, 20), (200, 40), (1000, 40)])
+def test_jitter_allowance_does_not_accumulate_extra_steps(world, interval, jitter):
     server = world.server
     client = world.join("walker")
     assert server.movement.consume_budget(client, 10_000, 1, interval)
     for step in range(1, 20):
-        assert server.movement.consume_budget(
-            client, 10_000 + step * interval - 10, 1, interval
-        )
-        assert not server.movement.consume_budget(
-            client, 10_000 + step * interval - 9, 1, interval
-        )
+        due = 10_000 + step * interval
+        assert not server.movement.consume_budget(client, due - jitter - 1, 1, interval)
+        assert server.movement.consume_budget(client, due - jitter, 1, interval)
+        assert not server.movement.consume_budget(client, due - jitter + 1, 1, interval)
     assert client.next_movement_at_ms == 10_000 + 20 * interval
+
+
+def test_steps_sent_every_160_ms_keep_a_200_ms_surface_speed(world):
+    server = world.server
+    client = world.join("walker")
+    attempts = range(10_000, 20_000, 160)
+    accepted = [
+        now for now in attempts if server.movement.consume_budget(client, now, 1, 200)
+    ]
+    # Each early step pushes the next deadline back, so the walker never gains ground.
+    for count, now in enumerate(accepted):
+        assert now - accepted[0] >= count * 200 - 40
+    assert len(accepted) <= (attempts[-1] - attempts[0]) // 200 + 1
 
 
 async def test_slow_platform_edge_contact_stays_quiet_while_held(world, monkeypatch):
@@ -305,11 +316,3 @@ async def test_rotation_refreshes_the_selected_climb_timing(world, direction):
         await send(world, client, type="turn", direction="right")
     rotated = world.transport.last_packet_of_type(client, MovementPolicyPacket)
     assert (rotated.climbUpMs if direction == "up" else rotated.climbDownMs) == 1000
-
-
-def test_default_walk_accepts_a_step_up_to_40_ms_early(world):
-    server = world.server
-    client = world.join("walker")
-    assert server.movement.consume_budget(client, 10_000, 1, 200)
-    assert not server.movement.consume_budget(client, 10_159, 1, 200)
-    assert server.movement.consume_budget(client, 10_160, 1, 200)
