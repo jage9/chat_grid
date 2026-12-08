@@ -83,17 +83,38 @@ class WorldRuntimeEvents:
         await self.server.world_events.publish(WorldEvent("connected", client.id))
         await self.moved(client)
 
-    async def moved(self, client: ClientConnection, *, baseline: bool = False) -> None:
-        """Refresh geometry at a canonical position; suppress unchanged updates."""
+    async def moved(
+        self,
+        client: ClientConnection,
+        *,
+        baseline: bool = False,
+        movement: str | None = None,
+    ) -> None:
+        """Refresh geometry at a canonical position; suppress unchanged updates.
+
+        `movement` names a walk or travelator step; other moves have no direction.
+        """
         point = AcousticPoint(
             client.x, client.y, client.z, client_acoustic_zone_id(client)
         )
-        if self._positions.get(client.id) == point:
+        previous = self._positions.get(client.id)
+        if previous == point:
             return
         self._clients[client.id] = client
         self._positions[client.id] = point
         if not baseline:
             await self.server.world_events.publish(WorldEvent("movement", client.id))
+            if previous is not None and (previous.x, previous.y, previous.z) != (
+                point.x,
+                point.y,
+                point.z,
+            ):
+                self.server.item_runtime.rules.stepped(
+                    client,
+                    (int(previous.x), int(previous.y), int(previous.z)),
+                    (client.x, client.y, client.z),
+                    directional=movement is not None,
+                )
         await self._membership(client, notify=not baseline)
         await self.server.proximity.move(client.id, point, notify=not baseline)
 
@@ -132,6 +153,7 @@ class WorldRuntimeEvents:
     def begin_restore(self) -> None:
         """Clear old memberships once, before corrected positions seed the new world."""
         self._restoring = True
+        self.server.item_runtime.rules.items_changed()
         self.server.world_events.release_scope("item:")
         self.server.world_events.release_scope("session:")
         self.server.proximity.reset()
@@ -179,11 +201,13 @@ class WorldRuntimeEvents:
             if client is None:
                 client = self.server.item_runtime.get_client_by_id(packet.id)
             if client is not None:
-                await self.moved(client)
+                await self.moved(client, movement=packet.movement)
         elif isinstance(packet, ItemUpsertPacket):
+            self.server.item_runtime.rules.items_changed()
             await self.server.proximity.refresh_source(packet.item.id)
             await events.publish(WorldEvent("item_updated", packet.item.id))
         elif isinstance(packet, ItemRemovePacket):
+            self.server.item_runtime.rules.items_changed()
             events.release("item:" + packet.itemId)
             self.server.proximity.release("item:" + packet.itemId)
             self.server.proximity.release_source(packet.itemId)

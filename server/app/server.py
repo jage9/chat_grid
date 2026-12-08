@@ -413,9 +413,6 @@ class SignalingServer:
                 sync_carried=lambda client: self.item_runtime.sync_carried_items(
                     client
                 ),
-                stepped=lambda client, origin, target: self.item_runtime.rules.stepped(
-                    client, origin, target
-                ),
             )
         )
         self.travelator_runtime = TravelatorRuntime(

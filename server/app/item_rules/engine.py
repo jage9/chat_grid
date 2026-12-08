@@ -9,7 +9,9 @@ from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from ..item_editor import editor_fields, switch_fields
-from ..item_geometry import item_occupies_cell, nearest_item_cell
+import math
+
+from ..item_geometry import item_bounds, item_occupies_cell, list_item_point
 from ..item_text import MAX_RENDERED_LENGTH, render
 from ..runtime_tasks import RuntimeTasks
 from .model import MAX_TEXT_VARIABLE, coerce, current_values
@@ -24,6 +26,10 @@ if TYPE_CHECKING:
 ITEM_BUDGET = 10
 # Rules that came with a preset, until someone saves an edit and becomes their author.
 PRESET_AUTHOR = "preset"
+STEP_TRIGGERS = frozenset({"stepped_on", "stepped_off", "came_in_range", "left_range"})
+RANGE_TRIGGERS = frozenset({"came_in_range", "left_range"})
+# Squares per side of an index chunk.
+STEP_CHUNK = 16
 ITEM_BUDGET_WINDOW_MS = 10_000
 # Checking conditions is cheap but not free; bound it apart from real firings.
 EVALUATION_BUDGET = 100
@@ -69,6 +75,8 @@ class RuleEngine:
         self.runtime = runtime
         self._cooldowns: dict[tuple[str, str], int] = {}
         self._firings: dict[str, deque[int]] = {}
+        # Chunk -> ids of placed items with enabled step or range rules reaching it.
+        self._step_index: dict[tuple[int, int], set[str]] | None = None
         self._evaluations: dict[str, deque[int]] = {}
         self._work = RuntimeTasks()
         self._running: set[asyncio.Task[None]] = set()
@@ -347,24 +355,74 @@ class RuleEngine:
             return False
         return kind.matches(args, event or {})
 
+    def items_changed(self) -> None:
+        """Rebuild the step index before the next movement; items moved, changed or left."""
+        self._step_index = None
+
+    def _step_candidates(
+        self, origin: tuple[int, int, int], target: tuple[int, int, int]
+    ) -> list[WorldItem]:
+        """Placed items whose step or range rules reach either end of a movement."""
+        if self._step_index is None:
+            # ponytail: rebuilt whole after any item change; update per item if edits get hot.
+            self._step_index = {}
+            for item in self.runtime.items.values():
+                reach = self._step_reach(item)
+                if reach is None:
+                    continue
+                start_x, start_y, _, end_x, end_y, _ = item_bounds(item)
+                for chunk_x in range(
+                    (start_x - reach) // STEP_CHUNK, (end_x + reach) // STEP_CHUNK + 1
+                ):
+                    for chunk_y in range(
+                        (start_y - reach) // STEP_CHUNK,
+                        (end_y + reach) // STEP_CHUNK + 1,
+                    ):
+                        self._step_index.setdefault((chunk_x, chunk_y), set()).add(
+                            item.id
+                        )
+        ids: set[str] = set()
+        for x, y, _ in (origin, target):
+            ids |= self._step_index.get((x // STEP_CHUNK, y // STEP_CHUNK), set())
+        return [self.runtime.items[i] for i in sorted(ids) if i in self.runtime.items]
+
+    @staticmethod
+    def _step_reach(item: WorldItem) -> int | None:
+        """Squares an item's step and range rules reach past its footprint, or None."""
+        if item.carrierId is not None:
+            return None
+        reach = None
+        for rule in item.params.get("rules", []):
+            kind = rule["when"]["kind"]
+            if not rule.get("enabled", True) or kind not in STEP_TRIGGERS:
+                continue
+            squares = rule["when"].get("args", {}).get("squares", 0)
+            reach = max(reach or 0, math.ceil(squares) if kind in RANGE_TRIGGERS else 0)
+        return reach
+
     def stepped(
         self,
         actor: ClientConnection,
         origin: tuple[int, int, int],
         target: tuple[int, int, int],
+        *,
+        directional: bool = True,
     ) -> None:
-        """Fire step triggers on items the step walked onto or off."""
+        """Fire step and range triggers for a committed movement between two points.
+
+        A walk or travelator step has a direction; a teleport or cabin ride has only
+        its endpoints, so it satisfies only triggers set to any side.
+        """
         dx, dy = target[0] - origin[0], target[1] - origin[1]
         # North is +y.
         toward = ("east" if dx > 0 else "west",) * (dx != 0) + (
             "north" if dy > 0 else "south",
         ) * (dy != 0)
+        if not directional:
+            toward = ()
         opposite = {"east": "west", "west": "east", "north": "south", "south": "north"}
         came_from = tuple(opposite[side] for side in toward)
-        # ponytail: scans every item per step; index by square if worlds grow large.
-        for item in list(self.runtime.items.values()):
-            if item.carrierId is not None or not item.params.get("rules"):
-                continue
+        for item in self._step_candidates(origin, target):
             was = item_occupies_cell(item, *origin)
             now = item_occupies_cell(item, *target)
             if now and not was:
@@ -561,8 +619,11 @@ class RuleEngine:
 
 
 def _distance(item: WorldItem, point: tuple[int, int, int]) -> float:
-    """Distance in squares from a point to the item's nearest square on its floor."""
-    cell = nearest_item_cell(item, *point)
-    if cell is None:
+    """Straight-line distance from a point to the item's nearest occupied point.
+
+    The same three-dimensional convention as locating items, so another floor counts.
+    """
+    nearest = list_item_point(item, *point)
+    if nearest is None:
         return float("inf")
-    return ((cell[0] - point[0]) ** 2 + (cell[1] - point[1]) ** 2) ** 0.5
+    return math.dist(nearest, point)

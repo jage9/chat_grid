@@ -636,6 +636,8 @@ async def test_a_firing_waits_for_a_restore_holding_the_world_gate(world: World)
 
 
 async def step(world: World, actor, dx: int, dy: int = 0) -> None:
+    # Admission records where a walker starts, so its first step has an origin.
+    await world.server.runtime_events.connected(actor)
     actor.next_movement_at_ms = 0
     actor.last_movement_at_ms = None
     await world.server._handle_message(
