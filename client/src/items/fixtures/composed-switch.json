@@ -43,6 +43,17 @@
     "version": 1,
     "params": {
       "enabled": true,
+      "directional": false,
+      "facing": 0,
+      "emitRange": 15,
+      "emitVolume": 100,
+      "emitSoundSpeed": 50.0,
+      "emitSoundTempo": 50.0,
+      "emitInitialDelay": 0.0,
+      "emitLoopDelay": 0.0,
+      "emitEffects": [],
+      "emitSound": "",
+      "useSound": "",
       "description": "",
       "tags": "",
       "rules": [
@@ -83,18 +94,7 @@
       "ruleVariables": [],
       "useTextSelf": "",
       "useTextOthers": "",
-      "useTextScope": "nearby",
-      "directional": false,
-      "facing": 0,
-      "emitRange": 15,
-      "emitVolume": 100,
-      "emitSoundSpeed": 50,
-      "emitSoundTempo": 50,
-      "emitInitialDelay": 0,
-      "emitLoopDelay": 0,
-      "emitEffects": [],
-      "emitSound": "",
-      "useSound": ""
+      "useTextScope": "nearby"
     },
     "editorFields": [
       {

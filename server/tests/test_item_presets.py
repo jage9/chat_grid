@@ -43,6 +43,7 @@ async def test_presets_are_offered_and_create_their_configured_item(world: World
         ("coin", "widget"),
         ("dice", "widget"),
         ("magic_8_ball", "widget"),
+        ("switch", "widget"),
         ("wheel", "widget"),
     ]
 

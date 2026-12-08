@@ -97,7 +97,12 @@ test('repeated movement, overlapping item sounds and reconnects leave no audio p
   const playing = await trackAudio(listener);
   await login(player);
   await login(listener, 'helper');
-  await addItem(player, 'w', 'widget');
+  // The Switch preset announces each use, which the listener counts below.
+  await player.keyboard.press('Shift+A');
+  await expect(status(player)).toContainText('Add item.');
+  await pressUntil(player, 's', 'Switch, preset.');
+  await player.keyboard.press('Enter');
+  await expect(status(player)).toHaveText(/^You placed Switch/);
   const widgetSquare = await square(player, playerApp);
   await step(player, playerApp, 'ArrowRight');
   await addItem(player, 'c', 'clock');

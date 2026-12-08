@@ -15,7 +15,6 @@ from typing import Any
 
 from .choice_list import join_choices
 from .item_presets import ITEM_PRESETS
-from .items.types.widget.definition import SWITCH_RULE
 from .item_rules.model import validate_rules, validate_variables
 from .protocol_models.items import PersistedWorldItem
 
@@ -105,7 +104,7 @@ def _widget(old: dict[str, Any]) -> dict[str, Any]:
     params.setdefault("rules", [])
     if params.pop("switchOnUse", True) is False:
         return params
-    rule = deepcopy(SWITCH_RULE)
+    rule = deepcopy(ITEM_PRESETS["switch"]["params"]["rules"][0])
     says = [part for part in rule["actions"] if part["kind"] == "say"]
     for action, key in zip(says, ("useTextSelf", "useTextOthers")):
         if key in old:
