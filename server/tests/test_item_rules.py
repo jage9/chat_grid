@@ -379,3 +379,29 @@ async def test_watcher_sees_trace_and_rules_of_authors_without_permission_skip(
     await use(world, owner, item)
     assert not any(line.startswith("Rules,") for line in chat(world, owner))
     assert "hello" not in chat(world, owner)
+
+
+async def test_rule_removed_while_an_earlier_rule_runs_does_not_run(
+    world: World, monkeypatch
+):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(
+        world,
+        owner,
+        rules=[
+            rule([say("first")], rule_id="a"),
+            rule([say("second", to="actor")], rule_id="b"),
+        ],
+    )
+    runtime = world.server.item_runtime
+    original = runtime.send_item_text
+
+    async def edit_while_sending(target, message, **kwargs):
+        # Another author's save lands while this delivery yields.
+        target.params["rules"] = target.params["rules"][:1]
+        await original(target, message, **kwargs)
+
+    monkeypatch.setattr(runtime, "send_item_text", edit_while_sending)
+    await use(world, owner, item)
+    lines = chat(world, owner)
+    assert "first" in lines and "second" not in lines

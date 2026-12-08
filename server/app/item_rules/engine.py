@@ -138,10 +138,16 @@ class RuleEngine:
 
         Players watching the item's rules receive each firing's trace.
         """
-        for index, rule in enumerate(list(item.params.get("rules", []))):
+        for rule_id in [rule["id"] for rule in item.params.get("rules", [])]:
+            # Earlier actions can yield to an editor; recheck the stored rule.
+            rules = item.params.get("rules", [])
+            index = next((i for i, r in enumerate(rules) if r["id"] == rule_id), None)
+            if index is None:
+                continue
+            rule = rules[index]
             if not rule.get("enabled", True) or rule["when"].get("kind") != trigger:
                 continue
-            trace = await self.run_rule(item, index, actor, result)
+            trace = await self.run_rule(item, rule, actor, result)
             watchers = self.watchers(item)
             if watchers:
                 prefix = f"Rules, {item.title}, rule {index + 1}: "
@@ -161,7 +167,7 @@ class RuleEngine:
     async def run_rule(
         self,
         item: WorldItem,
-        index: int,
+        rule: dict[str, Any],
         actor: ClientConnection | None,
         result: str | None = None,
         *,
@@ -172,7 +178,6 @@ class RuleEngine:
         A test run skips the cooldown, the item's busy limit and chance, and
         does not use up once-per-person turns.
         """
-        rule = item.params.get("rules", [])[index]
         parts = (rule["when"], *rule["conditions"], *rule["actions"])
         missing = next((p["kind"] for p in parts if p["kind"] not in RULE_KINDS), None)
         if missing is not None:

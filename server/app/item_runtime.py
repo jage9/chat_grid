@@ -33,6 +33,7 @@ from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
 from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
 from .item_text import present_use
+from .item_rules.authoring import ItemRulesAuthoring
 from .item_rules.engine import RuleEngine
 from .items.use_text_capability import DEFAULT_USE_TEXT_SCOPE
 from .item_mutations import AuthoredSnapshot, commit_item_mutation
@@ -66,6 +67,7 @@ from .teleport_runtime import (
 from .protocol_models.chat import BroadcastChatMessagePacket
 from .protocol_models.envelope import ClientPacket
 from .protocol_models.items import (
+    ItemRulesAuthoringPacket,
     ItemActionResultPacket,
     ItemActionsPacket,
     ItemActionsResultPacket,
@@ -107,6 +109,7 @@ _ACTION_TEXT = {
     "use": ("Use", "Use this item."),
     "secondary_use": ("Secondary action", "Use this item's secondary action."),
     "edit": ("Edit item", "Open this item's editable properties."),
+    "rules": ("Rules", "Add, change, test and watch this item's rules."),
     "pickup": ("Pick up item", "Pick up this item on your square."),
     "drop": ("Drop item", "Drop this held item on your square."),
 }
@@ -187,6 +190,7 @@ class ItemRuntime:
         self.delivery = host.delivery
         self.item_last_use_ms: dict[str, int] = {}
         self.rules = RuleEngine(self)
+        self.rules_authoring = ItemRulesAuthoring(self)
         self.item_sessions = ItemSessions(self)
         self.playback = ItemPlaybackRuntime(
             host.sound_library,
@@ -265,6 +269,9 @@ class ItemRuntime:
         self._packet_handlers.register(ItemAddPacket, self._handle_add, owner="items")
         self._packet_handlers.register(
             ItemDuplicatePacket, self._handle_duplicate, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemRulesAuthoringPacket, self.rules_authoring.handle, owner="items"
         )
         self._packet_handlers.register(
             ItemPickupPacket, self._handle_pickup, owner="items"
@@ -754,6 +761,8 @@ class ItemRuntime:
             client, item, "edit"
         ):
             add("edit")
+            if self.rules_authoring.permission_error(client, item) is None:
+                add("rules")
         if (
             nearby
             and "carryable" in item.capabilities

@@ -168,6 +168,8 @@ from .protocol_models.items import (
     ItemDeletePacket as ItemDeletePacket,
     ItemDropPacket as ItemDropPacket,
     ItemDuplicatePacket as ItemDuplicatePacket,
+    ItemRulesAuthoringPacket as ItemRulesAuthoringPacket,
+    ItemRulesAuthoringResultPacket as ItemRulesAuthoringResultPacket,
     ItemElevatorStatusPacket as ItemElevatorStatusPacket,
     ItemFieldEdit as ItemFieldEdit,
     ItemHandPacket as ItemHandPacket,

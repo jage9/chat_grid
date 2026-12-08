@@ -63,6 +63,67 @@ class ItemDuplicatePacket(BasePacket):
     itemId: str
 
 
+class ItemRulesAuthoringPacket(BasePacket):
+    """Read, change, test or watch one item's rules and variables."""
+
+    type: Literal["item_rules_authoring"]
+    action: Literal[
+        "inspect", "save", "delete", "move", "variables", "reset", "test", "watch"
+    ]
+    requestId: str = Field(min_length=1, max_length=128)
+    itemId: str
+    expectedRevision: str | None = None
+    ruleId: str | None = Field(default=None, max_length=64)
+    rule: dict[str, object] | None = None
+    variables: list[dict[str, object]] | None = None
+    direction: Literal["up", "down"] | None = None
+    watch: bool | None = None
+
+
+class RuleKindInfo(BaseModel):
+    """One trigger, condition or action an author can choose."""
+
+    kind: str
+    role: Literal["trigger", "condition", "action"]
+    label: str
+    help: str
+    fields: list[dict[str, object]]
+
+
+class RuleSummary(BaseModel):
+    """A stored rule and the sentence that describes it."""
+
+    id: str
+    enabled: bool
+    summary: str
+    rule: dict[str, object]
+
+
+class RuleVariableInfo(BaseModel):
+    """A declared variable, its field metadata and its current value."""
+
+    declaration: dict[str, object]
+    field: dict[str, object]
+    value: object
+
+
+class ItemRulesAuthoringResultPacket(BasePacket):
+    """Return an item's rules, variables and kind catalog, or a test trace."""
+
+    type: Literal["item_rules_authoring_result"] = "item_rules_authoring_result"
+    action: str
+    requestId: str
+    ok: bool
+    message: str = ""
+    itemId: str
+    revision: str | None = None
+    rules: list[RuleSummary] | None = None
+    variables: list[RuleVariableInfo] | None = None
+    kinds: list[RuleKindInfo] | None = None
+    trace: list[str] | None = None
+    watching: bool = False
+
+
 class ItemDropPacket(BasePacket):
     type: Literal["item_drop"]
     itemId: str
