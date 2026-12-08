@@ -686,3 +686,184 @@ def test_ambiguous_generation_selector_stops_server_instead_of_resuming_mutation
     monkeypatch.setattr(Path, "read_text", deny)
     with pytest.raises(SystemExit, match="ambiguous"):
         store.restore(checkpoint["id"], preview["worldRevision"], "builder")
+
+
+def legacy_checkpoint(tmp_path, world, item_type="wheel", params=None):
+    """Capture a checkpoint, then store a retired item type in it."""
+
+    path = tmp_path / "items.json"
+    store, items, *_ = create_store(path)
+    identifier = store.capture("Old world", "builder")["id"]
+    widget = items.default_item(world.connect("builder", x=1, y=1), "widget")
+    record = json.loads(widget.model_dump_json())
+    write_legacy(store.root / identifier, record, item_type, params)
+    return path, store.root, identifier, record
+
+
+def write_legacy(directory, record, item_type, params=None):
+    legacy = {**record, "type": item_type, "params": params or {"spaces": "red"}}
+    (directory / "items.json").write_text(json.dumps([legacy]), encoding="utf-8")
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    manifest["counts"]["items"] = 1
+    manifest["checksums"]["items"] = storage._digest([legacy])
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return legacy
+
+
+def saved_types(directory):
+    items = json.loads((directory / "items.json").read_text(encoding="utf-8"))
+    return [entry["type"] for entry in items]
+
+
+def listed(store):
+    return [entry["id"] for entry in store.list_checkpoints()["checkpoints"]]
+
+
+def test_restart_rewrites_legacy_checkpoints_in_the_current_format(tmp_path, world):
+    """Checkpoints are upgraded on disk too, so the conversions can be retired (#367)."""
+
+    path, root, identifier, record = legacy_checkpoint(
+        tmp_path, world, params={"spaces": "red, blue"}
+    )
+    store, *_ = create_store(path)
+
+    saved = json.loads((root / identifier / "items.json").read_text(encoding="utf-8"))
+    assert [entry["type"] for entry in saved] == ["widget"]
+    assert saved[0]["params"]["ruleVariables"][0]["initial"] == "red, blue"
+    assert listed(store) == [identifier]
+    assert saved_types(root / ".pre-migration" / identifier) == ["wheel"]
+
+    # A current checkpoint is left alone on the next restart.
+    stamp = (root / identifier / "items.json").stat().st_mtime_ns
+    create_store(path)
+    assert (root / identifier / "items.json").stat().st_mtime_ns == stamp
+
+    # A later conversion keeps the oldest original as the backup.
+    write_legacy(root / identifier, record, "dice", {"number": 2, "sides": 6})
+    create_store(path)
+    assert saved_types(root / identifier) == ["widget"]
+    assert saved_types(root / ".pre-migration" / identifier) == ["wheel"]
+    assert not list((root / ".migrating").iterdir())
+
+
+@pytest.mark.parametrize("already_migrated", [False, True], ids=["first", "later"])
+def test_failed_publication_puts_the_checkpoint_back_at_once(
+    tmp_path, world, monkeypatch, already_migrated
+):
+    path, root, identifier, record = legacy_checkpoint(tmp_path, world)
+    if already_migrated:
+        create_store(path)
+        write_legacy(root / identifier, record, "dice", {"number": 2, "sides": 6})
+    rename = storage.os.rename
+
+    def refuse_publication(source, target):
+        if (
+            Path(source) == root / ".migrating" / identifier
+            and Path(target) == root / identifier
+        ):
+            raise PermissionError("replacement refused")
+        rename(source, target)
+
+    monkeypatch.setattr(storage.os, "rename", refuse_publication)
+    store, *_ = create_store(path)
+
+    assert listed(store) == [identifier]
+    assert saved_types(root / identifier) == ["dice" if already_migrated else "wheel"]
+    assert (root / ".pre-migration" / identifier).exists() is already_migrated
+    assert not list((root / ".migrating").iterdir())
+
+
+class Stopped(BaseException):
+    """The server stopping partway through a migration."""
+
+
+@pytest.mark.parametrize(
+    "stop_at",
+    [
+        "staging",
+        "staged-complete",
+        "first-moved-aside",
+        "later-moved-aside",
+        "old-not-removed",
+    ],
+)
+def test_restart_recovers_an_interrupted_migration(
+    tmp_path, world, monkeypatch, stop_at
+):
+    path, root, identifier, record = legacy_checkpoint(tmp_path, world)
+    if stop_at != "first-moved-aside":
+        create_store(path)
+        write_legacy(root / identifier, record, "dice", {"number": 2, "sides": 6})
+    if stop_at == "staging":
+        stale = root / ".migrating" / f".{identifier}.tmp"
+        stale.mkdir(parents=True)
+        (stale / "items.json").write_text("[", encoding="utf-8")
+    else:
+        rename, rmtree = storage.os.rename, storage.shutil.rmtree
+
+        def stop_before_publishing(source, target):
+            if Path(target) == root / identifier:
+                raise Stopped
+            rename(source, target)
+
+        def stop_before_moving_aside(source, target):
+            if Path(source) == root / identifier:
+                raise Stopped
+            rename(source, target)
+
+        def stop_before_cleanup(target, *args, **kwargs):
+            if Path(target).name.endswith(".old"):
+                raise Stopped
+            rmtree(target, *args, **kwargs)
+
+        if stop_at == "old-not-removed":
+            monkeypatch.setattr(storage.shutil, "rmtree", stop_before_cleanup)
+        elif stop_at == "staged-complete":
+            monkeypatch.setattr(storage.os, "rename", stop_before_moving_aside)
+        else:
+            monkeypatch.setattr(storage.os, "rename", stop_before_publishing)
+        with pytest.raises(Stopped):
+            create_store(path)
+        monkeypatch.undo()
+
+    store, *_ = create_store(path)
+
+    assert listed(store) == [identifier]
+    assert saved_types(root / identifier) == ["widget"]
+    # The latest version is the one kept: a later dice, or the original wheel.
+    wheel_spaces = [
+        variable["initial"]
+        for variable in json.loads(
+            (root / identifier / "items.json").read_text(encoding="utf-8")
+        )[0]["params"].get("ruleVariables", [])
+        if variable["initial"] == "red"
+    ]
+    assert bool(wheel_spaces) is (stop_at == "first-moved-aside")
+    assert saved_types(root / ".pre-migration" / identifier) == ["wheel"]
+    assert not list((root / ".migrating").iterdir())
+
+
+def test_a_removed_migrated_checkpoint_stays_removed(tmp_path, world):
+    path, root, identifier, _ = legacy_checkpoint(tmp_path, world)
+    create_store(path)
+    storage.shutil.rmtree(root / identifier)
+
+    store, *_ = create_store(path)
+
+    assert listed(store) == []
+    assert (root / ".pre-migration" / identifier).exists()
+
+
+def test_unreadable_checkpoint_storage_does_not_stop_startup(tmp_path, monkeypatch):
+    path = tmp_path / "items.json"
+    store, *_ = create_store(path)
+    store.capture("Old world", "builder")
+    is_dir = Path.is_dir
+
+    def locked(self):
+        if self.name == "world-checkpoints":
+            raise PermissionError("locked")
+        return is_dir(self)
+
+    monkeypatch.setattr(Path, "is_dir", locked)
+    create_store(path)
