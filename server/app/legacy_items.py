@@ -5,7 +5,8 @@ A world saved before then still holds records of those types; they load as
 the matching preset, keeping their wording, sounds, choices and any rules
 their builders added. Signs become the Sign preset with their text in its
 shown text variable. Radios used to switch themselves and announce it with
-use text; they gain the Switch rule here, worded as their use text was. Say
+use text; they gain the Switch rule here, worded as their use text was and
+announced to the whole grid unless kept to a region. Say
 actions saved with one `to` audience get the matching Who and Where. Every
 other record with rules has them validated here. Remove the conversions
 once no such saves remain.
@@ -41,6 +42,8 @@ def upgrade_legacy_item(record: PersistedWorldItem) -> PersistedWorldItem:
         params = _radio(record.params)
     elif "rules" in record.params or "ruleVariables" in record.params:
         params = deepcopy(record.params)
+        if record.type == "radio_station":
+            _radio_switch_to_grid(params.get("rules"))
     else:
         return record
     _say_audiences(params.get("rules", []), str(record.params.get("useTextScope", "")))
@@ -127,6 +130,28 @@ def _say_audiences(rules: object, use_text_scope: str) -> None:
                 )
 
 
+def _radio_switch_to_grid(rules: object) -> None:
+    """Send an unedited converted radio's announcement to the grid again.
+
+    An earlier conversion kept saved radios' default nearby scope. A builder's
+    saved edit stamps the rule with their id, so their own choice stays.
+    """
+    for entry in rules if isinstance(rules, list) else []:
+        if not isinstance(entry, dict) or entry.get("authorId") != "preset":
+            continue
+        if entry.get("id") != "switch":
+            continue
+        for part in entry.get("actions", []):
+            args = part.get("args") if isinstance(part, dict) else None
+            if (
+                part.get("kind") == "say"
+                and isinstance(args, dict)
+                and args.get("who") == "others"
+                and args.get("where") == "nearby"
+            ):
+                args["where"] = "grid"
+
+
 def _radio(old: dict[str, Any]) -> dict[str, Any]:
     from .items.types.radio_station.definition import SWITCH_RULE
 
@@ -138,8 +163,7 @@ def _radio(old: dict[str, Any]) -> dict[str, Any]:
         text = params.pop(key, None)
         if text is not None:
             action["args"]["text"] = str(text)
-    says[1]["args"]["where"] = {"nearby": "nearby", "region": "region"}.get(
-        scope, "grid"
-    )
+    # Radio use text reached the whole grid unless it was kept to a region.
+    says[1]["args"]["where"] = "region" if scope == "region" else "grid"
     params["rules"] = [rule, *params.get("rules", [])]
     return params

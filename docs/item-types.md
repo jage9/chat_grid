@@ -143,7 +143,7 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
   - `directional=true`
 
 ### Use
-- `use` runs the radio's starting **Switch** rule: it flips `enabled`, tells the user privately and tells everyone else on the grid. Edit the rule to change its wording or reach. Radios saved before this rule existed gain it when the grid loads, using their old use text.
+- `use` runs the radio's starting **Switch** rule: it flips `enabled`, tells the user privately and tells everyone else on the grid. Edit the rule to change its wording or reach. Radios saved before this rule existed gain it when the grid loads, using their old use text and announcing to the whole grid unless their use text was kept to a region.
 - `secondary use` reports now-playing metadata (`Playing <song> from <station>`), or `<title> is off` when disabled.
 - A radio with a playlist offers Next station or track, Previous station or track, Repeat, and Shuffle in its item actions. These are shared controls for anyone who can operate the radio. Other radios can use the same playlist with their own selections.
 
