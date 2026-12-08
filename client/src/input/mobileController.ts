@@ -1,3 +1,4 @@
+import type { TextInsert } from './textInserts';
 import { isContextMenuShortcut, opensActionMenu, type ModeInput } from './commandTypes';
 import { createKeyboardContextMenuGuard, isKeyboardContextMenu } from './contextMenuController';
 import type { GameMode } from '../state/interfaceState';
@@ -11,6 +12,8 @@ export type MobileTextEntry = {
   inputMode: 'text' | 'decimal' | 'numeric' | 'url';
   secret?: boolean;
   submitLabel: string;
+  /** Offered from the field's command menu and inserted at the cursor. */
+  inserts?: readonly TextInsert[];
 };
 
 export type MobileCommand = {

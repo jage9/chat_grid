@@ -21,7 +21,7 @@ ITEM_TYPE_PLUGIN = {
             playback_capability(),
             timed_capability(),
             rules_capability(),
-            use_text_capability(SWITCH_USE_TEXT),
+            use_text_capability(SWITCH_USE_TEXT, scope="everyone"),
         ),
         validate_update=validator.validate_update,
         hydrate=validator.hydrate,

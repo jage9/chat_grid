@@ -33,6 +33,7 @@ import {
   shouldReplaceCurrentText,
 } from './input/textInput';
 import { formatCommandMenuLabel, type CommandDescriptor, type ModeInput } from './input/commandTypes';
+import { insertAtCursor, insertCommands } from './input/textInserts';
 import { createMainCommandMenu, runGridCommand, type MainPaletteCommand } from './input/mainModeCommands';
 import { createCommandText } from './input/commandText';
 import { createCommandComposeController } from './input/commandComposeController';
@@ -396,6 +397,7 @@ const addItemNavigation = createMenuCursor();
 let commandPaletteReturnMode: GameMode = 'normal';
 let commandPalettePeerId: string | undefined;
 let commandPaletteItemId: string | undefined;
+let commandPaletteInserts: Array<CommandDescriptor & { run: () => void }> | undefined;
 let mainCommandRows: Array<CommandDescriptor<MainPaletteCommand>> = [];
 const mainCommandMenu = createMainCommandMenu(packet => signaling.send(packet));
 const commandText = createCommandText(packet => signaling.send(packet), (id, prompt, targetId) => {
@@ -2364,6 +2366,7 @@ function openItemContext(itemId: string | undefined, fromList = false): void {
     commandPaletteCommands.splice(0, commandPaletteCommands.length, ...commands);
     commandPaletteNavigation.open(commands);
     commandPaletteItemId = itemId;
+    commandPaletteInserts = undefined;
     commandPaletteReturnMode = ui.mode === 'optionSelect' ? 'normal' : ui.mode;
     ui.mode = 'commandPalette';
     announceMenuEntry('Item actions', formatCommandMenuLabel(commands[0]));
@@ -2405,7 +2408,17 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = selec
   return [];
 }
 
+/** Variables the active text field offers, inserted at its cursor from the command menu. */
+function activeTextInserts(): Array<CommandDescriptor & { run: () => void }> {
+  const entry = getMobileTextEntry();
+  if (!entry?.inserts?.length) return [];
+  return insertCommands(entry.inserts, insert => {
+    insertAtCursor(ui, insert, entry.maxLength, { status: updateStatus, cancel: () => audio.sfxUiCancel(), setReplaceTextOnNextType });
+  });
+}
+
 function canOpenCommandPaletteInMode(mode: GameMode): boolean {
+  if (mode === ui.mode && activeTextInserts().length > 0) return true;
   return mode === 'normal' || mode === 'listUsers' || mode === 'listItems' || (mode === 'effectSelect' && effectEditor.getTextEntry() === null) || (mode === 'soundLibrary' && soundLibrary.getTextEntry() === null) || mode === 'commandPalette' || itemBehaviorRegistry.canOpenModeCommandPalette(mode);
 }
 
@@ -2419,6 +2432,7 @@ function refreshCommandPalette(): void {
 }
 
 function currentCommandPaletteEntries() {
+  if (commandPaletteInserts) return commandPaletteInserts;
   return commandPaletteItemId
     ? itemContextActions(commandPaletteItemId)
     : getAvailableCommandPaletteEntriesForMode(commandPaletteReturnMode, commandPalettePeerId);
@@ -2433,6 +2447,17 @@ function openCommandPalette(): void {
   }
   mainCommandMenu.cancel();
   commandPaletteItemId = undefined;
+  commandPaletteInserts = undefined;
+  const inserts = activeTextInserts();
+  commandPaletteInserts = inserts.length > 0 ? inserts : undefined;
+  if (commandPaletteInserts) {
+    commandPaletteCommands.splice(0, commandPaletteCommands.length, ...inserts);
+    commandPaletteNavigation.open(inserts);
+    commandPaletteReturnMode = sourceMode;
+    ui.mode = 'commandPalette';
+    announceMenuEntry('Variables', formatCommandMenuLabel(inserts[0]));
+    return;
+  }
   if (sourceMode === 'normal') {
     commandPaletteCommands.length = 0;
     commandPaletteNavigation.reset();
@@ -3075,7 +3100,8 @@ void loadGridBranding(withBase('auth/session/branding'), dom.connectionStatus, a
 function openPointerItemMenu(event: MouseEvent): void {
   if (state.session.running && ((ui.mode === 'effectSelect' && effectEditor.getTextEntry() === null)
     || (ui.mode === 'soundLibrary' && soundLibrary.getTextEntry() === null)
-    || itemBehaviorRegistry.canOpenModeCommandPalette(ui.mode))) {
+    || itemBehaviorRegistry.canOpenModeCommandPalette(ui.mode)
+    || activeTextInserts().length > 0)) {
     event.preventDefault();
     dom.canvas.focus();
     openCommandPalette();

@@ -153,3 +153,13 @@ def test_use_text_fields_are_validated(world: World):
         ]
         == ""
     )
+
+
+async def test_radio_use_text_reaches_everyone_by_default(world: World):
+    actor = world.join("Listener", x=20, y=20)
+    distant = world.join("Far", x=0, y=0)
+    radio = place(world, actor, "radio_station")
+    assert radio.params["useTextScope"] == "everyone"
+    world.transport.clear()
+    await use(world, actor, radio)
+    assert chat(world, distant) != []

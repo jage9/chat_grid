@@ -1,3 +1,4 @@
+import type { TextInsert } from '../input/textInserts';
 import { type ItemType, type WorldItem } from '../state/gameState';
 
 export type ItemInteractionMetadata = { maxEntries?: number; maxMessageLength?: number; secondaryUse?: boolean };
@@ -11,6 +12,7 @@ export type ItemPropertyMetadata = {
   maxLength?: number;
   minLength?: number;
   soundPurpose?: 'one-shot' | 'continuous';
+  inserts?: TextInsert[];
   options?: string[];
   visibleWhen?: Record<string, string | number | boolean>;
   range?: {
@@ -111,6 +113,10 @@ function normalizePropertyMetadataRecord(raw: Record<string, unknown> | undefine
     }
     if (typeof valueObj.minLength === 'number' && Number.isSafeInteger(valueObj.minLength) && valueObj.minLength >= 0) metadata.minLength = valueObj.minLength;
     if (valueObj.soundPurpose === 'one-shot' || valueObj.soundPurpose === 'continuous') metadata.soundPurpose = valueObj.soundPurpose;
+    if (Array.isArray(valueObj.inserts)) {
+      metadata.inserts = valueObj.inserts.filter((entry): entry is TextInsert => !!entry && typeof entry === 'object'
+        && typeof (entry as TextInsert).label === 'string' && typeof (entry as TextInsert).value === 'string');
+    }
     if (Array.isArray(valueObj.options)) {
       const options = valueObj.options.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0);
       if (options.length > 0) {
