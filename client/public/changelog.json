@@ -1,6 +1,12 @@
 {
   "sections": [
     {
+      "date": "December 8, 2026",
+      "items": [
+        "Items can now have rules that control how they behave. Rules have triggers, such as being used or someone coming near; conditions, such as random chance or holding another item; and actions, such as saying something, playing a sound, or turning on or off. Items also have variables that rules can set or increase. An item can have multiple rules, conditions, and variables. Several existing item types, such as the wheel, dice, and sign, now use this system."
+      ]
+    },
+    {
       "date": "December 6, 2026",
       "items": [
         "Added a sound chooser for uploaded audio and links.",
