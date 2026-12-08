@@ -4,7 +4,7 @@ from __future__ import annotations
 
 LABEL = "dice"
 TOOLTIP = "Roll the configured number of dice and announce the result."
-EDITABLE_PROPERTIES: tuple[str, ...] = ("title", "sides", "number")
+EDITABLE_PROPERTIES: tuple[str, ...] = ("title", "description", "sides", "number")
 
 CAPABILITIES: tuple[str, ...] = ("editable", "carryable", "deletable", "usable")
 USE_SOUND = "sounds/roll.ogg"

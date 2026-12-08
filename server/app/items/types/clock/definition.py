@@ -8,6 +8,7 @@ TOOLTIP = (
 )
 EDITABLE_PROPERTIES: tuple[str, ...] = (
     "title",
+    "description",
     "timeZone",
     "use24Hour",
     "topOfHourAnnounce",

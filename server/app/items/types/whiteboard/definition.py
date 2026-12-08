@@ -2,7 +2,10 @@
 
 LABEL = "whiteboard"
 TOOLTIP = "A shared list of messages that people can read, add, replace or erase."
-EDITABLE_PROPERTIES: tuple[str, ...] = ("title",)
+EDITABLE_PROPERTIES: tuple[str, ...] = (
+    "title",
+    "description",
+)
 CAPABILITIES: tuple[str, ...] = ("editable", "carryable", "deletable", "usable")
 USE_SOUND = "sounds/whiteboard.ogg"
 EMIT_SOUND: str | None = None

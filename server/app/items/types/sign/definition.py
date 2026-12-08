@@ -4,7 +4,7 @@ from __future__ import annotations
 
 LABEL = "sign"
 TOOLTIP = "A written message read aloud when someone uses the sign."
-EDITABLE_PROPERTIES: tuple[str, ...] = ("title", "text")
+EDITABLE_PROPERTIES: tuple[str, ...] = ("title", "description", "text")
 CAPABILITIES: tuple[str, ...] = ("editable", "carryable", "deletable", "usable")
 USE_SOUND: str | None = None
 EMIT_SOUND: str | None = None
