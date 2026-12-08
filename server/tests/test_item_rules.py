@@ -668,6 +668,37 @@ async def test_turnstile_runs_only_for_people_entering_from_one_side(world: Worl
     ]
 
 
+async def test_range_triggers_run_once_on_entering_and_leaving(world: World):
+    # North is +y. The bell sits at (20, 20); the walker starts 6 squares south.
+    walker = world.join("Walker", x=20, y=14)
+    bell = place(
+        world,
+        walker,
+        rules=[
+            rule([say("{actor} comes near.")], when="came_in_range", rule_id="in"),
+            rule([say("{actor} goes away.")], when="left_range", rule_id="out"),
+        ],
+    )
+    bell.x, bell.y, bell.z = 20, 20, walker.z
+    for stored in bell.params["rules"]:
+        stored["when"]["args"] = {"squares": 3}
+    world.transport.clear()
+
+    await step(world, walker, 0, 1)  # 5 away
+    await step(world, walker, 0, 1)  # 4 away
+    await step(world, walker, 0, 1)  # 3 away: in range
+    await step(world, walker, 0, 1)  # 2 away: still in range
+    await step(world, walker, 0, -1)  # 3 away
+    await step(world, walker, 0, -1)  # 4 away: out of range
+    await step(world, walker, 1, 1)  # diagonally to (21, 17): about 3.2 away
+    await step(world, walker, -1, 0)  # (20, 17): 3 away, in range again
+    assert chat(world, walker) == [
+        "Walker comes near.",
+        "Walker goes away.",
+        "Walker comes near.",
+    ]
+
+
 async def test_wait_lets_go_of_the_world_gate_and_stops_after_an_edit(world: World):
     owner = world.join("Owner", x=20, y=20)
     engine = world.server.item_runtime.rules
