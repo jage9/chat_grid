@@ -26,7 +26,7 @@ def chat(world: World, client) -> list[str]:
     ]
 
 
-def rule(actions, *, when="used", conditions=(), rule_id="r1", author="owner"):
+def rule(actions, *, when="used", conditions=(), rule_id="r1", author=None):
     return {
         "id": rule_id,
         "when": {"kind": when},
@@ -50,6 +50,8 @@ async def use(world: World, actor, item) -> ItemActionResultPacket:
 
 def place(world: World, actor, item_type="widget", **params):
     item = world.server.item_service.default_item(actor, item_type)
+    for stored in params.get("rules", []):
+        stored["authorId"] = stored["authorId"] or actor.user_id
     item.params.update(params)
     world.server.item_service.add_item(item)
     return item
@@ -311,3 +313,69 @@ def test_registry_rejects_duplicate_kinds_missing_handlers_and_bad_fields():
                 )
             ]
         )
+
+
+async def test_field_edits_cannot_write_rules(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    before = item.version
+    await world.server._handle_message(
+        owner,
+        json.dumps(
+            dict(
+                type="item_update",
+                itemId=item.id,
+                requestId="r",
+                fieldEdit=dict(
+                    field="rules",
+                    operation="set",
+                    value=[rule([say("hi")])],
+                    expectedVersion=before,
+                ),
+            )
+        ),
+    )
+    denied = world.transport.last_packet_of_type(owner, ItemActionResultPacket)
+    assert not denied.ok
+    assert item.params["rules"] == [] and item.version == before
+
+
+async def test_watcher_sees_trace_and_rules_of_authors_without_permission_skip(
+    world: World,
+):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(
+        world,
+        owner,
+        rules=[
+            rule([say("ghost")], rule_id="a", author="gone-user"),
+            rule(
+                [say("ring")],
+                rule_id="b",
+                conditions=[{"kind": "is_owner", "negate": True}],
+            ),
+            rule([say("hello", to="actor")], rule_id="c"),
+        ],
+    )
+    item.title = "Bell"
+    owner.rule_watch = item.id
+    await use(world, owner, item)
+
+    lines = chat(world, owner)
+    assert "ghost" not in lines and "ring" not in lines and "hello" in lines
+    assert (
+        "Rules, Bell, rule 1: Skipped: the rule's author can no longer edit rules."
+        in lines
+    )
+    assert (
+        "Rules, Bell, rule 2: Stopped at not the person owns this item: failed."
+        in lines
+    )
+    assert "Rules, Bell, rule 3: say to actor: hello: done." in lines
+
+    assert owner.permissions is not None
+    owner.permissions.discard("item.rules")
+    world.transport.clear()
+    await use(world, owner, item)
+    assert not any(line.startswith("Rules,") for line in chat(world, owner))
+    assert "hello" not in chat(world, owner)

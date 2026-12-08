@@ -134,63 +134,128 @@ class RuleEngine:
         actor: ClientConnection | None,
         result: str | None = None,
     ) -> None:
-        """Run every enabled rule on the item whose trigger matches."""
-        for rule in list(item.params.get("rules", [])):
+        """Run every enabled rule on the item whose trigger matches.
+
+        Players watching the item's rules receive each firing's trace.
+        """
+        for index, rule in enumerate(list(item.params.get("rules", []))):
             if not rule.get("enabled", True) or rule["when"].get("kind") != trigger:
                 continue
-            parts = (rule["when"], *rule["conditions"], *rule["actions"])
-            if any(part["kind"] not in RULE_KINDS for part in parts):
-                continue
-            if not self._admit(item, rule):
-                continue
-            ctx = RuleContext(
-                self,
-                item,
-                rule,
-                actor,
-                {
-                    "actor": actor.nickname if actor is not None else "",
-                    "item": item.title,
-                    "result": result or "",
-                },
-            )
-            await self._run(ctx)
+            trace = await self.run_rule(item, index, actor, result)
+            watchers = self.watchers(item)
+            if watchers:
+                prefix = f"Rules, {item.title}, rule {index + 1}: "
+                for client in watchers:
+                    for line in trace:
+                        await self.runtime.send_text_to(client, prefix + line)
 
-    def _admit(self, item: WorldItem, rule: dict[str, Any]) -> bool:
+    def watchers(self, item: WorldItem) -> list[ClientConnection]:
+        """Return sessions watching this item's rules that may still edit rules."""
+        return [
+            client
+            for client in self.runtime.clients.values()
+            if client.rule_watch == item.id
+            and self.runtime.client_has_permission(client, "item.rules")
+        ]
+
+    async def run_rule(
+        self,
+        item: WorldItem,
+        index: int,
+        actor: ClientConnection | None,
+        result: str | None = None,
+        *,
+        testing: bool = False,
+    ) -> list[str]:
+        """Run one stored rule and return a step-by-step trace of what happened.
+
+        A test run skips the cooldown, the item's busy limit and chance, and
+        does not use up once-per-person turns.
+        """
+        rule = item.params.get("rules", [])[index]
+        parts = (rule["when"], *rule["conditions"], *rule["actions"])
+        missing = next((p["kind"] for p in parts if p["kind"] not in RULE_KINDS), None)
+        if missing is not None:
+            return [f"Skipped: kind '{missing}' is not available."]
+        if not self._author_may_run(rule):
+            return ["Skipped: the rule's author can no longer edit rules."]
+        if not testing and (refusal := self._admit(item, rule)):
+            return [f"Skipped: {refusal}"]
+        ctx = RuleContext(
+            self,
+            item,
+            rule,
+            actor,
+            {
+                "actor": actor.nickname if actor is not None else "",
+                "item": item.title,
+                "result": result or "",
+            },
+        )
+        return await self._run(ctx, testing)
+
+    def _author_may_run(self, rule: dict[str, Any]) -> bool:
+        author = rule.get("authorId", "")
+        online = next(
+            (c for c in self.runtime.clients.values() if c.user_id == author), None
+        )
+        if online is not None:
+            return self.runtime.client_has_permission(online, "item.rules")
+        return bool(author) and self.runtime.auth_service.has_permission(
+            author, "item.rules"
+        )
+
+    def _admit(self, item: WorldItem, rule: dict[str, Any]) -> str | None:
         now = self.now_ms()
         key = (item.id, rule["id"])
         if now - self._cooldowns.get(key, -(10**15)) < rule.get("cooldownMs", 0):
-            return False
+            return "the rule is cooling down."
         firings = self._firings.setdefault(item.id, deque())
         while firings and now - firings[0] >= ITEM_BUDGET_WINDOW_MS:
             firings.popleft()
         if len(firings) >= ITEM_BUDGET:
-            return False
+            return f"the item ran {ITEM_BUDGET} rules in the last 10 seconds."
         firings.append(now)
         self._cooldowns[key] = now
-        return True
+        return None
 
-    async def _run(self, ctx: RuleContext) -> None:
+    async def _run(self, ctx: RuleContext, testing: bool) -> list[str]:
+        trace: list[str] = []
         conditions = [
             (RULE_KINDS[part["kind"]], part) for part in ctx.rule["conditions"]
         ]
         for kind, part in conditions:
+            args = part.get("args", {})
+            label = ("not " if part.get("negate") else "") + kind.describe(args)
             if kind.needs_actor and ctx.actor is None:
-                return
+                trace.append(f"Stopped at {label}: no person caused this.")
+                return trace
+            if testing and kind.kind == "chance":
+                trace.append(f"{label}: passed (chance is skipped in a test).")
+                continue
             if kind.check is None:
-                return
-            holds = kind.check(ctx, part.get("args", {}))
+                return trace
+            holds = kind.check(ctx, args)
             if holds == bool(part.get("negate")):
-                return
+                trace.append(f"Stopped at {label}: failed.")
+                return trace
+            trace.append(f"{label}: passed.")
         for part in ctx.rule["actions"]:
             kind = RULE_KINDS[part["kind"]]
+            args = part.get("args", {})
             if kind.needs_actor and ctx.actor is None:
+                trace.append(f"{kind.describe(args)}: skipped, no person.")
                 continue
             if kind.run is not None:
-                await kind.run(ctx, part.get("args", {}))
-        for kind, part in conditions:
-            if kind.commit is not None and not part.get("negate"):
-                kind.commit(ctx, part.get("args", {}))
+                await kind.run(ctx, args)
+                trace.append(f"{kind.describe(args)}: done.")
+        if not testing:
+            for kind, part in conditions:
+                if kind.commit is not None and not part.get("negate"):
+                    kind.commit(ctx, part.get("args", {}))
+        if not ctx.rule["actions"]:
+            trace.append("No actions to run.")
+        return trace
 
     # Reporting
 

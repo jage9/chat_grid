@@ -85,6 +85,8 @@ class ClientConnection:
     item_session: ItemSession | None = None
     # (item, rule) pairs that fired a once-per-visit rule this session.
     rule_visits: set[tuple[str, str]] = field(default_factory=set)
+    # Item whose rule traces this session receives, if any.
+    rule_watch: str | None = None
     # Fixed-window state per limit: (window index, actions used in that window).
     rate_limit_windows: dict[RateLimitName, tuple[int, int]] = field(
         default_factory=dict
