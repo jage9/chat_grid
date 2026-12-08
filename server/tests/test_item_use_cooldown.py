@@ -19,6 +19,7 @@ from app.models import (
 )
 
 from .conftest import World
+from .test_item_rules import usable_rules
 
 
 @pytest.mark.asyncio
@@ -28,6 +29,7 @@ async def test_item_use_has_global_cooldown(
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=6, permissions={"item.use"}, client_id="u1")
     item = server.item_service.default_item(client, "widget")
+    item.params["rules"] = usable_rules(client)
     server.item_service.add_item(item)
 
     now_ms = 10_000
@@ -573,6 +575,7 @@ async def test_carried_item_use_sound_uses_carrier_position(
     observer = world.join("observer", x=10, y=11)
     client = world.join("tester", x=5, y=6, permissions={"item.use"}, client_id="u1")
     item = server.item_service.default_item(client, "widget")
+    item.params["rules"] = usable_rules(client)
     item.params["useSound"] = "sounds/test.ogg"
     item.params["emitRange"] = 6
     item.carrierId = client.id

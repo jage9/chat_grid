@@ -102,7 +102,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `item_hand_targets`: request eligible recipients for an item held by the sender: online, another user on the same floor within five grid squares (Chebyshev distance), with pickup permission for the item and a free carrying slot. The sender also needs pickup/drop permission.
 - `item_drop` carries only `itemId`. The server drops the held item's full footprint at the actor's current authoritative position and elevation; supplied coordinates are not part of the intent.
 - `item_hand`: hand the held item to `targetUserId`. Recheck the sender and recipient conditions before changing carrier and position; ownership stays unchanged.
-- `item_secondary_use`: trigger type-specific secondary action when implemented.
+- `item_secondary_use`: trigger the item's secondary action, native or from an enabled **Secondary use** rule; otherwise refused with "No secondary action available." `item_use` on an item with no native use and no enabled **Used** rule is refused with "You cannot use this item."
 - `item_piano_note`: realtime piano note on/off for active piano use mode.
 - `item_piano_recording`: piano record/playback control (`toggle_record`, `playback`, `stop_playback`).
 - `structure_add_wall`: create a one-edge wall from a server preset on the requested side of the builder's current square.

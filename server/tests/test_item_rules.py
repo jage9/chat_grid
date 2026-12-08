@@ -38,6 +38,11 @@ def rule(actions, *, when="used", conditions=(), rule_id="r1", author=None):
     }
 
 
+def usable_rules(owner) -> list[dict]:
+    """A Used rule that only answers its user, making a plain widget usable."""
+    return validate_rules([rule([say("Used.", "actor")], author=owner.user_id)])
+
+
 def say(text: str, to: str = "nearby") -> dict:
     return {"kind": "say", "args": {"text": text, "to": to}}
 
