@@ -710,7 +710,7 @@ async def test_pick_random_and_roll_set_the_result(world: World, monkeypatch):
     monkeypatch.setattr(actions.random, "choice", lambda choices: choices[-1])
     monkeypatch.setattr(actions.random, "randint", lambda low, high: high)
     pick = {"kind": "pick_random", "args": {"choices": "red, , {var:more}"}}
-    roll = {"kind": "roll", "args": {"count": 2, "sides": 6}}
+    roll = {"kind": "roll", "args": {"count": "2", "sides": "6"}}
     item = place(
         world,
         owner,
@@ -720,7 +720,7 @@ async def test_pick_random_and_roll_set_the_result(world: World, monkeypatch):
     )
     world.transport.clear()
     await use(world, owner, item)
-    assert chat(world, owner)[-2:] == ["Picked blue.", "Rolled 12."]
+    assert chat(world, owner)[-2:] == ["Picked blue.", "Rolled 6, 6 (total 12)."]
 
 
 async def test_switch_setting_changes_the_item_like_an_edit(world: World):

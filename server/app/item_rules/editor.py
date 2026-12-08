@@ -97,7 +97,7 @@ VARIABLE_FIELDS: dict[str, dict[str, Any]] = {
     "initial": {
         "label": "Starting value",
         "valueType": "text",
-        "maxLength": 80,
+        "maxLength": 4000,
         "tooltip": "The value before any rule changes it, and after a reset. Empty uses 0, empty text, off or the first choice.",
     },
     "options": {

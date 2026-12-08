@@ -48,7 +48,13 @@ SWITCH_USE_TEXT = UseText("You turn {result} {item}.", "{actor} turns {result} {
 
 
 def toggle_enabled(item: WorldItem, nickname: str) -> ItemUseResult:
-    """Toggle the same accepted state for every switch-capable item; {result} is on or off."""
+    """Toggle the same accepted state for every switch-capable item; {result} is on or off.
+
+    A widget with Switch when used turned off leaves its state alone, so its
+    rules alone decide what a use does.
+    """
+    if item.params.get("switchOnUse", True) is False:
+        return ItemUseResult(self_message="", others_message="", result_text="")
     next_enabled = toggle_bool_param(item.params, "enabled", default=True)
     return ItemUseResult(
         self_message="",

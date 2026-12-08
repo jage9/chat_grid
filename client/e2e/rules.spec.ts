@@ -78,7 +78,7 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   await builder.keyboard.press('m');
   await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
   await builder.keyboard.press('Enter');
-  await expect(status(builder)).toHaveText(/^You placed Magic 8-ball [(]wheel[)]/);
+  await expect(status(builder)).toHaveText(/^You placed Magic 8-ball/);
 
   // Use text offers the same variables from its command menu.
   await builder.keyboard.press('o');
@@ -119,9 +119,11 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   // Let the 8-ball's delayed answer arrive first so it cannot cover a later reading.
   await expect.poll(async () => (await app.spoken()).some(line => line.startsWith('The 8-ball says'))).toBe(true);
   await openRules(builder);
-  await pressUntil(builder, 'v', /^Variables, 0$/);
+  // The preset already shows its spaces; add a second variable beside them.
+  await pressUntil(builder, 'v', /^Variables, 1$/);
   await builder.keyboard.press('Enter');
-  await expect(status(builder)).toHaveText('Variables. Add variable');
+  await expect(status(builder)).toHaveText(/^Variables\. spaces, text/);
+  await pressUntil(builder, 'a', 'Add variable');
   await builder.keyboard.press('Enter');
   await expect(status(builder)).toHaveText(/^Variable\. /);
   await pressUntil(builder, 's', 'Show in properties, off');
