@@ -1,0 +1,385 @@
+"""Run item rules on the server when their triggers happen."""
+
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+from collections.abc import Iterable, Mapping
+from typing import TYPE_CHECKING, Any
+
+from ..item_text import render
+from ..runtime_tasks import RuntimeTasks
+from .model import coerce
+from .registry import RULE_KINDS, RuleContext
+
+if TYPE_CHECKING:
+    from ..client import ClientConnection
+    from ..item_runtime import ItemRuntime
+    from ..protocol_models.items import WorldItem
+
+ITEM_BUDGET = 10
+ITEM_BUDGET_WINDOW_MS = 10_000
+# Checking conditions is cheap but not free; bound it apart from real firings.
+EVALUATION_BUDGET = 100
+
+
+def _format(value: object) -> str:
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+class RuleEngine:
+    """Check and run an item's rules for a trigger, within cooldowns and budgets.
+
+    Each firing is an owned task keyed by its item, started after the path
+    that caused it has sent its own result. Deleting the item or restoring
+    the world cancels it. Before every action the firing rechecks that the
+    item, the stored rule and its author's permission still hold, so later
+    kinds that wait can build on the same checks.
+    """
+
+    def __init__(self, runtime: ItemRuntime) -> None:
+        self.runtime = runtime
+        self._cooldowns: dict[tuple[str, str], int] = {}
+        self._firings: dict[str, deque[int]] = {}
+        self._evaluations: dict[str, deque[int]] = {}
+        self._work = RuntimeTasks()
+        self._running: set[asyncio.Task[None]] = set()
+
+    # Lifecycle
+
+    async def item_removed(self, item: WorldItem) -> None:
+        """Stop the item's firings and forget its cooldowns."""
+        self._firings.pop(item.id, None)
+        self._evaluations.pop(item.id, None)
+        for key in [key for key in self._cooldowns if key[0] == item.id]:
+            del self._cooldowns[key]
+        await self._work.cancel(item.id)
+
+    async def shutdown(self) -> None:
+        """Stop every firing and forget all timing before a world restore."""
+        self._cooldowns.clear()
+        self._firings.clear()
+        self._evaluations.clear()
+        await self._work.close()
+
+    async def settle(self) -> None:
+        """Wait for firings already started, for callers that need their effects."""
+        while self._running:
+            await asyncio.wait(set(self._running))
+
+    # Services used by rule kinds
+
+    def items(self) -> Iterable[WorldItem]:
+        """Return the live items."""
+        return self.runtime.items.values()
+
+    def now_ms(self) -> int:
+        """Return the grid's clock."""
+        return self.runtime.item_service.now_ms()
+
+    def state_changed(self) -> None:
+        """Save rule state with the world without changing the item's version."""
+        self.runtime.request_state_save()
+
+    @staticmethod
+    def declaration(item: WorldItem, name: str) -> dict[str, Any] | None:
+        """Return a declared variable, or None."""
+        return next(
+            (
+                entry
+                for entry in item.params.get("ruleVariables", [])
+                if entry["name"] == name
+            ),
+            None,
+        )
+
+    @staticmethod
+    def variables(item: WorldItem) -> dict[str, Any]:
+        """Return each declared variable's current value."""
+        stored = item.ruleState.get("vars", {})
+        values: dict[str, Any] = {}
+        for entry in item.params.get("ruleVariables", []):
+            value = stored.get(entry["name"], entry["initial"])
+            try:
+                # A declaration can change type or choices after a value was stored.
+                values[entry["name"]] = coerce(entry, value)
+            except ValueError:
+                values[entry["name"]] = entry["initial"]
+        return values
+
+    @staticmethod
+    def visits(actor: ClientConnection) -> set[tuple[str, str]]:
+        """Return the (item, rule) pairs this session has already triggered."""
+        return actor.rule_visits
+
+    @staticmethod
+    def seen(item: WorldItem, rule_id: str) -> dict[str, int]:
+        """Return saved account → time memory for one rule."""
+        return item.ruleState.setdefault("seen", {}).setdefault(rule_id, {})
+
+    def render(self, ctx: RuleContext, template: str) -> str:
+        """Fill placeholders, including current variables."""
+        values = dict(ctx.values)
+        for name, value in self.variables(ctx.item).items():
+            values[f"var:{name}"] = _format(value)
+        return render(template, values)
+
+    async def say(self, ctx: RuleContext, template: str, to: str) -> None:
+        """Send rendered text to the actor or to a use-text scope."""
+        message = self.render(ctx, template)
+        if to == "actor":
+            if ctx.actor is not None and self._live(ctx.actor):
+                await self.runtime.send_text_to(ctx.actor, message)
+            return
+        await self.runtime.send_item_text(ctx.item, message, scope=to)
+
+    async def play_sound(self, item: WorldItem, reference: str) -> None:
+        """Play a library sound from the item."""
+        await self.runtime.play_item_sound(item, reference)
+
+    def change_variable(
+        self, ctx: RuleContext, name: str, operation: str, raw: str
+    ) -> None:
+        """Set or add to a declared variable; an invalid value leaves it unchanged."""
+        declaration = self.declaration(ctx.item, name)
+        if declaration is None:
+            return
+        try:
+            value = coerce(declaration, self.render(ctx, raw))
+            if operation == "add":
+                current = self.variables(ctx.item)[name]
+                if not isinstance(current, (int, float)) or not isinstance(
+                    value, (int, float)
+                ):
+                    return
+                value = coerce(declaration, current + value)
+        except ValueError:
+            return
+        ctx.item.ruleState.setdefault("vars", {})[name] = value
+        self.state_changed()
+
+    # Firing
+
+    def fire(
+        self,
+        trigger: str,
+        item: WorldItem,
+        actor: ClientConnection | None,
+        result: str | None = None,
+    ) -> None:
+        """Start the item's matching rules, in order, as one owned task."""
+        if not any(
+            rule.get("enabled", True) and rule["when"].get("kind") == trigger
+            for rule in item.params.get("rules", [])
+        ):
+            return
+        task = self._work.spawn(item.id, self._fire(trigger, item, actor, result))
+        self._running.add(task)
+        task.add_done_callback(self._running.discard)
+
+    async def _fire(
+        self,
+        trigger: str,
+        item: WorldItem,
+        actor: ClientConnection | None,
+        result: str | None,
+    ) -> None:
+        """Run every enabled rule on the item whose trigger matches.
+
+        Players watching the item's rules receive each firing's trace.
+        """
+        for rule_id in [rule["id"] for rule in item.params.get("rules", [])]:
+            # Like other world handlers, a rule holds the shared world gate
+            # while it reads and changes state, so a checkpoint or restore
+            # waits for it. A later wait action should release the gate while
+            # it waits and take it again before its next check.
+            async with self.runtime.host._world_gate.operation():
+                if self.runtime.items.get(item.id) is not item:
+                    return
+                # Earlier rules can yield to an editor; recheck the stored rule.
+                rules = item.params.get("rules", [])
+                index = next(
+                    (i for i, r in enumerate(rules) if r["id"] == rule_id), None
+                )
+                if index is None:
+                    continue
+                rule = rules[index]
+                if not rule.get("enabled", True) or rule["when"].get("kind") != trigger:
+                    continue
+                trace = await self.run_rule(item, rule, actor, result)
+                watchers = self.watchers(item)
+                prefix = f"Rules, {item.title}, rule {index + 1}: "
+                for client in watchers:
+                    for line in trace:
+                        await self.runtime.send_text_to(client, prefix + line)
+
+    def watchers(self, item: WorldItem) -> list[ClientConnection]:
+        """Return sessions watching this item's rules that may still edit them."""
+        return [
+            client
+            for client in self.runtime.clients.values()
+            if client.rule_watch == item.id
+            and self.runtime.rules_editor.permission_error(client, item) is None
+        ]
+
+    def _live(self, client: ClientConnection) -> bool:
+        return self.runtime.clients.get(client.websocket) is client
+
+    async def run_rule(
+        self,
+        item: WorldItem,
+        rule: dict[str, Any],
+        actor: ClientConnection | None,
+        result: str | None = None,
+        *,
+        dry_run: bool = False,
+    ) -> list[str]:
+        """Run one stored rule and return a step-by-step trace of what happened.
+
+        A dry run checks conditions without running actions, skips the
+        cooldown, the item's busy limit and chance, and remembers nothing.
+        """
+        parts = (rule["when"], *rule["conditions"], *rule["actions"])
+        missing = next((p["kind"] for p in parts if p["kind"] not in RULE_KINDS), None)
+        if missing is not None:
+            return [f"Skipped: kind '{missing}' is not available."]
+        if not self._author_may_run(rule):
+            return ["Skipped: the rule's author can no longer edit rules."]
+        if not dry_run and (refusal := self._admit(item, rule)):
+            return [f"Skipped: {refusal}"]
+        ctx = RuleContext(
+            self,
+            item,
+            rule,
+            actor,
+            {
+                "actor": actor.nickname if actor is not None else "",
+                "item": item.title,
+                "result": result or "",
+                "description": str(item.params.get("description", "")),
+            },
+        )
+        return await self._run(ctx, dry_run)
+
+    def _author_may_run(self, rule: Mapping[str, Any]) -> bool:
+        author = rule.get("authorId", "")
+        online = next(
+            (c for c in self.runtime.clients.values() if c.user_id == author), None
+        )
+        if online is not None:
+            return self.runtime.client_has_permission(online, "item.rules")
+        return bool(author) and self.runtime.auth_service.has_permission(
+            author, "item.rules"
+        )
+
+    def _admit(self, item: WorldItem, rule: dict[str, Any]) -> str | None:
+        now = self.now_ms()
+        key = (item.id, rule["id"])
+        if now - self._cooldowns.get(key, -(10**15)) < rule.get("cooldownMs", 0):
+            return "the rule is cooling down."
+        if len(self._recent(self._firings, item.id, now)) >= ITEM_BUDGET:
+            return f"the item ran {ITEM_BUDGET} rules in the last 10 seconds."
+        evaluations = self._recent(self._evaluations, item.id, now)
+        if len(evaluations) >= EVALUATION_BUDGET:
+            return f"the item checked {EVALUATION_BUDGET} rules in the last 10 seconds."
+        evaluations.append(now)
+        return None
+
+    @staticmethod
+    def _recent(log: dict[str, deque[int]], item_id: str, now: int) -> deque[int]:
+        times = log.setdefault(item_id, deque())
+        while times and now - times[0] >= ITEM_BUDGET_WINDOW_MS:
+            times.popleft()
+        return times
+
+    def _still_current(self, ctx: RuleContext) -> str | None:
+        item = self.runtime.items.get(ctx.item.id)
+        if item is not ctx.item:
+            return "the item is gone."
+        current = next(
+            (r for r in item.params.get("rules", []) if r["id"] == ctx.rule["id"]),
+            None,
+        )
+        if current is None:
+            return "the rule was removed."
+        # A firing finishes the rule as it was when it started, or not at all:
+        # an edit or a switch to off stops the rest of its actions.
+        if current != ctx.rule or not current.get("enabled", True):
+            return "the rule was changed."
+        if not self._author_may_run(ctx.rule):
+            return "the rule's author can no longer edit rules."
+        return None
+
+    async def _run(self, ctx: RuleContext, testing: bool) -> list[str]:
+        trace: list[str] = []
+        conditions = [
+            (RULE_KINDS[part["kind"]], part) for part in ctx.rule["conditions"]
+        ]
+        for kind, part in conditions:
+            args = part.get("args", {})
+            label = ("not " if part.get("negate") else "") + kind.describe(args)
+            if kind.needs_actor and ctx.actor is None:
+                trace.append(f"Stopped at {label}: no person caused this.")
+                return trace
+            if testing and kind.kind == "chance":
+                trace.append(f"{label}: passed (chance is skipped in a check).")
+                continue
+            if kind.check is None:
+                return trace
+            holds = kind.check(ctx, args)
+            if holds == bool(part.get("negate")):
+                trace.append(f"Stopped at {label}: failed.")
+                return trace
+            trace.append(f"{label}: passed.")
+        if not testing:
+            # The cooldown and the item's firing budget count once conditions pass. Remember before acting,
+            # so an overlapping firing sees the cooldown and turn as used.
+            self._cooldowns[(ctx.item.id, ctx.rule["id"])] = self.now_ms()
+            self._recent(self._firings, ctx.item.id, self.now_ms()).append(
+                self.now_ms()
+            )
+            for kind, part in conditions:
+                if kind.commit is not None and not part.get("negate"):
+                    kind.commit(ctx, part.get("args", {}))
+        for part in ctx.rule["actions"]:
+            kind = RULE_KINDS[part["kind"]]
+            args = part.get("args", {})
+            if kind.needs_actor and ctx.actor is None:
+                trace.append(f"{kind.describe(args)}: skipped, no person.")
+                continue
+            if testing:
+                trace.append(f"{kind.describe(args)}: would run.")
+                continue
+            if stopped := self._still_current(ctx):
+                trace.append(f"Stopped: {stopped}")
+                return trace
+            if kind.run is not None:
+                await kind.run(ctx, args)
+                trace.append(f"{kind.describe(args)}: done.")
+        if not ctx.rule["actions"]:
+            trace.append("No actions to run.")
+        return trace
+
+    # Reporting
+
+    def issues(self) -> list[str]:
+        """Describe stored rules the engine cannot run, for World issues."""
+        found: list[str] = []
+        for item in sorted(self.items(), key=lambda i: (i.title.casefold(), i.id)):
+            for index, rule in enumerate(item.params.get("rules", []), start=1):
+                for part in (rule["when"], *rule["conditions"], *rule["actions"]):
+                    if part["kind"] not in RULE_KINDS:
+                        found.append(
+                            f"{item.title}, rule {index}: kind '{part['kind']}' is not available."
+                        )
+                    elif part["kind"] in {"variable", "set_variable"}:
+                        name = part.get("args", {}).get("name", "")
+                        if self.declaration(item, name) is None:
+                            found.append(
+                                f"{item.title}, rule {index}: variable '{name}' is not declared."
+                            )
+        return found

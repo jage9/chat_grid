@@ -20,6 +20,7 @@ from .common import (
 class ItemAddPacket(BasePacket):
     type: Literal["item_add"]
     itemType: str = Field(min_length=1)
+    preset: str | None = Field(default=None, max_length=64)
 
 
 class ItemActionsPacket(BasePacket):
@@ -111,6 +112,13 @@ class ItemInteractionAction(BaseModel):
     data: dict[str, str] = Field(default_factory=dict, max_length=16)
 
 
+class ItemInteractionSound(BaseModel):
+    """Sound chooser settings for a row that picks a library sound."""
+
+    purpose: Literal["one-shot", "continuous"] = "one-shot"
+    value: str = Field(default="", max_length=2048)
+
+
 class ItemInteractionRow(BaseModel):
     """Accessible row or shortcut in a server-authored interaction."""
 
@@ -119,6 +127,10 @@ class ItemInteractionRow(BaseModel):
     tooltip: str
     action: ItemInteractionAction
     shortcut: str = ""
+    # Left/Right and Page keys send this with the operation as the value.
+    adjust: ItemInteractionAction | None = None
+    # Enter opens the shared sound chooser; the choice is sent with `action`.
+    sound: ItemInteractionSound | None = None
 
 
 ItemSessionKind = Annotated[str, Field(min_length=1, max_length=96, pattern=r"\S")]
@@ -131,6 +143,8 @@ class ItemInteractionView(BaseModel):
     kind: Literal["list", "text", "confirm"]
     title: str
     message: str = ""
+    # Row id the list cursor starts on the first time this view opens.
+    focus: str = ""
     rows: list[ItemInteractionRow] = Field(default_factory=list)
     commands: list[ItemInteractionRow] = Field(default_factory=list)
     back: ItemInteractionAction | None = None
@@ -279,6 +293,8 @@ class WorldItem(BaseModel):
     soundPlayback: ItemSoundPlayback | None = None
     params: dict
     carrierId: str | None = None
+    # Server-only rule variables and memory; saved with the world, never sent.
+    ruleState: dict = Field(default_factory=dict, exclude=True)
     display: dict[str, str] | None = None
     elevatorAcousticPhase: ElevatorAcousticPhase | None = None
     elevatorTravelZ: int | None = None
@@ -311,6 +327,7 @@ class PersistedWorldItem(BaseModel):
     version: int
     params: dict
     carrierId: str | None = None
+    ruleState: dict | None = None
 
 
 class ItemUpsertPacket(BasePacket):

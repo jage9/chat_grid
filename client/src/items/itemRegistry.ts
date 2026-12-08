@@ -38,6 +38,7 @@ type UiDefinitionsPayload = {
     }>;
   };
   itemTypeOrder?: ItemType[];
+  itemPresets?: ItemPreset[];
   itemTypes?: Array<{
     type: ItemType;
     label?: string;
@@ -60,7 +61,11 @@ type ItemManagementActionMetadata = ServerCommandMetadata & {
   ownPermission?: string;
 };
 
+/** A ready-made item the grid offers in the add-item list, built from a base type. */
+export type ItemPreset = { id: string; label: string; tooltip: string; type: ItemType };
+
 let itemTypeSequence: ItemType[] = [];
+let itemPresets: ItemPreset[] = [];
 let itemTypeLabels: Partial<Record<ItemType, string>> = {};
 let itemTypeTooltips: Partial<Record<ItemType, string>> = {};
 let itemTypeEditableProperties: Partial<Record<ItemType, string[]>> = {};
@@ -157,6 +162,11 @@ export function getItemTypeSequence(): ItemType[] {
   return [...itemTypeSequence];
 }
 
+/** Returns the grid's presets for item types this session knows. */
+export function getItemPresets(): ItemPreset[] {
+  return itemPresets.filter(preset => itemTypeSequence.includes(preset.type));
+}
+
 /** Returns global per-type property defaults provided by server/item catalog. */
 export function getItemTypeGlobalProperties(itemType: ItemType): Record<string, string | number | boolean> {
   return itemTypeGlobalProperties[itemType] ?? {};
@@ -222,8 +232,10 @@ export function getInspectItemPropertyKeys(item: WorldItem): string[] {
 
 /** Applies server-supplied UI/catalog definitions for item types, properties, and options. */
 export function applyServerItemUiDefinitions(uiDefinitions: UiDefinitionsPayload | undefined): boolean {
+  itemPresets = [...(uiDefinitions?.itemPresets ?? [])];
   if (!uiDefinitions || !Array.isArray(uiDefinitions.itemTypes) || uiDefinitions.itemTypes.length === 0) {
     itemTypeSequence = [];
+    itemPresets = [];
     itemTypeLabels = {};
     itemTypeTooltips = {};
     itemTypeEditableProperties = {};

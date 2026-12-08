@@ -89,6 +89,7 @@ from .item_catalog import (
     get_item_definition,
     get_item_global_properties,
 )
+from .item_presets import preset_offers
 from .item_runtime import ItemRuntime
 from .item_service import ItemService
 from . import sound_library_actions
@@ -1690,6 +1691,7 @@ class SignalingServer:
             },
             "itemTypeOrder": list(ITEM_TYPE_SEQUENCE),
             "itemTypes": item_types,
+            "itemPresets": preset_offers(),
             "facingLabels": FACING_LABELS,
             "commandMetadata": {"mainModeActions": command_palette.COMMANDS},
             "commandAccess": command_palette.command_access(self, client)

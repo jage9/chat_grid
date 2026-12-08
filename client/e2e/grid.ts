@@ -81,3 +81,16 @@ export async function trackAudio(page: Page) {
   });
   return () => page.evaluate(() => (window as unknown as { playing(): number }).playing());
 }
+
+/** Press a first letter until the list reaches `text`; other rows may share the letter. */
+export async function pressUntil(page: Page, letter: string, text: string) {
+  for (let tries = 0; ; tries += 1) {
+    await page.keyboard.press(letter);
+    try {
+      await expect(status(page)).toHaveText(text, { timeout: 1000 });
+      return;
+    } catch (error) {
+      if (tries >= 4) throw error;
+    }
+  }
+}

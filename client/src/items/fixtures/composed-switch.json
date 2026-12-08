@@ -9,6 +9,8 @@
       "height",
       "enabled",
       "useSound",
+      "description",
+      "tags",
       "useTextSelf",
       "useTextOthers",
       "useTextScope",
@@ -40,6 +42,10 @@
     "version": 1,
     "params": {
       "enabled": true,
+      "description": "",
+      "tags": "",
+      "rules": [],
+      "ruleVariables": [],
       "useTextSelf": "You turn {result} {item}.",
       "useTextOthers": "{actor} turns {result} {item}.",
       "useTextScope": "nearby",
@@ -83,6 +89,16 @@
       },
       {
         "id": "useSound",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "description",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "tags",
         "value": "",
         "displayValue": "none"
       },
@@ -133,6 +149,10 @@
       "emitEffects": [],
       "emitSound": "",
       "useSound": "",
+      "description": "",
+      "tags": "",
+      "rules": [],
+      "ruleVariables": [],
       "useTextSelf": "You turn {result} {item}.",
       "useTextOthers": "{actor} turns {result} {item}.",
       "useTextScope": "nearby"
@@ -165,6 +185,16 @@
       },
       {
         "id": "useSound",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "description",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "tags",
         "value": "",
         "displayValue": "none"
       },
@@ -242,6 +272,10 @@
       "emitEffects": [],
       "emitSound": "",
       "useSound": "",
+      "description": "",
+      "tags": "",
+      "rules": [],
+      "ruleVariables": [],
       "useTextSelf": "You turn {result} {item}.",
       "useTextOthers": "{actor} turns {result} {item}.",
       "useTextScope": "nearby"
@@ -274,6 +308,16 @@
       },
       {
         "id": "useSound",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "description",
+        "value": "",
+        "displayValue": "none"
+      },
+      {
+        "id": "tags",
         "value": "",
         "displayValue": "none"
       },

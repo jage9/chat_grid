@@ -4,7 +4,7 @@ from __future__ import annotations
 
 LABEL = "wheel"
 TOOLTIP = "Spin a wheel and announce the selected entry."
-EDITABLE_PROPERTIES: tuple[str, ...] = ("title", "spaces")
+EDITABLE_PROPERTIES: tuple[str, ...] = ("title", "spaces", "useSound")
 
 CAPABILITIES: tuple[str, ...] = ("editable", "carryable", "deletable", "usable")
 USE_SOUND = "sounds/spin.ogg"
@@ -13,8 +13,8 @@ USE_COOLDOWN_MS = 4000
 EMIT_RANGE = 15
 DIRECTIONAL = False
 DEFAULT_TITLE = "wheel"
-DEFAULT_PARAMS: dict = {"spaces": "yes, no"}
-PARAM_KEYS: tuple[str, ...] = ("spaces",)
+DEFAULT_PARAMS: dict = {"spaces": "yes, no", "useSound": "sounds/spin.ogg"}
+PARAM_KEYS: tuple[str, ...] = ("spaces", "useSound")
 
 PROPERTY_METADATA: dict[str, dict[str, object]] = {
     "title": {
@@ -24,7 +24,12 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "spaces": {
         "valueType": "text",
-        "tooltip": "Comma-delimited list of wheel spaces. Example: yes, no, maybe.",
+        "tooltip": 'Wheel spaces separated by commas. Put a space that contains a comma in double quotes. Example: yes, no, "maybe, later".',
         "maxLength": 4000,
+    },
+    "useSound": {
+        "valueType": "sound",
+        "tooltip": "Choose the sound played once when someone uses the wheel.",
+        "maxLength": 2048,
     },
 }

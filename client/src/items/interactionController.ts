@@ -2,6 +2,8 @@ import type { ConfirmationRequest } from '../input/confirmationController';
 import type { CommandDescriptor, ModeInput } from '../input/commandTypes';
 import { createMenuCursor, type MenuCursor } from '../input/menuCursor';
 import { createFieldEditorSession } from '../input/fieldEditorSession';
+import { createPendingAnnouncement } from '../input/pendingAnnouncement';
+import type { SoundPickerRequest } from '../input/soundLibraryController';
 import type { MobileTextEntry } from '../input/mobileController';
 import type { IncomingMessage, OutgoingMessage, ItemInteractionView, ItemInteractionAction } from '../network/protocol';
 import { type GameState } from '../state/gameState';
@@ -19,7 +21,10 @@ type Deps = {
   cancel: () => void;
   applyTextInputEdit: (code: string, key: string, maxLength: number, ctrlKey: boolean) => void;
   setReplaceTextOnNextType: (value: boolean) => void;
+  openSoundPicker?: (request: SoundPickerRequest) => boolean;
+  closeSoundPicker?: (request: SoundPickerRequest) => boolean;
 };
+const adjustments: Record<string, string> = { ArrowLeft: 'previous', ArrowRight: 'next', PageUp: 'pageUp', PageDown: 'pageDown' };
 /** Present server-authored ordinary interactions without item-specific modes or rules. */
 export function createInteractionController(deps: Deps) {
   let itemId: string | null = null;
@@ -27,6 +32,8 @@ export function createInteractionController(deps: Deps) {
   let view: ItemInteractionView | null = null;
   const menus = new Map<string, MenuCursor>();
   let sequence = 0;
+  let opening = false;
+  const waiting = createPendingAnnouncement(deps.status);
   let version: number | undefined;
   let pending: {
     requestId: string;
@@ -49,6 +56,8 @@ export function createInteractionController(deps: Deps) {
     itemId = null;
     view = null;
     pending = null;
+    waiting.cancel();
+    opening = false;
     version = undefined;
     menus.clear();
   }
@@ -72,6 +81,7 @@ export function createInteractionController(deps: Deps) {
       return false;
     const requestId = `interaction-${++sequence}`;
     pending = { requestId, text: value };
+    waiting.start('Working...', () => pending?.requestId === requestId);
     deps.send({ type: 'item_interaction', itemId, requestId, action, value, ...(sessionId ? { sessionId } : {}) });
     return true;
   }
@@ -81,10 +91,10 @@ export function createInteractionController(deps: Deps) {
     else
       close();
   }
-  function present(next: ItemInteractionView): void {
+  function present(next: ItemInteractionView, announce = true): void {
     if (view) navigation().reconcile(view.rows);
     view = next;
-    navigation(next).reconcile(next.rows);
+    navigation(next).reconcile(next.rows, next.focus || undefined);
     if (next.kind === 'text') {
       fieldEditor.open({ id: next.id, label: next.title, value: next.value, trim: false, replace: false,
         metadata: () => view === next ? { valueType: 'text', maxLength: next.maxLength } : undefined,
@@ -99,7 +109,7 @@ export function createInteractionController(deps: Deps) {
         }, select: () => { if (next.submit) send(next.submit); }, cancel: back });
     } else {
       fieldEditor.reset(); deps.state.ui.mode = 'itemInteraction';
-      deps.status(next.rows[navigation().index]?.label ?? next.message ?? next.title);
+      if (announce) deps.status(next.rows[navigation().index]?.label ?? next.message ?? next.title);
     }
   }
 
@@ -110,12 +120,14 @@ export function createInteractionController(deps: Deps) {
       return;
     const submitted = pending;
     pending = null;
+    waiting.cancel();
     if (message.close) {
       close(false);
       deps.status(message.message);
       return;
     }
     if (!message.ok) {
+      if (opening) reset(false);
       if (submitted?.text !== undefined && fieldEditor.reject(message.message)) return;
       if (view?.kind === 'confirm' && deps.state.ui.mode === 'confirmYesNo')
         present(view);
@@ -128,12 +140,13 @@ export function createInteractionController(deps: Deps) {
       deps.status(message.message);
       return;
     }
-    const mayPresent = itemId === null || deps.state.ui.mode === 'itemInteraction' || deps.state.ui.mode === 'itemInteractionText' || (view?.kind === 'confirm' && deps.state.ui.mode === 'confirmYesNo');
+    const mayPresent = itemId === null || opening || deps.state.ui.mode === 'itemInteraction' || deps.state.ui.mode === 'itemInteractionText' || (view?.kind === 'confirm' && deps.state.ui.mode === 'confirmYesNo');
     itemId = message.itemId;
     sessionId = message.sessionId ?? null;
     version = deps.state.world.items.get(itemId)?.version;
+    opening = false;
     if (message.view) {
-      if (mayPresent) present(message.view);
+      if (mayPresent) present(message.view, !message.message);
       else view = message.view;
     }
     if (message.message)
@@ -171,22 +184,50 @@ export function createInteractionController(deps: Deps) {
         send(row.action);
       return true;
     }
+    const selected = view.rows[navigation().index];
+    const operation = adjustments[input.code];
+    if (operation && selected?.adjust) {
+      if (!pending) send(selected.adjust, operation);
+      return true;
+    }
     const previous = navigation().selectedId;
     const control = navigation().handle(input.code, input.key, view.rows, { label: row => row.label, tooltip: row => row.tooltip, updateStatus: deps.status, blip: deps.blip });
     if (control.type === 'select' && previous && !view.rows.some(row => row.id === previous)) {
       deps.status('This action is no longer available.'); deps.cancel(); return true;
     }
-    if (control.type === 'select' && view.rows[navigation().index])
-      send(view.rows[navigation().index].action);
+    const chosen = view.rows[navigation().index];
+    if (control.type === 'select' && chosen?.sound && deps.openSoundPicker) chooseSound(chosen);
+    else if (control.type === 'select' && chosen)
+      send(chosen.action);
     else if (control.type === 'cancel' && !pending) {
       back();
       deps.cancel();
     }
     return true;
   }
+  /** Pick a library sound with the shared chooser, then send it with the row's action. */
+  function chooseSound(row: ItemInteractionView['rows'][number]): void {
+    const offered = view;
+    const sound = row.sound!;
+    fieldEditor.delegate<string>({ active: () => view === offered,
+      open: (onSelect, onCancel) => {
+        const request: SoundPickerRequest = { title: `Select ${row.label.split(',')[0]}`, purpose: sound.purpose, current: sound.value, allowNone: true, onSelect, onCancel };
+        if (!deps.openSoundPicker?.(request)) { onCancel(); return; }
+        return () => { deps.closeSoundPicker?.(request); };
+      },
+      select: value => { deps.state.ui.mode = 'itemInteraction'; send(row.action, value === 'none' ? '' : value); },
+      cancel: () => { deps.state.ui.mode = 'itemInteraction'; deps.status(row.label); } });
+  }
+  /** Start a server-authored interaction, such as an item's rules, from outside the item's use. */
+  function open(target: string, action: ItemInteractionAction): void {
+    close();
+    itemId = target;
+    opening = true;
+    send(action);
+  }
   function textEntry(): MobileTextEntry | null {
     const entry = deps.state.ui.mode === 'itemInteractionText' && view?.kind === 'text' ? fieldEditor.getTextEntry() : null;
     return entry && view ? { ...entry, submitLabel: view.submitLabel } : null;
   }
-  return { reset, result, closed, reconcile, commands, handleInput, textEntry };
+  return { open, reset, result, closed, reconcile, commands, handleInput, textEntry };
 }

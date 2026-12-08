@@ -1,0 +1,266 @@
+"""Editing item rules through ordinary item interaction views."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from app.models import ItemActionsResultPacket
+from app.protocol_models.items import ItemInteractionResultPacket
+
+from .conftest import World
+from .test_item_rules import chat, place, use
+
+
+class Editor:
+    """Drive the rules editor the way the web app presents it."""
+
+    def __init__(self, world: World, client, item) -> None:
+        self.world, self.client, self.item = world, client, item
+        self.session: str | None = None
+        self.sequence = 0
+        self.view: Any = None
+
+    async def send(self, action, value: str | None = None) -> Any:
+        self.sequence += 1
+        packet = {
+            "type": "item_interaction",
+            "itemId": self.item.id,
+            "requestId": f"r{self.sequence}",
+            "action": action if isinstance(action, dict) else action.model_dump(),
+            **({"value": value} if value is not None else {}),
+            **({"sessionId": self.session} if self.session else {}),
+        }
+        await self.world.server._handle_message(self.client, json.dumps(packet))
+        result = self.world.transport.last_packet_of_type(
+            self.client, ItemInteractionResultPacket
+        )
+        if result.ok:
+            self.session = result.sessionId
+            self.view = result.view or self.view
+        return result
+
+    async def open(self) -> ItemInteractionResultPacket:
+        return await self.send({"id": "rules.list", "data": {"fresh": "1"}})
+
+    def row(self, label_start: str):
+        return next(r for r in self.view.rows if r.label.startswith(label_start))
+
+    async def choose(self, label_start: str, value: str | None = None):
+        return await self.send(self.row(label_start).action, value)
+
+    async def adjust(self, label_start: str, operation: str):
+        return await self.send(self.row(label_start).adjust, operation)
+
+    async def type_into(self, label_start: str, text: str):
+        entry = await self.choose(label_start)
+        assert entry.view.kind == "text"
+        return await self.send(entry.view.submit, text)
+
+
+async def build_greeting(editor: Editor, text: str) -> ItemInteractionResultPacket:
+    await editor.choose("Add rule")
+    await editor.choose("Add action")
+    await editor.type_into("Text", text)
+    await editor.send(editor.view.back)
+    return await editor.choose("Save rule")
+
+
+async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    item.title = "Bell"
+    editor = Editor(world, owner, item)
+
+    opened = await editor.open()
+    assert opened.ok and opened.message == "Rules for Bell. Watch rule traces, off"
+    added = await editor.choose("Add rule")
+    assert added.message == "Edit rule. Enabled, on"
+    assert [r.label for r in editor.view.rows] == [
+        "Enabled, on",
+        "When used",
+        "Add condition",
+        "Add action",
+        "Cooldown, 0",
+        "Save rule",
+    ]
+    cooldown = editor.row("Cooldown")
+    assert "Milliseconds" in cooldown.tooltip and cooldown.adjust is not None
+    assert (await editor.adjust("Cooldown", "next")).message == "500"
+
+    action = await editor.choose("Add action")
+    assert action.message == "Action. Kind, Say"
+    assert (await editor.type_into("Text", "Welcome, {actor}.")).message == (
+        "Welcome, {actor}."
+    )
+    assert (await editor.adjust("To", "previous")).message == "actor"
+    kinds = await editor.choose("Kind")
+    assert [r.label for r in kinds.view.rows] == ["Say", "Play sound", "Set variable"]
+    await editor.send(kinds.view.back)
+    await editor.send(editor.view.back)
+    saved = await editor.choose("Save rule")
+    assert saved.message == "Saved. When used, say to actor: Welcome, {actor}."
+    assert item.params["rules"][0]["authorId"] == owner.user_id
+    assert item.params["rules"][0]["cooldownMs"] == 500
+
+    await use(world, owner, item)
+    assert "Welcome, Owner." in chat(world, owner)
+
+
+async def test_stale_save_is_refused_then_retried_and_bad_values_are_rejected(
+    world: World,
+):
+    owner = world.join("Owner", x=20, y=20)
+    helper = world.join("Helper", x=20, y=20)
+    item = place(world, owner)
+    mine, theirs = Editor(world, owner, item), Editor(world, helper, item)
+    await mine.open()
+    await theirs.open()
+    await theirs.choose("Add rule")
+    await theirs.choose("Add action")
+    await theirs.type_into("Text", "Second")
+    await theirs.send(theirs.view.back)
+
+    await mine.choose("Add rule")
+    await mine.choose("Add action")
+    await mine.type_into("Text", "First")
+    await mine.send(mine.view.back)
+    assert (await mine.choose("Save rule")).ok
+
+    stale = await theirs.choose("Save rule")
+    assert not stale.ok and stale.message == "Item changed. Review and retry."
+    assert len(item.params["rules"]) == 1
+    assert (await theirs.choose("Save rule")).ok
+    assert len(item.params["rules"]) == 2
+
+    await theirs.choose("1.")
+    await theirs.choose("Edit")
+    refused = await theirs.type_into("Cooldown", "99999999")
+    assert not refused.ok and "limits" in refused.message
+
+
+async def test_only_rule_authors_see_or_open_rules_and_remote_editing_works(
+    world: World,
+):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    plain = world.join("Plain", x=20, y=20, permissions={"item.edit.any", "item.use"})
+    refused = await Editor(world, plain, item).open()
+    assert not refused.ok and "permission" in refused.message
+    await world.server._handle_message(
+        plain,
+        json.dumps({"type": "item_actions", "requestId": "a", "itemIds": [item.id]}),
+    )
+    offers = world.transport.last_packet_of_type(plain, ItemActionsResultPacket)
+    assert "rules" not in [action.id for action in offers.items[item.id]]
+
+    far = world.join("Far", x=0, y=0)
+    assert (await Editor(world, far, item).open()).ok
+
+
+async def test_leaving_a_changed_draft_asks_first_and_test_and_watch_trace(
+    world: World,
+):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    item.title = "Bell"
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("Add rule")
+    ask = await editor.send(editor.view.back)
+    assert (
+        ask.view.kind == "confirm"
+        and ask.view.message == "Discard your unsaved changes?"
+    )
+    back = await editor.send(ask.view.back)
+    assert back.view.title == "Edit rule"
+    await editor.choose("Add condition")
+    await editor.adjust("Kind", "next")
+    assert editor.row("Kind").label == "Kind, Holding"
+    await editor.adjust("Not", "next")
+    await editor.send(editor.view.back)
+    await editor.choose("Add action")
+    await editor.type_into("Text", "Hands free")
+    await editor.send(editor.view.back)
+    await editor.choose("Save rule")
+
+    await editor.choose("1.")
+    world.transport.clear()
+    checked = await editor.choose("Check")
+    assert checked.message == (
+        "not holding tag : passed. say to nearby: Hands free: would run."
+    )
+    assert "Hands free" not in chat(world, owner)
+    ran = await editor.choose("Run now")
+    assert ran.message.endswith("say to nearby: Hands free: done.")
+    assert "Hands free" in chat(world, owner)
+    await editor.send(editor.view.back)
+    assert (await editor.choose("Watch")).message == "on"
+    world.transport.clear()
+    await use(world, owner, item)
+    assert "Rules, Bell, rule 1: say to nearby: Hands free: done." in chat(world, owner)
+
+
+async def test_move_delete_variables_and_reset(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    editor = Editor(world, owner, item)
+    await editor.open()
+    for text in ("A", "B"):
+        await build_greeting(editor, text)
+    await editor.choose("2.")
+    moved = await editor.choose("Move up")
+    assert moved.message == "Moved to 1."
+    assert [r["actions"][0]["args"]["text"] for r in item.params["rules"]] == ["B", "A"]
+    confirm = await editor.choose("Delete")
+    assert confirm.view.kind == "confirm"
+    deleted = await editor.send(confirm.view.submit)
+    assert deleted.message == "Rule deleted."
+    assert [r["actions"][0]["args"]["text"] for r in item.params["rules"]] == ["A"]
+
+    await editor.choose("Variables")
+    await editor.choose("Add variable")
+    await editor.adjust("Type", "next")
+    await editor.adjust("Type", "next")
+    await editor.adjust("Type", "next")
+    assert editor.row("Type").label == "Type, List of choices"
+    await editor.type_into("Choices", 'calm, "wary, alert"')
+    await editor.type_into("Starting value", "wary, alert")
+    await editor.send(editor.view.back)
+    saved = await editor.choose("Save variables")
+    assert saved.ok, saved.message
+    assert item.params["ruleVariables"] == [
+        {
+            "name": "var1",
+            "valueType": "list",
+            "options": ["calm", "wary, alert"],
+            "initial": "wary, alert",
+        }
+    ]
+    item.ruleState = {"vars": {"var1": "calm"}}
+    owner.rule_visits.add((item.id, "x"))
+    await editor.choose("Variables")
+    assert editor.row("var1").label.endswith("now calm")
+    reset = await editor.choose("Reset")
+    assert reset.message == "Values and memory reset."
+    assert item.ruleState == {} and not owner.rule_visits
+
+
+async def test_a_sound_field_offers_the_chooser_and_checks_the_library(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("Add rule")
+    await editor.choose("Add action")
+    await editor.adjust("Kind", "next")
+    sound = editor.row("Sound")
+    assert sound.label == "Sound, none"
+    assert sound.sound.purpose == "one-shot" and sound.sound.value == ""
+
+    missing = await editor.send(sound.action, "sound:no-such-sound")
+    assert not missing.ok
+    picked = await editor.send(sound.action, "sound:builtin-roll")
+    assert picked.message == "Dice roll"
+    assert editor.row("Sound").label == "Sound, Dice roll"
+    assert editor.view.title == "Action"

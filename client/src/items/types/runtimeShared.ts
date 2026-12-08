@@ -7,6 +7,7 @@ import type { AcousticMix } from '../../audio/acoustics';
 import type { AudioEngine, SpatialAudioPosition } from '../../audio/audioEngine';
 import type { AudioPosition } from '../../audio/sourceRegistry';
 import type { ConfirmationRequest } from '../../input/confirmationController';
+import type { SoundPickerRequest } from '../../input/soundLibraryController';
 import type { MobileTextEntry } from '../../input/mobileController';
 import type { OptionSelectorRequest } from '../../input/optionSelector';
 import type { WorldState } from '../../state/worldState';
@@ -43,6 +44,8 @@ export type ItemBehaviorDeps = {
   withBase: (path: string) => string;
   confirm: (request: ConfirmationRequest) => void;
   closeConfirmation: (request: ConfirmationRequest) => boolean;
+  openSoundPicker?: (request: SoundPickerRequest) => boolean;
+  closeSoundPicker?: (request: SoundPickerRequest) => boolean;
   applyTextInputEdit: (code: string, key: string, maxLength: number, ctrlKey: boolean) => void;
   setReplaceTextOnNextType: (value: boolean) => void;
 };

@@ -237,6 +237,7 @@ class ItemService:
                 emitSound=item_def.emit_sound,
                 params=deepcopy({**item_def.default_params, **persisted.params}),
                 carrierId=persisted.carrierId,
+                ruleState=deepcopy(persisted.ruleState or {}),
                 occupiedOffsets=[
                     {"x": offset_x, "y": offset_y}
                     for offset_x, offset_y in item_def.occupied_offsets
@@ -300,6 +301,7 @@ class ItemService:
                 version=item.version,
                 params=item.params,
                 carrierId=item.carrierId,
+                ruleState=item.ruleState or None,
             ).model_dump(exclude_none=True)
             for live_item in self.items.values()
             for item in [self._durable_item(live_item)]

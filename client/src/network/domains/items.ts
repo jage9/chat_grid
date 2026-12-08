@@ -143,10 +143,10 @@ export const itemElevatorStatusSchema = z.object({
 
 export const itemInteractionActionSchema = z.object({id:z.string(),data:z.record(z.string(),z.string()).default({})});
 
-export const itemInteractionRowSchema = z.object({id:z.string(),label:z.string(),tooltip:z.string(),action:itemInteractionActionSchema,shortcut:z.string().default('')});
+export const itemInteractionRowSchema = z.object({id:z.string(),label:z.string(),tooltip:z.string(),action:itemInteractionActionSchema,shortcut:z.string().default(''),adjust:itemInteractionActionSchema.nullish(),sound:z.object({purpose:z.enum(['one-shot','continuous']).default('one-shot'),value:z.string().default('')}).nullish()});
 
 export const itemInteractionViewSchema = z.object({
-  id:z.string(),kind:z.enum(['list','text','confirm']),title:z.string(),message:z.string().default(''),
+  id:z.string(),kind:z.enum(['list','text','confirm']),title:z.string(),message:z.string().default(''),focus:z.string().default(''),
   rows:z.array(itemInteractionRowSchema).default([]),commands:z.array(itemInteractionRowSchema).default([]),
   back:itemInteractionActionSchema.nullish(),refresh:itemInteractionActionSchema.nullish(),submit:itemInteractionActionSchema.nullish(),
   label:z.string().default('Text'),value:z.string().default(''),maxLength:z.number().int().min(1).max(10000).default(1000),submitLabel:z.string().default('Save'),
@@ -168,6 +168,8 @@ export const itemSessionClosedSchema = z.object({
   type: z.literal('item_session_closed'), itemId: z.string(), sessionId: z.string(),
   kind: itemSessionKindSchema, reason: z.string().default(''),
 });
+
+
 
 export const itemsMessages = [itemInteractionResultSchema, itemSessionClosedSchema, itemUpsertSchema, itemRemoveSchema, itemActionsResultSchema, itemActionResultSchema, itemTransferTargetsSchema, itemHandTargetsSchema, itemPianoStatusSchema, itemElevatorStatusSchema, elevatorPositionSchema, elevatorPassengerSchema] as const;
 

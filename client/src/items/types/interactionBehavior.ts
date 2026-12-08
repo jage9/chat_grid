@@ -1,7 +1,7 @@
 import { createInteractionController } from '../interactionController';
 import type { ItemBehavior, ItemBehaviorDeps } from './runtimeShared';
 /** Connect ordinary server-authored interactions through the shared item runtime hooks. */
-export function createInteractionBehavior(deps: ItemBehaviorDeps): ItemBehavior {
+export function createInteractionBehavior(deps: ItemBehaviorDeps): ItemBehavior & { open: ReturnType<typeof createInteractionController>['open'] } {
   const controller = createInteractionController({
     state: deps.state,
     send: deps.signalingSend,
@@ -12,9 +12,12 @@ export function createInteractionBehavior(deps: ItemBehaviorDeps): ItemBehavior 
     cancel: () => deps.audio.sfxUiCancel(),
     applyTextInputEdit: deps.applyTextInputEdit,
     setReplaceTextOnNextType: deps.setReplaceTextOnNextType,
+    openSoundPicker: deps.openSoundPicker,
+    closeSoundPicker: deps.closeSoundPicker,
   });
   const ownsMenu = (mode: string) => mode === 'itemInteraction';
   return {
+    open: controller.open,
     onCleanup: controller.reset,
     onWorldUpdate: controller.reconcile,
     onIncomingMessage: (message) => {

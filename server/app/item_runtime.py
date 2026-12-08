@@ -33,6 +33,8 @@ from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
 from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
 from .item_text import present_use
+from .item_rules.editor import RulesEditor
+from .item_rules.engine import RuleEngine
 from .items.use_text_capability import DEFAULT_USE_TEXT_SCOPE
 from .item_mutations import AuthoredSnapshot, commit_item_mutation
 from .item_targets import items_at_position, nearby_items
@@ -57,6 +59,7 @@ from .world_gate import WorldMutationGate
 from .items.registry import create_item_runtimes
 from .items.runtime_contract import RuntimeHooks
 from .item_type_handlers import get_item_type_handler
+from .item_presets import apply_preset
 from .teleport_runtime import (
     TeleportDestination,
     TeleportRuntime,
@@ -106,6 +109,7 @@ _ACTION_TEXT = {
     "use": ("Use", "Use this item."),
     "secondary_use": ("Secondary action", "Use this item's secondary action."),
     "edit": ("Edit item", "Open this item's editable properties."),
+    "rules": ("Rules", "Add, change, test and watch this item's rules."),
     "pickup": ("Pick up item", "Pick up this item on your square."),
     "drop": ("Drop item", "Drop this held item on your square."),
 }
@@ -185,6 +189,8 @@ class ItemRuntime:
         self.host = host
         self.delivery = host.delivery
         self.item_last_use_ms: dict[str, int] = {}
+        self.rules = RuleEngine(self)
+        self.rules_editor = RulesEditor(self)
         self.item_sessions = ItemSessions(self)
         self.playback = ItemPlaybackRuntime(
             host.sound_library,
@@ -375,7 +381,14 @@ class ItemRuntime:
         for kind in tuple(self._event_releases):
             self._release_events(kind)
         self.item_last_use_ms.clear()
-        return self.teleport.shutdown()
+        teleport = self.teleport.shutdown()
+        rules = self.rules.shutdown()
+
+        async def stopped() -> None:
+            await rules
+            await teleport
+
+        return stopped()
 
     def _dispose_registrations(self) -> None:
         self._packages.dispose()
@@ -752,6 +765,8 @@ class ItemRuntime:
             client, item, "edit"
         ):
             add("edit")
+            if self.rules_editor.permission_error(client, item) is None:
+                add("rules")
         if (
             nearby
             and "carryable" in item.capabilities
@@ -816,6 +831,12 @@ class ItemRuntime:
             await self.send_result(client, False, "add", "Unknown item type.")
             return
         item = self.item_service.default_item(client, packet.itemType)
+        if packet.preset is not None:
+            try:
+                apply_preset(item, packet.preset)
+            except ValueError as exc:
+                await self.send_result(client, False, "add", str(exc))
+                return
         runtime = self._hooks(item.type)
         prepare_add = runtime.prepare_add
         if prepare_add is not None:
@@ -890,6 +911,15 @@ class ItemRuntime:
         item = self.item_service.default_item(client, source.type)
         item.title = source.title
         item.params = deepcopy(source.params)
+        rules_dropped = False
+        if item.params.get("rules"):
+            # Copied rules run with the copier's permissions, so they need theirs.
+            if self.client_has_permission(client, "item.rules"):
+                for rule in item.params["rules"]:
+                    rule["authorId"] = client.user_id or client.id
+            else:
+                item.params["rules"] = []
+                rules_dropped = True
         for field, start, new in zip(
             END_COORDINATES, (source.x, source.y, source.z), (item.x, item.y, item.z)
         ):
@@ -930,7 +960,8 @@ class ItemRuntime:
             client,
             True,
             "duplicate",
-            f"You duplicated {item.title} ({self._item_type_label(item)}) here.",
+            f"You duplicated {item.title} ({self._item_type_label(item)}) here."
+            + (" Its rules were not copied." if rules_dropped else ""),
             item.id,
         )
 
@@ -1168,6 +1199,7 @@ class ItemRuntime:
             callback = runtime.item_removed
             if callback is not None:
                 await callback(delete_item)
+        await self.rules.item_removed(delete_item)
         self.item_service.remove_item(delete_item.id)
         self.item_last_use_ms.pop(delete_item.id, None)
         await self.delivery.broadcast(
@@ -1622,6 +1654,7 @@ class ItemRuntime:
             use_item.id,
             interaction=use_result.interaction,
         )
+        self.rules.fire("used", use_item, client, use_result.result_text)
         schedule_result = runtime.schedule_result
         if schedule_result is not None:
             schedule_result(client, use_item, use_result)
@@ -1725,6 +1758,9 @@ class ItemRuntime:
             secondary_item.id,
             interaction=secondary_result.interaction,
         )
+        self.rules.fire(
+            "secondary_used", secondary_item, client, secondary_result.result_text
+        )
         return
 
     async def _handle_item_interaction(
@@ -1752,7 +1788,8 @@ class ItemRuntime:
                 ),
             )
             return
-        requires_proximity = (
+        rules = self.rules_editor.owns(packet.action)
+        requires_proximity = not rules and (
             session.requires_proximity
             if session and session.item_id == packet.itemId
             else True
@@ -1766,37 +1803,46 @@ class ItemRuntime:
             assert item is not None
             handler = get_item_type_handler(item.type)
             try:
-                if handler.interact is None:
-                    raise ValueError("This item has no managed interaction.")
-                before = AuthoredSnapshot.capture(item)
-                result = handler.interact(item, packet.action, packet.value)
-                if result.updated_params is not None:
-                    if not self.consume_rate_limit(client, "item_updates"):
-                        raise ValueError(
-                            "You are changing items too quickly. Please wait a moment."
-                        )
-                    candidate = item.model_copy(
-                        update={"params": {**item.params, **result.updated_params}}
+                if rules:
+                    result = await self.rules_editor.interact(
+                        client, item, packet.action, packet.value
                     )
-                    item.params = handler.validate_update(candidate, candidate.params)
-                    commit_item_mutation(
-                        item,
-                        before,
-                        now_ms=self.item_service.now_ms(),
-                        actor=self._item_updated_actor(client),
-                        force_revision=True,
-                    )
-                    self.request_state_save()
-                    await self.broadcast_item(item)
-                    if result.play_use_sound:
-                        await self._play_item_use_sound(item)
-                    # Delivery can yield to another writer. Refresh read-only
-                    # projections from the latest canonical item afterward.
-                    if result.view.refresh is not None:
-                        refreshed = handler.interact(item, result.view.refresh, None)
-                        result = type(result)(
-                            view=refreshed.view, message=result.message
+                else:
+                    if handler.interact is None:
+                        raise ValueError("This item has no managed interaction.")
+                    before = AuthoredSnapshot.capture(item)
+                    result = handler.interact(item, packet.action, packet.value)
+                    if result.updated_params is not None:
+                        if not self.consume_rate_limit(client, "item_updates"):
+                            raise ValueError(
+                                "You are changing items too quickly. Please wait a moment."
+                            )
+                        candidate = item.model_copy(
+                            update={"params": {**item.params, **result.updated_params}}
                         )
+                        item.params = handler.validate_update(
+                            candidate, candidate.params
+                        )
+                        commit_item_mutation(
+                            item,
+                            before,
+                            now_ms=self.item_service.now_ms(),
+                            actor=self._item_updated_actor(client),
+                            force_revision=True,
+                        )
+                        self.request_state_save()
+                        await self.broadcast_item(item)
+                        if result.play_use_sound:
+                            await self._play_item_use_sound(item)
+                        # Delivery can yield to another writer. Refresh read-only
+                        # projections from the latest canonical item afterward.
+                        if result.view.refresh is not None:
+                            refreshed = handler.interact(
+                                item, result.view.refresh, None
+                            )
+                            result = type(result)(
+                                view=refreshed.view, message=result.message
+                            )
             except ValueError as exc:
                 error = str(exc)
         session_id = session.id if session is not None else None
@@ -2038,6 +2084,7 @@ class ItemRuntime:
         message: str,
         *,
         exclude: ClientConnection | None = None,
+        scope: str | None = None,
     ) -> None:
         """Deliver an item's use text to the players its scope reaches.
 
@@ -2050,7 +2097,7 @@ class ItemRuntime:
         packet = BroadcastChatMessagePacket(
             type="chat_message", message=message, system=True
         )
-        scope = item.params.get("useTextScope", DEFAULT_USE_TEXT_SCOPE)
+        scope = scope or item.params.get("useTextScope", DEFAULT_USE_TEXT_SCOPE)
         if scope == "everyone":
             await self.delivery.broadcast(packet, exclude=exclude)
             return
@@ -2078,10 +2125,24 @@ class ItemRuntime:
             )
         )
 
+    async def send_text_to(self, client: ClientConnection, message: str) -> None:
+        """Send one line of item text to a single player."""
+        if message.strip():
+            await self.delivery.send(
+                client,
+                BroadcastChatMessagePacket(
+                    type="chat_message", message=message, system=True
+                ),
+            )
+
     async def _play_item_use_sound(self, item: WorldItem) -> None:
         """Play the configured one-shot sound from the item's current location."""
 
-        reference = self._resolve_item_use_sound(item)
+        await self.play_item_sound(item, self._resolve_item_use_sound(item))
+
+    async def play_item_sound(self, item: WorldItem, reference: str | None) -> None:
+        """Play a one-shot library sound from the item's current location."""
+
         sound = self.host.sound_library.resolve(reference) if reference else None
         if sound:
             x, y, z, zone = self.get_sound_source(item)

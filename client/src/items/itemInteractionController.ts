@@ -9,7 +9,7 @@ import type { WorldItem } from '../state/gameState';
 import type { GameMode, InterfaceState } from '../state/interfaceState';
 import type { ItemAction } from './itemActionRequests';
 
-type ItemManagementAction = 'delete' | 'transfer' | 'hand' | 'duplicate';
+type ItemManagementAction = 'delete' | 'transfer' | 'hand' | 'duplicate' | 'rules';
 type ItemManagementTargetAction = 'transfer' | 'hand';
 
 export type ItemManagementOption = {
@@ -58,6 +58,7 @@ type ItemControllerDeps = {
   useItem: (item: WorldItem) => void;
   secondaryUseItem: (item: WorldItem) => void;
   pickupDropItem: (item: WorldItem) => void;
+  openRules?: (item: WorldItem) => void;
   openConfirmation: (request: ConfirmationRequest) => void;
   closeConfirmation: (request: ConfirmationRequest) => boolean;
 };
@@ -101,7 +102,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   function getManagementOptions(item: WorldItem): ItemManagementOption[] {
     return deps.getActions(item.id)
       .filter((action): action is ItemAction & { id: ItemManagementAction } =>
-        ['delete', 'transfer', 'hand', 'duplicate'].includes(action.id))
+        ['rules', 'delete', 'transfer', 'hand', 'duplicate'].includes(action.id))
       .map(({ id, label, tooltip }) => ({ action: id, label, tooltip }));
   }
 
@@ -208,6 +209,11 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
 
   function startManagementAction(item: WorldItem, action: ItemManagementAction): void {
     resetItemManagementTargetSelection();
+    if (action === 'rules') {
+      closeItemManagement();
+      deps.openRules?.(item);
+      return;
+    }
     if (action === 'duplicate') {
       closeItemManagement();
       deps.signalingSend({ type: 'item_duplicate', itemId: item.id });

@@ -194,7 +194,7 @@ def _world_issues(server: SignalingServer) -> list[str]:
             issues.append(
                 f"{device.title}, teleporter destination at {format_destination(landing)} needs a platform."
             )
-    return [*issues, *resource_issues(server)]
+    return [*issues, *server.item_runtime.rules.issues(), *resource_issues(server)]
 
 
 def readout(

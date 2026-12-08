@@ -38,6 +38,35 @@ Use and secondary-use messages from other item types, such as the piano and a ra
 
 This is behavior-focused documentation for item types and their defaults.
 
+## Descriptions and tags
+
+Every item type except the elevator has a **Description** of up to 1,000 characters and up to 8 **Tags**. Tags are short labels of lowercase letters, digits and hyphens, separated by commas, such as `key-red, ticket`. The grid lowercases tags and removes repeats. Rules can check whether a player is holding an item with a given tag. The description is shown exactly as written; placeholders such as `{var:name}` are not filled in, because descriptions go to every player and rule variables stay on the grid. A rule's text can include the description with `{description}`.
+
+## Rules
+
+Rules let an item respond in new ways without a new item type. A rule reads "when this happens, if these conditions hold, do these actions". Choose **Rules** from an item's actions to edit them. Rules need the **Edit item rules** permission (`item.rules`, given to admins and editors) and permission to edit the item.
+
+- **Triggers:** **Used** runs after the item's own use, with `{result}` set to its outcome. **Secondary use** runs after a secondary use.
+- **Conditions** are checked in order; the first that fails stops the rule. Each can be turned around with **Not**.
+  - **Chance**: continue some percent of the time.
+  - **Holding**: the player holds any item, an item with a tag, or a specific item.
+  - **Variable**: one of the item's variables equals, is less than or is greater than a value.
+  - **Once per person**: once per visit (until logout), once every so many minutes, or ever. A turn is used only when the rule's actions run.
+  - **Is owner**: the player owns the item.
+- **Actions** run in order.
+  - **Say**: send text to the player who caused the rule, nearby players, the region or everyone, like use text. Text can include `{actor}`, `{item}`, `{result}`, `{description}` (the item's description) and `{var:name}`.
+  - **Play sound**: play a library sound from the item.
+  - **Set variable**: set a variable, or add to a number. The value can include placeholders.
+- **Variables** are typed: number, text, on/off, or a list of choices. Each has a starting value. Rules change the current value, which is saved with the world but does not change the item's revision, so a rule firing never makes an open editor stale. **Reset values and memory** returns every variable to its starting value and forgets who has used once-per-person rules.
+- **Limits:** 50 rules per item, 20 conditions and 20 actions per rule, 16 variables. Each rule has an optional cooldown, which starts when the rule's conditions pass. An item runs at most 10 rules in 10 seconds; only rules whose conditions passed count. Separately, an item checks at most 100 rules in 10 seconds, whether or not they pass. If a rule is edited, switched off or deleted while it is running, its remaining actions are skipped.
+- **Who a rule runs as:** saving a rule makes you its author. A rule whose author no longer has `item.rules` is skipped. Duplicating an item copies its rules to the new owner when they have `item.rules`; otherwise the copy has no rules.
+- **Debugging:** **Check** reads whether one rule would run for you now: which conditions pass, where it would stop and which actions it would run. Nothing happens, chance always passes, and cooldown and once-per-person memory are ignored. **Run now** runs the rule for real as if you had used the item, with cooldown, chance and memory applying. **Watch rule traces** sends you the same steps privately each time the item's rules run, including why a rule was skipped.
+- A rule whose kind is no longer available, or that names an undeclared variable, is kept as written, skipped, and listed in **World issues**.
+
+## Presets
+
+The add-item list shows presets after the base types. A preset is a base type with a ready-made title and settings, edited like any other item of that type. **Coin** and **Magic 8-ball** are wheels; the coin plays `/sounds/coin.ogg`.
+
 ## Shared Item Behavior
 
 The grid chooses inspection rows, editable fields and available actions for each item instance. The browser client uses the returned order and display values. A map selection asks the grid which items occupy the selected cell, including overlapping items and multi-cell footprints.
@@ -144,6 +173,7 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
 - Title: `wheel`
 - Params:
   - `spaces="yes, no"`
+  - `useSound=sounds/spin.ogg`, editable as **Use sound**
 - Global:
   - `useSound=sounds/spin.ogg`
   - `emitSound=none`
@@ -156,7 +186,7 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
 - Announces **Result text** after a delay to the user and to the players who heard the spin.
 
 ### Validation
-- `spaces`: comma-delimited values
+- `spaces`: comma-separated values. Put a value that contains a comma in double quotes, such as `yes, "as I see it, yes"`; write a quote inside a quoted value twice.
 - At least 1 entry
 - Max 100 entries
 - Max 80 chars per entry

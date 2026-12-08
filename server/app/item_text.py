@@ -1,8 +1,9 @@
 """Render builder-authored item text with a fixed set of placeholders.
 
-Templates name values as ``{actor}``, ``{item}`` or ``{result}``. Only those
-names are replaced; anything else, including format-style expressions, stays
-exactly as written so builders can see and fix it.
+Templates name values as ``{actor}``, ``{item}``, ``{result}`` or, in rules,
+``{description}`` and ``{var:name}``. Only names the caller supplies are replaced; anything else,
+including format-style expressions, stays exactly as written so builders can
+see and fix it.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from .item_types import ItemUseResult
 from .protocol_models.items import WorldItem
 
 MAX_RENDERED_LENGTH = 500
-_PLACEHOLDER = re.compile(r"\{([a-z]+)\}")
+_PLACEHOLDER = re.compile(r"\{([a-z]+(?::[A-Za-z][A-Za-z0-9_]*)?)\}")
 
 
 def render(template: str, values: Mapping[str, str]) -> str:

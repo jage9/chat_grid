@@ -13,6 +13,7 @@ from .protocol_models.items import ItemFieldEdit, WorldItem
 from .property_controls import resolve_adjustment, stepped_number, validate_field_value
 from .item_geometry import supports_dimensions
 from .item_type_handlers import get_item_type_handler
+from .items.rules_capability import RULE_PARAMS
 
 
 def _visible(values: dict, conditions: dict) -> bool:
@@ -101,7 +102,7 @@ def inspect_fields(item: WorldItem, display: dict[str, str]) -> list[dict]:
         )
     )
     keys.extend(get_item_type_handler(item.type).inspect_properties)
-    keys.extend(sorted(item.params))
+    keys.extend(key for key in sorted(item.params) if key not in RULE_PARAMS)
     keys.extend(sorted(globals_))
     keys.extend(display)
     return [
