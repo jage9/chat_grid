@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from app.item_presets import ITEM_PRESETS
 from app.item_service import ItemService
 
 
@@ -140,3 +141,98 @@ async def test_dice_saved_by_the_first_conversion_roll_again(
     await use(world, roller, dice)
     assert chat(world, roller)[-1].startswith("You rolled d6: ")
     assert (await Editor(world, roller, dice).open()).ok
+
+
+def load_widgets(tmp_path: Path, *records: dict) -> dict:
+    state_file = tmp_path / "items.json"
+    state_file.write_text(json.dumps(list(records)), encoding="utf-8")
+    return ItemService(state_file=state_file).items
+
+
+def spoken(item) -> list[tuple]:
+    return [
+        (part["kind"], part["args"].get("text"), part["args"].get("who"))
+        for part in item.params["rules"][0]["actions"]
+        if part["kind"] != "pick_random"
+    ]
+
+
+def test_wheels_converted_with_widget_use_text_announce_the_spin(tmp_path: Path):
+    """The first conversion left the spin wording in use text widgets no longer read."""
+
+    def first_conversion(**use_text):
+        spin = {
+            "id": "spin",
+            "when": {"kind": "used"},
+            "actions": [
+                {"kind": "wait", "args": {"seconds": 3}},
+                {"kind": "pick_random", "args": {"choices": "{var:spaces}"}},
+                {"kind": "say", "args": {"text": "{result}", "to": "actor"}},
+                {"kind": "say", "args": {"text": "{result}", "to": "others"}},
+            ],
+            "authorId": "preset",
+        }
+        return {"useCooldownMs": 4000, "rules": [spin], **use_text}
+
+    items = load_widgets(
+        tmp_path,
+        record(
+            "kept",
+            "widget",
+            first_conversion(useTextSelf="You whirl {item}.", useTextOthers=""),
+        ),
+        record("stripped", "widget", first_conversion()),
+    )
+    assert spoken(items["kept"]) == [
+        ("say", "You whirl {item}.", "actor"),
+        ("say", "{actor} spins {item}.", "others"),
+        ("wait", None, None),
+        ("say", "{result}", "actor"),
+        ("say", "{result}", "others"),
+    ]
+    assert "useTextSelf" not in items["kept"].params
+    assert spoken(items["stripped"])[:2] == [
+        ("say", "You spin {item}.", "actor"),
+        ("say", "{actor} spins {item}.", "others"),
+    ]
+
+
+def test_unedited_preset_rules_take_the_current_timings(tmp_path: Path):
+    def saved(preset, author="preset", wait=3):
+        params = json.loads(json.dumps(ITEM_PRESETS[preset]["params"]))
+        params.pop("useCooldownMs", None)
+        actions = params["rules"][0]["actions"]
+        params["rules"][0]["actions"] = [
+            {**part, "args": {"seconds": wait}} if part["kind"] == "wait" else part
+            for part in actions
+            if not (preset == "dice" and part["kind"] == "wait")
+        ]
+        params["rules"][0]["authorId"] = author
+        return params
+
+    def waits(item):
+        return [
+            part["args"]["seconds"]
+            for part in item.params["rules"][0]["actions"]
+            if part["kind"] == "wait"
+        ]
+
+    items = load_widgets(
+        tmp_path,
+        record("coin", "widget", saved("coin")),
+        record("ball", "widget", saved("magic_8_ball") | {"useCooldownMs": 3000}),
+        record("dice", "widget", saved("dice") | {"useCooldownMs": 1000}),
+        record("edited", "widget", saved("coin", author="builder")),
+    )
+    assert (waits(items["coin"]), items["coin"].params["useCooldownMs"]) == ([1], 2000)
+    assert (waits(items["ball"]), items["ball"].params["useCooldownMs"]) == ([2], 3000)
+    assert [part["kind"] for part in items["dice"].params["rules"][0]["actions"]][
+        :2
+    ] == [
+        "roll",
+        "wait",
+    ]
+    assert waits(items["dice"]) == [0.5]
+    # A builder's saved rule and its item's cooldown stay as they were.
+    assert waits(items["edited"]) == [3]
+    assert items["edited"].params.get("useCooldownMs") != 2000
