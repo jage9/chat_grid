@@ -46,7 +46,7 @@ Every item type except the elevator has a **Description** of up to 1,000 charact
 
 Rules let an item respond in new ways without a new item type. A rule reads "when this happens, if these conditions hold, do these actions". Choose **Rules** from an item's actions to edit them. Rules need the **Edit item rules** permission (`item.rules`, given to admins and editors) and permission to edit the item.
 
-- **Triggers:** **Used** runs after the item's own use, with `{result}` set to its outcome. **Secondary use** runs after a secondary use.
+- **Triggers:** **Used** runs after the item's own use, with `{result}` set to its outcome. **Secondary use** runs after a secondary use. **Stepped on** runs when someone walks onto the item from a square outside it, and **Stepped off** when they walk off it. **From** and **Toward** choose a compass side, or any. A diagonal step counts for both of its sides. A turnstile that greets people only at its entrance uses **Stepped on** from that side. Teleporting onto an item and carrying it do not count as steps.
 - **Conditions** are checked in order; the first that fails stops the rule. Each can be turned around with **Not**.
   - **Chance**: continue some percent of the time.
   - **Holding**: the player holds any item, an item with a tag, or a specific item.

@@ -313,10 +313,7 @@ class RulesEditor:
         self, client: ClientConnection, item: WorldItem
     ) -> ItemInteractionView:
         rules = item.params["rules"]
-        rows = [
-            self._field_row("watch", WATCH, client.rule_watch == item.id, act("watch")),
-            row("add", "Add rule", "Start a new rule.", act("edit")),
-        ]
+        rows = [row("add", "Add rule", "Start a new rule.", act("edit"))]
         for index, rule in enumerate(rules, start=1):
             rows.append(
                 row(
@@ -333,6 +330,9 @@ class RulesEditor:
                 "Typed values this item's rules can read and change.",
                 act("variables"),
             )
+        )
+        rows.append(
+            self._field_row("watch", WATCH, client.rule_watch == item.id, act("watch"))
         )
         return self._view("rules.list", f"Rules for {item.title}", rows, back=None)
 

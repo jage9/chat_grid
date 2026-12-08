@@ -619,3 +619,41 @@ async def test_a_firing_waits_for_a_restore_holding_the_world_gate(world: World)
         assert "ding" not in chat(world, owner)
     await runtime.rules.settle()
     assert "ding" in chat(world, owner)
+
+
+async def step(world: World, actor, dx: int, dy: int = 0) -> None:
+    actor.next_movement_at_ms = 0
+    actor.last_movement_at_ms = None
+    await world.server._handle_message(
+        actor, json.dumps({"type": "move", "dx": dx, "dy": dy})
+    )
+    await world.server.item_runtime.rules.settle()
+
+
+async def test_turnstile_runs_only_for_people_entering_from_one_side(world: World):
+    # North is +y. The turnstile sits at (20, 20); its entrance is the south side.
+    walker = world.join("Walker", x=20, y=19)
+    gate = place(
+        world,
+        walker,
+        rules=[
+            rule([say("{actor} enters.")], when="stepped_on", rule_id="in"),
+            rule([say("{actor} leaves.")], when="stepped_off", rule_id="out"),
+        ],
+    )
+    gate.x, gate.y, gate.z = 20, 20, walker.z
+    gate.params["rules"][0]["when"]["args"] = {"from": "south"}
+    gate.params["rules"][1]["when"]["args"] = {"toward": "north"}
+    world.transport.clear()
+
+    await step(world, walker, 0, 1)  # in from the south
+    await step(world, walker, 0, 1)  # out toward the north
+    await step(world, walker, 0, -1)  # back in from the north: no entry
+    await step(world, walker, 0, -1)  # out toward the south: no exit
+    await step(world, walker, -1, 0)
+    await step(world, walker, 1, 1)  # diagonally in from the southwest
+    assert chat(world, walker) == [
+        "Walker enters.",
+        "Walker leaves.",
+        "Walker enters.",
+    ]

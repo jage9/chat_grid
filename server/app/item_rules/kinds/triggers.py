@@ -1,8 +1,34 @@
-"""Triggers caused by a person using the item."""
+"""Triggers caused by a person using the item or walking over it."""
 
 from __future__ import annotations
 
 from ..registry import RuleKind
+
+SIDES = ("any", "north", "south", "east", "west")
+
+
+def _side_field(field_id: str, label: str, tooltip: str) -> dict:
+    return {
+        "id": field_id,
+        "label": label,
+        "valueType": "list",
+        "options": list(SIDES),
+        "default": "any",
+        "tooltip": tooltip,
+    }
+
+
+def _side_matches(field_id: str):
+    # A diagonal step counts for both of its sides.
+    return lambda args, event: (
+        args[field_id] == "any" or args[field_id] in event["sides"]
+    )
+
+
+def _side_text(args: dict, field_id: str, word: str) -> str:
+    side = args.get(field_id, "any")
+    return "" if side == "any" else f" {word} the {side}"
+
 
 KINDS = (
     RuleKind(
@@ -18,5 +44,37 @@ KINDS = (
         label="Secondary use",
         help="Runs when someone chooses this item's secondary use.",
         describe=lambda _args: "When secondary use is chosen",
+    ),
+    RuleKind(
+        kind="stepped_on",
+        role="trigger",
+        label="Stepped on",
+        help="Runs when someone walks onto this item from a square outside it.",
+        describe=lambda args: "When stepped on" + _side_text(args, "from", "from"),
+        fields=(
+            _side_field(
+                "from",
+                "From",
+                "The side the person walks in from. Any also counts steps from every side.",
+            ),
+        ),
+        needs_actor=True,
+        matches=_side_matches("from"),
+    ),
+    RuleKind(
+        kind="stepped_off",
+        role="trigger",
+        label="Stepped off",
+        help="Runs when someone walks off this item onto a square outside it.",
+        describe=lambda args: "When stepped off" + _side_text(args, "toward", "toward"),
+        fields=(
+            _side_field(
+                "toward",
+                "Toward",
+                "The side the person walks out toward. Any also counts steps toward every side.",
+            ),
+        ),
+        needs_actor=True,
+        matches=_side_matches("toward"),
     ),
 )
