@@ -686,3 +686,54 @@ def test_ambiguous_generation_selector_stops_server_instead_of_resuming_mutation
     monkeypatch.setattr(Path, "read_text", deny)
     with pytest.raises(SystemExit, match="ambiguous"):
         store.restore(checkpoint["id"], preview["worldRevision"], "builder")
+
+
+def test_restart_rewrites_legacy_checkpoints_in_the_current_format(tmp_path, world):
+    """Checkpoints are upgraded on disk too, so the conversions can be retired (#367)."""
+
+    path = tmp_path / "items.json"
+    store, items, *_ = create_store(path)
+    summary = store.capture("Old world", "builder")
+    directory = store.root / summary["id"]
+    wheel = items.default_item(world.connect("builder", x=1, y=1), "widget")
+    legacy = {
+        **json.loads(wheel.model_dump_json()),
+        "type": "wheel",
+        "params": {"spaces": "red, blue"},
+    }
+    (directory / "items.json").write_text(json.dumps([legacy]), encoding="utf-8")
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    manifest["counts"]["items"] = 1
+    manifest["checksums"]["items"] = storage._digest([legacy])
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    store, *_ = create_store(path)
+
+    saved = json.loads((directory / "items.json").read_text(encoding="utf-8"))
+    assert [entry["type"] for entry in saved] == ["widget"]
+    assert saved[0]["params"]["ruleVariables"][0]["initial"] == "red, blue"
+    assert [entry["id"] for entry in store.list_checkpoints()["checkpoints"]] == [
+        summary["id"]
+    ]
+    backup = store.root / ".pre-migration" / summary["id"] / "items.json"
+    assert json.loads(backup.read_text(encoding="utf-8")) == [legacy]
+
+    # A current checkpoint is left alone on the next restart.
+    stamp = (directory / "items.json").stat().st_mtime_ns
+    create_store(path)
+    assert (directory / "items.json").stat().st_mtime_ns == stamp
+
+
+def test_interrupted_checkpoint_migration_restores_the_original(tmp_path):
+    path = tmp_path / "items.json"
+    store, *_ = create_store(path)
+    summary = store.capture("Old world", "builder")
+    backups = store.root / ".pre-migration"
+    backups.mkdir()
+    (store.root / summary["id"]).rename(backups / summary["id"])
+
+    store, *_ = create_store(path)
+
+    assert [entry["id"] for entry in store.list_checkpoints()["checkpoints"]] == [
+        summary["id"]
+    ]

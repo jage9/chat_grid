@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import cast
 from .world_dataset import DatasetWarnings, DurableService, ItemDataset
 import re
+import shutil
 import uuid
 
 from .ambiance_service import AmbianceService
@@ -333,6 +334,54 @@ class WorldStateStore:
 
         if sounds is not None:
             sounds.migrate_item_sound_links(items)
+        self.migrate_checkpoints()
+
+    def migrate_checkpoints(self) -> None:
+        """Store every checkpoint in the current format at startup.
+
+        Temporary, like the conversions it applies (``upgrade_legacy_item`` and
+        ``normalize_item_sound_links``). Reading a checkpoint already upgrades
+        it; this writes the result back so no checkpoint still needs them when
+        they are removed (#367). Each original is kept in
+        ``world-checkpoints/.pre-migration`` and is put back if the server
+        stopped before publishing its replacement.
+        """
+        if self.root is None or not self.root.is_dir():
+            return
+        backups = self.root / ".pre-migration"
+        for original in backups.iterdir() if backups.is_dir() else []:
+            if not (self.root / original.name).exists():
+                os.rename(original, self.root / original.name)
+        for directory in sorted(self.root.iterdir()):
+            if not re.fullmatch(r"[a-f0-9]{32}", directory.name):
+                continue
+            try:
+                manifest, data = self._read(directory.name)
+                checksums = _checksums(data)
+                if checksums == manifest["checksums"]:
+                    continue
+                backup = backups / directory.name
+                if backup.exists():
+                    # Keep the oldest original; this copy can be rebuilt from it.
+                    replaced = self.root / f".{directory.name}.replaced"
+                    os.rename(directory, replaced)
+                else:
+                    backups.mkdir(exist_ok=True)
+                    os.rename(directory, backup)
+                    replaced = None
+                self._publish(
+                    self.root,
+                    directory.name,
+                    data,
+                    {**manifest, "counts": _counts(data), "checksums": checksums},
+                )
+                if replaced is not None:
+                    shutil.rmtree(replaced)
+                LOGGER.info("Migrated checkpoint %s", directory.name)
+            except (CheckpointError, OSError):
+                LOGGER.warning(
+                    "Could not migrate checkpoint %s", directory.name, exc_info=True
+                )
 
     def _install_package_datasets(
         self, directory: Path, manifest: dict, staged: ItemService
