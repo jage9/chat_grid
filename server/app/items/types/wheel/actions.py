@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 
+from ....choice_list import split_choices
 from ....item_types import ItemUseResult
 from ....protocol_models.items import WorldItem
 
@@ -13,7 +14,7 @@ def use_item(item: WorldItem, nickname: str) -> ItemUseResult:
 
     spaces_raw = item.params.get("spaces", "")
     if isinstance(spaces_raw, str):
-        spaces = [token.strip() for token in spaces_raw.split(",") if token.strip()]
+        spaces = split_choices(spaces_raw)
     elif isinstance(spaces_raw, list):
         spaces = [str(token).strip() for token in spaces_raw if str(token).strip()]
     else:

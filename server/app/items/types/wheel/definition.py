@@ -24,7 +24,7 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "spaces": {
         "valueType": "text",
-        "tooltip": "Comma-delimited list of wheel spaces. Example: yes, no, maybe.",
+        "tooltip": 'Wheel spaces separated by commas. Put a space that contains a comma in double quotes. Example: yes, no, "maybe, later".',
         "maxLength": 4000,
     },
 }

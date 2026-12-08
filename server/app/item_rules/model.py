@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ..choice_list import split_choices
 from ..property_controls import validate_field_value
 from .registry import RULE_KINDS
 
@@ -72,6 +73,8 @@ def validate_variables(raw: object) -> list[dict[str, Any]]:
         declaration = {"name": entry["name"], "valueType": entry["valueType"]}
         if entry["valueType"] == "list":
             options = entry.get("options")
+            if isinstance(options, str):
+                options = split_choices(options)
             if (
                 not isinstance(options, list)
                 or not options

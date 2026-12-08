@@ -40,8 +40,13 @@ const VARIABLE_FIELDS: Field[] = [
   { id: 'name', label: 'Name', valueType: 'text', maxLength: 32, tooltip: 'Starts with a letter; letters, digits or underscores. Rules read it as {var:name}.' },
   { id: 'valueType', label: 'Type', valueType: 'list', options: ['number', 'text', 'boolean', 'list'], tooltip: 'What kind of value the variable holds.' },
   { id: 'initial', label: 'Starting value', valueType: 'text', maxLength: 80, tooltip: 'The value before any rule changes it, and after Reset.' },
-  { id: 'options', label: 'Options', valueType: 'text', maxLength: 1000, tooltip: 'Choices separated by commas.', visibleWhen: { valueType: 'list' } },
+  { id: 'options', label: 'Options', valueType: 'text', maxLength: 1000, tooltip: 'Choices separated by commas. Put a choice that contains a comma in double quotes.', visibleWhen: { valueType: 'list' } },
 ];
+
+/** Quote a choice that contains a comma or quote, matching the grid's choice lists. */
+function joinChoice(choice: string): string {
+  return /[",]/.test(choice) ? `"${choice.replaceAll('"', '""')}"` : choice;
+}
 
 function visible(field: Field, values: Record<string, Value | undefined>): boolean {
   return Object.entries(field.visibleWhen ?? {}).every(([key, expected]) =>
@@ -147,7 +152,7 @@ export function createItemRulesController(deps: {
           activate: () => {
             variables = (p.variables ?? []).map(({ declaration }) => ({
               name: String(declaration.name), valueType: String(declaration.valueType), initial: String(declaration.initial ?? ''),
-              options: Array.isArray(declaration.options) ? declaration.options.join(', ') : '',
+              options: Array.isArray(declaration.options) ? declaration.options.map(option => joinChoice(String(option))).join(', ') : '',
             }));
             dirty = false; go({ kind: 'variables' });
           } },
@@ -229,7 +234,7 @@ export function createItemRulesController(deps: {
         } },
         { id: 'save', label: 'Save variables', activate: () => change('variables', { variables: variables.map(variable => ({
           name: variable.name, valueType: variable.valueType, ...(variable.initial !== '' ? { initial: variable.initial } : {}),
-          ...(variable.valueType === 'list' ? { options: variable.options.split(',').map(option => option.trim()).filter(Boolean) } : {}),
+          ...(variable.valueType === 'list' ? { options: variable.options } : {}),
         })) }) },
         { id: 'reset', label: 'Reset values and memory', tooltip: 'Return every variable to its starting value and forget who has triggered once-per-person rules.',
           activate: () => request('reset') },

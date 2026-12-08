@@ -50,3 +50,24 @@ def test_every_preset_validates_against_its_type(world: World):
         item = world.server.item_service.default_item(client, preset["type"])
         apply_preset(item, preset_id)
         assert item.title == preset["title"]
+
+
+def test_quoted_choices_keep_their_commas():
+    from app.choice_list import join_choices, split_choices
+
+    text = 'Yes, "As I see it, yes", "She said ""no""", Don\'t'
+    choices = split_choices(text)
+    assert choices == ["Yes", "As I see it, yes", 'She said "no"', "Don't"]
+    assert split_choices(join_choices(choices)) == choices
+    assert join_choices(choices) == text
+
+
+async def test_magic_8_ball_answers_include_comma_answers(world: World):
+    builder = world.join("Builder", x=20, y=20)
+    result = await add(world, builder, "wheel", "magic_8_ball")
+    ball = world.server.items[result.itemId]
+    from app.choice_list import split_choices
+
+    answers = split_choices(ball.params["spaces"])
+    assert len(answers) == 20
+    assert "As I see it, yes" in answers and "Reply hazy, try again" in answers

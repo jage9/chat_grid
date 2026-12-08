@@ -405,3 +405,13 @@ async def test_rule_removed_while_an_earlier_rule_runs_does_not_run(
     await use(world, owner, item)
     lines = chat(world, owner)
     assert "first" in lines and "second" not in lines
+
+
+def test_list_variable_options_accept_quoted_text():
+    from app.item_rules.model import validate_variables
+
+    [declaration] = validate_variables(
+        [{"name": "mood", "valueType": "list", "options": 'calm, "wary, alert"'}]
+    )
+    assert declaration["options"] == ["calm", "wary, alert"]
+    assert declaration["initial"] == "calm"
