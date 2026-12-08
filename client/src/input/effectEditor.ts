@@ -3,7 +3,7 @@ import { EFFECT_SEQUENCE, type EffectStage } from '../audio/effects';
 import { createMenuCursor } from './menuCursor';
 import { createAuthoringRequests } from './authoringRequests';
 import { createFieldEditorSession } from './fieldEditorSession';
-import { orderedMove, type CommandDescriptor } from './commandTypes';
+import { orderedMove, orderedMoveShortcut, type CommandDescriptor } from './commandTypes';
 import { announcePropertyAdjustment, announcePropertyValue, describePropertyHelp, propertyOperation } from './propertyControls';
 
 type Request = Extract<OutgoingMessage, { type: 'effect_editor' }>;
@@ -78,7 +78,7 @@ export function createEffectEditor(deps: {
       navigation().reconcile(result.rows);
       const offered = result;
       return (offered.rows[navigation().index]?.contextActions ?? []).map(action => ({
-        id: action.id, label: action.label, tooltip: action.tooltip, shortcut: action.id === 'preview' ? 'Shift+Enter' : '', section: 'Effects',
+        id: action.id, label: action.label, tooltip: action.tooltip, shortcut: action.id === 'preview' ? 'Shift+Enter' : orderedMoveShortcut(action.id), section: 'Effects',
         run: () => {
           if (result !== offered || pending() || editing) return;
           if (action.id === 'preview') deps.preview(target, id, result.chain);

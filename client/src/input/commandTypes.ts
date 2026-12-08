@@ -16,6 +16,13 @@ export function orderedMove(input: Pick<ModeInput, 'code' | 'altKey'>): 'up' | '
   return input.code === 'ArrowUp' ? 'up' : input.code === 'ArrowDown' ? 'down' : null;
 }
 
+/** The spoken shortcut for an ordered list's move action, or '' for any other action. */
+export function orderedMoveShortcut(actionId: string): string {
+  if (actionId === 'up' || actionId === 'earlier') return 'Alt Up Arrow';
+  if (actionId === 'down' || actionId === 'later') return 'Alt Down Arrow';
+  return '';
+}
+
 export type CommandDescriptor<CommandId extends string = string> = {
   id: CommandId;
   label: string;

@@ -78,7 +78,7 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
     editor = Editor(world, owner, item)
 
     opened = await editor.open()
-    assert opened.ok and opened.message == "Rules for Bell. Add rule"
+    assert opened.ok and opened.message == "Rules. Add rule"
     added = await editor.choose("Add rule")
     assert added.message == "Edit rule. Enabled, on"
     assert [r.label for r in editor.view.rows] == [
