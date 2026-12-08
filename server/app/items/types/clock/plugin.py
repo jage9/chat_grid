@@ -15,9 +15,9 @@ ITEM_TYPE_PLUGIN = {
     "module": build_item_module(
         definition,
         capabilities=(
+            rules_capability(),
             emitter_capability(definition),
             timed_capability(),
-            rules_capability(),
         ),
         validate_update=validator.validate_update,
         use_item=actions.use_item,

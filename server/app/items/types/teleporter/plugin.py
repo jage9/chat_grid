@@ -16,9 +16,9 @@ ITEM_TYPE_PLUGIN = {
         definition,
         capabilities=(
             destination_capability(),
-            emitter_capability(definition),
-            use_text_capability(DESTINATION_USE_TEXT),
             rules_capability(),
+            use_text_capability(DESTINATION_USE_TEXT),
+            emitter_capability(definition),
         ),
     ),
 }

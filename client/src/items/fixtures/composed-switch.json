@@ -9,6 +9,11 @@
       "height",
       "enabled",
       "useSound",
+      "description",
+      "tags",
+      "useTextSelf",
+      "useTextOthers",
+      "useTextScope",
       "emitSound",
       "emitVolume",
       "emitRange",
@@ -18,12 +23,7 @@
       "emitLoopDelay",
       "emitEffects",
       "directional",
-      "facing",
-      "useTextSelf",
-      "useTextOthers",
-      "useTextScope",
-      "description",
-      "tags"
+      "facing"
     ],
     "propertyMetadata": {
       "title": {
@@ -41,6 +41,14 @@
     "title": "Workshop source",
     "version": 1,
     "params": {
+      "enabled": true,
+      "description": "",
+      "tags": "",
+      "rules": [],
+      "ruleVariables": [],
+      "useTextSelf": "You turn {result} {item}.",
+      "useTextOthers": "{actor} turns {result} {item}.",
+      "useTextScope": "nearby",
       "directional": false,
       "facing": 0,
       "emitRange": 15,
@@ -51,14 +59,6 @@
       "emitLoopDelay": 0,
       "emitEffects": [],
       "emitSound": "",
-      "enabled": true,
-      "useTextSelf": "You turn {result} {item}.",
-      "useTextOthers": "{actor} turns {result} {item}.",
-      "useTextScope": "nearby",
-      "description": "",
-      "tags": "",
-      "rules": [],
-      "ruleVariables": [],
       "useSound": ""
     },
     "editorFields": [
@@ -93,14 +93,14 @@
         "displayValue": "none"
       },
       {
-        "id": "emitSound",
+        "id": "description",
         "value": "",
         "displayValue": "none"
       },
       {
-        "id": "emitRange",
-        "value": 15,
-        "displayValue": "15"
+        "id": "tags",
+        "value": "",
+        "displayValue": "none"
       },
       {
         "id": "useTextSelf",
@@ -118,14 +118,14 @@
         "displayValue": "nearby"
       },
       {
-        "id": "description",
+        "id": "emitSound",
         "value": "",
         "displayValue": "none"
       },
       {
-        "id": "tags",
-        "value": "",
-        "displayValue": "none"
+        "id": "emitRange",
+        "value": 15,
+        "displayValue": "15"
       }
     ]
   },
@@ -137,6 +137,7 @@
     "title": "Workshop source",
     "version": 2,
     "params": {
+      "enabled": false,
       "directional": false,
       "facing": 0,
       "emitRange": 15,
@@ -147,15 +148,14 @@
       "emitLoopDelay": 0.0,
       "emitEffects": [],
       "emitSound": "",
-      "enabled": false,
       "useSound": "",
-      "useTextSelf": "You turn {result} {item}.",
-      "useTextOthers": "{actor} turns {result} {item}.",
-      "useTextScope": "nearby",
       "description": "",
       "tags": "",
       "rules": [],
-      "ruleVariables": []
+      "ruleVariables": [],
+      "useTextSelf": "You turn {result} {item}.",
+      "useTextOthers": "{actor} turns {result} {item}.",
+      "useTextScope": "nearby"
     },
     "editorFields": [
       {
@@ -189,14 +189,14 @@
         "displayValue": "none"
       },
       {
-        "id": "emitSound",
+        "id": "description",
         "value": "",
         "displayValue": "none"
       },
       {
-        "id": "emitRange",
-        "value": 15,
-        "displayValue": "15"
+        "id": "tags",
+        "value": "",
+        "displayValue": "none"
       },
       {
         "id": "useTextSelf",
@@ -214,14 +214,14 @@
         "displayValue": "nearby"
       },
       {
-        "id": "description",
+        "id": "emitSound",
         "value": "",
         "displayValue": "none"
       },
       {
-        "id": "tags",
-        "value": "",
-        "displayValue": "none"
+        "id": "emitRange",
+        "value": 15,
+        "displayValue": "15"
       }
     ]
   },
@@ -260,6 +260,7 @@
     "title": "Keep my draft",
     "version": 3,
     "params": {
+      "enabled": false,
       "directional": false,
       "facing": 0,
       "emitRange": 15,
@@ -270,15 +271,14 @@
       "emitLoopDelay": 0.0,
       "emitEffects": [],
       "emitSound": "",
-      "enabled": false,
       "useSound": "",
-      "useTextSelf": "You turn {result} {item}.",
-      "useTextOthers": "{actor} turns {result} {item}.",
-      "useTextScope": "nearby",
       "description": "",
       "tags": "",
       "rules": [],
-      "ruleVariables": []
+      "ruleVariables": [],
+      "useTextSelf": "You turn {result} {item}.",
+      "useTextOthers": "{actor} turns {result} {item}.",
+      "useTextScope": "nearby"
     },
     "editorFields": [
       {
@@ -312,14 +312,14 @@
         "displayValue": "none"
       },
       {
-        "id": "emitSound",
+        "id": "description",
         "value": "",
         "displayValue": "none"
       },
       {
-        "id": "emitRange",
-        "value": 15,
-        "displayValue": "15"
+        "id": "tags",
+        "value": "",
+        "displayValue": "none"
       },
       {
         "id": "useTextSelf",
@@ -337,14 +337,14 @@
         "displayValue": "nearby"
       },
       {
-        "id": "description",
+        "id": "emitSound",
         "value": "",
         "displayValue": "none"
       },
       {
-        "id": "tags",
-        "value": "",
-        "displayValue": "none"
+        "id": "emitRange",
+        "value": 15,
+        "displayValue": "15"
       }
     ]
   }

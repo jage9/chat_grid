@@ -18,8 +18,8 @@ ITEM_TYPE_PLUGIN = {
     "module": build_item_module(
         definition,
         capabilities=(
-            emitter_capability(definition, always_visible=("emitRange",)),
             rules_capability(),
+            emitter_capability(definition, always_visible=("emitRange",)),
         ),
         validate_update=validator.validate_update,
         use_item=actions.use_item,

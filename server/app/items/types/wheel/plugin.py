@@ -15,11 +15,11 @@ ITEM_TYPE_PLUGIN = {
     "module": build_item_module(
         definition,
         capabilities=(
-            emitter_capability(definition),
+            rules_capability(),
             use_text_capability(
                 UseText("You spin {item}.", "{actor} spins {item}.", "{result}")
             ),
-            rules_capability(),
+            emitter_capability(definition),
         ),
         validate_update=validator.validate_update,
         use_item=actions.use_item,
