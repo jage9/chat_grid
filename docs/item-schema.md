@@ -160,7 +160,7 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
 
 - `emitSound`: choose a recording, stream, or playlist from the sound library.
 - On startup and checkpoint restore, the grid registers legacy public HTTP or HTTPS radio URLs as linked resources and writes their `sound:<id>` references to `emitSound`. Radios sharing a URL share the resource. URLs that cannot be registered keep their original assignment.
-- Until these temporary conversions are removed (#367), startup also rewrites each saved checkpoint whose upgraded contents differ from its files: retired item types, radio use text, Say audiences and legacy radio URLs. The original is kept in `world-checkpoints/.pre-migration/<id>`. If the server stops before the rewrite finishes, the next startup puts the original back and tries again.
+- Until these temporary conversions are removed (#367), startup also rewrites each saved checkpoint whose upgraded contents differ from its files: retired item types, radio use text, Say audiences and legacy radio URLs. The first original is kept in `world-checkpoints/.pre-migration/<id>`, and later rewrites keep that oldest copy. A replacement is staged in `world-checkpoints/.migrating` first. If it cannot be put in place, the previous version is restored at once. If the server stops partway, the next startup restores the latest version and tries again. Removing a checkpoint after migration leaves it removed. Before the conversions go, check that every checkpoint worth keeping migrated, and retire any that could not.
 - `enabled`: boolean on/off flag.
   - UI behavior: in property menu, `Enter` toggles on/off directly.
 - `emitVolume`: integer, range `0-100`, default `50`.

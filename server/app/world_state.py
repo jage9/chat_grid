@@ -342,46 +342,87 @@ class WorldStateStore:
         Temporary, like the conversions it applies (``upgrade_legacy_item`` and
         ``normalize_item_sound_links``). Reading a checkpoint already upgrades
         it; this writes the result back so no checkpoint still needs them when
-        they are removed (#367). Each original is kept in
-        ``world-checkpoints/.pre-migration`` and is put back if the server
-        stopped before publishing its replacement.
+        they are removed (#367).
+
+        The first original of each checkpoint is kept in
+        ``world-checkpoints/.pre-migration/<id>``. Work in progress lives in
+        ``world-checkpoints/.migrating``: ``<id>`` is a complete replacement,
+        ``<id>.old`` a later version moved aside, and ``.<id>.tmp`` an
+        unfinished replacement. Startup finishes or undoes anything left there.
         """
-        if self.root is None or not self.root.is_dir():
+        try:
+            if self.root is None or not self.root.is_dir():
+                return
+            self._recover_checkpoint_migrations()
+            directories = sorted(self.root.iterdir())
+        except OSError:
+            LOGGER.warning("Could not check checkpoints for migration", exc_info=True)
             return
-        backups = self.root / ".pre-migration"
-        for original in backups.iterdir() if backups.is_dir() else []:
-            if not (self.root / original.name).exists():
-                os.rename(original, self.root / original.name)
-        for directory in sorted(self.root.iterdir()):
+        for directory in directories:
             if not re.fullmatch(r"[a-f0-9]{32}", directory.name):
                 continue
             try:
-                manifest, data = self._read(directory.name)
-                checksums = _checksums(data)
-                if checksums == manifest["checksums"]:
-                    continue
-                backup = backups / directory.name
-                if backup.exists():
-                    # Keep the oldest original; this copy can be rebuilt from it.
-                    replaced = self.root / f".{directory.name}.replaced"
-                    os.rename(directory, replaced)
-                else:
-                    backups.mkdir(exist_ok=True)
-                    os.rename(directory, backup)
-                    replaced = None
-                self._publish(
-                    self.root,
-                    directory.name,
-                    data,
-                    {**manifest, "counts": _counts(data), "checksums": checksums},
-                )
-                if replaced is not None:
-                    shutil.rmtree(replaced)
-                LOGGER.info("Migrated checkpoint %s", directory.name)
+                self._migrate_checkpoint(directory)
             except (CheckpointError, OSError):
                 LOGGER.warning(
                     "Could not migrate checkpoint %s", directory.name, exc_info=True
                 )
+
+    def _migrate_checkpoint(self, directory: Path) -> None:
+        manifest, data = self._read(directory.name)
+        checksums = _checksums(data)
+        if checksums == manifest["checksums"]:
+            return
+        root = cast(Path, self.root)
+        work = root / ".migrating"
+        staged = self._publish(
+            work,
+            directory.name,
+            data,
+            {**manifest, "counts": _counts(data), "checksums": checksums},
+        )
+        backup = root / ".pre-migration" / directory.name
+        if backup.exists():
+            # Keep the oldest original; this version can be rebuilt from it.
+            previous = work / f"{directory.name}.old"
+        else:
+            backup.parent.mkdir(exist_ok=True)
+            previous = backup
+        os.rename(directory, previous)
+        try:
+            os.rename(staged, directory)
+        except OSError:
+            os.rename(previous, directory)
+            shutil.rmtree(staged)
+            raise
+        if previous != backup:
+            shutil.rmtree(previous)
+        LOGGER.info("Migrated checkpoint %s", directory.name)
+
+    def _recover_checkpoint_migrations(self) -> None:
+        """Undo or finish migrations a stopped server left in ``.migrating``."""
+        root = cast(Path, self.root)
+        work = root / ".migrating"
+        if not work.is_dir():
+            return
+        for entry in sorted(work.iterdir()):
+            if entry.name.startswith(".") or not entry.is_dir():
+                shutil.rmtree(entry)  # An unfinished replacement.
+            elif entry.name.endswith(".old"):
+                identifier = entry.name.removesuffix(".old")
+                if (root / identifier).exists():
+                    shutil.rmtree(entry)  # Its replacement was published.
+                else:
+                    os.rename(entry, root / identifier)
+            elif (
+                not (root / entry.name).exists()
+                and not (work / f"{entry.name}.old").exists()
+            ):
+                # Stopped between moving the first original aside and publishing.
+                os.rename(root / ".pre-migration" / entry.name, root / entry.name)
+        for entry in sorted(work.iterdir()):
+            if not entry.name.endswith(".old"):
+                shutil.rmtree(entry)
 
     def _install_package_datasets(
         self, directory: Path, manifest: dict, staged: ItemService
