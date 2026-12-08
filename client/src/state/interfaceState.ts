@@ -25,6 +25,8 @@ export type GameMode =
   | 'adminMenu'
   | 'adminGridSettings'
   | 'adminGridSettingsEdit'
+  | 'itemRules'
+  | 'itemRulesEdit'
   | 'adminRoleList'
   | 'adminRolePermissionList'
   | 'adminRoleDeleteReplacement'
