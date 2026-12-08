@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
 ITEM_BUDGET = 10
 ITEM_BUDGET_WINDOW_MS = 10_000
+# Checking conditions is cheap but not free; bound it apart from real firings.
+EVALUATION_BUDGET = 100
 
 
 def _format(value: object) -> str:
@@ -43,6 +45,7 @@ class RuleEngine:
         self.runtime = runtime
         self._cooldowns: dict[tuple[str, str], int] = {}
         self._firings: dict[str, deque[int]] = {}
+        self._evaluations: dict[str, deque[int]] = {}
         self._work = RuntimeTasks()
         self._running: set[asyncio.Task[None]] = set()
 
@@ -51,6 +54,7 @@ class RuleEngine:
     async def item_removed(self, item: WorldItem) -> None:
         """Stop the item's firings and forget its cooldowns."""
         self._firings.pop(item.id, None)
+        self._evaluations.pop(item.id, None)
         for key in [key for key in self._cooldowns if key[0] == item.id]:
             del self._cooldowns[key]
         await self._work.cancel(item.id)
@@ -59,6 +63,7 @@ class RuleEngine:
         """Stop every firing and forget all timing before a world restore."""
         self._cooldowns.clear()
         self._firings.clear()
+        self._evaluations.clear()
         await self._work.close()
 
     async def settle(self) -> None:
@@ -188,17 +193,25 @@ class RuleEngine:
         Players watching the item's rules receive each firing's trace.
         """
         for rule_id in [rule["id"] for rule in item.params.get("rules", [])]:
-            # Earlier actions can yield to an editor; recheck the stored rule.
-            rules = item.params.get("rules", [])
-            index = next((i for i, r in enumerate(rules) if r["id"] == rule_id), None)
-            if index is None:
-                continue
-            rule = rules[index]
-            if not rule.get("enabled", True) or rule["when"].get("kind") != trigger:
-                continue
-            trace = await self.run_rule(item, rule, actor, result)
-            watchers = self.watchers(item)
-            if watchers:
+            # Like other world handlers, a rule holds the shared world gate
+            # while it reads and changes state, so a checkpoint or restore
+            # waits for it. A later wait action should release the gate while
+            # it waits and take it again before its next check.
+            async with self.runtime.host._world_gate.operation():
+                if self.runtime.items.get(item.id) is not item:
+                    return
+                # Earlier rules can yield to an editor; recheck the stored rule.
+                rules = item.params.get("rules", [])
+                index = next(
+                    (i for i, r in enumerate(rules) if r["id"] == rule_id), None
+                )
+                if index is None:
+                    continue
+                rule = rules[index]
+                if not rule.get("enabled", True) or rule["when"].get("kind") != trigger:
+                    continue
+                trace = await self.run_rule(item, rule, actor, result)
+                watchers = self.watchers(item)
                 prefix = f"Rules, {item.title}, rule {index + 1}: "
                 for client in watchers:
                     for line in trace:
@@ -247,6 +260,7 @@ class RuleEngine:
                 "actor": actor.nickname if actor is not None else "",
                 "item": item.title,
                 "result": result or "",
+                "description": str(item.params.get("description", "")),
             },
         )
         return await self._run(ctx, dry_run)
@@ -267,20 +281,35 @@ class RuleEngine:
         key = (item.id, rule["id"])
         if now - self._cooldowns.get(key, -(10**15)) < rule.get("cooldownMs", 0):
             return "the rule is cooling down."
-        firings = self._firings.setdefault(item.id, deque())
-        while firings and now - firings[0] >= ITEM_BUDGET_WINDOW_MS:
-            firings.popleft()
-        if len(firings) >= ITEM_BUDGET:
+        if len(self._recent(self._firings, item.id, now)) >= ITEM_BUDGET:
             return f"the item ran {ITEM_BUDGET} rules in the last 10 seconds."
-        firings.append(now)
+        evaluations = self._recent(self._evaluations, item.id, now)
+        if len(evaluations) >= EVALUATION_BUDGET:
+            return f"the item checked {EVALUATION_BUDGET} rules in the last 10 seconds."
+        evaluations.append(now)
         return None
+
+    @staticmethod
+    def _recent(log: dict[str, deque[int]], item_id: str, now: int) -> deque[int]:
+        times = log.setdefault(item_id, deque())
+        while times and now - times[0] >= ITEM_BUDGET_WINDOW_MS:
+            times.popleft()
+        return times
 
     def _still_current(self, ctx: RuleContext) -> str | None:
         item = self.runtime.items.get(ctx.item.id)
         if item is not ctx.item:
             return "the item is gone."
-        if not any(r["id"] == ctx.rule["id"] for r in item.params.get("rules", [])):
+        current = next(
+            (r for r in item.params.get("rules", []) if r["id"] == ctx.rule["id"]),
+            None,
+        )
+        if current is None:
             return "the rule was removed."
+        # A firing finishes the rule as it was when it started, or not at all:
+        # an edit or a switch to off stops the rest of its actions.
+        if current != ctx.rule or not current.get("enabled", True):
+            return "the rule was changed."
         if not self._author_may_run(ctx.rule):
             return "the rule's author can no longer edit rules."
         return None
@@ -307,9 +336,12 @@ class RuleEngine:
                 return trace
             trace.append(f"{label}: passed.")
         if not testing:
-            # The cooldown starts once conditions pass. Remember before acting,
+            # The cooldown and the item's firing budget count once conditions pass. Remember before acting,
             # so an overlapping firing sees the cooldown and turn as used.
             self._cooldowns[(ctx.item.id, ctx.rule["id"])] = self.now_ms()
+            self._recent(self._firings, ctx.item.id, self.now_ms()).append(
+                self.now_ms()
+            )
             for kind, part in conditions:
                 if kind.commit is not None and not part.get("negate"):
                     kind.commit(ctx, part.get("args", {}))

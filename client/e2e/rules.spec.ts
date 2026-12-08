@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import { login, status, watch } from './grid';
 
 async function openRules(page: Page) {
@@ -10,6 +10,25 @@ async function openRules(page: Page) {
   await expect(status(page)).toHaveText(/^Rules for Magic 8-ball. Watch rule traces, off$/);
   await page.keyboard.press('ArrowDown');
   await expect(status(page)).toHaveText('Add rule');
+}
+
+/** Earlier specs share this world and may demote tester; make tester an admin again. */
+async function restoreAdmin(browser: Browser) {
+  const admin = await browser.newPage();
+  await login(admin, 'helper');
+  await admin.keyboard.press('Shift+Z');
+  await admin.keyboard.press('c');
+  await admin.keyboard.press('Enter');
+  await expect(status(admin)).toContainText('Users.');
+  await admin.keyboard.press('t');
+  await expect(status(admin)).toHaveText(/^tester, /);
+  await admin.keyboard.press('Enter');
+  await expect(status(admin)).toContainText('Roles.');
+  await admin.keyboard.press('a');
+  await expect(status(admin)).toHaveText('admin');
+  await admin.keyboard.press('Enter');
+  await expect(status(admin)).not.toHaveText('admin');
+  await admin.close();
 }
 
 /** From the rule list's Add rule row, start a new rule draft. */
@@ -39,6 +58,7 @@ async function finishSayRule(page: Page, text: string) {
 }
 
 test('a preset gains a rule from the item menu, and a rule started before another save is refused before its retry', async ({ browser }) => {
+  await restoreAdmin(browser);
   const builder = await browser.newPage();
   const other = await browser.newPage();
   const app = await watch(builder);

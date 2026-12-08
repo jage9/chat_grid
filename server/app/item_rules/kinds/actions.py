@@ -22,12 +22,12 @@ KINDS = (
         kind="say",
         role="action",
         label="Say",
-        help="Send a line of text. Use {actor}, {item}, {result} and {var:name}.",
+        help="Send a line of text. Use {actor}, {item}, {result}, {description} and {var:name}.",
         fields=(
             {
                 "id": "text",
                 "label": "Text",
-                "tooltip": "The line to send. Use {actor}, {item}, {result} and {var:name}.",
+                "tooltip": "The line to send. Use {actor}, {item}, {result}, {description} and {var:name}.",
                 "valueType": "text",
                 "maxLength": 255,
                 "default": "",

@@ -40,7 +40,7 @@ This is behavior-focused documentation for item types and their defaults.
 
 ## Descriptions and tags
 
-Every item type except the elevator has a **Description** of up to 1,000 characters and up to 8 **Tags**. Tags are short labels of lowercase letters, digits and hyphens, separated by commas, such as `key-red, ticket`. The grid lowercases tags and removes repeats. Rules can check whether a player is holding an item with a given tag. The description is shown exactly as written; placeholders such as `{var:name}` are not filled in, because descriptions go to every player and rule variables stay on the grid.
+Every item type except the elevator has a **Description** of up to 1,000 characters and up to 8 **Tags**. Tags are short labels of lowercase letters, digits and hyphens, separated by commas, such as `key-red, ticket`. The grid lowercases tags and removes repeats. Rules can check whether a player is holding an item with a given tag. The description is shown exactly as written; placeholders such as `{var:name}` are not filled in, because descriptions go to every player and rule variables stay on the grid. A rule's text can include the description with `{description}`.
 
 ## Rules
 
@@ -54,11 +54,11 @@ Rules let an item respond in new ways without a new item type. A rule reads "whe
   - **Once per person**: once per visit (until logout), once every so many minutes, or ever. A turn is used only when the rule's actions run.
   - **Is owner**: the player owns the item.
 - **Actions** run in order.
-  - **Say**: send text to the player who caused the rule, nearby players, the region or everyone, like use text. Text can include `{actor}`, `{item}`, `{result}` and `{var:name}`.
+  - **Say**: send text to the player who caused the rule, nearby players, the region or everyone, like use text. Text can include `{actor}`, `{item}`, `{result}`, `{description}` (the item's description) and `{var:name}`.
   - **Play sound**: play a library sound from the item.
   - **Set variable**: set a variable, or add to a number. The value can include placeholders.
 - **Variables** are typed: number, text, on/off, or a list of choices. Each has a starting value. Rules change the current value, which is saved with the world but does not change the item's revision, so a rule firing never makes an open editor stale. **Reset values and memory** returns every variable to its starting value and forgets who has used once-per-person rules.
-- **Limits:** 50 rules per item, 20 conditions and 20 actions per rule, 16 variables. Each rule has an optional cooldown, which starts when the rule's conditions pass. An item runs at most 10 rules in 10 seconds, counting rules that were stopped by a condition.
+- **Limits:** 50 rules per item, 20 conditions and 20 actions per rule, 16 variables. Each rule has an optional cooldown, which starts when the rule's conditions pass. An item runs at most 10 rules in 10 seconds; only rules whose conditions passed count. Separately, an item checks at most 100 rules in 10 seconds, whether or not they pass. If a rule is edited, switched off or deleted while it is running, its remaining actions are skipped.
 - **Who a rule runs as:** saving a rule makes you its author. A rule whose author no longer has `item.rules` is skipped. Duplicating an item copies its rules to the new owner when they have `item.rules`; otherwise the copy has no rules.
 - **Debugging:** **Check** reads whether one rule would run for you now: which conditions pass, where it would stop and which actions it would run. Nothing happens, chance always passes, and cooldown and once-per-person memory are ignored. **Run now** runs the rule for real as if you had used the item, with cooldown, chance and memory applying. **Watch rule traces** sends you the same steps privately each time the item's rules run, including why a rule was skipped.
 - A rule whose kind is no longer available, or that names an undeclared variable, is kept as written, skipped, and listed in **World issues**.

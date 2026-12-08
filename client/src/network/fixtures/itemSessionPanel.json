@@ -9,6 +9,7 @@
       "kind": "list",
       "title": "Display panel",
       "message": "Panel location: 3, 4, 0.",
+      "focus": "",
       "rows": [],
       "commands": [],
       "value": "",

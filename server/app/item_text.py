@@ -1,7 +1,7 @@
 """Render builder-authored item text with a fixed set of placeholders.
 
 Templates name values as ``{actor}``, ``{item}``, ``{result}`` or, in rules,
-``{var:name}``. Only names the caller supplies are replaced; anything else,
+``{description}`` and ``{var:name}``. Only names the caller supplies are replaced; anything else,
 including format-style expressions, stays exactly as written so builders can
 see and fix it.
 """

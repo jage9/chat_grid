@@ -560,3 +560,62 @@ async def test_an_actor_who_leaves_mid_firing_gets_nothing_and_others_still_hear
     await world.server.item_runtime.rules.settle()
     assert "bye" not in chat(world, visitor)
     assert "last" in chat(world, owner)
+
+
+async def test_an_edited_or_disabled_rule_stops_its_running_firing(
+    world: World, monkeypatch
+):
+    owner = world.join("Owner", x=20, y=20)
+    for change in ("edit", "disable"):
+        item = place(world, owner, rules=[rule([say("first"), say("old", "actor")])])
+        release = await _hold_first_say(world, monkeypatch)
+        world.transport.clear()
+        world.server.item_runtime.rules.fire("used", item, owner)
+        await asyncio.sleep(0)
+        replaced = dict(item.params["rules"][0])
+        if change == "edit":
+            replaced["actions"] = [say("new", "actor")]
+        else:
+            replaced["enabled"] = False
+        item.params = {**item.params, "rules": [replaced]}
+        release.set()
+        await world.server.item_runtime.rules.settle()
+        assert "old" not in chat(world, owner)
+        monkeypatch.undo()
+
+
+async def test_rules_stopped_by_conditions_do_not_use_the_firing_budget(
+    world: World,
+):
+    owner = world.join("Owner", x=20, y=20)
+    blocked = [
+        rule(
+            [say("never")],
+            rule_id=f"no{n}",
+            conditions=[{"kind": "is_owner", "negate": True}],
+        )
+        for n in range(12)
+    ]
+    item = place(
+        world,
+        owner,
+        rules=[*blocked, rule([say("{description}", "actor")], rule_id="yes")],
+        description="A brass bell.",
+    )
+    world.transport.clear()
+    await use(world, owner, item)
+    assert "A brass bell." in chat(world, owner)
+
+
+async def test_a_firing_waits_for_a_restore_holding_the_world_gate(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner, rules=[rule([say("ding", "actor")])])
+    world.transport.clear()
+    runtime = world.server.item_runtime
+    async with world.server._world_gate.operation(exclusive=True):
+        runtime.rules.fire("used", item, owner)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert "ding" not in chat(world, owner)
+    await runtime.rules.settle()
+    assert "ding" in chat(world, owner)

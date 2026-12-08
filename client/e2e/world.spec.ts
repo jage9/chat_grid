@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { login, status, trackAudio, watch } from './grid';
+import { login, pressUntil, status, trackAudio, watch } from './grid';
 
 type Watched = Awaited<ReturnType<typeof watch>>;
 
@@ -28,8 +28,7 @@ async function square(page: Page, app: Watched) {
 async function addItem(page: Page, letter: string, type: string) {
   await page.keyboard.press('Shift+A');
   await expect(status(page)).toContainText('Add item.');
-  await page.keyboard.press(letter);
-  await expect(status(page)).toHaveText(`${type}.`);
+  await pressUntil(page, letter, `${type}.`);
   await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText(new RegExp(`^You placed .+ [(]${type}[)]`));
 }
@@ -37,8 +36,7 @@ async function addItem(page: Page, letter: string, type: string) {
 async function deleteItem(page: Page, type: string) {
   await page.keyboard.press('z');
   await expect(status(page)).toContainText('Items.');
-  await page.keyboard.press('d');
-  await expect(status(page)).toHaveText('Delete item');
+  await pressUntil(page, 'd', 'Delete item');
   await page.keyboard.press('Enter');
   await expect(status(page)).toContainText(`(${type})?`);
   await page.keyboard.press('ArrowDown');
