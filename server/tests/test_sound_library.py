@@ -223,6 +223,45 @@ async def test_link_failures_and_upload_playlist_source_kinds(
     assert {sound["kind"] for sound in ambiance.sounds} == {"recording", "stream"}
 
 
+async def test_replacing_an_uploaded_file_keeps_its_name_id_and_assignments(
+    make_world, tmp_path
+):
+    world = make_world(state_file=tmp_path / "items.json")
+    editor = world.join("Editor", permissions={UPLOAD_PERMISSION})
+    original = await upload(world, editor, audio_bytes())
+    renamed = await request(
+        world, editor, "rename", soundId=original.soundId, name="Doorbell"
+    )
+    assert renamed.ok
+    item = world.server.item_service.default_item(editor, "widget")
+    item.params["useSound"] = f"sound:{original.soundId}"
+    world.server.item_service.add_item(item)
+    previous = world.server.sound_library.find(original.soundId)
+    start = await request(
+        world,
+        editor,
+        "begin_upload",
+        filename="new.wav",
+        soundId=original.soundId,
+    )
+    assert start.ok
+    data = audio_bytes() + bytes([128]) * 8
+    await request(
+        world,
+        editor,
+        "upload_chunk",
+        uploadId=start.uploadId,
+        data=base64.b64encode(data).decode(),
+    )
+    replaced = await request(world, editor, "finish_upload", uploadId=start.uploadId)
+    assert replaced.ok and replaced.soundId == original.soundId
+    current = world.server.sound_library.find(original.soundId)
+    assert current.name == "Doorbell" and current.blob != previous.blob
+    assert item.params["useSound"] == f"sound:{original.soundId}"
+    unnamed = await request(world, editor, "begin_upload", filename="new.wav")
+    assert not unnamed.ok and unnamed.message == "Enter a name for the sound."
+
+
 async def test_new_and_replaced_http_station_uses_the_same_library_validation(
     world, monkeypatch
 ):
@@ -246,6 +285,8 @@ async def test_new_and_replaced_http_station_uses_the_same_library_validation(
         world, editor, "replace_link", soundId=added.soundId, url=updated_url
     )
     assert replaced.ok
+    changed = world.server.sound_library.find(added.soundId)
+    assert (changed.name, changed.kind) == ("Station", "stream")
     assert (await request(world, editor, "test", soundId=added.soundId)).ok
     assert checked == [url, updated_url, updated_url]
     for invalid_url in ("file:///tmp/radio.mp3", "http://127.0.0.1/audio"):

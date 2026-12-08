@@ -589,7 +589,13 @@ class SoundLibrary:
             previous = self.find(request.soundId) if request.soundId else None
             if request.soundId and (previous is None or previous.source != "upload"):
                 raise SoundSourceError("Choose an uploaded sound to replace.")
-            name = self._name(request.name)
+            name = self._name(
+                request.name
+                if request.name is not None
+                else previous.name
+                if previous
+                else None
+            )
             filename = PurePath(request.filename or "").name
             self.blob_dir.mkdir(parents=True, exist_ok=True)
             upload_id = uuid4().hex
