@@ -111,7 +111,7 @@
             {
               "kind": "wait",
               "args": {
-                "seconds": 3
+                "seconds": 1
               }
             },
             {
@@ -139,7 +139,8 @@
           "authorId": "preset"
         }
       ],
-      "useSound": "/sounds/coin.ogg"
+      "useSound": "/sounds/coin.ogg",
+      "useCooldownMs": 2000
     }
   },
   {
@@ -182,7 +183,7 @@
             {
               "kind": "wait",
               "args": {
-                "seconds": 3
+                "seconds": 2
               }
             },
             {
@@ -255,6 +256,12 @@
               }
             },
             {
+              "kind": "wait",
+              "args": {
+                "seconds": 0.5
+              }
+            },
+            {
               "kind": "say",
               "args": {
                 "text": "You rolled {item}: {result}.",
@@ -272,7 +279,8 @@
           ],
           "authorId": "preset"
         }
-      ]
+      ],
+      "useCooldownMs": 1000
     }
   },
   {

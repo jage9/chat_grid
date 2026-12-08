@@ -496,7 +496,10 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
               deps.pushChatMessage(text);
             }
             const item = message.itemId ? deps.getItemById(message.itemId) : null;
-            if (message.action === 'use' && item && !item.useSound) {
+            // The grid plays the item's own use sound, or its type's when it has none set.
+            const ownSound = item?.params.useSound;
+            const useSound = typeof ownSound === 'string' ? ownSound.trim() : item?.useSound;
+            if (message.action === 'use' && item && !useSound) {
               deps.playLocateToneAt(item.x, item.y, item.z);
             }
           } else if (message.action !== 'update') {
