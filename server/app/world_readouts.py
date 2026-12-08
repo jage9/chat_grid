@@ -10,7 +10,7 @@ from .builder_catalog import builder_menu
 from .movement import COMPASS_NAMES, COMPASS_STEPS
 from .client import ClientConnection
 from .door_actions import available_actions
-from .item_catalog import ITEM_TYPE_LABELS, composes_capability
+from .item_catalog import composes_capability
 from .incline_service import Place
 from .platform_exits import reachable_incline_entries, reachable_platform_exits
 from .locate import distance_squared, locatable_items, locatable_users
@@ -109,8 +109,8 @@ def relative(actor: Place, target: Place) -> str:
 
 
 def item_label(item: WorldItem) -> str:
-    """Describe the item using the canonical catalog label."""
-    return f"{item.title} ({ITEM_TYPE_LABELS.get(item.type, item.type)})"
+    """Name an item by its title; Inspect reads its type."""
+    return item.title
 
 
 def format_titles(titles: list[str]) -> str:

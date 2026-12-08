@@ -83,10 +83,9 @@ def inspect_fields(item: WorldItem, display: dict[str, str]) -> list[dict]:
     globals_ = get_item_global_properties(item.type)
     values = {**globals_, **item.params, "title": item.title}
     metadata: dict[str, dict[str, Any]] = ITEM_TYPE_PROPERTY_METADATA.get(item.type, {})
-    keys = [row["id"] for row in editor_fields(item)]
+    keys = ["type", *(row["id"] for row in editor_fields(item))]
     keys.extend(
         (
-            "type",
             "x",
             "y",
             "z",

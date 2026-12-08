@@ -38,7 +38,7 @@ async function deleteItem(page: Page, type: string) {
   await expect(status(page)).toContainText('Items.');
   await pressUntil(page, 'd', 'Delete item');
   await page.keyboard.press('Enter');
-  await expect(status(page)).toContainText(`(${type})?`);
+  await expect(status(page)).toHaveText(/^Delete .+[?]/);
   await page.keyboard.press('ArrowDown');
   await expect(status(page)).toHaveText('Yes');
   await page.keyboard.press('Enter');
@@ -67,7 +67,7 @@ test('movement, discovery, item sound through layer toggles and deletion, restor
   expect(moved).toBe(`${x + 1}, ${y}, ${z}, Ground floor.`);
   await addItem(mover, 'c', 'clock');
   await mover.keyboard.press('i');
-  await expect(status(mover)).toContainText('clock (clock), here');
+  await expect(status(mover)).toContainText('clock, here');
 
   // The listener hears the clock, and the item layer silences and restores it.
   await expect.poll(playing).toBe(1);
