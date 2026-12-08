@@ -392,10 +392,13 @@ class RulesEditor:
 
     async def _do_test(self, client, item, state, data, value) -> ItemInteractionResult:
         _, rule = self._stored(item, data.get("rule", ""))
-        trace = await self.runtime.rules.run_rule(
-            item, rule, client, dry_run=not data.get("real")
-        )
         result = await self._do_menu(client, item, state, data, value)
+        if data.get("real"):
+            # A real run may wait, so it runs as an owned firing outside this
+            # request and sends its trace like a watched rule.
+            self.runtime.rules.run_now(item, rule["id"], client)
+            return ItemInteractionResult(view=result.view, message="Running.")
+        trace = await self.runtime.rules.run_rule(item, rule, client, dry_run=True)
         return ItemInteractionResult(view=result.view, message=" ".join(trace))
 
     async def _do_move(self, client, item, state, data, value) -> ItemInteractionResult:

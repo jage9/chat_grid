@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import random
+
 from ..registry import Args, RuleContext, RuleKind
+
+MAX_WAIT_SECONDS = 30
 
 
 async def _say(ctx: RuleContext, args: Args) -> None:
@@ -15,6 +19,28 @@ async def _play_sound(ctx: RuleContext, args: Args) -> None:
 
 async def _set_variable(ctx: RuleContext, args: Args) -> None:
     ctx.engine.change_variable(ctx, args["name"], args["operation"], args["value"])
+
+
+async def _wait(ctx: RuleContext, args: Args) -> None:
+    if ctx.pause is not None:
+        await ctx.pause(float(args["seconds"]))
+
+
+def _choices(text: str) -> list[str]:
+    return [choice.strip() for choice in text.split(",") if choice.strip()]
+
+
+async def _pick(ctx: RuleContext, args: Args) -> None:
+    choices = _choices(args["choices"])
+    ctx.values["result"] = random.choice(choices) if choices else ""  # nosec B311
+
+
+async def _roll(ctx: RuleContext, args: Args) -> None:
+    total = sum(
+        random.randint(1, int(args["sides"]))  # nosec B311
+        for _ in range(int(args["count"]))
+    )
+    ctx.values["result"] = str(total)
 
 
 KINDS = (
@@ -100,5 +126,67 @@ KINDS = (
             f"{args['operation']} {args['name']} {'to' if args['operation'] == 'set' else 'by'} {args['value']}"
         ),
         run=_set_variable,
+    ),
+    RuleKind(
+        kind="wait",
+        role="action",
+        label="Wait",
+        help="Pause before the next action. The rule stops if the item or rule changes meanwhile.",
+        fields=(
+            {
+                "id": "seconds",
+                "label": "Seconds",
+                "tooltip": "How long to pause.",
+                "valueType": "number",
+                "range": {"min": 0.1, "max": MAX_WAIT_SECONDS, "step": 0.1},
+                "default": 1,
+            },
+        ),
+        describe=lambda args: f"wait {args['seconds']} seconds",
+        run=_wait,
+    ),
+    RuleKind(
+        kind="pick_random",
+        role="action",
+        label="Pick random",
+        help="Pick one choice at random. Later actions read it as {result}.",
+        fields=(
+            {
+                "id": "choices",
+                "label": "Choices",
+                "tooltip": "Choices separated by commas.",
+                "valueType": "text",
+                "maxLength": 255,
+                "default": "",
+            },
+        ),
+        describe=lambda args: f"pick one of {args['choices'] or 'nothing'}",
+        run=_pick,
+    ),
+    RuleKind(
+        kind="roll",
+        role="action",
+        label="Roll dice",
+        help="Roll dice and add them up. Later actions read the total as {result}.",
+        fields=(
+            {
+                "id": "count",
+                "label": "Dice",
+                "tooltip": "How many dice to roll.",
+                "valueType": "number",
+                "range": {"min": 1, "max": 10, "step": 1},
+                "default": 1,
+            },
+            {
+                "id": "sides",
+                "label": "Sides",
+                "tooltip": "How many sides each die has.",
+                "valueType": "number",
+                "range": {"min": 2, "max": 100, "step": 1},
+                "default": 6,
+            },
+        ),
+        describe=lambda args: f"roll {args['count']}d{args['sides']}",
+        run=_roll,
     ),
 )

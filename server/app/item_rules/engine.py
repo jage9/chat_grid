@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import AbstractAsyncContextManager
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from ..item_geometry import item_occupies_cell
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
     from ..client import ClientConnection
     from ..item_runtime import ItemRuntime
     from ..protocol_models.items import WorldItem
+    from ..world_gate import WorldMutationGate
 
 ITEM_BUDGET = 10
 ITEM_BUDGET_WINDOW_MS = 10_000
@@ -30,6 +32,24 @@ def _format(value: object) -> str:
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value)
+
+
+class _GateHold:
+    """A shared hold on the world gate that a waiting rule can let go and retake."""
+
+    def __init__(self, gate: WorldMutationGate) -> None:
+        self._gate = gate
+        self._held: AbstractAsyncContextManager[None] | None = None
+
+    async def take(self) -> None:
+        held = self._gate.operation()
+        await held.__aenter__()
+        self._held = held
+
+    async def drop(self) -> None:
+        held, self._held = self._held, None
+        if held is not None:
+            await held.__aexit__(None, None, None)
 
 
 class RuleEngine:
@@ -49,6 +69,7 @@ class RuleEngine:
         self._evaluations: dict[str, deque[int]] = {}
         self._work = RuntimeTasks()
         self._running: set[asyncio.Task[None]] = set()
+        self.sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
     # Lifecycle
 
@@ -183,30 +204,46 @@ class RuleEngine:
             for rule in item.params.get("rules", [])
         ):
             return
-        task = self._work.spawn(
-            item.id, self._fire(trigger, item, actor, result, event or {})
-        )
+        self._spawn(item, self._fire(trigger, item, actor, result, event or {}))
+
+    def run_now(self, item: WorldItem, rule_id: str, actor: ClientConnection) -> None:
+        """Run one rule for real as an owned firing; its trace goes to `actor`."""
+        self._spawn(item, self._fire(None, item, actor, None, {}, only=rule_id))
+
+    def _spawn(self, item: WorldItem, work: Coroutine[Any, Any, None]) -> None:
+        task = self._work.spawn(item.id, work)
         self._running.add(task)
         task.add_done_callback(self._running.discard)
 
     async def _fire(
         self,
-        trigger: str,
+        trigger: str | None,
         item: WorldItem,
         actor: ClientConnection | None,
         result: str | None,
         event: Mapping[str, Any],
+        only: str | None = None,
     ) -> None:
-        """Run every enabled rule on the item whose trigger matches.
+        """Run every enabled rule on the item whose trigger matches, or rule `only`.
 
-        Players watching the item's rules receive each firing's trace.
+        Players watching the item's rules receive each firing's trace; a
+        Run now caller who is not watching receives its own.
         """
         for rule_id in [rule["id"] for rule in item.params.get("rules", [])]:
+            if only is not None and rule_id != only:
+                continue
             # Like other world handlers, a rule holds the shared world gate
             # while it reads and changes state, so a checkpoint or restore
-            # waits for it. A later wait action should release the gate while
-            # it waits and take it again before its next check.
-            async with self.runtime.host._world_gate.operation():
+            # waits for it. A wait action lets go of the gate while it waits.
+            hold = _GateHold(self.runtime.host._world_gate)
+
+            async def pause(seconds: float, hold: _GateHold = hold) -> None:
+                await hold.drop()
+                await self.sleep(seconds)
+                await hold.take()
+
+            try:
+                await hold.take()
                 if self.runtime.items.get(item.id) is not item:
                     return
                 # Earlier rules can yield to an editor; recheck the stored rule.
@@ -217,14 +254,19 @@ class RuleEngine:
                 if index is None:
                     continue
                 rule = rules[index]
-                if not self._triggered(rule, trigger, event):
+                if trigger is not None and not self._triggered(rule, trigger, event):
                     continue
-                trace = await self.run_rule(item, rule, actor, result)
-                watchers = self.watchers(item)
+                trace = await self.run_rule(item, rule, actor, result, pause=pause)
+                readers = self.watchers(item)
+                if only is not None and actor is not None and actor not in readers:
+                    readers.append(actor)
                 prefix = f"Rules, {item.title}, rule {index + 1}: "
-                for client in watchers:
-                    for line in trace:
-                        await self.runtime.send_text_to(client, prefix + line)
+                for client in readers:
+                    if self._live(client):
+                        for line in trace:
+                            await self.runtime.send_text_to(client, prefix + line)
+            finally:
+                await hold.drop()
 
     @staticmethod
     def _triggered(
@@ -287,6 +329,7 @@ class RuleEngine:
         result: str | None = None,
         *,
         dry_run: bool = False,
+        pause: Callable[[float], Awaitable[None]] | None = None,
     ) -> list[str]:
         """Run one stored rule and return a step-by-step trace of what happened.
 
@@ -312,6 +355,7 @@ class RuleEngine:
                 "result": result or "",
                 "description": str(item.params.get("description", "")),
             },
+            pause,
         )
         return await self._run(ctx, dry_run)
 
