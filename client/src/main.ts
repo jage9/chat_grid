@@ -1205,9 +1205,9 @@ function updateDeviceSummary(): void {
   mediaSession.updateDeviceSummary();
 }
 
-/** Returns a user-facing item label including type information. */
+/** Names an item by its title; Inspect (Shift+O) reads its type. */
 function itemLabel(item: WorldItem): string {
-  return `${item.title} (${itemTypeLabel(item.type)})`;
+  return item.title;
 }
 
 /** Enters help-view mode and announces the first help line. */
