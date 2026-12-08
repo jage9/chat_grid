@@ -12,6 +12,8 @@ from .protocol_models.common import FacingDeg
 from .protocol_models.items import ItemSessionKind
 
 RateLimitName = Literal["chat", "piano", "item_changes", "item_updates"]
+# A session carries this placeholder until its first accepted nickname.
+UNNAMED_NICKNAME = "user..."
 
 
 @dataclass(frozen=True)
@@ -43,7 +45,7 @@ class ClientConnection:
     session_token: str | None = None
     media_token_expires_at: float = 0
     media_publish_allowed: bool | None = None
-    nickname: str = "user..."
+    nickname: str = UNNAMED_NICKNAME
     saved_x: int | None = None
     saved_y: int | None = None
     saved_z: int | None = None

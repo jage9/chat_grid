@@ -22,6 +22,14 @@ class ChatSubmission:
         return self.nickname is not None or self.target_id is not None
 
 
+def is_private_command(text: str) -> bool:
+    """Recognize a private compose prefix, so its text is never broadcast or logged."""
+    text = text.lstrip()
+    return text.startswith("'") or (
+        bool(text) and text.split(maxsplit=1)[0].casefold() == "/msg"
+    )
+
+
 def parse_chat_submission(
     raw: str, *, private_only: bool = False, target_id: str | None = None
 ) -> ChatSubmission:

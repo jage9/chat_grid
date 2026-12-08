@@ -2,17 +2,10 @@
 
 from __future__ import annotations
 
-from ..names import CHAT_COMPOSE_MAX_LENGTH, CHAT_MESSAGE_MAX_LENGTH
+from ..names import CHAT_COMPOSE_MAX_LENGTH
 from pydantic import Field
 from typing import Literal
 from .common import BasePacket
-
-
-class ChatMessagePacket(BasePacket):
-    """Internal public delivery after canonical compose parsing."""
-
-    type: Literal["chat_message"]
-    message: str = Field(min_length=1, max_length=CHAT_MESSAGE_MAX_LENGTH)
 
 
 class ChatSubmitPacket(BasePacket):
@@ -34,14 +27,6 @@ class ChatSubmitResultPacket(BasePacket):
     message: str = ""
     private: bool = False
     action: bool = False
-
-
-class PrivateMessagePacket(BasePacket):
-    """Internal private delivery after canonical compose parsing."""
-
-    type: Literal["private_message"]
-    targetId: str = Field(min_length=1, max_length=128)
-    message: str = Field(min_length=1, max_length=CHAT_MESSAGE_MAX_LENGTH)
 
 
 class BroadcastChatMessagePacket(BasePacket):
