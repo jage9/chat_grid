@@ -720,3 +720,26 @@ async def test_pick_random_and_roll_set_the_result(world: World, monkeypatch):
     world.transport.clear()
     await use(world, owner, item)
     assert chat(world, owner)[-2:] == ["Picked blue.", "Rolled 12."]
+
+
+async def test_switch_setting_changes_the_item_like_an_edit(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    flip = {"kind": "switch_setting", "args": {"setting": "enabled", "state": "flip"}}
+    off = {"kind": "switch_setting", "args": {"setting": "enabled", "state": "off"}}
+    item = place(
+        world, owner, enabled=True, useTextOthers="", rules=[rule([flip, off, flip])]
+    )
+    before_version = item.version
+    world.transport.clear()
+    await use(world, owner, item)
+    # The widget's own use turns it off, then the rule flips, forces off, flips.
+    assert item.params["enabled"] is True
+    assert item.version > before_version
+    upserts = world.transport.packets_of_type(owner, ItemUpsertPacket)
+    assert upserts and upserts[-1].item.params["enabled"] is True
+
+    # A setting the item no longer offers is left alone.
+    broken = {"kind": "switch_setting", "args": {"setting": "title", "state": "on"}}
+    item.params["rules"] = [rule([broken], author=owner.user_id)]
+    await use(world, owner, item)
+    assert item.title != "True"

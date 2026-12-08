@@ -57,6 +57,7 @@ Rules let an item respond in new ways without a new item type. A rule reads "whe
   - **Say**: send text to the player who caused the rule, nearby players, the region or everyone, like use text. Text can include `{actor}`, `{item}`, `{result}`, `{description}` (the item's description) and `{var:name}`.
   - **Play sound**: play a library sound from the item.
   - **Set variable**: set a variable, or add to a number. The value can include placeholders.
+  - **Switch setting**: turn one of the item's own on/off settings on or off, or flip it, such as a radio's or widget's **Enabled**. The change goes through the same checks as an edit in the item's properties, and players see it right away.
   - **Wait**: pause 0.1 to 30 seconds before the next action. If the item or the rule changes or is deleted meanwhile, the rest of the rule doesn't run.
   - **Pick random**: pick one of a comma-separated list of choices. Later actions read it as `{result}`.
   - **Roll dice**: roll 1 to 10 dice of 2 to 100 sides. Later actions read the total as `{result}`.

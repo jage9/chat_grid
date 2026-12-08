@@ -2,6 +2,7 @@
 
 from typing import Any, cast
 import math
+import re
 
 from .item_catalog import (
     ITEM_TYPE_EDITABLE_PROPERTIES,
@@ -55,6 +56,21 @@ def editor_fields(item: WorldItem) -> list[dict]:
                 value = ",".join(str(entry) for entry in value)
             rows.append({"id": key, "value": value})
     return rows
+
+
+def _spoken(key: str) -> str:
+    """Read a camelCase key as words, as the web app does for unlabeled fields."""
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", key).lower()
+
+
+def switch_fields(item: WorldItem) -> list[dict[str, str]]:
+    """The item's editable on/off settings, as choices for a rule that switches one."""
+    metadata: dict[str, dict[str, Any]] = ITEM_TYPE_PROPERTY_METADATA.get(item.type, {})
+    return [
+        {"id": key, "label": str(metadata[key].get("label") or _spoken(key))}
+        for key in ITEM_TYPE_EDITABLE_PROPERTIES.get(item.type, ())
+        if metadata.get(key, {}).get("valueType") == "boolean"
+    ]
 
 
 def display_value(value: Any) -> str:
