@@ -6,8 +6,6 @@
     "type": "widget",
     "title": "wheel",
     "params": {
-      "useTextSelf": "You spin {item}.",
-      "useTextOthers": "{actor} spins {item}.",
       "ruleVariables": [
         {
           "name": "spaces",
@@ -24,6 +22,21 @@
           },
           "actions": [
             {
+              "kind": "say",
+              "args": {
+                "text": "You spin {item}.",
+                "who": "actor"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "{actor} spins {item}.",
+                "who": "others",
+                "where": "nearby"
+              }
+            },
+            {
               "kind": "wait",
               "args": {
                 "seconds": 3
@@ -39,14 +52,15 @@
               "kind": "say",
               "args": {
                 "text": "{result}",
-                "to": "actor"
+                "who": "actor"
               }
             },
             {
               "kind": "say",
               "args": {
                 "text": "{result}",
-                "to": "others"
+                "who": "others",
+                "where": "nearby"
               }
             }
           ],
@@ -64,8 +78,6 @@
     "type": "widget",
     "title": "Coin",
     "params": {
-      "useTextSelf": "You flip {item}.",
-      "useTextOthers": "{actor} flips {item}.",
       "ruleVariables": [
         {
           "name": "spaces",
@@ -82,6 +94,21 @@
           },
           "actions": [
             {
+              "kind": "say",
+              "args": {
+                "text": "You flip {item}.",
+                "who": "actor"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "{actor} flips {item}.",
+                "who": "others",
+                "where": "nearby"
+              }
+            },
+            {
               "kind": "wait",
               "args": {
                 "seconds": 3
@@ -97,14 +124,15 @@
               "kind": "say",
               "args": {
                 "text": "It lands on {result}.",
-                "to": "actor"
+                "who": "actor"
               }
             },
             {
               "kind": "say",
               "args": {
                 "text": "It lands on {result}.",
-                "to": "others"
+                "who": "others",
+                "where": "nearby"
               }
             }
           ],
@@ -121,8 +149,6 @@
     "type": "widget",
     "title": "Magic 8-ball",
     "params": {
-      "useTextSelf": "You shake {item}.",
-      "useTextOthers": "{actor} shakes {item}.",
       "ruleVariables": [
         {
           "name": "spaces",
@@ -139,6 +165,21 @@
           },
           "actions": [
             {
+              "kind": "say",
+              "args": {
+                "text": "You shake {item}.",
+                "who": "actor"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "{actor} shakes {item}.",
+                "who": "others",
+                "where": "nearby"
+              }
+            },
+            {
               "kind": "wait",
               "args": {
                 "seconds": 3
@@ -154,14 +195,15 @@
               "kind": "say",
               "args": {
                 "text": "The 8-ball says: {result}",
-                "to": "actor"
+                "who": "actor"
               }
             },
             {
               "kind": "say",
               "args": {
                 "text": "The 8-ball says: {result}",
-                "to": "others"
+                "who": "others",
+                "where": "nearby"
               }
             }
           ],
@@ -179,8 +221,6 @@
     "type": "widget",
     "title": "Dice",
     "params": {
-      "useTextSelf": "",
-      "useTextOthers": "",
       "useSound": "sounds/roll.ogg",
       "ruleVariables": [
         {
@@ -218,14 +258,15 @@
               "kind": "say",
               "args": {
                 "text": "You rolled {item}: {result}.",
-                "to": "actor"
+                "who": "actor"
               }
             },
             {
               "kind": "say",
               "args": {
                 "text": "{actor} rolled {item}: {result}.",
-                "to": "others"
+                "who": "others",
+                "where": "nearby"
               }
             }
           ],
@@ -261,14 +302,15 @@
               "kind": "say",
               "args": {
                 "text": "You turn {result} {item}.",
-                "to": "actor"
+                "who": "actor"
               }
             },
             {
               "kind": "say",
               "args": {
                 "text": "{actor} turns {result} {item}.",
-                "to": "others"
+                "who": "others",
+                "where": "nearby"
               }
             }
           ],
@@ -315,7 +357,7 @@
               "kind": "say",
               "args": {
                 "text": "This sign is blank.",
-                "to": "actor"
+                "who": "actor"
               }
             }
           ],
@@ -344,7 +386,7 @@
               "kind": "say",
               "args": {
                 "text": "{var:text}",
-                "to": "actor"
+                "who": "actor"
               }
             }
           ],

@@ -5,19 +5,18 @@ from __future__ import annotations
 from typing import Literal
 
 from .capabilities import ItemCapability, CapabilityActions
-from .use_text_capability import UseText
-from .helpers import parse_bool_like_or_none, toggle_bool_param
+from .helpers import parse_bool_like_or_none
 from ..item_types import ItemUseResult
 from ..protocol_models.items import WorldItem
 
 
 def switch_capability(
-    *, invalid: Literal["default", "reject"] = "default", toggle_on_use: bool = True
+    *, invalid: Literal["default", "reject"] = "default"
 ) -> ItemCapability:
     """Reuse switch behavior with an explicit policy for existing saved bool values.
 
-    With `toggle_on_use` off, a use changes nothing itself; the item's rules
-    decide what it does, as a widget's starting Switch rule does.
+    A use changes nothing itself; the item's rules decide what it does, such
+    as a Switch rule that flips `enabled`.
     """
     if invalid not in {"default", "reject"}:
         raise ValueError("Unknown switch validation policy.")
@@ -44,23 +43,7 @@ def switch_capability(
         },
         editable=("enabled",),
         validate=validate,
-        actions=CapabilityActions(
-            use_item=toggle_enabled if toggle_on_use else quiet_use
-        ),
-    )
-
-
-SWITCH_USE_TEXT = UseText("You turn {result} {item}.", "{actor} turns {result} {item}.")
-
-
-def toggle_enabled(item: WorldItem, nickname: str) -> ItemUseResult:
-    """Toggle the same accepted state for every switch-capable item; {result} is on or off."""
-    next_enabled = toggle_bool_param(item.params, "enabled", default=True)
-    return ItemUseResult(
-        self_message="",
-        others_message="",
-        updated_params={**item.params, "enabled": next_enabled},
-        result_text="on" if next_enabled else "off",
+        actions=CapabilityActions(use_item=quiet_use),
     )
 
 

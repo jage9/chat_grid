@@ -15,7 +15,14 @@ MAX_CHOICES_TEXT = 4000
 
 
 async def _say(ctx: RuleContext, args: Args) -> str | None:
-    return await ctx.engine.say(ctx, args["text"], args["to"])
+    return await ctx.engine.say(ctx, args["text"], args["who"], args["where"])
+
+
+def _audience(args: Args) -> str:
+    if args["who"] == "actor":
+        return "actor"
+    place = {"nearby": "nearby", "region": "in the region", "grid": "on the grid"}
+    return f"{args['who']} {place[args['where']]}"
 
 
 async def _play_sound(ctx: RuleContext, args: Args) -> str | None:
@@ -93,15 +100,24 @@ KINDS = (
                 "default": "",
             },
             {
-                "id": "to",
-                "label": "To",
-                "tooltip": "Actor sends only to the person who caused the rule. Others sends to everyone this item's use text reaches except that person. Nearby, region and everyone work like use text.",
+                "id": "who",
+                "label": "Who",
+                "tooltip": "Actor reads it alone: the person who caused the rule. Others reaches everyone in range except that person. Everyone includes them.",
                 "valueType": "list",
-                "options": ["actor", "others", "nearby", "region", "everyone"],
+                "options": ["actor", "others", "everyone"],
+                "default": "everyone",
+            },
+            {
+                "id": "where",
+                "label": "Where",
+                "tooltip": "Nearby reaches players within this item's sound range. Region reaches players in the same named region, or nearby players outside any region. Grid reaches the whole grid.",
+                "valueType": "list",
+                "options": ["nearby", "region", "grid"],
                 "default": "nearby",
+                "visibleWhen": {"who": "!actor"},
             },
         ),
-        describe=lambda args: f"say to {args['to']}: {args['text']}",
+        describe=lambda args: f"say to {_audience(args)}: {args['text']}",
         run=_say,
     ),
     RuleKind(

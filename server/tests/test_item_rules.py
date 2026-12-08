@@ -43,8 +43,8 @@ def usable_rules(owner) -> list[dict]:
     return validate_rules([rule([say("Used.", "actor")], author=owner.user_id)])
 
 
-def say(text: str, to: str = "nearby") -> dict:
-    return {"kind": "say", "args": {"text": text, "to": to}}
+def say(text: str, who: str = "everyone", where: str = "nearby") -> dict:
+    return {"kind": "say", "args": {"text": text, "who": who, "where": where}}
 
 
 async def use(world: World, actor, item) -> ItemActionResultPacket:
@@ -370,7 +370,7 @@ async def test_watcher_sees_trace_and_rules_of_authors_without_permission_skip(
                 rule_id="b",
                 conditions=[{"kind": "is_owner", "negate": True}],
             ),
-            rule([say("hello", to="actor")], rule_id="c"),
+            rule([say("hello", who="actor")], rule_id="c"),
         ],
     )
     item.title = "Bell"
@@ -406,7 +406,7 @@ async def test_rule_removed_while_an_earlier_rule_runs_does_not_run(
         owner,
         rules=[
             rule([say("first")], rule_id="a"),
-            rule([say("second", to="actor")], rule_id="b"),
+            rule([say("second", who="actor")], rule_id="b"),
         ],
     )
     runtime = world.server.item_runtime
@@ -458,7 +458,7 @@ async def test_deleting_or_restoring_stops_a_running_firing(world: World, monkey
         item = place(
             world,
             owner,
-            rules=[rule([say("first"), say("after", to="actor")], rule_id=stop)],
+            rules=[rule([say("first"), say("after", who="actor")], rule_id=stop)],
         )
         release = await _hold_first_say(world, monkeypatch)
         world.transport.clear()

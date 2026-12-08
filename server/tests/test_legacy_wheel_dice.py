@@ -59,7 +59,7 @@ def test_saved_wheels_and_dice_become_rule_presets(tmp_path: Path) -> None:
     ball = items["ball"]
     assert ball.type == "widget" and ball.version == 7
     assert [entry["id"] for entry in ball.params["rules"]] == ["spin"]
-    assert ball.params["useTextSelf"] == "You shake {item}."
+    assert "useTextSelf" not in ball.params
     assert ball.params["ruleVariables"][0] == {
         "name": "spaces",
         "valueType": "text",
@@ -67,15 +67,18 @@ def test_saved_wheels_and_dice_become_rule_presets(tmp_path: Path) -> None:
         "shown": True,
     }
     spin = ball.params["rules"][0]
-    assert [part["kind"] for part in spin["actions"]] == [
-        "wait",
-        "pick_random",
-        "say",
-        "say",
+    # The old use text announces the spin before the wait, then the result follows.
+    assert [
+        (part["kind"], part["args"].get("text"), part["args"].get("who"))
+        for part in spin["actions"]
+    ] == [
+        ("say", "You shake {item}.", "actor"),
+        ("say", "{actor} shakes {item}.", "others"),
+        ("wait", None, None),
+        ("pick_random", None, None),
+        ("say", "The 8-ball says: {result}", "actor"),
+        ("say", "The 8-ball says: {result}", "others"),
     ]
-    assert {part["args"]["text"] for part in spin["actions"][2:]} == {
-        "The 8-ball says: {result}"
-    }
     assert "spaces" not in ball.params and "resultText" not in ball.params
 
     dice = items["d20"]
@@ -88,7 +91,7 @@ def test_saved_wheels_and_dice_become_rule_presets(tmp_path: Path) -> None:
         "You toss {item}: {result}.",
         "{actor} tosses {item}: {result}.",
     ]
-    assert dice.params["useTextSelf"] == "" and dice.params["useTextOthers"] == ""
+    assert "useTextSelf" not in dice.params
 
 
 async def test_a_converted_wheel_spins_and_opens_its_rules(make_world, tmp_path: Path):

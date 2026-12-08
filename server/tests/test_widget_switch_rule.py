@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
-from app.item_service import ItemService
 from app.protocol_models.items import ItemUpsertPacket
 
 from .conftest import World
@@ -63,60 +61,3 @@ async def test_a_setting_condition_lets_rules_differ_by_state(world: World):
     widget.params["enabled"] = False
     await use(world, actor, widget)
     assert chat(world, actor) == ["Still lit."]
-
-
-def record(item_id: str, params: dict) -> dict:
-    return {
-        "id": item_id,
-        "type": "widget",
-        "title": item_id,
-        "x": 1,
-        "y": 1,
-        "z": 0,
-        "createdBy": "owner",
-        "createdAt": 1,
-        "updatedAt": 1,
-        "version": 3,
-        "params": params,
-    }
-
-
-def test_saved_widgets_move_their_switching_into_a_rule(tmp_path: Path):
-    own = {"id": "own", "when": {"kind": "used"}, "conditions": [], "actions": []}
-    state_file = tmp_path / "items.json"
-    state_file.write_text(
-        json.dumps(
-            [
-                record(
-                    "lamp",
-                    {
-                        "switchOnUse": True,
-                        "useTextSelf": "You press {item}: {result}.",
-                        "useTextOthers": "{actor} presses {item}.",
-                        "rules": [own],
-                    },
-                ),
-                record("old", {"useTextSelf": "You turn {result} {item}."}),
-                record("ball", {"switchOnUse": False, "useTextSelf": "You shake it."}),
-            ]
-        ),
-        encoding="utf-8",
-    )
-    items = ItemService(state_file=state_file).items
-
-    lamp = items["lamp"]
-    assert "switchOnUse" not in lamp.params
-    assert [entry["id"] for entry in lamp.params["rules"]] == ["switch", "own"]
-    says = [
-        part["args"]["text"]
-        for part in lamp.params["rules"][0]["actions"]
-        if part["kind"] == "say"
-    ]
-    assert says == ["You press {item}: {result}.", "{actor} presses {item}."]
-    assert lamp.params["useTextSelf"] == "" and lamp.params["useTextOthers"] == ""
-
-    assert [entry["id"] for entry in items["old"].params["rules"]] == ["switch"]
-
-    ball = items["ball"]
-    assert "switchOnUse" not in ball.params and ball.params["rules"] == []
-    assert ball.params["useTextSelf"] == "You shake it."

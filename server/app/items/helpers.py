@@ -35,13 +35,6 @@ def parse_bool_like_or_none(value: object) -> bool | None:
     return None
 
 
-def toggle_bool_param(params: dict, key: str, *, default: bool = True) -> bool:
-    """Toggle a bool-like item param key and return the next value."""
-
-    current = parse_bool_like(params.get(key), default=default)
-    return not current
-
-
 def keep_only_known_params(params: dict, allowed_keys: tuple[str, ...]) -> dict:
     """Return a copy containing only explicitly allowed item param keys."""
 

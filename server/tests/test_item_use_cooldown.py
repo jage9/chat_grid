@@ -74,6 +74,8 @@ async def test_radio_use_toggles_enabled(
     await server._handle_message(
         client, json.dumps({"type": "item_use", "itemId": item.id})
     )
+    # The radio's Switch rule flips it once the use is accepted.
+    await server.item_runtime.rules.settle()
     assert item.params.get("enabled") is False
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
 
@@ -81,6 +83,7 @@ async def test_radio_use_toggles_enabled(
     await server._handle_message(
         client, json.dumps({"type": "item_use", "itemId": item.id})
     )
+    await server.item_runtime.rules.settle()
     assert item.params.get("enabled") is True
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
 

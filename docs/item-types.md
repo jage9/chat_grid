@@ -10,7 +10,7 @@ Sign text and board messages are saved with the item. Duplicates have independen
 
 ## Widget switching
 
-A plain widget starts with no rules, so using it does nothing until you give it some. The **Switch** preset is a widget with a **Switch** rule: when used, it flips **On** (saved as `enabled`) and tells the user and others nearby that it turned on or off. A widget's emitted sound plays while it is on and stops when it is off. Its **Use sound** is separate: a one-shot that plays on every use, whichever way it switches. Edit the Switch rule to change its wording or add conditions, or delete it so using the widget no longer switches it. To play different sounds for on and off, give each state its own rule with a **Setting** condition and **Play sound**. Widgets saved before rules did the switching load with the Switch rule, using their own use text as its wording.
+A plain widget starts with no rules, so using it does nothing until you give it some. The **Switch** preset is a widget with a **Switch** rule: when used, it flips **On** (saved as `enabled`) and tells the user and others nearby that it turned on or off. A widget's emitted sound plays while it is on and stops when it is off. Its **Use sound** is separate: a one-shot that plays on every use, whichever way it switches. Edit the Switch rule to change its wording or add conditions, or delete it so using the widget no longer switches it. To play different sounds for on and off, give each state its own rule with a **Setting** condition and **Play sound**. Widgets have no use text of their own; rules say everything a widget reports. Use text saved on older widgets is ignored.
 
 ## Widget dimensions
 
@@ -26,13 +26,13 @@ Duplicate here is available to users with item creation permission for every gro
 
 ## Use text and who hears it
 
-Widgets, radios and teleporters have editable use text. **Use text (you)** is what the user reads. **Use text (others)** is what other players read. New and saved items start with the type's own wording, so the fields show working examples, and each field's help repeats its default.
+Teleporters have editable use text. Widgets and radios report through their rules instead. **Use text (you)** is what the user reads. **Use text (others)** is what other players read. New and saved items start with the type's own wording, so the fields show working examples, and each field's help repeats its default.
 
-Templates can include `{actor}` for the user's name, `{item}` for the item's name and `{result}` for the outcome: `on` or `off` for widgets and radios, and a teleporter's destination. Other text in braces stays as written. Each template holds up to 255 characters.
+Templates can include `{actor}` for the user's name, `{item}` for the item's name and `{result}` for the teleporter's destination. Other text in braces stays as written. Each template holds up to 255 characters.
 
 Leave **Use text (others)** empty to keep uses private to the user.
 
-**Who hears it** chooses the other players who read the use text. It starts as **Nearby**, except on the radio, which starts as **Everyone**:
+**Who hears it** chooses the other players who read the use text. It starts as **Nearby**:
 
 - **Nearby** reaches players within the item's sound range, measured to the nearest square of a broad item or from the carrier of a held item. These are the players who hear its use sound.
 - **Region** reaches players who share a named region with the item. Outside every region it reaches nearby players.
@@ -59,7 +59,7 @@ Rules let an item respond in new ways without a new item type. A rule reads "whe
   - **Once per person**: once per visit (until logout), once every so many minutes, or ever. A turn is used only when the rule's actions run.
   - **Is owner**: the player owns the item.
 - **Actions** run in order.
-  - **Say**: send text to the player who caused the rule (**actor**), to everyone the item's use text reaches except that player (**others**), or to nearby players, the region or everyone, like use text. Text can include `{actor}`, `{item}`, `{result}`, `{description}` (the item's description) and `{var:name}`.
+  - **Say**: send text. **Who** chooses the readers: **actor** is only the player who caused the rule, **others** is everyone in range except that player and **everyone**, the default, includes them. **Where** sets the range for others and everyone: **nearby** players within the item's sound range (its emit range), the **region** the item is in (nearby players outside every region) or the whole **grid**. Where is not offered for actor. Each reader gets the line once. Text can include `{actor}`, `{item}`, `{result}`, `{description}` (the item's description) and `{var:name}`.
   - **Play sound**: play a library sound from the item. **Volume** is a percent of the sound's library volume, 100 by default.
   - **Set variable**: set a variable, or add to a number. The value can include placeholders.
   - **Switch setting**: turn one of the item's own on/off settings on or off, or flip it, such as a radio's **Enabled** or a widget's **On**. The change goes through the same checks as an edit in the item's properties, and players see it right away. Later actions read the new state, `on` or `off`, as `{result}`.
@@ -143,7 +143,7 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
   - `directional=true`
 
 ### Use
-- `use` toggles `enabled` on/off and tells nearby players, using the radio's use text.
+- `use` runs the radio's starting **Switch** rule: it flips `enabled`, tells the user privately and tells everyone else on the grid. Edit the rule to change its wording or reach. Radios saved before this rule existed gain it when the grid loads, using their old use text.
 - `secondary use` reports now-playing metadata (`Playing <song> from <station>`), or `<title> is off` when disabled.
 - A radio with a playlist offers Next station or track, Previous station or track, Repeat, and Shuffle in its item actions. These are shared controls for anyone who can operate the radio. Other radios can use the same playlist with their own selections.
 
@@ -219,7 +219,7 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
   - `emitLoopDelay=0`
 
 ### Use
-- `use` toggles `enabled` on/off, reports it with the widget's use text, and plays `useSound` when configured.
+- `use` runs the widget's rules and plays `useSound` when configured. A plain widget has no rules; the Switch preset's rule toggles `enabled`.
 
 ### Validation
 - `enabled`: boolean or on/off style input

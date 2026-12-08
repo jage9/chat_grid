@@ -1,4 +1,4 @@
-"""Use text templates and who hears an item's use messages."""
+"""Use text templates and who hears a teleporter's use messages."""
 
 from __future__ import annotations
 
@@ -36,78 +36,81 @@ def place(world: World, actor, item_type: str, **params):
     return item
 
 
-async def test_default_switch_text_reaches_only_nearby_players(world: World):
-    actor = world.join("Switcher", x=20, y=20)
+def teleporter(world: World, actor, **params):
+    return place(world, actor, "teleporter", destination="25, 20, 0", **params)
+
+
+async def test_default_text_reaches_only_nearby_players(world: World):
+    actor = world.join("Traveller", x=20, y=20)
     nearby = world.join("Near", x=22, y=20)
     distant = world.join("Far", x=0, y=0)
-    radio = place(world, actor, "radio_station", useTextScope="nearby")
+    pad = teleporter(world, actor)
     world.transport.clear()
 
-    result = await use(world, actor, radio)
+    result = await use(world, actor, pad)
 
-    assert result.message == "You turn off radio."
-    assert chat(world, nearby) == ["Switcher turns off radio."]
+    assert result.message == "You teleport to 25, 20, 0."
+    assert chat(world, nearby) == ["Traveller teleports to 25, 20, 0."]
     assert chat(world, distant) == []
 
 
 async def test_custom_text_renders_known_placeholders_only(world: World):
-    actor = world.join("Switcher", x=20, y=20)
+    actor = world.join("Traveller", x=20, y=20)
     nearby = world.join("Near", x=21, y=20)
-    radio = place(
+    pad = teleporter(
         world,
         actor,
-        "radio_station",
-        useTextScope="nearby",
-        useTextSelf="{actor} flips {item}: {result} {missing} {item.__class__}",
-        useTextOthers="{actor} flipped {item}",
+        useTextSelf="{actor} uses {item}: {result} {missing} {item.__class__}",
+        useTextOthers="{actor} vanished",
     )
     world.transport.clear()
 
-    result = await use(world, actor, radio)
+    result = await use(world, actor, pad)
 
-    assert result.message == "Switcher flips radio: off {missing} {item.__class__}"
-    assert chat(world, nearby) == ["Switcher flipped radio"]
+    assert result.message == (
+        "Traveller uses Teleporter: 25, 20, 0 {missing} {item.__class__}"
+    )
+    assert chat(world, nearby) == ["Traveller vanished"]
 
 
 async def test_everyone_and_region_scopes(world: World):
-    actor = world.join("Switcher", x=20, y=20)
+    actor = world.join("Traveller", x=20, y=20)
     distant = world.join("Far", x=0, y=0)
-    radio = place(world, actor, "radio_station", useTextScope="everyone")
+    pad = teleporter(world, actor, useTextScope="everyone")
     world.transport.clear()
-    await use(world, actor, radio)
-    assert chat(world, distant) == ["Switcher turns off radio."]
+    await use(world, actor, pad)
+    assert chat(world, distant) == ["Traveller teleports to 25, 20, 0."]
 
     hall = NamedRegion(
         id="hall", name="Hall", floorZ=0, startX=0, startY=0, endX=40, endY=20
     )
     world.server.region_service._store_region(hall)
     outside = world.join("Outside", x=20, y=30)
-    radio.params["useTextScope"] = "region"
+    other = world.join("Other", x=20, y=20)
+    pad.params["useTextScope"] = "region"
     world.server.item_runtime.item_last_use_ms.clear()
     world.transport.clear()
-    await use(world, actor, radio)
-    assert chat(world, distant) == ["Switcher turns on radio."]
+    await use(world, other, pad)
+    assert chat(world, distant) == ["Other teleports to 25, 20, 0."]
     assert chat(world, outside) == []
 
 
 async def test_empty_others_text_keeps_a_use_private(world: World):
-    actor = world.join("Switcher", x=20, y=20)
+    actor = world.join("Traveller", x=20, y=20)
     nearby = world.join("Near", x=21, y=20)
-    radio = place(
-        world, actor, "radio_station", useTextScope="nearby", useTextOthers=""
-    )
+    pad = teleporter(world, actor, useTextOthers="")
     world.transport.clear()
 
-    result = await use(world, actor, radio)
+    result = await use(world, actor, pad)
 
-    assert result.message == "You turn off radio."
+    assert result.message == "You teleport to 25, 20, 0."
     assert chat(world, nearby) == []
 
 
 def test_use_text_fields_are_validated(world: World):
     actor = world.join("Builder")
-    item = world.server.item_service.default_item(actor, "widget")
-    handler = get_item_type_handler("widget")
+    item = world.server.item_service.default_item(actor, "teleporter")
+    handler = get_item_type_handler("teleporter")
     with pytest.raises(ValueError):
         handler.validate_update(item, {**item.params, "useTextScope": "floor"})
     with pytest.raises(ValueError):
@@ -120,11 +123,22 @@ def test_use_text_fields_are_validated(world: World):
     )
 
 
-async def test_radio_use_text_reaches_everyone_by_default(world: World):
-    actor = world.join("Listener", x=20, y=20)
-    distant = world.join("Far", x=0, y=0)
-    radio = place(world, actor, "radio_station")
-    assert radio.params["useTextScope"] == "everyone"
+async def test_old_use_text_saved_on_a_widget_is_not_read(world: World):
+    from . import test_item_rules as rules
+
+    actor = world.join("Builder", x=20, y=20)
+    nearby = world.join("Near", x=21, y=20)
+    widget = rules.place(
+        world,
+        actor,
+        useTextSelf="Old self text.",
+        useTextOthers="Old others text.",
+        rules=[rules.rule([rules.say("Rule.", "actor")])],
+    )
     world.transport.clear()
-    await use(world, actor, radio)
-    assert chat(world, distant) != []
+
+    result = await rules.use(world, actor, widget)
+
+    assert result.ok and result.message == ""
+    assert chat(world, actor) == ["Rule."]
+    assert chat(world, nearby) == []

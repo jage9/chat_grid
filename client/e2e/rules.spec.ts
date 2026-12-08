@@ -35,8 +35,8 @@ async function startRule(page: Page) {
   await expect(status(page)).toHaveText('Edit rule. Enabled, on');
 }
 
-/** In a new rule draft, add "say <text>" and save it. */
-async function finishSayRule(page: Page, text: string, variable?: string) {
+/** In a new rule draft, add "say <text>" to the actor or to everyone nearby, and save it. */
+async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone', variable?: string) {
   for (const _ of [1, 2, 3]) await page.keyboard.press('ArrowDown');
   await expect(status(page)).toHaveText('Add action');
   await page.keyboard.press('Enter');
@@ -57,6 +57,17 @@ async function finishSayRule(page: Page, text: string, variable?: string) {
   }
   await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText(saved);
+  await page.keyboard.press('ArrowDown');
+  await expect(status(page)).toHaveText('Who, everyone');
+  if (who === 'actor') {
+    await page.keyboard.press('ArrowLeft');
+    await expect(status(page)).toHaveText('others');
+    await page.keyboard.press('ArrowLeft');
+    await expect(status(page)).toHaveText('actor');
+  }
+  // Where reaches nobody else when only the actor reads it, so it is not offered.
+  await page.keyboard.press('ArrowDown');
+  await expect(status(page)).toHaveText(who === 'actor' ? 'Remove' : 'Where, nearby');
   await page.keyboard.press('Escape');
   await expect(status(page)).toHaveText('Add action');
   for (const _ of [1, 2]) await page.keyboard.press('ArrowDown');
@@ -80,32 +91,18 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   await builder.keyboard.press('Enter');
   await expect(status(builder)).toHaveText(/^You placed Magic 8-ball/);
 
-  // Use text offers the same variables from its command menu.
-  await builder.keyboard.press('o');
-  await pressUntil(builder, 'u', /^Use text [(]you[)]/);
-  await builder.keyboard.press('Enter');
-  await expect(status(builder)).toContainText('Edit Use text (you)');
-  await builder.keyboard.press('End');
-  await builder.keyboard.press('Shift+F10');
-  await expect(status(builder)).toContainText('Variables');
-  await builder.keyboard.press('Enter');
-  await expect(status(builder)).toHaveText('actor inserted.');
-  await builder.keyboard.press('Escape');
-  await builder.keyboard.press('Escape');
-  await expect(builder.locator('#gameCanvas')).toBeFocused();
-
   // The other admin starts a rule before the builder saves one.
   await openRules(other);
   await startRule(other);
   await openRules(builder);
   await startRule(builder);
-  await finishSayRule(builder, 'The ball glows for ', 'actor');
-  await expect(status(builder)).toContainText('When used, say to nearby: The ball glows for {actor}');
+  await finishSayRule(builder, 'The ball glows for ', 'actor', 'actor');
+  await expect(status(builder)).toContainText('When used, say to actor: The ball glows for {actor}');
 
-  await finishSayRule(other, 'Ask again.');
+  await finishSayRule(other, 'Ask again.', 'everyone');
   await expect(status(other)).toHaveText('Item changed. Review and retry.');
   await other.keyboard.press('Enter');
-  await expect(status(other)).toContainText('When used, say to nearby: Ask again.');
+  await expect(status(other)).toContainText('When used, say to everyone nearby: Ask again.');
   // Both attempts sent the same save action; the grid alone decided the first was stale.
   expect(otherApp.sent('item_interaction').filter(packet => (packet.action as { id: string }).id === 'rules.save')).toHaveLength(2);
 
