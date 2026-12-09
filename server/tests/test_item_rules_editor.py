@@ -417,3 +417,73 @@ async def test_parts_and_variables_move_from_their_actions_menu(world: World):
     assert moved.view.focus == "var:0"
     await editor.choose("Save variables")
     assert [v["name"] for v in item.params["ruleVariables"]] == names[::-1]
+
+
+async def test_pick_memory_restarts_only_when_its_rule_actions_change(world: World):
+    from app.item_rules.model import set_shown_variable
+
+    from .test_item_rules import rule, say
+
+    owner = world.join("Owner", x=20, y=20)
+
+    def pick(choices: str) -> dict:
+        return {
+            "kind": "pick_random",
+            "args": {"choices": choices, "mode": "sequential"},
+        }
+
+    letters = "a, b, c, d, e"
+    item = place(
+        world,
+        owner,
+        useTextOthers="",
+        ruleVariables=[
+            {"name": "list", "valueType": "text", "initial": "x, y", "shown": True}
+        ],
+        rules=[
+            rule(
+                [
+                    pick(letters),
+                    say("first {result}"),
+                    pick("{var:list}"),
+                    say("second {result}"),
+                ]
+            ),
+            rule([pick(letters), say("other {result}")], rule_id="r2"),
+        ],
+    )
+
+    async def heard() -> list[str]:
+        world.transport.clear()
+        await use(world, owner, item)
+        return chat(world, owner)
+
+    assert await heard() == ["first a", "second x", "other a"]
+    # The second pick now offers the same choices, so it starts over behind the first.
+    set_shown_variable(item, "list", letters)
+    assert await heard() == ["first b", "second a", "other b"]
+
+    editor = Editor(world, owner, item)
+    await editor.open()
+    # An unrelated variable edit keeps every rule's place.
+    await editor.choose("Variables")
+    await editor.choose("list")
+    await editor.type_into("Starting value", "z")
+    await editor.send(editor.view.back)
+    await editor.choose("Save variables")
+    assert await heard() == ["first c", "second b", "other c"]
+
+    # Swapping the two picks, each with its say, starts both over.
+    await editor.choose("1.")
+    await editor.choose("Edit")
+    for index in (2, 1, 3, 2):
+        row = next(r for r in editor.view.rows if r.id == f"actions:{index}")
+        assert (await editor.send(next(e for e in row.menu if e.id == "up").action)).ok
+    await editor.choose("Save rule")
+    assert await heard() == ["second a", "first a", "other d"]
+
+    # Saving the other rule unchanged keeps its place.
+    await editor.choose("2.")
+    await editor.choose("Edit")
+    await editor.choose("Save rule")
+    assert (await heard())[-1] == "other e"

@@ -235,7 +235,6 @@ class TransientAcoustics:
                 x -= 1
         radius = float(event.range or self.server.hearing_radius)
         bounds = Bounds(x, y, z, x, y, z)
-        floors: tuple[float, ...] = ()
         zone: str | None = event.acousticZoneId
         if isinstance(event, (ItemUseSoundPacket, ItemClockAnnouncePacket)):
             item = self.server.items.get(event.itemId)
@@ -245,14 +244,13 @@ class TransientAcoustics:
                     source.enclosure is not None for source in item_sources(item)
                 )
                 if not owns_zone:
-                    bounds, floors = item_source_bounds(item)
+                    bounds = item_source_bounds(item)
                     zone = None
         return WorldAudioSource(
             sound_source_id(event.playbackId),
             event.playbackId,
             bounds,
             radius,
-            floors,
             zone,
         )
 

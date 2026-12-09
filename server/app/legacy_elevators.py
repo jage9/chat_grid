@@ -4,8 +4,10 @@ Elevators used to be an item type. Saves and checkpoints made before they
 moved into World Builder still hold them as item records; this takes those
 records out of the items and returns them as elevators, keeping their name,
 stops, timing, sound settings and last landing. Each legacy stop height is
-placed at the elevator item's x and y. Running it again finds nothing to do.
-Remove it once no such saves remain.
+placed at the elevator item's x and y. A record that cannot convert stays
+among the items, unchanged, so a later start can try again. Running it again
+after everything converted finds nothing to do. Remove it once no such saves
+remain.
 """
 
 from __future__ import annotations
@@ -85,8 +87,9 @@ def convert_legacy_elevators(
 ) -> tuple[list[Any], list[Any], list[str]]:
     """Move saved elevator items into the elevator list.
 
-    Returns the remaining item records, the elevators with any converted ones
-    added, and a description of each elevator that could not be converted.
+    Returns the remaining item records, which keep every elevator that could
+    not be converted, the elevators with the converted ones added, and a
+    description of each elevator that could not be converted.
     """
     legacy = [r for r in items if isinstance(r, dict) and r.get("type") == "elevator"]
     if not legacy:
@@ -94,6 +97,7 @@ def convert_legacy_elevators(
     remaining = [
         r for r in items if not (isinstance(r, dict) and r.get("type") == "elevator")
     ]
+    kept = []
     result = list(elevators)
     taken = {
         (stop["x"], stop["y"], stop["z"])
@@ -114,16 +118,16 @@ def convert_legacy_elevators(
             if places & taken:
                 raise ValueError("another elevator already stops on the same square")
         except (KeyError, TypeError, ValueError) as exc:
-            problem = (
+            problems.append(
                 f"Elevator {title} at {record.get('x')}, {record.get('y')} could not be "
-                f"moved into World Builder because {exc}. Recreate it from World Builder."
+                f"moved into World Builder because {exc}. Its saved record is kept "
+                "and converts on the next start once that is fixed."
             )
-            LOGGER.warning(problem)
-            problems.append(problem)
+            kept.append(record)
             continue
         taken |= places
         known.add(elevator.id)
         result.append(
             elevator.model_dump(mode="json", exclude={"live", "sortKey", "listEntry"})
         )
-    return remaining, result, problems
+    return remaining + kept, result, problems

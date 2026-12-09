@@ -1,7 +1,6 @@
 """Variable widget bounds through normal editing, carrying and persistence."""
 
 import json
-from dataclasses import replace
 
 import pytest
 
@@ -9,37 +8,24 @@ from app.builder_authoring import revision
 from app.item_geometry import item_bounds, move_item, nearest_item_cell
 from app.item_service import ItemService
 from app.item_targets import items_at_position, nearby_items
-from app.item_type_handlers import ITEM_TYPE_HANDLERS
 from app.models import ItemActionResultPacket
 
 
-def test_exact_cell_queries_preserve_sparse_offsets_rectangles_and_package_floors(
-    world, monkeypatch
-):
+def test_exact_cell_queries_preserve_sparse_offsets_and_rectangles(world):
     actor = world.join("Walker", x=5, y=5)
     service = world.server.item_service
     sparse = service.default_item(actor, "whiteboard")
     sparse.occupiedOffsets = [{"x": -2, "y": 1}, {"x": 3, "y": -1}]
     rectangle = service.default_item(actor, "widget")
     rectangle.endX, rectangle.endY, rectangle.endZ = 7, 6, 2
-    # A package that serves several floors from one square.
-    monkeypatch.setitem(
-        ITEM_TYPE_HANDLERS,
-        "radio_station",
-        replace(
-            ITEM_TYPE_HANDLERS["radio_station"], occupied_elevations=lambda _: (0, 40)
-        ),
-    )
-    shaft = service.default_item(actor, "radio_station")
-    items = [sparse, rectangle, shaft]
+    items = [sparse, rectangle]
     cases = [
         ((3, 6, 0), [sparse]),
         ((8, 4, 0), [sparse]),
-        ((5, 5, 0), [rectangle, shaft]),
+        ((5, 5, 0), [rectangle]),
         ((7, 6, 2), [rectangle]),
         ((5, 5, 1), [rectangle]),
-        ((5, 5, 40), [shaft]),
-        ((5, 5, 39), []),
+        ((5, 5, 3), []),
     ]
     for (x, y, z), expected in cases:
         actor.x, actor.y, actor.z = x, y, z
@@ -53,30 +39,6 @@ def test_exact_cell_queries_preserve_sparse_offsets_rectangles_and_package_floor
         assert [
             item for item in items if nearest_item_cell(item, x, y, z) == (x, y)
         ] == expected
-
-
-def test_distant_item_queries_skip_package_elevation_callbacks(world, monkeypatch):
-    actor = world.join("Walker", x=2, y=3)
-    service = world.server.item_service
-    near = service.default_item(actor, "widget")
-    far = [
-        near.model_copy(update={"id": f"far-{x}", "x": x, "endX": x + 2})
-        for x in range(20, 148)
-    ]
-    projected = []
-
-    def elevations(item):
-        projected.append(item.id)
-        return (0,)
-
-    monkeypatch.setitem(
-        ITEM_TYPE_HANDLERS,
-        "widget",
-        replace(ITEM_TYPE_HANDLERS["widget"], occupied_elevations=elevations),
-    )
-    for _ in range(2):
-        assert nearby_items([*far, near], actor, on_incline=False) == [near]
-    assert projected == [near.id, near.id]
 
 
 async def action(world, actor, packet):

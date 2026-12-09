@@ -52,7 +52,6 @@ class ItemTypeHandler:
     secondary_use: Callable[[WorldItem, str], ItemUseResult] | None = None
     hydrate: Hydrate | None = None
     hydrate_placement: HydratePlacement | None = None
-    occupied_elevations: Callable[[WorldItem], tuple[int, ...]] | None = None
     variable_bounds: bool = False
     inspect_properties: tuple[str, ...] = ()
     legacy_sound_link: LegacySoundLink | None = None

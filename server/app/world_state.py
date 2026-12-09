@@ -100,6 +100,8 @@ class WorldStateStore:
             state_file.parent / "world-generations" if state_file else None
         )
         self.datasets: dict[str, WorldDataset] = {}
+        # Checkpoints left unmigrated because an elevator in them could not convert.
+        self.migration_issues: list[str] = []
         self._listing_cache: dict[str, tuple[tuple, dict]] = {}
         self.source_grid = ""
         self.world_config: dict = {}
@@ -384,6 +386,22 @@ class WorldStateStore:
 
     def _migrate_checkpoint(self, directory: Path) -> None:
         manifest, data = self._read(directory.name)
+        # An elevator that could not convert keeps the checkpoint as it was.
+        stuck = [
+            record
+            for record in cast(list, data.get("items", []))
+            if isinstance(record, dict) and record.get("type") == "elevator"
+        ]
+        if stuck:
+            _, _, problems = convert_legacy_elevators(
+                stuck, cast(list, data.get("elevators", []))
+            )
+            label = manifest.get("label") or directory.name
+            for problem in problems:
+                issue = f"In checkpoint {label}: {problem}"
+                LOGGER.warning(issue)
+                self.migration_issues.append(issue)
+            return
         checksums = _checksums(data)
         if checksums == manifest["checksums"]:
             return
@@ -580,6 +598,8 @@ class WorldStateStore:
                 geometry = PlatformService(state_file=None)
                 geometry.restore_state(normalized["platforms"])
                 for item in cast(list[dict], normalized.get("items", [])):
+                    if item["type"] == "elevator":
+                        continue  # Waiting to convert; World issues report it.
                     if (
                         get_item_type_handler(item["type"]).hydrate_placement
                         is not None
