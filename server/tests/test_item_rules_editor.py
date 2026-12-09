@@ -121,6 +121,7 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
         "Wait",
         "Pick",
         "Random number",
+        "Create item",
         "Teleport",
         "Choose",
         "Ask",

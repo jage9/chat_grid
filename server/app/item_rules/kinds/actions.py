@@ -22,6 +22,8 @@ MAX_WAIT_SECONDS = 30
 MAX_DICE = 100
 MAX_SIDES = 1_000_000
 MAX_CHOICES_TEXT = 4000
+# Copies one Create item action may make at once.
+MAX_CREATED = 20
 
 
 async def _say(ctx: RuleContext, args: Args) -> str | None:
@@ -37,6 +39,12 @@ def _audience(args: Args) -> str:
 
 async def _teleport(ctx: RuleContext, args: Args) -> str | None:
     return await ctx.engine.teleport(ctx, args["destination"], args["style"])
+
+
+async def _create_item(ctx: RuleContext, args: Args) -> str | None:
+    return await ctx.engine.create_items(
+        ctx, args["source"], args["destination"], int(args["quantity"])
+    )
 
 
 async def _play_sound(ctx: RuleContext, args: Args) -> str | None:
@@ -406,6 +414,61 @@ KINDS = (
             f"pick {args['count']} from {args['minimum']} to {args['sides']}"
         ),
         run=_roll,
+    ),
+    RuleKind(
+        kind="create_item",
+        role="action",
+        label="Create item",
+        help=(
+            "Give the person new copies of an item in the world, such as a ticket "
+            "or a key. They own the copies. If none can be created, they are told "
+            "why and the rule stops."
+        ),
+        needs_actor=True,
+        stops_rule=True,
+        fields=(
+            {
+                "id": "source",
+                "label": "Source",
+                "tooltip": (
+                    "The item to copy, which you must own. Later changes to it "
+                    "affect only later copies. Choose from what you hold and the item list."
+                ),
+                "valueType": "text",
+                "choicesFrom": "items",
+                "maxLength": 64,
+                "default": "",
+            },
+            {
+                "id": "destination",
+                "label": "Destination",
+                "tooltip": (
+                    "Inventory puts the copies in the person's hands, and any that "
+                    "don't fit at their feet. The other choices set them down on "
+                    "the person's square or this item's square."
+                ),
+                "valueType": "list",
+                "options": ["inventory", "actor_square", "item_square"],
+                "default": "inventory",
+            },
+            {
+                "id": "quantity",
+                "label": "Quantity",
+                "tooltip": f"How many copies to create each time, up to {MAX_CREATED}.",
+                "valueType": "number",
+                "range": {"min": 1, "max": MAX_CREATED, "step": 1},
+                "default": 1,
+            },
+        ),
+        describe=lambda args: (
+            f"create {args['quantity']} of the chosen item"
+            + {
+                "inventory": " for the person",
+                "actor_square": " on the person's square",
+                "item_square": " on this item's square",
+            }[args["destination"]]
+        ),
+        run=_create_item,
     ),
     RuleKind(
         kind="teleport",

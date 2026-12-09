@@ -254,6 +254,7 @@ class ItemService:
                 carrierId=persisted.carrierId,
                 ruleState=deepcopy(persisted.ruleState or {}),
                 protection=persisted.protection,
+                sourceId=persisted.sourceId,
                 occupiedOffsets=[
                     {"x": offset_x, "y": offset_y}
                     for offset_x, offset_y in item_def.occupied_offsets
@@ -319,6 +320,7 @@ class ItemService:
                 carrierId=item.carrierId,
                 ruleState=item.ruleState or None,
                 protection=item.protection,
+                sourceId=item.sourceId,
             ).model_dump(exclude_none=True)
             for live_item in self.items.values()
             for item in [self._durable_item(live_item)]

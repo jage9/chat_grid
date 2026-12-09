@@ -215,6 +215,26 @@ class RuleEngine:
             await self.runtime.send_text_to(ctx.actor, refusal)
         return refusal
 
+    async def create_items(
+        self, ctx: RuleContext, source_id: str, destination: str, quantity: int
+    ) -> str | None:
+        """Issue copies of a world item to the actor, telling them when none can be."""
+        if ctx.actor is None or not self._live(ctx.actor):
+            return "the person has left."
+        refusal = await self.runtime.issue_copies(
+            source_id,
+            ctx.actor,
+            str(ctx.rule.get("authorId", "")),
+            destination,
+            quantity,
+            ctx.item,
+        )
+        if refusal is not None:
+            await self.runtime.send_text_to(
+                ctx.actor, f"Nothing was created: {refusal}"
+            )
+        return refusal
+
     async def play_sound(
         self, item: WorldItem, reference: str, volume: int = 100
     ) -> str | None:
@@ -884,6 +904,12 @@ class RuleEngine:
                     elif part["kind"] == "teleport":
                         if problem := self._destination_issue(item, part):
                             found.append(f"{item.title}, rule {index}: {problem}")
+                    elif part["kind"] == "create_item":
+                        source = str(part.get("args", {}).get("source", ""))
+                        if source not in self.runtime.items:
+                            found.append(
+                                f"{item.title}, rule {index}: Create item has no source item, so it creates nothing. Choose an item to copy."
+                            )
                     elif part["kind"] in {"variable", "set_variable"}:
                         args = part.get("args", {})
                         name = args.get("name", "")

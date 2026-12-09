@@ -73,10 +73,12 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
   "params": {},
   "carrierId": null,
   "ruleState": {"vars": {"count": 3}, "seen": {"rule-id": {"user-id": 1735689600000}}},
-  "protection": {"authorityId": "user-id", "authorityName": "username", "edit": true, "duplicate": true, "handDrop": false, "transfer": true}
+  "protection": {"authorityId": "user-id", "authorityName": "username", "edit": true, "duplicate": true, "handDrop": false, "transfer": true},
+  "sourceId": "item-id"
 }
 ```
 
+- `sourceId` is the item a **Create item** rule copied this one from. It is set only by issuing, never by Duplicate, is omitted otherwise and never sent to clients.
 - `protection` is omitted for an unprotected item and never sent to clients. Players see it as the `lockEdit`, `lockDuplicate`, `lockHandDrop` and `lockTransfer` editor rows of carryable items, and as the `protection` inspect row. Changing a lock bumps `version`. Duplicates copy it, authority included.
 
 - `ruleState` holds rule variable values and saved once-per-person memory. It is omitted when empty, is never sent to clients and does not change `version`. Duplicates start without it.

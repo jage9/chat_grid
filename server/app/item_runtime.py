@@ -44,6 +44,7 @@ from .item_protection import (
 from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
 from .item_rules.editor import RulesEditor
 from .item_rules.engine import PRESET_AUTHOR, RuleEngine
+
 from .items.switch_capability import quiet_use
 from .item_mutations import AuthoredSnapshot, commit_item_mutation
 from .item_targets import items_at_position, nearby_items
@@ -114,6 +115,8 @@ from .protocol_models.audio import (
 )
 
 LOGGER = logging.getLogger("chgrid.server")
+# Passed as prepare_copy's rule_author to keep each rule's own author.
+KEEP_RULE_AUTHORS = "<keep rule authors>"
 
 _ACTION_TEXT = {
     "inspect": ("Inspect", "Read all item properties."),
@@ -1014,60 +1017,19 @@ class ItemRuntime:
                 client, False, "duplicate", REFUSALS["duplicate"], source.id
             )
             return
-        item = self.item_service.default_item(client, source.type)
-        item.title = source.title
-        item.params = deepcopy(source.params)
-        # A copy keeps its source's locks and their authority.
-        item.protection = source.protection
-        rules_dropped = False
-        if item.params.get("rules"):
-            # Copied rules run with the copier's permissions, so they need theirs.
-            # Unedited preset rules, such as a widget's Switch, run without an
-            # author and are copied as they are.
-            may_author = self.client_has_permission(client, "item.rules")
-            kept = []
-            for rule in item.params["rules"]:
-                if rule.get("authorId") == PRESET_AUTHOR:
-                    kept.append(rule)
-                elif may_author:
-                    kept.append({**rule, "authorId": client.user_id or client.id})
-                else:
-                    rules_dropped = True
-            item.params["rules"] = kept
-        for field, start, new in zip(
-            END_COORDINATES, (source.x, source.y, source.z), (item.x, item.y, item.z)
-        ):
-            endpoint = getattr(source, field)
-            if endpoint is not None:
-                setattr(item, field, endpoint + new - start)
-        runtime = self._hooks(item.type)
         try:
-            prepare_duplicate = runtime.prepare_duplicate
-            if prepare_duplicate is not None:
-                prepare_duplicate(client, item)
-            item.params = get_item_type_handler(item.type).validate_update(
-                item, deepcopy(item.params)
+            item, rules_dropped = self.prepare_copy(
+                source,
+                client,
+                (client.x, client.y, client.z),
+                rule_author=client.user_id or client.id
+                if self.client_has_permission(client, "item.rules")
+                else None,
             )
+            self.commit_copy(item)
         except ValueError as exc:
             await self.send_result(client, False, "duplicate", str(exc))
             return
-        if not self._item_footprint_in_bounds(item):
-            await self.send_result(
-                client,
-                False,
-                "duplicate",
-                "The item footprint does not fit at this position.",
-            )
-            return
-        # All validation precedes any package-owned persistence or publication.
-        commit_duplicate = runtime.commit_duplicate
-        if commit_duplicate is not None:
-            try:
-                commit_duplicate(item)
-            except ValueError as exc:
-                await self.send_result(client, False, "duplicate", str(exc))
-                return
-        self.item_service.add_item(item)
         self.request_state_save()
         await self.broadcast_item(item)
         await self.send_result(
@@ -1078,6 +1040,144 @@ class ItemRuntime:
             + (" Its rules were not copied." if rules_dropped else ""),
             item.id,
         )
+
+    def prepare_copy(
+        self,
+        source: WorldItem,
+        owner: ClientConnection,
+        position: tuple[int, int, int],
+        *,
+        rule_author: str | None,
+        carried: bool = False,
+    ) -> tuple[WorldItem, bool]:
+        """Build an independent copy of `source`, owned by `owner`, without saving it.
+
+        The copy has a fresh identity and runtime state, the source's authored
+        properties, footprint and protection. Rules a preset shipped are kept;
+        others are re-authored by `rule_author`, or kept as they are when it is
+        the keep sentinel, or dropped when it is None. Returns the copy and
+        whether rules were dropped; raises ValueError when it can't be placed.
+        """
+        item = self.item_service.default_item(owner, source.type)
+        item.x, item.y, item.z = position
+        item.title = source.title
+        item.params = deepcopy(source.params)
+        item.protection = source.protection
+        rules_dropped = False
+        if item.params.get("rules") and rule_author != KEEP_RULE_AUTHORS:
+            kept = []
+            for rule in item.params["rules"]:
+                if rule.get("authorId") == PRESET_AUTHOR:
+                    kept.append(rule)
+                elif rule_author is not None:
+                    kept.append({**rule, "authorId": rule_author})
+                else:
+                    rules_dropped = True
+            item.params["rules"] = kept
+        for field, start, new in zip(
+            END_COORDINATES, (source.x, source.y, source.z), position
+        ):
+            endpoint = getattr(source, field)
+            if endpoint is not None:
+                setattr(item, field, endpoint + new - start)
+        runtime = self._hooks(item.type)
+        if runtime.prepare_duplicate is not None:
+            runtime.prepare_duplicate(owner, item)
+        item.params = get_item_type_handler(item.type).validate_update(
+            item, deepcopy(item.params)
+        )
+        if carried:
+            item.carrierId = owner.id
+        elif not self._item_footprint_in_bounds(item):
+            raise ValueError("The item footprint does not fit at this position.")
+        return item, rules_dropped
+
+    def commit_copy(self, item: WorldItem) -> None:
+        """Run the type's commit hook and add a prepared copy to the world."""
+        commit_duplicate = self._hooks(item.type).commit_duplicate
+        if commit_duplicate is not None:
+            commit_duplicate(item)
+        self.item_service.add_item(item)
+
+    async def issue_copies(
+        self,
+        source_id: str,
+        recipient: ClientConnection,
+        author_id: str,
+        destination: str,
+        quantity: int,
+        origin: WorldItem,
+    ) -> str | None:
+        """Give `recipient` new copies of a world item, for the Create item rule.
+
+        The rule's author must be allowed to create items and own the source,
+        or administer items, and the source's duplicate lock must allow them.
+        Every unit is planned before any is created: ownership limit, carrying
+        slots, then the actor's square for overflow, or the chosen square. The
+        copies belong to the recipient, keep their rules' authors and record
+        their source. Returns why nothing was created, or None.
+        """
+        source = self.items.get(source_id)
+        if source is None:
+            return "the source item no longer exists."
+        if not recipient.user_id:
+            return "only signed-in players can receive items."
+        if author_id == PRESET_AUTHOR or not self.account_may(author_id, "item.create"):
+            return "the rule's author may not create items."
+        administrator = self.account_may(author_id, "item.edit.any")
+        if source.createdBy != author_id and not administrator:
+            return "the rule's author does not own the source item."
+        if locked(source, "duplicate", author_id, administrator):
+            return "the source item is protected from duplication."
+        limit = self.host.max_items_per_user
+        if self._owned_item_count(recipient.user_id) + quantity > limit:
+            return f"the recipient would own more than {limit} items."
+        held = 0
+        if destination == "inventory":
+            carried = len(self.item_service.find_carried_items(recipient.id))
+            held = max(0, min(quantity, self.host.max_carried_items - carried))
+        if destination == "item_square":
+            square = (origin.x, origin.y, origin.z)
+        else:
+            square = (recipient.x, recipient.y, recipient.z)
+            if held < quantity and self.on_incline(recipient):
+                return "there is no room to set items down on an incline."
+        here = (recipient.x, recipient.y, recipient.z)
+        try:
+            copies = [
+                self.prepare_copy(
+                    source,
+                    recipient,
+                    here if index < held else square,
+                    rule_author=KEEP_RULE_AUTHORS,
+                    carried=index < held,
+                )[0]
+                for index in range(quantity)
+            ]
+        except ValueError as exc:
+            return str(exc).rstrip(".").lower() + "."
+        for copy in copies:
+            copy.sourceId = source.id
+            self.commit_copy(copy)
+        self.request_state_save()
+        for copy in copies:
+            await self.broadcast_item(copy)
+        count = f"{quantity} {source.title}" if quantity > 1 else source.title
+        message = f"You received {count}."
+        if destination == "inventory" and held < quantity:
+            message += (
+                f" Your hands are full, so {quantity - held} "
+                f"{'was' if quantity - held == 1 else 'were'} set down at your feet."
+            )
+        await self.send_text_to(recipient, message)
+        return None
+
+    def account_may(self, user_id: str, permission: str) -> bool:
+        """Whether an account, online or not, currently holds a permission."""
+        online = next((c for c in self.clients.values() if c.user_id == user_id), None)
+        if online is not None:
+            return self.client_has_permission(online, permission)
+        return bool(user_id) and self.auth_service.has_permission(user_id, permission)
 
     async def _handle_pickup(
         self, client: ClientConnection, packet: ItemPickupPacket
