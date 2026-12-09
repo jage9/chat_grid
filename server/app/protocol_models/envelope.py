@@ -67,6 +67,7 @@ from .items import (
     ItemPianoNotePacket,
     ItemPianoRecordingPacket,
     ItemPickupPacket,
+    ItemNamedActionPacket,
     ItemPlaybackActionPacket,
     ItemSecondaryUsePacket,
     ItemSessionExitPacket,
@@ -142,6 +143,7 @@ ClientPacket = (
     | ItemInteractionPacket
     | ItemSessionExitPacket
     | ItemSecondaryUsePacket
+    | ItemNamedActionPacket
     | ItemPlaybackActionPacket
     | ElevatorSelectFloorPacket
     | ItemPianoNotePacket

@@ -127,6 +127,7 @@ def project(
         "squareItemCount": "pickup" in near_actions,
         "usableItemCount": "use" in near_actions,
         "secondaryItemCount": "secondary_use" in near_actions,
+        "namedActionCount": any(action.startswith("rule:") for action in near_actions),
         "nearbyDoorCount": bool(doors),
         "nearbyKeypad": any("secondaryLabel" in door for door in doors),
         "manageableItemCount": bool(

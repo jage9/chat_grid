@@ -80,6 +80,7 @@ from .protocol_models.items import (
     ItemHandPacket,
     ItemHandTargetsPacket,
     ItemHandTargetsResultPacket,
+    ItemNamedActionPacket,
     ItemPickupPacket,
     ItemPlaybackActionPacket,
     ItemRemovePacket,
@@ -311,6 +312,9 @@ class ItemRuntime:
         )
         self._packet_handlers.register(
             ItemPlaybackActionPacket, self._handle_playback_action, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemNamedActionPacket, self._handle_named_action, owner="items"
         )
         self._packet_handlers.register(
             ItemUpdatePacket, self._handle_update, owner="items"
@@ -813,6 +817,12 @@ class ItemRuntime:
                         ),
                     )
                 )
+        if nearby and self.client_has_permission(client, "item.use"):
+            # Named actions need no use of the item's own.
+            actions.extend(
+                ItemActionDescriptor(id=f"rule:{rule_id}", label=label, tooltip=tooltip)
+                for rule_id, label, tooltip in self.rules.named_actions(item)
+            )
         if "editable" in item.capabilities and self._item_permission(
             client, item, "edit"
         ):
@@ -1942,6 +1952,40 @@ class ItemRuntime:
             ),
         )
 
+    async def _handle_named_action(
+        self, client: ClientConnection, packet: ItemNamedActionPacket
+    ) -> None:
+        """Run the named action rule a player chose, if it is still offered to them.
+
+        The offer is projected again from current state, so distance,
+        permissions, a held item changing hands and an edited, disabled or
+        deleted rule all refuse a choice made from an older menu.
+        """
+        item = self.items.get(packet.itemId)
+        if item is None or not any(
+            action.id == f"rule:{packet.ruleId}"
+            for action in self.available_actions(client, item)
+        ):
+            await self.send_result(
+                client,
+                False,
+                "named_action",
+                "This item action is no longer available.",
+                packet.itemId,
+            )
+            return
+        if self.is_teleporting(client):
+            await self.send_result(
+                client,
+                False,
+                "named_action",
+                "You are already in a teleport transition.",
+                item.id,
+            )
+            return
+        self.rules.fire_named(item, packet.ruleId, client)
+        await self.send_result(client, True, "named_action", "", item.id)
+
     async def _handle_playback_action(
         self, client: ClientConnection, packet: ItemPlaybackActionPacket
     ) -> None:
@@ -2541,6 +2585,7 @@ class ItemRuntime:
             "use",
             "secondary_use",
             "playback",
+            "named_action",
             "update",
         ],
         message: str,
