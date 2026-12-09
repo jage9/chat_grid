@@ -43,6 +43,8 @@ class WorldRuntimeEvents:
         self.server = server
         self._clients: dict[str, ClientConnection] = {}
         self._positions: dict[str, AcousticPoint] = {}
+        # Where each enclosed rider last stood outside, for steps when they leave.
+        self._boarded: dict[str, AcousticPoint] = {}
         self._restoring = False
         self.membership = Membership()
         self._doors = {
@@ -93,6 +95,9 @@ class WorldRuntimeEvents:
         """Refresh geometry at a canonical position; suppress unchanged updates.
 
         `movement` names a walk or travelator step; other moves have no direction.
+        Inside an enclosure such as an elevator car, only hearing follows the
+        rider: steps and region membership wait until they leave it, then run
+        from where they boarded.
         """
         point = AcousticPoint(
             client.x, client.y, client.z, client_acoustic_zone_id(client)
@@ -102,12 +107,18 @@ class WorldRuntimeEvents:
             return
         self._clients[client.id] = client
         self._positions[client.id] = point
+        enclosed = client.acoustic_enclosure_zone_id is not None
+        if enclosed:
+            if previous is not None:
+                self._boarded.setdefault(client.id, previous)
+        else:
+            previous = self._boarded.pop(client.id, previous)
         if not baseline:
             await self.server.world_events.publish(WorldEvent("movement", client.id))
-            if previous is not None and (previous.x, previous.y, previous.z) != (
-                point.x,
-                point.y,
-                point.z,
+            if (
+                not enclosed
+                and previous is not None
+                and (previous.x, previous.y, previous.z) != (point.x, point.y, point.z)
             ):
                 self.server.item_runtime.rules.stepped(
                     client,
@@ -115,7 +126,8 @@ class WorldRuntimeEvents:
                     (client.x, client.y, client.z),
                     directional=movement is not None,
                 )
-        await self._membership(client, notify=not baseline)
+        if not enclosed:
+            await self._membership(client, notify=not baseline)
         await self.server.proximity.move(client.id, point, notify=not baseline)
 
     async def _membership(
@@ -145,6 +157,7 @@ class WorldRuntimeEvents:
         self.server.proximity.release_source(client.id)
         self._clients.pop(client.id, None)
         self._positions.pop(client.id, None)
+        self._boarded.pop(client.id, None)
         for event in self.membership.remove(client.id):
             await events.publish(event)
         await self.server.proximity.remove_actor(client.id)
@@ -158,6 +171,7 @@ class WorldRuntimeEvents:
         self.server.world_events.release_scope("session:")
         self.server.proximity.reset()
         self._positions.clear()
+        self._boarded.clear()
         self.membership.clear()
 
     async def seed_restore(self) -> None:
@@ -177,6 +191,7 @@ class WorldRuntimeEvents:
     async def abort_restore(self) -> None:
         """Recover baselines after failed reconciliation without a success notification."""
         self._positions.clear()
+        self._boarded.clear()
         self.membership.clear()
         self.server.proximity.reset()
         try:

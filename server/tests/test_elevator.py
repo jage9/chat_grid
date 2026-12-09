@@ -367,6 +367,35 @@ async def test_trip_moves_riders_and_carried_items_without_item_packets(world, i
     assert packets.index(landing) < packets.index(chime) < packets.index(arrival)
 
 
+async def test_cabin_travel_fires_step_triggers_only_where_the_rider_leaves(
+    world, instant, no_cycle
+):
+    from .test_item_rules import chat, rule, say
+    from .test_step_triggers import placed
+
+    client = world.join("Rider", x=10, y=10, z=0)
+    elevator = make_elevator(world.server, heights=(0, 40, 80))
+    await placed(world, client, 10, 10, 40, [rule([say("landed")], when="stepped_on")])
+    live = runtime_of(world).live(elevator.id)
+    live.state, live.doorOpen = "door_open", True
+    await use(world, client, elevator)
+    assert client.elevator_id == elevator.id
+    live.state, live.doorOpen = "moving", False
+    live.targetStopId = stop_at(elevator, 80)
+
+    await runtime_of(world).run_cycle(elevator.id)
+    await world.server.item_runtime.rules.settle()
+    # Passing the trigger's floor inside the car does nothing.
+    assert client.z == 80 and chat(world, client) == []
+
+    # Leaving into the open air at 80 lands on the platform at 40.
+    live.state, live.doorOpen = "door_open", True
+    await use(world, client, elevator)
+    await world.server.item_runtime.rules.settle()
+    assert (client.elevator_id, client.z) == (None, 40)
+    assert chat(world, client) == ["landed"]
+
+
 async def test_travel_time_follows_distance_and_speed(world, instant):
     elevator = make_elevator(world.server, heights=(-40, 0, 40), speed=10)
     runtime = runtime_of(world)
