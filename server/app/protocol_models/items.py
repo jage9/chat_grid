@@ -356,6 +356,8 @@ class WorldItem(BaseModel):
     ruleState: dict = Field(default_factory=dict, exclude=True)
     # Server-only: shown through editor and inspect rows, never sent raw.
     protection: ItemProtection | None = Field(default=None, exclude=True)
+    # Server-only: the item a Create item rule copied this one from.
+    sourceId: str | None = Field(default=None, exclude=True)
     display: dict[str, str] | None = None
     editorFields: list[ItemEditorValue] | None = None
     inspectFields: list[InspectValue] | None = None
@@ -387,6 +389,7 @@ class PersistedWorldItem(BaseModel):
     carrierId: str | None = None
     ruleState: dict | None = None
     protection: ItemProtection | None = None
+    sourceId: str | None = None
 
 
 class ItemUpsertPacket(BasePacket):
