@@ -51,7 +51,7 @@ class ElevatorService:
             (
                 elevator
                 for elevator in self.elevators.values()
-                if any((s.x, s.y, s.z) == (x, y, z) for s in elevator.served)
+                if elevator.served_at(x, y, z) is not None
             ),
             None,
         )

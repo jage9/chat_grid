@@ -1086,3 +1086,49 @@ async def test_a_one_stop_car_in_progress_opens_and_lets_riders_out(world, no_cy
     assert runtime_of(world).destination_controls(car)["options"] == []
     await use(world, rider, car)
     assert rider.elevator_id is None
+
+
+async def test_requests_at_a_waypoint_are_refused_like_the_offer(world, no_cycle):
+    car = route(world, (10, 10, 0), (14, 10, 0), (18, 10, 0))
+    car = world.server.elevator_service.update(
+        car.id,
+        {"stops": [{**s.model_dump(), "bypass": s.id == "s1"} for s in car.stops]},
+    )
+    live = runtime_of(world).live(car.id)
+    walker = world.join("Walker", x=14, y=10, z=0)
+    assert runtime_of(world).available_actions(walker) == []
+    for secondary in (False, True):
+        world.transport.clear()
+        await use(world, walker, car, secondary=secondary)
+        assert last_result(world, walker).message == "That elevator is not here."
+    assert (live.state, live.requestedStopIds, live.doorOpen) == ("idle", [], False)
+
+    # Aboard, a forged choice of the waypoint is refused too.
+    rider = world.join("Rider", x=10, y=10, z=0)
+    set_elevator_membership(rider, car.id)
+    await world.server._handle_message(
+        rider,
+        json.dumps(
+            {"type": "elevator_select_stop", "elevatorId": car.id, "stopId": "s1"}
+        ),
+    )
+    assert last_result(world, rider).message == "That elevator stop is unavailable."
+    assert live.requestedStopIds == []
+
+    # A request queued before its stop was bypassed is skipped on departure.
+    live.requestedStopIds = ["s1", "s2"]
+    assert runtime_of(world)._next(car, consume=True).id == "s2"
+
+
+async def test_a_car_parked_on_a_waypoint_still_answers_a_call(world, instant):
+    car = route(world, (10, 10, 0), (14, 10, 0), landing=1)
+    car = world.server.elevator_service.update(
+        car.id,
+        {"stops": [{**s.model_dump(), "bypass": s.id == "s1"} for s in car.stops]},
+    )
+    caller = world.join("Caller", x=10, y=10, z=0)
+    monkey = runtime_of(world)
+    await monkey.handle_use(caller, car.id, False)
+    assert last_result(world, caller).message == "You call Elevator."
+    await asyncio.gather(*monkey._tasks.values(), return_exceptions=True)
+    assert current(world, car).landingStopId == "s0"

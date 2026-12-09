@@ -267,6 +267,10 @@ class Elevator(BaseModel):
         """Stops riders can call the car to or choose; bypassed ones are waypoints."""
         return [stop for stop in self.stops if not stop.bypass]
 
+    def served_at(self, x: int, y: int, z: int) -> ElevatorStop | None:
+        """The served stop on this square, the one place riders call or board."""
+        return next((s for s in self.served if (s.x, s.y, s.z) == (x, y, z)), None)
+
     def stop(self, stop_id: str | None) -> ElevatorStop | None:
         """Return one stop by id."""
         return next((stop for stop in self.stops if stop.id == stop_id), None)
