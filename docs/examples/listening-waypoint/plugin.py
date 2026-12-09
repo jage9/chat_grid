@@ -1,4 +1,4 @@
-"""Compose travel and a listener-authorized readout of a shared source."""
+"""Compose travel by rule and a listener-authorized readout of a shared source."""
 
 from __future__ import annotations
 
@@ -7,8 +7,9 @@ from ....item_types import ItemUseResult
 from ....models import WorldItem
 from ....client import ClientConnection
 from ...capabilities import CapabilityActions, ItemCapability
-from ...destination_capability import destination_capability
 from ...playlist_reception import received_playlist
+from ...rules_capability import rules_capability
+from ...switch_capability import quiet_use
 from ...text_capability import TextPolicy, text_capability
 from ..plugin_helpers import build_item_module
 from . import definition
@@ -58,7 +59,7 @@ ITEM_TYPE_PLUGIN = {
     "module": build_item_module(
         definition,
         capabilities=(
-            destination_capability(),
+            rules_capability(),
             text_capability(
                 "sourceItemId",
                 TextPolicy(
@@ -78,7 +79,10 @@ ITEM_TYPE_PLUGIN = {
             ),
             ItemCapability(
                 "linked-readout",
-                actions=CapabilityActions(secondary_use_item=unavailable),
+                # Rules report the primary use, as for a radio or widget.
+                actions=CapabilityActions(
+                    use_item=quiet_use, secondary_use_item=unavailable
+                ),
                 runtime_factory=readout,
             ),
         ),

@@ -10,10 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import replace
 
-from .item_types import ItemUseResult
-from .protocol_models.items import WorldItem
 
 MAX_RENDERED_LENGTH = 500
 # Offered from a template field's command menu and inserted at the cursor.
@@ -41,30 +38,3 @@ def render(
         lambda match: values.get(match.group(1), match.group(0)), template
     )
     return text[:limit]
-
-
-def present_use(item: WorldItem, actor: str, result: ItemUseResult) -> ItemUseResult:
-    """Apply the item's use text templates, when it has them, to a successful use.
-
-    Empty others text keeps the whole use private to the actor, including a
-    delayed result.
-    """
-    params = item.params
-    if "useTextSelf" not in params:
-        return result
-    values = {"actor": actor, "item": item.title, "result": result.result_text or ""}
-    others = render(str(params.get("useTextOthers", "")), values)
-    delayed = (
-        render(str(params.get("resultText", "{result}")), values)
-        if result.delayed_self_message is not None
-        else None
-    )
-    return replace(
-        result,
-        self_message=render(str(params.get("useTextSelf", "")), values),
-        others_message=others,
-        delayed_self_message=delayed,
-        delayed_others_message=(
-            delayed if delayed is not None and others.strip() else None
-        ),
-    )

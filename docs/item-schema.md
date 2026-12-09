@@ -15,7 +15,7 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 ```json
 {
   "id": "string",
-  "type": "radio_station | clock | widget | piano | elevator | teleporter | whiteboard",
+  "type": "radio_station | clock | widget | piano | elevator | whiteboard",
   "title": "string",
   "x": 0,
   "y": 0,
@@ -58,7 +58,7 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 ```json
 {
   "id": "string",
-  "type": "radio_station | clock | widget | piano | elevator | teleporter | whiteboard",
+  "type": "radio_station | clock | widget | piano | elevator | whiteboard",
   "title": "string",
   "x": 0,
   "y": 0,
@@ -93,15 +93,7 @@ The whiteboard's `useSound` is `sounds/whiteboard.ogg`. The server plays it once
 
 A sign is a widget preset that keeps its text in the shown `text` rule variable. Whiteboards store an ordered `params.entries` list, initially empty. Each entry has a stable `id` and nonblank `text` of at most 255 characters. The server assigns the ID on append and erases by ID so concurrent changes cannot shift an erasure to another message. A board holds at most 20 entries.
 
-### Use text params (`teleporter`)
-
-| Param | Default | Validation |
-| --- | --- | --- |
-| `useTextSelf` | `You teleport to {result}.` | String, up to 255 characters. |
-| `useTextOthers` | `{actor} teleports to {result}.` | String, up to 255 characters. Empty keeps uses private. |
-| `useTextScope` | `nearby` | `nearby`, `region` or `everyone`. |
-
-Widgets and radios have no use text; their rules report uses. Use text saved on them before is ignored. Loading a saved item fills missing templates from these defaults.
+No item type has use text; rules report uses. Use text saved on an item before is ignored, apart from the temporary conversions of saved wheels, dice, radios and teleporters.
 
 Only `{actor}`, `{item}` and `{result}` are replaced. Rendered text is capped at 500 characters.
 
@@ -122,25 +114,11 @@ Rule templates replace `{actor}`, `{item}`, `{result}` and `{var:name}`.
 
 ### Shared emitter params (all types except `radio_station` and `whiteboard`)
 
-The server composes these defaults and controls into eligible plugins: `emitSound` (type default: clock ticking, teleporter whirr, or empty), `emitVolume=100`, `emitRange` (type default), `emitSoundSpeed=50`, `emitSoundTempo=50`, `emitInitialDelay=0`, `emitLoopDelay=0`, `emitEffects=[]`, `directional` (type default), and `facing=0`. Authored type defaults take precedence. Loading saved items fills missing parameters from the current type defaults; explicit saved values, including empty sounds and zero volume, take precedence. Changing volume does not clear the sound.
+The server composes these defaults and controls into eligible plugins: `emitSound` (type default: clock ticking, or empty), `emitVolume=100`, `emitRange` (type default), `emitSoundSpeed=50`, `emitSoundTempo=50`, `emitInitialDelay=0`, `emitLoopDelay=0`, `emitEffects=[]`, `directional` (type default), and `facing=0`. Authored type defaults take precedence. Loading saved items fills missing parameters from the current type defaults; explicit saved values, including empty sounds and zero volume, take precedence. Changing volume does not clear the sound.
 
 Standard validation uses range `1..20`, volume `0..100`, speed/tempo `0..100` (50 normal), delays `0..300` seconds, and up to 12 ordered effect stages. Existing type restrictions still apply, such as piano range `5..20`. Sound references accept filenames under `sounds/` or full URLs.
 
 Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing also requires `directional=true`. Disabling a sound preserves its stored settings. Piano range remains visible without an emitted sound because it also controls notes. Widget range remains visible because it applies to use sounds as well as emitted sounds. Radio shares the emitted sound and effect chain and retains its channel and transport controls.
-
-### `teleporter`
-
-```json
-{
-  "destination": "0, 0, 0",
-  "emitSound": "/sounds/whirr.ogg",
-  "emitRange": 5
-}
-```
-
-- `destination`: text containing exactly three integers, normalized to `x, y, z`; maximum 100 characters. Each coordinate must be within the grid coordinate limits. A destination can be saved before its platform exists. The server checks for a platform that accepts teleport arrivals on use and again before moving the player.
-- The normal `title` field provides its editable name. Its own `x`, `y`, and `z` locate the device; they are separate from its destination.
-- Capabilities: `editable`, `deletable`, `usable`. Cooldown: 1000 ms. No persistent per-item runtime state or custom client behavior is required.
 
 ### `radio_station`
 
@@ -413,4 +391,4 @@ its nearest stop to placed item audio. Cabin ambience follows the transient
 car position. An accepted stop-list update can announce the new parked height
 alongside the projected list.
 
-Coordinate fields use the shared transactional editor for complete tuple entry and individual axes. Teleporter destination persistence remains the canonical x, y, z string; axis draft edits never mutate persisted state before Save.
+Coordinate fields use the shared transactional editor for complete tuple entry and individual axes; axis draft edits never mutate persisted state before Save.

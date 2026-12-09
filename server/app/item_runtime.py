@@ -19,7 +19,6 @@ from .client import ClientConnection, RateLimitName, ItemSession
 from .acoustics import AcousticPoint
 from .delivery import Delivery
 from .item_catalog import (
-    composes_capability,
     get_item_definition,
     ITEM_TYPE_LABELS,
     get_item_interaction_metadata,
@@ -34,11 +33,9 @@ from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
 from .item_rules.model import set_shown_variable
 from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
-from .item_text import present_use
 from .item_rules.editor import RulesEditor
 from .item_rules.engine import PRESET_AUTHOR, RuleEngine
 from .items.switch_capability import quiet_use
-from .items.use_text_capability import DEFAULT_USE_TEXT_SCOPE
 from .item_mutations import AuthoredSnapshot, commit_item_mutation
 from .item_targets import items_at_position, nearby_items
 from .item_geometry import (
@@ -63,6 +60,7 @@ from .items.registry import create_item_runtimes
 from .items.runtime_contract import RuntimeHooks
 from .item_type_handlers import get_item_type_handler
 from .item_presets import apply_preset
+from .teleport_targets import list_teleport_duration
 from .teleport_runtime import (
     TeleportDestination,
     TeleportRuntime,
@@ -658,12 +656,34 @@ class ItemRuntime:
 
         return self.teleport.destination_error(destination)
 
-    async def begin_teleport(
-        self, client: ClientConnection, destination: TeleportDestination
-    ) -> bool:
-        """Start one validated generic item teleport transition."""
+    async def teleport_actor(
+        self,
+        client: ClientConnection,
+        destination: TeleportDestination,
+        style: str = "fade",
+    ) -> str | None:
+        """Start a teleport for one person, or return why it cannot start.
 
-        return await self.teleport.begin(client, destination)
+        Fade takes the usual two seconds. Travel moves at list teleport speed.
+        """
+        error = self.teleport_destination_error(destination)
+        if error is not None:
+            return error
+        if client.elevator_id is not None:
+            return "Leave the elevator before teleporting."
+        if style == "travel":
+            origin = (client.x, client.y, client.z)
+            started = await self.teleport.begin(
+                client,
+                destination,
+                duration_ms=list_teleport_duration(origin, destination),
+                style="travel",
+            )
+        else:
+            started = await self.teleport.begin(client, destination)
+        if not started:
+            return "Teleport could not start."
+        return None
 
     def floor_name(self, x: int, y: int, z: int) -> str:
         """Return the configured label for a floor elevation."""
@@ -1646,30 +1666,9 @@ class ItemRuntime:
         before = AuthoredSnapshot.capture(use_item)
         try:
             use_result = handler.use(use_item, client.nickname)
-            # Only types that still own use text read it; old saves may carry it.
-            if composes_capability(use_item.type, "use_text"):
-                use_result = present_use(use_item, client.nickname, use_result)
         except ValueError as exc:
             await self.send_result(client, False, "use", str(exc), use_item.id)
             return
-
-        teleport_destination = use_result.teleport_destination
-        if teleport_destination is not None:
-            destination_error = self.teleport_destination_error(teleport_destination)
-            if destination_error is not None:
-                await self.send_result(
-                    client, False, "use", destination_error, use_item.id
-                )
-                return
-            if client.elevator_id is not None:
-                await self.send_result(
-                    client,
-                    False,
-                    "use",
-                    "Leave the elevator before teleporting.",
-                    use_item.id,
-                )
-                return
 
         validated_params: dict | None = None
         if use_result.updated_params is not None:
@@ -1680,18 +1679,6 @@ class ItemRuntime:
             except ValueError as exc:
                 await self.send_result(client, False, "use", str(exc), use_item.id)
                 return
-
-        if teleport_destination is not None and not await self.begin_teleport(
-            client, teleport_destination
-        ):
-            await self.send_result(
-                client,
-                False,
-                "use",
-                "Teleport could not start.",
-                use_item.id,
-            )
-            return
 
         if validated_params is not None:
             use_item.params = validated_params
@@ -2183,7 +2170,7 @@ class ItemRuntime:
         packet = BroadcastChatMessagePacket(
             type="chat_message", message=message, system=True
         )
-        scope = scope or item.params.get("useTextScope", DEFAULT_USE_TEXT_SCOPE)
+        scope = scope or "nearby"
         if scope == "everyone":
             await self.delivery.broadcast(packet, exclude=exclude)
             return

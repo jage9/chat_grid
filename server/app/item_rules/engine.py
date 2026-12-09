@@ -13,6 +13,7 @@ import math
 
 from ..item_geometry import item_bounds, item_occupies_cell, list_item_point
 from ..item_text import MAX_RENDERED_LENGTH, render
+from ..items.destination_capability import format_destination, parse_destination
 from ..runtime_tasks import RuntimeTasks
 from .model import MAX_TEXT_VARIABLE, coerce, current_values
 from .registry import RULE_KINDS, RuleContext
@@ -178,6 +179,27 @@ class RuleEngine:
             scope="everyone" if where == "grid" else where,
         )
         return None
+
+    async def teleport(
+        self, ctx: RuleContext, template: str, style: str = "fade"
+    ) -> str | None:
+        """Send the actor to a rendered x, y, z, telling them why when it cannot start.
+
+        The destination is offered to later actions as {result}.
+        """
+        if ctx.actor is None or not self._live(ctx.actor):
+            return "the person has left."
+        refusal: str | None
+        try:
+            destination = parse_destination(self.render(ctx, template))
+        except ValueError as exc:
+            refusal = str(exc)
+        else:
+            ctx.values["result"] = format_destination(destination)
+            refusal = await self.runtime.teleport_actor(ctx.actor, destination, style)
+        if refusal is not None:
+            await self.runtime.send_text_to(ctx.actor, refusal)
+        return refusal
 
     async def play_sound(
         self, item: WorldItem, reference: str, volume: int = 100
@@ -598,6 +620,9 @@ class RuleEngine:
                 # An action that did nothing says why; later actions still run, and a
                 # once-per-person rule still counts, since its conditions passed.
                 skipped = await kind.run(ctx, args)
+                if skipped and kind.stops_rule:
+                    trace.append(f"Stopped at {kind.describe(args)}: {skipped}")
+                    return trace
                 outcome = f"skipped, {skipped}" if skipped else "done."
                 trace.append(f"{kind.describe(args)}: {outcome}")
         if not ctx.rule["actions"]:
@@ -616,6 +641,9 @@ class RuleEngine:
                         found.append(
                             f"{item.title}, rule {index}: kind '{part['kind']}' is not available."
                         )
+                    elif part["kind"] == "teleport":
+                        if problem := self._destination_issue(item, part):
+                            found.append(f"{item.title}, rule {index}: {problem}")
                     elif part["kind"] in {"variable", "set_variable"}:
                         name = part.get("args", {}).get("name", "")
                         if self.declaration(item, name) is None:
@@ -623,6 +651,23 @@ class RuleEngine:
                                 f"{item.title}, rule {index}: variable '{name}' is not declared."
                             )
         return found
+
+    def _destination_issue(self, item: WorldItem, part: dict[str, Any]) -> str | None:
+        """Why a teleport's destination, read with current variables, cannot land."""
+        template = str(part.get("args", {}).get("destination", ""))
+        values = {f"var:{k}": _format(v) for k, v in self.variables(item).items()}
+        written = render(template, values)
+        if "{" in written:
+            # Placeholders filled only when the rule runs, such as {result}, are checked then.
+            return None
+        try:
+            destination = parse_destination(written)
+        except ValueError:
+            return f"the teleport destination {written} is not x, y, z."
+        error = self.runtime.teleport_destination_error(destination)
+        if error is None:
+            return None
+        return f"teleport to {format_destination(destination)}. {error}"
 
 
 def _distance(item: WorldItem, point: tuple[int, int, int]) -> float:

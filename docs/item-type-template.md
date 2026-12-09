@@ -30,10 +30,9 @@ When adding a new item type:
 
 That is enough for a first working item type.
 
-Generic actions can request a server-owned teleport by returning
-`ItemUseResult.teleport_destination=(x, y, z)`. The shared transition runtime
-owns destination checks, timing, position publication, and cleanup. The
-`teleporter` package demonstrates this without an item-specific client module.
+A rule's **Teleport** action (`ItemRuntime.teleport_actor`) starts a
+server-owned teleport. The shared transition runtime owns destination checks,
+timing, position publication, and cleanup.
 
 ## Reference Sample Folder
 
@@ -187,8 +186,5 @@ example checks the current offer before arming. On entry, `perform_item_use`
 rechecks session, item version and ordinary use rules under the world gate.
 Package event subscriptions observe committed changes. [Event ordering and ownership](runtime-flow.md)
 
-`destination_capability()` supplies the editable coordinates and primary use.
-The ordinary teleport handler checks the current landing and moves the player.
-The optional listening waypoint composes this same capability with a linked
-playlist readout on secondary use. It resolves the operator and the public
-source again for each request. [Listening waypoint example](examples/listening-waypoint/README.md)
+The optional listening waypoint starts with a **Teleport** rule for its primary
+use and composes a linked playlist readout on secondary use. It resolves the operator and the public source again for each request. [Listening waypoint example](examples/listening-waypoint/README.md)

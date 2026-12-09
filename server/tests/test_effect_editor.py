@@ -8,6 +8,7 @@ import pytest
 from app.models import AmbianceRegion
 from app.models import NamedRegion
 from app.rectangle_editor import public_entity
+from .conftest import make_teleporter
 
 
 async def edit(
@@ -49,7 +50,7 @@ async def test_world_effect_edit_waits_and_rechecks_state_after_checkpoint(
     world, change
 ):
     actor = world.join("Editor", permissions={"item.edit.own"})
-    item = world.server.item_service.default_item(actor, "teleporter")
+    item = make_teleporter(world.server, actor)
     world.server.item_service.add_item(item)
     opened = await edit(world, actor, "item", item.id)
     async with world.server._world_gate.operation(exclusive=True):
@@ -77,7 +78,7 @@ async def test_local_voice_preferences_remain_available_during_checkpoint(world)
 
 async def test_item_effects_are_live_revision_bound_and_permission_checked(world):
     actor = world.join("Editor", permissions={"item.edit.own"})
-    item = world.server.item_service.default_item(actor, "teleporter")
+    item = make_teleporter(world.server, actor)
     world.server.item_service.add_item(item)
     opened = await edit(world, actor, "item", item.id)
     assert opened["rows"][0]["id"] == "open:add"
@@ -155,7 +156,7 @@ async def test_ambiance_and_voice_offer_same_editing_and_separate_state(world):
 
 async def test_add_effect_help_describes_what_the_builder_will_hear(world):
     actor = world.join("Editor", permissions={"item.edit.own"})
-    item = world.server.item_service.default_item(actor, "teleporter")
+    item = make_teleporter(world.server, actor)
     world.server.item_service.add_item(item)
     opened = await edit(world, actor, "item", item.id)
     choices = await edit(
@@ -192,7 +193,7 @@ async def test_context_actions_offer_current_stage_controls_and_recheck_permissi
     world,
 ):
     actor = world.join("Editor", permissions={"item.edit.own"})
-    item = world.server.item_service.default_item(actor, "teleporter")
+    item = make_teleporter(world.server, actor)
     world.server.item_service.add_item(item)
     state = await edit(world, actor, "item", item.id)
     for effect in ("delay", "echo"):
@@ -240,7 +241,7 @@ async def test_context_actions_offer_current_stage_controls_and_recheck_permissi
 
 async def test_delay_preserves_hundredth_millisecond_values_and_chain_summaries(world):
     actor = world.join("Editor", permissions={"item.edit.own"})
-    item = world.server.item_service.default_item(actor, "teleporter")
+    item = make_teleporter(world.server, actor)
     world.server.item_service.add_item(item)
     state = await edit(world, actor, "item", item.id)
     state = await edit(

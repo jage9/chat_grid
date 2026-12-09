@@ -404,5 +404,60 @@
       ],
       "useCooldownMs": 0
     }
+  },
+  {
+    "id": "teleporter",
+    "label": "Teleporter",
+    "tooltip": "Send whoever uses it to a destination square.",
+    "type": "widget",
+    "title": "Teleporter",
+    "params": {
+      "ruleVariables": [
+        {
+          "name": "destination",
+          "valueType": "text",
+          "initial": "0, 0, 0",
+          "shown": true
+        }
+      ],
+      "rules": [
+        {
+          "id": "teleport",
+          "enabled": true,
+          "when": {
+            "kind": "used"
+          },
+          "conditions": [],
+          "actions": [
+            {
+              "kind": "teleport",
+              "args": {
+                "destination": "{var:destination}"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "You teleport to {result}.",
+                "who": "actor"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "{actor} teleports to {result}.",
+                "who": "others",
+                "where": "grid"
+              }
+            }
+          ],
+          "cooldownMs": 0,
+          "authorId": "preset"
+        }
+      ],
+      "emitSound": "/sounds/whirr.ogg",
+      "emitRange": 5,
+      "useCooldownMs": 1000
+    }
   }
 ]

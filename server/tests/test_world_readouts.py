@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+from .conftest import make_teleporter
+
 from app.models import (
     AmbianceRegion,
     BroadcastPositionPacket,
@@ -126,9 +128,8 @@ async def test_unfinished_destinations_and_regions_survive_platform_deletion_and
     server.region_service.restore_state([region.model_dump()])
     ambiance = AmbianceRegion(id="wind", name="Wind", soundId="city", **bounds)
     server.ambiance_service.ambiances[ambiance.id] = ambiance
-    device = server.item_service.default_item(actor, "teleporter")
+    device = make_teleporter(server, actor, "4, 4, 15")
     device.title = "Lift"
-    device.params["destination"] = "4, 4, 15"
     server.item_service.add_item(device)
 
     await server._handle_message(
@@ -144,7 +145,7 @@ async def test_unfinished_destinations_and_regions_survive_platform_deletion_and
     assert world.transport.last_packet_of_type(actor, PlatformActionResultPacket).ok
     warnings = [
         "Roof, named region: no platform at elevation 15.",
-        "Lift, teleporter destination at 4, 4, 15 needs a platform.",
+        "Lift, rule 1: teleport to 4, 4, 15. Teleport destination needs a platform.",
     ]
     assert (await query(world, actor, "worldIssues")).issues == warnings
     checkpoint = server.world_store.capture("Unfinished roof", actor.id)

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from app.item_rules.model import set_shown_variable
+
+from .conftest import make_teleporter
+
 import asyncio
 import json
 from pathlib import Path
@@ -222,8 +226,8 @@ async def test_multiplayer_restore_drains_peer_intents_and_retires_delayed_trave
         for name in ("Builder", "Editor", "Walker", "Traveler")
     ]
     widget = server.item_service.default_item(owner, "widget")
-    pad = server.item_service.default_item(owner, "teleporter")
-    pad.params["destination"] = "20, 21, 0"
+    pad = make_teleporter(server, owner)
+    set_shown_variable(pad, "destination", "20, 21, 0")
     server.item_service.add_item(widget)
     server.item_service.add_item(pad)
     original_title = widget.title
@@ -270,6 +274,7 @@ async def test_multiplayer_restore_drains_peer_intents_and_retires_delayed_trave
 
     monkeypatch.setattr(server.item_runtime.teleport, "_sleep", wait_midpoint)
     await send(traveler, "item_use", itemId=pad.id)
+    await server.item_runtime.rules.settle()
     assert server.item_runtime.teleport.is_active(traveler)
     travel_task = server.item_runtime.teleport._tasks[traveler.id]
     entered, release = asyncio.Event(), asyncio.Event()

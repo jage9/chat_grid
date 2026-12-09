@@ -6,7 +6,8 @@ the matching preset, keeping their wording, sounds, choices and any rules
 their builders added. Signs become the Sign preset with their text in its
 shown text variable. Radios used to switch themselves and announce it with
 use text; they gain the Switch rule here, worded as their use text was and
-announced to the whole grid unless kept to a region. Say
+announced to the whole grid unless kept to a region. Teleporters become the
+Teleporter preset, with their destination in its shown variable. Say
 actions saved with one `to` audience get the matching Who and Where. Every
 other record with rules has them validated here. Remove the conversions
 once no such saves remain.
@@ -38,6 +39,8 @@ def upgrade_legacy_item(record: PersistedWorldItem) -> PersistedWorldItem:
         params = _dice(record.params)
     elif record.type == "sign":
         params = _sign(record.params)
+    elif record.type == "teleporter":
+        params = _teleporter(record.params)
     elif record.type == "radio_station" and "useTextSelf" in record.params:
         params = _radio(record.params)
     elif "rules" in record.params or "ruleVariables" in record.params:
@@ -52,7 +55,11 @@ def upgrade_legacy_item(record: PersistedWorldItem) -> PersistedWorldItem:
     # Validated rules run and open in the editor; raw ones stop both.
     params["rules"] = validate_rules(params.get("rules", []))
     params["ruleVariables"] = validate_variables(params.get("ruleVariables", []))
-    new_type = "widget" if record.type in {"wheel", "dice", "sign"} else record.type
+    new_type = (
+        "widget"
+        if record.type in {"wheel", "dice", "sign", "teleporter"}
+        else record.type
+    )
     return record.model_copy(update={"type": new_type, "params": params})
 
 
@@ -100,6 +107,23 @@ def _dice(old: dict[str, Any]) -> dict[str, Any]:
             action["args"]["text"] = old[key]
     if "useSound" in old:
         params["useSound"] = old["useSound"]
+    return params
+
+
+def _teleporter(old: dict[str, Any]) -> dict[str, Any]:
+    from .items.types.widget.definition import PARAM_KEYS
+
+    params = _base("teleporter", old)
+    params.update({key: deepcopy(old[key]) for key in PARAM_KEYS if key in old})
+    params["ruleVariables"][0]["initial"] = str(old.get("destination", "0, 0, 0"))
+    # Use text becomes the rule's wording; others hear it across the grid, as
+    # before, unless it was kept to a region.
+    says = [a for a in params["rules"][0]["actions"] if a["kind"] == "say"]
+    for action, key in zip(says, ("useTextSelf", "useTextOthers")):
+        if old.get(key):
+            action["args"]["text"] = str(old[key])
+    if old.get("useTextScope") == "region":
+        says[1]["args"]["where"] = "region"
     return params
 
 

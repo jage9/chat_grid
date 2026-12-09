@@ -25,6 +25,10 @@ def _audience(args: Args) -> str:
     return f"{args['who']} {place[args['where']]}"
 
 
+async def _teleport(ctx: RuleContext, args: Args) -> str | None:
+    return await ctx.engine.teleport(ctx, args["destination"], args["style"])
+
+
 async def _play_sound(ctx: RuleContext, args: Args) -> str | None:
     return await ctx.engine.play_sound(ctx.item, args["sound"], int(args["volume"]))
 
@@ -286,5 +290,44 @@ KINDS = (
         ),
         describe=lambda args: f"roll {args['count']}d{args['sides']}",
         run=_roll,
+    ),
+    RuleKind(
+        kind="teleport",
+        role="action",
+        label="Teleport",
+        help=(
+            "Send the person to a square. If they cannot land there, they are "
+            "told why and the rule stops."
+        ),
+        needs_actor=True,
+        stops_rule=True,
+        fields=(
+            {
+                "id": "destination",
+                "variables": True,
+                "label": "Destination",
+                "tooltip": (
+                    "Where to send the person, as x, y, z, such as 5, 10, 0. "
+                    "Later actions read it as {result}."
+                ),
+                "valueType": "text",
+                "maxLength": 100,
+                "default": "0, 0, 0",
+            },
+            {
+                "id": "style",
+                "label": "Style",
+                "tooltip": (
+                    "Fade dims the sound out and back in over two seconds. Travel "
+                    "moves the sound past the person along the way, as teleporting "
+                    "from a list does."
+                ),
+                "valueType": "list",
+                "options": ["fade", "travel"],
+                "default": "fade",
+            },
+        ),
+        describe=lambda args: f"teleport to {args['destination']}",
+        run=_teleport,
     ),
 )
