@@ -318,6 +318,17 @@ class ItemUpdatePacket(BasePacket):
     fieldEdit: ItemFieldEdit
 
 
+class ItemProtection(BaseModel):
+    """Locks on an issued item and the account that manages them (see item_protection)."""
+
+    authorityId: str
+    authorityName: str
+    edit: bool = False
+    duplicate: bool = False
+    handDrop: bool = False
+    transfer: bool = False
+
+
 class WorldItem(BaseModel):
     id: str
     type: str = Field(min_length=1)
@@ -343,6 +354,8 @@ class WorldItem(BaseModel):
     carrierId: str | None = None
     # Server-only rule variables and memory; saved with the world, never sent.
     ruleState: dict = Field(default_factory=dict, exclude=True)
+    # Server-only: shown through editor and inspect rows, never sent raw.
+    protection: ItemProtection | None = Field(default=None, exclude=True)
     display: dict[str, str] | None = None
     editorFields: list[ItemEditorValue] | None = None
     inspectFields: list[InspectValue] | None = None
@@ -373,6 +386,7 @@ class PersistedWorldItem(BaseModel):
     params: dict
     carrierId: str | None = None
     ruleState: dict | None = None
+    protection: ItemProtection | None = None
 
 
 class ItemUpsertPacket(BasePacket):
