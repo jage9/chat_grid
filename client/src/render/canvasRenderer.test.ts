@@ -2,12 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { CanvasRenderer } from './canvasRenderer';
 import { createInitialState, type WorldItem } from '../state/gameState';
 
-vi.mock('../items/types/behaviorRegistry', async importOriginal => {
-  const { liftGeometry } = await import('../items/types/testLiftGeometry');
-  return { ...await importOriginal<typeof import('../items/types/behaviorRegistry')>(),
-    getItemGeometryHooks: (type: string) => type === 'lift' ? liftGeometry : undefined };
-});
-
 describe('canvas item selection', () => {
   it('maps a pointer to the drawn cell for the grid to resolve its items', () => {
     const canvas = { width: 410, height: 410, getContext: vi.fn(() => ({})),
@@ -18,30 +12,31 @@ describe('canvas item selection', () => {
   });
 });
 
-it('draws a package footprint only on its served stops alongside ordinary bounded items', () => {
+it('draws an item on every floor its height spans and nowhere else', () => {
   const context = {
     fillStyle: '', clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(),
     beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), fillText: vi.fn(), fillRect: vi.fn(),
   };
   const canvas = { width: 410, height: 410, getContext: () => context } as unknown as HTMLCanvasElement;
   const state = createInitialState();
-  const car: WorldItem = {
-    id: 'car', type: 'lift', title: 'Elevator', x: 4, y: 7, z: 0, endZ: 40,
+  const tall: WorldItem = {
+    id: 'tall', type: 'widget', title: 'Tower', x: 4, y: 7, z: 0, endZ: 40,
     createdBy: 'owner', updatedBy: 'owner', createdAt: 0, updatedAt: 0, version: 1,
-    capabilities: [], params: { floorZs: [0, 40] }, occupiedOffsets: [{ x: 0, y: 0 }],
+    capabilities: [], params: {}, occupiedOffsets: [{ x: 0, y: 0 }],
   };
-  state.world.upsert('items', car);
-  state.world.upsert('items', { ...car, id: 'widget', type: 'widget', x: 7, params: {} });
+  state.world.upsert('items', tall);
+  state.world.upsert('items', { ...tall, id: 'upper', x: 7, z: 40, endZ: undefined });
   const renderer = new CanvasRenderer(canvas);
 
   state.player.applyPosition({ ...state.player.snapshot, z: 20 });
   renderer.draw(state);
-  expect(context.fillRect).not.toHaveBeenCalledWith(40, 330, 10, 10);
-  expect(context.fillRect).toHaveBeenCalledWith(70, 330, 10, 10);
+  expect(context.fillRect).toHaveBeenCalledWith(40, 330, 10, 10);
+  expect(context.fillRect).not.toHaveBeenCalledWith(70, 330, 10, 10);
   context.fillRect.mockClear();
   state.player.applyPosition({ ...state.player.snapshot, z: 40 });
   renderer.draw(state);
   expect(context.fillRect).toHaveBeenCalledWith(40, 330, 10, 10);
+  expect(context.fillRect).toHaveBeenCalledWith(70, 330, 10, 10);
 });
 
 describe('incline rendering', () => {

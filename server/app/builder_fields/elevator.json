@@ -193,6 +193,12 @@
     }
   },
   {
+    "id": "create",
+    "label": "Create elevator",
+    "tooltip": "Check these stops and add the elevator.",
+    "context": "draft"
+  },
+  {
     "id": "delete",
     "label": "Delete elevator",
     "tooltip": "Delete this elevator after confirmation. It must be parked and empty.",

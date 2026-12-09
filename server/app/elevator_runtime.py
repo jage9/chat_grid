@@ -22,10 +22,8 @@ from .acoustic_zones import (
 from .client import ClientConnection
 from .delivery import Delivery
 from .elevator_service import ElevatorService
-from .item_geometry import move_item
 from .protocol_models.audio import ElevatorAcousticPhase, WorldSoundPacket
 from .protocol_models.builder import ElevatorUpsertPacket
-from .protocol_models.items import WorldItem
 from .protocol_models.player import BroadcastPositionPacket
 from .protocol_models.spaces import (
     Elevator,
@@ -70,7 +68,7 @@ class ElevatorCallbacks:
     delivery: Delivery
     request_state_save: Callable[[], None]
     persist_client_position: Callable[[ClientConnection], None]
-    find_carried_items: Callable[[str], list[WorldItem]]
+    sync_carried: Callable[[ClientConnection], Awaitable[None]]
     now_ms: Callable[[], int]
     floor_name: Callable[[int, int, int], str]
     landing_position: Callable[[int, int, int], tuple[int, int, int] | None]
@@ -418,7 +416,7 @@ class ElevatorRuntime:
         client.last_position_update_ms = self.callbacks.now_ms()
         self.callbacks.persist_client_position(client)
         position = self._prepare_rider_position(client)
-        self._carry(client)
+        await self.callbacks.sync_carried(client)
         await self._broadcast_rider_position(client, position)
         await self._announce_passenger(client, elevator, "left", stop)
         await self.delivery.send(
@@ -565,7 +563,7 @@ class ElevatorRuntime:
                 continue
             rider.x, rider.y, rider.z = stop.x, stop.y, z
             position = self._prepare_rider_position(rider)
-            self._carry(rider)
+            await self.callbacks.sync_carried(rider)
             await self._broadcast_rider_position(rider, position)
             await self.delivery.send(
                 rider,
@@ -581,7 +579,7 @@ class ElevatorRuntime:
             rider.x, rider.y, rider.z = stop.x, stop.y, stop.z
             rider.last_position_update_ms = self.callbacks.now_ms()
             self.callbacks.persist_client_position(rider)
-            self._carry(rider)
+            await self.callbacks.sync_carried(rider)
         positions = [self._prepare_rider_position(rider) for rider in riders]
         for rider, position in zip(riders, positions, strict=True):
             if rider.elevator_id == elevator.id:
@@ -630,7 +628,7 @@ class ElevatorRuntime:
                 ejected.append(rider)
             else:
                 rider.x, rider.y, rider.z = stop.x, stop.y, stop.z
-            self._carry(rider)
+            await self.callbacks.sync_carried(rider)
         positions = [self._prepare_rider_position(rider) for rider in riders]
         await self._publish(elevator, save=False)
         for rider, position in zip(riders, positions, strict=True):
@@ -790,15 +788,6 @@ class ElevatorRuntime:
             )
         ]
         await asyncio.gather(*(self.delivery.send(r, packet) for r in recipients))
-
-    def _carry(self, rider: ClientConnection) -> None:
-        """Keep carried items on the rider's square without sending them.
-
-        Web apps move carried items with their carrier's position, as when
-        walking; late joiners get the moved items in their snapshot.
-        """
-        for carried in self.callbacks.find_carried_items(rider.id):
-            move_item(carried, rider.x, rider.y, rider.z)
 
     def _prepare_rider_position(
         self, rider: ClientConnection

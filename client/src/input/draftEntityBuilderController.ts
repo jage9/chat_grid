@@ -333,7 +333,8 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     fieldEditor.delegate<string>({
       active: () => objectId === selectedId && allowed(),
       open: (onSelect, onCancel) => {
-        const request = { title: propertyLabel(property), purpose: 'continuous' as const,
+        // A looping World Builder sound: a recording or live stream, as for ambiances.
+        const request = { title: propertyLabel(property), purpose: 'ambiance' as const,
           current: String(propertyValue(property) ?? ''), allowNone: true, onSelect, onCancel };
         opened = deps.openSoundPicker?.(request) ?? false;
         return opened ? () => { deps.closeSoundPicker?.(request); } : undefined;

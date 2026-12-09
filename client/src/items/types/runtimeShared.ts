@@ -44,12 +44,6 @@ export type ItemBehaviorDeps = {
   setReplaceTextOnNextType: (value: boolean) => void;
 };
 
-/** Item geometry that differs from the shared inclusive footprint. */
-export type ItemGeometryHooks = {
-  isOnFloor?: (item: WorldItem, z: number) => boolean | undefined;
-  nearestFloor?: (item: WorldItem, z: number) => number | undefined;
-};
-
 /** Package declarations used for client item geometry and runtime behavior. */
 export type ItemBehaviorPlugin = {
   id: string;
@@ -58,7 +52,6 @@ export type ItemBehaviorPlugin = {
   sessionKinds?: readonly string[];
   packets?: readonly IncomingMessage['type'][];
   commands?: readonly string[];
-  geometry?: ItemGeometryHooks;
   /** The package handles the item's ordinary playback source through a custom runtime. */
   ownsItemPlayback?: true;
   formatPropertyEcho?: (previous: WorldItem, item: WorldItem, field: string, value: string) => string;
