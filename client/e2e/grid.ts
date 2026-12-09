@@ -118,3 +118,16 @@ export async function step(page: Page, app: Watched, key: string) {
     expect(square()).not.toBe(start);
   }).toPass({ timeout: 10_000 });
 }
+
+/** Delete the one item on the player's square through its item menu. */
+export async function deleteItem(page: Page, type: string) {
+  await page.keyboard.press('z');
+  await expect(status(page)).toContainText('Items.');
+  await pressUntil(page, 'd', 'Delete item');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText(/^Delete .+[?]/);
+  await page.keyboard.press('ArrowDown');
+  await expect(status(page)).toHaveText('Yes');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText(new RegExp(`^You deleted .+ [(]${type}[)][.]$`));
+}

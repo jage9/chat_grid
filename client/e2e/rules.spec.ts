@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { login, pressUntil, status, step, watch } from './grid';
+import { deleteItem, login, pressUntil, status, step, watch } from './grid';
 
 async function openRules(page: Page) {
   await page.keyboard.press('z');
@@ -220,6 +220,12 @@ test('U runs a named action, and one edited after the menu opened is refused unt
   await expect.poll(otherApp.spoken).toContain('It rattles. It hums.');
   expect(await otherApp.spoken()).not.toContain('Loading item actions.');
   expect(otherApp.sent('item_named_action')).toHaveLength(3);
+  // Leave the square as found; later specs use it.
+  await builder.keyboard.press('Escape');
+  await expect(builder.locator('#gameCanvas')).toBeFocused();
+  await deleteItem(builder, 'widget');
+  await step(builder, app, 'ArrowLeft');
+  await step(other, otherApp, 'ArrowLeft');
   expect(app.errors).toEqual([]);
   expect(otherApp.errors).toEqual([]);
 });

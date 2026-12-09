@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { login, pressUntil, status, step, trackAudio, watch, type Watched } from './grid';
+import { deleteItem, login, pressUntil, status, step, trackAudio, watch, type Watched } from './grid';
 
 /** Reads the player's square with C, as a player would, waiting for a fresh readout. */
 async function square(page: Page, app: Watched) {
@@ -17,18 +17,6 @@ async function addItem(page: Page, letter: string, type: string) {
   await pressUntil(page, letter, `${type}.`);
   await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText(new RegExp(`^You placed .+ [(]${type}[)]`));
-}
-
-async function deleteItem(page: Page, type: string) {
-  await page.keyboard.press('z');
-  await expect(status(page)).toContainText('Items.');
-  await pressUntil(page, 'd', 'Delete item');
-  await page.keyboard.press('Enter');
-  await expect(status(page)).toHaveText(/^Delete .+[?]/);
-  await page.keyboard.press('ArrowDown');
-  await expect(status(page)).toHaveText('Yes');
-  await page.keyboard.press('Enter');
-  await expect(status(page)).toHaveText(new RegExp(`^You deleted .+ [(]${type}[)][.]$`));
 }
 
 async function reconnect(page: Page) {
