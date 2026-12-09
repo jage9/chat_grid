@@ -30,6 +30,11 @@ TEMPLATE_VARIABLES: tuple[dict[str, str], ...] = (
 _PLACEHOLDER = re.compile(r"\{([a-z]+(?::[A-Za-z][A-Za-z0-9_]*)?)\}")
 
 
+def is_placeholder(text: str) -> bool:
+    """Whether `text` is exactly one placeholder, such as {var:count} or {result}."""
+    return _PLACEHOLDER.fullmatch(text.strip()) is not None
+
+
 def render(
     template: str, values: Mapping[str, str], limit: int = MAX_RENDERED_LENGTH
 ) -> str:

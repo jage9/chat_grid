@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 
 from ..text_match import TEXT_COMPARISONS, case_field, text_matches
@@ -36,32 +37,39 @@ def _holding(ctx: RuleContext, args: Args) -> bool:
 
 
 def _variable(ctx: RuleContext, args: Args) -> bool:
+    """Compare a variable with the rendered Value: numbers and on/off by type, else text.
+
+    A Value that doesn't fit the variable's type, such as words compared with a
+    number, is no match.
+    """
     declaration = ctx.engine.declaration(ctx.item, args["name"])
     if declaration is None:
         return False
-    from ..model import coerce
-
-    try:
-        expected = coerce(declaration, args["value"])
-    except ValueError:
-        if args["comparison"] in ("equals", "less", "greater"):
-            return False
-        expected = None
     current = ctx.engine.variables(ctx.item)[args["name"]]
-    if args["comparison"] in TEXT_COMPARISONS[1:] or (
-        args["comparison"] == "equals" and args["case_sensitive"] is False
-    ):
-        if isinstance(current, (bool, int, float)):
-            return args["comparison"] == "equals" and current == expected
-        pattern = ctx.engine.render(ctx, args["value"])
-        return text_matches(
-            str(current), pattern, args["comparison"], args["case_sensitive"]
-        )
-    if args["comparison"] == "equals":
-        return current == expected
-    if not isinstance(current, (int, float)) or not isinstance(expected, (int, float)):
-        return False
-    return current < expected if args["comparison"] == "less" else current > expected
+    operand = ctx.engine.render(ctx, args["value"])
+    comparison = args["comparison"]
+    if declaration["valueType"] == "number":
+        try:
+            expected = float(operand.strip())
+        except ValueError:
+            return False
+        if not math.isfinite(expected) or not isinstance(current, (int, float)):
+            return False
+        if comparison == "equals":
+            return current == expected
+        if comparison == "less":
+            return current < expected
+        return comparison == "greater" and current > expected
+    if declaration["valueType"] == "boolean":
+        from ..model import _FALSE, _TRUE
+
+        word = operand.strip().lower()
+        if comparison != "equals" or word not in _TRUE | _FALSE:
+            return False
+        return current == (word in _TRUE)
+    if comparison not in TEXT_COMPARISONS:
+        return False  # Less and greater compare numbers only.
+    return text_matches(str(current), operand, comparison, args["case_sensitive"])
 
 
 def _account(ctx: RuleContext) -> str | None:
@@ -191,7 +199,8 @@ KINDS = (
             {
                 "id": "value",
                 "label": "Value",
-                "tooltip": "The value to compare against, written as text. Text comparisons can use placeholders.",
+                "tooltip": "The value to compare against, such as 5 or {var:best}. Placeholders are filled in first.",
+                "variables": True,
                 "valueType": "text",
                 "maxLength": 80,
                 "default": "",

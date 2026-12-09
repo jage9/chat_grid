@@ -417,3 +417,182 @@ async def test_parts_and_variables_move_from_their_actions_menu(world: World):
     assert moved.view.focus == "var:0"
     await editor.choose("Save variables")
     assert [v["name"] for v in item.params["ruleVariables"]] == names[::-1]
+
+
+async def test_random_number_fields_step_as_numbers_and_take_variables(
+    world: World, monkeypatch
+):
+    from app.item_rules.kinds import actions
+    from app.item_rules.model import validate_rules
+
+    owner = world.join("Owner", x=20, y=20)
+    item = place(
+        world, owner, ruleVariables=[{"name": "n", "valueType": "number", "initial": 3}]
+    )
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("Add rule")
+    await editor.choose("Add action")
+    kinds = await editor.choose("Kind")
+    await editor.send(
+        next(r for r in kinds.view.rows if r.label == "Random number").action
+    )
+
+    count = editor.row("Count")
+    assert count.adjust is not None and count.field.valueType == "number"
+    assert (count.field.range.min, count.field.range.max) == (1, 100)
+    assert (await editor.adjust("Count", "next")).message == "2"
+    assert (await editor.type_into("Maximum", "6")).message == "6"
+    refused = await editor.type_into("Minimum", "lots")
+    assert not refused.ok and refused.message == "Minimum needs a number or a variable."
+    await editor.send(editor.view.back)
+
+    # Enter offers the item's variables, and a variable can't be stepped.
+    entry = await editor.choose("Count")
+    assert "{var:n}" in [insert.value for insert in entry.view.inserts]
+    assert (await editor.send(entry.view.submit, "{var:n}")).ok
+    stepped = await editor.adjust("Count", "next")
+    assert not stepped.ok
+    assert stepped.message == "Count uses a variable. Press Enter to edit it."
+    await editor.send(editor.view.back)
+    await editor.choose("Save rule")
+    saved = item.params["rules"][0]["actions"][0]["args"]
+    assert saved == {"count": "{var:n}", "minimum": 1, "sides": 6}
+
+    monkeypatch.setattr(actions.random, "randint", lambda low, high: high)
+    world.transport.clear()
+    item.params["rules"][0]["actions"].append(
+        {"kind": "say", "args": {"text": "{result}", "who": "actor"}}
+    )
+    item.params["rules"] = validate_rules(item.params["rules"])
+    await use(world, owner, item)
+    assert chat(world, owner)[-1] == "6, 6, 6 (total 18)"
+
+    # Rules saved when these were text keep working, written numbers become numbers.
+    older = validate_rules(
+        [
+            {
+                "id": "old",
+                "when": {"kind": "used"},
+                "actions": [
+                    {
+                        "kind": "roll",
+                        "args": {"count": "2", "minimum": "1", "sides": "5000000"},
+                    }
+                ],
+            }
+        ]
+    )
+    assert older[0]["actions"][0]["args"] == {
+        "count": 2,
+        "minimum": 1,
+        "sides": 1_000_000,
+    }
+
+
+async def test_pick_memory_restarts_only_when_its_rule_actions_change(world: World):
+    from app.item_rules.model import set_shown_variable
+
+    from .test_item_rules import rule, say
+
+    owner = world.join("Owner", x=20, y=20)
+
+    def pick(choices: str) -> dict:
+        return {
+            "kind": "pick_random",
+            "args": {"choices": choices, "mode": "sequential"},
+        }
+
+    letters = "a, b, c, d, e"
+    item = place(
+        world,
+        owner,
+        useTextOthers="",
+        ruleVariables=[
+            {"name": "list", "valueType": "text", "initial": "x, y", "shown": True}
+        ],
+        rules=[
+            rule(
+                [
+                    pick(letters),
+                    say("first {result}"),
+                    pick("{var:list}"),
+                    say("second {result}"),
+                ]
+            ),
+            rule([pick(letters), say("other {result}")], rule_id="r2"),
+        ],
+    )
+
+    async def heard() -> list[str]:
+        world.transport.clear()
+        await use(world, owner, item)
+        return chat(world, owner)
+
+    assert await heard() == ["first a", "second x", "other a"]
+    # The second pick now offers the same choices, so it starts over behind the first.
+    set_shown_variable(item, "list", letters)
+    assert await heard() == ["first b", "second a", "other b"]
+
+    editor = Editor(world, owner, item)
+    await editor.open()
+    # An unrelated variable edit keeps every rule's place.
+    await editor.choose("Variables")
+    await editor.choose("list")
+    await editor.type_into("Starting value", "z")
+    await editor.send(editor.view.back)
+    await editor.choose("Save variables")
+    assert await heard() == ["first c", "second b", "other c"]
+
+    # Swapping the two picks, each with its say, starts both over.
+    await editor.choose("1.")
+    await editor.choose("Edit")
+    for index in (2, 1, 3, 2):
+        row = next(r for r in editor.view.rows if r.id == f"actions:{index}")
+        assert (await editor.send(next(e for e in row.menu if e.id == "up").action)).ok
+    await editor.choose("Save rule")
+    assert await heard() == ["second a", "first a", "other d"]
+
+    # Saving the other rule unchanged keeps its place.
+    await editor.choose("2.")
+    await editor.choose("Edit")
+    await editor.choose("Save rule")
+    assert (await heard())[-1] == "other e"
+
+
+async def test_random_number_refuses_malformed_placeholders(world: World):
+    from app.item_rules.model import validate_rules
+
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("Add rule")
+    await editor.choose("Add action")
+    kinds = await editor.choose("Kind")
+    await editor.send(
+        next(r for r in kinds.view.rows if r.label == "Random number").action
+    )
+    for typed in ("{var:n", "{var:n} + 1", "{var:2x}", "{}"):
+        refused = await editor.type_into("Count", typed)
+        assert not refused.ok, typed
+        assert refused.message == "Count needs a number or a variable."
+        await editor.send(editor.view.back)
+    assert (await editor.type_into("Count", " {var:n} ")).ok
+    assert (await editor.type_into("Count", "3")).message == "3"
+    # Saved rules keep variable references and written numbers.
+    stored = validate_rules(
+        [
+            {
+                "id": "r",
+                "when": {"kind": "used"},
+                "actions": [
+                    {
+                        "kind": "roll",
+                        "args": {"count": "{var:dice}", "minimum": "1", "sides": "6"},
+                    }
+                ],
+            }
+        ]
+    )
+    assert stored[0]["actions"][0]["args"]["count"] == "{var:dice}"
