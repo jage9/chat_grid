@@ -13,6 +13,7 @@ async function openRules(page: Page) {
 /** Earlier specs share this world and may demote tester; make tester an admin again. */
 async function restoreAdmin(browser: Browser) {
   const admin = await browser.newPage();
+  const adminApp = await watch(admin);
   await login(admin, 'helper');
   await admin.keyboard.press('Shift+Z');
   await admin.keyboard.press('c');
@@ -25,7 +26,8 @@ async function restoreAdmin(browser: Browser) {
   await admin.keyboard.press('a');
   await expect(status(admin)).toHaveText('admin');
   await admin.keyboard.press('Enter');
-  await expect(status(admin)).not.toHaveText('admin');
+  // Wait for the grid to apply it, or the next login may lack admin rights.
+  await expect.poll(adminApp.spoken).toContain('Set role for tester to admin.');
   await admin.close();
 }
 
