@@ -39,7 +39,8 @@ Commands, coverage and the latest audit are in [docs/testing.md](docs/testing.md
 ## Coding Style & Naming Conventions
 - TypeScript: strict typing, `camelCase`, small focused modules.
 - Python: PEP 8, 4 spaces, `snake_case`, typed Pydantic models.
-- The web app is the supported player interface. The grid owns world state and resolves player intents against current state. Recheck eligibility when applying an intent, including when an editor or menu was opened against older state.
+- The web app is the supported player interface. The grid owns world state and resolves player intents against current state. Recheck eligibility when applying an intent, including when an editor or menu was opened against older state. Offers and request handlers use the same eligibility and validation code, and tests send the direct request as well as using the normal controls.
+- Prefer a server-only change when the web app's existing projections, field metadata and interaction views can present the feature. Change the web app when presentation, input, playback or protocol handling needs it.
 - Keep physical input, focus, unsaved text, device preferences, decoding and time-sensitive audio interpolation on the device.
 - For a gameplay feature, name the server projection that offers the action and the handler that applies it. The web app consumes the grid's ordered targets, fields, constraints, labels, help and denial feedback. Keep raw role permissions inside the server and its administrative editor. Send effective capabilities to sessions.
 - Route shortcuts, touch buttons and command palettes through the current `commandAccess` grant. An absent offer disables the control. For relative world edits, send the adjustment intent and present the accepted value.
@@ -47,7 +48,10 @@ Commands, coverage and the latest audit are in [docs/testing.md](docs/testing.md
 - Test a changed permission, choice or field constraint through the browser's normal controls using the corresponding server case. Submit from a screen opened before the change and check the server's response. When replacing an intent, retire its old write path and test that the old packet leaves world state intact.
 - Backward compatibility: not required during current development phase; prefer simpler clean-cut changes over compatibility shims/migrations unless the user asks otherwise.
 - Python docstrings: for `server/app` changes, include module docstring, class docstring, and docstrings for public functions/methods where behavior/contracts matter.
-- Shared logic first: when behavior is reused across modes/features, implement it in shared helpers/modules rather than duplicating branch-specific logic.
+- Shared logic first: when behavior is reused across modes/features, implement it in shared helpers/modules rather than duplicating branch-specific logic. Look for an existing helper, editor, packet or runtime service before adding one. When two implementations overlap, consolidate them and retire the superseded path.
+- For item behavior, prefer composable rule kinds and configurable presets over a feature-specific implementation.
+- In frequently run paths, watch network traffic, repeated world scans, audio resource lifetimes and owned runtime tasks. Measure a performance concern before adding complexity for it.
+- Keep changes focused: preserve intended behavior, and avoid speculative abstractions and unrelated refactoring.
 - World Builder should allow valid work in progress. Surface fixable dependencies such as a missing landing in **World issues** and check them again when a player uses the object. Keep malformed geometry, conflicting entrances and permission failures as validation errors.
 - For new settings, follow [the controls reference](docs/controls.md#property-editors) and reuse `listController.ts` and `propertyControls.ts` in `client/src/input/`. Check what the new screen supplies: its labels, values, help text and server confirmation path.
 - Use the shared range controls in every property editor. On focus, read the label and current value. After an adjustment, announce only the accepted value once. Option help should explain what choosing the option does.
