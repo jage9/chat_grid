@@ -27,7 +27,7 @@ def _holding(ctx: RuleContext, args: Args) -> bool:
         return bool(held)
     wanted = args["value"].strip().lower()
     if args["match"] == "item":
-        return any(item.id == args["value"].strip() for item in held)
+        return any(item.id == args["item"] for item in held)
     return any(
         wanted in {tag.strip() for tag in str(item.params.get("tags", "")).split(",")}
         for item in held
@@ -120,26 +120,35 @@ KINDS = (
             {
                 "id": "match",
                 "label": "Match",
-                "tooltip": "Any item, an item with a tag, or one specific item by ID.",
+                "tooltip": "Any item, an item with a tag, or one specific item.",
                 "valueType": "list",
                 "options": ["any", "tag", "item"],
                 "default": "tag",
             },
             {
                 "id": "value",
-                "label": "Tag or item ID",
-                "tooltip": "The tag, or the item ID, the held item must have.",
+                "label": "Tag",
+                "tooltip": "The tag the held item must have.",
                 "valueType": "text",
                 "maxLength": 128,
                 "default": "",
-                "visibleWhen": {"match": "!any"},
+                "visibleWhen": {"match": "tag"},
+            },
+            {
+                "id": "item",
+                "label": "Item",
+                "tooltip": "The item that must be held. Choose from what you hold and the item list.",
+                "valueType": "text",
+                "choicesFrom": "items",
+                "maxLength": 64,
+                "default": "",
+                "visibleWhen": {"match": "item"},
             },
         ),
-        describe=lambda args: (
-            "holding any item"
-            if args["match"] == "any"
-            else f"holding {args['match']} {args['value']}"
-        ),
+        describe=lambda args: {
+            "any": "holding any item",
+            "tag": f"holding tag {args['value']}",
+        }.get(args["match"], "holding the chosen item"),
         check=_holding,
     ),
     RuleKind(

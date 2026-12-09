@@ -35,7 +35,12 @@ from .names import (
     normalize_username,
 )
 from . import effect_editor
-from .world_readouts import entry as readout_entry, readout, project_arrival
+from .world_readouts import (
+    entry as readout_entry,
+    item_choices,
+    readout,
+    project_arrival,
+)
 from .acoustic_zones import (
     client_acoustic_zone_id,
     floor_acoustic_zone_id,
@@ -1345,6 +1350,10 @@ class SignalingServer:
             and platform.startY <= y <= platform.endY
             for platform in self.platform_service.platforms.values()
         )
+
+    def item_choices(self, client: ClientConnection) -> list[dict[str, str]]:
+        """Items a person can choose in an editor: held first, then the item list."""
+        return item_choices(self, client)
 
     def _floor_name(self, x: int, y: int, z: int) -> str:
         """Name the standing surface at an item's specific landing."""

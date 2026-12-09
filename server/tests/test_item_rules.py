@@ -178,6 +178,30 @@ async def test_holding_a_tag_with_not(world: World):
     assert chat(world, actor) == ["Access granted.", "Access denied."]
 
 
+async def test_holding_the_chosen_item(world: World):
+    actor = world.join("Holder", x=20, y=20)
+    key, other = place(world, actor), place(world, actor)
+    door = place(
+        world,
+        actor,
+        rules=[
+            rule(
+                [say("Access granted.", "actor")],
+                conditions=[
+                    {"kind": "holding", "args": {"match": "item", "item": key.id}}
+                ],
+            )
+        ],
+    )
+    other.carrierId = actor.id
+    world.transport.clear()
+    await use(world, actor, door)
+    key.carrierId = actor.id
+    await use(world, actor, door)
+
+    assert chat(world, actor) == ["Access granted."]
+
+
 async def test_is_owner_condition(world: World):
     owner = world.join("Owner", x=20, y=20)
     guest = world.join("Guest", x=20, y=20)
