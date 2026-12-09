@@ -1,14 +1,13 @@
 import type { WorldItem } from '../state/gameState';
-import { getItemGeometryHooks } from './types/behaviorRegistry';
 
 /** Return whether the item's footprint includes the requested floor. */
 export function isItemOnFloor(item: WorldItem, z: number): boolean {
-  return getItemGeometryHooks(item.type)?.isOnFloor?.(item, z) ?? (item.z <= z && z <= (item.endZ ?? item.z));
+  return item.z <= z && z <= (item.endZ ?? item.z);
 }
 
-/** Resolve the closest occupied height, using the package's geometry when provided. */
+/** Resolve the closest height within the item's footprint. */
 export function nearestItemFloor(item: WorldItem, z: number): number {
-  return getItemGeometryHooks(item.type)?.nearestFloor?.(item, z) ?? Math.max(item.z, Math.min(item.endZ ?? item.z, z));
+  return Math.max(item.z, Math.min(item.endZ ?? item.z, z));
 }
 
 /** Return whether an item footprint occupies a world cell on a floor. */

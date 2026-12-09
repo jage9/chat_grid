@@ -304,7 +304,6 @@ class WorldAcoustics:
         return replace(
             source,
             bounds=Bounds(point.x, point.y, point.z, point.x, point.y, point.z),
-            floors=(),
             zone_id=point.acoustic_zone_id,
         )
 

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   getNearestItemPosition,
   isItemOnFloor,
@@ -6,12 +6,6 @@ import {
 } from './itemGeometry';
 import type { WorldItem } from '../state/gameState';
 import { resolveWorldItemSourcePosition } from '../audio/worldItemPosition';
-
-vi.mock('./types/behaviorRegistry', async importOriginal => {
-  const { liftGeometry } = await import('./types/testLiftGeometry');
-  return { ...await importOriginal<typeof import('./types/behaviorRegistry')>(),
-    getItemGeometryHooks: (type: string) => type === 'lift' ? liftGeometry : undefined };
-});
 
 function multiSquareItem(): WorldItem {
   return {
@@ -52,18 +46,7 @@ describe('floor-aware item footprints', () => {
     expect(getNearestItemPosition(item, 12, 11)).toEqual({ x: 11, y: 11 });
   });
 
-  it('uses package stops for floor membership and nearest emitting height', () => {
-    const item = { ...multiSquareItem(), type: 'lift', z: -40, endZ: 40, params: { floorZs: ['-40', 40, 'invalid', null] } };
-
-    expect(isItemOnFloor(item, -40)).toBe(true);
-    expect(isItemOnFloor(item, 40)).toBe(true);
-    expect(isItemOnFloor(item, 0)).toBe(false);
-    expect(isItemOnFloor(item, 20)).toBe(false);
-    expect(resolveWorldItemSourcePosition(item, 31).z).toBe(40);
-    expect(resolveWorldItemSourcePosition(item, 0).z).toBe(-40);
-  });
-
-  it('uses compact bounds for an item type without floor hooks', () => {
+  it('spans its height and ignores an unowned floorZs parameter', () => {
     const item = { ...multiSquareItem(), endZ: 40, params: { floorZs: [0, 40] } };
     expect(isItemOnFloor(item, 20)).toBe(true);
     expect(resolveWorldItemSourcePosition(item, 12).z).toBe(12);
