@@ -86,6 +86,8 @@ class RuleEngine:
         self._heard_index: tuple[dict[tuple[int, int], set[str]], set[str]] | None = (
             None
         )
+        # Item id -> what both indexes read from it, as of their last build.
+        self._index_keys: dict[str, object] = {}
         self._evaluations: dict[str, deque[int]] = {}
         self._work = RuntimeTasks()
         self._running: set[asyncio.Task[None]] = set()
@@ -432,10 +434,46 @@ class RuleEngine:
             return False
         return kind.matches(args, event or {})
 
-    def items_changed(self) -> None:
-        """Rebuild the step and Heard indexes when next needed; items moved, changed or left."""
+    def items_changed(self, item_id: str | None = None) -> None:
+        """Rebuild the step and Heard indexes when next needed, if they could change.
+
+        With `item_id`, an update that leaves what the indexes read from that item
+        alone, such as a shown variable or audio metadata, keeps them. Without it,
+        as after a restore, they always rebuild.
+        """
+        if item_id is not None:
+            item = self.runtime.items.get(item_id)
+            key = self._index_key(item) if item is not None else None
+            if self._index_keys.get(item_id) == key:
+                return
         self._step_index = None
         self._heard_index = None
+        self._index_keys = {}
+
+    def _remember_index_keys(self) -> None:
+        if not self._index_keys:
+            self._index_keys = {
+                item.id: key
+                for item in self.runtime.items.values()
+                if (key := self._index_key(item)) is not None
+            }
+
+    @staticmethod
+    def _index_key(item: WorldItem) -> object:
+        """What the step and Heard indexes read from `item`, or None if it has no such rules."""
+        triggers = tuple(
+            (rule.get("enabled", True), repr(rule["when"]))
+            for rule in item.params.get("rules", [])
+            if rule["when"]["kind"] in STEP_TRIGGERS or rule["when"]["kind"] == "heard"
+        )
+        if not triggers:
+            return None
+        return (
+            triggers,
+            item.carrierId,
+            item_bounds(item),
+            item_audio_source(item).radius,
+        )
 
     async def chat_heard(self, event: WorldEvent) -> None:
         """Fire Heard rules for one accepted public chat line, once per matching rule."""
@@ -479,6 +517,7 @@ class RuleEngine:
     def _heard_candidates(self, point: tuple[int, int, int]) -> list[WorldItem]:
         """Items with enabled Heard rules that may hear someone at `point`."""
         if self._heard_index is None:
+            self._remember_index_keys()
             chunks: dict[tuple[int, int], set[str]] = {}
             always: set[str] = set()
             for item in self.runtime.items.values():
@@ -518,7 +557,8 @@ class RuleEngine:
     ) -> list[WorldItem]:
         """Placed items whose step or range rules reach either end of a movement."""
         if self._step_index is None:
-            # ponytail: rebuilt whole after any item change; update per item if edits get hot.
+            # ponytail: rebuilt whole after a relevant item change; update per item if edits get hot.
+            self._remember_index_keys()
             self._step_index = {}
             for item in self.runtime.items.values():
                 reach = self._step_reach(item)
