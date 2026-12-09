@@ -10,7 +10,7 @@ from ..registry import Args, RuleContext, RuleKind
 
 MAX_WAIT_SECONDS = 30
 MAX_DICE = 100
-MAX_SIDES = 100
+MAX_SIDES = 1_000_000
 MAX_CHOICES_TEXT = 4000
 
 
@@ -77,11 +77,17 @@ def _whole(ctx: RuleContext, raw: str, low: int, high: int) -> int | None:
 async def _roll(ctx: RuleContext, args: Args) -> str | None:
     count = _whole(ctx, args["count"], 1, MAX_DICE)
     if count is None:
-        return "the number of dice is not a number."
-    sides = _whole(ctx, args["sides"], 1, MAX_SIDES)
-    if sides is None:
-        return "the number of sides is not a number."
-    rolls = [random.randint(1, sides) for _ in range(count)]  # nosec B311
+        return "the count is not a number."
+    low = _whole(ctx, args["minimum"], 1, MAX_SIDES)
+    if low is None:
+        return "the minimum is not a number."
+    # `sides` is the stored name of the Maximum, kept from Roll dice.
+    high = _whole(ctx, args["sides"], 1, MAX_SIDES)
+    if high is None:
+        return "the maximum is not a number."
+    if low > high:
+        return f"the minimum {low} is above the maximum {high}."
+    rolls = [random.randint(low, high) for _ in range(count)]  # nosec B311
     shown = ", ".join(str(value) for value in rolls)
     ctx.values["result"] = shown if count == 1 else f"{shown} (total {sum(rolls)})"
     return None
@@ -266,14 +272,26 @@ KINDS = (
     RuleKind(
         kind="roll",
         role="action",
-        label="Roll dice",
-        help="Roll dice. Later actions read the rolls as {result}, with the total when there are several.",
+        label="Random number",
+        help=(
+            "Pick whole numbers between a minimum and maximum, both included. Later "
+            "actions read them as {result}, with the total when there are several."
+        ),
         fields=(
             {
                 "id": "count",
                 "variables": True,
-                "label": "Dice",
-                "tooltip": "How many dice to roll, 1 to 100. A number variable works too, such as {var:number}.",
+                "label": "Count",
+                "tooltip": "How many numbers to pick, 1 to 100. A number variable works too, such as {var:number}.",
+                "valueType": "text",
+                "maxLength": 40,
+                "default": "1",
+            },
+            {
+                "id": "minimum",
+                "variables": True,
+                "label": "Minimum",
+                "tooltip": "The smallest number that can come up, 1 to 1,000,000. A number variable works too.",
                 "valueType": "text",
                 "maxLength": 40,
                 "default": "1",
@@ -281,14 +299,16 @@ KINDS = (
             {
                 "id": "sides",
                 "variables": True,
-                "label": "Sides",
-                "tooltip": "How many sides each die has, 1 to 100. A number variable works too.",
+                "label": "Maximum",
+                "tooltip": "The largest number that can come up, 1 to 1,000,000. For dice, the number of sides. A number variable works too.",
                 "valueType": "text",
                 "maxLength": 40,
-                "default": "6",
+                "default": "100",
             },
         ),
-        describe=lambda args: f"roll {args['count']}d{args['sides']}",
+        describe=lambda args: (
+            f"pick {args['count']} from {args['minimum']} to {args['sides']}"
+        ),
         run=_roll,
     ),
     RuleKind(

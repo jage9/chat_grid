@@ -907,7 +907,7 @@ async def test_a_firing_reports_actions_that_did_nothing_and_carries_on(world: W
     outcomes = [line.rsplit(": ", 1)[1] for line in trace]
     assert outcomes == [
         "skipped, count needs a number.",
-        "skipped, the number of dice is not a number.",
+        "skipped, the count is not a number.",
         "skipped, there are no choices.",
         "done.",
     ]
@@ -1043,3 +1043,46 @@ async def test_named_actions_are_offered_nearby_and_fire_only_their_rule(world: 
     cat.carrierId = far.id
     assert await offered(owner) == []
     assert chat(world, owner) == ["Owner pets widget"]
+
+
+async def test_random_number_honors_bounds_and_old_dice_actions(world: World):
+    owner = world.join("Owner", x=20, y=20)
+
+    def numbers(**args) -> dict:
+        return {"kind": "roll", "args": args}
+
+    item = place(
+        world,
+        owner,
+        ruleVariables=[{"name": "top", "valueType": "number", "initial": 1000000}],
+        rules=[
+            rule(
+                [numbers(count="1", minimum="7", sides="7"), say("{result}", "actor")]
+            ),
+            rule(
+                [
+                    numbers(count="100", minimum="999990", sides="{var:top}"),
+                    say("{result}", "actor"),
+                ],
+                rule_id="many",
+            ),
+            # Saved before Minimum existed: still 1 to sides.
+            rule(
+                [numbers(count="3", sides="2"), say("{result}", "actor")], rule_id="old"
+            ),
+            rule(
+                [numbers(count="1", minimum="9", sides="3"), say("no", "actor")],
+                rule_id="bad",
+            ),
+        ],
+    )
+    engine = world.server.item_runtime.rules
+    world.transport.clear()
+    for stored in item.params["rules"]:
+        trace = await engine.run_rule(item, stored, owner)
+    assert trace[0].endswith("skipped, the minimum 9 is above the maximum 3.")
+    equal, many, old, bad = chat(world, owner)
+    assert (equal, bad) == ("7", "no")
+    rolled = [int(n) for n in many.split(" (")[0].split(", ")]
+    assert len(rolled) == 100 and all(999990 <= n <= 1000000 for n in rolled)
+    assert all(n in (1, 2) for n in map(int, old.split(" (")[0].split(", ")))
