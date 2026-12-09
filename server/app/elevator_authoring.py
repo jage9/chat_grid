@@ -5,11 +5,17 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from copy import deepcopy
+from math import hypot
 
 from pydantic import ValidationError
 
 from .builder_catalog import builder_catalog
-from .elevator_service import ElevatorError, ElevatorService, vertical_stops
+from .elevator_service import (
+    ElevatorError,
+    ElevatorService,
+    route_stops,
+    vertical_stops,
+)
 from .entity_authoring import AuthoredKind, draft_values
 from .protocol_models.builder import (
     ElevatorActionResultPacket,
@@ -50,19 +56,32 @@ def new_draft(x: int, y: int, z: int) -> Elevator:
     )
 
 
-def parse_heights(value: object) -> list[int]:
-    """Parse comma-separated stop heights into a sorted list."""
-    fields = str(value).split(",")
-    if any(not re.fullmatch(r"[+-]?\d+", field.strip()) for field in fields):
-        raise ElevatorError("Stops must be comma-delimited whole numbers.")
-    heights = [int(field.strip()) for field in fields]
-    if not 2 <= len(heights) <= MAX_ELEVATOR_STOPS:
+def parse_stops(value: object) -> list[tuple[int, int, int]]:
+    """Parse ordered `x, y, z` stops separated by semicolons."""
+    entries = [entry for entry in str(value).split(";") if entry.strip()]
+    stops = []
+    for entry in entries:
+        fields = entry.split(",")
+        if len(fields) != 3 or any(
+            not re.fullmatch(r"[+-]?\d+", field.strip()) for field in fields
+        ):
+            raise ElevatorError(
+                "Write each stop as x, y, z in whole numbers, separated by semicolons."
+            )
+        x, y, z = (int(field.strip()) for field in fields)
+        stops.append((x, y, z))
+    if not 2 <= len(stops) <= MAX_ELEVATOR_STOPS:
         raise ElevatorError(f"Use between 2 and {MAX_ELEVATOR_STOPS} stops.")
-    if len(set(heights)) != len(heights):
-        raise ElevatorError("Stops must have distinct elevations.")
-    if any(abs(z) > COORDINATE_LIMIT for z in heights):
-        raise ElevatorError("Stop elevations must be between -1000000 and 1000000.")
-    return sorted(heights)
+    if len(set(stops)) != len(stops):
+        raise ElevatorError("Stops must be at distinct places.")
+    if any(abs(c) > COORDINATE_LIMIT for stop in stops for c in stop):
+        raise ElevatorError("Stop coordinates must be between -1000000 and 1000000.")
+    return stops
+
+
+def format_stops(elevator: Elevator) -> str:
+    """The Stops field's text: each stop's x, y, z in travel order."""
+    return "; ".join(f"{s.x}, {s.y}, {s.z}" for s in elevator.stops)
 
 
 def _visible(row: dict, values: Mapping[str, object]) -> bool:
@@ -82,7 +101,7 @@ def project(elevator: Elevator, *, existing: bool) -> list[dict]:
         **draft_values(elevator),
         "x": shaft.x,
         "y": shaft.y,
-        "stops": ", ".join(str(stop.z) for stop in elevator.stops),
+        "stops": format_stops(elevator),
     }
     context = "existing" if existing else "draft"
     result = []
@@ -128,10 +147,13 @@ def set_field(
     values = draft_values(elevator)
     shaft = elevator.stops[0]
     if field == "stops":
-        heights = parse_heights(value)
-        stops = vertical_stops(shaft.x, shaft.y, heights, elevator.stops)
-        landing_z = elevator.landing.z
-        parked = min(stops, key=lambda s: (abs(s.z - landing_z), s.z))
+        stops = route_stops(parse_stops(value), elevator.stops)
+        old = elevator.landing
+        # Stay parked where the car is, or at the nearest remaining stop.
+        parked = min(
+            stops,
+            key=lambda s: (hypot(s.x - old.x, s.y - old.y, s.z - old.z), s.z),
+        )
         values["stops"] = [s.model_dump() for s in stops]
         values["landingStopId"] = parked.id
     elif row["valueType"] == "number":
@@ -146,8 +168,10 @@ def set_field(
         if field in {"x", "y"}:
             if number != int(number):
                 raise ElevatorError("Enter a whole number.")
+            shift = int(number) - getattr(shaft, str(field))
             values["stops"] = [
-                {**s.model_dump(), str(field): int(number)} for s in elevator.stops
+                {**s.model_dump(), str(field): getattr(s, str(field)) + shift}
+                for s in elevator.stops
             ]
         else:
             values[str(field)] = number

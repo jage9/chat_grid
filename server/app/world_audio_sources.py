@@ -133,17 +133,16 @@ def item_sources(item: WorldItem) -> tuple[WorldAudioSource, ...]:
 
 
 def elevator_sources(
-    elevator: Elevator, live: ElevatorLive, car_z: int
+    elevator: Elevator, live: ElevatorLive, car: tuple[int, int, int]
 ) -> tuple[WorldAudioSource, ...]:
-    """The car as an enclosure at its current height, plus its emitted sound.
+    """The car as an enclosure at its current square, plus its emitted sound.
 
     Both sit in the cabin's zone, so people outside hear them muffled while
     the door is shut, including as the car passes by.
     """
     from .elevator_runtime import elevator_acoustic_zone_id
 
-    stop = elevator.landing
-    bounds = Bounds(stop.x, stop.y, car_z, stop.x, stop.y, car_z)
+    bounds = Bounds(*car, *car)
     zone = elevator_acoustic_zone_id(elevator.id)
     state = live.state
     cabin = WorldAudioSource(

@@ -17,7 +17,9 @@ from app.world_audio_sources import WorldAudioCatalog, elevator_sources
 
 def car_sources(car):
     elevator, live = car
-    return elevator_sources(elevator, live, elevator.landing.z)
+    return elevator_sources(
+        elevator, live, (elevator.landing.x, elevator.landing.y, elevator.landing.z)
+    )
 
 
 def evaluator_for(walls, cars, elevator_phase=None):

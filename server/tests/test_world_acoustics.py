@@ -78,7 +78,7 @@ async def test_cabin_travel_replaces_shared_source_once_for_multiple_riders(
         return replace(owner, sources)
 
     monkeypatch.setattr(catalog, "replace", replace_cabin)
-    await runtime._travel_position(cabin, 3)
+    await runtime._travel_position(cabin, cabin.landing.x, cabin.landing.y, 3)
 
     assert heights == [3]
     for rider in riders:
@@ -435,7 +435,7 @@ async def test_cabin_movement_and_door_phases_refresh_only_dependent_paths(
     packet = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
     assert packet.upserts[0].barriers[0].phase.id == 7
     runtime.live(cabin.id).state = "moving"
-    await runtime._travel_position(cabin, 3)
+    await runtime._travel_position(cabin, cabin.landing.x, cabin.landing.y, 3)
     packet = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
     assert packet.upserts[0].z == 3
 

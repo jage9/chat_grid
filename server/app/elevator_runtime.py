@@ -1,7 +1,7 @@
 """Calls, doors, rides and sounds for World Builder elevators.
 
 Authored settings and the last landing live in `ElevatorService`; everything
-else about a car (door state, queue, travel height) is runtime state held here
+else about a car (door state, queue, travel position) is runtime state held here
 and published to clients as `Elevator.live`.
 """
 
@@ -111,10 +111,13 @@ class ElevatorRuntime:
 
         return ElevatorUpsertPacket(elevator=with_sort_key(self.public(elevator)))
 
-    def car_z(self, elevator: Elevator) -> int:
-        """Return the car's height: its travel height while moving, else its landing."""
-        travel = self.live(elevator.id).travelZ
-        return travel if travel is not None else elevator.landing.z
+    def car_position(self, elevator: Elevator) -> tuple[int, int, int]:
+        """Return the car's square: where it is on the way while moving, else its landing."""
+        live = self.live(elevator.id)
+        if live.travelX is None or live.travelY is None or live.travelZ is None:
+            landing = elevator.landing
+            return landing.x, landing.y, landing.z
+        return live.travelX, live.travelY, live.travelZ
 
     def acoustic_phase(self, elevator_id: str) -> ElevatorAcousticPhase | None:
         """Sample the live door phase for upserts, late joins and reconnects."""
@@ -152,10 +155,8 @@ class ElevatorRuntime:
         current = self._name(landing)
         if live.state == "moving":
             target = elevator.stop(live.targetStopId) or landing
-            direction = (
-                "up"
-                if self._index(elevator, target) > self._index(elevator, landing)
-                else "down"
+            direction = self._direction(
+                elevator, self._index(elevator, target) > self._index(elevator, landing)
             )
             return (
                 f"{elevator.name} is headed to {self._name(target)}, "
@@ -180,20 +181,24 @@ class ElevatorRuntime:
         for index, stop in enumerate(elevator.stops):
             if stop.id == reference.id:
                 continue
+            direction = self._direction(elevator, index > here)
             if moving:
-                direction = "above destination" if index > here else "below destination"
-            else:
-                direction = "up" if index > here else "down"
+                vertical = self._vertical(elevator)
+                direction = (
+                    ("above" if index > here else "below")
+                    if vertical
+                    else ("after" if index > here else "before")
+                ) + " destination"
             options.append(
                 {
                     "id": stop.id,
-                    "label": f"{self._short_name(stop)}, {stop.z}, {direction}",
-                    "tooltip": f"Request this elevator stop at height {stop.z}.",
+                    "label": f"{self._short_name(stop)}, {self._where(elevator, stop)}, {direction}",
+                    "tooltip": f"Request this elevator stop at {self._where(elevator, stop, spoken=True)}.",
                 }
             )
         label = "traveling to" if moving else "current stop"
         return {
-            "title": f"Choose floor, {label} {self._short_name(reference)}, {reference.z}",
+            "title": f"Choose floor, {label} {self._short_name(reference)}, {self._where(elevator, reference)}",
             "options": options,
             "autoOpen": len(elevator.stops) > 2,
         }
@@ -476,7 +481,7 @@ class ElevatorRuntime:
                         elevator.model_copy(update={"landingStopId": target.id})
                     )
                     live.targetStopId = None
-                    live.travelZ = None
+                    live.travelX = live.travelY = live.travelZ = None
                     live.doorOpen = False
                     self._begin_phase(elevator_id, "arriving", DOOR_OPEN_SOUND_SECONDS)
                     await self._publish(elevator)
@@ -526,42 +531,55 @@ class ElevatorRuntime:
     async def _travel(
         self, elevator: Elevator, origin: ElevatorStop, destination: ElevatorStop
     ) -> None:
-        """Publish riders' heights over the trip between two stops."""
-        live = self.live(elevator.id)
-        live.travelZ = origin.z
-        distance = destination.z - origin.z
-        seconds = abs(distance) / elevator.speed
-        if distance == 0:
-            await self._work.sleep(seconds)
-            return
-        direction = 1 if distance > 0 else -1
-        updates = max(1, min(abs(distance), ceil(seconds / TRAVEL_UPDATE_SECONDS)))
-        last_z = origin.z
-        for index in range(1, updates + 1):
-            await self._work.sleep(seconds / updates)
-            if index == updates:
-                continue
-            z = round(origin.z + distance * index / updates)
-            if direction > 0:
-                z = max(origin.z + 1, min(destination.z - 1, z))
-            else:
-                z = max(destination.z + 1, min(origin.z - 1, z))
-            if z == last_z:
-                continue
-            last_z = z
-            await self._travel_position(elevator, z)
+        """Carry riders along the route from one stop to another.
 
-    async def _travel_position(self, elevator: Elevator, z: int) -> None:
-        """Move riders to one intermediate height."""
-        self.live(elevator.id).travelZ = z
-        stop = elevator.landing
+        The car passes the stops between them in order without opening, moving
+        in a straight line along each leg at the elevator's speed.
+        """
+        live = self.live(elevator.id)
+        live.travelX, live.travelY, live.travelZ = origin.x, origin.y, origin.z
+        start, end = self._index(elevator, origin), self._index(elevator, destination)
+        route = (
+            elevator.stops[start : end + 1]
+            if end >= start
+            else elevator.stops[end : start + 1][::-1]
+        )
+        last = (origin.x, origin.y, origin.z)
+        for leg_start, leg_end in zip(route, route[1:]):
+            dx, dy, dz = (
+                leg_end.x - leg_start.x,
+                leg_end.y - leg_start.y,
+                leg_end.z - leg_start.z,
+            )
+            length = hypot(dx, dy, dz)
+            seconds = length / elevator.speed
+            updates = max(1, min(ceil(length), ceil(seconds / TRAVEL_UPDATE_SECONDS)))
+            for index in range(1, updates + 1):
+                await self._work.sleep(seconds / updates)
+                place = (
+                    round(leg_start.x + dx * index / updates),
+                    round(leg_start.y + dy * index / updates),
+                    round(leg_start.z + dz * index / updates),
+                )
+                # The destination itself is reached by arriving, not by passing.
+                if place == last or (leg_end is destination and index == updates):
+                    continue
+                last = place
+                await self._travel_position(elevator, *place)
+
+    async def _travel_position(
+        self, elevator: Elevator, x: int, y: int, z: int
+    ) -> None:
+        """Move the car and its riders to one square on the way."""
+        live = self.live(elevator.id)
+        live.travelX, live.travelY, live.travelZ = x, y, z
         await self.delivery.broadcast(
-            ElevatorPositionPacket(elevatorId=elevator.id, z=z)
+            ElevatorPositionPacket(elevatorId=elevator.id, x=x, y=y, z=z)
         )
         for rider in tuple(self.callbacks.iter_clients()):
             if rider.elevator_id != elevator.id:
                 continue
-            rider.x, rider.y, rider.z = stop.x, stop.y, z
+            rider.x, rider.y, rider.z = x, y, z
             position = self._prepare_rider_position(rider)
             await self.callbacks.sync_carried(rider)
             await self._broadcast_rider_position(rider, position)
@@ -662,6 +680,25 @@ class ElevatorRuntime:
     @staticmethod
     def _index(elevator: Elevator, stop: ElevatorStop) -> int:
         return next(i for i, s in enumerate(elevator.stops) if s.id == stop.id)
+
+    @staticmethod
+    def _vertical(elevator: Elevator) -> bool:
+        """Whether every stop is in one shaft, so up and down describe the route."""
+        return len({(s.x, s.y) for s in elevator.stops}) == 1
+
+    def _direction(self, elevator: Elevator, later: bool) -> str:
+        """Up or down in a shaft; forward or back along any other route."""
+        if self._vertical(elevator):
+            return "up" if later else "down"
+        return "forward" if later else "back"
+
+    def _where(
+        self, elevator: Elevator, stop: ElevatorStop, *, spoken: bool = False
+    ) -> str:
+        """A stop's height in a shaft, or its coordinates on any other route."""
+        if self._vertical(elevator):
+            return f"height {stop.z}" if spoken else str(stop.z)
+        return f"{stop.x}, {stop.y}, {stop.z}"
 
     def _name(self, stop: ElevatorStop) -> str:
         return self.callbacks.floor_name(stop.x, stop.y, stop.z)
