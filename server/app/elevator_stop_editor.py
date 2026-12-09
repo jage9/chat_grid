@@ -162,8 +162,10 @@ def change(
     index = _index(stops, page)
     stop = stops[index]
     if action == "remove":
-        if len(stops) <= 2:
-            raise ValueError("A route needs at least two stops.")
+        if len(stops) == 1:
+            raise ValueError(
+                "An elevator keeps at least one stop. Delete the elevator instead."
+            )
         stops.pop(index)
         return stops, "chain"
     if action in {"earlier", "later"}:

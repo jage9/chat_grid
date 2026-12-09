@@ -682,7 +682,7 @@ The `elevator_stops` target reuses `effect_editor` for an elevator's stop list.
 Its list page has `open:<index>` rows and `add`, which adds the actor's square;
 a stop's page has `x`, `y` and `z` number rows (`<axis>:set`, `previous`,
 `next`, `pageUp`, `pageDown`) plus `bypass`, `earlier`, `later` and `remove`.
-The result's `chain` is empty. A refused edit returns `ok: true` with the
+The result's `chain` is empty. An elevator keeps at least one stop. A refused edit returns `ok: true` with the
 reason in `message` and the current page, so the editor stays open.
 
 World and microphone acoustic source plans carry optional `sourceEnvironmentId`

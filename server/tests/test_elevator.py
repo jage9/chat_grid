@@ -1014,25 +1014,32 @@ async def test_the_stop_editor_builds_a_route_in_order(world):
     options = runtime_of(world).destination_controls(car)["options"]
     assert [o["id"] for o in options] == [car.stops[2].id]
     assert world.server.elevator_service.at(16, 11, 5) is None
-    # Two stops must stay served; the refusal keeps the editor on that stop.
-    refused = await edit_stops(world, builder, car, page="2", action="bypass")
+    # Work in progress may serve fewer than two stops; World issues says so.
+    await edit_stops(world, builder, car, page="2", action="bypass")
+    issues = world.server.elevator_service.issues()
     assert (
-        refused.ok and refused.page == "2" and not current(world, car).stops[2].bypass
+        "Elevator Elevator serves only one stop, so it can't take anyone anywhere."
+        in (" ".join(issues))
     )
-    assert (
-        refused.message == "An elevator needs at least two stops that aren't bypassed."
-    )
-
+    await edit_stops(world, builder, car, page="2", action="bypass")
     await edit_stops(world, builder, car, page="1", action="bypass")
+
     # Removing the landing parks the car at the nearest stop left.
     removed = await edit_stops(world, builder, car, page="0", action="remove")
     assert removed.ok and removed.page == "chain"
     car = current(world, car)
     assert [(s.x, s.y, s.z) for s in car.stops] == [(16, 11, 5), (10, 10, 40)]
     assert car.landingStopId == car.stops[0].id
-    last = await edit_stops(world, builder, car, page="1", action="remove")
-    assert last.message == "A route needs at least two stops."
-    assert len(current(world, car).stops) == 2
+    await edit_stops(world, builder, car, page="1", action="remove")
+    assert len(current(world, car).stops) == 1
+    # The last stop stays; the refusal keeps the editor on that stop.
+    last = await edit_stops(world, builder, car, action="open:0")
+    last = await edit_stops(world, builder, car, page="0", action="remove")
+    assert last.ok and last.page == "0"
+    assert last.message == (
+        "An elevator keeps at least one stop. Delete the elevator instead."
+    )
+    assert len(current(world, car).stops) == 1
 
 
 async def test_the_stop_editor_refuses_stale_and_unauthorized_edits(world):
@@ -1066,3 +1073,16 @@ def test_a_route_names_stops_by_place_and_directions_by_order(world):
     assert labels[0].endswith(", 0, 0, 0, back")
     assert labels[1].endswith(", 6, 0, 20, forward")
     assert controls["title"].endswith(", 6, 0, 0")
+
+
+async def test_a_one_stop_car_in_progress_opens_and_lets_riders_out(world, no_cycle):
+    car = route(world, (10, 10, 0))
+    rider = world.join("Rider", x=10, y=10, z=0)
+    live = runtime_of(world).live(car.id)
+    await use(world, rider, car)
+    live.state, live.doorOpen = "door_open", True
+    await use(world, rider, car)
+    assert rider.elevator_id == car.id and live.requestedStopIds == []
+    assert runtime_of(world).destination_controls(car)["options"] == []
+    await use(world, rider, car)
+    assert rider.elevator_id is None

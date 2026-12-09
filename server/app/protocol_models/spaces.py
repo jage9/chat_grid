@@ -233,7 +233,8 @@ class Elevator(BaseModel):
     name: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
     ] = "Elevator"
-    stops: list[ElevatorStop] = Field(min_length=2, max_length=MAX_ELEVATOR_STOPS)
+    # Work in progress may have one stop; World issues lists a car that can't go anywhere.
+    stops: list[ElevatorStop] = Field(min_length=1, max_length=MAX_ELEVATOR_STOPS)
     landingStopId: str
     doorOpenSeconds: FiniteFloat = Field(default=5, ge=0, le=300)
     speed: FiniteFloat = Field(default=10, ge=0.1, le=1000)
@@ -259,10 +260,6 @@ class Elevator(BaseModel):
             raise ValueError("Elevator stops must be at distinct places.")
         if self.landingStopId not in {stop.id for stop in self.stops}:
             raise ValueError("The elevator's landing must be one of its stops.")
-        if len(self.served) < 2:
-            raise ValueError(
-                "An elevator needs at least two stops that aren't bypassed."
-            )
         return self
 
     @property
