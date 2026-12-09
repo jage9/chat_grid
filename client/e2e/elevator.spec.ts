@@ -12,8 +12,8 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   // The editor test demotes tester earlier in the run, so the other admin builds.
   await login(builder, 'helper');
 
-  // Build one square south of spawn, then step back so later tests start where they expect.
-  await step(builder, builderApp, 'ArrowDown');
+  // Spawn is on the south edge: build one square north, then step back so later tests start where they expect.
+  await step(builder, builderApp, 'ArrowUp');
   await builder.keyboard.press('Shift+W');
   await pressUntil(builder, 'e', /^Elevators/);
   await builder.keyboard.press('Enter');
@@ -30,13 +30,13 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   const elevator = builderApp.received('elevator_upsert').at(-1)!.elevator as Elevator;
   expect(elevator.stops.map(stop => stop.z)).toEqual([0, 40, 80]);
   for (let i = 0; i < 3; i++) await builder.keyboard.press('Escape');
-  await step(builder, builderApp, 'ArrowUp');
+  await step(builder, builderApp, 'ArrowDown');
 
   await register(rider, 'rider');
   const me = riderApp.received('welcome')[0].id;
   const car = () => (riderApp.received('elevator_upsert').map(p => p.elevator as Elevator)
     .filter(e => e.id === elevator.id).at(-1));
-  await step(rider, riderApp, 'ArrowDown');
+  await step(rider, riderApp, 'ArrowUp');
 
   // Use calls the car to this stop and opens it, then boards once the door is open.
   await rider.keyboard.press('Enter');
