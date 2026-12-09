@@ -157,6 +157,10 @@ async def _roll(ctx: RuleContext, args: Args) -> str | None:
     return None
 
 
+async def _end_rule(ctx: RuleContext, args: Args) -> str | None:
+    return "the rule ended here."
+
+
 KINDS = (
     RuleKind(
         kind="say",
@@ -576,5 +580,17 @@ KINDS = (
             + (", a number" if args["answer"] == "number" else "")
         ),
         run=_ask,
+    ),
+    RuleKind(
+        kind="end_rule",
+        role="action",
+        label="End rule",
+        help=(
+            "Skip the rest of this rule's actions. What already ran stays done. "
+            "Give it conditions to end early only sometimes."
+        ),
+        describe=lambda args: "end the rule",
+        run=_end_rule,
+        stops_rule=True,
     ),
 )

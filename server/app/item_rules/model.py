@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 MAX_RULES = 50
 MAX_CONDITIONS = 20
 MAX_ACTIONS = 20
+MAX_ACTION_CONDITIONS = 5
 MAX_VARIABLES = 16
 MAX_TEXT_VALUE = 80
 # Text variables can hold a whole list of choices, such as a wheel's spaces.
@@ -158,7 +159,24 @@ def _part(raw: object, role: str) -> dict[str, Any]:
             raise ValueError(f"{kind.label}: {exc}") from exc
     if role == "condition" and raw.get("negate"):
         part["negate"] = True
+    if role == "action" and (conditions := raw.get("conditions")):
+        # A flat list checked just before this action; conditions hold no conditions.
+        if not isinstance(conditions, list) or len(conditions) > MAX_ACTION_CONDITIONS:
+            raise ValueError(
+                f"An action holds up to {MAX_ACTION_CONDITIONS} conditions."
+            )
+        part["conditions"] = [_part(entry, "condition") for entry in conditions]
     return part
+
+
+def rule_parts(rule: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every part of a stored rule: trigger, conditions, actions and their conditions."""
+    return [
+        rule["when"],
+        *rule["conditions"],
+        *rule["actions"],
+        *(c for action in rule["actions"] for c in action.get("conditions", [])),
+    ]
 
 
 def validate_rules(raw: object) -> list[dict[str, Any]]:

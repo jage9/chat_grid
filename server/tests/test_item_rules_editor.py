@@ -124,6 +124,7 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
         "Teleport",
         "Choose",
         "Ask",
+        "End rule",
     ]
     await editor.send(kinds.view.back)
     await editor.send(editor.view.back)

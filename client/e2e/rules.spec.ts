@@ -37,8 +37,18 @@ async function startRule(page: Page) {
   await expect(status(page)).toHaveText('Edit rule. Enabled, on');
 }
 
-/** In a rule draft, add "say <text>" to the actor or to everyone nearby, and save it. */
-async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone', variable?: string) {
+/** Type into a rules text field from its row and wait for the accepted value. */
+async function typeField(page: Page, key: string, row: RegExp, label: string, text: string) {
+  await pressUntil(page, key, row);
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText(`Edit ${label}`);
+  await page.keyboard.type(text);
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText(text);
+}
+
+/** In a rule draft, add "say <text>" to the actor or to everyone nearby, optionally only if `when` compares equal, and save it. */
+async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone', variable?: string, when?: { value: string; to: string }) {
   await pressUntil(page, 'a', 'Add action');
   await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText('Action. Kind, Say');
@@ -68,11 +78,28 @@ async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone'
   }
   // Where reaches nobody else when only the actor reads it, so it is not offered.
   await page.keyboard.press('ArrowDown');
-  await expect(status(page)).toHaveText(who === 'actor' ? 'Remove' : 'Where, nearby');
+  await expect(status(page)).toHaveText(who === 'actor' ? 'Add condition' : 'Where, nearby');
+  if (when) {
+    // The action's own condition, checked just before it runs.
+    await pressUntil(page, 'a', 'Add condition');
+    await page.keyboard.press('Enter');
+    await expect(status(page)).toHaveText(/^Condition\. Kind, /);
+    await page.keyboard.press('Enter');
+    await pressUntil(page, 'c', 'Compare');
+    await page.keyboard.press('Enter');
+    await expect(status(page)).toHaveText('Compare');
+    // Compare a written value, such as {actor}, rather than a variable.
+    await pressUntil(page, 'c', 'Compare, variable');
+    await page.keyboard.press('ArrowRight');
+    await expect(status(page)).toHaveText('value');
+    await typeField(page, 'v', /^Value/, 'Value', when.value);
+    await typeField(page, 't', /^To/, 'To', when.to);
+    await page.keyboard.press('Escape');
+    await expect(status(page)).toHaveText('Action. Kind, Say');
+  }
   await page.keyboard.press('Escape');
   await expect(status(page)).toHaveText('Add action');
-  for (const _ of [1, 2]) await page.keyboard.press('ArrowDown');
-  await expect(status(page)).toHaveText('Save rule');
+  await pressUntil(page, 's', 'Save rule');
   await page.keyboard.press('Enter');
 }
 
@@ -231,6 +258,43 @@ test('U runs a named action, and one edited after the menu opened is refused unt
   expect(otherApp.errors).toEqual([]);
 });
 
+test('an action with its own condition runs only when it holds', async ({ browser }) => {
+  await restoreAdmin(browser);
+  const builder = await browser.newPage();
+  const app = await watch(builder);
+  await login(builder);
+  // A square of its own, so only this item answers Use.
+  for (const _ of [1, 2, 3]) await step(builder, app, 'ArrowRight');
+  await builder.keyboard.press('Shift+A');
+  await builder.keyboard.press('m');
+  await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText(/^You placed Magic 8-ball/);
+
+  await openRules(builder);
+  await startRule(builder);
+  await finishSayRule(builder, 'Welcome back, boss.', 'actor', undefined, { value: '{actor}', to: 'tester' });
+  await expect.poll(async () => (await app.spoken()).at(-1)).toMatch(/say to actor: Welcome back, boss\., only if \{actor\} equals tester\.$/);
+  await pressUntil(builder, 'a', 'Add rule');
+  await startRule(builder);
+  await finishSayRule(builder, 'Who are you?', 'actor', undefined, { value: '{actor}', to: 'stranger' });
+  await expect.poll(async () => (await app.spoken()).at(-1)).toMatch(/^Saved\. .*only if \{actor\} equals stranger\.$/);
+  await builder.keyboard.press('Escape');
+  await expect(builder.locator('#gameCanvas')).toBeFocused();
+
+  // Only speech after Use counts; the editor read both lines back while authoring.
+  const before = (await app.spoken()).length;
+  const heard = async () => (await app.spoken()).slice(before);
+  await builder.keyboard.press('Enter');
+  await expect.poll(heard).toContain('Welcome back, boss.');
+  // Rules run in order, so the stranger's line would follow straight after.
+  await builder.waitForTimeout(500);
+  expect(await heard()).not.toContain('Who are you?');
+  await deleteItem(builder, 'widget');
+  for (const _ of [1, 2, 3]) await step(builder, app, 'ArrowLeft');
+  expect(app.errors).toEqual([]);
+});
+
 test('Choose asks the person using the item, reads the answer, and Escape stops the rule', async ({ browser }) => {
   await restoreAdmin(browser);
   const builder = await browser.newPage();
@@ -254,9 +318,10 @@ test('Choose asks the person using the item, reads the answer, and Escape stops 
   await builder.keyboard.press('Enter');
   await pressUntil(builder, 'c', 'Choose');
   await builder.keyboard.press('Enter');
-  await expect.poll(async () => (await app.spoken()).at(-1)).toBe('Choose');
+  // The list showed Choose before Enter; reaching Question proves the action view is back.
+  await pressUntil(builder, 'q', /^Question/);
   await builder.keyboard.press('Escape');
-  await expect.poll(async () => (await app.spoken()).at(-1)).toBe('Add action');
+  await expect(status(builder)).toHaveText('Add action');
   await finishSayRule(builder, 'You said {result}', 'actor');
   await expect(status(builder)).toContainText('then say to actor: You said {result}');
   await builder.keyboard.press('Escape');
