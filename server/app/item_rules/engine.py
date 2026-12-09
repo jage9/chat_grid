@@ -15,6 +15,7 @@ from ..item_geometry import item_bounds, item_occupies_cell, list_item_point
 from ..item_text import MAX_RENDERED_LENGTH, render
 from ..items.destination_capability import format_destination, parse_destination
 from ..runtime_tasks import RuntimeTasks
+from .kinds.conditions import VARIABLE_NAME
 from .model import MAX_TEXT_VARIABLE, coerce, current_values, rule_parts
 from .registry import RULE_KINDS, RuleContext
 from .selection import cycle
@@ -734,6 +735,7 @@ class RuleEngine:
 
     async def _run(self, ctx: RuleContext, testing: bool) -> list[str]:
         trace: list[str] = []
+        ctx.step = -1  # The rule's own conditions, before any action.
         conditions = ctx.rule["conditions"]
         for part in conditions:
             label = self._label(part)
@@ -833,7 +835,10 @@ class RuleEngine:
                             found.append(f"{item.title}, rule {index}: {problem}")
                     elif part["kind"] in {"variable", "set_variable"}:
                         name = part.get("args", {}).get("name", "")
-                        if self.declaration(item, name) is None:
+                        written = part[
+                            "kind"
+                        ] == "variable" and not VARIABLE_NAME.fullmatch(name.strip())
+                        if not written and self.declaration(item, name) is None:
                             found.append(
                                 f"{item.title}, rule {index}: variable '{name}' is not declared."
                             )

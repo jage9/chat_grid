@@ -682,7 +682,8 @@ class RulesEditor:
             else act("draft")
         )
         view = self._view(
-            f"rules.part.{section}.{index}"
+            # Per rule, so another rule's part doesn't reopen on a remembered row.
+            f"rules.part.{self._rule(state)['id']}.{section}.{index}"
             + (f".{data['cond']}" if "cond" in data else ""),
             title,
             rows,
@@ -1286,15 +1287,28 @@ class RulesEditor:
         old_actions = {r["id"]: r["actions"] for r in item.params.get("rules", [])}
         candidate = item.model_copy(update={"params": {**item.params, **params}})
         item.params = handler.validate_update(candidate, candidate.params)
+        # A Pick's place and an action's Once per person memory belong to its
+        # rule's exact action sequence; any change to those actions starts them over.
+        unchanged = {
+            r["id"]
+            for r in item.params.get("rules", [])
+            if old_actions.get(r["id"]) == r["actions"]
+        }
         if picks := item.ruleState.get("picks"):
-            # A Pick's place belongs to its rule's exact action sequence; any change
-            # to those actions starts the rule's picks over.
-            unchanged = {
-                r["id"]
-                for r in item.params.get("rules", [])
-                if old_actions.get(r["id"]) == r["actions"]
-            }
             item.ruleState["picks"] = {k: v for k, v in picks.items() if k in unchanged}
+
+        def kept(key: str) -> bool:
+            rule_id, action, _ = key.partition("#")
+            return not action or rule_id in unchanged
+
+        if seen := item.ruleState.get("seen"):
+            item.ruleState["seen"] = {k: v for k, v in seen.items() if kept(k)}
+        for other in self.runtime.clients.values():
+            other.rule_visits = {
+                (item_id, key)
+                for item_id, key in other.rule_visits
+                if item_id != item.id or kept(key)
+            }
         commit_item_mutation(
             item,
             before,

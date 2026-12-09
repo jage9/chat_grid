@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import math
 import random
+import re
 
 from ..text_match import TEXT_COMPARISONS, case_field, text_matches
 from ..registry import Args, RuleContext, RuleKind
+
+# A bare name refers to a declared variable; anything else is a written value.
+VARIABLE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 
 SEEN_LIMIT = 500
 
@@ -37,30 +41,48 @@ def _holding(ctx: RuleContext, args: Args) -> bool:
 
 
 def _variable(ctx: RuleContext, args: Args) -> bool:
-    """Compare a variable with the rendered Value: numbers and on/off by type, else text.
+    """Compare a variable or a value such as {result} with the rendered To value.
 
-    A Value that doesn't fit the variable's type, such as words compared with a
-    number, is no match.
+    A declared variable compares by its own type. Any other value compares as
+    the chosen Number or Text, so text 001 and 1 differ but numbers don't. A
+    plain name no variable has, such as a deleted variable, never matches.
     """
-    declaration = ctx.engine.declaration(ctx.item, args["name"])
-    if declaration is None:
+    name = args["name"].strip()
+    declaration = ctx.engine.declaration(ctx.item, name)
+    if declaration is not None:
+        kind = declaration["valueType"]
+        current: object = ctx.engine.variables(ctx.item)[name]
+    elif not name or VARIABLE_NAME.fullmatch(name):
         return False
-    current = ctx.engine.variables(ctx.item)[args["name"]]
-    operand = ctx.engine.render(ctx, args["value"])
-    comparison = args["comparison"]
-    if declaration["valueType"] == "number":
+    else:
+        kind = args["compare_as"]
+        current = ctx.engine.render(ctx, name)
+    return compare_values(
+        kind,
+        current,
+        ctx.engine.render(ctx, args["value"]),
+        args["comparison"],
+        args["case_sensitive"],
+    )
+
+
+def compare_values(
+    kind: str, current: object, operand: str, comparison: str, case_sensitive: bool
+) -> bool:
+    """Compare `current` with written `operand` as a number, on/off or text."""
+    if kind == "number":
         try:
-            expected = float(operand.strip())
+            left, right = float(str(current).strip()), float(operand.strip())
         except ValueError:
             return False
-        if not math.isfinite(expected) or not isinstance(current, (int, float)):
+        if not (math.isfinite(left) and math.isfinite(right)):
             return False
         if comparison == "equals":
-            return current == expected
+            return left == right
         if comparison == "less":
-            return current < expected
-        return comparison == "greater" and current > expected
-    if declaration["valueType"] == "boolean":
+            return left < right
+        return comparison == "greater" and left > right
+    if kind == "boolean":
         from ..model import _FALSE, _TRUE
 
         word = operand.strip().lower()
@@ -69,18 +91,24 @@ def _variable(ctx: RuleContext, args: Args) -> bool:
         return current == (word in _TRUE)
     if comparison not in TEXT_COMPARISONS:
         return False  # Less and greater compare numbers only.
-    return text_matches(str(current), operand, comparison, args["case_sensitive"])
+    return text_matches(str(current), operand, comparison, case_sensitive)
 
 
 def _account(ctx: RuleContext) -> str | None:
     return (ctx.actor.user_id or ctx.actor.id) if ctx.actor is not None else None
 
 
+def once_key(ctx: RuleContext) -> str:
+    """Once per person memory: the rule's own, or one action's, as `rule#position`."""
+    rule_id = str(ctx.rule["id"])
+    return rule_id if ctx.step < 0 else f"{rule_id}#{ctx.step}"
+
+
 def _once_check(ctx: RuleContext, args: Args) -> bool:
     account = _account(ctx)
     if account is None or ctx.actor is None:
         return False
-    key = (ctx.item.id, str(ctx.rule["id"]))
+    key = (ctx.item.id, once_key(ctx))
     if args["period"] == "visit":
         return key not in ctx.engine.visits(ctx.actor)
     last = ctx.engine.seen(ctx.item, key[1]).get(account)
@@ -95,11 +123,11 @@ def _once_commit(ctx: RuleContext, args: Args) -> None:
     account = _account(ctx)
     if account is None or ctx.actor is None:
         return
-    rule_id = str(ctx.rule["id"])
+    key = once_key(ctx)
     if args["period"] == "visit":
-        ctx.engine.visits(ctx.actor).add((ctx.item.id, rule_id))
+        ctx.engine.visits(ctx.actor).add((ctx.item.id, key))
         return
-    seen = ctx.engine.seen(ctx.item, rule_id)
+    seen = ctx.engine.seen(ctx.item, key)
     seen.pop(account, None)
     seen[account] = ctx.engine.now_ms()
     while len(seen) > SEEN_LIMIT:
@@ -109,27 +137,6 @@ def _once_commit(ctx: RuleContext, args: Args) -> None:
 
 def _is_owner(ctx: RuleContext, _args: Args) -> bool:
     return ctx.actor is not None and ctx.actor.user_id == ctx.item.createdBy
-
-
-def _compare(ctx: RuleContext, args: Args) -> bool:
-    """Compare two rendered values: as numbers when both are numbers, else as text."""
-    value = ctx.engine.render(ctx, args["value"])
-    other = ctx.engine.render(ctx, args["to"])
-    comparison = args["comparison"]
-    try:
-        left, right = float(value.strip()), float(other.strip())
-    except ValueError:
-        left = right = math.nan
-    if math.isfinite(left) and math.isfinite(right):
-        if comparison == "less":
-            return left < right
-        if comparison == "greater":
-            return left > right
-        if comparison == "equals":
-            return left == right
-    if comparison not in TEXT_COMPARISONS:
-        return False  # Less and greater compare numbers only.
-    return text_matches(value, other, comparison, args["case_sensitive"])
 
 
 KINDS = (
@@ -195,15 +202,22 @@ KINDS = (
     RuleKind(
         kind="variable",
         role="condition",
-        label="Variable",
-        help="Continue when one of this item's variables compares as chosen.",
+        label="Compare",
+        help=(
+            "Continue when a value compares as chosen: one of this item's variables, "
+            "or a value such as {result} or {message} from earlier actions."
+        ),
         fields=(
             {
                 "id": "name",
-                "label": "Variable",
-                "tooltip": "The variable to compare.",
+                "label": "Value",
+                "tooltip": (
+                    "A variable's name, such as score, compared by its type. Or a "
+                    "value such as {result}, compared as Compare as says."
+                ),
+                "variables": True,
                 "valueType": "text",
-                "maxLength": 32,
+                "maxLength": 80,
                 "default": "",
             },
             {
@@ -219,18 +233,30 @@ KINDS = (
             },
             {
                 "id": "value",
-                "label": "Value",
-                "tooltip": "The value to compare against, such as 5 or {var:best}. Placeholders are filled in first.",
+                "label": "To",
+                "tooltip": "What to compare with, such as 5 or {var:best}. Placeholders are filled in first.",
                 "variables": True,
                 "valueType": "text",
                 "maxLength": 80,
                 "default": "",
+            },
+            {
+                "id": "compare_as",
+                "label": "Compare as",
+                "tooltip": (
+                    "For a value that isn't a variable: Number compares 001 and 1 as "
+                    "equal, Text compares them as written. A variable uses its own type."
+                ),
+                "valueType": "list",
+                "options": ["text", "number"],
+                "default": "text",
             },
             # Off keeps Equals as it always was: exact, with capitals.
             {**case_field("comparison"), "default": True},
         ),
         describe=lambda args: (
             f"{args['name']} {args['comparison'].replace('_', ' ')} {args['value']}"
+            + (" as a number" if args["compare_as"] == "number" else "")
         ),
         check=_variable,
     ),
@@ -302,50 +328,5 @@ KINDS = (
         ),
         describe=lambda args: f"{args['setting'] or 'no setting'} is {args['state']}",
         check=_setting,
-    ),
-    RuleKind(
-        kind="compare",
-        role="condition",
-        label="Compare",
-        help=(
-            "Continue when two values compare as chosen, such as {result} greater "
-            "than 5. Checked when reached, so it can read what earlier actions did."
-        ),
-        fields=(
-            {
-                "id": "value",
-                "variables": True,
-                "label": "Value",
-                "tooltip": "The first value, such as {result} or {var:score}.",
-                "valueType": "text",
-                "maxLength": 80,
-                "default": "{result}",
-            },
-            {
-                "id": "comparison",
-                "label": "Comparison",
-                "tooltip": (
-                    "Two numbers compare as numbers. Less and greater need numbers. "
-                    "Contains, starts with and ends with compare text."
-                ),
-                "valueType": "list",
-                "options": ["equals", "less", "greater", *TEXT_COMPARISONS[1:]],
-                "default": "equals",
-            },
-            {
-                "id": "to",
-                "variables": True,
-                "label": "To",
-                "tooltip": "The second value, such as 5, yes or {var:best}.",
-                "valueType": "text",
-                "maxLength": 80,
-                "default": "",
-            },
-            case_field("comparison"),
-        ),
-        describe=lambda args: (
-            f"{args['value']} {args['comparison'].replace('_', ' ')} {args['to']}"
-        ),
-        check=_compare,
     ),
 )

@@ -1,4 +1,4 @@
-"""Conditions on single actions, the Compare condition and End rule."""
+"""Conditions on single actions, comparing written values and End rule."""
 
 from __future__ import annotations
 
@@ -9,10 +9,15 @@ from .conftest import World
 from .test_item_rules import chat, place, rule, say, use
 
 
-def compare(value: str, comparison: str, to: str, **extra) -> dict:
+def compare(value: str, comparison: str, to: str, as_: str = "number", **extra):
     return {
-        "kind": "compare",
-        "args": {"value": value, "comparison": comparison, "to": to},
+        "kind": "variable",
+        "args": {
+            "name": value,
+            "comparison": comparison,
+            "value": to,
+            "compare_as": as_,
+        },
         **extra,
     }
 
@@ -53,11 +58,11 @@ async def test_actions_check_their_own_conditions_after_earlier_actions(
     engine = world.server.item_runtime.rules
     trace = await engine.run_rule(item, item.params["rules"][0], owner, dry_run=True)
     assert (
-        "say to everyone nearby: high {result}: would run if {result} greater 5, checked when it runs."
+        "say to everyone nearby: high {result}: would run if {result} greater 5 as a number, checked when it runs."
         in trace
     )
     assert (
-        "end the rule: would end the rule here if {result} equals 7.0, checked when it runs."
+        "end the rule: would end the rule here if {result} equals 7.0 as a number, checked when it runs."
         in trace
     )
 
@@ -125,6 +130,7 @@ async def test_author_adds_a_condition_to_one_action_in_the_editor(world: World)
     assert added.message.startswith("Condition. Kind, ")
     kinds = await editor.choose("Kind")
     await editor.send(next(r for r in kinds.view.rows if r.label == "Compare").action)
+    await editor.type_into("Value", "{result}")
     await editor.type_into("To", "{actor}")
     assert (await editor.adjust("Not", "next")).ok
     await editor.send(editor.view.back)
@@ -140,13 +146,83 @@ async def test_author_adds_a_condition_to_one_action_in_the_editor(world: World)
     )
     assert item.params["rules"][0]["actions"][0]["conditions"] == [
         {
-            "kind": "compare",
+            "kind": "variable",
             "args": {
-                "value": "{result}",
+                "name": "{result}",
                 "comparison": "equals",
-                "to": "{actor}",
-                "case_sensitive": False,
+                "value": "{actor}",
+                "compare_as": "text",
+                "case_sensitive": True,
             },
             "negate": True,
         }
     ]
+
+
+async def test_written_values_compare_as_the_chosen_type(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(
+        world,
+        owner,
+        ruleVariables=[{"name": "code", "valueType": "text", "initial": "001"}],
+        rules=[
+            rule(
+                [
+                    only_if(say("number"), compare("{var:code}", "equals", "1")),
+                    only_if(say("text"), compare("{var:code}", "equals", "1", "text")),
+                    only_if(
+                        say("written"), compare("{var:code}", "equals", "001", "text")
+                    ),
+                    # A plain name no variable has never matches.
+                    only_if(say("missing"), compare("gone", "equals", "gone", "text")),
+                ]
+            )
+        ],
+    )
+    world.transport.clear()
+    await use(world, owner, item)
+    assert chat(world, owner) == ["number", "written"]
+
+
+async def test_once_per_person_is_kept_apart_for_each_action_and_the_rule(
+    world: World,
+):
+    owner = world.join("Owner", x=20, y=20)
+    once = {"kind": "once_per_actor", "args": {"period": "ever"}}
+    item = place(
+        world,
+        owner,
+        rules=[
+            rule(
+                [only_if(say("a"), once), only_if(say("b"), once)],
+                conditions=[{"kind": "once_per_actor", "args": {"period": "visit"}}],
+            ),
+            rule(
+                [only_if(say("c"), {**once, "args": {"period": "visit"}}), say("d")],
+                rule_id="r2",
+            ),
+        ],
+    )
+    world.transport.clear()
+    await use(world, owner, item)
+    assert chat(world, owner) == ["a", "b", "c", "d"]
+    world.transport.clear()
+    await use(world, owner, item)
+    # The first rule's own turn is used; the second rule's action turn is too.
+    assert chat(world, owner) == ["d"]
+    assert set(item.ruleState["seen"]) == {"r1#0", "r1#1"}
+    from .test_item_rules_editor import Editor
+
+    # Changing the first rule's actions starts their memory over; its own turn stays.
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("1.")
+    await editor.choose("Edit")
+    await editor.choose("Add action")
+    await editor.send(editor.view.back)
+    await editor.choose("Save rule")
+    assert "r1#0" not in item.ruleState.get("seen", {})
+    assert (item.id, "r1") in owner.rule_visits
+    world.transport.clear()
+    await use(world, owner, item)
+    assert chat(world, owner) == ["d"]
