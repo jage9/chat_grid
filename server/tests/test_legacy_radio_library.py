@@ -118,16 +118,16 @@ def test_another_package_can_link_its_own_field_without_a_radio(
     items = original.server.item_service
     widget = items.default_item(actor, "widget")
     target = "https://audio.example/original.ogg"
-    widget.params.update(useSound=target, emitSound="https://audio.example/other")
-    items.add_item(widget)
-    items.save_state()
-    first = make_world(state_file=path).server
-    assert first.items[widget.id].params["useSound"] == target
-    assert not first.sound_library.resources
+    widget.params.update(useSound=target)
+    # The package's own declaration names its field; others use the item's title.
+    widget.params["emitSound"] = "sounds/clock.ogg"  # a local path stays as it is
 
     def title(record):
         record["params"]["emitSound"] = "changed while building title"
         return "Widget recording"
+
+    items.add_item(widget)
+    items.save_state()
 
     descriptor = LegacySoundLink("useSound", "widget", title)
     module = SimpleNamespace(DEFAULT_PARAMS=widget.params, LEGACY_SOUND_LINK=descriptor)
@@ -141,7 +141,7 @@ def test_another_package_can_link_its_own_field_without_a_radio(
     loaded = make_world(state_file=path).server
     identifier = "widget-" + sha256(target.encode()).hexdigest()[:32]
     assert loaded.items[widget.id].params["useSound"] == f"sound:{identifier}"
-    assert loaded.items[widget.id].params["emitSound"] == "https://audio.example/other"
+    assert loaded.items[widget.id].params["emitSound"] == "sounds/clock.ogg"
     sound = loaded.sound_library.find(identifier)
     assert (sound.name, sound.kind, sound.url) == (
         "Widget recording",
@@ -270,3 +270,41 @@ def test_failed_catalog_write_leaves_legacy_radio_playable(world, monkeypatch):
     library.migrate_item_sound_links(world.server.item_service)
     migrated = world.server.items[radio.id]
     assert library.resolve(migrated.params["emitSound"]) == "https://audio.example/live"
+
+
+def test_every_items_sound_links_join_the_library_named_after_the_item(
+    make_world, tmp_path
+):
+    """Widgets and elevators kept raw links in emitSound and useSound (#386)."""
+    path = tmp_path / "items.json"
+    original = make_world(state_file=path)
+    actor = original.connect("Builder")
+    items = original.server.item_service
+    shared = "https://www.dropbox.com/scl/fi/abc/Billboard.mp3?rlkey=x&dl=0"
+    billboard = items.default_item(actor, "widget")
+    billboard.title = "Billboard"
+    billboard.params.update(emitSound=shared, useSound="https://audio.example/ding.ogg")
+    copy = items.default_item(actor, "widget")
+    copy.params.update(emitSound=shared)
+    lift = items.default_item(actor, "elevator")
+    lift.title = "Lift"
+    lift.params["emitSound"] = "https://audio.example/lounge.mp3"
+    for item in (billboard, copy, lift):
+        items.add_item(item)
+    items.save_state()
+
+    loaded = make_world(state_file=path).server
+    library = loaded.sound_library
+
+    def linked(item, field):
+        reference = loaded.items[item.id].params[field]
+        assert reference.startswith("sound:"), (field, reference)
+        return library.find(reference[6:])
+
+    assert linked(billboard, "emitSound").name == "Billboard"
+    assert linked(billboard, "useSound").name == "Billboard, use sound"
+    assert linked(copy, "emitSound") is linked(billboard, "emitSound")
+    assert linked(lift, "emitSound").name == "Lift"
+    assert library.playable_url(linked(lift, "emitSound")) == (
+        "https://audio.example/lounge.mp3"
+    )
