@@ -255,6 +255,8 @@ class ItemService:
                 ruleState=deepcopy(persisted.ruleState or {}),
                 protection=persisted.protection,
                 sourceId=persisted.sourceId,
+                quantity=persisted.quantity or 1,
+                stackable=bool(persisted.stackable),
                 occupiedOffsets=[
                     {"x": offset_x, "y": offset_y}
                     for offset_x, offset_y in item_def.occupied_offsets
@@ -321,6 +323,8 @@ class ItemService:
                 ruleState=item.ruleState or None,
                 protection=item.protection,
                 sourceId=item.sourceId,
+                quantity=item.quantity if item.quantity > 1 else None,
+                stackable=item.stackable or None,
             ).model_dump(exclude_none=True)
             for live_item in self.items.values()
             for item in [self._durable_item(live_item)]

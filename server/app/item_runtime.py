@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import asyncio
 import logging
+import uuid
 from copy import deepcopy
 from collections.abc import Awaitable, Callable
 from functools import partial
@@ -32,6 +33,7 @@ from .item_playback import emit_reference
 from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
 from .item_rules.model import set_shown_variable
+from .item_stacks import add_units, requested_quantity, set_stackable, stack_for
 from .item_protection import (
     LOCK_BY_FIELD,
     REFUSALS,
@@ -103,6 +105,7 @@ from .protocol_models.items import (
     ItemUpsertPacket,
     ItemUsePacket,
     WorldItem,
+    ItemInteractionAction,
     ItemInteractionView,
     ItemInteractionPacket,
     ItemInteractionResultPacket,
@@ -117,6 +120,8 @@ from .protocol_models.audio import (
 LOGGER = logging.getLogger("chgrid.server")
 # Passed as prepare_copy's rule_author to keep each rule's own author.
 KEEP_RULE_AUTHORS = "<keep rule authors>"
+# Quantity prompts for dropping or handing part of a stack.
+QUANTITY_PREFIX = "items.quantity."
 
 _ACTION_TEXT = {
     "inspect": ("Inspect", "Read all item properties."),
@@ -1063,6 +1068,7 @@ class ItemRuntime:
         item.title = source.title
         item.params = deepcopy(source.params)
         item.protection = source.protection
+        item.stackable = source.stackable
         rules_dropped = False
         if item.params.get("rules") and rule_author != KEEP_RULE_AUTHORS:
             kept = []
@@ -1129,20 +1135,48 @@ class ItemRuntime:
             return "the rule's author does not own the source item."
         if locked(source, "duplicate", author_id, administrator):
             return "the source item is protected from duplication."
+        here = (recipient.x, recipient.y, recipient.z)
+        square = (
+            (origin.x, origin.y, origin.z) if destination == "item_square" else here
+        )
+        received = f"{quantity} {source.title}" if quantity > 1 else source.title
+        # A stackable source issues one stack, joining one the person holds if it can.
+        stacked = source.stackable
+        if stacked and destination == "inventory":
+            try:
+                probe = self.prepare_copy(
+                    source, recipient, here, rule_author=KEEP_RULE_AUTHORS, carried=True
+                )[0]
+            except ValueError as exc:
+                return str(exc).rstrip(".").lower() + "."
+            probe.sourceId = source.id
+            if (stack := self._carried_stack(recipient, probe)) is not None:
+                try:
+                    add_units(stack, quantity)
+                except ValueError as exc:
+                    return str(exc).rstrip(".").lower() + "."
+                stack.updatedAt = self.item_service.now_ms()
+                self.request_state_save()
+                await self.broadcast_item(stack)
+                await self.send_text_to(
+                    recipient,
+                    f"You received {received}. You now have {stack.quantity}.",
+                )
+                return None
+        objects = 1 if stacked else quantity
         limit = self.host.max_items_per_user
-        if self._owned_item_count(recipient.user_id) + quantity > limit:
+        if self._owned_item_count(recipient.user_id) + objects > limit:
             return f"the recipient would own more than {limit} items."
         held = 0
         if destination == "inventory":
             carried = len(self.item_service.find_carried_items(recipient.id))
-            held = max(0, min(quantity, self.host.max_carried_items - carried))
-        if destination == "item_square":
-            square = (origin.x, origin.y, origin.z)
-        else:
-            square = (recipient.x, recipient.y, recipient.z)
-            if held < quantity and self.on_incline(recipient):
-                return "there is no room to set items down on an incline."
-        here = (recipient.x, recipient.y, recipient.z)
+            held = max(0, min(objects, self.host.max_carried_items - carried))
+        if (
+            held < objects
+            and destination != "item_square"
+            and self.on_incline(recipient)
+        ):
+            return "there is no room to set items down on an incline."
         try:
             copies = [
                 self.prepare_copy(
@@ -1152,22 +1186,23 @@ class ItemRuntime:
                     rule_author=KEEP_RULE_AUTHORS,
                     carried=index < held,
                 )[0]
-                for index in range(quantity)
+                for index in range(objects)
             ]
         except ValueError as exc:
             return str(exc).rstrip(".").lower() + "."
         for copy in copies:
             copy.sourceId = source.id
+            copy.quantity = quantity if stacked else 1
             self.commit_copy(copy)
         self.request_state_save()
         for copy in copies:
             await self.broadcast_item(copy)
-        count = f"{quantity} {source.title}" if quantity > 1 else source.title
-        message = f"You received {count}."
-        if destination == "inventory" and held < quantity:
+        message = f"You received {received}."
+        set_down = (quantity if held == 0 else 0) if stacked else objects - held
+        if destination == "inventory" and set_down:
             message += (
-                f" Your hands are full, so {quantity - held} "
-                f"{'was' if quantity - held == 1 else 'were'} set down at your feet."
+                f" Your hands are full, so {set_down} "
+                f"{'was' if set_down == 1 else 'were'} set down at your feet."
             )
         await self.send_text_to(recipient, message)
         return None
@@ -1178,6 +1213,150 @@ class ItemRuntime:
         if online is not None:
             return self.client_has_permission(online, permission)
         return bool(user_id) and self.auth_service.has_permission(user_id, permission)
+
+    async def discard(self, item: WorldItem) -> None:
+        """Remove an item from the world through every owner's cleanup, and tell everyone."""
+        for kind in self.runtimes:
+            callback = self._hooks(kind).item_removed
+            if callback is not None:
+                await callback(item)
+        await self.rules.item_removed(item)
+        self.item_service.remove_item(item.id)
+        self.item_last_use_ms.pop(item.id, None)
+        await self.delivery.broadcast(
+            ItemRemovePacket(type="item_remove", itemId=item.id)
+        )
+
+    @staticmethod
+    def quantity_title(item: WorldItem) -> str:
+        """An item's title, followed by its quantity when it is a stack of several."""
+        return f"{item.title}, {item.quantity}" if item.quantity > 1 else item.title
+
+    def _carried_stack(
+        self, client: ClientConnection, item: WorldItem
+    ) -> WorldItem | None:
+        """The stack `client` holds that `item` would merge into, if any."""
+        return stack_for(item, self.item_service.find_carried_items(client.id))
+
+    async def _merge(self, item: WorldItem, stack: WorldItem) -> WorldItem:
+        """Add `item`'s units to `stack`, retire `item` and publish the stack."""
+        add_units(stack, item.quantity)
+        stack.updatedAt = self.item_service.now_ms()
+        await self.discard(item)
+        await self.broadcast_item(stack)
+        return stack
+
+    async def _split(self, item: WorldItem, count: int) -> WorldItem:
+        """Take `count` units off a stack as a fresh item in the same place.
+
+        The new stack keeps the owner, source and protection, and counts as
+        one more owned item, so the owner's limit applies.
+        """
+        limit = self.host.max_items_per_user
+        if self._owned_item_count(item.createdBy) >= limit:
+            raise ValueError(
+                f"Splitting this stack would pass its owner's limit of {limit} items."
+            )
+        now = self.item_service.now_ms()
+        piece = item.model_copy(
+            deep=True,
+            update={
+                "id": str(uuid.uuid4()),
+                "quantity": count,
+                "version": 1,
+                "createdAt": now,
+                "updatedAt": now,
+            },
+        )
+        item.quantity -= count
+        item.updatedAt = now
+        self.item_service.add_item(piece)
+        await self.broadcast_item(item)
+        return piece
+
+    async def _ask_quantity(
+        self, client: ClientConnection, item: WorldItem, verb: str, target: str = ""
+    ) -> None:
+        """Ask how many units of a stack to drop or hand, offering all of them."""
+        session_id = await self.item_sessions.open(
+            client, item.id, "interaction", accepts_interaction=True, renew=True
+        )
+        if session_id is None:
+            return
+        await self.delivery.send(
+            client,
+            ItemInteractionResultPacket(
+                type="item_interaction_result",
+                itemId=item.id,
+                ok=True,
+                sessionId=session_id,
+                sessionKind="interaction",
+                view=ItemInteractionView(
+                    id="items.quantity",
+                    kind="text",
+                    title=f"{verb.capitalize()} how many of {item.title}? 1 to {item.quantity}.",
+                    label="Quantity",
+                    value=str(item.quantity),
+                    maxLength=16,
+                    submitLabel=verb.capitalize(),
+                    submit=ItemInteractionAction(
+                        id=QUANTITY_PREFIX + verb, data={"target": target}
+                    ),
+                ),
+            ),
+        )
+
+    async def _answer_quantity(
+        self, client: ClientConnection, packet: ItemInteractionPacket
+    ) -> None:
+        """Drop or hand the number of units typed into a quantity prompt."""
+        item = self.items.get(packet.itemId)
+        session = client.item_session
+        verb = packet.action.id.removeprefix(QUANTITY_PREFIX)
+
+        async def finish(ok: bool, message: str = "", close: bool = True) -> None:
+            await self.delivery.send(
+                client,
+                ItemInteractionResultPacket(
+                    type="item_interaction_result",
+                    itemId=packet.itemId,
+                    requestId=packet.requestId,
+                    sessionId=packet.sessionId,
+                    ok=ok,
+                    close=close,
+                    message=message,
+                ),
+            )
+
+        if (
+            item is None
+            or session is None
+            or verb not in ("drop", "hand")
+            or item.carrierId != client.id
+        ):
+            await finish(False, "You are no longer carrying that item.")
+            return
+        try:
+            count = requested_quantity(packet.value or "", item.quantity)
+        except ValueError as exc:
+            await finish(False, str(exc), close=False)
+            return
+        await self.item_sessions.close(client, expected_id=session.id, notify=False)
+        await finish(True)
+        if verb == "drop":
+            await self._handle_drop(
+                client, ItemDropPacket(type="item_drop", itemId=item.id, quantity=count)
+            )
+        else:
+            await self._handle_hand(
+                client,
+                ItemHandPacket(
+                    type="item_hand",
+                    itemId=item.id,
+                    targetUserId=str(packet.action.data.get("target", "")),
+                    quantity=count,
+                ),
+            )
 
     async def _handle_pickup(
         self, client: ClientConnection, packet: ItemPickupPacket
@@ -1206,10 +1385,8 @@ class ItemRuntime:
                 pickup_item.id,
             )
             return
-        carried_items = self.item_service.find_carried_items(client.id)
-        if (
-            pickup_item.carrierId != client.id
-            and len(carried_items) >= self.host.max_carried_items
+        if pickup_item.carrierId != client.id and not self._can_receive_carried_item(
+            client, pickup_item
         ):
             await self.send_result(
                 client,
@@ -1241,15 +1418,20 @@ class ItemRuntime:
             )
             return
         from_ground = pickup_item.carrierId is None
+        picked_text = self.quantity_title(pickup_item)
         pickup_item.carrierId = client.id
         move_item(pickup_item, client.x, client.y, client.z)
         pickup_item.updatedAt = self.item_service.now_ms()
         actor_id, actor_name = self._item_updated_actor(client)
         pickup_item.updatedBy = actor_id
         pickup_item.updatedByName = actor_name
-        await self.broadcast_item(pickup_item)
+        if from_ground and (stack := self._carried_stack(client, pickup_item)):
+            # Picked-up units join the stack already held: no new slot.
+            pickup_item = await self._merge(pickup_item, stack)
+        else:
+            await self.broadcast_item(pickup_item)
         self.request_state_save()
-        item_text = f"{pickup_item.title} ({self._item_type_label(pickup_item)})"
+        item_text = f"{picked_text} ({self._item_type_label(pickup_item)})"
         await self.delivery.broadcast(
             BroadcastChatMessagePacket(
                 type="chat_message",
@@ -1262,7 +1444,13 @@ class ItemRuntime:
             client,
             True,
             "pickup",
-            f"Picked up {pickup_item.title}.",
+            f"Picked up {picked_text}."
+            + (
+                f" You now have {pickup_item.quantity}."
+                if pickup_item.quantity > 1
+                and picked_text != self.quantity_title(pickup_item)
+                else ""
+            ),
             pickup_item.id,
         )
         if from_ground:
@@ -1284,6 +1472,16 @@ class ItemRuntime:
                 False,
                 "drop",
                 "You are not carrying that item.",
+                drop_item.id,
+            )
+            return
+        count = packet.quantity or drop_item.quantity
+        if count > drop_item.quantity:
+            await self.send_result(
+                client,
+                False,
+                "drop",
+                f"You only have {drop_item.quantity}.",
                 drop_item.id,
             )
             return
@@ -1319,6 +1517,9 @@ class ItemRuntime:
                 client, False, "drop", REFUSALS["handDrop"], drop_item.id
             )
             return
+        if drop_item.quantity > 1 and packet.quantity is None:
+            await self._ask_quantity(client, drop_item, "drop")
+            return
         placed = drop_item.model_copy(deep=True)
         move_item(placed, client.x, client.y, client.z)
         if not self._item_footprint_in_bounds(placed):
@@ -1330,6 +1531,12 @@ class ItemRuntime:
                 drop_item.id,
             )
             return
+        if count < drop_item.quantity:
+            try:
+                drop_item = await self._split(drop_item, count)
+            except ValueError as exc:
+                await self.send_result(client, False, "drop", str(exc), drop_item.id)
+                return
         drop_item.carrierId = None
         move_item(drop_item, client.x, client.y, client.z)
         self.item_service.resting_positions[drop_item.id] = (
@@ -1343,7 +1550,9 @@ class ItemRuntime:
         drop_item.updatedByName = actor_name
         await self.broadcast_item(drop_item)
         self.request_state_save()
-        item_text = f"{drop_item.title} ({self._item_type_label(drop_item)})"
+        item_text = (
+            f"{self.quantity_title(drop_item)} ({self._item_type_label(drop_item)})"
+        )
         await self.delivery.broadcast(
             BroadcastChatMessagePacket(
                 type="chat_message",
@@ -1356,7 +1565,7 @@ class ItemRuntime:
             client,
             True,
             "drop",
-            f"Dropped {drop_item.title} at {drop_item.x}, {drop_item.y}, {drop_item.z}, {self.floor_name(drop_item.x, drop_item.y, drop_item.z)}.",
+            f"Dropped {self.quantity_title(drop_item)} at {drop_item.x}, {drop_item.y}, {drop_item.z}, {self.floor_name(drop_item.x, drop_item.y, drop_item.z)}.",
             drop_item.id,
         )
         self.rules.fire("dropped", drop_item, client)
@@ -1417,19 +1626,11 @@ class ItemRuntime:
             delete_item.type,
             delete_item.title,
         )
-        for kind in self.runtimes:
-            runtime = self._hooks(kind)
-            callback = runtime.item_removed
-            if callback is not None:
-                await callback(delete_item)
-        await self.rules.item_removed(delete_item)
-        self.item_service.remove_item(delete_item.id)
-        self.item_last_use_ms.pop(delete_item.id, None)
-        await self.delivery.broadcast(
-            ItemRemovePacket(type="item_remove", itemId=delete_item.id)
-        )
+        await self.discard(delete_item)
         self.request_state_save()
-        item_text = f"{delete_item.title} ({self._item_type_label(delete_item)})"
+        item_text = (
+            f"{self.quantity_title(delete_item)} ({self._item_type_label(delete_item)})"
+        )
         await self.delivery.broadcast(
             BroadcastChatMessagePacket(
                 type="chat_message",
@@ -1678,9 +1879,29 @@ class ItemRuntime:
                 hand_item.id,
             )
             return
+        count = packet.quantity or hand_item.quantity
+        if count > hand_item.quantity:
+            await self.send_result(
+                client,
+                False,
+                "hand",
+                f"You only have {hand_item.quantity}.",
+                hand_item.id,
+            )
+            return
+        if hand_item.quantity > 1 and packet.quantity is None:
+            await self._ask_quantity(client, hand_item, "hand", target_user_id)
+            return
+        if count < hand_item.quantity:
+            try:
+                hand_item = await self._split(hand_item, count)
+            except ValueError as exc:
+                await self.send_result(client, False, "hand", str(exc), hand_item.id)
+                return
 
         target_username = target.username or target.nickname or target_user_id
         before = AuthoredSnapshot.capture(hand_item)
+        handed_text = self.quantity_title(hand_item)
         hand_item.carrierId = target.id
         move_item(hand_item, target.x, target.y, target.z)
         commit_item_mutation(
@@ -1690,9 +1911,12 @@ class ItemRuntime:
             actor=self._item_updated_actor(client),
             force_revision=True,
         )
-        await self.broadcast_item(hand_item)
+        if stack := self._carried_stack(target, hand_item):
+            hand_item = await self._merge(hand_item, stack)
+        else:
+            await self.broadcast_item(hand_item)
         self.request_state_save()
-        item_text = f"{hand_item.title} ({self._item_type_label(hand_item)})"
+        item_text = f"{handed_text} ({self._item_type_label(hand_item)})"
         await self.delivery.broadcast(
             BroadcastChatMessagePacket(
                 type="chat_message",
@@ -2023,6 +2247,9 @@ class ItemRuntime:
                 ),
             )
             return
+        if packet.action.id.startswith(QUANTITY_PREFIX):
+            await self._answer_quantity(client, packet)
+            return
         rules = self.rules_editor.owns(packet.action)
         requires_proximity = not rules and (
             session.requires_proximity
@@ -2211,14 +2438,17 @@ class ItemRuntime:
         Players' edits and item rules both come here. Returns whether the
         item's bounds changed and any feedback from the type; raises
         ValueError, leaving the item unchanged, when the value is refused.
-        Protection locks change only when `protection` says the caller, a
-        player's own edit, was checked to manage them; rules never may.
+        Protection locks and Stackable change only when `protection` says the
+        caller is a player's own checked edit; rules never may.
         """
-        if key in LOCK_BY_FIELD:
+        if key in LOCK_BY_FIELD or key == "stackable":
             if not protection:
-                raise ValueError("Item protection can't be changed here.")
+                raise ValueError("This setting can't be changed here.")
             before = AuthoredSnapshot.capture(current_item)
-            set_lock(current_item, key, value, actor)
+            if key == "stackable":
+                set_stackable(current_item, value)
+            else:
+                set_lock(current_item, key, value, actor)
             commit_item_mutation(
                 current_item,
                 before,
@@ -2569,6 +2799,11 @@ class ItemRuntime:
             "createdAt": self._format_display_timestamp_ms(item.createdAt),
             "updatedAt": self._format_display_timestamp_ms(item.updatedAt),
             **({"protection": describe_protection(item)} if item.protection else {}),
+            **(
+                {"quantity": str(item.quantity)}
+                if item.stackable or item.quantity > 1
+                else {}
+            ),
             "capabilities": ", ".join(item.capabilities)
             if item.capabilities
             else "none",
@@ -2659,9 +2894,14 @@ class ItemRuntime:
     def _can_receive_carried_item(
         self, client: ClientConnection, item: WorldItem
     ) -> bool:
-        """Return whether a client has a carrying slot for one transferred item."""
+        """Return whether a client has a carrying slot for one transferred item.
+
+        A stackable item that would merge into a stack they hold needs no slot.
+        """
 
         carried_items = self.item_service.find_carried_items(client.id)
+        if stack_for(item, carried_items) is not None:
+            return True
         carried_count = sum(
             carried_item.id != item.id for carried_item in carried_items
         )

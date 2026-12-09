@@ -39,6 +39,8 @@ export type WorldItem = {
   soundPlaybackReceivedAt?: number;
   params: Record<string, unknown>;
   carrierId?: string | null;
+  /** Units in a stack of identical items; absent or 1 for an ordinary item. */
+  quantity?: number;
   display?: Record<string, string>;
   /** `metadata` describes a field the item type does not define, such as a rule variable. */
   editorFields?: Array<{ id: string; value: string | number | boolean; displayValue?: string; metadata?: Record<string, unknown> }> | null;

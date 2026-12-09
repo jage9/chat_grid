@@ -24,6 +24,14 @@ Pickup, carrying, handing and drop translate the widget's bounds together. A dro
 
 Duplicate here is available to users with item creation permission for every ground item or item they hold. Ground items can be duplicated remotely from the item list or map. The new item appears on the caller's square, belongs to the caller and copies the source's current saved authoring properties. It has its own identity, initial revision, timestamps and independent saved piano recording. Carrying, active playback and elevator travel state start fresh. Editing or deleting either item leaves the other intact. The normal ownership cap, footprint validation and creation rate limit apply.
 
+## Stacks
+
+Carryable items have a **Stackable** setting, off by default. A stackable item holds a quantity of identical units, such as tickets, and counts as one carrying slot and one owned item however many units it holds. Lists, held-item readouts, chat and the delete confirmation name a stack of several as its title and quantity, such as "Ticket, 5", and Inspect has a **Quantity** row.
+
+Two stacks merge only when nothing about them differs: type, owner, source, title, properties, protection, rule variables and footprint. Picking up a stack joins one you already hold. So does being handed one, or receiving one from **Create item**, which issues a stackable source as a single stack. A merge needs no free carrying slot, so a player with full hands can still pick up more of what they hold.
+
+**Drop** and **Hand to user** on a stack of several ask how many, with the whole stack filled in. Single items don't ask. Dropping or handing part of a stack splits it: the units handed or dropped become a fresh item with the same owner, source and protection, and the split counts toward the owner's item limit. Quantities are kept through ownership transfer, disconnects and restarts. Stacking can be turned off only once a stack is down to one, and rules can't change it. Duplicate copies the setting but starts the copy at one.
+
 ## Protected items
 
 Carryable items, such as keys and tickets, have four locks in their properties: **Lock editing** (properties, rules and tags), **Lock duplicating**, **Lock handing and dropping** and **Lock ownership transfer**. All are off by default, which keeps today's behavior.

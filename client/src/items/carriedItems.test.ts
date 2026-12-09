@@ -4,6 +4,7 @@ import {
   describeHeldItems,
   formatCarryingSuffix,
   getCarriedItems,
+  itemTitle,
 } from './carriedItems';
 
 function item(id: string, title: string, carrierId: string | null = null): WorldItem {
@@ -71,5 +72,11 @@ describe('carried item display helpers', () => {
 
     expect(formatCarryingSuffix(items, 'self')).toBe(', carrying Lantern, Map, and Key');
     expect(describeHeldItems(items, 'self')).toBe('You are holding Lantern, Map, and Key.');
+  });
+
+  it('reads a stack of several with its quantity', () => {
+    const items = [{ ...item('tickets', 'Ticket', 'self'), quantity: 5 }, { ...item('key', 'Key', 'self'), quantity: 1 }];
+    expect(describeHeldItems(items, 'self')).toBe('You are holding Ticket, 5 and Key.');
+    expect(itemTitle(items[1])).toBe('Key');
   });
 });

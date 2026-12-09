@@ -159,6 +159,11 @@ GLOBAL_ITEM_PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "tooltip": "Last update timestamp for this item.",
         "label": "Updated at",
     },
+    "quantity": {
+        "valueType": "number",
+        "tooltip": "How many identical units this stack holds.",
+        "label": "Quantity",
+    },
     "protection": {
         "valueType": "text",
         "tooltip": "What this issued item's holder may not do, and who manages those locks.",

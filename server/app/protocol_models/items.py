@@ -65,6 +65,8 @@ class ItemDuplicatePacket(BasePacket):
 class ItemDropPacket(BasePacket):
     type: Literal["item_drop"]
     itemId: str
+    # How many units of a stack to drop; the grid asks when a stack omits it.
+    quantity: int | None = Field(default=None, ge=1)
 
 
 class ItemDeletePacket(BasePacket):
@@ -89,6 +91,8 @@ class ItemHandPacket(BasePacket):
     type: Literal["item_hand"]
     itemId: str
     targetUserId: str
+    # How many units of a stack to hand; the grid asks when a stack omits it.
+    quantity: int | None = Field(default=None, ge=1)
 
 
 class ItemHandTargetsPacket(BasePacket):
@@ -358,6 +362,9 @@ class WorldItem(BaseModel):
     protection: ItemProtection | None = Field(default=None, exclude=True)
     # Server-only: the item a Create item rule copied this one from.
     sourceId: str | None = Field(default=None, exclude=True)
+    # Units in this stack (see item_stacks); 1 for an ordinary item.
+    quantity: int = Field(default=1, ge=1)
+    stackable: bool = Field(default=False, exclude=True)
     display: dict[str, str] | None = None
     editorFields: list[ItemEditorValue] | None = None
     inspectFields: list[InspectValue] | None = None
@@ -390,6 +397,9 @@ class PersistedWorldItem(BaseModel):
     ruleState: dict | None = None
     protection: ItemProtection | None = None
     sourceId: str | None = None
+    # Saved only for stacks, so ordinary items keep their saved shape.
+    quantity: int | None = Field(default=None, ge=1)
+    stackable: bool | None = None
 
 
 class ItemUpsertPacket(BasePacket):

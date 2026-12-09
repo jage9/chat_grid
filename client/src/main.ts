@@ -60,6 +60,7 @@ import { formatSteppedNumber } from './input/numeric';
 import { adjustPropertyValue, announcePropertyValue } from './input/propertyControls';
 import { type IncomingMessage, type MovementPolicy, type OutgoingMessage, type TextCommand } from './network/protocol';
 import { acceptWelcome } from './session/welcomeHandshake';
+import { itemTitle } from './items/carriedItems';
 import { createOnMessageHandler } from './network/messageHandlers';
 import { SignalingClient } from './network/signalingClient';
 import { nextHeartbeatState } from './network/reconnectPolicy';
@@ -1243,9 +1244,9 @@ function updateDeviceSummary(): void {
   mediaSession.updateDeviceSummary();
 }
 
-/** Names an item by its title; Inspect (Shift+O) reads its type. */
+/** Names an item by its title and stack quantity; Inspect (Shift+O) reads its type. */
 function itemLabel(item: WorldItem): string {
-  return item.title;
+  return itemTitle(item);
 }
 
 /** Enters help-view mode and announces the first help line. */
