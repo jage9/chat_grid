@@ -501,10 +501,14 @@ class SignalingServer:
                 ),
                 consume=lambda client, budget: self._consume_rate_limit(client, budget),
                 server_version=lambda: self.server_version,
+                events=self.world_events,
                 motd=lambda: self.motd,
             )
         )
         self.chat.register(self._world_handlers)
+        self.world_events.subscribe(
+            "item_rules", ("public_chat",), self.item_runtime.rules.chat_heard
+        )
         self.movement.register(self._world_handlers)
         self.admission = SessionAdmission(
             AdmissionServices(

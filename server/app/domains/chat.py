@@ -11,6 +11,7 @@ import re
 import signal
 import time
 
+from ..world_events import WorldEvent, WorldEvents
 from ..auth_service import AuthService
 from ..chat_submission import parse_chat_submission
 from ..client import UNNAMED_NICKNAME, ClientConnection, RateLimitName
@@ -48,6 +49,7 @@ class ChatServices:
     consume: Callable[[ClientConnection, RateLimitName], bool]
     server_version: Callable[[], str]
     motd: Callable[[], str]
+    events: WorldEvents
 
 
 def format_duration(total_seconds: int) -> str:
@@ -211,6 +213,10 @@ class ChatDomain:
                             senderNickname=client.nickname,
                             system=False,
                         )
+                    )
+                    # Accepted ordinary public chat, once; commands and /me are not.
+                    await self.services.events.publish(
+                        WorldEvent("public_chat", client.id, text=submission.message)
                     )
             result.ok = True
         except ValueError as exc:

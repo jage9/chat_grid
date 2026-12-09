@@ -23,6 +23,7 @@ EventKind = Literal[
     "world_restored",
     "enter",
     "exit",
+    "public_chat",
 ]
 
 
@@ -33,6 +34,8 @@ class WorldEvent:
     kind: EventKind
     entity_id: str
     related_id: str | None = None
+    # What was said, for public_chat.
+    text: str | None = None
 
 
 @dataclass(frozen=True)

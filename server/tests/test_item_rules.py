@@ -1157,3 +1157,157 @@ async def test_pick_modes_keep_their_own_place_and_lists_step_with_next(world: W
     await engine.run_rule(item, back, owner)
     await engine.run_rule(item, back, owner)
     assert engine.variables(item)["mood"] == "tired"  # wraps backwards
+
+
+def heard(
+    where: str,
+    match: str = "any",
+    text: str = "",
+    case: bool = False,
+    *,
+    rule_id: str,
+    line: str,
+) -> dict:
+    stored = rule([say(line, "actor")], when="heard", rule_id=rule_id)
+    stored["when"]["args"] = {
+        "where": where,
+        "match": match,
+        "text": text,
+        "case_sensitive": case,
+    }
+    return stored
+
+
+async def test_heard_fires_once_per_public_line_where_the_item_hears_it(world: World):
+    server = world.server
+    talker = world.join("Talker", x=20, y=20)
+    upstairs = world.join("Up", x=20, y=20, z=40)
+    far = world.join("Far", x=200, y=200)
+    holder = world.join("Holder", x=60, y=60)
+    place(world, talker, rules=[heard("square", rule_id="s", line="mat: {message}")])
+    bell = place(
+        world,
+        talker,
+        emitRange=6,
+        rules=[
+            heard(
+                "nearby",
+                "contains",
+                "HELLO",
+                rule_id="n",
+                line="bell: {actor} said {message}",
+            )
+        ],
+    )
+    bell.x = 25
+    beacon = place(
+        world,
+        talker,
+        rules=[heard("grid", "equals", "Ping", True, rule_id="g", line="beacon")],
+    )
+    beacon.x, beacon.y = 0, 0
+    pocket = place(world, holder, rules=[heard("square", rule_id="p", line="pocket")])
+    blank = place(
+        world, holder, rules=[heard("grid", "contains", rule_id="b", line="blank")]
+    )
+    blank.title = "Blank"
+    pocket.carrierId = holder.id
+    server.item_runtime.rules.items_changed()
+    world.transport.clear()
+
+    async def speak(client, message: str, **fields) -> None:
+        await server._handle_message(
+            client,
+            json.dumps(
+                {"type": "chat_submit", "requestId": "c", "message": message, **fields}
+            ),
+        )
+        await server.item_runtime.rules.settle()
+
+    def heard_by(client) -> list[str]:
+        return [
+            line
+            for line in chat(world, client)
+            if line.split(":")[0] in {"mat", "bell", "beacon", "pocket"}
+        ]
+
+    await speak(talker, "hello there")  # on the mat, 5 squares from the bell
+    await speak(upstairs, "hello again")  # another floor: neither hears
+    await speak(far, "Ping")  # only the grid-wide beacon
+    await speak(far, "ping")  # case-sensitive: no match
+    await speak(holder, "anything")  # the held item hears its carrier's square
+    await speak(talker, "/me says hello")  # commands are not chat
+    await speak(talker, "hello", privateOnly=True, targetId=far.id)  # private
+
+    assert sorted(heard_by(talker)) == [
+        "bell: Talker said hello there",
+        "mat: hello there",
+    ]
+    assert heard_by(upstairs) == []
+    assert heard_by(far) == ["beacon"]
+    assert heard_by(holder) == ["pocket"]
+    assert any(
+        issue.startswith("Blank, rule 1: Heard has no text")
+        for issue in _world_issues(server)
+    )
+    # Four players heard the first line, yet each rule fired once, and the bell's
+    # own reply mentioning hello did not set it off again.
+
+
+def test_text_comparisons_and_case():
+    from app.item_rules.text_match import text_matches
+
+    assert text_matches("Hello there", "hello", "starts_with", False)
+    assert not text_matches("Hello there", "hello", "starts_with", True)
+    assert text_matches("Hello there", "THERE", "ends_with", False)
+    assert text_matches("Hello there", "lo th", "contains", True)
+    assert not text_matches("Hello", "hello", "equals", True)
+
+
+async def test_variable_condition_compares_text(world: World):
+    owner = world.join("Owner", x=20, y=20)
+
+    def when(comparison: str, value: str, case: bool | None = None) -> dict:
+        args: dict[str, object] = {
+            "name": "word",
+            "comparison": comparison,
+            "value": value,
+        }
+        if case is not None:
+            args["case_sensitive"] = case
+        return {"kind": "variable", "args": args}
+
+    item = place(
+        world,
+        owner,
+        ruleVariables=[
+            {"name": "word", "valueType": "text", "initial": "Open Sesame"},
+            {"name": "key", "valueType": "text", "initial": "sesame"},
+        ],
+    )
+    engine = world.server.item_runtime.rules
+    passed = []
+    for index, condition in enumerate(
+        [
+            when("equals", "open sesame"),  # saved Equals stays case-sensitive
+            when("equals", "open sesame", False),
+            when("contains", "{var:key}", False),
+            when("starts_with", "Open"),
+            when("ends_with", "SAME", True),
+        ]
+    ):
+        stored = validate_rules(
+            [
+                rule(
+                    [say("ok", "actor")],
+                    conditions=[condition],
+                    rule_id=f"c{index}",
+                    author=owner.user_id,
+                )
+            ]
+        )[0]
+        world.transport.clear()
+        item.params["rules"] = [stored]
+        await engine.run_rule(item, stored, owner)
+        passed.append(chat(world, owner) == ["ok"])
+    assert passed == [False, True, True, True, False]

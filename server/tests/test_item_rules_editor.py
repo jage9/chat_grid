@@ -323,9 +323,11 @@ async def test_rule_text_offers_its_variables_for_insertion(world: World):
         "{item}",
         "{result}",
         "{description}",
+        "{message}",
+        "{recipient}",
         "{var:mood}",
     ]
-    assert entry.view.inserts[4].label == "mood"
+    assert entry.view.inserts[6].label == "mood"
     await editor.send(entry.view.back)
     await editor.adjust("Who", "next")
     await editor.send(editor.view.back)
