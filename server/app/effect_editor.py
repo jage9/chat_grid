@@ -10,6 +10,7 @@ from pathlib import Path
 from .builder_authoring import revision
 from .builder_list import with_sort_key
 from .item_editor import editor_fields
+from .ordered_list import can_move, entry_actions, entry_index, move, number_actions
 from .protocol_models.audio import EffectStage
 from .protocol_models.builder import AmbianceUpsertPacket
 from .protocol_models.effects import EffectEditorPacket, EffectEditorResultPacket
@@ -92,9 +93,7 @@ def menu(
             name = preset["label"]
             row(f"add:{key}", name, _effect_help(preset, voice))
     else:
-        if not page.isascii() or not page.isdecimal() or int(page) >= len(chain):
-            raise ValueError("This effect is no longer available.")
-        index = int(page)
+        index = entry_index(page, len(chain), "This effect is no longer available.")
         stage = chain[index]
         preset = PRESETS[stage.effect]
         primary, secondary = preset["primary"], preset["secondary"]
@@ -112,11 +111,7 @@ def menu(
                     name=f"{label} ({'ms' if stage.effect == 'delay' else 'percent'})",
                     value=value,
                     displayValue=display,
-                    edit=f"{key}:set",
-                    left=f"{key}:previous",
-                    right=f"{key}:next",
-                    pageUp=f"{key}:pageUp",
-                    pageDown=f"{key}:pageDown",
+                    **number_actions(key),
                     **(
                         {
                             "shortcutUp": f"{key}:shortcutNext",
@@ -133,13 +128,14 @@ def menu(
             if stage.bypass
             else "Skip this effect while keeping its settings and position.",
         )
-        if index:
+        moves = can_move(index, len(chain))
+        if "earlier" in moves:
             row(
                 "earlier",
                 "Move earlier",
                 "Apply this effect before the previous effect.",
             )
-        if index + 1 < len(chain):
+        if "later" in moves:
             row("later", "Move later", "Apply this effect after the next effect.")
         row("remove", "Remove effect", "Remove this effect from the chain.")
     if context:
@@ -168,15 +164,16 @@ def menu(
                         )
                     )
                 actions.extend(
-                    dict(
-                        id=str(control["id"]),
-                        label=str(control["label"]),
-                        tooltip=str(control["tooltip"]),
-                        page=selected_page,
-                        action=str(control["id"]),
+                    entry_actions(
+                        int(selected_page),
+                        len(chain),
+                        selected_page,
+                        (
+                            (str(c["id"]), str(c["label"]), str(c["tooltip"]))
+                            for c in menu(chain, selected_page, voice, context=False)
+                            if c["id"] in {"bypass", "earlier", "later", "remove"}
+                        ),
                     )
-                    for control in menu(chain, selected_page, voice, context=False)
-                    if control["id"] in {"bypass", "earlier", "later", "remove"}
                 )
             elif page in {"chain", "add"}:
                 actions.append(
@@ -243,9 +240,7 @@ def change(
         chain.pop(index)
         return "chain"
     if action in {"earlier", "later"}:
-        target = index + (-1 if action == "earlier" else 1)
-        chain.insert(target, chain.pop(index))
-        return str(target)
+        return str(move(chain, index, action))
     if action == "bypass":
         stage.bypass = not stage.bypass
     elif ":" in action:
