@@ -60,6 +60,7 @@ from .items.registry import create_item_runtimes
 from .items.runtime_contract import RuntimeHooks
 from .item_type_handlers import get_item_type_handler
 from .item_presets import apply_preset
+from .teleport_targets import list_teleport_duration
 from .teleport_runtime import (
     TeleportDestination,
     TeleportRuntime,
@@ -656,15 +657,31 @@ class ItemRuntime:
         return self.teleport.destination_error(destination)
 
     async def teleport_actor(
-        self, client: ClientConnection, destination: TeleportDestination
+        self,
+        client: ClientConnection,
+        destination: TeleportDestination,
+        style: str = "fade",
     ) -> str | None:
-        """Start a teleport for one person, or return why it cannot start."""
+        """Start a teleport for one person, or return why it cannot start.
+
+        Fade takes the usual two seconds. Travel moves at list teleport speed.
+        """
         error = self.teleport_destination_error(destination)
         if error is not None:
             return error
         if client.elevator_id is not None:
             return "Leave the elevator before teleporting."
-        if not await self.teleport.begin(client, destination):
+        if style == "travel":
+            origin = (client.x, client.y, client.z)
+            started = await self.teleport.begin(
+                client,
+                destination,
+                duration_ms=list_teleport_duration(origin, destination),
+                style="travel",
+            )
+        else:
+            started = await self.teleport.begin(client, destination)
+        if not started:
             return "Teleport could not start."
         return None
 

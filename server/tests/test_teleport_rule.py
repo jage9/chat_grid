@@ -10,7 +10,7 @@ from app.item_service import ItemService
 from app.models import BroadcastChatMessagePacket, TeleportTransitionPacket
 from app.world_readouts import _world_issues
 
-from .conftest import World
+from .conftest import World, make_teleporter
 from .test_item_presets import add, use
 
 
@@ -90,4 +90,37 @@ def test_saved_teleporters_load_as_the_teleporter_preset(tmp_path: Path):
         ("teleport", None, None),
         ("say", "You step through {item}.", "nearby"),
         ("say", "{actor} teleports to {result}.", "grid"),
+    ]
+
+
+async def test_travel_style_moves_along_the_route_like_a_list_teleport(world: World):
+    builder = world.join("Builder", x=20, y=20)
+    item = world.server.items[
+        (await add(world, builder, "widget", "teleporter")).itemId
+    ]
+    set_shown_variable(item, "destination", "20, 30, 0")
+    item.params["rules"][0]["actions"][0]["args"]["style"] = "travel"
+
+    await use(world, builder, item.id)
+
+    start = world.transport.packets_of_type(builder, TeleportTransitionPacket)[0]
+    # Ten squares at twenty squares a second, as list teleports travel.
+    assert (start.style, start.durationMs) == ("travel", 500)
+
+
+def test_world_issues_check_destinations_their_variables_resolve(world: World):
+    builder = world.join("Builder", x=20, y=20)
+    item = make_teleporter(world.server, builder, "somewhere")
+    item.title = "Gate"
+    world.server.item_service.add_item(item)
+    later = make_teleporter(world.server, builder)
+    later.title = "Later"
+    later.params["rules"][0]["actions"][0]["args"]["destination"] = "{result}"
+    world.server.item_service.add_item(later)
+
+    issues = [i for i in _world_issues(world.server) if "rule 1" in i]
+
+    # A variable that reads as bad coordinates is reported; {result} is known only at run time.
+    assert issues == [
+        "Gate, rule 1: the teleport destination somewhere is not x, y, z."
     ]

@@ -272,6 +272,7 @@ def test_installed_waypoints_follow_one_authorized_source(tmp_path):
 
 async def exercise_waypoints():
     """Run against the temporary installed package in its own Python process."""
+    import asyncio
     import json
     from app.delivery import RecordingTransport
     from app.models import ItemActionResultPacket
@@ -350,6 +351,30 @@ async def exercise_waypoints():
     actor.permissions = set(server.auth_service.list_all_permissions())
     await send(source, "item_delete")
     assert "No linked playlist" in (await send(receiver, "item_secondary_use")).message
+
+    # Its primary use travels by the ordinary Teleport rule, with its checks.
+    changed = await send(
+        receiver,
+        "item_update",
+        fieldEdit=dict(
+            field="var:destination",
+            operation="set",
+            value="23, 24, 0",
+            expectedVersion=receiver.version,
+        ),
+    )
+    assert changed.ok
+    server.platform_service.platforms["ground"].teleportable = False
+    await send(receiver, "item_use")
+    await server.item_runtime.rules.settle()
+    assert not server.item_runtime.is_teleporting(actor)
+    server.platform_service.platforms["ground"].teleportable = True
+    server.item_runtime.teleport._sleep = lambda delay: asyncio.sleep(0)
+    server.item_runtime.item_last_use_ms.clear()
+    await send(receiver, "item_use")
+    await server.item_runtime.rules.settle()
+    await asyncio.gather(*tuple(server.item_runtime.teleport._tasks.values()))
+    assert (actor.x, actor.y, actor.z) == (23, 24, 0)
 
     await server.item_runtime.dispose()
     server.auth_service.close()

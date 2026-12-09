@@ -1,4 +1,4 @@
-"""Compose a listener-authorized readout of a shared source."""
+"""Compose travel by rule and a listener-authorized readout of a shared source."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from ....models import WorldItem
 from ....client import ClientConnection
 from ...capabilities import CapabilityActions, ItemCapability
 from ...playlist_reception import received_playlist
+from ...rules_capability import rules_capability
+from ...switch_capability import quiet_use
 from ...text_capability import TextPolicy, text_capability
 from ..plugin_helpers import build_item_module
 from . import definition
@@ -21,15 +23,6 @@ def unavailable(item: WorldItem, nickname: str) -> ItemUseResult:
     """Speak only to the operator when no admitted source is playing."""
     return ItemUseResult(
         "No linked playlist is available here.", "", play_use_sound=False
-    )
-
-
-def hint(item: WorldItem, nickname: str) -> ItemUseResult:
-    """Point the operator at the secondary use, which reads the linked playlist."""
-    return ItemUseResult(
-        "Use this waypoint's secondary action to hear its linked playlist.",
-        "",
-        play_use_sound=False,
     )
 
 
@@ -66,6 +59,7 @@ ITEM_TYPE_PLUGIN = {
     "module": build_item_module(
         definition,
         capabilities=(
+            rules_capability(),
             text_capability(
                 "sourceItemId",
                 TextPolicy(
@@ -85,8 +79,9 @@ ITEM_TYPE_PLUGIN = {
             ),
             ItemCapability(
                 "linked-readout",
+                # Rules report the primary use, as for a radio or widget.
                 actions=CapabilityActions(
-                    use_item=hint, secondary_use_item=unavailable
+                    use_item=quiet_use, secondary_use_item=unavailable
                 ),
                 runtime_factory=readout,
             ),

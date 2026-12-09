@@ -180,7 +180,9 @@ class RuleEngine:
         )
         return None
 
-    async def teleport(self, ctx: RuleContext, template: str) -> str | None:
+    async def teleport(
+        self, ctx: RuleContext, template: str, style: str = "fade"
+    ) -> str | None:
         """Send the actor to a rendered x, y, z, telling them why when it cannot start.
 
         The destination is offered to later actions as {result}.
@@ -194,7 +196,7 @@ class RuleEngine:
             refusal = str(exc)
         else:
             ctx.values["result"] = format_destination(destination)
-            refusal = await self.runtime.teleport_actor(ctx.actor, destination)
+            refusal = await self.runtime.teleport_actor(ctx.actor, destination, style)
         if refusal is not None:
             await self.runtime.send_text_to(ctx.actor, refusal)
         return refusal
@@ -654,13 +656,14 @@ class RuleEngine:
         """Why a teleport's destination, read with current variables, cannot land."""
         template = str(part.get("args", {}).get("destination", ""))
         values = {f"var:{k}": _format(v) for k, v in self.variables(item).items()}
+        written = render(template, values)
+        if "{" in written:
+            # Placeholders filled only when the rule runs, such as {result}, are checked then.
+            return None
         try:
-            destination = parse_destination(render(template, values))
+            destination = parse_destination(written)
         except ValueError:
-            # Placeholders filled only when the rule runs are checked then.
-            return (
-                None if "{" in template else "the teleport destination is not x, y, z."
-            )
+            return f"the teleport destination {written} is not x, y, z."
         error = self.runtime.teleport_destination_error(destination)
         if error is None:
             return None

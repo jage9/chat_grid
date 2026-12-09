@@ -26,7 +26,7 @@ def _audience(args: Args) -> str:
 
 
 async def _teleport(ctx: RuleContext, args: Args) -> str | None:
-    return await ctx.engine.teleport(ctx, args["destination"])
+    return await ctx.engine.teleport(ctx, args["destination"], args["style"])
 
 
 async def _play_sound(ctx: RuleContext, args: Args) -> str | None:
@@ -313,6 +313,18 @@ KINDS = (
                 "valueType": "text",
                 "maxLength": 100,
                 "default": "0, 0, 0",
+            },
+            {
+                "id": "style",
+                "label": "Style",
+                "tooltip": (
+                    "Fade dims the sound out and back in over two seconds. Travel "
+                    "moves the sound past the person along the way, as teleporting "
+                    "from a list does."
+                ),
+                "valueType": "list",
+                "options": ["fade", "travel"],
+                "default": "fade",
             },
         ),
         describe=lambda args: f"teleport to {args['destination']}",

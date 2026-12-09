@@ -1,8 +1,9 @@
 # Listening waypoint
 
 Copy this directory to `server/app/items/types/listening_waypoint/` to install
-the example. Its primary use points to its secondary use, which privately
-reports the current track and elapsed time for **Playlist source item ID**.
+the example. Its primary use runs a starting **Teleport** rule that travels to
+the **destination** shown in its properties. Its secondary use privately reports
+the current track and elapsed time for **Playlist source item ID**.
 
 Place a widget with a playlist, then place two waypoints on the listener's
 square within the widget's hearing range. Set each waypoint's source field
