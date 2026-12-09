@@ -422,8 +422,13 @@ class ElevatorRuntime:
             client,
             ElevatorStatusPacket(elevatorId=elevator.id, event="exited", z=client.z),
         )
-        verb = "exit" if client.z == stop.z else "exit and fall from"
-        place = self.callbacks.floor_name(client.x, client.y, client.z)
+        on_stop = client.z == stop.z
+        verb = "exit" if on_stop else "exit and fall from"
+        place = (
+            self._name(stop)
+            if on_stop
+            else self.callbacks.floor_name(client.x, client.y, client.z)
+        )
         await self._result(
             client, f"You {verb} {elevator.name} on {place}.", elevator.id
         )
