@@ -21,6 +21,7 @@ from ..item_type_handlers import get_item_type_handler
 from ..item_types import ItemInteractionResult
 from ..property_controls import (
     display_value,
+    NUMERIC_TEMPLATE_TYPES,
     is_number_template,
     normalize_number,
     resolve_adjustment,
@@ -1047,7 +1048,9 @@ class RulesEditor:
     def _parse(meta: dict[str, Any], raw: str) -> Any:
         kind = meta.get("valueType")
         text = raw.strip()
-        if kind == "number" and meta.get("variables"):
+        if kind in NUMERIC_TEMPLATE_TYPES and (
+            meta.get("variables") or meta.get("optional")
+        ):
             return normalize_number(meta, raw)
         if kind == "number":
             try:
@@ -1069,7 +1072,9 @@ class RulesEditor:
                 raise ValueError(
                     f"{meta.get('label', 'This value')} uses a variable. Press Enter to edit it."
                 )
-            new = resolve_adjustment(current, meta, value or "", clamp=True)
+            # An unset optional number starts stepping from 0.
+            start = 0 if current == "" else current
+            new = resolve_adjustment(start, meta, value or "", clamp=True)
         elif "value" in data:
             new = self._parse(meta, data["value"])
         elif value is not None:
@@ -1179,7 +1184,7 @@ class RulesEditor:
             else meta.get("label", row_id)
         )
         adjust = None
-        if meta.get("valueType") in {"boolean", "number", "list"}:
+        if meta.get("valueType") in {"boolean", "number", "decimal", "list"}:
             adjust = ItemInteractionAction(
                 id=action.id, data={**action.data, "mode": "adjust"}
             )

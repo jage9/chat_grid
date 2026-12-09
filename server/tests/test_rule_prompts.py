@@ -6,6 +6,7 @@ import asyncio
 import json
 
 from app.models import ItemInteractionResultPacket, ItemInteractionView
+from app.protocol_models.items import ItemSessionClosedPacket
 
 from .conftest import World
 from .test_item_rules import chat, place, rule, say, step
@@ -196,3 +197,151 @@ async def test_check_does_not_ask(world: World):
     )
     assert trace[0] == "ask Name?: would run."
     assert owner.item_session is None
+
+
+async def test_a_question_closes_when_its_rule_changes_or_its_person_leaves(
+    world: World, monkeypatch
+):
+    from app.item_rules import prompts
+
+    owner = world.join("Owner", x=20, y=20)
+    guest = world.join("Guest", x=20, y=20)
+    item = place(
+        world, owner, rules=[rule([choose("Pick", "a, b"), say("after {result}")])]
+    )
+    # Editing the rule closes the open question; a late answer runs nothing.
+    asked = await start(world, owner, item)
+    other = await start(world, guest, item)
+    item.params["rules"][0]["enabled"] = False
+    await world.server.item_runtime.broadcast_item(item)
+    assert owner.item_session is None and guest.item_session is None
+    late = await reply(world, owner, item, asked, view(asked).rows[0].action)
+    assert not late.ok
+    assert chat(world, owner) == [] and chat(world, guest) == []
+    del other
+
+    # Disconnecting closes it too, and the other person's question stays open.
+    item.params["rules"][0]["enabled"] = True
+    await world.server.item_runtime.broadcast_item(item)
+    await start(world, owner, item)
+    kept = await start(world, guest, item)
+    await world.server.item_runtime.prepare_client_disconnect(owner)
+    assert guest.item_session is not None
+    await reply(world, guest, item, kept, view(kept).rows[1].action)
+    assert chat(world, guest) == ["after b"]
+
+    # So does no answer in time.
+    monkeypatch.setattr(prompts, "TIMEOUT_SECONDS", 0.01)
+    await start(world, guest, item)
+    await world.server.item_runtime.rules.settle()
+    assert guest.item_session is None
+    closed = [
+        p for p in world.transport.packets_of_type(guest, ItemSessionClosedPacket)
+    ]
+    assert closed[-1].reason == "The question timed out."
+    assert chat(world, guest) == []
+
+
+async def test_restore_stops_a_waiting_question_and_wait_promptly(make_world, tmp_path):
+    from .test_checkpoints import request
+
+    world = make_world(state_file=tmp_path / "items.json")
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner, rules=[rule([choose("Pick", "a, b"), say("{result}")])])
+    waiting = place(
+        world,
+        owner,
+        rules=[rule([{"kind": "wait", "args": {"seconds": 30}}, say("late")])],
+    )
+    saved = await request(world, owner, "capture", label="Before")
+    identifier = saved.checkpoints[0].id
+    await start(world, owner, item)
+    world.server.item_runtime.item_last_use_ms.clear()
+    await world.server._handle_message(
+        owner, json.dumps({"type": "item_use", "itemId": waiting.id})
+    )
+    for _ in range(10):
+        await asyncio.sleep(0)
+    preview = await request(world, owner, "preview", checkpointId=identifier)
+    restored = await asyncio.wait_for(
+        request(
+            world,
+            owner,
+            "restore",
+            checkpointId=identifier,
+            worldRevision=preview.preview.worldRevision,
+        ),
+        timeout=5,
+    )
+    assert restored.ok
+    await asyncio.wait_for(world.server.item_runtime.rules.settle(), timeout=5)
+    assert owner.item_session is None
+    assert not world.server.item_runtime.rules.prompts._open
+    assert "late" not in chat(world, owner)
+
+
+def test_number_limits_and_steps_stay_within_safe_bounds():
+    from app.item_rules.prompts import number_answer, number_limits
+
+    assert number_limits(-2e9, None, None) == (
+        "Minimum must be from -1,000,000,000 to 1,000,000,000."
+    )
+    assert number_limits(None, None, 1e-9) == "Step must be at least 0.000001."
+    assert number_limits(5, 1, None) == "Minimum is above Maximum, so no answer fits."
+    assert number_limits(None, 0.5, 2) is None  # 0 fits
+    assert number_limits(0.1, 0.5, None) is None
+    assert number_limits(None, None, None) is None
+    unbounded = number_answer(None, None, None)
+    assert unbounded("-999999999.5") == "-999999999.5"
+    for typed in ("1e10", "inf", "nan"):
+        try:
+            unbounded(typed)
+        except ValueError:
+            continue
+        raise AssertionError(typed)
+    tenths = number_answer(-1, None, 0.1)
+    assert tenths("0.3") == "0.3" and tenths("-1") == "-1"
+    try:
+        tenths("0.35")
+    except ValueError as exc:
+        assert str(exc) == "Enter a number in steps of 0.1 from -1."
+    else:
+        raise AssertionError("0.35 was accepted")
+    tiny = number_answer(None, None, 0.000001)
+    assert tiny("123456.000001") == "123456.000001"
+
+
+async def test_ask_limits_are_optional_numbers_that_take_variables(world: World):
+    from app.item_rules.model import validate_rules
+
+    from .test_item_rules_editor import Editor
+
+    stored = validate_rules([rule([ask("Name?")])])[0]["actions"][0]["args"]
+    assert stored["max_length"] == 500
+    assert (stored["minimum"], stored["maximum"], stored["step"]) == ("", "", "")
+
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("Add rule")
+    await editor.choose("Add action")
+    kinds = await editor.choose("Kind")
+    await editor.send(next(r for r in kinds.view.rows if r.label == "Ask").action)
+    assert (await editor.adjust("Answer", "next")).message == "number"
+    assert editor.row("Minimum").label == "Minimum"
+    assert (await editor.adjust("Minimum", "next")).message == "1"
+    assert (await editor.type_into("Minimum", "-2.5")).message == "-2.5"
+    assert (await editor.type_into("Maximum", "{var:top}")).ok
+    assert (await editor.type_into("Step", "")).ok
+    refused = await editor.type_into("Step", "tiny")
+    assert not refused.ok
+    await editor.send(editor.view.back)
+    await editor.send(editor.view.back)
+    await editor.choose("Save rule")
+    saved = item.params["rules"][0]["actions"][0]["args"]
+    assert (saved["minimum"], saved["maximum"], saved["step"]) == (
+        -2.5,
+        "{var:top}",
+        "",
+    )

@@ -393,10 +393,11 @@ class RuleEngine:
 
             async def pause(waiting: Awaitable[Any], hold: _GateHold = hold) -> Any:
                 await hold.drop()
-                try:
-                    return await waiting
-                finally:
-                    await hold.take()
+                # Retake only to go on: a cancelled firing, as in a restore that
+                # holds the gate while it waits for firings to stop, just unwinds.
+                result = await waiting
+                await hold.take()
+                return result
 
             try:
                 await hold.take()

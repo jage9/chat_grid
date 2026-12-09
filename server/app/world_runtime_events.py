@@ -220,6 +220,7 @@ class WorldRuntimeEvents:
         elif isinstance(packet, ItemUpsertPacket):
             self.server.item_runtime.rules.items_changed()
             await self.server.proximity.refresh_source(packet.item.id)
+            await self.server.item_runtime.rules.prompts.recheck(packet.item.id)
             await events.publish(WorldEvent("item_updated", packet.item.id))
         elif isinstance(packet, ItemRemovePacket):
             self.server.item_runtime.rules.items_changed()

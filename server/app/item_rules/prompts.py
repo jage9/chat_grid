@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 import math
 from typing import TYPE_CHECKING
 import uuid
@@ -33,12 +34,14 @@ PREFIX = "prompt."
 TIMEOUT_SECONDS = 300
 MAX_CHOICES = 100
 MAX_ANSWER_LENGTH = 500
-# Numbers players type stay within what other fields accept.
+# Numbers players type, and an Ask's limits, stay within this.
 NUMBER_LIMIT = 1_000_000_000
+MIN_STEP = 0.000001
 
 
 @dataclass
 class _Question:
+    ctx: RuleContext
     token: str
     item_id: str
     answer: asyncio.Future[str | None]
@@ -132,7 +135,7 @@ class RulePrompts:
         if actor is None or actor.id in self._open:
             return None
         question = _Question(
-            token, ctx.item.id, asyncio.get_running_loop().create_future(), accept
+            ctx, token, ctx.item.id, asyncio.get_running_loop().create_future(), accept
         )
         self._open[actor.id] = question
         try:
@@ -164,19 +167,50 @@ class RulePrompts:
                 try:
                     return await asyncio.wait_for(question.answer, TIMEOUT_SECONDS)
                 except TimeoutError:
-                    await self.runtime.item_sessions.close(
-                        actor,
-                        expected_id=question.session_id,
-                        reason="The question timed out.",
-                    )
+                    await self._close(actor, question, "The question timed out.")
                     return None
 
-            if ctx.pause is not None:
-                return await ctx.pause(answered())
-            return await answered()
+            answer = (
+                await ctx.pause(answered())
+                if ctx.pause is not None
+                else await answered()
+            )
+            # Recheck after resuming: the rule, its author and the person.
+            if self._stale(question) is not None:
+                return None
+            return answer
         finally:
             if self._open.get(actor.id) is question:
                 del self._open[actor.id]
+
+    def _stale(self, question: _Question) -> str | None:
+        """Why a question's firing can no longer go on, or None."""
+        engine = self.runtime.rules
+        actor = question.ctx.actor
+        if actor is None or not engine._live(actor):
+            return "the person left."
+        return engine._still_current(question.ctx)
+
+    async def recheck(self, item_id: str) -> None:
+        """Close questions whose rule was removed, turned off or changed."""
+        for client_id, question in list(self._open.items()):
+            if question.item_id != item_id or self._stale(question) is None:
+                continue
+            client = question.ctx.actor
+            if client is not None and self._open.get(client_id) is question:
+                await self._close(
+                    client, question, "This question is no longer available."
+                )
+
+    async def _close(
+        self, client: ClientConnection, question: _Question, reason: str
+    ) -> None:
+        """Close a question's view, telling the person why."""
+        closed = await self.runtime.item_sessions.close(
+            client, expected_id=question.session_id, reason=reason
+        )
+        if closed is not None:
+            await self.runtime.delivery.send(client, closed)
 
     def session_closed(self, client: ClientConnection, session: ItemSession) -> None:
         """Cancel the question shown in a session that just closed."""
@@ -218,6 +252,12 @@ class RulePrompts:
         if not current or question is None or session is None:
             await finish(False, "This question has ended.")
             return
+        if self._stale(question) is not None:
+            await self.runtime.item_sessions.close(
+                client, expected_id=session.id, notify=False
+            )
+            await finish(False, "This question is no longer available.")
+            return
         if packet.action.id == PREFIX + "answer":
             raw = packet.action.data.get("value", packet.value or "")
             try:
@@ -245,17 +285,45 @@ def text_answer(min_length: int, max_length: int) -> Callable[[str], str]:
     return accept
 
 
+def number_limits(
+    minimum: float | None, maximum: float | None, step: float | None
+) -> str | None:
+    """Why an Ask's number limits leave no sensible answer, or None."""
+    for label, value in (("Minimum", minimum), ("Maximum", maximum), ("Step", step)):
+        if value is not None and not (
+            math.isfinite(value) and abs(value) <= NUMBER_LIMIT
+        ):
+            return f"{label} must be from -1,000,000,000 to 1,000,000,000."
+    if step is not None and step < MIN_STEP:
+        return "Step must be at least 0.000001."
+    low = -NUMBER_LIMIT if minimum is None else minimum
+    high = NUMBER_LIMIT if maximum is None else maximum
+    if low > high:
+        return "Minimum is above Maximum, so no answer fits."
+    if step is not None and minimum is None:
+        # Multiples of the step from 0 must reach into the range.
+        first = math.ceil(Decimal(str(low)) / Decimal(str(step))) * Decimal(str(step))
+        if first > Decimal(str(high)):
+            return "No multiple of Step lies between Minimum and Maximum."
+    return None
+
+
 def number_answer(
     minimum: float | None, maximum: float | None, step: float | None
 ) -> Callable[[str], str]:
-    """Accept a typed finite number within the optional limits and step."""
-    low = -NUMBER_LIMIT if minimum is None else minimum
-    high = NUMBER_LIMIT if maximum is None else maximum
+    """Accept a typed finite number within the limits and step, as `number_limits` allows.
+
+    The step is checked in decimal, so 0.1 steps accept 0.3 exactly.
+    """
+    low = max(-NUMBER_LIMIT, -NUMBER_LIMIT if minimum is None else minimum)
+    high = min(NUMBER_LIMIT, NUMBER_LIMIT if maximum is None else maximum)
+    base = Decimal(str(minimum)) if minimum is not None else Decimal(0)
 
     def accept(value: str) -> str:
         try:
             number = float(value.strip())
-        except ValueError as exc:
+            exact = Decimal(value.strip())
+        except (ValueError, InvalidOperation) as exc:
             raise ValueError("Enter a number.") from exc
         if not math.isfinite(number):
             raise ValueError("Enter a number.")
@@ -263,13 +331,10 @@ def number_answer(
             raise ValueError(
                 f"Enter a number from {number_text(low)} to {number_text(high)}."
             )
-        if step is not None:
-            base = minimum if minimum is not None else 0.0
-            steps = (number - base) / step
-            if abs(steps - round(steps)) > 1e-9:
-                raise ValueError(
-                    f"Enter a number in steps of {number_text(step)} from {number_text(base)}."
-                )
+        if step is not None and (exact - base) % Decimal(str(step)) != 0:
+            raise ValueError(
+                f"Enter a number in steps of {number_text(step)} from {number_text(float(base))}."
+            )
         return number_text(number)
 
     return accept

@@ -10,7 +10,10 @@ from ..registry import Args, RuleContext, RuleKind
 from ..prompts import (
     MAX_ANSWER_LENGTH,
     MAX_CHOICES,
+    NUMBER_LIMIT,
+    MIN_STEP,
     number_answer,
+    number_limits,
     text_answer,
 )
 from ..selection import choose
@@ -75,14 +78,9 @@ async def _choose(ctx: RuleContext, args: Args) -> str | None:
     return None
 
 
-def _bound(ctx: RuleContext, raw: str) -> float | None:
-    text = ctx.engine.render(ctx, raw).strip()
-    if not text:
-        return None
-    number = float(text)
-    if not math.isfinite(number):
-        raise ValueError
-    return number
+def _bound(ctx: RuleContext, raw: object) -> float | None:
+    text = ctx.engine.render(ctx, str(raw)).strip()
+    return float(text) if text else None
 
 
 async def _ask(ctx: RuleContext, args: Args) -> str | None:
@@ -94,10 +92,8 @@ async def _ask(ctx: RuleContext, args: Args) -> str | None:
             )
         except ValueError:
             return "a limit is not a number."
-        if (minimum is not None and maximum is not None and minimum > maximum) or (
-            step is not None and step <= 0
-        ):
-            return "its limits leave no possible answer."
+        if problem := number_limits(minimum, maximum, step):
+            return problem[0].lower() + problem[1:]
         accept = number_answer(minimum, maximum, step)
         length = 40
     else:
@@ -535,15 +531,17 @@ KINDS = (
                 "tooltip": "The most characters an answer can have.",
                 "valueType": "number",
                 "range": {"min": 1, "max": MAX_ANSWER_LENGTH, "step": 1},
-                "default": 200,
+                "default": MAX_ANSWER_LENGTH,
                 "visibleWhen": {"answer": ["text"]},
             },
             {
                 "id": "minimum",
                 "variables": True,
+                "optional": True,
                 "label": "Minimum",
-                "tooltip": "The smallest number accepted, such as -10 or 0.5. Leave empty for no limit.",
-                "valueType": "text",
+                "tooltip": "The smallest number accepted, such as -10 or 0.5, or a variable. Leave empty for no limit.",
+                "valueType": "decimal",
+                "range": {"min": -NUMBER_LIMIT, "max": NUMBER_LIMIT, "step": 1},
                 "maxLength": 40,
                 "default": "",
                 "visibleWhen": {"answer": ["number"]},
@@ -551,9 +549,11 @@ KINDS = (
             {
                 "id": "maximum",
                 "variables": True,
+                "optional": True,
                 "label": "Maximum",
-                "tooltip": "The largest number accepted. Leave empty for no limit.",
-                "valueType": "text",
+                "tooltip": "The largest number accepted, or a variable. Leave empty for no limit.",
+                "valueType": "decimal",
+                "range": {"min": -NUMBER_LIMIT, "max": NUMBER_LIMIT, "step": 1},
                 "maxLength": 40,
                 "default": "",
                 "visibleWhen": {"answer": ["number"]},
@@ -561,9 +561,11 @@ KINDS = (
             {
                 "id": "step",
                 "variables": True,
+                "optional": True,
                 "label": "Step",
                 "tooltip": "Accept only multiples of this from the minimum, or from 0, such as 1 for whole numbers. Leave empty for any number.",
-                "valueType": "text",
+                "valueType": "decimal",
+                "range": {"min": MIN_STEP, "max": NUMBER_LIMIT, "step": 1},
                 "maxLength": 40,
                 "default": "",
                 "visibleWhen": {"answer": ["number"]},
