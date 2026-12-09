@@ -912,3 +912,61 @@ async def test_a_firing_reports_actions_that_did_nothing_and_carries_on(world: W
     ]
     assert item.ruleState.get("vars", {}).get("count", 0) == 0
     assert chat(world, actor) == ["after"]
+
+
+async def test_carry_triggers_fire_once_per_accepted_transition(world: World):
+    server = world.server
+    perms = {"item.pickup_drop.any", "item.rules"}
+    giver = world.join("Giver", x=5, y=6, user_id="1", permissions=perms)
+    taker = world.join(
+        "Taker", x=8, y=9, user_id="2", username="taker", permissions=perms
+    )
+    box = place(
+        world,
+        giver,
+        rules=[
+            rule([say("{actor} picked up {item}")], when="picked_up", rule_id="p"),
+            rule([say("{actor} dropped {item}")], when="dropped", rule_id="d"),
+            rule(
+                [say("{actor} handed {item} to {recipient}")],
+                when="handed",
+                rule_id="h",
+            ),
+        ],
+    )
+    box.x, box.y = giver.x, giver.y
+    world.transport.clear()
+
+    async def send(client, packet_type, **fields):
+        await server._handle_message(
+            client, json.dumps({"type": packet_type, "itemId": box.id, **fields})
+        )
+        await server.item_runtime.rules.settle()
+
+    await send(giver, "item_pickup")
+    await send(giver, "item_pickup")  # already held: no change, fires nothing
+    await send(giver, "move", dx=1, dy=0)  # carried movement fires nothing
+    await send(giver, "item_hand", targetUserId="2")
+    await send(taker, "item_drop")
+    await send(taker, "item_pickup")
+    # Disconnect drops are not a player's action and fire nothing.
+    await server.item_runtime.finish_client_disconnect(
+        server.item_runtime.release_carried_items(taker)
+    )
+    await server.item_runtime.rules.settle()
+    assert box.carrierId is None
+    # A full hand refuses the pickup and fires nothing.
+    server.max_carried_items = 1
+    held = place(world, giver)
+    held.carrierId = giver.id
+    box.x, box.y, box.z = giver.x, giver.y, giver.z
+    await send(giver, "item_pickup")
+    assert box.carrierId is None
+
+    rule_lines = [line for line in chat(world, giver) if "(" not in line]
+    assert rule_lines == [
+        "Giver picked up widget",
+        "Giver handed widget to taker",
+        "Taker dropped widget",
+        "Taker picked up widget",
+    ]
