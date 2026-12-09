@@ -83,11 +83,45 @@ def display_value(value: str | bool | int | float, metadata: dict[str, Any]) -> 
     return str(value)
 
 
+def is_number_template(row: dict, value: object) -> bool:
+    """Whether a number field that allows variables holds a placeholder such as {var:n}."""
+    return bool(row.get("variables")) and isinstance(value, str) and "{" in value
+
+
+def normalize_number(row: dict, value: object, *, clamp: bool = False) -> object:
+    """Turn written numbers for a number field into numbers, keeping placeholders.
+
+    `clamp` brings a written number into range and to the field's step, as runs
+    always did for values saved before the field was numeric.
+    """
+    if row.get("valueType") != "number" or not isinstance(value, str):
+        return value
+    if is_number_template(row, value):
+        return value.strip()
+    try:
+        number = float(value.strip())
+    except ValueError as exc:
+        hint = " or a variable" if row.get("variables") else ""
+        raise ValueError(f"{row.get('label', 'Value')} needs a number{hint}.") from exc
+    if clamp and math.isfinite(number):
+        bounds = row.get("range", {})
+        if bounds.get("step", 1) >= 1:
+            number = float(int(number))
+        number = max(
+            bounds.get("min", -1_000_000), min(bounds.get("max", 1_000_000), number)
+        )
+    return int(number) if math.isfinite(number) and number.is_integer() else number
+
+
 def validate_field_value(
     row: dict, value: object, *, error: type[ValueError] = ValueError
 ) -> None:
     """Validate scalar field metadata before domain-specific business rules."""
     kind = row.get("valueType")
+    if kind == "number" and is_number_template(row, value):
+        if len(str(value)) > row.get("maxLength", 1000):
+            raise error("Enter text within the property length limit.")
+        return
     if kind in {"number", "integer", "decimal", "coordinate"}:
         if (
             isinstance(value, bool)

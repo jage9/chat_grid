@@ -71,10 +71,10 @@ async def _pick(ctx: RuleContext, args: Args) -> str | None:
     return None
 
 
-def _whole(ctx: RuleContext, raw: str, low: int, high: int) -> int | None:
+def _whole(ctx: RuleContext, raw: object, low: int, high: int) -> int | None:
     """A rendered whole number clamped to its range, or None if it isn't a finite number."""
     try:
-        number = float(ctx.engine.render(ctx, raw).strip())
+        number = float(ctx.engine.render(ctx, str(raw)).strip())
     except ValueError:
         return None
     if not math.isfinite(number):
@@ -315,28 +315,31 @@ KINDS = (
                 "id": "count",
                 "variables": True,
                 "label": "Count",
-                "tooltip": "How many numbers to pick, 1 to 100. A number variable works too, such as {var:number}.",
-                "valueType": "text",
+                "tooltip": "How many numbers to pick. A number variable works too, such as {var:number}.",
+                "valueType": "number",
+                "range": {"min": 1, "max": MAX_DICE, "step": 1},
                 "maxLength": 40,
-                "default": "1",
+                "default": 1,
             },
             {
                 "id": "minimum",
                 "variables": True,
                 "label": "Minimum",
-                "tooltip": "The smallest number that can come up, 1 to 1,000,000. A number variable works too.",
-                "valueType": "text",
+                "tooltip": "The smallest number that can come up. A number variable works too.",
+                "valueType": "number",
+                "range": {"min": 1, "max": MAX_SIDES, "step": 1},
                 "maxLength": 40,
-                "default": "1",
+                "default": 1,
             },
             {
                 "id": "sides",
                 "variables": True,
                 "label": "Maximum",
-                "tooltip": "The largest number that can come up, 1 to 1,000,000. For dice, the number of sides. A number variable works too.",
-                "valueType": "text",
+                "tooltip": "The largest number that can come up. For dice, the number of sides. A number variable works too.",
+                "valueType": "number",
+                "range": {"min": 1, "max": MAX_SIDES, "step": 1},
                 "maxLength": 40,
-                "default": "100",
+                "default": 100,
             },
         ),
         describe=lambda args: (

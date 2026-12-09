@@ -19,7 +19,13 @@ from ..item_text import TEMPLATE_VARIABLES
 from ..item_mutations import AuthoredSnapshot, commit_item_mutation
 from ..item_type_handlers import get_item_type_handler
 from ..item_types import ItemInteractionResult
-from ..property_controls import display_value, resolve_adjustment, validate_field_value
+from ..property_controls import (
+    display_value,
+    is_number_template,
+    normalize_number,
+    resolve_adjustment,
+    validate_field_value,
+)
 from ..protocol_models.items import (
     ItemInteractionAction,
     ItemInteractionInsert,
@@ -1041,6 +1047,8 @@ class RulesEditor:
     def _parse(meta: dict[str, Any], raw: str) -> Any:
         kind = meta.get("valueType")
         text = raw.strip()
+        if kind == "number" and meta.get("variables"):
+            return normalize_number(meta, raw)
         if kind == "number":
             try:
                 number = float(text)
@@ -1057,6 +1065,10 @@ class RulesEditor:
         meta, current, setter, _ = self._field(item, state, data)
         mode = data.get("mode", "")
         if mode == "adjust":
+            if is_number_template(meta, current):
+                raise ValueError(
+                    f"{meta.get('label', 'This value')} uses a variable. Press Enter to edit it."
+                )
             new = resolve_adjustment(current, meta, value or "", clamp=True)
         elif "value" in data:
             new = self._parse(meta, data["value"])
