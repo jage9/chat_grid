@@ -9,7 +9,8 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   const rider = await browser.newPage();
   const builderApp = await watch(builder);
   const riderApp = await watch(rider);
-  await login(builder);
+  // The editor test demotes tester earlier in the run, so the other admin builds.
+  await login(builder, 'helper');
 
   // Build one square south of spawn, then step back so later tests start where they expect.
   await step(builder, builderApp, 'ArrowDown');
