@@ -1,20 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { authRequiredSchema, welcomeMessageSchema } from '../network/protocol';
-import { versionRefreshTarget } from './releaseVersion';
+import { clientUpdateTarget, compareVersions } from './releaseVersion';
 
-describe('shared release refresh', () => {
-  it('uses the release advertised before login and on welcome', () => {
-    const auth = authRequiredSchema.parse({ type: 'auth_required', message: '', serverVersion: '0.2.0' });
-    const welcome = welcomeMessageSchema.shape.serverInfo.unwrap().parse({ instanceId: 'grid', serverVersion: '0.2.0' });
-    expect(versionRefreshTarget('0.1.1', auth.serverVersion, '')).toBe('0.2.0');
-    expect(versionRefreshTarget('0.1.1', welcome.serverVersion, '')).toBe('0.2.0');
-    expect(versionRefreshTarget('0.2.0', welcome.serverVersion, '')).toBeNull();
+describe('release versions', () => {
+  it('compares numerically', () => {
+    expect(compareVersions('0.3.10', '0.3.9')).toBe(1);
+    expect(compareVersions('0.3.9', '0.3.10')).toBe(-1);
+    expect(compareVersions('1.0', '1.0.0')).toBe(0);
   });
 
-  it('bounds refresh attempts to one per target across navigation', () => {
-    expect(versionRefreshTarget('0.1.1', '0.2.0', '?v=0.2.0&t=123')).toBeNull();
-    expect(versionRefreshTarget('0.2.0', '0.1.1 S508', '?v=0.1.1+S508&t=123')).toBeNull();
-    expect(versionRefreshTarget('0.1.1', '0.2.1', '?v=0.2.0&t=123')).toBe('0.2.1');
-    expect(versionRefreshTarget('0.1.1', undefined, '')).toBeNull();
+  it('reloads only below the minimum, to the published build, once', () => {
+    const grid = { serverVersion: '0.3.12', clientVersion: '0.3.11', minClientVersion: '0.3.10' };
+    // A server-only release, an equal build and a newer build all carry on.
+    expect(clientUpdateTarget('0.3.11', grid, '')).toBeNull();
+    expect(clientUpdateTarget('0.3.10', grid, '')).toBeNull();
+    expect(clientUpdateTarget('0.3.13', grid, '')).toBeNull();
+    // An older build fetches the published one.
+    expect(clientUpdateTarget('0.3.9', grid, '')).toBe('0.3.11');
+    // A cache-busted reload that still loaded an old build stops instead of looping.
+    expect(clientUpdateTarget('0.3.9', grid, '?v=0.3.11&t=123')).toBe('failed');
+    // A grid that names no minimum never forces a reload.
+    expect(clientUpdateTarget('0.1.0', { serverVersion: '0.3.12' }, '')).toBeNull();
   });
 });

@@ -33,6 +33,8 @@ async def test_ready_snapshot_includes_current_world_roster_permissions_and_motd
     assert preflight.uiDefinitions is None and preflight.worldConfig is None
     assert preflight.serverInfo is not None
     assert preflight.serverInfo["serverVersion"] == server.server_version
+    assert preflight.serverInfo["clientVersion"] == server.release.client
+    assert preflight.serverInfo["minClientVersion"] == server.release.min_client
 
     server.clients.pop(departed.websocket)
     current = world.join("Current", x=3, y=4, z=40)

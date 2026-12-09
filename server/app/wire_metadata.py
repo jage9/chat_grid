@@ -237,6 +237,9 @@ class ServerInfo(Metadata):
     instanceId: str
     capabilities: NotRequired[list[str]]
     serverVersion: NotRequired[str]
+    clientVersion: NotRequired[str]
+    minClientVersion: NotRequired[str]
+    expectedClientRevision: NotRequired[str]
     gridName: NotRequired[str]
     welcomeMessage: NotRequired[str]
     motd: NotRequired[str]

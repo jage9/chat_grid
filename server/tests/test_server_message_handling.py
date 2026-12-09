@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.version import describe_release
+
 import asyncio
 import json
 from pathlib import Path
@@ -2417,7 +2419,8 @@ async def test_chat_version_command_is_sender_only(
     assert transport.last_packet_of_type(client, ChatSubmitResultPacket).ok
     packet = transport.last_packet_of_type(client, BroadcastChatMessagePacket)
     assert packet.system is True
-    assert packet.message == f"Server version: {server.server_version}"
+    assert packet.message == describe_release(server.release)
+    assert packet.message.startswith(f"Server version: {server.server_version}.")
 
 
 @pytest.mark.parametrize("motd", ["Meet on the roof.", ""])

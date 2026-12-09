@@ -71,7 +71,7 @@ Commands, coverage and the latest audit are in [docs/testing.md](docs/testing.md
 - `plans/` is ignored local planning scratch. It may be read and updated locally, but do not force-add, track, or commit files from it unless the user explicitly asks.
 
 ## Versioning & Configuration
-- Update `CHGRID_VERSION` in `client/public/version.js` for each app release, including changes to the grid or web app. Use a single semantic version such as `0.2.0` or `0.2.1`.
+- `client/public/version.js` holds three semantic versions such as `0.3.12`. Bump `CHGRID_VERSION`, the grid's release, for every app release. Also set `CHGRID_CLIENT_VERSION` to that release when the web app changes. Raise `CHGRID_MIN_CLIENT_VERSION` only when older web app builds can no longer work with the grid, such as an incompatible protocol change; browsers below it reload.
 - Commit each completed logical change with its release bump when app behavior changes.
 - Docs-only changes do not require a version bump unless explicitly requested.
 - `server/config.toml` is deployment-local and must not be committed.
