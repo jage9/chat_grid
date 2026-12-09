@@ -100,7 +100,7 @@ room_name = "chatgrid"
 
 [items]
 # Maximum number of items one user can carry at once.
-max_carried_items = 2
+max_carried_items = 50
 # Maximum number of items one user can own; further placements are rejected.
 max_items_per_user = 500
 

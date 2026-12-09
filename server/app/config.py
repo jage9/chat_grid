@@ -123,7 +123,7 @@ class LiveKitConfigSection(BaseModel):
 class ItemsConfigSection(BaseModel):
     """Authoritative item interaction limits."""
 
-    max_carried_items: int = Field(default=2, gt=0)
+    max_carried_items: int = Field(default=50, gt=0)
     max_items_per_user: int = Field(default=500, gt=0)
 
 

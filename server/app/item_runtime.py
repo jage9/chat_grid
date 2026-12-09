@@ -605,18 +605,15 @@ class ItemRuntime:
         raise ValueError("No supported placement remains for the carried item.")
 
     async def sync_carried_items(self, client: ClientConnection) -> None:
-        """Move and broadcast every item carried by a moving client."""
+        """Keep every item a moving client carries on the client's square.
 
-        carried_items = self.item_service.find_carried_items(client.id)
-        if not carried_items:
-            return
-        actor_id, actor_name = self._item_updated_actor(client)
-        for carried in carried_items:
+        Nothing is sent: each web app moves carried items with their carrier's
+        published position, so a step costs one position packet however much
+        is carried. Late joiners receive the moved items in their snapshot.
+        """
+
+        for carried in self.item_service.find_carried_items(client.id):
             move_item(carried, client.x, client.y, client.z)
-            carried.updatedAt = self.item_service.now_ms()
-            carried.updatedBy = actor_id
-            carried.updatedByName = actor_name
-            await self.broadcast_item(carried)
 
     async def _prepare_teleport_audio(
         self,

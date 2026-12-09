@@ -287,6 +287,23 @@ describe('other elevator passengers', () => {
   });
 });
 
+describe('carried items', () => {
+  it('move with their carrier from its position, endpoints included', async () => {
+    const { handler, state } = setupRemoteMovement();
+    const base = { type: 'widget', title: 'Box', z: 0, version: 1, createdAt: 1, updatedAt: 1, createdBy: 'o', updatedBy: 'o',
+      params: {}, capabilities: [], occupiedOffsets: [] };
+    state.world.upsert('items', { ...base, id: 'held', x: 1, y: 1, endX: 2, carrierId: 'peer-1' } as WorldItem);
+    state.world.upsert('items', { ...base, id: 'mine', x: 1, y: 1, carrierId: 'self' } as WorldItem);
+    state.world.upsert('items', { ...base, id: 'ground', x: 1, y: 1 } as WorldItem);
+    await handler({ type: 'update_position', id: 'peer-1', x: 4, y: 5, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' });
+    expect(state.world.items.get('held')).toMatchObject({ x: 4, y: 5, endX: 5 });
+    expect(state.world.items.get('mine')).toMatchObject({ x: 1, y: 1 });
+    expect(state.world.items.get('ground')).toMatchObject({ x: 1, y: 1 });
+    await handler({ type: 'update_position', id: 'self', x: 7, y: 7, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' });
+    expect(state.world.items.get('mine')).toMatchObject({ x: 7, y: 7 });
+  });
+});
+
 describe('travelator position audio', () => {
   it('renders the shared server recordings with centered actor feedback and spatial peer output', async () => {
     const { handler, playSample, playWorldSound } = setupRemoteMovement();

@@ -72,7 +72,7 @@ The add-item list shows presets after the base types. A preset is a base type wi
 The grid chooses inspection rows, editable fields and available actions for each item instance. The browser client uses the returned order and display values. A map selection asks the grid which items occupy the selected cell, including overlapping items and multi-cell footprints.
 
 - Items are server-authoritative.
-- A user may carry up to `items.max_carried_items` items (default `2`, positive integer in server config). Pickup permissions still apply; reaching the limit rejects further pickups without changing held items.
+- A user may carry up to `items.max_carried_items` items (default `50`, positive integer in server config). Pickup permissions still apply; reaching the limit rejects further pickups without changing held items.
 - A user may own up to `items.max_items_per_user` items (default `500`). Placing another item is rejected until they delete one, and transfers to a user already at the limit are rejected. Transfers must name an existing account.
 - Adding and deleting items share a per-connection rate limit (default 10 per 10 seconds); edits have their own limit (default 60 per second). Both are under `[rate_limits]` in server config.
 - All held items follow movement, teleport, and elevator travel, and drop at the final tile on disconnect. Ownership is unchanged.

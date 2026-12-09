@@ -38,7 +38,7 @@ def test_load_config_defaults_when_path_none() -> None:
     assert cfg.world.structure_presets["fence"].contact_sound == "/sounds/fence.ogg"
     assert cfg.world.structure_presets["fence"].sound_transmission == 0.7
     assert cfg.livekit.room_name == "chatgrid"
-    assert cfg.items.max_carried_items == 2
+    assert cfg.items.max_carried_items == 50
     assert cfg.items.max_items_per_user == 500
     limits = cfg.rate_limits
     assert (limits.chat_messages, limits.chat_window_ms) == (5, 5_000)
