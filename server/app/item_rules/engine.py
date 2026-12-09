@@ -15,7 +15,7 @@ from ..item_geometry import item_bounds, item_occupies_cell, list_item_point
 from ..item_text import MAX_RENDERED_LENGTH, render
 from ..items.destination_capability import format_destination, parse_destination
 from ..runtime_tasks import RuntimeTasks
-from .model import MAX_TEXT_VARIABLE, coerce, current_values
+from .model import MAX_TEXT_VARIABLE, coerce, current_values, rule_parts
 from .registry import RULE_KINDS, RuleContext
 from .selection import cycle
 from ..world_audio_sources import item_audio_source
@@ -626,8 +626,9 @@ class RuleEngine:
         A dry run checks conditions without running actions, skips the
         cooldown, the item's busy limit and chance, and remembers nothing.
         """
-        parts = (rule["when"], *rule["conditions"], *rule["actions"])
-        missing = next((p["kind"] for p in parts if p["kind"] not in RULE_KINDS), None)
+        missing = next(
+            (p["kind"] for p in rule_parts(rule) if p["kind"] not in RULE_KINDS), None
+        )
         if missing is not None:
             return [f"Skipped: kind '{missing}' is not available."]
         if not self._author_may_run(rule):
@@ -705,25 +706,42 @@ class RuleEngine:
             return "the rule's author can no longer edit rules."
         return None
 
+    @staticmethod
+    def _label(part: dict[str, Any]) -> str:
+        kind = RULE_KINDS[part["kind"]]
+        return ("not " if part.get("negate") else "") + kind.describe(
+            part.get("args", {})
+        )
+
+    @staticmethod
+    def _failure(ctx: RuleContext, part: dict[str, Any]) -> str | None:
+        """Why one condition fails now, or None when it holds."""
+        kind = RULE_KINDS[part["kind"]]
+        if kind.needs_actor and ctx.actor is None:
+            return "no person caused this."
+        if kind.check is None:
+            return "failed."
+        holds = kind.check(ctx, part.get("args", {}))
+        return "failed." if holds == bool(part.get("negate")) else None
+
+    @staticmethod
+    def _commit(ctx: RuleContext, conditions: Iterable[dict[str, Any]]) -> None:
+        """Use up stateful conditions, such as Once per person, that let something run."""
+        for part in conditions:
+            kind = RULE_KINDS[part["kind"]]
+            if kind.commit is not None and not part.get("negate"):
+                kind.commit(ctx, part.get("args", {}))
+
     async def _run(self, ctx: RuleContext, testing: bool) -> list[str]:
         trace: list[str] = []
-        conditions = [
-            (RULE_KINDS[part["kind"]], part) for part in ctx.rule["conditions"]
-        ]
-        for kind, part in conditions:
-            args = part.get("args", {})
-            label = ("not " if part.get("negate") else "") + kind.describe(args)
-            if kind.needs_actor and ctx.actor is None:
-                trace.append(f"Stopped at {label}: no person caused this.")
-                return trace
-            if testing and kind.kind == "chance":
+        conditions = ctx.rule["conditions"]
+        for part in conditions:
+            label = self._label(part)
+            if testing and part["kind"] == "chance":
                 trace.append(f"{label}: passed (chance is skipped in a check).")
                 continue
-            if kind.check is None:
-                return trace
-            holds = kind.check(ctx, args)
-            if holds == bool(part.get("negate")):
-                trace.append(f"Stopped at {label}: failed.")
+            if failure := self._failure(ctx, part):
+                trace.append(f"Stopped at {label}: {failure}")
                 return trace
             trace.append(f"{label}: passed.")
         if not testing:
@@ -733,21 +751,37 @@ class RuleEngine:
             self._recent(self._firings, ctx.item.id, self.now_ms()).append(
                 self.now_ms()
             )
-            for kind, part in conditions:
-                if kind.commit is not None and not part.get("negate"):
-                    kind.commit(ctx, part.get("args", {}))
+            self._commit(ctx, conditions)
         for ctx.step, part in enumerate(ctx.rule["actions"]):
             kind = RULE_KINDS[part["kind"]]
             args = part.get("args", {})
+            own = part.get("conditions", [])
             if kind.needs_actor and ctx.actor is None:
                 trace.append(f"{kind.describe(args)}: skipped, no person.")
                 continue
             if testing:
-                trace.append(f"{kind.describe(args)}: would run.")
+                # An action's own conditions may read what earlier actions produce,
+                # such as {result}, so a check only lists them.
+                what = "end the rule here" if kind.kind == "end_rule" else "run"
+                line = f"{kind.describe(args)}: would {what}"
+                if own:
+                    line += f" if {' and '.join(map(self._label, own))}, checked when it runs"
+                trace.append(line + ".")
+                if kind.kind == "end_rule" and not own:
+                    return trace
                 continue
             if stopped := self._still_current(ctx):
                 trace.append(f"Stopped: {stopped}")
                 return trace
+            failed = next(
+                ((c, reason) for c in own if (reason := self._failure(ctx, c))), None
+            )
+            if failed is not None:
+                trace.append(
+                    f"{kind.describe(args)}: skipped, {self._label(failed[0])} {failed[1]}"
+                )
+                continue
+            self._commit(ctx, own)
             if kind.run is not None:
                 # An action that did nothing says why; later actions still run, and a
                 # once-per-person rule still counts, since its conditions passed.
@@ -789,7 +823,7 @@ class RuleEngine:
                             f"{item.title}, rule {index}: another named action is also called {label}."
                         )
                     labels.add(label.casefold())
-                for part in (rule["when"], *rule["conditions"], *rule["actions"]):
+                for part in rule_parts(rule):
                     if part["kind"] not in RULE_KINDS:
                         found.append(
                             f"{item.title}, rule {index}: kind '{part['kind']}' is not available."

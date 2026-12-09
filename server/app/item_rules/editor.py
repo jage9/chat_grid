@@ -32,6 +32,7 @@ from ..protocol_models.items import (
 )
 from .model import (
     MAX_ACTIONS,
+    MAX_ACTION_CONDITIONS,
     MAX_CONDITIONS,
     MAX_COOLDOWN_MS,
     MAX_RULES,
@@ -197,7 +198,11 @@ def describe(part: dict[str, Any], name: Callable[[str], str] = str) -> str:
         if field.get("valueType") == "sound" and args.get(field["id"]):
             args[field["id"]] = name(args[field["id"]])
     text = kind.describe(args)
-    return f"not {text}" if part.get("negate") else text
+    if part.get("negate"):
+        text = f"not {text}"
+    if own := part.get("conditions"):
+        text += ", only if " + " and ".join(describe(c, name) for c in own)
+    return text
 
 
 def summarize(rule: dict[str, Any], name: Callable[[str], str] = str) -> str:
@@ -335,7 +340,19 @@ class RulesEditor:
         index = int(data.get("index", "-1"))
         if not 0 <= index < len(rule[section]):
             raise ValueError("That part is no longer open.")
-        return section, index, rule[section][index]
+        part = rule[section][index]
+        if "cond" in data:
+            # One of an action's own conditions.
+            own = part.get("conditions", []) if section == "actions" else []
+            cond = int(data["cond"])
+            if not 0 <= cond < len(own):
+                raise ValueError("That part is no longer open.")
+            return section, index, own[cond]
+        return section, index, part
+
+    @staticmethod
+    def _role(data: dict[str, str]) -> str:
+        return "condition" if "cond" in data else SECTIONS[data["section"]]
 
     # Entry point
 
@@ -599,8 +616,10 @@ class RulesEditor:
         self, item, state, data, *, message: str | None = None, announce=False
     ) -> ItemInteractionResult:
         section, index, part = self._part(state, data)
-        where = {"section": section, "index": index}
-        role = SECTIONS[section]
+        where: dict[str, object] = {"section": section, "index": index}
+        if "cond" in data:
+            where["cond"] = data["cond"]
+        role = self._role(data)
         kind = RULE_KINDS.get(part["kind"])
         kind_field = _kind_field(role)
         rows = [
@@ -608,7 +627,7 @@ class RulesEditor:
                 "kind", kind_field, part["kind"], act("set", field="kind", **where)
             )
         ]
-        if section == "conditions":
+        if role == "condition":
             rows.append(
                 self._field_row(
                     "negate",
@@ -627,6 +646,26 @@ class RulesEditor:
                     act("set", field=f"arg:{field['id']}", **where),
                 )
             )
+        if role == "action":
+            own = part.get("conditions", [])
+            for cond, condition in enumerate(own):
+                rows.append(
+                    row(
+                        f"cond:{cond}",
+                        f"Only if: {self._describe(condition)}",
+                        self._help(condition),
+                        act("part", **where, cond=cond),
+                    )
+                )
+            rows.append(
+                row(
+                    "add_condition",
+                    "Add condition",
+                    "Check something just before this action. If any of its "
+                    f"conditions fails, only this action is skipped. Up to {MAX_ACTION_CONDITIONS}.",
+                    act("add_condition", **where),
+                )
+            )
         if section != "when":
             rows += [
                 row(
@@ -636,11 +675,18 @@ class RulesEditor:
                     act("remove", **where),
                 ),
             ]
-        title = {"when": "Trigger", "conditions": "Condition", "actions": "Action"}[
-            section
-        ]
+        title = "Trigger" if section == "when" else role.title()
+        back = (
+            act("part", section=section, index=index)
+            if "cond" in data
+            else act("draft")
+        )
         view = self._view(
-            f"rules.part.{section}.{index}", title, rows, back=act("draft")
+            f"rules.part.{section}.{index}"
+            + (f".{data['cond']}" if "cond" in data else ""),
+            title,
+            rows,
+            back=back,
         )
         text = (
             message
@@ -694,6 +740,25 @@ class RulesEditor:
             announce=True,
         )
 
+    async def _do_add_condition(
+        self, client, item, state, data, value
+    ) -> ItemInteractionResult:
+        section, index, action = self._part(state, data)
+        if section != "actions" or "cond" in data:
+            raise ValueError("That part is no longer open.")
+        own = action.setdefault("conditions", [])
+        if len(own) >= MAX_ACTION_CONDITIONS:
+            raise ValueError(
+                f"An action holds up to {MAX_ACTION_CONDITIONS} conditions."
+            )
+        own.append(_new_part("condition"))
+        return self._part_result(
+            item,
+            state,
+            {"section": section, "index": str(index), "cond": str(len(own) - 1)},
+            announce=True,
+        )
+
     async def _do_shift(
         self, client, item, state, data, value
     ) -> ItemInteractionResult:
@@ -711,6 +776,13 @@ class RulesEditor:
         self, client, item, state, data, value
     ) -> ItemInteractionResult:
         section, index, _ = self._part(state, data)
+        if "cond" in data:
+            action = self._rule(state)[section][index]
+            del action["conditions"][int(data["cond"])]
+            if not action["conditions"]:
+                del action["conditions"]
+            where = {"section": section, "index": str(index)}
+            return self._part_result(item, state, where, message="Removed.")
         del self._rule(state)[section][index]
         return self._rule_result(item, state, message="Removed.")
 
@@ -999,15 +1071,14 @@ class RulesEditor:
                 None,
             )
         if field == "kind":
-            role = SECTIONS[data["section"]]
+            role = self._role(data)
             meta = _kind_field(role)
 
             def set_kind(v: Any) -> None:
-                negate = part.get("negate")
+                kept = {k: part[k] for k in ("negate", "conditions") if k in part}
                 part.clear()
                 part.update(_new_part(role, str(v)))
-                if negate:
-                    part["negate"] = True
+                part.update(kept)
 
             return meta, part["kind"], set_kind, None
         kind = RULE_KINDS.get(part["kind"])

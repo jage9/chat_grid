@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 
 from ..text_match import TEXT_COMPARISONS, case_field, text_matches
@@ -101,6 +102,27 @@ def _once_commit(ctx: RuleContext, args: Args) -> None:
 
 def _is_owner(ctx: RuleContext, _args: Args) -> bool:
     return ctx.actor is not None and ctx.actor.user_id == ctx.item.createdBy
+
+
+def _compare(ctx: RuleContext, args: Args) -> bool:
+    """Compare two rendered values: as numbers when both are numbers, else as text."""
+    value = ctx.engine.render(ctx, args["value"])
+    other = ctx.engine.render(ctx, args["to"])
+    comparison = args["comparison"]
+    try:
+        left, right = float(value.strip()), float(other.strip())
+    except ValueError:
+        left = right = math.nan
+    if math.isfinite(left) and math.isfinite(right):
+        if comparison == "less":
+            return left < right
+        if comparison == "greater":
+            return left > right
+        if comparison == "equals":
+            return left == right
+    if comparison not in TEXT_COMPARISONS:
+        return False  # Less and greater compare numbers only.
+    return text_matches(value, other, comparison, args["case_sensitive"])
 
 
 KINDS = (
@@ -272,5 +294,50 @@ KINDS = (
         ),
         describe=lambda args: f"{args['setting'] or 'no setting'} is {args['state']}",
         check=_setting,
+    ),
+    RuleKind(
+        kind="compare",
+        role="condition",
+        label="Compare",
+        help=(
+            "Continue when two values compare as chosen, such as {result} greater "
+            "than 5. Checked when reached, so it can read what earlier actions did."
+        ),
+        fields=(
+            {
+                "id": "value",
+                "variables": True,
+                "label": "Value",
+                "tooltip": "The first value, such as {result} or {var:score}.",
+                "valueType": "text",
+                "maxLength": 80,
+                "default": "{result}",
+            },
+            {
+                "id": "comparison",
+                "label": "Comparison",
+                "tooltip": (
+                    "Two numbers compare as numbers. Less and greater need numbers. "
+                    "Contains, starts with and ends with compare text."
+                ),
+                "valueType": "list",
+                "options": ["equals", "less", "greater", *TEXT_COMPARISONS[1:]],
+                "default": "equals",
+            },
+            {
+                "id": "to",
+                "variables": True,
+                "label": "To",
+                "tooltip": "The second value, such as 5, yes or {var:best}.",
+                "valueType": "text",
+                "maxLength": 80,
+                "default": "",
+            },
+            case_field("comparison"),
+        ),
+        describe=lambda args: (
+            f"{args['value']} {args['comparison'].replace('_', ' ')} {args['to']}"
+        ),
+        check=_compare,
     ),
 )
