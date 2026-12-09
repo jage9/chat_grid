@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from ..registry import RuleKind
+from ..text_match import TEXT_COMPARISONS, case_field, text_matches
 
 SIDES = ("any", "north", "south", "east", "west")
+HEARD_PLACES = {"square": "on the square", "nearby": "nearby", "grid": "on the grid"}
 
 
 def _side_field(field_id: str, label: str, tooltip: str) -> dict:
@@ -160,5 +162,69 @@ KINDS = (
             },
         ),
         needs_actor=True,
+    ),
+    RuleKind(
+        kind="heard",
+        role="trigger",
+        label="Heard",
+        help=(
+            "Runs when someone says something in public chat where this item can hear "
+            "it. {message} is what they said."
+        ),
+        describe=lambda args: (
+            "When "
+            + (
+                "anything"
+                if args["match"] == "any"
+                else f"chat {args['match'].replace('_', ' ')} {args['text']}"
+            )
+            + f" is heard {HEARD_PLACES[args['where']]}"
+        ),
+        fields=(
+            {
+                "id": "where",
+                "label": "Where",
+                "tooltip": (
+                    "On the square hears only people on the item's squares, or on its "
+                    "carrier's square. Nearby uses the item's sound range. Grid hears "
+                    "public chat from anywhere."
+                ),
+                "valueType": "list",
+                "options": list(HEARD_PLACES),
+                "default": "nearby",
+            },
+            {
+                "id": "match",
+                "label": "Match",
+                "tooltip": "Any message, or messages that equal, contain, start with or end with the text.",
+                "valueType": "list",
+                "options": ["any", *TEXT_COMPARISONS],
+                "default": "contains",
+            },
+            {
+                "id": "text",
+                "label": "Text",
+                "tooltip": "The words to listen for.",
+                "valueType": "text",
+                "maxLength": 200,
+                "default": "",
+                "visibleWhen": {"match": list(TEXT_COMPARISONS)},
+            },
+            case_field("match"),
+        ),
+        needs_actor=True,
+        matches=lambda args, event: (
+            event["where"][args["where"]]
+            and (
+                args["match"] == "any"
+                or bool(args["text"])
+                and text_matches(
+                    event["message"],
+                    args["text"],
+                    args["match"],
+                    args["case_sensitive"],
+                )
+            )
+        ),
     ),
 )

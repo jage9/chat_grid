@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 
+from ..text_match import TEXT_COMPARISONS, case_field, text_matches
 from ..registry import Args, RuleContext, RuleKind
 
 SEEN_LIMIT = 500
@@ -43,8 +44,19 @@ def _variable(ctx: RuleContext, args: Args) -> bool:
     try:
         expected = coerce(declaration, args["value"])
     except ValueError:
-        return False
+        if args["comparison"] in ("equals", "less", "greater"):
+            return False
+        expected = None
     current = ctx.engine.variables(ctx.item)[args["name"]]
+    if args["comparison"] in TEXT_COMPARISONS[1:] or (
+        args["comparison"] == "equals" and args["case_sensitive"] is False
+    ):
+        if isinstance(current, (bool, int, float)):
+            return args["comparison"] == "equals" and current == expected
+        pattern = ctx.engine.render(ctx, args["value"])
+        return text_matches(
+            str(current), pattern, args["comparison"], args["case_sensitive"]
+        )
     if args["comparison"] == "equals":
         return current == expected
     if not isinstance(current, (int, float)) or not isinstance(expected, (int, float)):
@@ -168,21 +180,28 @@ KINDS = (
             {
                 "id": "comparison",
                 "label": "Comparison",
-                "tooltip": "Equals works for every type. Less and greater compare numbers.",
+                "tooltip": (
+                    "Equals works for every type. Less and greater compare numbers. "
+                    "Contains, starts with and ends with compare text."
+                ),
                 "valueType": "list",
-                "options": ["equals", "less", "greater"],
+                "options": ["equals", "less", "greater", *TEXT_COMPARISONS[1:]],
                 "default": "equals",
             },
             {
                 "id": "value",
                 "label": "Value",
-                "tooltip": "The value to compare against, written as text.",
+                "tooltip": "The value to compare against, written as text. Text comparisons can use placeholders.",
                 "valueType": "text",
                 "maxLength": 80,
                 "default": "",
             },
+            # Off keeps Equals as it always was: exact, with capitals.
+            {**case_field("comparison"), "default": True},
         ),
-        describe=lambda args: f"{args['name']} {args['comparison']} {args['value']}",
+        describe=lambda args: (
+            f"{args['name']} {args['comparison'].replace('_', ' ')} {args['value']}"
+        ),
         check=_variable,
     ),
     RuleKind(

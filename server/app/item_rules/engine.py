@@ -18,6 +18,8 @@ from ..runtime_tasks import RuntimeTasks
 from .model import MAX_TEXT_VARIABLE, coerce, current_values
 from .registry import RULE_KINDS, RuleContext
 from .selection import cycle
+from ..world_audio_sources import item_audio_source
+from ..world_events import WorldEvent
 
 if TYPE_CHECKING:
     from ..client import ClientConnection
@@ -79,6 +81,11 @@ class RuleEngine:
         self._firings: dict[str, deque[int]] = {}
         # Chunk -> ids of placed items with enabled step or range rules reaching it.
         self._step_index: dict[tuple[int, int], set[str]] | None = None
+        # Chunk -> placed items whose Heard rules reach it, and items always checked:
+        # grid-wide listeners and carried items, which hear from their carrier.
+        self._heard_index: tuple[dict[tuple[int, int], set[str]], set[str]] | None = (
+            None
+        )
         self._evaluations: dict[str, deque[int]] = {}
         self._work = RuntimeTasks()
         self._running: set[asyncio.Task[None]] = set()
@@ -426,8 +433,85 @@ class RuleEngine:
         return kind.matches(args, event or {})
 
     def items_changed(self) -> None:
-        """Rebuild the step index before the next movement; items moved, changed or left."""
+        """Rebuild the step and Heard indexes when next needed; items moved, changed or left."""
         self._step_index = None
+        self._heard_index = None
+
+    async def chat_heard(self, event: WorldEvent) -> None:
+        """Fire Heard rules for one accepted public chat line, once per matching rule."""
+        speaker = self.runtime.get_client_by_id(event.entity_id)
+        if speaker is None or event.text is None:
+            return
+        point = (speaker.x, speaker.y, speaker.z)
+        for item in self._heard_candidates(point):
+            if item.carrierId is not None:
+                carrier = self.runtime.get_client_by_id(item.carrierId)
+                on_square = (
+                    carrier is not None
+                    and (
+                        carrier.x,
+                        carrier.y,
+                        carrier.z,
+                    )
+                    == point
+                )
+            else:
+                on_square = item_occupies_cell(item, *point)
+            where = {
+                "square": on_square,
+                # The same placement and range as Say to nearby and item sound.
+                "nearby": self.runtime.host.world_acoustics.item_in_range(
+                    speaker, item
+                ),
+                "grid": True,
+            }
+            self.fire(
+                "heard",
+                item,
+                speaker,
+                event={
+                    "where": where,
+                    "message": event.text,
+                    "values": {"message": event.text},
+                },
+            )
+
+    def _heard_candidates(self, point: tuple[int, int, int]) -> list[WorldItem]:
+        """Items with enabled Heard rules that may hear someone at `point`."""
+        if self._heard_index is None:
+            chunks: dict[tuple[int, int], set[str]] = {}
+            always: set[str] = set()
+            for item in self.runtime.items.values():
+                places = {
+                    rule["when"].get("args", {}).get("where", "nearby")
+                    for rule in item.params.get("rules", [])
+                    if rule.get("enabled", True) and rule["when"]["kind"] == "heard"
+                }
+                if not places:
+                    continue
+                if "grid" in places or item.carrierId is not None:
+                    always.add(item.id)
+                    continue
+                reach = (
+                    math.ceil(item_audio_source(item).radius)
+                    if "nearby" in places
+                    else 0
+                )
+                start_x, start_y, _, end_x, end_y, _ = item_bounds(item)
+                for chunk_x in range(
+                    (start_x - reach) // STEP_CHUNK, (end_x + reach) // STEP_CHUNK + 1
+                ):
+                    for chunk_y in range(
+                        (start_y - reach) // STEP_CHUNK,
+                        (end_y + reach) // STEP_CHUNK + 1,
+                    ):
+                        chunks.setdefault((chunk_x, chunk_y), set()).add(item.id)
+            self._heard_index = (chunks, always)
+        chunks, always = self._heard_index
+        ids = always | chunks.get(
+            (point[0] // STEP_CHUNK, point[1] // STEP_CHUNK), set()
+        )
+        return [self.runtime.items[i] for i in sorted(ids) if i in self.runtime.items]
 
     def _step_candidates(
         self, origin: tuple[int, int, int], target: tuple[int, int, int]
@@ -559,6 +643,9 @@ class RuleEngine:
                 "actor": actor.nickname if actor is not None else "",
                 "item": item.title,
                 "result": result or "",
+                # Filled by the triggers that have them, Heard and Handed.
+                "message": "",
+                "recipient": "",
                 "description": str(item.params.get("description", "")),
                 **(values or {}),
             },
@@ -682,6 +769,15 @@ class RuleEngine:
         for item in sorted(self.items(), key=lambda i: (i.title.casefold(), i.id)):
             labels: set[str] = set()
             for index, rule in enumerate(item.params.get("rules", []), start=1):
+                heard = rule["when"].get("args", {})
+                if (
+                    rule["when"]["kind"] == "heard"
+                    and heard.get("match", "contains") != "any"
+                    and not str(heard.get("text", "")).strip()
+                ):
+                    found.append(
+                        f"{item.title}, rule {index}: Heard has no text to match, so it never runs. Choose Any message or add text."
+                    )
                 if rule["when"]["kind"] == "named_action":
                     label = str(rule["when"].get("args", {}).get("label", "")).strip()
                     if not label:

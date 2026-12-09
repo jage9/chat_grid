@@ -52,6 +52,16 @@ BUILT_IN_VARIABLES = (
     ItemInteractionInsert(
         label="description", value="{description}", tooltip="This item's description."
     ),
+    ItemInteractionInsert(
+        label="message",
+        value="{message}",
+        tooltip="What was said, for a rule run by Heard.",
+    ),
+    ItemInteractionInsert(
+        label="recipient",
+        value="{recipient}",
+        tooltip="Who received the item, for a rule run by Handed.",
+    ),
 )
 SECTIONS = {"when": "trigger", "conditions": "condition", "actions": "action"}
 SECTION_LIMITS = {"conditions": MAX_CONDITIONS, "actions": MAX_ACTIONS}
