@@ -127,6 +127,15 @@ class ElevatorService:
         for elevator in sorted(
             self.elevators.values(), key=lambda e: e.name.casefold()
         ):
+            served = len(elevator.served)
+            if served < 2:
+                found.append(
+                    f"Elevator {elevator.name} serves "
+                    + ("no stops" if not served else "only one stop")
+                    + ", so it can't take anyone anywhere. Add a stop or stop bypassing one."
+                )
+                if not served:
+                    continue
             # Waypoints may be anywhere; only stops the car serves need a platform.
             open_air = [
                 s for s in elevator.served if not self.geometry.contains(s.x, s.y, s.z)

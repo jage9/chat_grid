@@ -88,7 +88,7 @@ export const elevatorLiveSchema = z.object({
 export const elevatorSchema = z.object({
   id: z.string(),
   name: z.string().min(1).default('Elevator'),
-  stops: z.array(elevatorStopSchema).min(2),
+  stops: z.array(elevatorStopSchema).min(1),
   landingStopId: z.string(),
   emitSound: z.string().default(''),
   emitVolume: z.number().int().min(0).max(100).default(100),
