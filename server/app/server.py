@@ -409,7 +409,7 @@ class SignalingServer:
                 persist_client_position=lambda client: self._persist_client_position(
                     client, force=True
                 ),
-                find_carried_items=self.item_service.find_carried_items,
+                sync_carried=self.item_runtime.sync_carried_items,
                 now_ms=self.item_service.now_ms,
                 floor_name=lambda x, y, z: self._floor_name(x, y, z),
                 landing_position=self.platform_service.landing_position,

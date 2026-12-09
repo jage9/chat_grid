@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from app.world_readouts import _world_issues
 from app.elevator_runtime import (
     DOOR_CLOSE_SOUND_SECONDS,
     DOOR_OPEN_SOUND_SECONDS,
@@ -366,6 +367,35 @@ async def test_trip_moves_riders_and_carried_items_without_item_packets(world, i
     assert packets.index(landing) < packets.index(chime) < packets.index(arrival)
 
 
+async def test_cabin_travel_fires_step_triggers_only_where_the_rider_leaves(
+    world, instant, no_cycle
+):
+    from .test_item_rules import chat, rule, say
+    from .test_step_triggers import placed
+
+    client = world.join("Rider", x=10, y=10, z=0)
+    elevator = make_elevator(world.server, heights=(0, 40, 80))
+    await placed(world, client, 10, 10, 40, [rule([say("landed")], when="stepped_on")])
+    live = runtime_of(world).live(elevator.id)
+    live.state, live.doorOpen = "door_open", True
+    await use(world, client, elevator)
+    assert client.elevator_id == elevator.id
+    live.state, live.doorOpen = "moving", False
+    live.targetStopId = stop_at(elevator, 80)
+
+    await runtime_of(world).run_cycle(elevator.id)
+    await world.server.item_runtime.rules.settle()
+    # Passing the trigger's floor inside the car does nothing.
+    assert client.z == 80 and chat(world, client) == []
+
+    # Leaving into the open air at 80 lands on the platform at 40.
+    live.state, live.doorOpen = "door_open", True
+    await use(world, client, elevator)
+    await world.server.item_runtime.rules.settle()
+    assert (client.elevator_id, client.z) == (None, 40)
+    assert chat(world, client) == ["landed"]
+
+
 async def test_travel_time_follows_distance_and_speed(world, instant):
     elevator = make_elevator(world.server, heights=(-40, 0, 40), speed=10)
     runtime = runtime_of(world)
@@ -529,6 +559,8 @@ async def test_builder_creates_and_edits_an_elevator(world):
     rows = {row["id"]: row for row in draft.fields}
     assert rows["stops"]["value"] == "0, 40"
     assert "emitVolume" not in rows  # Hidden until a sound is chosen.
+    # A draft ends with the row that creates it; delete is for saved elevators.
+    assert draft.fields[-1]["id"] == "create" and "delete" not in rows
     created = await author(world, builder, action="create", draft=draft.draft)
     assert created.ok
     elevator = world.server.elevator_service.elevators[created.elevatorId]
@@ -561,6 +593,50 @@ async def test_builder_creates_and_edits_an_elevator(world):
         expectedRevision=result.revision,
     )
     assert result.ok and current(world, elevator).speed == pytest.approx(10.1)
+
+
+async def test_elevator_sound_is_a_playable_library_sound_and_follows_replace_all(
+    make_world, tmp_path
+):
+    from app.builder_authoring import revision
+
+    from .test_item_playback import playlist
+    from .test_sound_library import audio_bytes, request, upload
+
+    world = make_world(state_file=tmp_path / "items.json")
+    builder = world.join("Builder", x=10, y=10, z=0)
+    elevator = make_elevator(world.server)
+    hum = (await upload(world, builder, audio_bytes())).soundId
+
+    async def choose_sound(value):
+        return await author(
+            world,
+            builder,
+            action="set",
+            elevatorId=elevator.id,
+            field="emitSound",
+            value=value,
+            expectedRevision=revision(current(world, elevator)),
+        )
+
+    refused = await choose_sound(playlist(world))
+    assert not refused.ok
+    assert refused.message == "Choose a recording or live stream for this elevator."
+    link = await choose_sound("https://audio.example/hum.ogg")
+    assert not link.ok and "sound library" in link.message
+    assert current(world, elevator).emitSound == ""
+    assert (await choose_sound(f"sound:{hum}")).ok
+
+    # The library counts the elevator as a use and Replace all reaches it.
+    removed = await request(world, builder, "remove", soundId=hum)
+    assert not removed.ok and "used by 1" in removed.message
+    replaced = await request(
+        world, builder, "replace_all", soundId=hum, replacementId="builtin-roll"
+    )
+    assert replaced.ok and replaced.message == "Replaced 1 sound assignment."
+    assert current(world, elevator).emitSound == "sound:builtin-roll"
+    upsert = world.transport.last_packet_of_type(builder, ElevatorUpsertPacket)
+    assert upsert.elevator.emitSound == "sound:builtin-roll"
 
 
 async def test_stop_edits_wait_for_a_parked_empty_car(world):
@@ -604,8 +680,6 @@ async def test_authoring_needs_permission(world):
 
 
 async def test_unsupported_stops_are_saved_and_listed_in_world_issues(world):
-    from app.world_readouts import _world_issues
-
     builder = world.join("Builder", x=10, y=10, z=500)
     draft = await author(world, builder, action="new")
     draft.draft["stops"] = [
@@ -617,6 +691,14 @@ async def test_unsupported_stops_are_saved_and_listed_in_world_issues(world):
     assert any(
         "no stop on a platform" in issue for issue in _world_issues(world.server)
     )
+
+
+def test_each_stop_without_a_platform_is_listed(world):
+    elevator = make_elevator(world.server, x=10, y=10, heights=(0, 1000, 2000))
+    issues = [i for i in _world_issues(world.server) if elevator.name in i]
+    # Ground has a platform; the upper stops open into the air.
+    assert len(issues) == 2
+    assert "10, 10, 1000" in issues[0] and "10, 10, 2000" in issues[1]
 
 
 async def test_elevators_cannot_share_a_stop(world):
@@ -675,14 +757,58 @@ def test_saved_elevator_items_become_world_builder_elevators(make_world, tmp_pat
     assert [s.id for s in again["elevator-1"].stops] == stops
 
 
-def test_unconvertible_elevator_is_reported(make_world, tmp_path):
+def test_unconvertible_elevator_is_kept_and_reported_until_it_converts(
+    make_world, tmp_path
+):
     path = tmp_path / "items.json"
     clash = legacy_record()
     clash["id"] = "elevator-2"
     path.write_text(json.dumps([legacy_record(), clash]), encoding="utf-8")
     server = make_world(state_file=path).server
     assert list(server.elevator_service.elevators) == ["elevator-1"]
-    assert any("Old lift" in issue for issue in server.elevator_service.issues())
+    assert any("Old lift" in i and "could not" in i for i in _world_issues(server))
+    # The original record stays saved, and is reported again after a restart.
+    assert [r["id"] for r in json.loads(path.read_text("utf-8"))] == ["elevator-2"]
+    server = make_world(state_file=path).server
+    assert any("Old lift" in i and "could not" in i for i in _world_issues(server))
+
+    # Once the clash is gone it converts on the next start.
+    server.elevator_service.remove("elevator-1")
+    server.elevator_service.save_state()
+    server = make_world(state_file=path).server
+    assert list(server.elevator_service.elevators) == ["elevator-2"]
+    assert not any("could not" in issue for issue in _world_issues(server))
+    assert json.loads(path.read_text("utf-8")) == []
+
+
+def test_a_checkpoint_whose_elevator_cannot_convert_is_left_as_it_was(
+    make_world, tmp_path
+):
+    path = tmp_path / "items.json"
+    world = make_world(state_file=path)
+    make_elevator(world.server, x=10, y=10, heights=(0, 40))
+    store = world.server.world_store
+    checkpoint = store.capture("Before", "owner")
+    directory = store.root / checkpoint["id"]
+    items_file = directory / store.datasets["items"].filename
+    items = json.loads(items_file.read_text("utf-8")) + [legacy_record()]
+    items_file.write_text(json.dumps(items), encoding="utf-8")
+    manifest = json.loads((directory / "manifest.json").read_text("utf-8"))
+    data = {
+        name: json.loads((directory / store.datasets[name].filename).read_text("utf-8"))
+        for name in manifest["checksums"]
+    }
+    manifest["checksums"], manifest["counts"] = _checksums(data), _counts(data)
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    before = {f.name: f.read_bytes() for f in directory.iterdir()}
+
+    restarted = make_world(state_file=path).server
+    assert {f.name: f.read_bytes() for f in directory.iterdir()} == before
+    assert not (Path(restarted.world_store.root) / ".pre-migration").exists()
+    assert any(
+        "checkpoint Before" in issue and "Old lift" in issue
+        for issue in _world_issues(restarted)
+    )
 
 
 def test_checkpoint_with_elevator_items_restores_and_is_rewritten(make_world, tmp_path):

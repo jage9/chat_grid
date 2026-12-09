@@ -3,10 +3,8 @@
 The grid emits `world_sound` for confirmed walking, entering a travelator and boarding. Each event identifies the recording, position, gain and actor. The actor can hear a centered cue while other listeners hear the same event in space. Continuous travelator playback follows the grid's rider ID. Clients own decoding, device latency and spatial mixing.
 
 Continuous emitters and issued item-use sounds resolve placement through the same
-item bounds and package-declared `occupied_elevations` hook. Generic audio does
-not interpret package parameters such as a widget's levels. Packages provide
-their own additional audio anchors, including moving cabin placement; equal-distance
-discrete levels retain the package's declared order.
+item bounds: the nearest point of the item's box. Generic audio does not interpret
+package parameters. Packages can provide their own additional audio anchors.
 
 
 ## Audio Domains

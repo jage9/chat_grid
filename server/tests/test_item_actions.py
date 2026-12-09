@@ -2,8 +2,6 @@
 
 import json
 
-from app.item_type_handlers import ITEM_TYPE_HANDLERS
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -42,28 +40,19 @@ def test_nearby_items_owns_held_order_footprints_and_cabin_selection(world: Worl
     ] == ["held"]
 
 
-async def test_map_cells_share_canonical_item_geometry_and_order(
-    world: World, monkeypatch
-):
+async def test_map_cells_share_canonical_item_geometry_and_order(world: World):
     fixture = Path(__file__).parents[2] / "client/src/items/fixtures/map-items.json"
     case = json.loads(fixture.read_text())
     actor = world.join("guest", permissions=set())
-    # A package that serves several floors from one square.
-    monkeypatch.setitem(
-        ITEM_TYPE_HANDLERS,
-        "radio_station",
-        replace(
-            ITEM_TYPE_HANDLERS["radio_station"], occupied_elevations=lambda _: (-5, 40)
-        ),
-    )
-    lift = world.server.item_service.default_item(actor, "radio_station")
-    lift.id, lift.x, lift.y = "lift", 1, 1
-    lift.occupiedOffsets = [{"x": 1, "y": 0}]
+    # An item whose footprint is one square beside its anchor.
+    sparse = world.server.item_service.default_item(actor, "radio_station")
+    sparse.id, sparse.x, sparse.y, sparse.z = "sparse", 1, 1, 40
+    sparse.occupiedOffsets = [{"x": 1, "y": 0}]
     broad = world.server.item_service.default_item(actor, "widget")
     broad.id, broad.x, broad.y, broad.z = "broad", 1, 1, 40
     broad.endX, broad.endY, broad.endZ = 3, 2, 40
     carried = broad.model_copy(update={"id": "carried", "carrierId": actor.id})
-    for item in (lift, broad, carried):
+    for item in (sparse, broad, carried):
         world.server.item_service.add_item(item)
 
     async def query(position):
@@ -82,7 +71,6 @@ async def test_map_cells_share_canonical_item_geometry_and_order(
         for key, value in projection.items.items()
     } == case["items"]
     assert (await query([2, 1, 0])).itemOrder == []
-    assert (await query([1, 1, -5])).itemOrder == []
 
 
 async def actions(world: World, client, item_id=None, *, nearby=False):

@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from ..property_controls import validate_field_value
+from ..property_controls import normalize_number, validate_field_value
 
 if TYPE_CHECKING:
     from ..client import ClientConnection
@@ -66,7 +66,9 @@ class RuleKind:
         supplied = raw if isinstance(raw, dict) else {}
         args: Args = {}
         for row in self.fields:
-            value = supplied.get(row["id"], row.get("default"))
+            value = normalize_number(
+                row, supplied.get(row["id"], row.get("default")), clamp=True
+            )
             validate_field_value(row, value)
             args[row["id"]] = value
         return args

@@ -5,9 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from types import SimpleNamespace
 from typing import Any
-from collections.abc import Callable
 from ...item_types import Hydrate, HydratePlacement
-from ...protocol_models.items import WorldItem
 from ..capabilities import (
     ItemCapability,
     Validator,
@@ -27,7 +25,6 @@ def build_item_module(
     project_display: Any = None,
     hydrate: Hydrate | None = None,
     hydrate_placement: HydratePlacement | None = None,
-    occupied_elevations: Callable[[WorldItem], tuple[int, ...]] | None = None,
     capabilities: tuple[ItemCapability, ...] = (),
     override_actions: tuple[str, ...] = (),
     override_runtime_hooks: tuple[str, ...] = (),
@@ -52,7 +49,6 @@ def build_item_module(
         use_item=use_item,
         hydrate=hydrate,
         hydrate_placement=hydrate_placement,
-        occupied_elevations=occupied_elevations,
     )
     if project_display is not None:
         exports["project_display"] = project_display

@@ -72,6 +72,7 @@ class ItemService:
         self.resting_positions: dict[str, tuple[int, int, int]] = {}
         self.drop_placement: Callable[[WorldItem], tuple[int, int, int]] | None = None
         # Elevators saved as items, set aside for World Builder to convert.
+        # Any that cannot convert yet are saved back unchanged.
         self.legacy_elevators: list[dict] = []
         self.load_state()
 
@@ -319,7 +320,7 @@ class ItemService:
             ).model_dump(exclude_none=True)
             for live_item in self.items.values()
             for item in [self._durable_item(live_item)]
-        ]
+        ] + [dict(record) for record in self.legacy_elevators]
 
     def _durable_item(self, item: WorldItem) -> WorldItem:
         """Save a supported resting position for carried items across restart."""

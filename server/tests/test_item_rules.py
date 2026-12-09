@@ -994,23 +994,28 @@ async def test_named_actions_are_offered_nearby_and_fire_only_their_rule(world: 
         ],
     )
 
+    revisions: dict[str, int] = {}
+
     async def offered(client) -> list[tuple[str, str]]:
         await server._handle_message(
             client,
             json.dumps({"type": "item_actions", "requestId": "q", "nearby": True}),
         )
         result = world.transport.last_packet_of_type(client, ItemActionsResultPacket)
-        return [
-            (a.id, a.label)
-            for a in result.items.get(cat.id, [])
-            if a.id.startswith("rule:")
-        ]
+        rows = [a for a in result.items.get(cat.id, []) if a.id.startswith("rule:")]
+        revisions.update({a.id[5:]: a.expectedRevision or 0 for a in rows})
+        return [(a.id, a.label) for a in rows]
 
     async def choose(client, rule_id: str) -> ItemActionResultPacket:
         await server._handle_message(
             client,
             json.dumps(
-                {"type": "item_named_action", "itemId": cat.id, "ruleId": rule_id}
+                {
+                    "type": "item_named_action",
+                    "itemId": cat.id,
+                    "ruleId": rule_id,
+                    "expectedRevision": revisions.get(rule_id, 1),
+                }
             ),
         )
         await server.item_runtime.rules.settle()
@@ -1028,6 +1033,15 @@ async def test_named_actions_are_offered_nearby_and_fire_only_their_rule(world: 
 
     assert (await choose(owner, "pet")).ok
     assert chat(world, owner) == ["Owner pets widget"]  # not Used, not Knock
+    # A rule edited after the menu opened is refused rather than run as changed.
+    cat.params["rules"][1]["actions"][0]["args"]["text"] = "{actor} pokes {item}"
+    stale = await choose(owner, "pet")
+    assert not stale.ok
+    assert stale.message == "This item action has changed. Open the menu again."
+    await offered(owner)
+    assert (await choose(owner, "pet")).ok
+    assert chat(world, owner) == ["Owner pets widget", "Owner pokes widget"]
+    world.transport.clear()
     # Remote, unauthorized, Used-only and stale choices are refused.
     assert not (await choose(far, "pet")).ok
     assert not (await choose(owner, "r1")).ok
@@ -1042,7 +1056,7 @@ async def test_named_actions_are_offered_nearby_and_fire_only_their_rule(world: 
     # Someone else's held item offers nothing.
     cat.carrierId = far.id
     assert await offered(owner) == []
-    assert chat(world, owner) == ["Owner pets widget"]
+    assert chat(world, owner) == []
 
 
 async def test_random_number_honors_bounds_and_old_dice_actions(world: World):
@@ -1311,3 +1325,69 @@ async def test_variable_condition_compares_text(world: World):
         await engine.run_rule(item, stored, owner)
         passed.append(chat(world, owner) == ["ok"])
     assert passed == [False, True, True, True, False]
+
+
+async def test_variable_condition_resolves_placeholders_before_comparing(
+    world: World,
+):
+    owner = world.join("Owner", x=20, y=20)
+
+    def when(name: str, comparison: str, value: str, **extra) -> dict:
+        args = {"name": name, "comparison": comparison, "value": value}
+        return {"kind": "variable", "args": args, **extra}
+
+    item = place(
+        world,
+        owner,
+        ruleVariables=[
+            {"name": "score", "valueType": "number", "initial": 7},
+            {"name": "best", "valueType": "number", "initial": 12},
+            {"name": "word", "valueType": "text", "initial": "Sesame"},
+            {"name": "copy", "valueType": "text", "initial": "Sesame"},
+            {
+                "name": "door",
+                "valueType": "list",
+                "options": ["Open", "Shut"],
+                "initial": "Open",
+            },
+            {"name": "said", "valueType": "text", "initial": "OPEN"},
+        ],
+    )
+    engine = world.server.item_runtime.rules
+    passed = []
+    for index, condition in enumerate(
+        [
+            when("score", "less", "{var:best}"),
+            when("score", "greater", "{var:best}"),
+            when("score", "equals", "7"),
+            when("word", "equals", "{var:copy}"),  # case-sensitive by default
+            when("door", "equals", "{var:said}", case_sensitive=False),
+            when("door", "equals", "{var:said}"),
+            when("score", "less", "{var:word}"),  # not a number: no match
+            when("word", "equals", "{var:copy}", negate=True),
+        ]
+    ):
+        if "case_sensitive" in condition:
+            condition["args"]["case_sensitive"] = condition.pop("case_sensitive")
+        stored = validate_rules(
+            [
+                rule(
+                    [say("ok", "actor")],
+                    conditions=[condition],
+                    rule_id=f"v{index}",
+                    author=owner.user_id,
+                )
+            ]
+        )[0]
+        world.transport.clear()
+        item.params["rules"] = [stored]
+        await engine.run_rule(item, stored, owner)
+        passed.append(chat(world, owner) == ["ok"])
+    assert passed == [True, False, True, True, True, False, False, False]
+
+
+def test_variable_condition_value_offers_variable_inserts():
+    from app.item_rules.registry import RULE_KINDS
+
+    value = next(f for f in RULE_KINDS["variable"].fields if f["id"] == "value")
+    assert value.get("variables") is True

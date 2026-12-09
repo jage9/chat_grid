@@ -399,7 +399,8 @@ const addItemNavigation = createMenuCursor();
 let commandPaletteReturnMode: GameMode = 'normal';
 let commandPalettePeerId: string | undefined;
 let commandPaletteItemId: string | undefined;
-let commandPaletteInserts: Array<CommandDescriptor & { run: () => void }> | undefined;
+/** A palette list kept as opened rather than rebuilt from item or mode state: inserts, and U's named actions. */
+let commandPaletteFixed: Array<CommandDescriptor & { run: () => void }> | undefined;
 let mainCommandRows: Array<CommandDescriptor<MainPaletteCommand>> = [];
 const mainCommandMenu = createMainCommandMenu(packet => signaling.send(packet));
 const commandText = createCommandText(packet => signaling.send(packet), (id, prompt, targetId) => {
@@ -826,6 +827,7 @@ const worldBuilderController = createWorldBuilderController({
 const itemActionRequests = createItemActionRequests({
   send: (packet) => signaling.send(packet),
   context: () => `${ui.mode}:${state.player.id}`,
+  status: updateStatus,
 });
 const worldReadouts = createWorldReadouts({
   send: (packet) => signaling.send(packet),
@@ -2388,8 +2390,9 @@ function itemContextActions(itemId: string | undefined) {
   if (!item) return [];
   const offered = itemActionRequests.get(itemId);
   const actions = getItemActions(offered, (action) => {
-    if (runNamedAction(itemId, action)) return;
-    const packet = playlistAction(action, itemId, offered.find(entry => entry.id === action)?.expectedRevision);
+    const revision = offered.find(entry => entry.id === action)?.expectedRevision;
+    if (runNamedAction(itemId, action, revision)) return;
+    const packet = playlistAction(action, itemId, revision);
     if (packet) {
       signaling.send(packet);
       return;
@@ -2415,18 +2418,18 @@ function itemContextActions(itemId: string | undefined) {
   return actions;
 }
 
-/** Send a rule's named action; the grid rechecks it. Returns whether `action` was one. */
-function runNamedAction(itemId: string, action: string): boolean {
+/** Send a rule's named action with the rule revision it was offered at; the grid rechecks both. */
+function runNamedAction(itemId: string, action: string, expectedRevision: number | null | undefined): boolean {
   if (!action.startsWith('rule:')) return false;
-  signaling.send({ type: 'item_named_action', itemId, ruleId: action.slice('rule:'.length) });
+  signaling.send({ type: 'item_named_action', itemId, ruleId: action.slice('rule:'.length), expectedRevision: expectedRevision ?? 0 });
   return true;
 }
 
-function presentItemActions(commands: ReturnType<typeof itemContextActions>, itemId: string | undefined): void {
+function presentItemActions(commands: ReturnType<typeof itemContextActions>, itemId: string | undefined, fixed = false): void {
   commandPaletteCommands.splice(0, commandPaletteCommands.length, ...commands);
   commandPaletteNavigation.open(commands);
   commandPaletteItemId = itemId;
-  commandPaletteInserts = undefined;
+  commandPaletteFixed = fixed ? commands : undefined;
   commandPaletteReturnMode = ui.mode === 'optionSelect' ? 'normal' : ui.mode;
   ui.mode = 'commandPalette';
   announceMenuEntry('Item actions', formatCommandMenuLabel(commands[0]));
@@ -2441,7 +2444,7 @@ function openItemContext(itemId: string | undefined, fromList = false): void {
     const commands = itemContextActions(itemId);
     if (!commands.length) { updateStatus('No item actions available.'); audio.sfxUiCancel(); return; }
     presentItemActions(commands, itemId);
-  });
+  }, undefined, 'Loading item actions.');
 }
 
 /** U: the named actions of items here and items you hold, naming the item when several offer them. */
@@ -2456,10 +2459,11 @@ function openNamedActionsCommand(): void {
     const commands = targets.map(({ itemId, action }) => ({
       ...action, id: `${itemId}/${action.id}`, shortcut: '', section: 'Item actions',
       label: several ? `${action.label}, ${state.world.items.get(itemId)?.title ?? 'item'}` : action.label,
-      run: () => { runNamedAction(itemId, action.id); },
+      run: () => { runNamedAction(itemId, action.id, action.expectedRevision); },
     }));
-    presentItemActions(commands, several ? undefined : targets[0].itemId);
-  });
+    // U's rows are named actions across items, not one item's context menu, so keep them as offered.
+    presentItemActions(commands, several ? undefined : targets[0].itemId, true);
+  }, undefined, 'Loading item actions.');
 }
 
 function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = selectedReadoutId('users')): Array<CommandDescriptor & { run: () => void | Promise<void> }> {
@@ -2521,7 +2525,7 @@ function refreshCommandPalette(): void {
 }
 
 function currentCommandPaletteEntries() {
-  if (commandPaletteInserts) return commandPaletteInserts;
+  if (commandPaletteFixed) return commandPaletteFixed;
   return commandPaletteItemId
     ? itemContextActions(commandPaletteItemId)
     : getAvailableCommandPaletteEntriesForMode(commandPaletteReturnMode, commandPalettePeerId);
@@ -2536,10 +2540,10 @@ function openCommandPalette(): void {
   }
   mainCommandMenu.cancel();
   commandPaletteItemId = undefined;
-  commandPaletteInserts = undefined;
+  commandPaletteFixed = undefined;
   const inserts = activeTextInserts();
-  commandPaletteInserts = inserts.length > 0 ? inserts : undefined;
-  if (commandPaletteInserts) {
+  commandPaletteFixed = inserts.length > 0 ? inserts : undefined;
+  if (commandPaletteFixed) {
     commandPaletteCommands.splice(0, commandPaletteCommands.length, ...inserts);
     commandPaletteNavigation.open(inserts);
     commandPaletteReturnMode = sourceMode;

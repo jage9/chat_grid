@@ -167,12 +167,31 @@ def authored_kind(
     *,
     guard: Callable[[Elevator, Elevator | None], None],
     public: Callable[[Elevator], Elevator],
+    check_sound: Callable[[str], None],
 ) -> AuthoredKind[Elevator]:
     """Bind elevator projections and packets to the shared authoring flow.
 
     `guard` keeps stops fixed while the car is in use; `public` attaches the
-    car's live state to broadcasts.
+    car's live state to broadcasts. `check_sound` accepts a newly chosen sound
+    the car can play, raising ValueError otherwise.
     """
+
+    def sound_checked(elevator: Elevator) -> Elevator:
+        if elevator.emitSound:
+            if not elevator.emitSound.startswith("sound:"):
+                raise ElevatorError("Choose this sound from the sound library.")
+            try:
+                check_sound(elevator.emitSound)
+            except ValueError as exc:
+                raise ElevatorError(str(exc)) from exc
+        return elevator
+
+    def checked_field(
+        elevator: Elevator, field: str | None, value: object, operation: str | None
+    ) -> Elevator:
+        edited = set_field(elevator, field, value, operation)
+        return sound_checked(edited) if field == "emitSound" else edited
+
     return AuthoredKind(
         noun="elevator",
         error=ElevatorError,
@@ -180,10 +199,10 @@ def authored_kind(
         add=service.add,
         update=service.update,
         remove=service.remove,
-        candidate=candidate,
+        candidate=lambda values: sound_checked(candidate(values)),
         new_draft=new_draft,
         project=project,
-        set_field=set_field,
+        set_field=checked_field,
         upsert=lambda elevator: ElevatorUpsertPacket(elevator=public(elevator)),
         removed=lambda elevator_id: ElevatorRemovePacket(elevatorId=elevator_id),
         result=lambda entity_id, **values: ElevatorAuthoringResultPacket(
