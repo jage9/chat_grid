@@ -111,3 +111,30 @@ async def use_item(server: SignalingServer, client, item) -> None:
         client, json.dumps({"type": "item_use", "itemId": item.id})
     )
     await server.item_runtime.rules.settle()
+
+
+def make_elevator(
+    server: SignalingServer,
+    *,
+    x: int = 10,
+    y: int = 10,
+    heights: tuple[int, ...] = (0, 40),
+    landing: int = 0,
+    **settings,
+):
+    """Add a World Builder elevator with stops at `heights`, parked at `landing`."""
+    from app.elevator_service import vertical_stops
+
+    stops = vertical_stops(x, y, heights)
+    return server.elevator_service.add(
+        {
+            "stops": [stop.model_dump() for stop in stops],
+            "landingStopId": next(stop.id for stop in stops if stop.z == landing),
+            **settings,
+        }
+    )
+
+
+def stop_at(elevator, z: int) -> str:
+    """The id of an elevator's stop at height `z`."""
+    return next(stop.id for stop in elevator.stops if stop.z == z)

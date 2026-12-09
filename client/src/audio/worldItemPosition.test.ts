@@ -1,11 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type WorldItem } from '../state/gameState';
 import { resolveWorldItemSourcePosition } from './worldItemPosition';
+
+vi.mock('../items/types/behaviorRegistry', async importOriginal => {
+  const { liftGeometry } = await import('../items/types/testLiftGeometry');
+  return { ...await importOriginal<typeof import('../items/types/behaviorRegistry')>(),
+    getItemGeometryHooks: (type: string) => type === 'lift' ? liftGeometry : undefined };
+});
 
 function item(overrides: Partial<WorldItem> = {}): WorldItem {
   return {
     id: 'item-1',
-    type: 'elevator',
+    type: 'lift',
     title: 'Elevator',
     x: 10,
     y: 12,

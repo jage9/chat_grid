@@ -205,7 +205,12 @@ def _world_issues(server: SignalingServer) -> list[str]:
             issues.append(
                 f"{region.name}, named region: no platform at elevation {region.floorZ}."
             )
-    return [*issues, *server.item_runtime.rules.issues(), *resource_issues(server)]
+    return [
+        *issues,
+        *server.elevator_service.issues(),
+        *server.item_runtime.rules.issues(),
+        *resource_issues(server),
+    ]
 
 
 def readout(

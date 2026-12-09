@@ -40,13 +40,10 @@ export type WorldItem = {
   params: Record<string, unknown>;
   carrierId?: string | null;
   display?: Record<string, string>;
-  elevatorTravelZ?: number;
-  elevatorAcousticPhase?: { id: number; state: 'opening' | 'arriving' | 'closing'; elapsedMs: number; durationMs: number };
   /** `metadata` describes a field the item type does not define, such as a rule variable. */
   editorFields?: Array<{ id: string; value: string | number | boolean; displayValue?: string; metadata?: Record<string, unknown> }> | null;
   inspectFields?: Array<{ id: string; displayValue: string }> | null;
   pianoPitchMap?: number[] | null;
-  elevatorControls?: { title: string; autoOpen: boolean; options: Array<{ id: string; label: string; tooltip?: string }> } | null;
   occupiedOffsets: Array<{ x: number; y: number }>;
 };
 
@@ -87,6 +84,9 @@ export type Travelator = NamedRegion & { secondsPerSquare?: number };
 
 /** A straight walkable flight between two platform elevations. */
 export type Incline = import('zod').infer<typeof import('../network/protocol').inclineSchema>;
+
+/** A World Builder car with ordered stops and its current state. */
+export type Elevator = import('zod').infer<typeof import('../network/protocol').elevatorSchema>;
 
 export type AmbianceType = { id: string; title: string; url: string };
 

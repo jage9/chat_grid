@@ -16,6 +16,7 @@ from .administration import (
     AdminUserUnbanPacket,
     AdminUsersListPacket,
 )
+from .spaces import ElevatorSelectStopPacket, ElevatorUsePacket
 from .builder import (
     AmbianceAddPacket,
     AmbianceDeletePacket,
@@ -25,6 +26,8 @@ from .builder import (
     BuilderAuthoringPacket,
     CheckpointActionPacket,
     DoorActionPacket,
+    ElevatorAuthoringPacket,
+    ElevatorDeletePacket,
     InclineAuthoringPacket,
     InclineDeletePacket,
     PlatformAddPacket,
@@ -55,7 +58,6 @@ from .commands import (
 )
 from .effects import EffectEditorPacket
 from .items import (
-    ElevatorSelectFloorPacket,
     ItemActionsPacket,
     ItemAddPacket,
     ItemDeletePacket,
@@ -145,7 +147,8 @@ ClientPacket = (
     | ItemSecondaryUsePacket
     | ItemNamedActionPacket
     | ItemPlaybackActionPacket
-    | ElevatorSelectFloorPacket
+    | ElevatorUsePacket
+    | ElevatorSelectStopPacket
     | ItemPianoNotePacket
     | ItemPianoRecordingPacket
     | ItemUpdatePacket
@@ -172,6 +175,8 @@ ClientPacket = (
     | TravelatorDeletePacket
     | InclineAuthoringPacket
     | InclineDeletePacket
+    | ElevatorAuthoringPacket
+    | ElevatorDeletePacket
     | CheckpointActionPacket
     | PlatformNewPacket
     | PlatformAddPacket

@@ -102,7 +102,7 @@ def normalize_item_sound_links(
 ) -> tuple[list[dict], list[dict]]:
     """Register package-declared audio URLs without contacting their hosts."""
     # Packet models import this module before the static item handlers are built.
-    from .item_type_handlers import get_item_type_handler
+    from .item_type_handlers import ITEM_TYPE_HANDLERS
 
     resources = {entry["id"]: SoundResource.model_validate(entry) for entry in sounds}
     by_url = {
@@ -112,7 +112,9 @@ def normalize_item_sound_links(
     }
     normalized = list(items)
     for index, original in enumerate(items):
-        declared = get_item_type_handler(original["type"]).legacy_sound_link
+        # Retired types, such as legacy elevators, still carry the shared fields.
+        handler = ITEM_TYPE_HANDLERS.get(original["type"])
+        declared = handler.legacy_sound_link if handler is not None else None
         links = [declared] if declared is not None else []
         links += [
             link
@@ -251,8 +253,11 @@ class SoundLibrary:
         if self._storage_unreadable:
             return
         current = items.dump_state()
-        normalized, catalog = normalize_item_sound_links(current, self.dump_state())
-        if normalized == current:
+        legacy = items.legacy_elevators
+        normalized, catalog = normalize_item_sound_links(
+            current + legacy, self.dump_state()
+        )
+        if normalized == current + legacy:
             return
         # A failure leaves the old URLs playable. A restart repeats this operation
         # against stable resource IDs if only the catalog write completed.
@@ -265,8 +270,11 @@ class SoundLibrary:
                 "Could not register legacy item sounds; keeping their URLs."
             )
             return
-        items.restore_state(normalized)
-        items.save_state()
+        items.restore_state(normalized[: len(current)])
+        items.legacy_elevators = normalized[len(current) :]
+        # Elevator adoption saves both stores; saving here would drop them first.
+        if not items.legacy_elevators:
+            items.save_state()
 
     def dump_state(self) -> list[dict]:
         """Return authored source data for saves and checkpoints."""

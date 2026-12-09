@@ -15,10 +15,11 @@ type SessionProjection = {
   userActions?: OptionSelectorEntry[];
   checkpointUi?: CheckpointUi;
   doorActions: NonNullable<Welcome['doorActions']>;
+  elevatorActions: NonNullable<Welcome['elevatorActions']>;
 };
 export type SessionChange = { kind: 'welcome' | 'permissions' | 'commands' | 'connection' | 'reset'; previous: Readonly<SessionProjection>; current: Readonly<SessionProjection> };
 
-function empty(): SessionProjection { return { running: false, serverCapabilities: [], builderCatalog: {}, doorActions: [] }; }
+function empty(): SessionProjection { return { running: false, serverCapabilities: [], builderCatalog: {}, doorActions: [], elevatorActions: [] }; }
 
 /** Own effective grid grants and projections for this connection, separately from device preferences. */
 export class SessionState {
@@ -34,6 +35,8 @@ export class SessionState {
   get userActions(): SessionProjection['userActions'] { return this.#value.userActions; }
   get checkpointUi(): SessionProjection['checkpointUi'] { return this.#value.checkpointUi; }
   get doorActions(): SessionProjection['doorActions'] { return this.#value.doorActions; }
+  /** Elevators this player can use from where they stand, as the grid offers them. */
+  get elevatorActions(): SessionProjection['elevatorActions'] { return this.#value.elevatorActions; }
 
   set serverCapabilities(value: readonly string[]) { this.commit('commands', { ...this.#value, serverCapabilities: [...value] }); }
   set builderCatalog(value: BuilderCatalog) { this.commit('commands', { ...this.#value, builderCatalog: value }); }
@@ -59,6 +62,7 @@ export class SessionState {
       userActions: message.uiDefinitions?.userActions,
       checkpointUi: message.uiDefinitions?.checkpointUi,
       doorActions: message.doorActions ?? [],
+      elevatorActions: message.elevatorActions ?? [],
     });
   }
 
@@ -71,7 +75,9 @@ export class SessionState {
   }
 
   setCommandAccess(commandAccess: CommandAccess | undefined): void { this.commit('commands', { ...this.#value, commandAccess }); }
-  setDoorActions(doorActions: SessionProjection['doorActions']): void { this.commit('commands', { ...this.#value, doorActions }); }
+  setDoorActions(doorActions: SessionProjection['doorActions'], elevatorActions: SessionProjection['elevatorActions'] = []): void {
+    this.commit('commands', { ...this.#value, doorActions, elevatorActions });
+  }
   setConnected(running: boolean): void { this.commit('connection', { ...this.#value, running }); }
   reset(): void { this.commit('reset', empty()); }
 

@@ -14,6 +14,7 @@ from .protocol_models.player import (
     BroadcastPositionPacket,
     BroadcastTeleportCompletePacket,
 )
+from .protocol_models.builder import ElevatorRemovePacket, ElevatorUpsertPacket
 from .protocol_models.items import (
     ItemUpsertPacket,
     ItemRemovePacket,
@@ -238,7 +239,16 @@ class VoiceAcoustics:
         )
         pending_environment = listener.id in self._environment_recipients
         if (
-            isinstance(event, ENVIRONMENT_EVENTS + (ItemUpsertPacket, ItemRemovePacket))
+            isinstance(
+                event,
+                ENVIRONMENT_EVENTS
+                + (
+                    ItemUpsertPacket,
+                    ItemRemovePacket,
+                    ElevatorUpsertPacket,
+                    ElevatorRemovePacket,
+                ),
+            )
             and not pending_geometry
             and not pending_environment
         ):

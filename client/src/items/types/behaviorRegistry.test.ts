@@ -156,8 +156,8 @@ it('keeps an unrelated item packet from refreshing an open package palette', () 
   const registry = new ItemBehaviorRegistry({} as ItemBehaviorDeps, [
     { ...plugin('piano', 1), packets: ['item_piano_status'],
       create: () => ({ onIncomingMessage: () => true, canOpenModeCommandPalette: mode => mode === 'pianoUse' }) },
-    { ...plugin('elevator', 2), packets: ['elevator_position'], create: () => ({ onIncomingMessage: () => true }) },
+    { ...plugin('radio', 2), packets: ['item_use_sound'], create: () => ({ onIncomingMessage: () => true }) },
   ]);
-  expect(registry.shouldRefreshModeCommands('pianoUse', { type: 'elevator_position', itemId: 'car', z: 20 })).toBe(false);
+  expect(registry.shouldRefreshModeCommands('pianoUse', { type: 'item_use_sound', itemId: 'radio', sound: '/a.ogg', x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' })).toBe(false);
   expect(registry.shouldRefreshModeCommands('pianoUse', { type: 'item_piano_status', itemId: 'instrument', event: 'controls' })).toBe(true);
 });

@@ -536,7 +536,7 @@ class ItemRuntime:
         return callback(item) if callback is not None else None
 
     def release_carried_items(self, client: ClientConnection) -> list[WorldItem]:
-        """Land an elevator rider and drop everything they carry, without awaiting.
+        """Drop everything a leaving client carries, without awaiting.
 
         Run before the disconnect's first await: once the client leaves the
         roster, a save would otherwise record carried items at their last
@@ -740,15 +740,11 @@ class ItemRuntime:
             if packet.itemId is None or item.id == packet.itemId
         ]
         actions = {item.id: self.available_actions(client, item) for item in items}
-        default_use = client.elevator_id
-        if not any(action.id == "use" for action in actions.get(default_use or "", [])):
-            default_use = None
         await self.delivery.send(
             client,
             ItemActionsResultPacket(
                 requestId=packet.requestId,
                 itemOrder=[item.id for item in items],
-                defaultUseItemId=default_use,
                 items=actions,
             ),
         )
@@ -2528,9 +2524,7 @@ class ItemRuntime:
     ) -> bool:
         """Return whether one non-carried item shares the client's world cell."""
 
-        if client.elevator_id == item.id:
-            return True
-        if self.on_incline(client):
+        if client.elevator_id is not None or self.on_incline(client):
             return False
         return self.item_service.item_occupies_position(
             item,

@@ -11,6 +11,7 @@ from . import (
     library,
     player,
     session,
+    spaces,
 )
 from .common import BasePacket
 
@@ -25,6 +26,7 @@ DOMAINS = (
     library,
     player,
     session,
+    spaces,
 )
 
 

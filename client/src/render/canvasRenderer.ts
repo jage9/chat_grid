@@ -165,7 +165,7 @@ export class CanvasRenderer {
     this.drawObject(player, '#34d399', player.nickname);
     ctx.restore();
 
-    if (state.ui.mode === 'nickname' || state.ui.mode === 'chat' || state.ui.mode === 'itemPropertyEdit' || state.ui.mode === 'worldBuilderAmbianceEdit' || state.ui.mode === 'worldBuilderRegionEdit' || state.ui.mode === 'worldBuilderPlatformEdit' || state.ui.mode === 'worldBuilderTravelatorEdit' || state.ui.mode === 'worldBuilderInclineEdit') {
+    if (state.ui.mode === 'nickname' || state.ui.mode === 'chat' || state.ui.mode === 'itemPropertyEdit' || state.ui.mode === 'worldBuilderAmbianceEdit' || state.ui.mode === 'worldBuilderRegionEdit' || state.ui.mode === 'worldBuilderPlatformEdit' || state.ui.mode === 'worldBuilderTravelatorEdit' || state.ui.mode === 'worldBuilderInclineEdit' || state.ui.mode === 'worldBuilderElevatorEdit') {
       const label =
         state.ui.mode === 'nickname' ? 'New Nickname' : state.ui.mode === 'chat' ? 'Message' : 'Property Value';
       this.drawTextOverlay(state.ui, label);

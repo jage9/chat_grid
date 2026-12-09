@@ -135,34 +135,6 @@ async def test_radio_metadata_does_not_invalidate_an_existing_editor_draft(world
     assert item.title == "My radio" and item.version == original + 1
 
 
-async def test_cabin_motion_preserves_authoring_revision_and_current_editor(world):
-    server = world.server
-    actor = world.join("Builder")
-    car = server.item_service.default_item(actor, "elevator")
-    server.item_service.add_item(car)
-    original = car.version
-    runtime = server.item_runtime.runtimes["elevator"]
-    car.params.update(state="moving", targetZ=40, currentZ=10)
-    runtime._touch(car)
-    car.params.update(state="door_open", currentZ=40, targetZ=None)
-    runtime._touch(car)
-    assert car.version == original
-    await server._handle_message(
-        actor,
-        json.dumps(
-            dict(
-                type="item_update",
-                itemId=car.id,
-                fieldEdit=dict(
-                    field="speed", operation="set", value=12.5, expectedVersion=original
-                ),
-            )
-        ),
-    )
-    assert world.transport.last_packet_of_type(actor, ItemActionResultPacket).ok
-    assert car.params["speed"] == 12.5 and car.version == original + 1
-
-
 async def switch_editor_case(world):
     """Produce the same action/edit transcript consumed by normal browser controls."""
     server = world.server

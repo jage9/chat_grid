@@ -19,6 +19,7 @@ from app.models import (
 )
 from app.builder_authoring import revision
 from app.world_readouts import project_arrival
+from .conftest import make_elevator
 
 FIXTURE = json.loads(
     (
@@ -247,10 +248,11 @@ async def test_nearby_targets_prioritize_held_items_and_keep_other_cabins_privat
     held = world.server.item_service.default_item(actor, "widget")
     held.id, held.carrierId = "held", actor.id
     world.server.item_service.add_item(held)
-    car = world.server.item_service.default_item(actor, "elevator")
-    car.id = "car"
-    world.server.item_service.add_item(car)
-    actor.elevator_id = car.id
+    car = make_elevator(world.server, x=actor.x, y=actor.y)
+    world.server.elevator_service.elevators["car"] = car.model_copy(
+        update={"id": "car"}
+    )
+    actor.elevator_id = "car"
     await world.server._handle_message(
         actor,
         json.dumps(
@@ -262,9 +264,9 @@ async def test_nearby_targets_prioritize_held_items_and_keep_other_cabins_privat
         ),
     )
     result = world.transport.last_packet_of_type(actor, ItemActionsResultPacket)
-    assert result.itemOrder == ["held", "car"]
-    assert result.defaultUseItemId == "car"
-    assert list(result.items) == ["held", "car"]
+    # A rider reaches only what they carry.
+    assert result.itemOrder == ["held"]
+    assert list(result.items) == ["held"]
     outsider = world.join("Outside", x=1, y=1)
     actor.discovery_position = (0, 1, 0, "elevator:car", None)
     arrival = project_arrival(

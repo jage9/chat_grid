@@ -14,11 +14,11 @@ import { createOnMessageHandler } from './messageHandlers';
 import { bindSessionMenuAccess } from '../input/sessionMenuAccess';
 import { createInteractionBehavior } from '../items/types/interactionBehavior';
 import { ItemBehaviorRegistry } from '../items/types/behaviorRegistry';
-import { itemBehaviorPlugin as elevatorPlugin } from '../items/types/elevator/plugin';
+import { createElevatorControls, createElevatorMessages } from '../elevators/elevatorControls';
 import { itemBehaviorPlugin as pianoPlugin } from '../items/types/piano/plugin';
 import type { ItemBehaviorDeps } from '../items/types/runtimeShared';
 import { createOptionSelector } from '../input/optionSelector';
-import destinations from '../items/types/elevator/destinations.fixture.json';
+import destinations from '../elevators/destinations.fixture.json';
 
 function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessageHandler>[0]> & Pick<Parameters<typeof createItemPropertyEditor>[0], 'formatItemPropertyEcho'> = {}) {
   const state = Object.assign(createInitialState(), { selection: new ItemSelection() });
@@ -44,12 +44,16 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
     blip: vi.fn(), cancel: audioUiCancel });
   const refreshAudioSubscriptions = overrides.refreshAudioSubscriptions ?? vi.fn();
   const registry = new ItemBehaviorRegistry({
-    state, updateStatus, pushChatMessage, choices, signalingSend: vi.fn(),
+    state, updateStatus, signalingSend: vi.fn(),
     audio: { sfxUiBlip: audioUiConfirm, sfxUiCancel: audioUiCancel, registerSpatialUpdater: () => () => {} },
     refreshItemAudio: () => refreshAudioSubscriptions(true),
-    updateWorldItem: (item: WorldItem) => state.world.upsert('items', item),
-    occupyElevator: (id: string | null) => state.player.occupyElevator(id),
-  } as unknown as ItemBehaviorDeps, [elevatorPlugin, pianoPlugin]);
+  } as unknown as ItemBehaviorDeps, [pianoPlugin]);
+  const elevatorSend = vi.fn();
+  const elevatorControls = createElevatorControls({ state, choose: choices.open, closeChoice: choices.close,
+    refreshChoice: choices.refresh, send: elevatorSend, updateStatus });
+  state.world.subscribe(change => { if (change.kind === 'replace' || change.collection === 'elevators') elevatorControls.reconcile(); });
+  const handleElevatorMessage = createElevatorMessages({ state, controls: elevatorControls, updateStatus, pushChatMessage,
+    cancel: audioUiCancel, refreshAudio: () => Promise.resolve(refreshAudioSubscriptions(true)) });
   bindSessionMenuAccess(state.session, state.ui, reason => { updateStatus(reason); audioUiCancel(); });
   const handleLocalPosition = vi.fn();
   const handleMovementLanding = vi.fn();
@@ -82,6 +86,7 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
     playLocalWorldSound: undefined,
     refreshAudioSubscriptions,
     handleItemBehaviorIncomingMessage: (message: IncomingMessage) => registry.onIncomingMessage(message),
+    handleElevatorMessage,
     handleItemActionResultStatus: (message: Extract<IncomingMessage, { type: 'item_action_result' }>) =>
       propertyEditor.handleActionResult(message) || registry.onActionResultStatus(message),
     handleLocalPosition,
@@ -123,6 +128,7 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
     state,
     peerManager,
     registry,
+    elevatorControls, elevatorSend,
   };
 }
 
@@ -259,10 +265,13 @@ it('updates pushed door choices quietly before any menu is opened', async () => 
   const test = setupRemoteMovement();
   const target = { structureId: 'wall', doorId: 'door', revision: 2, direction: 'north',
     label: 'Studio, north', discoveryLabel: 'Door north (Studio)', secondaryLabel: 'Unlock Studio, north' };
-  await test.handler({ type: 'door_actions', targets: [target] });
+  const elevator = { elevatorId: 'car', label: 'Lift', secondaryLabel: 'Status of Lift' };
+  await test.handler({ type: 'door_actions', targets: [target], elevators: [elevator] });
   expect(test.state.session.doorActions).toEqual([target]);
-  await test.handler({ type: 'door_actions', targets: [] });
+  expect(test.state.session.elevatorActions).toEqual([elevator]);
+  await test.handler({ type: 'door_actions', targets: [], elevators: [] });
   expect(test.state.session.doorActions).toEqual([]);
+  expect(test.state.session.elevatorActions).toEqual([]);
   expect(test.updateStatus).not.toHaveBeenCalled();
 });
 
@@ -279,7 +288,7 @@ describe('other elevator passengers', () => {
     const { handler, pushChatMessage } = setupRemoteMovement();
     const position = { type: 'update_position' as const, id: 'peer-1', x: 4, y: 4, z: 40, facingDeg: 0 as const };
     await handler({ ...position, acousticZoneId: 'elevator:car-1' });
-    const notice = { type: 'elevator_passenger', itemId: 'car-1', playerId: 'peer-1', event: 'entered', message: 'Other user entered West lift.' };
+    const notice = { type: 'elevator_passenger', elevatorId: 'car-1', playerId: 'peer-1', event: 'entered', message: 'Other user entered West lift.' };
     await handler(incomingMessageSchema.parse(notice));
     await handler({ ...position, z: 0, acousticZoneId: 'floor:0' });
     await handler(incomingMessageSchema.parse({ ...notice, event: 'left', message: 'Other user left West lift.' }));
@@ -420,33 +429,33 @@ describe('elevator landing doors', () => {
 
   it('leaves discovery to the server while reading normal exit results', async () => {
     const { handler, updateStatus, pushChatMessage } = setup();
-    await handler({ type: 'item_elevator_status', itemId: 'car', event: 'exited', z: 0 });
+    await handler({ type: 'elevator_status', elevatorId: 'car', event: 'exited', z: 0 });
     expect(updateStatus).not.toHaveBeenCalled();
-    await handler({ type: 'item_action_result', itemId: 'car', action: 'use', ok: true, message: 'You exit Elevator on Ground.' });
+    await handler({ type: 'elevator_result', elevatorId: 'car', ok: true, message: 'You exit Elevator on Ground.' });
     expect(pushChatMessage).toHaveBeenLastCalledWith('You exit Elevator on Ground.');
-    await handler({ type: 'item_action_result', itemId: 'car', action: 'use', ok: true, message: 'The elevator door is opening.' });
+    await handler({ type: 'elevator_result', elevatorId: 'car', ok: true, message: 'The elevator door is opening.' });
     expect(pushChatMessage).toHaveBeenLastCalledWith('The elevator door is opening.');
   });
 
   it('keeps the canonical unexpected-exit message intact', async () => {
     const { handler, updateStatus, pushChatMessage } = setup();
-    await handler({ type: 'item_elevator_status', itemId: 'car', event: 'exited', z: 0, message: 'Elevator stopped unexpectedly.' });
+    await handler({ type: 'elevator_status', elevatorId: 'car', event: 'exited', z: 0, message: 'Elevator stopped unexpectedly.' });
     expect(updateStatus).toHaveBeenLastCalledWith('Elevator stopped unexpectedly.');
     expect(pushChatMessage).not.toHaveBeenCalled();
   });
 
   it.each(['entered', 'moving', 'arrived'] as const)('does not announce landing doors while %s', async (event) => {
     const { handler, updateStatus, pushChatMessage } = setup();
-    await handler({ type: 'item_elevator_status', itemId: 'car', event, z: 0 });
+    await handler({ type: 'elevator_status', elevatorId: 'car', event, z: 0 });
     expect(updateStatus).not.toHaveBeenCalled();
     expect(pushChatMessage).not.toHaveBeenCalled();
   });
 
   it('discards a pending landing after the player changes squares', async () => {
     const { handler, state, pushChatMessage } = setup();
-    await handler({ type: 'item_elevator_status', itemId: 'car', event: 'exited', z: 0 });
+    await handler({ type: 'elevator_status', elevatorId: 'car', event: 'exited', z: 0 });
     state.player.applyPosition({ ...state.player.snapshot, x: 4 });
-    await handler({ type: 'item_action_result', itemId: 'car', action: 'use', ok: true, message: 'You exit Elevator.' });
+    await handler({ type: 'elevator_result', elevatorId: 'car', ok: true, message: 'You exit Elevator.' });
     expect(pushChatMessage).toHaveBeenLastCalledWith('You exit Elevator.');
   });
 });
@@ -500,24 +509,6 @@ describe('ordinary interaction routing', () => {
 });
 
 describe('item property update announcements', () => {
-  it('announces the new parked height with an accepted elevator stop list', async () => {
-    const { handler, updateStatus, state } = setupRemoteMovement({
-      formatItemPropertyEcho: (previous, item, field, value) => registry.formatPropertyEcho(previous, item, field, value),
-    });
-    const registry = new ItemBehaviorRegistry({ state } as unknown as ItemBehaviorDeps, [elevatorPlugin]);
-    const item: WorldItem = {
-      id: 'elevator', type: 'elevator', title: 'Elevator', x: 4, y: 4, z: 0,
-      createdBy: 'owner', updatedBy: 'owner', createdAt: 0, updatedAt: 0, version: 1,
-      params: { floorZs: [0, 40], currentZ: 0 }, capabilities: [], occupiedOffsets: [{ x: 0, y: 0 }],
-    };
-    state.world.upsert('items', item);
-    state.selection.openProperties(item.id, []);
-    state.ui.mode = 'itemProperties';
-    state.selection.setPropertyKeys(['floorZs']);
-    await handler({ type: 'item_upsert', item: { ...item, params: { floorZs: [20, 40], currentZ: 20 } } });
-    expect(updateStatus).toHaveBeenLastCalledWith('20,40. Car parked at height 20.');
-  });
-
   it('replaces the authored world after a restore and drops stale selection', async () => {
     const { handler, state } = setupRemoteMovement();
     state.ui.mode = 'itemProperties';
@@ -529,7 +520,7 @@ describe('item property update announcements', () => {
     expect([...state.world.regions.keys()]).toEqual(['new']);
     expect(state.selection.selectedItemId).toBeNull();
     expect(state.selection.itemPropertyKeys).toEqual([]);
-    expect(state.player.elevatorItemId).toBeNull();
+    expect(state.player.elevatorId).toBeNull();
     expect(state.ui.mode).toBe('normal');
     expect(state.world.peers.has('peer-1')).toBe(true);
   });
@@ -847,46 +838,42 @@ it('reports an unavailable LiveKit service without attempting a room connection'
 it('applies a moving cabin height without boarding an outside listener', async () => {
   const { handler, state, deps } = setupRemoteMovement();
   state.player.occupyElevator(null);
-  state.world.upsert('items', {
-    id: 'car', type: 'elevator', title: 'Car', x: 10, y: 10, z: 0,
-    createdBy: 'self', updatedBy: 'self', createdAt: 1, updatedAt: 1, version: 1,
-    capabilities: [], occupiedOffsets: [{ x: 0, y: 0 }], params: { currentZ: 0, state: 'moving' },
-  });
-  await handler(incomingMessageSchema.parse({ type: 'elevator_position', itemId: 'car', z: 38 }));
-  expect(state.world.items.get('car')!.elevatorTravelZ).toBe(38);
-  expect(state.world.items.get('car')!.params.currentZ).toBe(0);
-  expect(state.player.elevatorItemId).toBeNull();
-  expect(deps.refreshAudioSubscriptions).toHaveBeenCalledWith(true);
+  await handler(incomingMessageSchema.parse({ type: 'elevator_upsert', elevator: {
+    id: 'car', stops: [{ id: 'low', x: 10, y: 10, z: 0 }, { id: 'high', x: 10, y: 10, z: 40 }], landingStopId: 'low',
+    live: { state: 'moving', targetStopId: 'high' } } }));
+  await handler(incomingMessageSchema.parse({ type: 'elevator_position', elevatorId: 'car', z: 38 }));
+  const car = state.world.elevators.get('car')!;
+  expect(car.live?.travelZ).toBe(38);
+  expect(car.landingStopId).toBe('low');
+  expect(state.player.elevatorId).toBeNull();
+  expect(deps.refreshAudioSubscriptions).not.toHaveBeenCalled();
 });
 
-it('routes elevator boarding, arrival, cabin commands, and exit through the registered package', async () => {
-  const { handler, state, deps, registry, announceMenuEntry, updateStatus } = setupRemoteMovement();
-  state.world.upsert('items', {
-    id: 'car', type: 'elevator', title: 'Car', x: 4, y: 4, z: 0,
-    createdBy: 'self', updatedBy: 'self', createdAt: 1, updatedAt: 1, version: 1,
-    capabilities: [], occupiedOffsets: [{ x: 0, y: 0 }], params: { currentZ: 20 },
-    elevatorControls: destinations.parked,
-  });
-  await handler(incomingMessageSchema.parse({ type: 'item_elevator_status', itemId: 'car', event: 'entered', z: 20 }));
-  expect(state.player.elevatorItemId).toBe('car');
+it('routes elevator boarding, arrival, the stop chooser and exit', async () => {
+  const { handler, state, deps, elevatorControls, announceMenuEntry, updateStatus } = setupRemoteMovement();
+  const stops = [{ id: 'ground', z: 0 }, { id: 'studio', z: 20 }, { id: 'forty', z: 40 }, { id: 'sixty', z: 60 }]
+    .map(stop => ({ ...stop, x: 4, y: 4 }));
+  const upsert = (controls: typeof destinations.parked) => handler(incomingMessageSchema.parse({ type: 'elevator_upsert',
+    elevator: { id: 'car', name: 'Car', stops, landingStopId: 'studio', live: { state: 'door_open', doorOpen: true, controls } } }));
+  await upsert(destinations.parked);
+  await handler(incomingMessageSchema.parse({ type: 'elevator_status', elevatorId: 'car', event: 'entered', z: 20 }));
+  expect(state.player.elevatorId).toBe('car');
   expect(state.ui.mode).toBe('optionSelect');
   expect(announceMenuEntry).toHaveBeenCalledOnce();
   expect(deps.refreshAudioSubscriptions).toHaveBeenCalledExactlyOnceWith(true);
-  const car = state.world.items.get('car')!;
-  await handler(incomingMessageSchema.parse({ type: 'item_upsert', item: { ...car, elevatorControls: destinations.arrived } }));
-  registry.onWorldUpdate();
+  await upsert(destinations.arrived);
   expect(updateStatus).not.toHaveBeenCalled();
   const arrival = 'Car arrives on open air, 40.';
-  await handler(incomingMessageSchema.parse({ type: 'item_elevator_status', itemId: 'car', event: 'arrived', z: 40, message: arrival }));
+  await handler(incomingMessageSchema.parse({ type: 'elevator_status', elevatorId: 'car', event: 'arrived', z: 40, message: arrival }));
   expect(updateStatus).toHaveBeenCalledExactlyOnceWith(arrival);
   expect(announceMenuEntry).toHaveBeenCalledOnce();
   expect(state.ui.mode).toBe('optionSelect');
   vi.mocked(deps.refreshAudioSubscriptions).mockClear();
-  await handler(incomingMessageSchema.parse({ type: 'item_elevator_status', itemId: 'car', event: 'exited', z: 20 }));
-  expect(state.player.elevatorItemId).toBeNull();
+  await handler(incomingMessageSchema.parse({ type: 'elevator_status', elevatorId: 'car', event: 'exited', z: 20 }));
+  expect(state.player.elevatorId).toBeNull();
   expect(state.ui.mode).toBe('normal');
   expect(deps.refreshAudioSubscriptions).toHaveBeenCalledExactlyOnceWith(true);
-  expect(registry.runModeCommand('normal', 'chooseElevatorFloor')).toBe(true);
+  elevatorControls.open();
   expect(announceMenuEntry).toHaveBeenCalledOnce();
 });
 

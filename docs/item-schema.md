@@ -15,7 +15,7 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 ```json
 {
   "id": "string",
-  "type": "radio_station | clock | widget | piano | elevator | whiteboard",
+  "type": "radio_station | clock | widget | piano | whiteboard",
   "title": "string",
   "x": 0,
   "y": 0,
@@ -51,14 +51,14 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
   - `radio_station` can override this per instance via `params.emitRange` (`5..20`).
 - `directional`: global directional attenuation flag per item type (`radio_station=true`, others `false`). Types with shared emitter controls can override it per instance via `params.directional`.
 - `z`: authoritative floor height. Ordinary items use `0` or `40`.
-- `occupiedOffsets`: server-owned horizontal footprint relative to the item anchor. Elevators and existing items use one cell; the footprint model remains available for future larger objects.
+- `occupiedOffsets`: server-owned horizontal footprint relative to the item anchor. Existing items use one cell; the footprint model remains available for future larger objects.
 
 ## Persisted Item State (`server/runtime/items.json`)
 
 ```json
 {
   "id": "string",
-  "type": "radio_station | clock | widget | piano | elevator | whiteboard",
+  "type": "radio_station | clock | widget | piano | whiteboard",
   "title": "string",
   "x": 0,
   "y": 0,
@@ -97,7 +97,7 @@ No item type has use text; rules report uses. Use text saved on an item before i
 
 Only `{actor}`, `{item}` and `{result}` are replaced. Rendered text is capped at 500 characters.
 
-### Description, tags and rules (all types except `elevator`)
+### Description, tags and rules (all types)
 
 | Param | Default | Validation |
 | --- | --- | --- |
@@ -242,44 +242,6 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
   - `states`: parameter-state dictionary (for mid-song instrument/param changes)
   - `events`: `[t, keyIndex, midi, on, stateIndex]`
 
-### `elevator`
-
-```json
-{
-  "floorZs": [0, 40],
-  "currentZ": 0,
-  "targetZ": null,
-  "requestedZs": [],
-  "state": "idle",
-  "doorOpen": false,
-  "doorOpenSeconds": 5,
-  "speed": 10,
-  "directional": false,
-  "facing": 0,
-  "emitRange": 15,
-  "emitVolume": 100,
-  "emitSoundSpeed": 50,
-  "emitSoundTempo": 50,
-  "emitInitialDelay": 0,
-  "emitLoopDelay": 0,
-  "emitEffects": [],
-  "emitSound": ""
-}
-```
-
-- Stops (`floorZs`), `speed`, `doorOpenSeconds`, the display title and standard emitter properties are editable. The server owns the current stop, target, request queue and door fields. Stop lists use comma-delimited signed integers in the editor and an ascending integer array in persisted parameters.
-- Each elevator is an independent object; more than one may be placed.
-- The shaft occupies its anchor X/Y at every configured stop. At least one stop must have a platform at that cell. Other stops may open into air.
-- Runtime `state` is one of `idle`, `opening`, `door_open`, `closing`, `moving`, or `arriving`; `doorOpen` becomes true only after the opening sound has finished.
-- The full standard emitter control set is editable. It emits from the shaft object's anchor on configured stops.
-- `doorOpenSeconds` accepts `0..300` with default 5. `speed` accepts `0.1..1000` Z units per second with default 10. Both use tenths. The open dwell begins after opening audio finishes. Travel begins after closing audio finishes and takes the absolute elevation difference divided by speed.
-- Door transitions play `/sounds/elevator_open.ogg` and `/sounds/elevator_close.ogg` spatially. Entry and exit are rejected during either transition.
-- Each opening plays `/sounds/elevator_up.ogg` (single ding) or `/sounds/elevator_down.ogg` (double ding) immediately before the door clip. The next queued stop determines the direction. With no request, the single ding plays except at the highest configured stop, where the double ding plays.
-- `/sounds/elevator_inside.ogg` loops from a randomized offset for passengers and is spatially audible to nearby users only through a fully open door.
-- Elevator runtime timers are not resumed after a server restart. A loaded elevator returns to a closed, idle state at its last completed floor.
-- `requestedZs` stores distinct pending destinations in acceptance order. Transient requests clear on restart. A rider choosing a stop adds it through `elevator_select_floor`.
-- Exiting without platform support lands the rider and carried items at the highest supported elevation below the shaft. With no lower platform the rider stays aboard. Forced disconnect or restart recovery can use the world fallback.
-
 ## Packet Shapes
 
 - `item_upsert`:
@@ -364,31 +326,18 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
 }
 ```
 
-- `item_elevator_status` is sent only to a rider and reports `entered`, `moving`, `arrived`, or `exited`, with the current or intermediate `z`. It may include a user-facing `message`; arrival uses it to name the destination floor and open door.
 
 An `item_update` can target a ground item anywhere in the world or an item held by the caller. The server checks the current carrier, ownership and edit permissions on each request.
 
 Item catalog entries may include `interactionMetadata` for controls outside the property editor. `secondaryUse` reports whether an item plugin has a secondary-use handler. Whiteboards expose `maxEntries` and `maxMessageLength` from their authoritative item definition. The browser client uses these values for add availability and text entry limits. The server validates every operation against the same definition.
 
 
-Outbound elevator items may include `elevatorAcousticPhase`, with the server's
-phase `id`, `state`, sampled `elapsedMs` and total `durationMs`. This transient
-presentation data is excluded from persisted items and checkpoint data. The
-server refreshes it for full world snapshots and item upserts. Clients use it to
-continue cabin transmission fades across late joins and reconnects.
 Ordinary item interaction views are runtime presentation, not persisted item
 properties. Plugins author list/text/confirm views and opaque actions; whiteboard
 entries remain `{id, text}` records in `params.entries` with stable IDs. Authoring
 limits and conflict checks remain server-owned even when a client bypasses UI.
 
-`elevatorControls` is a transient outbound projection of destination labels, ordering and automatic selector opening. It is excluded from persisted items and checkpoint data. Piano action controls are per-client runtime status data and derive from recording ownership, saved songs and current item permissions.
+Piano action controls are per-client runtime status data and derive from recording ownership, saved songs and current item permissions.
 
-
-Elevator snapshots may carry `elevatorTravelZ`, the transient server height during travel. It is excluded from persisted item records and checkpoints. The saved `params.currentZ` continues to identify the last completed stop for recovery.
-
-The client item registry supplies the elevator's served floors to the map and
-its nearest stop to placed item audio. Cabin ambience follows the transient
-car position. An accepted stop-list update can announce the new parked height
-alongside the projected list.
 
 Coordinate fields use the shared transactional editor for complete tuple entry and individual axes; axis draft edits never mutate persisted state before Save.

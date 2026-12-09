@@ -107,6 +107,8 @@ import { MediaSession } from './session/mediaSession';
 import { type AudioLayerState } from './types/audio';
 import { setupUiHandlers as setupDomUiHandlers } from './ui/domBindings';
 import { PeerManager } from './webrtc/peerManager';
+import { createElevatorControls, createElevatorMessages } from './elevators/elevatorControls';
+import { ElevatorAudio } from './elevators/elevatorAudio';
 
 const MIC_CALIBRATION_DURATION_MS = 5000;
 const MIC_CALIBRATION_SAMPLE_INTERVAL_MS = 50;
@@ -573,14 +575,6 @@ const itemBehaviorRegistry = new ItemBehaviorRegistry({
   resolveSoundUrl: resolveIncomingSoundUrl,
   itemAcousticMix: id => worldAcousticStore.mix(id),
   refreshItemAudio: () => refreshAudioSubscriptions(true),
-  updateWorldItem: item => state.world.upsert('items', item),
-  occupyElevator: id => state.player.occupyElevator(id),
-  pushChatMessage,
-  choices: {
-    open: request => optionSelector.open(request),
-    close: request => optionSelector.close(request),
-    refresh: (active, next) => optionSelector.refresh(active, next),
-  },
   signalingSend: (message) => signaling.sendRegistered(message),
   requestPropertyChange: (change) => itemPropertyEditor.requestPropertyChange(change),
   updateStatus,
@@ -596,6 +590,36 @@ const itemBehaviorRegistry = new ItemBehaviorRegistry({
   closeSoundPicker: (request) => soundLibrary.close(request),
   applyTextInputEdit,
   setReplaceTextOnNextType,
+});
+
+const elevatorControls = createElevatorControls({
+  state,
+  choose: request => optionSelector.open(request),
+  closeChoice: request => optionSelector.close(request),
+  refreshChoice: (active, next) => optionSelector.refresh(active, next),
+  send: message => signaling.sendRegistered(message),
+  updateStatus,
+});
+
+const elevatorAudio = new ElevatorAudio({
+  audio,
+  resolveSoundUrl: resolveIncomingSoundUrl,
+  librarySoundUrl: reference => soundCatalog.url(reference),
+  acousticMix: id => worldAcousticStore.mix(id),
+  elevators: () => state.world.elevators,
+  occupiedElevatorId: () => state.player.elevatorId,
+});
+audio.registerSpatialUpdater(listener => elevatorAudio.updateSpatialAudio(listener));
+state.world.subscribe(change => {
+  if (change.kind === 'replace') elevatorAudio.cleanupAll();
+  if (change.kind !== 'replace' && change.collection !== 'elevators') return;
+  elevatorControls.reconcile();
+  if (state.session.running) void elevatorAudio.sync(currentListener());
+});
+
+const handleElevatorMessage = createElevatorMessages({
+  state, controls: elevatorControls, updateStatus, pushChatMessage,
+  cancel: () => audio.sfxUiCancel(), refreshAudio: () => refreshAudioSubscriptions(true),
 });
 
 audio.setOutputMode(settings.loadOutputMode());
@@ -720,7 +744,9 @@ const effectEditor = createEffectEditor({
     }
     const item = state.world.items.get(id);
     const ambiance = state.world.ambiances.get(id);
-    const url = target === 'platform' || target === 'region' ? resolveIncomingSoundUrl('/sounds/roll.ogg') : target === 'item'
+    const elevator = state.world.elevators.get(id);
+    const url = target === 'elevator' ? resolveIncomingSoundUrl(soundCatalog.url(elevator?.emitSound ?? ''))
+      : target === 'platform' || target === 'region' ? resolveIncomingSoundUrl('/sounds/roll.ogg') : target === 'item'
       ? resolveIncomingSoundUrl(String(item?.soundPlayback?.url ?? item?.params.emitSound ?? item?.emitSound ?? ''))
       : ambianceRuntime.soundType(ambiance?.soundId ?? '')?.url;
     void effectPreview.toggle(url ?? '', chain);
@@ -1054,11 +1080,13 @@ async function applyAudioLayerState(layers: Readonly<AudioLayerState>, isCurrent
   } else {
     peerManager.suspendRemoteAudio();
   }
+  elevatorAudio.setLayerEnabled(layers.world);
   if (isCurrent()) await itemBehaviorRegistry.applyAudioLayers(layers);
 }
 
 function refreshAudioSubscriptions(force = false): Promise<void> {
-  return itemBehaviorRegistry.refreshAudio(force);
+  const elevators = state.session.running ? elevatorAudio.sync(currentListener()) : Promise.resolve();
+  return Promise.all([itemBehaviorRegistry.refreshAudio(force), elevators]).then(() => {});
 }
 
 /** Toggles a single audio layer and applies the change immediately. */
@@ -1401,7 +1429,7 @@ function gameLoop(): void {
     return;
   }
 
-  const canRideTravelator = !activeTeleport && !teleportTransition.isActive() && !state.player.elevatorItemId;
+  const canRideTravelator = !activeTeleport && !teleportTransition.isActive() && !state.player.elevatorId;
   if (!canRideTravelator) travelatorPresentation.cleanup();
   if (canRideTravelator) travelatorPresentation.observe(audioLayerPreferences.isEnabled('world'));
   handleMovement();
@@ -1420,7 +1448,7 @@ function gameLoop(): void {
 const movementInput = createMovementController({
   state,
   blocked: () => !state.session.running || ui.mode !== 'normal' || deviceSettings.isOpen()
-    || Boolean(activeTeleport || teleportTransition.isActive() || state.player.elevatorItemId),
+    || Boolean(activeTeleport || teleportTransition.isActive() || state.player.elevatorId),
   hasMovementFocus: () => document.activeElement === dom.canvas,
   policy: () => movementPolicy,
   fallbackInterval: () => movementTickMs,
@@ -1867,6 +1895,8 @@ const onAppMessage = createOnMessageHandler({
     ui.resetNavigation();
     movementInput.reset();
     state.player.occupyElevator(null);
+    elevatorControls.reset();
+    elevatorAudio.cleanupAll();
   },
   handleBuilderAuthoringResult: (message) => {
     if (!doorControls.handleAuthoringResult(message)) worldBuilderController.handleAuthoringResult(message);
@@ -1876,6 +1906,9 @@ const onAppMessage = createOnMessageHandler({
   handleTravelatorActionResult: (message) => worldBuilderController.travelators.handleActionResult(message),
   handleInclineAuthoringResult: (message) => worldBuilderController.inclines.handleAuthoringResult(message),
   handleInclineActionResult: (message) => worldBuilderController.inclines.handleActionResult(message),
+  handleElevatorAuthoringResult: (message) => worldBuilderController.elevators.handleAuthoringResult(message),
+  handleElevatorActionResult: (message) => worldBuilderController.elevators.handleActionResult(message),
+  handleElevatorMessage,
   handleRegionActionResult: (message) => worldBuilderController.handleRegionActionResult(message),
   handlePlatformActionResult: (message) => worldBuilderController.handlePlatformActionResult(message),
   handleAmbianceActionResult: (message) => worldBuilderController.handleAmbianceActionResult(message),
@@ -2063,15 +2096,28 @@ function openWorldBuilderCommand(): void {
   worldBuilderController.open();
 }
 
+function useElevator(elevatorId: string, secondary: boolean): void {
+  signaling.sendRegistered({ type: 'elevator_use', elevatorId, secondary });
+}
+
 function chooseDoorOrItem(secondary: boolean): boolean {
   const doors = state.session.doorActions.filter(door => !secondary || door.secondaryLabel);
-  if (!doors.length) return false;
+  const elevators = state.session.elevatorActions;
+  // A rider's Use acts on their car, like a door with nothing else to choose.
+  const riding = elevators.find(elevator => elevator.elevatorId === state.player.elevatorId);
+  if (riding) { useElevator(riding.elevatorId, secondary); return true; }
+  if (!doors.length && !elevators.length) return false;
   const items = getUsableInteractionItems(secondary);
-  if (doors.length === 1 && items.length === 0) {
+  if (doors.length === 1 && !elevators.length && items.length === 0) {
     doorControls.use(doors[0], secondary);
     return true;
   }
+  if (elevators.length === 1 && !doors.length && items.length === 0) {
+    useElevator(elevators[0].elevatorId, secondary);
+    return true;
+  }
   const options = [
+    ...elevators.map(elevator => ({ id: 'elevator/' + elevator.elevatorId, label: secondary ? elevator.secondaryLabel : elevator.label })),
     ...doors.map(door => ({ id: 'door/' + door.doorId, label: secondary ? door.secondaryLabel! : door.label })),
     ...items.map(item => ({id:'item/' + item.id, label:itemLabel(item)})),
   ];
@@ -2079,6 +2125,8 @@ function chooseDoorOrItem(secondary: boolean): boolean {
     onCancel:() => { ui.mode = 'normal'; },
     onSelect(id) {
       ui.mode = 'normal';
+      const elevator = elevators.find(candidate => 'elevator/' + candidate.elevatorId === id);
+      if (elevator) { useElevator(elevator.elevatorId, secondary); return; }
       const target = doors.find(d => 'door/' + d.doorId === id);
       if (target) { doorControls.use(target, secondary); return; }
       const item = items.find(candidate => 'item/' + candidate.id === id);
@@ -2283,6 +2331,7 @@ function escapeCommand(): void {
 }
 
 const mainModeCommandHandlers: Record<MainModeCommand, () => void> & Partial<Record<MainPaletteCommand, () => void>> = {
+  chooseElevatorFloor: () => elevatorControls.open(),
   climbUp: () => movementInput.requestClimb('up'),
   climbDown: () => movementInput.requestClimb('down'),
   editNickname: () => requestTextCommand('editNickname'),
@@ -2907,6 +2956,9 @@ function handleModeInput(input: ModeInput): void {
       worldBuilderInclineList: ({ code, key }) => worldBuilderController.inclines.handleList(code, key),
       worldBuilderInclineActions: ({ code, key }) => worldBuilderController.inclines.handleActions(code, key),
       worldBuilderInclineEdit: ({ code, key, ctrlKey }) => worldBuilderController.inclines.handleEdit(code, key, ctrlKey),
+      worldBuilderElevatorList: ({ code, key }) => worldBuilderController.elevators.handleList(code, key),
+      worldBuilderElevatorActions: ({ code, key }) => worldBuilderController.elevators.handleActions(code, key),
+      worldBuilderElevatorEdit: ({ code, key, ctrlKey }) => worldBuilderController.elevators.handleEdit(code, key, ctrlKey),
       worldBuilderPlatformList: ({ code, key }) => worldBuilderController.handlePlatformList(code, key),
       worldBuilderPlatformActions: ({ code, key }) => worldBuilderController.handlePlatformActions(code, key),
       worldBuilderPlatformEdit: ({ code, key, ctrlKey }) => worldBuilderController.handlePlatformEdit(code, key, ctrlKey),

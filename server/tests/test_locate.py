@@ -28,27 +28,15 @@ async def test_locate_user_ranks_connected_people_by_3d_distance(world):
 
 
 @pytest.mark.asyncio
-async def test_locate_uses_nearest_widget_edge_and_configured_elevator_stop(world):
+async def test_locate_uses_nearest_widget_edge(world):
     actor = world.join("Listener", x=5, y=5, z=40)
     service = world.server.item_service
     widget = service.default_item(actor, "widget")
     widget.x, widget.y, widget.z = 0, 0, 35
     widget.endX, widget.endY, widget.endZ = 4, 6, 42
     service.add_item(widget)
-    elevator = service.default_item(actor, "elevator")
-    elevator.x, elevator.y, elevator.z = 3, 4, 0
-    elevator.params["floorZs"] = [0, 40]
-    service.add_item(elevator)
     found = await request(world, actor, "item")
     assert (found.id, found.x, found.y, found.z) == (widget.id, 4, 5, 40)
-    widget.carrierId = actor.id
-    found = await request(world, actor, "item")
-    assert (found.id, found.x, found.y, found.z) == (elevator.id, 3, 4, 40)
     actor.z = 22
-    world.server.platform_service.platforms["second-floor"].teleportable = False
-    found = await request(world, actor, "item")
-    assert (found.id, found.z) == (elevator.id, 40)
-    service.remove_item(elevator.id)
-    widget.carrierId = None
     found = await request(world, actor, "item")
     assert (found.id, found.z) == (widget.id, 35)

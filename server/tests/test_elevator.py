@@ -1,4 +1,4 @@
-"""Floor, footprint, and elevator state-machine tests."""
+"""World Builder elevators: calls, doors, rides, sounds, authoring and conversion."""
 
 from __future__ import annotations
 
@@ -9,932 +9,742 @@ from pathlib import Path
 
 import pytest
 
-from app.item_service import ItemService
-from app.item_type_handlers import get_item_type_handler
-
-
-from app.models import (
-    BroadcastPositionPacket,
-    ItemActionResultPacket,
-    ItemElevatorStatusPacket,
-    ItemUpsertPacket,
-    ItemUseSoundPacket,
+from app.elevator_runtime import (
+    DOOR_CLOSE_SOUND_SECONDS,
+    DOOR_OPEN_SOUND_SECONDS,
+    set_elevator_membership,
 )
-from app.items.types.elevator.runtime import (
-    ELEVATOR_DOOR_CLOSE_SOUND_SECONDS,
-    ELEVATOR_DOOR_OPEN_SECONDS,
-    ELEVATOR_DOOR_OPEN_SOUND_SECONDS,
+from app.models import BroadcastPositionPacket, ItemUpsertPacket, WorldSoundPacket
+from app.protocol_models.builder import (
+    DoorActionsPacket,
+    ElevatorAuthoringResultPacket,
+    ElevatorUpsertPacket,
 )
+from app.protocol_models.spaces import (
+    Elevator,
+    ElevatorStop,
+    ElevatorPassengerPacket,
+    ElevatorPositionPacket,
+    ElevatorResultPacket,
+    ElevatorStatusPacket,
+)
+from app.world_restore import public_world
+from app.world_state import _checksums, _counts
+from .conftest import make_elevator, stop_at
 
 
-validate_update = get_item_type_handler("elevator").validate_update
+def runtime_of(world):
+    return world.server.elevator_runtime
 
 
-def test_elevator_single_square_occupies_both_floors(make_world) -> None:
-    """One elevator entity should expose its anchor square on both landings."""
+def current(world, elevator):
+    return world.server.elevator_service.elevators[elevator.id]
 
-    world = make_world(grid_size=41)
-    server = world.server
-    client = world.join("tester", x=10, y=10, z=0, client_id="u1")
-    elevator = server.item_service.default_item(client, "elevator")
-    elevator.z = 0
 
-    assert server.item_runtime.item_is_on_client_square(elevator, client)
-    client.z = 40
-    assert server.item_runtime.item_is_on_client_square(elevator, client)
+async def use(world, client, elevator, secondary: bool = False) -> None:
+    await world.server._handle_message(
+        client,
+        json.dumps(
+            {"type": "elevator_use", "elevatorId": elevator.id, "secondary": secondary}
+        ),
+    )
+
+
+async def choose(world, client, elevator, z: int) -> None:
+    await world.server._handle_message(
+        client,
+        json.dumps(
+            {
+                "type": "elevator_select_stop",
+                "elevatorId": elevator.id,
+                "stopId": stop_at(elevator, z),
+            }
+        ),
+    )
+
+
+def last_result(world, client) -> ElevatorResultPacket:
+    return world.transport.last_packet_of_type(client, ElevatorResultPacket)
+
+
+@pytest.fixture
+def no_cycle(world, monkeypatch):
+    """Keep the car's timed cycle from running so a test can step it."""
+    monkeypatch.setattr(runtime_of(world), "_restart_task", lambda _: None)
+
+
+@pytest.fixture
+def instant(monkeypatch):
+    """Finish every runtime wait at once, recording how long each would be."""
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    return waits
+
+
+# ----- calls, doors and boarding ---------------------------------------------
+
+
+async def test_use_opens_the_door_then_enters_and_exits(world, no_cycle):
+    observer = world.join("Observer", x=11, y=10, z=0)
+    client = world.join("Tester", x=10, y=10, z=0)
+    elevator = make_elevator(world.server, doorOpenSeconds=8.2)
+    live = runtime_of(world).live(elevator.id)
+
+    await use(world, client, elevator)
+    assert live.state == "opening" and live.doorOpen is False
+    assert client.elevator_id is None
+    sounds = world.transport.packets_of_type(observer, WorldSoundPacket)
+    assert [s.sound for s in sounds] == [
+        "/sounds/elevator_up.ogg",
+        "/sounds/elevator_open.ogg",
+    ]
+    assert all(s.acousticZoneId == "floor:0" and s.acousticPlan.z == 0 for s in sounds)
+
+    await use(world, client, elevator)
+    assert last_result(world, client).message == "The elevator door is opening."
+    live.state = "closing"
+    await use(world, client, elevator)
+    assert last_result(world, client).message == "The elevator door is closing."
+
+    live.state, live.doorOpen = "door_open", True
+    await use(world, client, elevator)
+    assert client.elevator_id == elevator.id
+    assert live.requestedStopIds == [stop_at(elevator, 40)]
+    assert last_result(world, client).message == (
+        "You enter Elevator. The door will close in 8.2 seconds."
+    )
+    events = world.transport.packets_of_type(client, ElevatorStatusPacket)
+    assert [e.event for e in events] == ["entered"]
+    presence = world.transport.last_packet_of_type(observer, BroadcastPositionPacket)
+    assert presence.acousticZoneId == f"elevator:{elevator.id}"
+
+    await use(world, client, elevator)
+    assert client.elevator_id is None
+    exit_presence = world.transport.last_packet_of_type(
+        observer, BroadcastPositionPacket
+    )
+    assert exit_presence.acousticZoneId == "floor:0"
+
+
+async def test_use_offer_follows_where_the_player_stands(world):
+    elevator = make_elevator(world.server)
+    client = world.join("Tester", x=10, y=10, z=0)
+    assert [t.elevatorId for t in runtime_of(world).available_actions(client)] == [
+        elevator.id
+    ]
     client.x = 11
-    assert not server.item_runtime.item_is_on_client_square(elevator, client)
+    assert runtime_of(world).available_actions(client) == []
+    await use(world, client, elevator)
+    assert not last_result(world, client).ok
+    assert runtime_of(world).live(elevator.id).state == "idle"
+    client.x, client.elevator_id = 30, elevator.id
+    assert runtime_of(world).available_actions(client)[0].elevatorId == elevator.id
 
 
-@pytest.mark.asyncio
-async def test_multi_stop_riders_choose_unique_fifo_destinations(world, monkeypatch):
+async def test_moving_to_a_stop_pushes_the_elevator_offer(world):
+    elevator = make_elevator(world.server)
+    client = world.join("Tester", x=11, y=10, z=0)
+    await world.server._send_welcome(client)
+    await world.server._handle_message(
+        client, json.dumps({"type": "move", "dx": -1, "dy": 0})
+    )
+    offers = world.transport.packets_of_type(client, DoorActionsPacket)
+    assert offers and offers[-1].elevators[0].elevatorId == elevator.id
+
+
+async def test_calls_queue_while_the_car_is_away_moving_or_closing(world, no_cycle):
+    ground = world.join("Ground", x=10, y=10, z=0)
+    second = world.join("Second", x=10, y=10, z=40)
+    elevator = make_elevator(world.server, landing=40)
+    live = runtime_of(world).live(elevator.id)
+
+    await use(world, ground, elevator)
+    assert live.state == "moving" and live.targetStopId == stop_at(elevator, 0)
+    await use(world, second, elevator)
+    assert live.requestedStopIds == [stop_at(elevator, 40)]
+
+    other = make_elevator(world.server, x=12, landing=0)
+    caller = world.join("Caller", x=12, y=10, z=40)
+    other_live = runtime_of(world).live(other.id)
+    other_live.state = "closing"
+    await use(world, caller, other)
+    assert other_live.state == "closing"
+    assert other_live.requestedStopIds == [stop_at(other, 40)]
+    assert last_result(world, caller).message == "You call Elevator."
+    assert runtime_of(world).live(elevator.id).state == "moving"
+
+
+async def test_away_call_waits_for_the_open_door(world, no_cycle):
+    caller = world.join("Caller", x=10, y=10, z=40)
+    elevator = make_elevator(world.server)
+    live = runtime_of(world).live(elevator.id)
+    live.state, live.doorOpen = "door_open", True
+    await use(world, caller, elevator)
+    assert live.state == "door_open" and live.targetStopId is None
+    assert live.requestedStopIds == [stop_at(elevator, 40)]
+
+
+async def test_riders_choose_unique_stops_in_order(world, no_cycle):
     rider = world.join("Rider", x=10, y=10, z=0)
     other = world.join("Other", x=10, y=10, z=0)
-    elevator = world.server.item_service.default_item(rider, "elevator")
-    elevator.params.update(floorZs=[0, 20, 40], doorOpen=True, state="door_open")
-    world.server.item_service.add_item(elevator)
-    monkeypatch.setattr(
-        world.server.item_runtime.runtimes["elevator"], "_restart_task", lambda _: None
-    )
-    runtime = world.server.item_runtime.runtimes["elevator"]
-    await runtime.use(rider, elevator)
-    await runtime.use(other, elevator)
-    assert elevator.params["requestedZs"] == []
-    await runtime.select_floor(rider, elevator, 40)
-    await runtime.select_floor(other, elevator, 20)
-    version = elevator.version
-    await runtime.select_floor(other, elevator, 40)
-    assert elevator.version == version
-    assert elevator.params["requestedZs"] == [40, 20]
-    assert runtime._next_destination(elevator, 0) == 40
-    assert runtime._next_destination(elevator, 40) == 20
+    elevator = make_elevator(world.server, heights=(0, 20, 40))
+    live = runtime_of(world).live(elevator.id)
+    live.state, live.doorOpen = "door_open", True
+    await use(world, rider, elevator)
+    await use(world, other, elevator)
+    assert live.requestedStopIds == []
+    await choose(world, rider, elevator, 40)
+    await choose(world, other, elevator, 20)
+    await choose(world, other, elevator, 40)
+    assert last_result(world, other).message == "That stop is already requested."
+    assert live.requestedStopIds == [stop_at(elevator, 40), stop_at(elevator, 20)]
     rider.elevator_id = None
-    await runtime.select_floor(rider, elevator, 0)
-    assert elevator.params["requestedZs"] == []
-    assert not world.transport.last_packet_of_type(rider, ItemActionResultPacket).ok
+    await choose(world, rider, elevator, 0)
+    assert not last_result(world, rider).ok
+    rider.elevator_id, rider.permissions = elevator.id, set()
+    await choose(world, rider, elevator, 0)
+    assert not last_result(world, rider).ok
+    assert live.requestedStopIds == [stop_at(elevator, 40), stop_at(elevator, 20)]
 
 
-@pytest.mark.asyncio
-async def test_away_call_does_not_depart_before_open_door_finishes(world):
-    caller = world.join("Caller", x=10, y=10, z=40)
-    elevator = world.server.item_service.default_item(caller, "elevator")
-    elevator.params.update(currentZ=0, doorOpen=True, state="door_open")
-    world.server.item_service.add_item(elevator)
-    await world.server.item_runtime.runtimes["elevator"].use(caller, elevator)
-    assert elevator.params["state"] == "door_open"
-    assert elevator.params["doorOpen"] is True
-    assert elevator.params["requestedZs"] == [40]
-    assert elevator.params["targetZ"] is None
+async def test_rider_cannot_leave_a_moving_or_opening_car(world, no_cycle):
+    client = world.join("Tester", x=10, y=10, z=20)
+    elevator = make_elevator(world.server)
+    set_elevator_membership(client, elevator.id)
+    live = runtime_of(world).live(elevator.id)
+    live.state, live.targetStopId = "moving", stop_at(elevator, 40)
+    await use(world, client, elevator)
+    assert last_result(world, client).message == "The elevator is moving."
+    live.state = "arriving"
+    await use(world, client, elevator)
+    assert last_result(world, client).message == "The elevator door is opening."
+    assert client.elevator_id == elevator.id
 
 
-@pytest.mark.asyncio
-async def test_open_air_exit_lands_on_highest_surface_and_carries_items(world):
+async def test_open_air_exit_lands_below_or_keeps_rider_aboard(world, no_cycle):
     rider = world.join("Rider", x=10, y=10, z=80)
     observer = world.join("Observer", x=11, y=10, z=40)
-    elevator = world.server.item_service.default_item(rider, "elevator")
-    elevator.params.update(
-        floorZs=[0, 80], currentZ=80, doorOpen=True, state="door_open"
-    )
-    world.server.item_service.add_item(elevator)
-    rider.elevator_id = elevator.id
+    elevator = make_elevator(world.server, heights=(0, 80), landing=80)
+    set_elevator_membership(rider, elevator.id)
     held = world.server.item_service.default_item(rider, "widget")
     held.carrierId = rider.id
     world.server.item_service.add_item(held)
-    await world.server.item_runtime.runtimes["elevator"].use(rider, elevator)
-    assert rider.z == held.z == 40
-    assert rider.elevator_id is None
+    live = runtime_of(world).live(elevator.id)
+    live.state, live.doorOpen = "door_open", True
+    await use(world, rider, elevator)
+    assert rider.z == held.z == 40 and rider.elevator_id is None
     packet = world.transport.last_packet_of_type(observer, BroadcastPositionPacket)
     assert packet.z == 40 and packet.acousticZoneId == "floor:40"
 
-
-@pytest.mark.asyncio
-async def test_open_air_exit_with_no_surface_keeps_rider_aboard(world):
-    rider = world.join("Rider", x=10, y=10, z=-20)
-    elevator = world.server.item_service.default_item(rider, "elevator")
-    elevator.params.update(
-        floorZs=[-20, 0], currentZ=-20, doorOpen=True, state="door_open"
-    )
-    world.server.item_service.add_item(elevator)
-    rider.elevator_id = elevator.id
-    await world.server.item_runtime.runtimes["elevator"].use(rider, elevator)
-    assert rider.z == -20 and rider.elevator_id == elevator.id
-    assert (
-        "no platform below"
-        in world.transport.last_packet_of_type(rider, ItemActionResultPacket).message
-    )
-
-
-@pytest.mark.asyncio
-async def test_travel_time_scales_with_distance_and_speed(world, monkeypatch):
-    rider = world.join("Rider")
-    elevator = world.server.item_service.default_item(rider, "elevator")
-    elevator.params["speed"] = 10
-    sleeps = []
-
-    async def record_sleep(seconds):
-        sleeps.append(seconds)
-
-    monkeypatch.setattr(asyncio, "sleep", record_sleep)
-    await world.server.item_runtime.runtimes["elevator"].advance_travel(elevator, 0, 40)
-    assert sum(sleeps) == pytest.approx(4)
-    sleeps.clear()
-    await world.server.item_runtime.runtimes["elevator"].advance_travel(
-        elevator, 40, -40
-    )
-    assert sum(sleeps) == pytest.approx(8)
-    sleeps.clear()
-    elevator.params["speed"] = 0.1
-    await world.server.item_runtime.runtimes["elevator"].advance_travel(elevator, 0, 1)
-    assert sleeps == [10]
-
-
-def test_open_air_recovery_uses_supported_landing_or_spawn(world):
-    rider = world.join("Rider", x=10, y=10, z=70)
-    elevator = world.server.item_service.default_item(rider, "elevator")
-    elevator.params.update(floorZs=[0, 80], currentZ=80)
-    world.server.item_service.add_item(elevator)
-    rider.elevator_id = elevator.id
-    runtime = world.server.item_runtime.runtimes["elevator"]
-    assert runtime.recovery_position(rider) == (10, 10, 40)
-    elevator.params["currentZ"] = -20
-    assert runtime.recovery_position(rider) == (0, 0, 0)
-    assert (rider.x, rider.y, rider.z) == (10, 10, 70)
-
-
-@pytest.mark.asyncio
-async def test_failed_trip_ejection_clears_browser_cabin_state(world):
-    rider = world.join("Rider", x=10, y=10, z=70)
-    elevator = world.server.item_service.default_item(rider, "elevator")
-    elevator.params.update(floorZs=[0, 80], currentZ=80, state="moving", targetZ=0)
-    world.server.item_service.add_item(elevator)
-    rider.elevator_id = elevator.id
-    await world.server.item_runtime.runtimes["elevator"]._return_to_idle(elevator.id)
-    assert rider.elevator_id is None and rider.z == 40
-    packet = world.transport.last_packet_of_type(rider, ItemElevatorStatusPacket)
-    assert packet.event == "exited" and packet.z == 40
-    assert "stopped unexpectedly" in packet.message
-
-
-@pytest.mark.asyncio
-async def test_arrival_sets_all_riders_before_exits_and_does_not_send_stale_arrival(
-    world,
-):
-    rider = world.join("Rider", x=10, y=10, z=20)
-    other = world.join("Other", x=10, y=10, z=20)
-    elevator = world.server.item_service.default_item(rider, "elevator")
-    elevator.params.update(currentZ=40, state="door_open", doorOpen=True)
-    world.server.item_service.add_item(elevator)
-    rider.elevator_id = other.elevator_id = elevator.id
-    held = world.server.item_service.default_item(rider, "widget")
-    held.carrierId = rider.id
-    world.server.item_service.add_item(held)
-    runtime = world.server.item_runtime.runtimes["elevator"]
-    original = runtime.callbacks.broadcast_item
-    exited = False
-
-    async def exit_during_broadcast(item):
-        nonlocal exited
-        if not exited:
-            exited = True
-            assert rider.z == other.z == held.z == 40
-            await runtime.use(rider, elevator)
-        await original(item)
-
-    runtime.callbacks = replace(runtime.callbacks, broadcast_item=exit_during_broadcast)
-    await runtime._move_occupants(elevator, 40)
-    await runtime._announce_arrival(elevator, 40)
-    events = world.transport.packets_of_type(rider, ItemElevatorStatusPacket)
-    assert [packet.event for packet in events] == ["exited"]
-    assert (
-        world.transport.last_packet_of_type(other, ItemElevatorStatusPacket).event
-        == "arrived"
-    )
-
-
-def test_same_xy_on_another_floor_is_not_the_same_item_square(make_world) -> None:
-    """Ordinary item occupancy should compare height as well as x and y."""
-
-    world = make_world(grid_size=41)
-    server = world.server
-    client = world.join("tester", x=10, y=10, z=40, client_id="u1")
-    item = server.item_service.default_item(client, "widget")
-    item.z = 0
-
-    assert not server.item_runtime.item_is_on_client_square(item, client)
-
-
-def test_elevator_timing_and_emitter_are_editable_but_runtime_state_is_not(
-    make_world,
-) -> None:
-    """Elevator edits should accept timing/audio without exposing runtime state."""
-
-    world = make_world(grid_size=41)
-    server = world.server
-    client = world.join("tester", x=10, y=10, z=0, client_id="u1")
-    elevator = server.item_service.default_item(client, "elevator")
-
-    params = validate_update(
-        elevator,
-        {
-            **elevator.params,
-            "directional": True,
-            "facing": 123.4,
-            "doorOpenSeconds": 8.25,
-            "speed": 12.34,
-            "emitRange": 12,
-            "emitVolume": 65,
-            "emitSoundSpeed": 40.5,
-            "emitSoundTempo": 62.5,
-            "emitInitialDelay": 1.2,
-            "emitLoopDelay": 3.4,
-            "emitEffects": [
-                {"effect": "echo", "value": 44.4, "amount": 50, "bypass": False}
-            ],
-            "emitSound": "elevator_motor.ogg",
-            "state": "moving",
-        },
-    )
-
-    assert {
-        key: params[key]
-        for key in (
-            "directional",
-            "facing",
-            "doorOpenSeconds",
-            "speed",
-            "emitRange",
-            "emitVolume",
-            "emitSoundSpeed",
-            "emitSoundTempo",
-            "emitInitialDelay",
-            "emitLoopDelay",
-            "emitEffects",
-            "emitSound",
-        )
-    } == {
-        "directional": True,
-        "facing": 123,
-        "doorOpenSeconds": 8.2,
-        "speed": 12.3,
-        "emitRange": 12,
-        "emitVolume": 65,
-        "emitSoundSpeed": 40.5,
-        "emitSoundTempo": 62.5,
-        "emitInitialDelay": 1.2,
-        "emitLoopDelay": 3.4,
-        "emitEffects": [
-            {"effect": "echo", "value": 44.4, "amount": 50, "bypass": False}
-        ],
-        "emitSound": "sounds/elevator_motor.ogg",
-    }
-    assert params["state"] == "idle"
+    low = world.join("Low", x=12, y=10, z=-20)
+    pit = make_elevator(world.server, x=12, heights=(-20, -60), landing=-20)
+    set_elevator_membership(low, pit.id)
+    pit_live = runtime_of(world).live(pit.id)
+    pit_live.state, pit_live.doorOpen = "door_open", True
+    await use(world, low, pit)
+    assert low.z == -20 and low.elevator_id == pit.id
+    assert "no platform below" in last_result(world, low).message
 
 
 @pytest.mark.parametrize(
-    ("key", "value"),
+    ("landing", "state", "target", "expected"),
     [
-        ("doorOpenSeconds", -0.1),
-        ("doorOpenSeconds", 300.1),
-        ("speed", "not a number"),
-    ],
-)
-def test_elevator_rejects_invalid_editable_durations(
-    make_world, key: str, value: object
-) -> None:
-    """Editable elevator timing must remain finite and within its UI range."""
-
-    world = make_world(grid_size=41)
-    server = world.server
-    client = world.join("tester", x=10, y=10, z=0, client_id="u1")
-    elevator = server.item_service.default_item(client, "elevator")
-
-    with pytest.raises(ValueError):
-        validate_update(elevator, {**elevator.params, key: value})
-
-
-@pytest.mark.parametrize(
-    ("params", "expected"),
-    [
+        (0, "door_open", None, "Elevator is on Ground floor, door open."),
+        (40, "idle", None, "Elevator is on Second floor, door closed."),
         (
-            {"currentZ": 0, "state": "door_open", "doorOpen": True},
-            "Elevator is on Ground floor, door open.",
-        ),
-        (
-            {"currentZ": 40, "state": "idle", "doorOpen": False},
-            "Elevator is on Second floor, door closed.",
-        ),
-        (
-            {"currentZ": 0, "targetZ": 40, "state": "moving"},
+            0,
+            "moving",
+            40,
             "Elevator is headed to Second floor, traveling up, from Ground floor.",
         ),
         (
-            {"currentZ": 40, "targetZ": 0, "state": "moving"},
+            40,
+            "moving",
+            0,
             "Elevator is headed to Ground floor, traveling down, from Second floor.",
         ),
     ],
 )
-def test_elevator_secondary_use_reports_simple_car_state(
-    make_world, params: dict[str, object], expected: str
-) -> None:
-    """Secondary use should report only landing/door or destination/direction."""
-
-    world = make_world(grid_size=41)
-    server = world.server
-    client = world.join("tester", x=10, y=10, z=0, client_id="u1")
-    elevator = server.item_service.default_item(client, "elevator")
-    elevator.params.update(params)
-
-    assert server.item_runtime.runtimes["elevator"].status(elevator) == expected
+async def test_secondary_use_reports_the_car(world, landing, state, target, expected):
+    client = world.join("Tester", x=10, y=10, z=landing)
+    elevator = make_elevator(world.server, landing=landing)
+    live = runtime_of(world).live(elevator.id)
+    live.state, live.doorOpen = state, state == "door_open"
+    live.targetStopId = stop_at(elevator, target) if target is not None else None
+    await use(world, client, elevator, secondary=True)
+    assert last_result(world, client).message == expected
 
 
-@pytest.mark.asyncio
-async def test_elevator_opens_then_second_use_enters(
-    make_world,
-) -> None:
-    """A present elevator should reject boarding until its opening sound ends."""
-
-    world = make_world(grid_size=41)
-    server, transport = world.server, world.transport
-    observer = world.join("observer", x=11, y=10, z=0)
-    client = world.join("tester", x=10, y=10, z=0, client_id="u1")
-    elevator = server.item_service.default_item(client, "elevator")
-    elevator.z = 0
-    server.item_service.add_item(elevator)
-
-    await server.item_runtime.runtimes["elevator"].use(client, elevator)
-    assert elevator.params["state"] == "opening"
-    assert elevator.params["doorOpen"] is False
-    assert client.elevator_id is None
-    door_packets = transport.packets_of_type(observer, ItemUseSoundPacket)
-    door_sounds = [packet.sound for packet in door_packets]
-    assert door_sounds == [
-        "/sounds/elevator_up.ogg",
-        "/sounds/elevator_open.ogg",
-    ]
-    assert all(packet.acousticZoneId == "floor:0" for packet in door_packets)
-    assert all(
-        packet.acousticAdmission == "accepted" and packet.acousticPlan.z == 0
-        for packet in door_packets
-    )
-    opening_index = next(
-        index
-        for index, packet in enumerate(transport.packets_to(observer))
-        if isinstance(packet, ItemUpsertPacket)
-        and packet.item.params["state"] == "opening"
-    )
-    first_sound_index = next(
-        index
-        for index, packet in enumerate(transport.packets_to(observer))
-        if isinstance(packet, ItemUseSoundPacket)
-    )
-    assert opening_index < first_sound_index
-
-    await server.item_runtime.runtimes["elevator"].use(client, elevator)
-    assert client.elevator_id is None
-    result = transport.last_packet_of_type(client, ItemActionResultPacket)
-    assert result.message == "The elevator door is opening."
-
-    elevator.params["state"] = "closing"
-    await server.item_runtime.runtimes["elevator"].use(client, elevator)
-    assert client.elevator_id is None
-    result = transport.last_packet_of_type(client, ItemActionResultPacket)
-    assert result.message == "The elevator door is closing."
-
-    elevator.params["state"] = "door_open"
-    elevator.params["doorOpen"] = True
-    elevator.params["doorOpenSeconds"] = 8.2
-    await server.item_runtime.runtimes["elevator"].use(client, elevator)
-    assert client.elevator_id == elevator.id
-    assert elevator.params["requestedZs"] == [40]
-    assert any(
-        packet.event == "entered"
-        for packet in transport.packets_of_type(client, ItemElevatorStatusPacket)
-    )
-    presence = transport.last_packet_of_type(observer, BroadcastPositionPacket)
-    assert presence.acousticZoneId == f"elevator:{elevator.id}"
-    result = transport.last_packet_of_type(client, ItemActionResultPacket)
-    assert result.message == "You enter Elevator. The door will close in 8.2 seconds."
-
-    await server.item_runtime.runtimes["elevator"].use(client, elevator)
-    assert client.elevator_id is None
-    exit_presence = transport.last_packet_of_type(observer, BroadcastPositionPacket)
-    assert exit_presence.acousticZoneId == "floor:0"
-
-    await server.item_runtime.runtimes["elevator"].cancel(elevator.id)
+async def test_independent_cars_keep_their_own_state(world, no_cycle):
+    client = world.join("Tester", x=10, y=10, z=0)
+    first = make_elevator(world.server)
+    second = make_elevator(world.server, x=20, y=20)
+    await use(world, client, first)
+    assert runtime_of(world).live(first.id).state == "opening"
+    assert runtime_of(world).live(second.id).state == "idle"
 
 
-@pytest.mark.asyncio
-async def test_absent_elevator_is_called_and_moving_calls_are_queued(
-    make_world,
-) -> None:
-    """A landing use should call an absent car and queue a later opposite call."""
-
-    world = make_world(grid_size=41)
-    server = world.server
-    ground_client = world.join("ground", x=10, y=10, z=0, client_id="ground")
-    second_client = world.join("second", x=10, y=10, z=40, client_id="second")
-    elevator = server.item_service.default_item(ground_client, "elevator")
-    elevator.params["currentZ"] = 40
-    server.item_service.add_item(elevator)
-
-    await server.item_runtime.runtimes["elevator"].use(ground_client, elevator)
-    assert elevator.params["state"] == "moving"
-    assert elevator.params["targetZ"] == 0
-    assert ground_client.elevator_id is None
-
-    await server.item_runtime.runtimes["elevator"].use(second_client, elevator)
-    assert elevator.params["requestedZs"] == [40]
-
-    await server.item_runtime.runtimes["elevator"].cancel(elevator.id)
-
-
-@pytest.mark.asyncio
-async def test_opposite_landing_call_is_queued_while_door_is_closing(
-    make_world,
-) -> None:
-    """A closing door should block traversal without dropping an away-floor call."""
-
-    world = make_world(grid_size=41)
-    server, transport = world.server, world.transport
-    client = world.join("tester", x=10, y=10, z=40, client_id="u1")
-    elevator = server.item_service.default_item(client, "elevator")
-    elevator.params.update({"currentZ": 0, "state": "closing", "doorOpen": False})
-    server.item_service.add_item(elevator)
-
-    await server.item_runtime.runtimes["elevator"].use(client, elevator)
-
-    assert client.elevator_id is None
-    assert elevator.params["state"] == "closing"
-    assert elevator.params["requestedZs"] == [40]
-    result = transport.packets_of_type(client, ItemActionResultPacket)[0]
-    assert result.message == "You call Elevator."
+@pytest.mark.parametrize(
+    ("queue", "direction"),
+    [([], "up"), ([20, -10, 40], "down"), ([40, -10], "up")],
+)
+async def test_middle_stop_chime_follows_the_next_request(
+    world, no_cycle, queue, direction
+):
+    client = world.join("Tester", x=10, y=10, z=20)
+    elevator = make_elevator(world.server, heights=(-10, 20, 40), landing=20)
+    rider = world.join("Rider", x=10, y=10, z=20)
+    set_elevator_membership(rider, elevator.id)
+    live = runtime_of(world).live(elevator.id)
+    live.requestedStopIds = [stop_at(elevator, z) for z in queue]
+    await use(world, client, elevator)
+    for listener in (client, rider):
+        sounds = world.transport.packets_of_type(listener, WorldSoundPacket)
+        assert [s.sound for s in sounds] == [
+            f"/sounds/elevator_{direction}.ogg",
+            "/sounds/elevator_open.ogg",
+        ]
+        # Riders hear the chime and the door in the cabin, unmuffled by its door.
+        zone = f"elevator:{elevator.id}" if listener is rider else "floor:20"
+        assert [s.acousticZoneId for s in sounds] == [zone, zone]
+    assert live.requestedStopIds == [stop_at(elevator, z) for z in queue]
 
 
-@pytest.mark.asyncio
-async def test_multiple_elevators_keep_independent_state(
-    make_world,
-) -> None:
-    """Using one elevator must not mutate another elevator object."""
-
-    world = make_world(grid_size=41)
-    server = world.server
-    client = world.join("tester", x=10, y=10, z=0, client_id="u1")
-    first = server.item_service.default_item(client, "elevator")
-    second = server.item_service.default_item(client, "elevator")
-    second.x = 20
-    second.y = 20
-    server.item_service.add_item(first)
-    server.item_service.add_item(second)
-
-    await server.item_runtime.runtimes["elevator"].use(client, first)
-
-    assert first.params["state"] == "opening"
-    assert first.params["doorOpen"] is False
-    assert second.params["doorOpen"] is False
-    assert second.params["state"] == "idle"
-
-    await server.item_runtime.runtimes["elevator"].cancel(first.id)
+# ----- the timed cycle ---------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_elevator_arrival_moves_rider_and_carried_item(
-    make_world,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Arrival should move the rider and held item to the destination floor."""
+async def test_trip_moves_riders_and_carried_items_without_item_packets(world, instant):
+    observer = world.join("Observer", x=11, y=10, z=40)
+    client = world.join("Tester", x=10, y=10, z=0)
+    elevator = make_elevator(world.server)
+    set_elevator_membership(client, elevator.id)
+    held = []
+    for _ in range(3):
+        item = world.server.item_service.default_item(client, "widget")
+        item.carrierId = client.id
+        world.server.item_service.add_item(item)
+        held.append(item)
+    live = runtime_of(world).live(elevator.id)
+    live.state, live.targetStopId = "moving", stop_at(elevator, 40)
 
-    world = make_world(grid_size=41)
-    server, transport = world.server, world.transport
-    observer = world.join("observer", x=11, y=10, z=40)
-    client = world.join(
-        "tester", x=10, y=10, z=0, elevator_id="elevator-1", client_id="u1"
-    )
-    elevator = server.item_service.default_item(client, "elevator")
-    elevator.id = "elevator-1"
-    elevator.z = 0
-    elevator.params.update(
-        {
-            "currentZ": 0,
-            "targetZ": 40,
-            "state": "moving",
-            "doorOpen": False,
-            "requestedZs": [],
-        }
-    )
-    server.item_service.add_item(elevator)
-    carried = server.item_service.default_item(client, "widget")
-    carried.carrierId = client.id
-    server.item_service.add_item(carried)
-    carried_two = server.item_service.default_item(client, "widget")
-    carried_two.carrierId = client.id
-    server.item_service.add_item(carried_two)
+    await runtime_of(world).run_cycle(elevator.id)
 
-    sleeps: list[tuple[float, str]] = []
-
-    async def immediate_sleep(seconds: float) -> None:
-        sleeps.append((seconds, str(elevator.params["state"])))
-        return None
-
-    monkeypatch.setattr(asyncio, "sleep", immediate_sleep)
-
-    await server.item_runtime.runtimes["elevator"].run_cycle(elevator.id)
-
-    assert elevator.params["currentZ"] == 40
-    assert elevator.params["state"] == "idle"
-    assert client.z == 40
-    assert client.elevator_id == elevator.id
-    assert carried.z == 40
-    assert carried_two.z == 40
+    assert current(world, elevator).landingStopId == stop_at(elevator, 40)
+    assert live.state == "idle"
+    assert client.z == 40 and client.elevator_id == elevator.id
+    assert all(item.z == 40 for item in held)
+    assert not world.transport.packets_of_type(observer, ItemUpsertPacket)
+    late = world.join("Late", x=12, y=10, z=40)
+    await world.server._send_welcome(late)
+    snapshot = {i["id"]: i for i in public_world(world.server)["items"]}
+    assert all(snapshot[item.id]["z"] == 40 for item in held)
     arrival = next(
-        packet
-        for packet in transport.packets_of_type(client, ItemElevatorStatusPacket)
-        if packet.event == "arrived"
+        p
+        for p in world.transport.packets_of_type(client, ElevatorStatusPacket)
+        if p.event == "arrived"
     )
     assert arrival.message == "Elevator arrives on Second floor. The door opens."
-    elevator_sounds = transport.packets_of_type(observer, ItemUseSoundPacket)
-    assert [packet.sound for packet in elevator_sounds] == [
+    sounds = world.transport.packets_of_type(observer, WorldSoundPacket)
+    assert [s.sound for s in sounds] == [
         "/sounds/elevator_down.ogg",
         "/sounds/elevator_open.ogg",
         "/sounds/elevator_close.ogg",
     ]
     assert all(
-        packet.acousticAdmission == "accepted" and packet.acousticPlan.z == 40
-        for packet in elevator_sounds
+        (s.x, s.y, s.z, s.acousticZoneId) == (10, 10, 40, "floor:40") for s in sounds
     )
-    assert (ELEVATOR_DOOR_OPEN_SOUND_SECONDS, "arriving") in sleeps
-    assert (ELEVATOR_DOOR_OPEN_SECONDS, "door_open") in sleeps
-    assert (ELEVATOR_DOOR_CLOSE_SOUND_SECONDS, "closing") in sleeps
-    close_index = sleeps.index((ELEVATOR_DOOR_CLOSE_SOUND_SECONDS, "closing"))
-    assert all(state == "moving" for _, state in sleeps[close_index + 1 :])
-    rider_packets = transport.packets_to(client)
-    landing_position = next(
-        packet
-        for packet in rider_packets
-        if isinstance(packet, BroadcastPositionPacket)
-        and packet.id == client.id
-        and packet.z == 40
+    assert DOOR_OPEN_SOUND_SECONDS in instant and DOOR_CLOSE_SOUND_SECONDS in instant
+    packets = world.transport.packets_to(client)
+    landing = next(
+        p for p in packets if isinstance(p, BroadcastPositionPacket) and p.z == 40
     )
-    chime, door, _ = transport.packets_of_type(client, ItemUseSoundPacket)
-    assert (
-        rider_packets.index(landing_position)
-        < rider_packets.index(chime)
-        < rider_packets.index(door)
-        < rider_packets.index(arrival)
-    )
-    assert chime.acousticZoneId == f"elevator:{elevator.id}"
-    assert door.acousticZoneId == "floor:40"
-    for sound in elevator_sounds:
-        assert (sound.x, sound.y, sound.z) == (10, 10, 40)
-        assert sound.acousticZoneId == "floor:40"
+    chime = next(p for p in packets if isinstance(p, WorldSoundPacket))
+    assert packets.index(landing) < packets.index(chime) < packets.index(arrival)
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("queue", "direction"),
-    [([], "up"), ([20, 999, -10, 40], "down"), ([40, -10], "up")],
-)
-async def test_middle_stop_opening_chime(world, monkeypatch, queue, direction) -> None:
-    """Hear the next trip or the default chime without consuming a request."""
-    client = world.join("tester", x=10, y=10, z=20)
-    elevator = world.server.item_service.default_item(client, "elevator")
-    elevator.params.update(floorZs=[-10, 20, 40], currentZ=20, requestedZs=queue.copy())
-    rider = world.join("rider", x=10, y=10, z=20, elevator_id=elevator.id)
-    runtime = world.server.item_runtime.runtimes["elevator"]
-    monkeypatch.setattr(runtime, "_restart_task", lambda _: None)
-
-    await runtime.use(client, elevator)
-
-    for listener in (client, rider):
-        sounds = world.transport.packets_of_type(listener, ItemUseSoundPacket)
-        assert [packet.sound for packet in sounds] == [
-            f"/sounds/elevator_{direction}.ogg",
-            "/sounds/elevator_open.ogg",
-        ]
-        expected_zone = f"elevator:{elevator.id}" if listener is rider else "floor:20"
-        assert [packet.acousticZoneId for packet in sounds] == [
-            expected_zone,
-            "floor:20",
-        ]
-    assert elevator.params["requestedZs"] == queue
+async def test_travel_time_follows_distance_and_speed(world, instant):
+    elevator = make_elevator(world.server, heights=(-40, 0, 40), speed=10)
+    runtime = runtime_of(world)
+    stops = {s.z: s for s in elevator.stops}
+    await runtime._travel(elevator, stops[0], stops[40])
+    assert sum(instant) == pytest.approx(4)
+    instant.clear()
+    await runtime._travel(elevator, stops[40], stops[-40])
+    assert sum(instant) == pytest.approx(8)
 
 
-@pytest.mark.asyncio
-async def test_elevator_waits_for_closing_sound_before_travel(
-    make_world,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The runtime must not begin car movement until the closing clip finishes."""
+async def test_door_timing_uses_the_elevators_settings(world, instant):
+    elevator = make_elevator(world.server, doorOpenSeconds=7.5)
+    live = runtime_of(world).live(elevator.id)
+    live.state, live.doorOpen = "door_open", True
+    await runtime_of(world).run_cycle(elevator.id)
+    assert instant[:2] == [7.5, DOOR_CLOSE_SOUND_SECONDS]
+    assert live.state == "idle"
 
-    world = make_world(grid_size=41)
-    server, transport = world.server, world.transport
-    client = world.join("tester", x=10, y=10, z=0, client_id="u1")
-    elevator = server.item_service.default_item(client, "elevator")
-    elevator.params.update(
-        {
-            "state": "closing",
-            "doorOpen": False,
-            "requestedZs": [40],
-        }
-    )
-    server.item_service.add_item(elevator)
-    completed_sleeps: list[float] = []
-    travel_started = False
 
-    async def immediate_sleep(seconds: float) -> None:
-        completed_sleeps.append(seconds)
+async def test_closing_sound_finishes_before_travel(world, instant, monkeypatch):
+    elevator = make_elevator(world.server)
+    live = runtime_of(world).live(elevator.id)
+    live.state = "closing"
+    live.requestedStopIds = [stop_at(elevator, 40)]
 
-    async def stop_at_travel(
-        _item: object, _origin_z: int, _destination_z: int
-    ) -> None:
-        nonlocal travel_started
-        travel_started = True
-        assert completed_sleeps == [ELEVATOR_DOOR_CLOSE_SOUND_SECONDS]
+    async def stop_at_travel(*_args) -> None:
+        assert instant == [DOOR_CLOSE_SOUND_SECONDS]
         raise asyncio.CancelledError
 
-    monkeypatch.setattr(asyncio, "sleep", immediate_sleep)
-    monkeypatch.setattr(
-        server.item_runtime.runtimes["elevator"], "advance_travel", stop_at_travel
-    )
-
-    await server.item_runtime.runtimes["elevator"].run_cycle(elevator.id)
-
-    assert travel_started is True
-    assert elevator.params["state"] == "moving"
-    assert transport.packets_of_type(client, ItemUseSoundPacket) == []
+    monkeypatch.setattr(runtime_of(world), "_travel", stop_at_travel)
+    await runtime_of(world).run_cycle(elevator.id)
+    assert live.state == "moving"
 
 
-@pytest.mark.asyncio
-async def test_editable_elevator_durations_drive_runtime_timing(
-    make_world,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Door dwell and floor travel should use each elevator's editable values."""
+@pytest.mark.parametrize(("origin", "destination"), [(0, 80), (80, 0)])
+async def test_passing_car_is_heard_at_its_height_without_moving_its_landing(
+    world, instant, origin, destination
+):
+    from app.models import WorldAcousticsPacket
 
-    world = make_world(grid_size=41)
-    server = world.server
-    client = world.join("tester", x=10, y=10, z=0, client_id="u1")
-    elevator = server.item_service.default_item(client, "elevator")
-    elevator.params.update(
-        {
-            "state": "door_open",
-            "doorOpen": True,
-            "doorOpenSeconds": 7.5,
-            "speed": 1.25,
-        }
-    )
-    server.item_service.add_item(elevator)
-    sleeps: list[float] = []
-
-    async def immediate_sleep(seconds: float) -> None:
-        sleeps.append(seconds)
-
-    monkeypatch.setattr(asyncio, "sleep", immediate_sleep)
-
-    await server.item_runtime.runtimes["elevator"].run_cycle(elevator.id)
-    assert sleeps[:2] == [7.5, ELEVATOR_DOOR_CLOSE_SOUND_SECONDS]
-
-    sleeps.clear()
-    await server.item_runtime.runtimes["elevator"].advance_travel(elevator, 0, 0)
-    assert sleeps == [0.0]
-
-
-@pytest.mark.asyncio
-async def test_stopped_rider_waits_for_reopened_door_before_exiting(
-    make_world,
-) -> None:
-    """A rider should remain inside until a stopped car finishes reopening."""
-
-    world = make_world(grid_size=41)
-    server, transport = world.server, world.transport
-    observer = world.join("observer", x=11, y=10, z=40)
-    client = world.join(
-        "tester", x=10, y=10, z=40, elevator_id="elevator-1", client_id="u1"
-    )
-    elevator = server.item_service.default_item(client, "elevator")
-    elevator.id = "elevator-1"
-    elevator.params["currentZ"] = 40
-    server.item_service.add_item(elevator)
-
-    await server.item_runtime.runtimes["elevator"].use(client, elevator)
-
-    assert client.elevator_id == elevator.id
-    assert elevator.params["state"] == "opening"
-    assert elevator.params["doorOpen"] is False
-    assert not any(
-        packet.event == "exited"
-        for packet in transport.packets_of_type(client, ItemElevatorStatusPacket)
-    )
-    door_packets = transport.packets_of_type(observer, ItemUseSoundPacket)
-    door_sounds = [packet.sound for packet in door_packets]
-    assert door_sounds == [
-        "/sounds/elevator_down.ogg",
-        "/sounds/elevator_open.ogg",
-    ]
-    assert all(
-        packet.acousticAdmission == "accepted" and packet.acousticPlan.z == 40
-        for packet in door_packets
-    )
-
-    await server.item_runtime.runtimes["elevator"].use(client, elevator)
-    assert client.elevator_id == elevator.id
-
-    elevator.params["state"] = "door_open"
-    elevator.params["doorOpen"] = True
-    await server.item_runtime.runtimes["elevator"].use(client, elevator)
-    assert client.elevator_id is None
-    assert any(
-        packet.event == "exited"
-        for packet in transport.packets_of_type(client, ItemElevatorStatusPacket)
-    )
-
-    await server.item_runtime.runtimes["elevator"].cancel(elevator.id)
-
-
-@pytest.mark.asyncio
-async def test_rider_gets_accurate_status_while_elevator_moves_or_arrives(
-    make_world,
-) -> None:
-    """A rider must remain in the car until it reaches a landing."""
-
-    world = make_world(grid_size=41)
-    server, transport = world.server, world.transport
-    client = world.join(
-        "tester", x=10, y=10, z=20, elevator_id="elevator-1", client_id="u1"
-    )
-    elevator = server.item_service.default_item(client, "elevator")
-    elevator.id = "elevator-1"
-    elevator.params.update({"state": "moving", "targetZ": 40})
-    server.item_service.add_item(elevator)
-
-    await server.item_runtime.runtimes["elevator"].use(client, elevator)
-
-    assert client.elevator_id == elevator.id
-    assert not any(
-        packet.event == "exited"
-        for packet in transport.packets_of_type(client, ItemElevatorStatusPacket)
-    )
-    result = transport.packets_of_type(client, ItemActionResultPacket)[0]
-    assert result.message == "The elevator is moving."
-
-    elevator.params["state"] = "arriving"
-    await server.item_runtime.runtimes["elevator"].use(client, elevator)
-    result = transport.packets_of_type(client, ItemActionResultPacket)[-1]
-    assert result.message == "The elevator door is opening."
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("origin_z", "destination_z", "first_height", "last_height"),
-    [(0, 40, 2, 38), (40, 0, 38, 2)],
-)
-async def test_elevator_travel_height_progresses_between_acoustic_floors(
-    make_world,
-    monkeypatch: pytest.MonkeyPatch,
-    origin_z: int,
-    destination_z: int,
-    first_height: int,
-    last_height: int,
-) -> None:
-    """Travel should progressively move riders without publishing either landing."""
-
-    world = make_world(grid_size=41)
-    server, transport = world.server, world.transport
-    observer = world.join("observer", x=40, y=40)
-    client = world.join(
-        "tester", x=10, y=10, z=origin_z, elevator_id="elevator-1", client_id="u1"
-    )
-    elevator = server.item_service.default_item(client, "elevator")
-    elevator.id = "elevator-1"
-    elevator.params["currentZ"] = origin_z
-    server.item_service.add_item(elevator)
-
-    async def immediate_sleep(_seconds: float) -> None:
-        return None
-
-    monkeypatch.setattr(asyncio, "sleep", immediate_sleep)
-
-    await server.item_runtime.runtimes["elevator"].advance_travel(
-        elevator, origin_z, destination_z
-    )
-
+    rider = world.join("Rider", x=10, y=10, z=origin)
+    listener = world.join("Listener", x=12, y=10, z=40)
+    await world.server._send_welcome(listener)
+    elevator = make_elevator(world.server, heights=(0, 40, 80), landing=origin)
+    set_elevator_membership(rider, elevator.id)
+    stops = {s.z: s for s in elevator.stops}
+    await runtime_of(world)._travel(elevator, stops[origin], stops[destination])
     heights = [
-        packet.z
-        for packet in transport.packets_of_type(observer, BroadcastPositionPacket)
+        p.z for p in world.transport.packets_of_type(rider, ElevatorPositionPacket)
     ]
-    assert heights[0] == first_height
-    assert heights[-1] == last_height
-    assert len(set(heights)) == len(heights)
-    assert all(
-        next_height > height if destination_z > origin_z else next_height < height
-        for height, next_height in zip(heights, heights[1:])
+    assert heights == sorted(heights, reverse=destination < origin)
+    assert any(abs(z - 40) <= 2 for z in heights) and rider.z == heights[-1]
+    assert current(world, elevator).landing.z == origin
+    assert world.server.elevator_service.dump_state()[0]["landingStopId"] == (
+        stop_at(elevator, origin)
     )
-    assert len(heights) > 2
-    assert client.z == heights[-1]
-    status_heights = [
-        packet.z
-        for packet in transport.packets_of_type(client, ItemElevatorStatusPacket)
-        if packet.event == "moving"
+    cabins = [
+        source
+        for packet in world.transport.packets_of_type(listener, WorldAcousticsPacket)
+        for source in packet.upserts
+        if source.id == f"elevator:{elevator.id}:cabin"
     ]
-    assert status_heights == heights
-    assert [
-        packet.z
-        for packet in transport.packets_of_type(client, BroadcastPositionPacket)
-    ] == heights
-    assert not transport.packets_of_type(observer, ItemUpsertPacket)
-    assert elevator.z == origin_z
+    assert any(abs(source.z - 40) <= 2 for source in cabins)
+    assert cabins[-1].barriers[0].soundTransmission == 0.25
 
 
-def test_disconnecting_rider_returns_to_last_landing(make_world) -> None:
-    """An unfinished trip must never persist an intermediate elevator height."""
-
-    world = make_world(grid_size=41)
-    server = world.server
-    client = world.join(
-        "tester", x=10, y=10, z=20, elevator_id="elevator-1", client_id="u1"
+async def test_late_join_samples_the_door_phase(world, no_cycle):
+    rider = world.join("Rider", x=10, y=10, z=0)
+    runtime = runtime_of(world)
+    clock = [10000]
+    runtime.callbacks = runtime.callbacks.__class__(
+        **{**runtime.callbacks.__dict__, "now_ms": lambda: clock[0]}
     )
-    elevator = server.item_service.default_item(client, "elevator")
-    elevator.id = "elevator-1"
-    elevator.params["currentZ"] = 0
-    elevator.params["state"] = "moving"
-    server.item_service.add_item(elevator)
-
-    server.item_runtime.runtimes["elevator"].restore_rider_to_landing(client)
-
-    assert (client.x, client.y, client.z) == (10, 10, 0)
-    assert client.elevator_id is None
+    elevator = make_elevator(world.server)
+    await use(world, rider, elevator)
+    clock[0] += 1200
+    phase = public_world(world.server)["elevators"][0]["live"]["acousticPhase"]
+    assert phase == dict(id=10000, state="opening", elapsedMs=1200, durationMs=2563.107)
 
 
-def test_persisted_elevator_resets_to_resting_state(tmp_path: Path) -> None:
-    """A restart should not leave an elevator stuck in an unfinished timer state."""
+async def test_failed_cycle_parks_the_car_and_lands_riders(world):
+    rider = world.join("Rider", x=10, y=10, z=70)
+    elevator = make_elevator(world.server, heights=(0, 80), landing=80)
+    set_elevator_membership(rider, elevator.id)
+    runtime_of(world).live(elevator.id).state = "moving"
+    await runtime_of(world)._return_to_idle(elevator.id)
+    assert rider.elevator_id is None and rider.z == 40
+    packet = world.transport.last_packet_of_type(rider, ElevatorStatusPacket)
+    assert packet.event == "exited" and "stopped unexpectedly" in packet.message
+    assert runtime_of(world).live(elevator.id).state == "idle"
 
-    state_file = tmp_path / "items.json"
-    state_file.write_text(
-        json.dumps(
-            [
-                {
-                    "id": "elevator-1",
-                    "type": "elevator",
-                    "title": "Elevator",
-                    "x": 10,
-                    "y": 10,
-                    "z": 20,
-                    "createdBy": "u1",
-                    "createdAt": 1,
-                    "updatedAt": 2,
-                    "version": 3,
-                    "params": {
-                        "floorZs": [0, 40],
-                        "currentZ": 0,
-                        "targetZ": 40,
-                        "requestedZs": [40],
-                        "state": "moving",
-                        "doorOpen": False,
-                    },
-                }
-            ]
+
+async def test_passenger_notices_reach_the_cabin_and_doorway_once(world, no_cycle):
+    rider = world.join("Rider", x=10, y=10, z=0)
+    cabin = world.join("Cabin", x=10, y=10, z=0)
+    landing = world.join("Landing", x=30, y=10, z=0)
+    far = world.join("Far", x=31, y=10, z=0)
+    below = world.join("Below", x=10, y=10, z=40)
+    elevator = make_elevator(world.server)
+    set_elevator_membership(cabin, elevator.id)
+    live = runtime_of(world).live(elevator.id)
+    live.state, live.doorOpen = "door_open", True
+    await use(world, rider, elevator)
+    await use(world, rider, elevator)
+    for listener in (cabin, landing):
+        notices = world.transport.packets_of_type(listener, ElevatorPassengerPacket)
+        assert [n.message for n in notices] == [
+            "Rider entered Elevator.",
+            "Rider left Elevator.",
+        ]
+    for listener in (rider, far, below):
+        assert not world.transport.packets_of_type(listener, ElevatorPassengerPacket)
+
+
+# ----- disconnect, saving and restore -----------------------------------------
+
+
+async def test_disconnecting_rider_is_saved_at_the_last_landing(world, monkeypatch):
+    rider = world.join("Rider", x=10, y=10, z=60, facing_deg=225)
+    elevator = make_elevator(world.server, heights=(0, 60), landing=60)
+    set_elevator_membership(rider, elevator.id)
+    saved = []
+    monkeypatch.setattr(
+        world.server.auth_service, "set_last_position", lambda *a: saved.append(a)
+    )
+    world.server._persist_client_position(rider, force=True)
+    assert saved == [(rider.user_id, 10, 10, 40, 225)]
+    runtime_of(world).prepare_disconnect(rider)
+    assert (rider.z, rider.elevator_id) == (40, None)
+
+
+def test_saved_elevators_restart_parked_with_settings(make_world, tmp_path):
+    path = tmp_path / "items.json"
+    world = make_world(state_file=path)
+    elevator = make_elevator(
+        world.server, heights=(-20, 10, 70), landing=10, speed=15, emitSound="hum"
+    )
+    world.server.elevator_service.save_state()
+    restarted = make_world(state_file=path).server
+    loaded = restarted.elevator_service.elevators[elevator.id]
+    assert [s.z for s in loaded.stops] == [-20, 10, 70]
+    assert loaded.landing.z == 10 and loaded.speed == 15 and loaded.emitSound == "hum"
+    assert restarted.elevator_runtime.live(elevator.id).state == "idle"
+
+
+# ----- World Builder authoring ------------------------------------------------
+
+
+async def author(world, client, **fields) -> ElevatorAuthoringResultPacket:
+    await world.server._handle_message(
+        client, json.dumps({"type": "elevator_authoring", "requestId": "r", **fields})
+    )
+    return world.transport.last_packet_of_type(client, ElevatorAuthoringResultPacket)
+
+
+async def test_builder_creates_and_edits_an_elevator(world):
+    builder = world.join("Builder", x=10, y=10, z=40)
+    draft = await author(world, builder, action="new")
+    assert draft.ok
+    rows = {row["id"]: row for row in draft.fields}
+    assert rows["stops"]["value"] == "0, 40"
+    assert "emitVolume" not in rows  # Hidden until a sound is chosen.
+    created = await author(world, builder, action="create", draft=draft.draft)
+    assert created.ok
+    elevator = world.server.elevator_service.elevators[created.elevatorId]
+    assert elevator.landing.z == 40
+    upsert = world.transport.last_packet_of_type(builder, ElevatorUpsertPacket)
+    assert upsert.elevator.live.state == "idle"
+
+    keep = stop_at(elevator, 40)
+    result = await author(
+        world,
+        builder,
+        action="set",
+        elevatorId=elevator.id,
+        field="stops",
+        value="0, 40, 80",
+        expectedRevision=created.revision,
+    )
+    assert result.ok
+    elevator = current(world, elevator)
+    assert [s.z for s in elevator.stops] == [0, 40, 80]
+    assert stop_at(elevator, 40) == keep
+
+    result = await author(
+        world,
+        builder,
+        action="set",
+        elevatorId=elevator.id,
+        field="speed",
+        operation="next",
+        expectedRevision=result.revision,
+    )
+    assert result.ok and current(world, elevator).speed == pytest.approx(10.1)
+
+
+async def test_stop_edits_wait_for_a_parked_empty_car(world):
+    builder = world.join("Builder", x=10, y=10, z=0)
+    elevator = make_elevator(world.server)
+    inspect = await author(world, builder, action="inspect", elevatorId=elevator.id)
+    live = runtime_of(world).live(elevator.id)
+    for busy in ("moving", "calls", "rider"):
+        live.state = "moving" if busy == "moving" else "idle"
+        live.requestedStopIds = [stop_at(elevator, 40)] if busy == "calls" else []
+        builder.elevator_id = elevator.id if busy == "rider" else None
+        result = await author(
+            world,
+            builder,
+            action="set",
+            elevatorId=elevator.id,
+            field="stops",
+            value="0, 20, 40",
+            expectedRevision=inspect.revision,
+        )
+        assert not result.ok
+    assert [s.z for s in current(world, elevator).stops] == [0, 40]
+    builder.elevator_id = None
+    live.requestedStopIds = []
+    name = await author(
+        world,
+        builder,
+        action="set",
+        elevatorId=elevator.id,
+        field="name",
+        value="Lift",
+        expectedRevision=inspect.revision,
+    )
+    assert name.ok
+
+
+async def test_authoring_needs_permission(world):
+    visitor = world.join("Visitor", x=10, y=10, z=0, permissions={"item.use"})
+    result = await author(world, visitor, action="new")
+    assert not result.ok and not world.server.elevator_service.elevators
+
+
+async def test_unsupported_stops_are_saved_and_listed_in_world_issues(world):
+    from app.world_readouts import _world_issues
+
+    builder = world.join("Builder", x=10, y=10, z=500)
+    draft = await author(world, builder, action="new")
+    draft.draft["stops"] = [
+        {**stop, "z": z} for stop, z in zip(draft.draft["stops"], (500, 900))
+    ]
+    draft.draft["landingStopId"] = draft.draft["stops"][0]["id"]
+    created = await author(world, builder, action="create", draft=draft.draft)
+    assert created.ok and "World issues" in created.message
+    assert any(
+        "no stop on a platform" in issue for issue in _world_issues(world.server)
+    )
+
+
+async def test_elevators_cannot_share_a_stop(world):
+    make_elevator(world.server)
+    with pytest.raises(ValueError, match="share a stop"):
+        make_elevator(world.server, heights=(40, 80), landing=40)
+
+
+# ----- converting elevators saved as items -----------------------------------
+
+
+def legacy_record(**params) -> dict:
+    return {
+        "id": "elevator-1",
+        "type": "elevator",
+        "title": "Old lift",
+        "x": 10,
+        "y": 10,
+        "z": 0,
+        "createdBy": "u1",
+        "createdAt": 1,
+        "updatedAt": 2,
+        "version": 3,
+        "params": {
+            "floorZs": [0, 40, 80],
+            "currentZ": 40,
+            "state": "moving",
+            "requestedZs": [80],
+            "speed": 12.5,
+            "doorOpenSeconds": 3,
+            "emitSound": "sounds/hum.ogg",
+            "emitVolume": 60,
+            **params,
+        },
+    }
+
+
+def test_saved_elevator_items_become_world_builder_elevators(make_world, tmp_path):
+    path = tmp_path / "items.json"
+    path.write_text(json.dumps([legacy_record()]), encoding="utf-8")
+    server = make_world(state_file=path).server
+    assert "elevator-1" not in server.items
+    elevator = server.elevator_service.elevators["elevator-1"]
+    assert elevator.name == "Old lift"
+    assert [(s.x, s.y, s.z) for s in elevator.stops] == [
+        (10, 10, 0),
+        (10, 10, 40),
+        (10, 10, 80),
+    ]
+    assert elevator.landing.z == 40
+    assert (elevator.speed, elevator.doorOpenSeconds) == (12.5, 3)
+    assert (elevator.emitSound, elevator.emitVolume) == ("sounds/hum.ogg", 60)
+    assert json.loads(path.read_text(encoding="utf-8")) == []
+    stops = [s.id for s in elevator.stops]
+    again = make_world(state_file=path).server.elevator_service.elevators
+    assert [s.id for s in again["elevator-1"].stops] == stops
+
+
+def test_unconvertible_elevator_is_reported(make_world, tmp_path):
+    path = tmp_path / "items.json"
+    clash = legacy_record()
+    clash["id"] = "elevator-2"
+    path.write_text(json.dumps([legacy_record(), clash]), encoding="utf-8")
+    server = make_world(state_file=path).server
+    assert list(server.elevator_service.elevators) == ["elevator-1"]
+    assert any("Old lift" in issue for issue in server.elevator_service.issues())
+
+
+def test_checkpoint_with_elevator_items_restores_and_is_rewritten(make_world, tmp_path):
+    path = tmp_path / "items.json"
+    world = make_world(state_file=path)
+    store = world.server.world_store
+    checkpoint = store.capture("Before", "owner")
+    directory = store.root / checkpoint["id"]
+    manifest = json.loads((directory / "manifest.json").read_text("utf-8"))
+    items_file = directory / store.datasets["items"].filename
+    items = json.loads(items_file.read_text("utf-8")) + [legacy_record()]
+    items_file.write_text(json.dumps(items), encoding="utf-8")
+    (directory / "elevators.json").unlink()
+    data = {
+        name: json.loads((directory / store.datasets[name].filename).read_text("utf-8"))
+        for name in manifest["checksums"]
+        if name != "elevators"
+    }
+    manifest["checksums"], manifest["counts"] = _checksums(data), _counts(data)
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    preview = store.preview(checkpoint["id"])
+    store.restore(checkpoint["id"], preview["worldRevision"], "owner")
+    assert "elevator-1" in world.server.elevator_service.elevators
+    assert "elevator-1" not in world.server.items
+
+    restarted = make_world(state_file=path).server.world_store
+    rewritten = json.loads((directory / "manifest.json").read_text("utf-8"))
+    assert "elevators" in rewritten["checksums"]
+    assert json.loads((directory / "elevators.json").read_text("utf-8"))[0]["id"] == (
+        "elevator-1"
+    )
+    assert (Path(restarted.root) / ".pre-migration" / checkpoint["id"]).is_dir()
+
+
+def test_stop_chooser_matches_the_shared_web_app_fixture(world):
+    runtime = runtime_of(world)
+    stops = [
+        ElevatorStop(id=name, x=10, y=10, z=z)
+        for name, z in (("ground", 0), ("studio", 20), ("forty", 40), ("sixty", 60))
+    ]
+    car = Elevator(id="car", stops=stops, landingStopId="studio")
+    world.server.elevator_service.elevators[car.id] = car
+    runtime.callbacks = replace(
+        runtime.callbacks,
+        floor_name=lambda x, y, z: {0: "Ground", 20: "Studio"}.get(
+            z, f"open air at z {z}"
         ),
-        encoding="utf-8",
     )
-
-    elevator = ItemService(state_file=state_file).items["elevator-1"]
-
-    assert elevator.params["currentZ"] == 0
-    assert elevator.params["targetZ"] is None
-    assert elevator.params["requestedZs"] == []
-    assert elevator.params["state"] == "idle"
-    assert elevator.params["doorOpen"] is False
-    assert elevator.params["doorOpenSeconds"] == 5
-    assert elevator.params["speed"] == 10
-    assert elevator.z == 0
-
-
-def test_persisted_transient_carried_item_is_dropped_safely(tmp_path: Path) -> None:
-    """Connection-scoped carrying state must not survive a process restart."""
-
-    state_file = tmp_path / "items.json"
-    state_file.write_text(
-        json.dumps(
-            [
-                {
-                    "id": "dice-1",
-                    "type": "widget",
-                    "title": "Dice",
-                    "x": 10,
-                    "y": 10,
-                    "z": 20,
-                    "createdBy": "u1",
-                    "createdAt": 1,
-                    "updatedAt": 2,
-                    "version": 3,
-                    "params": {"sides": 6, "number": 2},
-                    "carrierId": "old-connection-id",
-                }
-            ]
-        ),
-        encoding="utf-8",
+    fixture = json.loads(
+        (
+            Path(__file__).parents[2] / "client/src/elevators/destinations.fixture.json"
+        ).read_text()
     )
-
-    item = ItemService(state_file=state_file).items["dice-1"]
-
-    assert item.carrierId is None
-    assert item.z == 0
+    assert runtime.destination_controls(car) == fixture["parked"]
+    live = runtime.live(car.id)
+    live.state, live.targetStopId = "moving", "forty"
+    assert runtime.destination_controls(car) == fixture["moving"]
+    live.state, live.targetStopId = "door_open", None
+    car = world.server.elevator_service.elevators[car.id] = car.model_copy(
+        update={"landingStopId": "forty"}
+    )
+    assert runtime.destination_controls(car) == fixture["arrived"]
+    two = car.model_copy(update={"stops": stops[::2], "landingStopId": "ground"})
+    assert not runtime.destination_controls(two)["autoOpen"]

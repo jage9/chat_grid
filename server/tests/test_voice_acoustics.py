@@ -6,16 +6,17 @@ from pathlib import Path
 import pytest
 
 from app.acoustic_zones import client_position_packet
-from app.items.types.elevator.runtime import set_elevator_membership
+from app.elevator_runtime import set_elevator_membership
 from app.models import (
     ItemRemovePacket,
-    ItemUpsertPacket,
     ElevatorAcousticPhase,
     StructureRemovePacket,
     VoiceAcousticsPacket,
     WallDoor,
     WorldRestoredPacket,
 )
+from app.protocol_models.builder import ElevatorRemovePacket
+from .conftest import make_elevator
 
 
 PRESETS = {
@@ -283,18 +284,14 @@ async def test_permission_refresh_updates_other_listeners_without_retracing_worl
 
 async def test_removing_a_cabin_updates_every_recipient(voice_world):
     world, listener, source = voice_world
-    cabin = world.server.item_service.default_item(listener, "elevator")
-    cabin.params.update(state="moving", targetZ=40)
-    world.server.item_service.add_item(cabin)
+    cabin = make_elevator(world.server, x=listener.x, y=listener.y)
+    runtime = world.server.elevator_runtime
+    runtime.live(cabin.id).state = "moving"
     set_elevator_membership(listener, cabin.id)
-    await world.server.delivery.broadcast(
-        ItemUpsertPacket(type="item_upsert", item=cabin)
-    )
+    await world.server.delivery.broadcast(runtime.upsert_packet(cabin))
     assert latest(world, listener).sources and latest(world, source).sources
-    world.server.item_service.remove_item(cabin.id)
-    await world.server.delivery.broadcast(
-        ItemRemovePacket(type="item_remove", itemId=cabin.id)
-    )
+    world.server.elevator_service.remove(cabin.id)
+    await world.server.delivery.broadcast(ElevatorRemovePacket(elevatorId=cabin.id))
     assert latest(world, listener).sources == []
     assert latest(world, source).sources == []
 
@@ -305,17 +302,15 @@ async def test_cabin_timelines_survive_movement_and_same_cabin_has_no_barrier(
     world, listener, source = voice_world
     now = [1000]
     monkeypatch.setattr(world.server.item_service, "now_ms", lambda: now[0])
-    cabin = world.server.item_service.default_item(listener, "elevator")
-    cabin.params["state"] = "closing"
-    world.server.item_service.add_item(cabin)
+    cabin = make_elevator(world.server, x=listener.x, y=listener.y)
+    runtime = world.server.elevator_runtime
+    runtime.live(cabin.id).state = "closing"
     set_elevator_membership(listener, cabin.id)
     phase = ElevatorAcousticPhase(
         id=1000, state="closing", elapsedMs=0, durationMs=1000
     )
-    monkeypatch.setattr(world.server.item_runtime, "acoustic_phase", lambda item: phase)
-    await world.server.delivery.broadcast(
-        ItemUpsertPacket(type="item_upsert", item=cabin)
-    )
+    monkeypatch.setattr(runtime, "acoustic_phase", lambda identity: phase)
+    await world.server.delivery.broadcast(runtime.upsert_packet(cabin))
     initial = latest(world, listener).sources[0]
     assert initial.id == source.id and initial.gain == 1
     assert initial.barriers[0].soundTransmission == 0.25

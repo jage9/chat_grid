@@ -11,6 +11,6 @@ it('commits the full accepted pose and reports only the changes relevant to pres
   expect(previous.x).toBe(20);
   expect(player.applyPosition(player.snapshot)).toMatchObject({ positionChanged: false, facingChanged: false, floorChanged: false, zoneChanged: false });
   player.clearSession();
-  expect(player.id).toBeNull(); expect(player.elevatorItemId).toBeNull();
+  expect(player.id).toBeNull(); expect(player.elevatorId).toBeNull();
   expect(player.nickname).toBe('Name');
 });

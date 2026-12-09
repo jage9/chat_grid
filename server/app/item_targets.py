@@ -35,11 +35,8 @@ def nearby_items(
         elif (
             item.carrierId is None
             and not on_incline
-            and (
-                item.id == actor.elevator_id
-                if actor.elevator_id
-                else item_occupies_cell(item, actor.x, actor.y, actor.z)
-            )
+            and actor.elevator_id is None
+            and item_occupies_cell(item, actor.x, actor.y, actor.z)
         ):
             placed.append(item)
     return held + placed

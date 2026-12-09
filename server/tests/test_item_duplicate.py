@@ -81,26 +81,6 @@ async def test_duplicate_piano_song_is_independent_and_persisted(make_world, tmp
 
 
 @pytest.mark.asyncio
-async def test_duplicate_resets_elevator_travel_and_carrier(make_world):
-    world = make_world()
-    actor = world.join("builder", z=40)
-    service = world.server.item_service
-    source = service.default_item(actor, "elevator")
-    source.z = 0
-    source.params.update(currentZ=40, targetZ=0, state="moving", doorOpen=True)
-    service.add_item(source)
-    result = await duplicate(world, actor, source)
-    assert result.ok
-    copy = service.items[result.itemId]
-    assert copy.z == 0
-    assert copy.params["currentZ"] == 40
-    assert copy.params["targetZ"] is None
-    assert copy.params["state"] == "idle"
-    assert copy.params["doorOpen"] is False
-    assert source.params["state"] == "moving"
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("reason", ["permission", "quota", "carried"])
 async def test_rejected_duplicate_creates_neither_item_nor_song(make_world, reason):
     world = make_world(max_items_per_user=1)

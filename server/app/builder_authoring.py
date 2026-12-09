@@ -40,6 +40,9 @@ def revision(entity: BaseModel, parent: WallStructure | None = None) -> str:
             "listEntry": True,
             "doorActions": True,
             "doors": {"__all__": {"listEntry"}},
+            # An elevator's car moving between stops is not an authored change.
+            "live": True,
+            "landingStopId": True,
         }
     )
     if parent is not None:

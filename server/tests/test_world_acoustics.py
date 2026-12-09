@@ -1,11 +1,9 @@
 """Continuous acoustic deltas retain blocked paths and scale with affected links."""
 
 from app.acoustic_zones import client_position_packet
-from app.items.types.elevator.runtime import set_elevator_membership
+from app.elevator_runtime import set_elevator_membership
 from app.models import (
     BroadcastPositionPacket,
-    ElevatorPositionPacket,
-    ItemElevatorStatusPacket,
     ItemRemovePacket,
     ItemUpsertPacket,
     StructureRemovePacket,
@@ -19,6 +17,9 @@ from app.models import (
     WorldSoundPacket,
     ElevatorAcousticPhase,
 )
+from app.protocol_models.builder import ElevatorRemovePacket, ElevatorUpsertPacket
+from app.protocol_models.spaces import ElevatorPositionPacket, ElevatorStatusPacket
+from .conftest import make_elevator
 from app.world_audio_sources import (
     item_source_id,
     ambiance_source_id,
@@ -55,10 +56,9 @@ async def test_cabin_travel_replaces_shared_source_once_for_multiple_riders(
     server = world.server
     outside = world.join("Outside", x=1, y=0)
     riders = [world.join(f"Rider {i}", x=2, y=0) for i in range(3)]
-    cabin = server.item_service.default_item(riders[0], "elevator")
-    cabin.x, cabin.y = 2, 0
-    cabin.params.update(currentZ=0, targetZ=40, state="moving")
-    server.item_service.add_item(cabin)
+    cabin = make_elevator(server, x=2, y=0)
+    runtime = server.elevator_runtime
+    runtime.live(cabin.id).state = "moving"
     for rider in riders:
         set_elevator_membership(rider, cabin.id)
     for recipient in (outside, *riders):
@@ -73,20 +73,19 @@ async def test_cabin_travel_replaces_shared_source_once_for_multiple_riders(
     heights = []
 
     def replace_cabin(owner, sources):
-        if owner == f"item:{cabin.id}":
+        if owner == f"elevator:{cabin.id}":
             heights.append(sources[0].bounds.min_z)
         return replace(owner, sources)
 
     monkeypatch.setattr(catalog, "replace", replace_cabin)
-    runtime = server.item_runtime.runtimes["elevator"]
-    await runtime._broadcast_travel_position(cabin, 3)
+    await runtime._travel_position(cabin, 3)
 
     assert heights == [3]
     for rider in riders:
         packets = world.transport.packets_to(rider)
         height, status = (
             next(i for i, packet in enumerate(packets) if isinstance(packet, kind))
-            for kind in (ElevatorPositionPacket, ItemElevatorStatusPacket)
+            for kind in (ElevatorPositionPacket, ElevatorStatusPacket)
         )
         assert height < status
         assert rider.z == packets[status].z == 3
@@ -115,12 +114,9 @@ async def test_arrival_publishes_open_door_before_targeted_status_and_exit(
     server = world.server
     outside = world.join("Outside", x=1, y=0)
     riders = [world.join(f"Rider {i}", x=2, y=0) for i in range(2)]
-    cabin = server.item_service.default_item(riders[0], "elevator")
-    cabin.x, cabin.y = 2, 0
-    cabin.params.update(currentZ=0, state="arriving", doorOpen=False)
-    server.item_service.add_item(cabin)
-    runtime = server.item_runtime.runtimes["elevator"]
-    runtime._begin_phase(cabin, "arriving", 1)
+    cabin = make_elevator(server, x=2, y=0)
+    runtime = server.elevator_runtime
+    runtime._begin_phase(cabin.id, "arriving", 1)
     for rider in riders:
         set_elevator_membership(rider, cabin.id)
     for recipient in (outside, *riders):
@@ -137,7 +133,7 @@ async def test_arrival_publishes_open_door_before_targeted_status_and_exit(
     async def delayed_arrival(recipient, packet):
         if (
             recipient is first
-            and isinstance(packet, ItemElevatorStatusPacket)
+            and isinstance(packet, ElevatorStatusPacket)
             and packet.event == "arrived"
         ):
             status_waiting.set()
@@ -153,7 +149,7 @@ async def test_arrival_publishes_open_door_before_targeted_status_and_exit(
         return delivered
 
     async def advance_opening(_seconds):
-        if cabin.params["state"] == "door_open":
+        if runtime.live(cabin.id).state == "door_open":
             opened.set()
             await asyncio.Event().wait()
 
@@ -165,7 +161,7 @@ async def test_arrival_publishes_open_door_before_targeted_status_and_exit(
         await asyncio.wait_for(status_waiting.wait(), 2)
         zone = f"elevator:{cabin.id}"
         assert server.world_acoustics.catalog.enclosures[zone].enclosure.is_open
-        exiting = asyncio.create_task(runtime.use(first, cabin))
+        exiting = asyncio.create_task(runtime.handle_use(first, cabin.id, False))
         await asyncio.wait_for(exit_at_observer.wait(), 2)
         assert first.acoustic_enclosure_zone_id is None
         assert second.acoustic_enclosure_zone_id == zone
@@ -177,21 +173,19 @@ async def test_arrival_publishes_open_door_before_targeted_status_and_exit(
             open_item = next(
                 i
                 for i, packet in enumerate(packets)
-                if isinstance(packet, ItemUpsertPacket)
-                and packet.item.params["state"] == "door_open"
+                if isinstance(packet, ElevatorUpsertPacket)
+                and packet.elevator.live.state == "door_open"
             )
             status = next(
                 i
                 for i, packet in enumerate(packets)
-                if isinstance(packet, ItemElevatorStatusPacket)
+                if isinstance(packet, ElevatorStatusPacket)
                 and packet.event == "arrived"
             )
             assert open_item < status
         assert [
             packet.event
-            for packet in world.transport.packets_of_type(
-                first, ItemElevatorStatusPacket
-            )
+            for packet in world.transport.packets_of_type(first, ElevatorStatusPacket)
         ] == ["arrived", "exited"]
         voice = world.transport.last_packet_of_type(first, VoiceAcousticsPacket)
         assert set(voice.allowedListenerIds) == {outside.id, second.id}
@@ -425,31 +419,23 @@ async def test_cabin_movement_and_door_phases_refresh_only_dependent_paths(
 ):
     world = make_world()
     listener = world.join("Listener", x=0, y=0)
-    cabin = world.server.item_service.default_item(listener, "elevator")
-    cabin.x, cabin.y = 2, 0
-    cabin.params["currentZ"] = 0
-    cabin.params["state"] = "idle"
-    world.server.item_service.add_item(cabin)
+    cabin = make_elevator(world.server, x=2, y=0)
+    runtime = world.server.elevator_runtime
+    phase = ElevatorAcousticPhase(id=7, state="opening", elapsedMs=200, durationMs=1000)
     monkeypatch.setattr(
-        world.server.item_runtime,
+        runtime,
         "acoustic_phase",
-        lambda item: item.elevatorAcousticPhase,
+        lambda identity: phase if runtime.live(identity).state == "opening" else None,
     )
     initial = initialize(world, listener)
-    assert initial.upserts[0].id == f"item:{cabin.id}:cabin"
+    assert initial.upserts[0].id == f"elevator:{cabin.id}:cabin"
     assert initial.upserts[0].barriers[0].soundTransmission == 0.25
-    cabin.params["state"] = "opening"
-    cabin.elevatorAcousticPhase = ElevatorAcousticPhase(
-        id=7, state="opening", elapsedMs=200, durationMs=1000
-    )
-    await world.server.delivery.broadcast(
-        ItemUpsertPacket(type="item_upsert", item=cabin)
-    )
+    runtime.live(cabin.id).state = "opening"
+    await world.server.delivery.broadcast(runtime.upsert_packet(cabin))
     packet = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
     assert packet.upserts[0].barriers[0].phase.id == 7
-    cabin.params.update(state="moving", targetZ=4)
-    elevator = world.server.item_runtime.runtimes["elevator"]
-    await elevator._broadcast_travel_position(cabin, 3)
+    runtime.live(cabin.id).state = "moving"
+    await runtime._travel_position(cabin, 3)
     packet = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
     assert packet.upserts[0].z == 3
 
@@ -457,17 +443,14 @@ async def test_cabin_movement_and_door_phases_refresh_only_dependent_paths(
 async def test_same_cabin_source_listener_zone_membership_is_released_once(make_world):
     world = make_world()
     listener = world.join("Rider", x=0, y=0)
-    cabin = world.server.item_service.default_item(listener, "elevator")
-    world.server.item_service.add_item(cabin)
+    cabin = make_elevator(world.server, x=0, y=0)
     set_elevator_membership(listener, cabin.id)
     packet = initialize(world, listener)
     assert packet.upserts[0].barriers == []
     listener.z = 1
     await world.server.delivery.broadcast(client_position_packet(listener))
-    world.server.item_service.remove_item(cabin.id)
-    await world.server.delivery.broadcast(
-        ItemRemovePacket(type="item_remove", itemId=cabin.id)
-    )
+    world.server.elevator_service.remove(cabin.id)
+    await world.server.delivery.broadcast(ElevatorRemovePacket(elevatorId=cabin.id))
     assert not world.server.world_acoustics.zone_paths
 
 
@@ -658,20 +641,19 @@ async def test_normal_elevator_use_projects_opening_phase_and_targeted_boarding(
     world = make_world()
     rider = world.join("Rider", x=10, y=10)
     observer = world.join("Observer", x=12, y=10)
-    car = world.server.item_service.default_item(rider, "elevator")
-    world.server.item_service.add_item(car)
+    car = make_elevator(world.server, x=10, y=10)
     initialize(world, rider)
     initialize(world, observer)
-    runtime = world.server.item_runtime.runtimes["elevator"]
+    runtime = world.server.elevator_runtime
     monkeypatch.setattr(runtime, "_restart_task", lambda _identity: None)
-    request = json.dumps({"type": "item_use", "itemId": car.id})
+    request = json.dumps({"type": "elevator_use", "elevatorId": car.id})
     await world.server._handle_message(rider, request)
     packet = world.transport.last_packet_of_type(observer, WorldAcousticsPacket)
     assert packet.upserts[0].barriers[0].phase.state == "opening"
     phase_upsert = next(
         index
         for index, value in enumerate(world.transport.packets_to(observer))
-        if isinstance(value, ItemUpsertPacket)
+        if isinstance(value, ElevatorUpsertPacket)
     )
     acoustic = next(
         index
@@ -679,16 +661,14 @@ async def test_normal_elevator_use_projects_opening_phase_and_targeted_boarding(
         if isinstance(value, WorldAcousticsPacket)
     )
     assert phase_upsert < acoustic
-    car.params.update(state="door_open", doorOpen=True)
+    runtime.live(car.id).state, runtime.live(car.id).doorOpen = "door_open", True
     await world.server._handle_message(rider, request)
     assert rider.elevator_id == car.id
-    from app.models import ItemElevatorStatusPacket
-
-    status = world.transport.last_packet_of_type(rider, ItemElevatorStatusPacket)
+    status = world.transport.last_packet_of_type(rider, ElevatorStatusPacket)
     assert status.event == "entered"
     assert (
         world.server.world_acoustics.entries[rider.id][
-            f"item:{car.id}:cabin"
+            f"elevator:{car.id}:cabin"
         ].plan.barriers
         == ()
     )

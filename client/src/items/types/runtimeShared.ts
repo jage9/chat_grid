@@ -9,7 +9,6 @@ import type { AudioPosition } from '../../audio/sourceRegistry';
 import type { ConfirmationRequest } from '../../input/confirmationController';
 import type { SoundPickerRequest } from '../../input/soundLibraryController';
 import type { MobileTextEntry } from '../../input/mobileController';
-import type { OptionSelectorRequest } from '../../input/optionSelector';
 import type { WorldState } from '../../state/worldState';
 import type { AudioAdmissionBounds } from './itemAudioIndex';
 import type { AudioPreparation } from '../../audio/teleportTransition';
@@ -19,7 +18,7 @@ export type ItemBehaviorDeps = {
   state: {
     ui: Pick<InterfaceState, 'mode' | 'nicknameInput' | 'cursorPos'>;
     world: Pick<WorldState, 'items' | 'peers' | 'subscribe'>;
-    player: { id: string | null; x: number; y: number; z: number; acousticZoneId: string; elevatorItemId: string | null };
+    player: { id: string | null; x: number; y: number; z: number; acousticZoneId: string; elevatorId: string | null };
   };
   audio: Pick<AudioEngine, 'ensureContext' | 'context' | 'getOutputDestinationNode' | 'registerSpatialUpdater'
     | 'resolveSpatialTransmission' | 'sfxUiBlip' | 'sfxUiCancel'>;
@@ -31,14 +30,6 @@ export type ItemBehaviorDeps = {
   resolveSoundUrl: (sound: string) => string;
   itemAcousticMix: (sourceId: string) => AcousticMix;
   refreshItemAudio: () => Promise<void>;
-  updateWorldItem: (item: WorldItem) => void;
-  occupyElevator: (itemId: string | null) => void;
-  pushChatMessage: (message: string) => void;
-  choices: {
-    open: (request: OptionSelectorRequest) => void;
-    close: (request: OptionSelectorRequest) => boolean;
-    refresh: (active: OptionSelectorRequest, next: OptionSelectorRequest) => boolean;
-  };
   /** Validate against the installed server packet registry before sending. */
   signalingSend: (message: OutgoingMessage) => boolean;
   requestPropertyChange: (change: ItemPropertyChange) => void;

@@ -1,4 +1,4 @@
-import type { AmbianceRegion, Incline, NamedRegion, PeerState, Travelator, WallStructure, WorldItem } from './gameState';
+import type { AmbianceRegion, Elevator, Incline, NamedRegion, PeerState, Travelator, WallStructure, WorldItem } from './gameState';
 import type { Platform } from './platformGeometry';
 
 type Entities = {
@@ -10,6 +10,7 @@ type Entities = {
   regions: NamedRegion;
   travelators: Travelator;
   inclines: Incline;
+  elevators: Elevator;
 };
 type Collection = keyof Entities;
 export type WorldSnapshot = { [K in Collection]: ReadonlyMap<string, Readonly<Entities[K]>> };
@@ -19,7 +20,7 @@ export type WorldChange = {
 }[Collection] | { kind: 'replace'; reason: 'welcome' | 'restore' | 'disconnect'; previous: WorldSnapshot; current: WorldSnapshot };
 
 function emptySnapshot(): WorldSnapshot {
-  return { items: new Map(), peers: new Map(), structures: new Map(), platforms: new Map(), ambiances: new Map(), regions: new Map(), travelators: new Map(), inclines: new Map() };
+  return { items: new Map(), peers: new Map(), structures: new Map(), platforms: new Map(), ambiances: new Map(), regions: new Map(), travelators: new Map(), inclines: new Map(), elevators: new Map() };
 }
 
 /** Own server-projected world records; readers receive maps and records without write APIs. */
@@ -37,6 +38,7 @@ export class WorldState {
   get regions(): WorldSnapshot['regions'] { return this.#value.regions; }
   get travelators(): WorldSnapshot['travelators'] { return this.#value.travelators; }
   get inclines(): WorldSnapshot['inclines'] { return this.#value.inclines; }
+  get elevators(): WorldSnapshot['elevators'] { return this.#value.elevators; }
 
   subscribe(listener: (change: WorldChange) => void): () => void {
     this.#listeners.add(listener);

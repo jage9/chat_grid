@@ -38,7 +38,7 @@ from app.session_admission import (
     AUTH_RESUME_FAILURE_MESSAGE,
 )
 
-from .conftest import World
+from .conftest import World, make_elevator
 
 
 def test_client_ip_prefers_forwarded_for_from_loopback_proxy(world: World) -> None:
@@ -620,10 +620,8 @@ def test_item_listener_range_uses_3d_euclidean_distance_and_acoustic_zone(
     radio.y = 10
     radio.params["emitRange"] = 5
     server.item_service.add_item(radio)
-    elevator = server.item_service.default_item(carrier, "elevator")
-    elevator.id = "car-1"
-    elevator.params.update({"currentZ": 0, "state": "door_open"})
-    server.item_service.add_item(elevator)
+    elevator = make_elevator(server, x=10, y=10)
+    server.elevator_runtime.live(elevator.id).state = "door_open"
     carrier.x = 30
     carrier.y = 30
 
@@ -645,19 +643,18 @@ def test_item_listener_range_uses_3d_euclidean_distance_and_acoustic_zone(
     listener.z = 0
     listener.elevator_id = elevator.id
     assert server.item_runtime.is_listener_in_range(listener, radio) is True
-    elevator.params["state"] = "idle"
+    server.elevator_runtime.live(elevator.id).state = "idle"
     assert server.item_runtime.is_listener_in_range(listener, radio) is True
-    elevator.params["state"] = "door_open"
 
     radio.carrierId = carrier.id
     carrier.x = 20
     carrier.y = 20
     carrier.z = 0
-    carrier.elevator_id = "car-1"
+    carrier.elevator_id = elevator.id
     listener.x = 20
     listener.y = 20
     listener.z = 0
-    listener.elevator_id = "car-1"
+    listener.elevator_id = elevator.id
     assert server.item_runtime.is_listener_in_range(listener, radio) is True
 
 

@@ -23,6 +23,8 @@ from .common import (
 )
 from .items import WorldItem
 from .spaces import (
+    Elevator,
+    ElevatorTarget,
     AmbianceRegion,
     Incline,
     NamedRegion,
@@ -87,6 +89,7 @@ class WelcomePacket(BasePacket):
     type: Literal["welcome"]
     preflight: bool = False
     doorActions: list[DoorTarget] | None = None
+    elevatorActions: list[ElevatorTarget] | None = None
     id: str
     player: RemoteUser
     users: list[RemoteUser]
@@ -136,6 +139,16 @@ class WelcomePacket(BasePacket):
             BeforeValidator(
                 lambda rows: entity_rows(lambda: Travelator, rows),
                 json_schema_input_type=list["Travelator"],
+            ),
+        ]
+        | None
+    ) = None
+    elevators: (
+        Annotated[
+            list[dict],
+            BeforeValidator(
+                lambda rows: entity_rows(lambda: Elevator, rows),
+                json_schema_input_type=list["Elevator"],
             ),
         ]
         | None
@@ -281,6 +294,13 @@ class WorldRestoredPacket(BasePacket):
         BeforeValidator(
             lambda rows: entity_rows(lambda: Travelator, rows),
             json_schema_input_type=list["Travelator"],
+        ),
+    ] = Field(default_factory=list)
+    elevators: Annotated[
+        list[dict],
+        BeforeValidator(
+            lambda rows: entity_rows(lambda: Elevator, rows),
+            json_schema_input_type=list["Elevator"],
         ),
     ] = Field(default_factory=list)
     inclines: Annotated[

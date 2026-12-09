@@ -130,12 +130,15 @@ def project(
         "namedActionCount": any(action.startswith("rule:") for action in near_actions),
         "nearbyDoorCount": bool(doors),
         "nearbyKeypad": any("secondaryLabel" in door for door in doors),
+        "nearbyElevator": bool(server.elevator_runtime.available_actions(actor)),
         "manageableItemCount": bool(
             near_actions.intersection({"delete", "duplicate", "transfer", "hand"})
         ),
         "hasEditableItemTarget": "edit" in near_actions,
         "hasInspectableItemTarget": bool(near),
-        "inElevator": bool(actor.elevator_id and actor.elevator_id in server.items),
+        "inElevator": bool(
+            actor.elevator_id and actor.elevator_id in server.elevator_service.elevators
+        ),
     }
     supported = set(request.supportedIds)
     rows = [

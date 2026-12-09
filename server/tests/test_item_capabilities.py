@@ -106,19 +106,6 @@ def test_declared_shape_and_inspection_work_for_another_package(world, monkeypat
     assert rows.index("lastReadout") < rows.index("firstReadout")
 
 
-def test_restored_shaft_placement_precedes_generic_carrier_recovery(world):
-    service = world.server.item_service
-    item = service.default_item(world.join("Builder"), "elevator")
-    service.add_item(item)
-    raw = service.dump_state()
-    raw[0]["carrierId"] = "legacy-carrier"
-    raw[0]["params"].update(floorZs=[-5, 0], state="moving", currentZ=4)
-    service.restore_state(raw)
-    restored = service.items[item.id]
-    assert restored.z == -5 and restored.params["currentZ"] == 0
-    assert restored.carrierId == "legacy-carrier" and restored.params["state"] == "idle"
-
-
 def test_existing_items_share_actual_switch_action_and_emitter_validation(world):
     widget, radio = ITEM_MODULES["widget"], ITEM_MODULES["radio_station"]
     # Widgets and radios both switch through rules.

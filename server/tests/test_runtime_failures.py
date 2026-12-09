@@ -8,6 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from .conftest import make_elevator, stop_at
+
+from app.protocol_models.builder import ElevatorUpsertPacket
 from app.models import (
     BroadcastChatMessagePacket,
     BroadcastPositionPacket,
@@ -30,6 +33,14 @@ class _ClosedWebsocket:
         raise StopAsyncIteration
 
 
+def moving_car(server):
+    """A car leaving height 0 for height 40."""
+    elevator = make_elevator(server, x=10, y=10)
+    live = server.elevator_runtime.live(elevator.id)
+    live.state, live.targetStopId = "moving", stop_at(elevator, 40)
+    return elevator
+
+
 def _fail_position_write(*_args: object, **_kwargs: object) -> None:
     raise sqlite3.OperationalError("disk I/O error")
 
@@ -42,12 +53,9 @@ async def test_elevator_failure_returns_car_to_idle(
     world = make_world(grid_size=41)
     server, transport = world.server, world.transport
     observer = world.join("observer", x=40, y=40)
-    rider = world.join("rider", x=10, y=10, z=0, elevator_id="elevator-1")
-    second = world.join("second", x=10, y=10, z=0, elevator_id="elevator-1")
-    elevator = server.item_service.default_item(rider, "elevator")
-    elevator.id = "elevator-1"
-    elevator.params.update({"currentZ": 0, "targetZ": 40, "state": "moving"})
-    server.item_service.add_item(elevator)
+    elevator = moving_car(server)
+    rider = world.join("rider", x=10, y=10, z=0, elevator_id=elevator.id)
+    second = world.join("second", x=10, y=10, z=0, elevator_id=elevator.id)
     carried = server.item_service.default_item(second, "widget")
     carried.carrierId = second.id
     server.item_service.add_item(carried)
@@ -69,26 +77,24 @@ async def test_elevator_failure_returns_car_to_idle(
         # Recovery yields at its first send; a use() there restarts the cycle,
         # so the car and riders must already be settled.
         if failed and not first_after_failure:
-            first_after_failure.append((elevator.params["state"], second.z))
+            first_after_failure.append(
+                (server.elevator_runtime.live(elevator.id).state, second.z)
+            )
         await record(client, packet)
 
     monkeypatch.setattr(asyncio, "sleep", immediate_sleep)
     monkeypatch.setattr(server.auth_service, "set_last_position", fail_position_write)
     monkeypatch.setattr(transport, "deliver", deliver)
 
-    await server.item_runtime.runtimes["elevator"].run_cycle(elevator.id)
+    await server.elevator_runtime.run_cycle(elevator.id)
 
     assert first_after_failure == [("idle", 40)]
 
-    assert elevator.params["state"] == "idle"
-    assert elevator.params["doorOpen"] is False
-    assert elevator.params["currentZ"] == 40
-    last = [
-        packet
-        for packet in transport.packets_of_type(observer, ItemUpsertPacket)
-        if packet.item.id == elevator.id
-    ][-1]
-    assert last.item.params["state"] == "idle"
+    live = server.elevator_runtime.live(elevator.id)
+    assert live.state == "idle" and live.doorOpen is False
+    assert server.elevator_service.elevators[elevator.id].landing.z == 40
+    last = transport.packets_of_type(observer, ElevatorUpsertPacket)[-1]
+    assert last.elevator.live.state == "idle"
     assert (rider.z, second.z, carried.z) == (40, 40, 40)
     second_positions = [
         packet
@@ -141,13 +147,10 @@ async def test_reopening_during_recovery_keeps_rider_broadcasts(
     world = make_world(grid_size=41)
     server, transport = world.server, world.transport
     observer = world.join("observer", x=40, y=40)
-    rider = world.join("rider", x=10, y=10, z=0, elevator_id="elevator-1")
-    second = world.join("second", x=10, y=10, z=0, elevator_id="elevator-1")
-    elevator = server.item_service.default_item(rider, "elevator")
-    elevator.id = "elevator-1"
-    elevator.params.update({"currentZ": 0, "targetZ": 40, "state": "moving"})
-    server.item_service.add_item(elevator)
-    runtime = server.item_runtime.runtimes["elevator"]
+    elevator = moving_car(server)
+    rider = world.join("rider", x=10, y=10, z=0, elevator_id=elevator.id)
+    second = world.join("second", x=10, y=10, z=0, elevator_id=elevator.id)
+    runtime = server.elevator_runtime
 
     async def immediate_sleep(_seconds: float) -> None:
         return None
@@ -169,16 +172,19 @@ async def test_reopening_during_recovery_keeps_rider_broadcasts(
         if prepare is not None:
             prepare(packet)
         if (
-            isinstance(packet, ItemUpsertPacket)
-            and packet.item.id == elevator.id
-            and packet.item.params.get("state") == "opening"
+            isinstance(packet, ElevatorUpsertPacket)
+            and packet.elevator.id == elevator.id
+            and packet.elevator.live is not None
+            and packet.elevator.live.state == "opening"
         ):
             committed_open.set()
 
     async def deliver(client, packet) -> None:
         nonlocal reopening
         if failed and reopening is None:
-            reopening = asyncio.create_task(runtime.use(rider, elevator))
+            reopening = asyncio.create_task(
+                runtime.handle_use(rider, elevator.id, False)
+            )
             await committed_open.wait()
         await record(client, packet)
 
@@ -211,12 +217,9 @@ async def test_recovery_skips_items_and_riders_gone_mid_broadcast(
     world = make_world(grid_size=41)
     server, transport = world.server, world.transport
     observer = world.join("observer", x=40, y=40)
-    rider = world.join("rider", x=10, y=10, z=0, elevator_id="elevator-1")
-    second = world.join("second", x=10, y=10, z=0, elevator_id="elevator-1")
-    elevator = server.item_service.default_item(rider, "elevator")
-    elevator.id = "elevator-1"
-    elevator.params.update({"currentZ": 0, "targetZ": 40, "state": "moving"})
-    server.item_service.add_item(elevator)
+    elevator = moving_car(server)
+    world.join("rider", x=10, y=10, z=0, elevator_id=elevator.id)
+    second = world.join("second", x=10, y=10, z=0, elevator_id=elevator.id)
     carried = server.item_service.default_item(second, "widget")
     carried.carrierId = second.id
     server.item_service.add_item(carried)
@@ -246,7 +249,7 @@ async def test_recovery_skips_items_and_riders_gone_mid_broadcast(
     monkeypatch.setattr(server.auth_service, "set_last_position", fail_position_write)
     monkeypatch.setattr(transport, "deliver", deliver)
 
-    await server.item_runtime.runtimes["elevator"].run_cycle(elevator.id)
+    await server.elevator_runtime.run_cycle(elevator.id)
 
     assert removed_at is not None
     after = transport.packets_to(observer)[removed_at:]

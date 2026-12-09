@@ -85,7 +85,7 @@ Item selection, management targets and ordinary interaction pages also use stabl
 cursors. Ordinary item fields consume shared entry, explicit stepped-number input,
 captured versions, rejected draft review and accepted feedback. An acknowledgment
 for an older relative edit cannot clear a newer typed draft. The grid's accepted
-field display supplies domain notices such as a relocated elevator car.
+field display supplies any domain notice for the accepted value.
 
 `ownedInteraction.ts` supplies nested callback retirement and resource cleanup to
 field sessions and management confirmations. Coordinate, option, sound and effect

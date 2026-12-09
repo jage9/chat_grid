@@ -1,6 +1,6 @@
-"""Shared revision-bound authoring flow for travelators and inclines.
+"""Shared revision-bound authoring flow for travelators, inclines and elevators.
 
-Both kinds offer the same stateless draft previews, live edits of existing
+Each kind offer the same stateless draft previews, live edits of existing
 entities bound to the revision the builder saw, creation from a draft and
 confirmed deletion. Each kind supplies its own field projection and packets.
 """
@@ -16,14 +16,18 @@ from pydantic import BaseModel
 from . import builder_list
 from .builder_authoring import revision
 from .client import ClientConnection
-from .protocol_models.builder import InclineAuthoringPacket, TravelatorAuthoringPacket
+from .protocol_models.builder import (
+    ElevatorAuthoringPacket,
+    InclineAuthoringPacket,
+    TravelatorAuthoringPacket,
+)
 from .protocol_models.common import BasePacket
-from .protocol_models.spaces import Incline, Travelator
+from .protocol_models.spaces import Elevator, Incline, Travelator
 
 if TYPE_CHECKING:
     from .domains.builder_services import BuilderServices
 
-Entity = TypeVar("Entity", Travelator, Incline)
+Entity = TypeVar("Entity", Travelator, Incline, Elevator)
 AuthoringAction = Literal["new", "inspect", "set", "create"]
 
 
@@ -67,7 +71,9 @@ async def handle(
     services: BuilderServices,
     client: ClientConnection,
     kind: AuthoredKind[Entity],
-    packet: TravelatorAuthoringPacket | InclineAuthoringPacket,
+    packet: TravelatorAuthoringPacket
+    | InclineAuthoringPacket
+    | ElevatorAuthoringPacket,
     entity_id: str | None,
 ) -> None:
     """Project stateless previews or persist one revision-bound semantic edit."""

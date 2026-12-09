@@ -4,6 +4,7 @@
   {"id":"region","label":"Regions","tooltip":"Name areas that players hear through navigation and location readouts.","permissions":["world.structure.edit"]},
   {"id":"travelator","label":"Travelators","tooltip":"Create or edit a moving sidewalk.","permissions":["world.structure.edit"]},
   {"id":"incline","label":"Inclines","tooltip":"Build stairs, ramps and vertical ladders, including one-way routes.","permissions":["world.structure.edit"]},
+  {"id":"elevator","label":"Elevators","tooltip":"Build cars that carry people between the stops of a shaft.","permissions":["world.structure.edit"]},
   {"id":"platform","label":"Platforms","tooltip":"Create or edit flat platforms, including disconnected islands.","permissions":["world.platform.edit"]},
   {"id":"sounds","label":"Sounds","tooltip":"Add, preview and manage reusable recordings, streams and playlists.","permissions":["world.sound.link","world.sound.upload"]},
   {"id":"worldIssues","label":"World issues","tooltip":"Find missing landing platforms and broken sound assignments in the authored world.","permissions":["world.structure.edit","world.platform.edit","world.sound.link","world.sound.upload"]},

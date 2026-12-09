@@ -157,9 +157,6 @@ from .protocol_models.effects import (
     EffectEditorResultPacket as EffectEditorResultPacket,
 )
 from .protocol_models.items import (
-    ElevatorPassengerPacket as ElevatorPassengerPacket,
-    ElevatorPositionPacket as ElevatorPositionPacket,
-    ElevatorSelectFloorPacket as ElevatorSelectFloorPacket,
     ItemActionDescriptor as ItemActionDescriptor,
     ItemActionResultPacket as ItemActionResultPacket,
     ItemActionsPacket as ItemActionsPacket,
@@ -168,7 +165,6 @@ from .protocol_models.items import (
     ItemDeletePacket as ItemDeletePacket,
     ItemDropPacket as ItemDropPacket,
     ItemDuplicatePacket as ItemDuplicatePacket,
-    ItemElevatorStatusPacket as ItemElevatorStatusPacket,
     ItemFieldEdit as ItemFieldEdit,
     ItemHandPacket as ItemHandPacket,
     ItemHandTargetsPacket as ItemHandTargetsPacket,

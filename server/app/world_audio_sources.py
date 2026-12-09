@@ -7,7 +7,7 @@ from math import dist, isfinite
 
 from .acoustics import AcousticEnclosure, AcousticPoint
 from .item_geometry import item_bounds, occupied_elevations
-from .protocol_models.spaces import AmbianceRegion
+from .protocol_models.spaces import AmbianceRegion, Elevator, ElevatorLive
 from .protocol_models.items import WorldItem
 from .spatial_volumes import Bounds, SpatialVolumes
 
@@ -15,6 +15,11 @@ from .spatial_volumes import Bounds, SpatialVolumes
 def item_source_id(owner: str, role: str = "emit") -> str:
     """Keep identity stable across movement, playback restarts and renderer changes."""
     return f"item:{owner}:{role}"
+
+
+def elevator_source_id(owner: str, role: str) -> str:
+    """Identify an elevator car's cabin enclosure or emitted sound."""
+    return f"elevator:{owner}:{role}"
 
 
 def ambiance_source_id(owner: str) -> str:
@@ -142,6 +147,45 @@ def item_sources(item: WorldItem) -> tuple[WorldAudioSource, ...]:
     if provider is not None:
         result.extend(provider(item, source.radius))
     return tuple(result)
+
+
+def elevator_sources(
+    elevator: Elevator, live: ElevatorLive, car_z: int
+) -> tuple[WorldAudioSource, ...]:
+    """The car as an enclosure at its current height, plus its emitted sound.
+
+    Both sit in the cabin's zone, so people outside hear them muffled while
+    the door is shut, including as the car passes by.
+    """
+    from .elevator_runtime import elevator_acoustic_zone_id
+
+    stop = elevator.landing
+    bounds = Bounds(stop.x, stop.y, car_z, stop.x, stop.y, car_z)
+    zone = elevator_acoustic_zone_id(elevator.id)
+    state = live.state
+    cabin = WorldAudioSource(
+        elevator_source_id(elevator.id, "cabin"),
+        elevator.id,
+        bounds,
+        float(elevator.emitRange),
+        zone_id=zone,
+        enclosure=AcousticEnclosure(
+            sound_transmission=0.25,
+            occlusion_lowpass_hz=800.0,
+            is_open=state == "door_open",
+            phase_state=state if state in ("opening", "arriving", "closing") else None,
+        ),
+    )
+    if not elevator.emitSound:
+        return (cabin,)
+    emit = WorldAudioSource(
+        elevator_source_id(elevator.id, "emit"),
+        elevator.id,
+        bounds,
+        float(elevator.emitRange),
+        zone_id=zone,
+    )
+    return (cabin, emit)
 
 
 def ambiance_source(region: AmbianceRegion) -> WorldAudioSource:

@@ -27,6 +27,8 @@ from .item_service import ItemService, MissingItemTypeError, parse_item_records
 from .item_type_handlers import get_item_type_handler
 from .region_service import RegionService
 from .travelator_service import TravelatorService
+from .elevator_service import ElevatorService
+from .legacy_elevators import convert_legacy_elevators
 from .incline_service import InclineService
 from .platform_service import PlatformService
 from .sound_library import SoundLibrary, normalize_item_sound_links
@@ -201,6 +203,7 @@ class WorldStateStore:
         travelators: TravelatorService | None = None,
         inclines: InclineService | None = None,
         sounds: SoundLibrary | None = None,
+        elevators: ElevatorService | None = None,
     ) -> None:
         """Register the same codecs used by each service's ordinary persistence."""
 
@@ -265,6 +268,13 @@ class WorldStateStore:
                 inclines,
                 InclineService(state_file=None, geometry=platform_copy),
             )
+        if elevators is not None and platform_copy is not None:
+            self._register_service(
+                "elevators",
+                "elevators.json",
+                elevators,
+                ElevatorService(state_file=None, geometry=platform_copy),
+            )
         if sounds is not None:
             self._register_service(
                 "sounds",
@@ -314,6 +324,7 @@ class WorldStateStore:
                 ("travelators", travelators),
                 ("inclines", inclines),
                 ("sounds", sounds),
+                ("elevators", elevators),
             ):
                 if (
                     added is not None
@@ -332,8 +343,11 @@ class WorldStateStore:
                     "The active world generation is incomplete or unreadable."
                 )
 
+        # Legacy elevators link their sounds before they convert.
         if sounds is not None:
             sounds.migrate_item_sound_links(items)
+        if elevators is not None:
+            elevators.adopt_legacy(items)
         self.migrate_checkpoints()
 
     def migrate_checkpoints(self) -> None:
@@ -543,6 +557,15 @@ class WorldStateStore:
             raise _PackageSetMismatch(
                 "Checkpoint datasets do not match this world. Restore using the package set that created it."
             )
+        if "items" in data and "elevators" in data:
+            data = dict(data)
+            if "sounds" in data:
+                data["items"], data["sounds"] = normalize_item_sound_links(
+                    cast(list[dict], data["items"]), cast(list[dict], data["sounds"])
+                )
+            data["items"], data["elevators"], _ = convert_legacy_elevators(
+                cast(list, data["items"]), cast(list, data["elevators"])
+            )
         try:
             ordered = sorted(data, key=lambda name: name != "platforms")
             normalized = {
@@ -696,7 +719,7 @@ class WorldStateStore:
                 data["platforms"] = PlatformService(
                     state_file=None, grid_size=int(self.world_config["gridSize"])
                 ).dump_state()
-            for name in ("travelators", "inclines", "sounds"):
+            for name in ("travelators", "inclines", "sounds", "elevators"):
                 if name in self.datasets and name not in data:
                     data[name] = []
             return manifest, self._validate(data)

@@ -102,6 +102,10 @@ export class ItemEmitRuntime {
     private readonly getAcousticMix: (item: WorldItem) => AcousticMix = () => ({ gain: 1, lowpassHz: 20_000 }),
     private readonly ownsPlayback: (item: WorldItem) => boolean = () => true,
     private readonly reportFailure: (itemId: string) => void = () => {},
+    /** The grid's acoustic source for this sound; elevators publish their own. */
+    private readonly anchorOf: (item: WorldItem) => string = item => itemAudioId(item.id),
+    /** The audio layer that mutes these sources; world structures use the World layer. */
+    private readonly layer: 'item' | 'world' = 'item',
   ) {}
 
   admissionBounds(item: WorldItem) {
@@ -316,7 +320,7 @@ export class ItemEmitRuntime {
   }
 
   private createOutput(audioCtx: AudioContext, item: WorldItem, soundUrl: string, sourceKey: string) {
-    const sourceId = `item:${item.id}:emit`;
+    const sourceId = this.anchorOf(item);
     try {
       return withAudioResources(sourceId, scope => {
         const playback = item.soundPlayback;
@@ -330,7 +334,7 @@ export class ItemEmitRuntime {
         const effectInput = scope.node(audioCtx.createGain());
         const renderer = createSourceRenderer(audioCtx, this.audio.getOutputDestinationNode() ?? audioCtx.destination, 'item', {
           id: sourceId, ownerId: item.id, assetId: soundUrl, timelineId: managed ? sourceKey : `emit:${item.id}`,
-          acousticAnchorId: itemAudioId(item.id), layer: 'item',
+          acousticAnchorId: sourceId, layer: this.layer,
         });
         scope.defer(() => disconnectSourceRenderer(renderer));
         source.connect(effectInput);

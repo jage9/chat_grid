@@ -25,6 +25,8 @@ from .common import (
 )
 from .spaces import (
     AmbianceRegion,
+    Elevator,
+    ElevatorTarget,
     Incline,
     NamedRegion,
     Platform,
@@ -299,6 +301,29 @@ class InclineDeletePacket(BasePacket):
     expectedRevision: str | None = Field(default=None, min_length=1, max_length=128)
 
 
+class ElevatorAuthoringPacket(BasePacket):
+    """Project or apply one elevator authoring field."""
+
+    type: Literal["elevator_authoring"]
+    action: Literal["new", "inspect", "set", "create"]
+    requestId: str = Field(min_length=1, max_length=128)
+    elevatorId: str | None = None
+    draft: dict[str, object] | None = None
+    field: str | None = None
+    value: str | int | float | bool | None = None
+    operation: RelativePropertyOperation | None = None
+    expectedRevision: str | None = None
+
+
+class ElevatorDeletePacket(BasePacket):
+    """Delete an elevator that is parked and empty."""
+
+    type: Literal["elevator_delete"]
+    requestId: str | None = Field(default=None, max_length=128)
+    elevatorId: str
+    expectedRevision: str | None = Field(default=None, min_length=1, max_length=128)
+
+
 class PlatformNewPacket(BasePacket):
     """Request a server-positioned draft and its editable field definitions."""
 
@@ -453,6 +478,7 @@ class DoorActionsPacket(BasePacket):
 
     type: Literal["door_actions"] = "door_actions"
     targets: list[DoorTarget]
+    elevators: list[ElevatorTarget] = Field(default_factory=list)
 
 
 class DoorActionResultPacket(BasePacket):
@@ -611,6 +637,45 @@ class InclineActionResultPacket(BasePacket):
     message: str
     requestId: str | None = None
     inclineId: str | None = None
+
+
+class ElevatorUpsertPacket(BasePacket):
+    """Broadcast an elevator's authored settings and current car state."""
+
+    type: Literal["elevator_upsert"] = "elevator_upsert"
+    elevator: Elevator
+
+
+class ElevatorRemovePacket(BasePacket):
+    """Broadcast removal of an elevator."""
+
+    type: Literal["elevator_remove"] = "elevator_remove"
+    elevatorId: str
+
+
+class ElevatorAuthoringResultPacket(BasePacket):
+    """Return the elevator draft and ordered server-projected editor rows."""
+
+    type: Literal["elevator_authoring_result"] = "elevator_authoring_result"
+    action: Literal["new", "inspect", "set", "create"]
+    requestId: str
+    ok: bool
+    message: str = ""
+    elevatorId: str | None = None
+    draft: dict[str, object] | None = None
+    fields: list[BuilderField] | None = None
+    revision: str | None = None
+
+
+class ElevatorActionResultPacket(BasePacket):
+    """Report a permission-gated elevator deletion to its caller."""
+
+    type: Literal["elevator_action_result"] = "elevator_action_result"
+    ok: bool
+    action: Literal["delete"]
+    message: str
+    requestId: str | None = None
+    elevatorId: str | None = None
 
 
 class TravelatorActionResultPacket(BasePacket):
