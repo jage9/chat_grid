@@ -100,8 +100,15 @@ def _dice(old: dict[str, Any]) -> dict[str, Any]:
     for entry in params["ruleVariables"][:2]:
         if entry["name"] in old:
             entry["initial"] = old[entry["name"]]
-    # The old dice read the roll in their use text, which runs before rules now.
-    says = [a for a in params["rules"][0]["actions"] if a["kind"] == "say"]
+    # The old dice read the roll in their use text, so that text becomes the
+    # result said after rolling, without the preset's announcement before it.
+    actions = params["rules"][0]["actions"]
+    if "useTextSelf" in old or "useTextOthers" in old:
+        first_roll = next(i for i, a in enumerate(actions) if a["kind"] == "roll")
+        actions[:] = [a for a in actions[:first_roll] if a["kind"] != "say"] + actions[
+            first_roll:
+        ]
+    says = [a for a in actions if a["kind"] == "say"][-2:]
     for action, key in zip(says, ("useTextSelf", "useTextOthers")):
         if key in old:
             action["args"]["text"] = old[key]
@@ -116,6 +123,8 @@ def _teleporter(old: dict[str, Any]) -> dict[str, Any]:
     params = _base("teleporter", old)
     params.update({key: deepcopy(old[key]) for key in PARAM_KEYS if key in old})
     params["ruleVariables"][0]["initial"] = str(old.get("destination", "0, 0, 0"))
+    # Old teleporters faded; only new ones travel.
+    params["rules"][0]["actions"][0]["args"]["style"] = "fade"
     # Use text becomes the rule's wording; others hear it across the grid, as
     # before, unless it was kept to a region.
     says = [a for a in params["rules"][0]["actions"] if a["kind"] == "say"]

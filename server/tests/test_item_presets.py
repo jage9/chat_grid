@@ -121,6 +121,7 @@ async def test_dice_roll_their_shown_number_and_sides(world: World, monkeypatch)
     from app.item_rules.kinds import actions
 
     builder = world.join("Builder", x=20, y=20)
+    nearby = world.join("Near", x=21, y=20)
     monkeypatch.setattr(actions.random, "randint", lambda low, high: high)
     dice = world.server.items[(await add(world, builder, "widget", "dice")).itemId]
     from app.item_editor import editor_fields
@@ -130,11 +131,19 @@ async def test_dice_roll_their_shown_number_and_sides(world: World, monkeypatch)
         "var:number",
         "var:sides",
     ]
-    assert await use(world, builder, dice.id) == ["You rolled Dice: 6, 6 (total 12)."]
+    # The roll is announced first, then the result after the short wait.
+    assert await use(world, builder, dice.id) == ["You roll Dice.", "6, 6 (total 12)."]
+    assert [
+        packet.message
+        for packet in world.transport.packets_of_type(
+            nearby, BroadcastChatMessagePacket
+        )
+    ] == ["Builder rolls Dice.", "6, 6 (total 12)."]
     world.server.item_runtime.apply_field(dice, "var:number", 3, ("x", "x"))
     world.server.item_runtime.apply_field(dice, "var:sides", 20, ("x", "x"))
     assert await use(world, builder, dice.id) == [
-        "You rolled Dice: 20, 20, 20 (total 60)."
+        "You roll Dice.",
+        "20, 20, 20 (total 60).",
     ]
 
 

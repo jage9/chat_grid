@@ -92,13 +92,19 @@ def world(make_world) -> World:
     return make_world()
 
 
-def make_teleporter(server: SignalingServer, owner, destination: str = "0, 0, 0"):
-    """A Teleporter preset widget sending its user to `destination`, not yet placed."""
+def make_teleporter(
+    server: SignalingServer, owner, destination: str = "0, 0, 0", style: str = "fade"
+):
+    """A Teleporter preset widget sending its user to `destination`, not yet placed.
+
+    It fades by default so runtime tests can rely on the fixed two-second transition.
+    """
     from app.item_presets import apply_preset
     from app.item_rules.model import set_shown_variable
 
     item = server.item_service.default_item(owner, "widget")
     apply_preset(item, "teleporter")
+    item.params["rules"][0]["actions"][0]["args"]["style"] = style
     set_shown_variable(item, "destination", destination)
     return item
 
