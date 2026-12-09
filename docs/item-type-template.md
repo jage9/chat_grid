@@ -150,8 +150,8 @@ replaces the shared naming for its own field.
 
 `INSPECT_PROPERTIES` puts named readouts in order after the standard system
 rows. A package with editable rectangular dimensions sets `VARIABLE_BOUNDS`.
-Use `occupied_elevations(item)` to declare discrete levels that one footprint
-serves. Listings, targeting and nearest-cell queries use the same geometry.
+Listings, targeting and nearest-cell queries use the item's footprint and its
+height from `z` to `endZ`.
 
 For package-owned durable data, declare an `ItemDataset` in the plugin's
 `datasets` tuple. Its name determines the JSON filename. Its synchronous

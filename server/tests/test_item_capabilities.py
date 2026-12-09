@@ -96,12 +96,16 @@ def test_declared_shape_and_inspection_work_for_another_package(world, monkeypat
         replace(
             ITEM_TYPE_HANDLERS["whiteboard"],
             variable_bounds=True,
-            occupied_elevations=lambda item: (0, 40),
             inspect_properties=("lastReadout", "firstReadout"),
         ),
     )
-    assert item_on_elevation(item, 40) and not item_on_elevation(item, 999)
-    assert list_item_point(item, item.x + 4, item.y, 38) == (item.x + 2, item.y, 40)
+    # The widened footprint is used, and an unowned floorZs parameter is not.
+    assert item_on_elevation(item, item.z) and not item_on_elevation(item, 999)
+    assert list_item_point(item, item.x + 4, item.y, item.z) == (
+        item.x + 2,
+        item.y,
+        item.z,
+    )
     rows = [row["id"] for row in inspect_fields(item, {})]
     assert rows.index("lastReadout") < rows.index("firstReadout")
 

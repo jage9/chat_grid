@@ -207,7 +207,8 @@ def _world_issues(server: SignalingServer) -> list[str]:
             )
     return [
         *issues,
-        *server.elevator_service.issues(),
+        *server.elevator_service.issues(server.item_service.legacy_elevators),
+        *server.world_store.migration_issues,
         *server.item_runtime.rules.issues(),
         *resource_issues(server),
     ]

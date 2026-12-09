@@ -18,11 +18,6 @@ const packages = import.meta.glob<{ itemBehaviorPlugin: ItemBehaviorPlugin }>('.
 const interactionModes: readonly GameMode[] = ['itemInteraction', 'itemInteractionText'];
 const installedPlugins = indexPlugins(Object.values(packages).map(entry => entry.itemBehaviorPlugin));
 
-/** Query the declared geometry without constructing an item's runtime. */
-export function getItemGeometryHooks(type: string) {
-  return installedPlugins.get(type)?.geometry;
-}
-
 /** Validate package ownership before constructing any runtime resources. */
 export function orderedBehaviorPlugins(plugins: readonly ItemBehaviorPlugin[]): ItemBehaviorPlugin[] {
   const ids = new Set<string>();
