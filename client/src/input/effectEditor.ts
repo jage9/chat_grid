@@ -78,7 +78,7 @@ export function createEffectEditor(deps: {
       navigation().reconcile(result.rows);
       const offered = result;
       return (offered.rows[navigation().index]?.contextActions ?? []).map(action => ({
-        id: action.id, label: action.label, tooltip: action.tooltip, shortcut: action.id === 'preview' ? 'Shift+Enter' : orderedMoveShortcut(action.id), section: 'Effects',
+        id: action.id, label: action.label, tooltip: action.tooltip, shortcut: action.id === 'preview' ? 'Shift+Enter' : orderedMoveShortcut(action.id), section: offered.title,
         run: () => {
           if (result !== offered || pending() || editing) return;
           if (action.id === 'preview') deps.preview(target, id, result.chain);
@@ -175,7 +175,7 @@ export function createEffectEditor(deps: {
         if (field && propertyOperation(code, field)) requests.queueStep(`${result.page}|${field.id}`, code);
         return;
       }
-      if (shift && code === 'Enter') { deps.preview(target, id, result.chain); return; }
+      if (shift && code === 'Enter') { if (target !== 'elevator_stops') deps.preview(target, id, result.chain); return; }
       const row = result.rows[navigation().index];
       const move = orderedMove({ code, altKey });
       if (move) {

@@ -46,12 +46,12 @@ class ElevatorService:
                     self.state_file = None
 
     def at(self, x: int, y: int, z: int) -> Elevator | None:
-        """Return the elevator with a stop on this square."""
+        """Return the elevator that serves a stop on this square."""
         return next(
             (
                 elevator
                 for elevator in self.elevators.values()
-                if any((s.x, s.y, s.z) == (x, y, z) for s in elevator.stops)
+                if any((s.x, s.y, s.z) == (x, y, z) for s in elevator.served)
             ),
             None,
         )
@@ -127,10 +127,11 @@ class ElevatorService:
         for elevator in sorted(
             self.elevators.values(), key=lambda e: e.name.casefold()
         ):
+            # Waypoints may be anywhere; only stops the car serves need a platform.
             open_air = [
-                s for s in elevator.stops if not self.geometry.contains(s.x, s.y, s.z)
+                s for s in elevator.served if not self.geometry.contains(s.x, s.y, s.z)
             ]
-            if len(open_air) == len(elevator.stops):
+            if len(open_air) == len(elevator.served):
                 found.append(
                     f"Elevator {elevator.name} has no stop on a platform, so nobody can board it."
                 )
@@ -185,16 +186,4 @@ def vertical_stops(
     return [
         ElevatorStop(id=by_z.get(z) or uuid.uuid4().hex[:12], x=x, y=y, z=z)
         for z in heights
-    ]
-
-
-def route_stops(
-    places: Iterable[tuple[int, int, int]], previous: Iterable[ElevatorStop] = ()
-) -> list[ElevatorStop]:
-    """Stops at the given places in order, keeping the ids of places kept."""
-    by_place = {(stop.x, stop.y, stop.z): stop.id for stop in previous}
-    return [
-        ElevatorStop(id=by_place.get(place) or uuid.uuid4().hex[:12], x=x, y=y, z=z)
-        for place in places
-        for x, y, z in (place,)
     ]

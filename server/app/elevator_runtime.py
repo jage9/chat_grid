@@ -179,7 +179,7 @@ class ElevatorRuntime:
         here = self._index(elevator, reference)
         options = []
         for index, stop in enumerate(elevator.stops):
-            if stop.id == reference.id:
+            if stop.id == reference.id or stop.bypass:
                 continue
             direction = self._direction(elevator, index > here)
             if moving:
@@ -200,7 +200,7 @@ class ElevatorRuntime:
         return {
             "title": f"Choose floor, {label} {self._short_name(reference)}, {self._where(elevator, reference)}",
             "options": options,
-            "autoOpen": len(elevator.stops) > 2,
+            "autoOpen": len(elevator.served) > 2,
         }
 
     # ----- authoring guards --------------------------------------------------
@@ -216,9 +216,7 @@ class ElevatorRuntime:
 
     def guard(self, current: Elevator, edited: Elevator | None) -> None:
         """Keep stops and the shaft fixed while the car is in use."""
-        if edited is not None and [(s.id, s.x, s.y, s.z) for s in edited.stops] == [
-            (s.id, s.x, s.y, s.z) for s in current.stops
-        ]:
+        if edited is not None and edited.stops == current.stops:
             return
         if self.busy(current.id):
             raise ValueError(
@@ -314,7 +312,7 @@ class ElevatorRuntime:
             )
             return
         stop = elevator.stop(stop_id)
-        if stop is None:
+        if stop is None or stop.bypass:
             await self._result(
                 client, "That elevator stop is unavailable.", elevator.id, ok=False
             )
@@ -439,8 +437,9 @@ class ElevatorRuntime:
         set_elevator_membership(client, elevator.id)
         client.incline_id = None
         client.incline_progress = None
-        if len(elevator.stops) == 2:
-            other = next(s for s in elevator.stops if s.id != landing.id)
+        served = elevator.served
+        if len(served) == 2 and landing in served:
+            other = next(s for s in served if s.id != landing.id)
             self._queue(elevator, other.id)
         await self.delivery.broadcast(client_position_packet(client))
         await self._announce_passenger(client, elevator, "entered", landing)

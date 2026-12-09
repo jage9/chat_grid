@@ -43,10 +43,9 @@
   {
     "id": "stops",
     "label": "Stops",
-    "tooltip": "Stops in the order the car travels them, each as x, y, z, separated by semicolons, for example 1, 1, 0; 1, 1, 40; 5, 1, 40. The car moves in a straight line from one stop to the next. Use between 2 and 100 distinct stops. Stops can change only while the elevator is parked and empty.",
-    "valueType": "text",
-    "minLength": 1,
-    "maxLength": 4000
+    "tooltip": "Open the route's stops in travel order: add your square, move a stop, change its order, bypass it as a waypoint or remove it. Stops can change only while the elevator is parked and empty.",
+    "valueType": "stops",
+    "context": "existing"
   },
   {
     "id": "doorOpenSeconds",

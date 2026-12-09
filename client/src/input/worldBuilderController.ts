@@ -20,7 +20,7 @@ type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: st
 
 export type WorldBuilderDeps = {
   openEffects?: (id: string, back: () => void) => void | (() => void);
-  openEnvironmentEffects?: (target: 'platform' | 'region' | 'elevator', id: string, back: () => void) => EffectEditorLease;
+  openEnvironmentEffects?: (target: 'platform' | 'region' | 'elevator' | 'elevator_stops', id: string, back: () => void) => EffectEditorLease;
   editDoors?: (wall: WallStructure, back: () => void) => void | (() => void);
   state: GameState;
   send: (message: OutgoingMessage) => void;

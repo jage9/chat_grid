@@ -678,6 +678,13 @@ projections expose the generic `effects` control and shared numeric priority
 field. `effect_editor` accepts `platform` and `region` targets and uses the
 current entity revision and effective edit permission for every mutation.
 
+The `elevator_stops` target reuses `effect_editor` for an elevator's stop list.
+Its list page has `open:<index>` rows and `add`, which adds the actor's square;
+a stop's page has `x`, `y` and `z` number rows (`<axis>:set`, `previous`,
+`next`, `pageUp`, `pageDown`) plus `bypass`, `earlier`, `later` and `remove`.
+The result's `chain` is empty. A refused edit returns `ok: true` with the
+reason in `message` and the current page, so the editor stays open.
+
 World and microphone acoustic source plans carry optional `sourceEnvironmentId`
 and `listenerEnvironmentId`. Selection uses generic indexed volumes, highest
 priority then stable ID; the browser resolves profile IDs through maps updated

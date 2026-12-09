@@ -1,0 +1,307 @@
+"""Project and apply the elevator stop list through the shared ordered-list editor.
+
+The stop list reuses the effects editor's screen and packets: a list page of
+stops in travel order, and a page per stop with its X, Y and Z, Bypass, Move
+earlier, Move later and Remove. Every edit is a whole elevator candidate, so
+the model, the shared-stop check and the busy guard all apply.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from math import hypot
+from typing import TYPE_CHECKING
+import uuid
+
+from .protocol_models.common import COORDINATE_LIMIT
+from .protocol_models.spaces import MAX_ELEVATOR_STOPS, Elevator, ElevatorStop
+from .property_controls import resolve_adjustment, stepped_number
+
+if TYPE_CHECKING:
+    from .client import ClientConnection
+    from .protocol_models.effects import EffectEditorPacket
+    from .server import SignalingServer
+
+AXES = ("x", "y", "z")
+RANGE: dict[str, float] = {"min": -COORDINATE_LIMIT, "max": COORDINATE_LIMIT, "step": 1}
+COORDINATE: dict[str, object] = {"valueType": "number", "range": RANGE}
+
+
+def menu(
+    elevator: Elevator, page: str, name: Callable[[ElevatorStop], str]
+) -> list[dict[str, object]]:
+    """Offer the rows that apply to this stop list and page."""
+    rows: list[dict[str, object]] = []
+
+    def row(action: str, label: str, help_text: str, **keys: object) -> None:
+        rows.append(dict(id=action, label=label, tooltip=help_text, **keys))
+
+    stops = elevator.stops
+    if page == "chain":
+        for index, stop in enumerate(stops):
+            label = f"{index + 1}. {name(stop)}, {stop.x}, {stop.y}, {stop.z}"
+            row(
+                f"open:{index}",
+                label + (", bypassed" if stop.bypass else ""),
+                "Open this stop's position and order.",
+            )
+        if len(stops) < MAX_ELEVATOR_STOPS:
+            row(
+                "add",
+                "Add stop here",
+                "Add your current square as the last stop on the route.",
+            )
+    else:
+        index = _index(stops, page)
+        stop = stops[index]
+        for axis in AXES:
+            value = getattr(stop, axis)
+            row(
+                axis,
+                f"{axis.upper()}, {value}",
+                f"Move this stop along {axis.upper()}. The car travels to it in a straight line.",
+                **COORDINATE,
+                name=axis.upper(),
+                value=value,
+                displayValue=str(value),
+                edit=f"{axis}:set",
+                left=f"{axis}:previous",
+                right=f"{axis}:next",
+                pageUp=f"{axis}:pageUp",
+                pageDown=f"{axis}:pageDown",
+            )
+        row(
+            "bypass",
+            "Serve" if stop.bypass else "Bypass",
+            "Let riders call the car here and choose this stop again."
+            if stop.bypass
+            else "Make this stop a waypoint the car passes without stopping.",
+        )
+        if index:
+            row("earlier", "Move earlier", "Visit this stop before the previous one.")
+        if index + 1 < len(stops):
+            row("later", "Move later", "Visit this stop after the next one.")
+        row("remove", "Remove stop", "Remove this stop from the route.")
+    for entry in rows:
+        selected = (
+            str(entry["id"]).split(":", 1)[1]
+            if page == "chain" and str(entry["id"]).startswith("open:")
+            else page
+        )
+        actions: list[dict[str, str]] = []
+        if selected.isascii() and selected.isdecimal():
+            if page == "chain":
+                actions.append(
+                    dict(
+                        id="controls",
+                        label="Open stop",
+                        tooltip="Edit this stop's position.",
+                        page="chain",
+                        action=str(entry["id"]),
+                    )
+                )
+            index = int(selected)
+            for action, label in (
+                ("bypass", "Serve" if stops[index].bypass else "Bypass"),
+                ("earlier", "Move earlier"),
+                ("later", "Move later"),
+                ("remove", "Remove stop"),
+            ):
+                if action == "earlier" and not index:
+                    continue
+                if action == "later" and index + 1 >= len(stops):
+                    continue
+                actions.append(
+                    dict(
+                        id=action,
+                        label=label,
+                        tooltip=label,
+                        page=selected,
+                        action=action,
+                    )
+                )
+        elif page == "chain":
+            actions.append(
+                dict(
+                    id=str(entry["id"]),
+                    label=str(entry["label"]),
+                    tooltip=str(entry["tooltip"]),
+                    page=page,
+                    action=str(entry["id"]),
+                )
+            )
+        entry["contextActions"] = actions
+    return rows
+
+
+def change(
+    elevator: Elevator,
+    page: str,
+    action: str,
+    value: float | None,
+    here: tuple[int, int, int],
+) -> tuple[list[ElevatorStop], str]:
+    """Recheck the offered action and return the new stops and page."""
+    stops = [stop.model_copy() for stop in elevator.stops]
+    if not action:
+        if page != "chain":
+            _index(stops, page)
+        return stops, page
+    if action.startswith("open:"):
+        if page != "chain":
+            raise ValueError("That stop action is no longer available.")
+        return stops, str(_index(stops, action.split(":", 1)[1]))
+    if action == "add":
+        if page != "chain" or len(stops) >= MAX_ELEVATOR_STOPS:
+            raise ValueError("No more stops can be added.")
+        if any((s.x, s.y, s.z) == here for s in stops):
+            raise ValueError("Your square is already a stop.")
+        x, y, z = here
+        stops.append(ElevatorStop(id=uuid.uuid4().hex[:12], x=x, y=y, z=z))
+        return stops, "chain"
+    index = _index(stops, page)
+    stop = stops[index]
+    if action == "remove":
+        if len(stops) <= 2:
+            raise ValueError("A route needs at least two stops.")
+        stops.pop(index)
+        return stops, "chain"
+    if action in {"earlier", "later"}:
+        target = index + (-1 if action == "earlier" else 1)
+        if not 0 <= target < len(stops):
+            raise ValueError("It cannot move further.")
+        stops.insert(target, stops.pop(index))
+        return stops, str(target)
+    if action == "bypass":
+        stop.bypass = not stop.bypass
+        return stops, page
+    axis, _, operation = action.partition(":")
+    if axis not in AXES or operation not in {
+        "set",
+        "previous",
+        "next",
+        "pageUp",
+        "pageDown",
+    }:
+        raise ValueError("That stop action is no longer available.")
+    current = getattr(stop, axis)
+    if operation == "set":
+        if value is None:
+            raise ValueError("Enter a whole number.")
+        if value != int(value):
+            raise ValueError("Enter a whole number.")
+        number = stepped_number(value, RANGE)
+    else:
+        adjusted = resolve_adjustment(current, COORDINATE, operation, clamp=True)
+        if isinstance(adjusted, (str, bool)):
+            raise ValueError("Enter a whole number.")
+        number = adjusted
+    setattr(stop, axis, int(number))
+    return stops, page
+
+
+def parked(elevator: Elevator, stops: list[ElevatorStop]) -> str:
+    """The landing after an edit: the same stop, or the nearest where it was."""
+    if any(stop.id == elevator.landingStopId for stop in stops):
+        return elevator.landingStopId
+    old = elevator.landing
+    return min(
+        stops, key=lambda s: (hypot(s.x - old.x, s.y - old.y, s.z - old.z), s.z)
+    ).id
+
+
+def _index(stops: list[ElevatorStop], page: str) -> int:
+    if not page.isascii() or not page.isdecimal() or int(page) >= len(stops):
+        raise ValueError("This stop is no longer available.")
+    return int(page)
+
+
+async def _apply(
+    server: SignalingServer,
+    actor: ClientConnection,
+    elevator: Elevator,
+    packet: EffectEditorPacket,
+) -> tuple[Elevator, str]:
+    """Apply one action, returning the stored elevator and the page to show."""
+    from .elevator_authoring import candidate
+
+    stops, page = change(
+        elevator, packet.page, packet.action, packet.value, (actor.x, actor.y, actor.z)
+    )
+    if not packet.action or packet.action.startswith("open:"):
+        return elevator, page
+    if not server._consume_rate_limit(actor, "item_updates"):
+        raise ValueError("Wait a moment before changing stops again.")
+    edited = candidate(
+        {
+            **elevator.model_dump(exclude={"live"}),
+            "stops": [s.model_dump() for s in stops],
+            "landingStopId": parked(elevator, stops),
+        }
+    )
+    server.elevator_runtime.guard(elevator, edited)
+    elevator = server.elevator_service.update(
+        elevator.id, edited.model_dump(exclude={"id", "live"})
+    )
+    server._request_state_save()
+    await server.delivery.broadcast(server.elevator_runtime.upsert_packet(elevator))
+    return elevator, page
+
+
+async def handle(
+    server: SignalingServer, actor: ClientConnection, packet: EffectEditorPacket
+) -> None:
+    """Apply one current, authorized stop edit and return the editor page."""
+    from .builder_authoring import revision
+    from .protocol_models.effects import EffectEditorResultPacket
+
+    reply: dict = dict(
+        type="effect_editor_result",
+        requestId=packet.requestId,
+        ok=False,
+        message="",
+        page="chain",
+        title="Stops",
+        revision="",
+        rows=[],
+        chain=[],
+    )
+    try:
+        if not actor.world_ready or not actor.authenticated:
+            raise ValueError("Connect to the grid to edit elevator stops.")
+        elevator = server.elevator_service.elevators.get(packet.targetId)
+        if elevator is None or not server._client_has_permission(
+            actor, "world.structure.edit"
+        ):
+            raise ValueError("This elevator is no longer editable.")
+        page = packet.page
+        if packet.action and packet.revision != revision(elevator):
+            reply["message"] = "Stops changed. Review and retry."
+            page = "chain"
+        else:
+            try:
+                elevator, page = await _apply(server, actor, elevator, packet)
+            except ValueError as exc:
+                # A refused edit keeps the editor open on the same page.
+                reply["message"] = str(exc).removeprefix("Value error, ")
+                if page != "chain":
+                    try:
+                        _index(elevator.stops, page)
+                    except ValueError:
+                        page = "chain"
+        name = server.elevator_runtime._short_name
+        reply.update(
+            ok=True,
+            rows=menu(elevator, page, name),
+            page=page,
+            title="Stops" if page == "chain" else f"Stop {int(page) + 1}",
+            revision=revision(elevator),
+        )
+    except (ValueError, IndexError) as exc:
+        reply["message"] = str(exc)
+    await server.delivery.send(
+        actor,
+        EffectEditorResultPacket.model_validate(reply).model_dump(
+            mode="json", exclude_none=True
+        ),
+    )

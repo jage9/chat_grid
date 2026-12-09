@@ -132,7 +132,8 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   function propertyAtIndex(): string | undefined {
     const rows = entries(); navigation.reconcile(rows);
     const entry = rows[navigation.index];
-    return entry && !entry.context ? entry.id : undefined;
+    // Create and Delete are actions; a saved-only field such as Stops is still a property.
+    return entry && (!entry.context || entry.valueType) ? entry.id : undefined;
   }
 
   function textLimit(): number { return fieldEditor.maxLength(); }
@@ -350,14 +351,14 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     return opened;
   }
 
-  /** Edit a saved entity's effect chain in the shared effects editor. */
-  function openEffects(): void {
+  /** Edit a saved elevator's effect chain or stop list in the shared ordered-list editor. */
+  function openEffects(target: 'elevator' | 'elevator_stops' = 'elevator'): void {
     const objectId = selectedId;
     const openEnvironment = deps.openEnvironmentEffects;
     if (!objectId || !openEnvironment || (spec.kind !== 'elevator')) { deps.updateStatus('Effects are unavailable here.'); deps.cancel(); return; }
     fieldEditor.delegate<void>({
       active: () => objectId === selectedId && allowed(),
-      open: (_select, onCancel) => openEnvironment(spec.kind as 'elevator', objectId, onCancel),
+      open: (_select, onCancel) => openEnvironment(target, objectId, onCancel),
       select: () => {},
       cancel: () => { returnToActions(false, () => deps.updateStatus(entries()[navigation.index].label)); },
     });
@@ -421,6 +422,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
         else if (editor === 'options') openOptions(property);
         else if (editor === 'sound') { if (!openSound(property)) { deps.updateStatus('The sound library is unavailable.'); deps.cancel(); } }
         else if (editor === 'effects') openEffects();
+        else if (editor === 'stops') openEffects('elevator_stops');
         else openTextEditor(property);
       } else if (draft) {
         sendAuthoring({ action: 'create', draft }, 'add');

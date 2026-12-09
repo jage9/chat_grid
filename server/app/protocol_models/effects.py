@@ -13,7 +13,9 @@ class EffectEditorPacket(BasePacket):
 
     type: Literal["effect_editor"]
     requestId: str = Field(max_length=100)
-    target: Literal["item", "ambiance", "voice", "platform", "region", "elevator"]
+    target: Literal[
+        "item", "ambiance", "voice", "platform", "region", "elevator", "elevator_stops"
+    ]
     targetId: str = Field(default="", max_length=128)
     page: str = Field(default="chain", max_length=20)
     action: str = Field(default="", max_length=40)

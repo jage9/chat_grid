@@ -3,7 +3,7 @@ import { getPropertyOptions, parsePropertyNumber, validateNumericPropertyInput, 
 export type FieldValue = string | number | boolean;
 export type FieldParseResult = { ok: true; value: FieldValue } | { ok: false; message: string };
 export type FieldHandler = {
-  editor: 'text' | 'number' | 'protected' | 'options' | 'coordinates' | 'sound' | 'effects' | 'action' | 'readonly';
+  editor: 'text' | 'number' | 'protected' | 'options' | 'coordinates' | 'sound' | 'effects' | 'stops' | 'action' | 'readonly';
   parse: (label: string, raw: string, metadata: PropertyControlMetadata) => FieldParseResult;
 };
 
@@ -54,7 +54,7 @@ export const fieldRegistry = new FieldRegistry()
     return { ok: false, message: `${label} must be on or off.` };
   } })
   .register('list', options).register('enumeration', options)
-  .register('coordinates', specialized('coordinates')).register('sound', specialized('sound')).register('effects', specialized('effects'))
+  .register('coordinates', specialized('coordinates')).register('sound', specialized('sound')).register('effects', specialized('effects')).register('stops', specialized('stops'))
   .register('readonly', specialized('readonly')).register('action', specialized('action'));
 
 /** Parse a projected field using the registered shared editor semantics. */
