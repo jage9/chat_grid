@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from contextlib import AbstractAsyncContextManager
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
@@ -10,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..item_editor import editor_fields, switch_fields
 import math
+import zlib
 
 from ..item_geometry import item_bounds, item_occupies_cell, list_item_point
 from ..item_text import MAX_RENDERED_LENGTH, render
@@ -326,10 +328,12 @@ class RuleEngine:
             return
         self._spawn(item, self._fire(trigger, item, actor, result, event or {}))
 
-    def named_actions(self, item: WorldItem) -> list[tuple[str, str, str]]:
-        """Each offered named action as (rule id, label, tooltip), in rule order.
+    def named_actions(self, item: WorldItem) -> list[tuple[str, str, str, int]]:
+        """Each offered named action as (rule id, label, tooltip, revision), in rule order.
 
-        Only enabled rules with a label and at least one action are offered.
+        Only enabled rules with a label and at least one action are offered. The
+        revision changes whenever the rule does, so a choice from an older menu
+        can be told apart from the rule as it is now.
         """
         offered = []
         for rule in item.params.get("rules", []):
@@ -340,7 +344,10 @@ class RuleEngine:
             except ValueError:
                 continue
             if args["label"].strip():
-                offered.append((rule["id"], args["label"].strip(), args["tooltip"]))
+                revision = zlib.crc32(json.dumps(rule, sort_keys=True).encode())
+                offered.append(
+                    (rule["id"], args["label"].strip(), args["tooltip"], revision)
+                )
         return offered
 
     def fire_named(

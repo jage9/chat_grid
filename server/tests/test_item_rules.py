@@ -994,23 +994,28 @@ async def test_named_actions_are_offered_nearby_and_fire_only_their_rule(world: 
         ],
     )
 
+    revisions: dict[str, int] = {}
+
     async def offered(client) -> list[tuple[str, str]]:
         await server._handle_message(
             client,
             json.dumps({"type": "item_actions", "requestId": "q", "nearby": True}),
         )
         result = world.transport.last_packet_of_type(client, ItemActionsResultPacket)
-        return [
-            (a.id, a.label)
-            for a in result.items.get(cat.id, [])
-            if a.id.startswith("rule:")
-        ]
+        rows = [a for a in result.items.get(cat.id, []) if a.id.startswith("rule:")]
+        revisions.update({a.id[5:]: a.expectedRevision or 0 for a in rows})
+        return [(a.id, a.label) for a in rows]
 
     async def choose(client, rule_id: str) -> ItemActionResultPacket:
         await server._handle_message(
             client,
             json.dumps(
-                {"type": "item_named_action", "itemId": cat.id, "ruleId": rule_id}
+                {
+                    "type": "item_named_action",
+                    "itemId": cat.id,
+                    "ruleId": rule_id,
+                    "expectedRevision": revisions.get(rule_id, 1),
+                }
             ),
         )
         await server.item_runtime.rules.settle()
@@ -1028,6 +1033,15 @@ async def test_named_actions_are_offered_nearby_and_fire_only_their_rule(world: 
 
     assert (await choose(owner, "pet")).ok
     assert chat(world, owner) == ["Owner pets widget"]  # not Used, not Knock
+    # A rule edited after the menu opened is refused rather than run as changed.
+    cat.params["rules"][1]["actions"][0]["args"]["text"] = "{actor} pokes {item}"
+    stale = await choose(owner, "pet")
+    assert not stale.ok
+    assert stale.message == "This item action has changed. Open the menu again."
+    await offered(owner)
+    assert (await choose(owner, "pet")).ok
+    assert chat(world, owner) == ["Owner pets widget", "Owner pokes widget"]
+    world.transport.clear()
     # Remote, unauthorized, Used-only and stale choices are refused.
     assert not (await choose(far, "pet")).ok
     assert not (await choose(owner, "r1")).ok
@@ -1042,7 +1056,7 @@ async def test_named_actions_are_offered_nearby_and_fire_only_their_rule(world: 
     # Someone else's held item offers nothing.
     cat.carrierId = far.id
     assert await offered(owner) == []
-    assert chat(world, owner) == ["Owner pets widget"]
+    assert chat(world, owner) == []
 
 
 async def test_random_number_honors_bounds_and_old_dice_actions(world: World):
