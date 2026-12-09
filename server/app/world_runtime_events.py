@@ -218,11 +218,11 @@ class WorldRuntimeEvents:
             if client is not None:
                 await self.moved(client, movement=packet.movement)
         elif isinstance(packet, ItemUpsertPacket):
-            self.server.item_runtime.rules.items_changed()
+            self.server.item_runtime.rules.items_changed(packet.item.id)
             await self.server.proximity.refresh_source(packet.item.id)
             await events.publish(WorldEvent("item_updated", packet.item.id))
         elif isinstance(packet, ItemRemovePacket):
-            self.server.item_runtime.rules.items_changed()
+            self.server.item_runtime.rules.items_changed(packet.itemId)
             events.release("item:" + packet.itemId)
             self.server.proximity.release("item:" + packet.itemId)
             self.server.proximity.release_source(packet.itemId)

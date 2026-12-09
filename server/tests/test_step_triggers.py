@@ -104,3 +104,45 @@ async def test_a_step_checks_only_nearby_triggers(world: World, monkeypatch):
     await step(world, walker, 0, 1)
     assert chat(world, walker) == ["in"]
     assert len(set(checked)) <= 5
+
+
+async def test_unrelated_item_updates_keep_rule_indexes_and_moves_rebuild_them(
+    world: World,
+):
+    from app.item_rules.model import set_shown_variable
+
+    walker = world.join("Walker", x=5, y=5)
+    arrive = rule([say("arrived")], when="stepped_on", rule_id="arrive")
+    item = await placed(world, walker, 20, 20, walker.z, [arrive])
+    item.params["ruleVariables"] = [
+        {"name": "count", "valueType": "number", "initial": 0, "shown": True}
+    ]
+    engine = world.server.item_runtime.rules
+    await relocate(world, walker, 20, 20)
+    engine._heard_candidates((20, 20, walker.z))
+    built = (engine._step_index, engine._heard_index)
+    assert None not in built
+
+    # A busy shown variable rebroadcasts the item without touching either index.
+    for value in range(5):
+        set_shown_variable(item, "count", value)
+        await world.server.item_runtime.broadcast_item(item)
+    assert (engine._step_index, engine._heard_index) == built
+    assert engine._step_index is built[0] and engine._heard_index is built[1]
+
+    # Moving the item does, so steps match its new square.
+    item.x, item.y = 30, 30
+    await world.server.item_runtime.broadcast_item(item)
+    assert engine._step_index is None
+    world.transport.clear()
+    await relocate(world, walker, 20, 21)
+    await relocate(world, walker, 20, 20)
+    await relocate(world, walker, 30, 30)
+    assert chat(world, walker) == ["arrived"]
+
+    # So does disabling the rule.
+    item.params["rules"][0]["enabled"] = False
+    await world.server.item_runtime.broadcast_item(item)
+    await relocate(world, walker, 30, 31)
+    await relocate(world, walker, 30, 30)
+    assert chat(world, walker) == ["arrived"]
