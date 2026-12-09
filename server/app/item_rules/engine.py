@@ -356,7 +356,9 @@ class RuleEngine:
                 rule = rules[index]
                 if trigger is not None and not self._triggered(rule, trigger, event):
                     continue
-                trace = await self.run_rule(item, rule, actor, result, pause=pause)
+                trace = await self.run_rule(
+                    item, rule, actor, result, pause=pause, values=event.get("values")
+                )
                 readers = self.watchers(item)
                 if only is not None and actor is not None and actor not in readers:
                     readers.append(actor)
@@ -492,8 +494,11 @@ class RuleEngine:
         *,
         dry_run: bool = False,
         pause: Callable[[float], Awaitable[None]] | None = None,
+        values: Mapping[str, str] | None = None,
     ) -> list[str]:
         """Run one stored rule and return a step-by-step trace of what happened.
+
+        `values` adds placeholders a trigger supplies, such as {recipient}.
 
         A dry run checks conditions without running actions, skips the
         cooldown, the item's busy limit and chance, and remembers nothing.
@@ -516,6 +521,7 @@ class RuleEngine:
                 "item": item.title,
                 "result": result or "",
                 "description": str(item.params.get("description", "")),
+                **(values or {}),
             },
             pause,
         )

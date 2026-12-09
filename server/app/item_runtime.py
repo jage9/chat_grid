@@ -1084,6 +1084,7 @@ class ItemRuntime:
                 pickup_item.id,
             )
             return
+        from_ground = pickup_item.carrierId is None
         pickup_item.carrierId = client.id
         move_item(pickup_item, client.x, client.y, client.z)
         pickup_item.updatedAt = self.item_service.now_ms()
@@ -1108,6 +1109,8 @@ class ItemRuntime:
             f"Picked up {pickup_item.title}.",
             pickup_item.id,
         )
+        if from_ground:
+            self.rules.fire("picked_up", pickup_item, client)
         return
 
     async def _handle_drop(
@@ -1195,6 +1198,7 @@ class ItemRuntime:
             f"Dropped {drop_item.title} at {drop_item.x}, {drop_item.y}, {drop_item.z}, {self.floor_name(drop_item.x, drop_item.y, drop_item.z)}.",
             drop_item.id,
         )
+        self.rules.fire("dropped", drop_item, client)
         return
 
     async def _handle_delete(
@@ -1537,6 +1541,13 @@ class ItemRuntime:
             "hand",
             f"You handed {item_text} to {target_username}.",
             hand_item.id,
+        )
+        # Handing is one transition: Handed only, never Dropped then Picked up.
+        self.rules.fire(
+            "handed",
+            hand_item,
+            client,
+            event={"values": {"recipient": target_username}},
         )
 
     def _can_hand_to_target(
