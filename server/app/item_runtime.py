@@ -394,6 +394,8 @@ class ItemRuntime:
 
     async def dispose(self) -> None:
         """Permanently retire work and constructor ownership at server exit."""
+        # Heard rules listen to public chat for the server's whole life.
+        self.host.world_events.release("item_rules")
         await self._lifecycle.dispose()
 
     def _stop_shared(self) -> Awaitable[None]:
