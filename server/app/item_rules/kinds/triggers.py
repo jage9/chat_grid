@@ -1,4 +1,4 @@
-"""Triggers caused by a person using the item or walking over it."""
+"""Triggers caused by a person using, carrying or walking over the item."""
 
 from __future__ import annotations
 
@@ -107,5 +107,29 @@ KINDS = (
         fields=(_range_field(),),
         needs_actor=True,
         matches=lambda args, event: event["before"] <= args["squares"] < event["after"],
+    ),
+    RuleKind(
+        kind="picked_up",
+        role="trigger",
+        label="Picked up",
+        help="Runs when someone picks this item up from the ground.",
+        describe=lambda _args: "When picked up",
+        needs_actor=True,
+    ),
+    RuleKind(
+        kind="dropped",
+        role="trigger",
+        label="Dropped",
+        help="Runs when someone drops this item. Items dropped because their carrier left do not count.",
+        describe=lambda _args: "When dropped",
+        needs_actor=True,
+    ),
+    RuleKind(
+        kind="handed",
+        role="trigger",
+        label="Handed",
+        help="Runs when someone hands this item to another person. {actor} gives it and {recipient} receives it.",
+        describe=lambda _args: "When handed to someone",
+        needs_actor=True,
     ),
 )
