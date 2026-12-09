@@ -1204,6 +1204,9 @@ class RulesEditor:
         before = AuthoredSnapshot.capture(item)
         candidate = item.model_copy(update={"params": {**item.params, **params}})
         item.params = handler.validate_update(candidate, candidate.params)
+        if picks := item.ruleState.get("picks"):
+            kept = {rule["id"] for rule in item.params.get("rules", [])}
+            item.ruleState["picks"] = {k: v for k, v in picks.items() if k in kept}
         commit_item_mutation(
             item,
             before,

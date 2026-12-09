@@ -17,6 +17,7 @@ from ..items.destination_capability import format_destination, parse_destination
 from ..runtime_tasks import RuntimeTasks
 from .model import MAX_TEXT_VARIABLE, coerce, current_values
 from .registry import RULE_KINDS, RuleContext
+from .selection import cycle
 
 if TYPE_CHECKING:
     from ..client import ClientConnection
@@ -220,12 +221,24 @@ class RuleEngine:
     async def change_variable(
         self, ctx: RuleContext, name: str, operation: str, raw: str
     ) -> str | None:
-        """Set or add to a declared variable; an invalid value leaves it unchanged."""
+        """Set, add to or step a declared variable; an invalid value leaves it unchanged.
+
+        Next and Previous move a list variable through its choices, wrapping.
+        """
         declaration = self.declaration(ctx.item, name)
         if declaration is None:
             return f"there is no variable named {name}."
         try:
-            value = coerce(declaration, self.render(ctx, raw))
+            if operation in ("next", "previous"):
+                if declaration["valueType"] != "list":
+                    return f"{name} is not a list."
+                options = list(declaration["options"])
+                current = self.variables(ctx.item)[name]
+                index = options.index(current) if current in options else 0
+                step = 1 if operation == "next" else -1
+                value = options[cycle(index, len(options), step)]
+            else:
+                value = coerce(declaration, self.render(ctx, raw))
             if operation == "add":
                 current = self.variables(ctx.item)[name]
                 if not isinstance(current, (int, float)) or not isinstance(
@@ -636,7 +649,7 @@ class RuleEngine:
             for kind, part in conditions:
                 if kind.commit is not None and not part.get("negate"):
                     kind.commit(ctx, part.get("args", {}))
-        for part in ctx.rule["actions"]:
+        for ctx.step, part in enumerate(ctx.rule["actions"]):
             kind = RULE_KINDS[part["kind"]]
             args = part.get("args", {})
             if kind.needs_actor and ctx.actor is None:

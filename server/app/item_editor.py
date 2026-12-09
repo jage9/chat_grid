@@ -29,6 +29,9 @@ def _visible(values: dict, conditions: dict) -> bool:
                 return False
             if str(actual) == expected[1:]:
                 return False
+        elif isinstance(expected, list):
+            if actual not in expected:
+                return False
         elif actual != expected:
             return False
     return True

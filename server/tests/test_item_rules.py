@@ -1086,3 +1086,74 @@ async def test_random_number_honors_bounds_and_old_dice_actions(world: World):
     rolled = [int(n) for n in many.split(" (")[0].split(", ")]
     assert len(rolled) == 100 and all(999990 <= n <= 1000000 for n in rolled)
     assert all(n in (1, 2) for n in map(int, old.split(" (")[0].split(", ")))
+
+
+async def test_pick_modes_keep_their_own_place_and_lists_step_with_next(world: World):
+    owner = world.join("Owner", x=20, y=20)
+
+    def pick(mode: str, choices: str = "a, b, c") -> dict:
+        return {"kind": "pick_random", "args": {"mode": mode, "choices": choices}}
+
+    item = place(
+        world,
+        owner,
+        ruleVariables=[
+            {
+                "name": "mood",
+                "valueType": "list",
+                "options": ["calm", "busy", "tired"],
+                "initial": "calm",
+                "shown": True,
+            }
+        ],
+        rules=[
+            rule(
+                [
+                    pick("sequential"),
+                    say("{result}", "actor"),
+                    pick("shuffle"),
+                    say("{result}", "actor"),
+                ]
+            ),
+            rule(
+                [
+                    {
+                        "kind": "set_variable",
+                        "args": {"name": "mood", "operation": "next"},
+                    }
+                ],
+                rule_id="next",
+            ),
+            rule(
+                [
+                    {
+                        "kind": "set_variable",
+                        "args": {"name": "mood", "operation": "previous"},
+                    }
+                ],
+                rule_id="back",
+            ),
+        ],
+    )
+    engine = world.server.item_runtime.rules
+    first, step, back = item.params["rules"]
+    world.transport.clear()
+    for _ in range(6):
+        await engine.run_rule(item, first, owner)
+    lines = chat(world, owner)
+    sequential, shuffled = lines[0::2], lines[1::2]
+    assert sequential == ["a", "b", "c", "a", "b", "c"]
+    # Each shuffle round uses every choice once.
+    assert sorted(shuffled[:3]) == sorted(shuffled[3:]) == ["a", "b", "c"]
+
+    # Changed choices start over.
+    first["actions"][0]["args"]["choices"] = "x, y"
+    world.transport.clear()
+    await engine.run_rule(item, first, owner)
+    assert chat(world, owner)[0] == "x"
+    item.params["rules"] = [step, back]
+    await engine.run_rule(item, step, owner)
+    assert engine.variables(item)["mood"] == "busy"
+    await engine.run_rule(item, back, owner)
+    await engine.run_rule(item, back, owner)
+    assert engine.variables(item)["mood"] == "tired"  # wraps backwards
