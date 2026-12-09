@@ -186,8 +186,5 @@ example checks the current offer before arming. On entry, `perform_item_use`
 rechecks session, item version and ordinary use rules under the world gate.
 Package event subscriptions observe committed changes. [Event ordering and ownership](runtime-flow.md)
 
-`destination_capability()` supplies the editable coordinates and primary use.
-The ordinary teleport handler checks the current landing and moves the player.
-The optional listening waypoint composes this same capability with a linked
-playlist readout on secondary use. It resolves the operator and the public
-source again for each request. [Listening waypoint example](examples/listening-waypoint/README.md)
+The optional listening waypoint composes a linked playlist readout on secondary
+use. It resolves the operator and the public source again for each request. [Listening waypoint example](examples/listening-waypoint/README.md)
