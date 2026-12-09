@@ -216,7 +216,7 @@ Core incoming message effects:
 
 - `H` announces all items held by the local player or says they are holding nothing.
 - `L` and `Shift+L` append carried item titles after the user’s location, only when carrying something. These descriptions use the current server-synchronized `carrierId` on items.
-- Pickup enforces `items.max_carried_items` from server config, default `2`. Every held item follows walking, teleport, and elevator travel. Disconnect drops all of them at the last tile (or the elevator’s last completed landing); reconnect does not restore carrying.
+- Pickup enforces `items.max_carried_items` from server config, default `50`. Every held item follows walking, teleport, and elevator travel. The grid moves held items with their carrier but sends no item update per step: each web app moves an item whose `carrierId` matches an `update_position` to that square, endpoints included. Pickup, drop and hand still send the item, and late joiners get carried items at the carrier's square in their snapshot. Disconnect drops all of them at the last tile (or the elevator’s last completed landing); reconnect does not restore carrying.
 - Item action menus combine held items with ground items on the current square. `Shift+D` selects a pickup or drop action by item; use, secondary use, edit, inspect, and management likewise select one target when there are several.
 - The item list and map actions can edit, duplicate, or transfer ownership of a selected ground item from any square. The server checks each action's permission and the current carrier. Duplication creates the copy at the caller's position and validates placement there. Pickup and deletion of ground items require the player to be on the item's square.
 

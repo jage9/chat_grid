@@ -248,7 +248,7 @@ class SignalingServer:
         livekit_room_name: str = "chatgrid",
         *,
         transport: Transport | None = None,
-        max_carried_items: int = 2,
+        max_carried_items: int = 50,
         max_items_per_user: int = 500,
         rate_limits: RateLimitsConfigSection | None = None,
         ambiance_sounds_dir: Path | None = None,

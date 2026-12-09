@@ -1,3 +1,4 @@
+import { followCarrier } from '../items/carriedItems';
 import type { EnvironmentProfiles } from '../audio/environmentProfiles';
 import { type IncomingMessage, type MovementPolicy } from './protocol';
 import { setGridHearingRadius } from '../state/gameState';
@@ -341,6 +342,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         break;
 
       case 'update_position': {
+        followCarrier(deps.state.world, message.id, message);
         if (message.id === deps.state.player.id) {
           deps.handleLocalPosition?.(message);
           const { positionChanged, facingChanged, floorChanged, zoneChanged } = deps.state.player.applyPosition(message);
