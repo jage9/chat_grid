@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from app.world_readouts import _world_issues
 from app.elevator_runtime import (
     DOOR_CLOSE_SOUND_SECONDS,
     DOOR_OPEN_SOUND_SECONDS,
@@ -604,8 +605,6 @@ async def test_authoring_needs_permission(world):
 
 
 async def test_unsupported_stops_are_saved_and_listed_in_world_issues(world):
-    from app.world_readouts import _world_issues
-
     builder = world.join("Builder", x=10, y=10, z=500)
     draft = await author(world, builder, action="new")
     draft.draft["stops"] = [
@@ -617,6 +616,14 @@ async def test_unsupported_stops_are_saved_and_listed_in_world_issues(world):
     assert any(
         "no stop on a platform" in issue for issue in _world_issues(world.server)
     )
+
+
+def test_each_stop_without_a_platform_is_listed(world):
+    elevator = make_elevator(world.server, x=10, y=10, heights=(0, 1000, 2000))
+    issues = [i for i in _world_issues(world.server) if elevator.name in i]
+    # Ground has a platform; the upper stops open into the air.
+    assert len(issues) == 2
+    assert "10, 10, 1000" in issues[0] and "10, 10, 2000" in issues[1]
 
 
 async def test_elevators_cannot_share_a_stop(world):
@@ -675,14 +682,58 @@ def test_saved_elevator_items_become_world_builder_elevators(make_world, tmp_pat
     assert [s.id for s in again["elevator-1"].stops] == stops
 
 
-def test_unconvertible_elevator_is_reported(make_world, tmp_path):
+def test_unconvertible_elevator_is_kept_and_reported_until_it_converts(
+    make_world, tmp_path
+):
     path = tmp_path / "items.json"
     clash = legacy_record()
     clash["id"] = "elevator-2"
     path.write_text(json.dumps([legacy_record(), clash]), encoding="utf-8")
     server = make_world(state_file=path).server
     assert list(server.elevator_service.elevators) == ["elevator-1"]
-    assert any("Old lift" in issue for issue in server.elevator_service.issues())
+    assert any("Old lift" in i and "could not" in i for i in _world_issues(server))
+    # The original record stays saved, and is reported again after a restart.
+    assert [r["id"] for r in json.loads(path.read_text("utf-8"))] == ["elevator-2"]
+    server = make_world(state_file=path).server
+    assert any("Old lift" in i and "could not" in i for i in _world_issues(server))
+
+    # Once the clash is gone it converts on the next start.
+    server.elevator_service.remove("elevator-1")
+    server.elevator_service.save_state()
+    server = make_world(state_file=path).server
+    assert list(server.elevator_service.elevators) == ["elevator-2"]
+    assert not any("could not" in issue for issue in _world_issues(server))
+    assert json.loads(path.read_text("utf-8")) == []
+
+
+def test_a_checkpoint_whose_elevator_cannot_convert_is_left_as_it_was(
+    make_world, tmp_path
+):
+    path = tmp_path / "items.json"
+    world = make_world(state_file=path)
+    make_elevator(world.server, x=10, y=10, heights=(0, 40))
+    store = world.server.world_store
+    checkpoint = store.capture("Before", "owner")
+    directory = store.root / checkpoint["id"]
+    items_file = directory / store.datasets["items"].filename
+    items = json.loads(items_file.read_text("utf-8")) + [legacy_record()]
+    items_file.write_text(json.dumps(items), encoding="utf-8")
+    manifest = json.loads((directory / "manifest.json").read_text("utf-8"))
+    data = {
+        name: json.loads((directory / store.datasets[name].filename).read_text("utf-8"))
+        for name in manifest["checksums"]
+    }
+    manifest["checksums"], manifest["counts"] = _checksums(data), _counts(data)
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    before = {f.name: f.read_bytes() for f in directory.iterdir()}
+
+    restarted = make_world(state_file=path).server
+    assert {f.name: f.read_bytes() for f in directory.iterdir()} == before
+    assert not (Path(restarted.world_store.root) / ".pre-migration").exists()
+    assert any(
+        "checkpoint Before" in issue and "Old lift" in issue
+        for issue in _world_issues(restarted)
+    )
 
 
 def test_checkpoint_with_elevator_items_restores_and_is_rewritten(make_world, tmp_path):
