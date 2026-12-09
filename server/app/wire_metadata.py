@@ -297,16 +297,17 @@ class EffectContext(Action):
 
 
 class EffectRow(Metadata):
-    """Ordered effect action or adjustable numeric control."""
+    """Ordered-list action, adjustable numeric control or typed text field."""
 
     id: str
     label: str
     tooltip: str
     contextActions: NotRequired[list[EffectContext]]
-    valueType: NotRequired[Literal["number"]]
+    valueType: NotRequired[Literal["number", "text"]]
     displayValue: NotRequired[str]
     name: NotRequired[str]
-    value: NotRequired[float]
+    value: NotRequired[float | str]
+    maxLength: NotRequired[int]
     edit: NotRequired[str]
     range: NotRequired[NumericRange]
     left: NotRequired[str]
