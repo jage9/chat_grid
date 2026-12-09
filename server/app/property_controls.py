@@ -3,6 +3,7 @@
 from decimal import Decimal, ROUND_FLOOR
 from typing import Any
 import math
+from .item_text import is_placeholder
 
 
 def stepped_number(
@@ -84,8 +85,10 @@ def display_value(value: str | bool | int | float, metadata: dict[str, Any]) -> 
 
 
 def is_number_template(row: dict, value: object) -> bool:
-    """Whether a number field that allows variables holds a placeholder such as {var:n}."""
-    return bool(row.get("variables")) and isinstance(value, str) and "{" in value
+    """Whether a number field that allows variables holds one placeholder such as {var:n}."""
+    return (
+        bool(row.get("variables")) and isinstance(value, str) and is_placeholder(value)
+    )
 
 
 def normalize_number(row: dict, value: object, *, clamp: bool = False) -> object:

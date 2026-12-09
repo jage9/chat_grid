@@ -558,3 +558,41 @@ async def test_pick_memory_restarts_only_when_its_rule_actions_change(world: Wor
     await editor.choose("Edit")
     await editor.choose("Save rule")
     assert (await heard())[-1] == "other e"
+
+
+async def test_random_number_refuses_malformed_placeholders(world: World):
+    from app.item_rules.model import validate_rules
+
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("Add rule")
+    await editor.choose("Add action")
+    kinds = await editor.choose("Kind")
+    await editor.send(
+        next(r for r in kinds.view.rows if r.label == "Random number").action
+    )
+    for typed in ("{var:n", "{var:n} + 1", "{var:2x}", "{}"):
+        refused = await editor.type_into("Count", typed)
+        assert not refused.ok, typed
+        assert refused.message == "Count needs a number or a variable."
+        await editor.send(editor.view.back)
+    assert (await editor.type_into("Count", " {var:n} ")).ok
+    assert (await editor.type_into("Count", "3")).message == "3"
+    # Saved rules keep variable references and written numbers.
+    stored = validate_rules(
+        [
+            {
+                "id": "r",
+                "when": {"kind": "used"},
+                "actions": [
+                    {
+                        "kind": "roll",
+                        "args": {"count": "{var:dice}", "minimum": "1", "sides": "6"},
+                    }
+                ],
+            }
+        ]
+    )
+    assert stored[0]["actions"][0]["args"]["count"] == "{var:dice}"
