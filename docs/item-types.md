@@ -24,6 +24,14 @@ Pickup, carrying, handing and drop translate the widget's bounds together. A dro
 
 Duplicate here is available to users with item creation permission for every ground item or item they hold. Ground items can be duplicated remotely from the item list or map. The new item appears on the caller's square, belongs to the caller and copies the source's current saved authoring properties. It has its own identity, initial revision, timestamps and independent saved piano recording. Carrying, active playback and elevator travel state start fresh. Editing or deleting either item leaves the other intact. The normal ownership cap, footprint validation and creation rate limit apply.
 
+## Protected items
+
+Carryable items, such as keys and tickets, have four locks in their properties: **Lock editing** (properties, rules and tags), **Lock duplicating**, **Lock handing and dropping** and **Lock ownership transfer**. All are off by default, which keeps today's behavior.
+
+The owner who turns on the first lock becomes the item's protection authority, its issuer. The issuer and administrators (anyone allowed to edit any item) manage the locks and aren't restricted by them. The issuer keeps editing rights to the item after giving its ownership away. Everyone else, owner included, is refused a locked operation, and its action isn't offered. The owner can still pick the item up, use it and delete it: Delete disposes of that one copy and leaves its source and other copies alone. A disconnect still drops a held item that can't be dropped by hand. As with any item, nobody else can edit it while someone carries it.
+
+A duplicate keeps its source's locks and authority. Inspect's **Protection** row lists the locks in force and who manages them. Rules can't change protection.
+
 ## Who hears a use
 
 Items report their uses through rules: a **Say** action's **Who** and **Where** choose its readers. **Nearby** reaches players within the item's sound range, measured to the nearest square of a broad item or from the carrier of a held item. These are the players who hear its use sound. **Region** reaches players who share a named region with the item; outside every region it reaches nearby players. **Grid** reaches everyone.

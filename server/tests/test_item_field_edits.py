@@ -17,6 +17,8 @@ def test_item_inspection_and_editing_share_the_canonical_projection(world, monke
     item = world.server.item_service.default_item(world.join("owner"), "widget")
     item.title = "Canonical"
     item.endX = item.x + 2
+    # Only carryable items add protection rows; this fixture checks field order.
+    item.capabilities.remove("carryable")
     monkeypatch.setitem(
         item_editor.ITEM_TYPE_EDITABLE_PROPERTIES, "widget", ("width", "title")
     )

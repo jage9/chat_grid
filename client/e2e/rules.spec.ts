@@ -167,6 +167,11 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   // Adjusting it goes through the grid like any other setting.
   await builder.keyboard.press('ArrowRight');
   await expect(status(builder)).toHaveText('1');
+  // A carried item's locks are ordinary settings; the grid confirms the change.
+  await pressUntil(builder, 'l', 'Lock duplicating: off');
+  await builder.keyboard.press('ArrowRight');
+  await expect(status(builder)).toHaveText('on');
+  expect(app.sent('item_update').at(-1)).toMatchObject({ fieldEdit: { field: 'lockDuplicate' } });
   expect(app.errors).toEqual([]);
   expect(otherApp.errors).toEqual([]);
 });

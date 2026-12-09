@@ -44,7 +44,12 @@ async def serialized_session(
             return 1
         if key in {"createdAt", "updatedAt", "lastSeenAt"} and isinstance(value, str):
             return "Contract timestamp"
-        if key in {"serverVersion", "expectedClientRevision"}:
+        if key in {
+            "serverVersion",
+            "clientVersion",
+            "minClientVersion",
+            "expectedClientRevision",
+        }:
             return "contract-build"
         if isinstance(value, dict):
             if (

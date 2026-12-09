@@ -32,6 +32,15 @@ from .item_playback import emit_reference
 from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
 from .item_rules.model import set_shown_variable
+from .item_protection import (
+    LOCK_BY_FIELD,
+    REFUSALS,
+    Lock,
+    describe as describe_protection,
+    locked,
+    manages,
+    set_lock,
+)
 from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
 from .item_rules.editor import RulesEditor
 from .item_rules.engine import PRESET_AUTHOR, RuleEngine
@@ -839,7 +848,8 @@ class ItemRuntime:
             and self._can_pickup_drop_item(client, item)
         ):
             if item.carrierId == client.id:
-                add("drop")
+                if not self._locked(client, item, "handDrop"):
+                    add("drop")
             elif self._can_receive_carried_item(client, item):
                 add("pickup")
         for definition in ITEM_MANAGEMENT_ACTION_DEFINITIONS:
@@ -857,12 +867,16 @@ class ItemRuntime:
                     allowed
                     and item.carrierId == client.id
                     and "carryable" in item.capabilities
+                    and not self._locked(client, item, "handDrop")
                 )
             elif action == "duplicate":
                 allowed = (
                     self.creation_error(client) is None
                     and self._placement_error(client) is None
+                    and not self._locked(client, item, "duplicate")
                 )
+            elif action == "transfer":
+                allowed = allowed and not self._locked(client, item, "transfer")
             if allowed:
                 actions.append(
                     ItemActionDescriptor(
@@ -876,9 +890,30 @@ class ItemRuntime:
     def _item_permission(
         self, client: ClientConnection, item: WorldItem, action: str
     ) -> bool:
+        for lock in ("edit", "transfer"):
+            if action == lock and self._locked(client, item, lock):
+                return False
+        protection = item.protection
+        if (
+            action == "edit"
+            and protection is not None
+            and client.user_id == protection.authorityId
+            and self.client_has_permission(client, "item.edit.own")
+        ):
+            # The issuer keeps editing its issued copies, to manage their locks.
+            return True
         return self.client_has_permission(client, f"item.{action}.any") or (
             self._owns_item(client, item)
             and self.client_has_permission(client, f"item.{action}.own")
+        )
+
+    def _locked(self, client: ClientConnection, item: WorldItem, lock: Lock) -> bool:
+        """Whether the item's protection refuses this client the operation."""
+        return locked(
+            item,
+            lock,
+            client.user_id,
+            self.client_has_permission(client, "item.edit.any"),
         )
 
     def _delete_error(self, item: WorldItem) -> str | None:
@@ -974,9 +1009,16 @@ class ItemRuntime:
                 source.id,
             )
             return
+        if self._locked(client, source, "duplicate"):
+            await self.send_result(
+                client, False, "duplicate", REFUSALS["duplicate"], source.id
+            )
+            return
         item = self.item_service.default_item(client, source.type)
         item.title = source.title
         item.params = deepcopy(source.params)
+        # A copy keeps its source's locks and their authority.
+        item.protection = source.protection
         rules_dropped = False
         if item.params.get("rules"):
             # Copied rules run with the copier's permissions, so they need theirs.
@@ -1172,6 +1214,11 @@ class ItemRuntime:
                 drop_item.id,
             )
             return
+        if self._locked(client, drop_item, "handDrop"):
+            await self.send_result(
+                client, False, "drop", REFUSALS["handDrop"], drop_item.id
+            )
+            return
         placed = drop_item.model_copy(deep=True)
         move_item(placed, client.x, client.y, client.z)
         if not self._item_footprint_in_bounds(placed):
@@ -1311,6 +1358,11 @@ class ItemRuntime:
                 "transfer",
                 "Item is carried by another user.",
                 item.id,
+            )
+            return None
+        if self._locked(client, item, "transfer"):
+            await self.send_result(
+                client, False, "transfer", REFUSALS["transfer"], item.id
             )
             return None
         if not self._item_permission(client, item, "transfer"):
@@ -1593,6 +1645,8 @@ class ItemRuntime:
             return "That item cannot be handed to someone."
         if not self._can_pickup_drop_item(client, item):
             return "Not authorized to hand this item."
+        if self._locked(client, item, "handDrop"):
+            return REFUSALS["handDrop"]
         return None
 
     def _hand_target_for_user(
@@ -2049,13 +2103,30 @@ class ItemRuntime:
         key: str,
         value: Any,
         actor: tuple[str, str],
+        *,
+        protection: bool = False,
     ) -> tuple[bool, str | None]:
         """Validate and commit one field edit through the item type's own rules.
 
         Players' edits and item rules both come here. Returns whether the
         item's bounds changed and any feedback from the type; raises
         ValueError, leaving the item unchanged, when the value is refused.
+        Protection locks change only when `protection` says the caller, a
+        player's own edit, was checked to manage them; rules never may.
         """
+        if key in LOCK_BY_FIELD:
+            if not protection:
+                raise ValueError("Item protection can't be changed here.")
+            before = AuthoredSnapshot.capture(current_item)
+            set_lock(current_item, key, value, actor)
+            commit_item_mutation(
+                current_item,
+                before,
+                now_ms=self.item_service.now_ms(),
+                actor=actor,
+                force_revision=True,
+            )
+            return False, None
         if key.startswith("var:"):
             before = AuthoredSnapshot.capture(current_item)
             set_shown_variable(current_item, key.removeprefix("var:"), value)
@@ -2162,12 +2233,28 @@ class ItemRuntime:
                 update_item.id,
             )
             return
+        if self._locked(client, update_item, "edit"):
+            await send_result(client, False, "update", REFUSALS["edit"], update_item.id)
+            return
         if not self._item_permission(client, update_item, "edit"):
             await send_result(
                 client,
                 False,
                 "update",
                 "Not authorized to edit this item.",
+                update_item.id,
+            )
+            return
+        if packet.fieldEdit.field in LOCK_BY_FIELD and not manages(
+            update_item,
+            client.user_id,
+            self.client_has_permission(client, "item.edit.any"),
+        ):
+            await send_result(
+                client,
+                False,
+                "update",
+                "Only the issuer or an administrator can change this item's protection.",
                 update_item.id,
             )
             return
@@ -2180,7 +2267,11 @@ class ItemRuntime:
         key = packet.fieldEdit.field
         try:
             edits_bounds, feedback = self.apply_field(
-                current_item, key, value, self._item_updated_actor(client)
+                current_item,
+                key,
+                value,
+                self._item_updated_actor(client),
+                protection=True,
             )
         except ValueError as exc:
             await send_result(client, False, "update", str(exc), current_item.id)
@@ -2377,6 +2468,7 @@ class ItemRuntime:
             "updatedBy": item.updatedByName or item.updatedBy,
             "createdAt": self._format_display_timestamp_ms(item.createdAt),
             "updatedAt": self._format_display_timestamp_ms(item.updatedAt),
+            **({"protection": describe_protection(item)} if item.protection else {}),
             "capabilities": ", ".join(item.capabilities)
             if item.capabilities
             else "none",

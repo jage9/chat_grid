@@ -30,9 +30,9 @@
         "maxLength": 80
       },
       "enabled": {
+        "label": "Enabled",
         "valueType": "boolean",
-        "tooltip": "Whether the widget is on. Its emitted sound plays only while it is on.",
-        "label": "Enabled"
+        "tooltip": "Whether the widget is on. Its emitted sound plays only while it is on."
       }
     }
   },
@@ -149,6 +149,46 @@
         "id": "emitRange",
         "value": 15,
         "displayValue": "15"
+      },
+      {
+        "id": "lockEdit",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Lock editing",
+          "tooltip": "Only the issuer and administrators may change this item's properties, rules or tags."
+        },
+        "displayValue": "off"
+      },
+      {
+        "id": "lockDuplicate",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Lock duplicating",
+          "tooltip": "Only the issuer and administrators may duplicate this item."
+        },
+        "displayValue": "off"
+      },
+      {
+        "id": "lockHandDrop",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Lock handing and dropping",
+          "tooltip": "Whoever holds this item keeps it: only the issuer and administrators may hand or drop it."
+        },
+        "displayValue": "off"
+      },
+      {
+        "id": "lockTransfer",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Lock ownership transfer",
+          "tooltip": "Only the issuer and administrators may transfer this item's ownership."
+        },
+        "displayValue": "off"
       }
     ]
   },
@@ -269,6 +309,46 @@
         "id": "emitRange",
         "value": 15,
         "displayValue": "15"
+      },
+      {
+        "id": "lockEdit",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Lock editing",
+          "tooltip": "Only the issuer and administrators may change this item's properties, rules or tags."
+        },
+        "displayValue": "off"
+      },
+      {
+        "id": "lockDuplicate",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Lock duplicating",
+          "tooltip": "Only the issuer and administrators may duplicate this item."
+        },
+        "displayValue": "off"
+      },
+      {
+        "id": "lockHandDrop",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Lock handing and dropping",
+          "tooltip": "Whoever holds this item keeps it: only the issuer and administrators may hand or drop it."
+        },
+        "displayValue": "off"
+      },
+      {
+        "id": "lockTransfer",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Lock ownership transfer",
+          "tooltip": "Only the issuer and administrators may transfer this item's ownership."
+        },
+        "displayValue": "off"
       }
     ]
   },
@@ -416,6 +496,46 @@
         "id": "emitRange",
         "value": 15,
         "displayValue": "15"
+      },
+      {
+        "id": "lockEdit",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Lock editing",
+          "tooltip": "Only the issuer and administrators may change this item's properties, rules or tags."
+        },
+        "displayValue": "off"
+      },
+      {
+        "id": "lockDuplicate",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Lock duplicating",
+          "tooltip": "Only the issuer and administrators may duplicate this item."
+        },
+        "displayValue": "off"
+      },
+      {
+        "id": "lockHandDrop",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Lock handing and dropping",
+          "tooltip": "Whoever holds this item keeps it: only the issuer and administrators may hand or drop it."
+        },
+        "displayValue": "off"
+      },
+      {
+        "id": "lockTransfer",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Lock ownership transfer",
+          "tooltip": "Only the issuer and administrators may transfer this item's ownership."
+        },
+        "displayValue": "off"
       }
     ]
   }
