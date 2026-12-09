@@ -14,3 +14,8 @@ describe('walking and shifted authoring shortcuts', () => {
     expect(resolveMainModeCommand('KeyS', false)).toBeNull();
   });
 });
+
+it('opens named item actions on U and speaks connected users on Shift+U', () => {
+  expect(resolveMainModeCommand('KeyU', false)).toBe('openNamedActions');
+  expect(resolveMainModeCommand('KeyU', true)).toBe('speakUsers');
+});

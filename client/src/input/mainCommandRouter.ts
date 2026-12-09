@@ -28,6 +28,7 @@ export type MainModeCommand =
   | 'useItem'
   | 'secondaryUseItem'
   | 'speakUsers'
+  | 'openNamedActions'
   | 'addItem'
   | 'locateNearestItem'
   | 'listItems'
@@ -73,7 +74,7 @@ export function resolveMainModeCommand(code: string, shiftKey: boolean): MainMod
   if (code === 'KeyC') return shiftKey ? null : 'speakCoordinates';
   if (code === 'KeyV') return shiftKey ? 'calibrateMicrophone' : 'openMicGainEdit';
   if (code === 'Enter') return shiftKey ? 'secondaryUseItem' : 'useItem';
-  if (code === 'KeyU') return shiftKey ? null : 'speakUsers';
+  if (code === 'KeyU') return shiftKey ? 'speakUsers' : 'openNamedActions';
   if (code === 'KeyA') return shiftKey ? 'addItem' : null;
   if (code === 'KeyI') return shiftKey ? 'listItems' : 'locateNearestItem';
   if (code === 'KeyD') return shiftKey ? 'pickupDropItem' : null;

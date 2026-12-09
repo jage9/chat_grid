@@ -12,6 +12,7 @@ from app.item_type_handlers import get_item_type_handler
 from app.models import (
     BroadcastChatMessagePacket,
     ItemActionResultPacket,
+    ItemActionsResultPacket,
     ItemUpsertPacket,
 )
 from app.world_readouts import _world_issues
@@ -970,3 +971,75 @@ async def test_carry_triggers_fire_once_per_accepted_transition(world: World):
         "Taker dropped widget",
         "Taker picked up widget",
     ]
+
+
+def named(label: str, text: str, rule_id: str) -> dict:
+    stored = rule([say(text)], when="named_action", rule_id=rule_id)
+    stored["when"]["args"] = {"label": label, "tooltip": f"{label} it."}
+    return stored
+
+
+async def test_named_actions_are_offered_nearby_and_fire_only_their_rule(world: World):
+    server = world.server
+    owner = world.join("Owner", x=20, y=20)
+    far = world.join("Far", x=0, y=0)
+    cat = place(
+        world,
+        owner,
+        rules=[
+            rule([say("Used.")]),
+            named("Pet", "{actor} pets {item}", "pet"),
+            named("Knock", "{actor} knocks", "knock"),
+            named("Pet", "duplicate", "pet2"),
+        ],
+    )
+
+    async def offered(client) -> list[tuple[str, str]]:
+        await server._handle_message(
+            client,
+            json.dumps({"type": "item_actions", "requestId": "q", "nearby": True}),
+        )
+        result = world.transport.last_packet_of_type(client, ItemActionsResultPacket)
+        return [
+            (a.id, a.label)
+            for a in result.items.get(cat.id, [])
+            if a.id.startswith("rule:")
+        ]
+
+    async def choose(client, rule_id: str) -> ItemActionResultPacket:
+        await server._handle_message(
+            client,
+            json.dumps(
+                {"type": "item_named_action", "itemId": cat.id, "ruleId": rule_id}
+            ),
+        )
+        await server.item_runtime.rules.settle()
+        return world.transport.last_packet_of_type(client, ItemActionResultPacket)
+
+    assert await offered(owner) == [
+        ("rule:pet", "Pet"),
+        ("rule:knock", "Knock"),
+        ("rule:pet2", "Pet"),
+    ]
+    assert await offered(far) == []
+    issue = "widget, rule 4: another named action is also called Pet."
+    assert issue in _world_issues(server)
+    world.transport.clear()
+
+    assert (await choose(owner, "pet")).ok
+    assert chat(world, owner) == ["Owner pets widget"]  # not Used, not Knock
+    # Remote, unauthorized, Used-only and stale choices are refused.
+    assert not (await choose(far, "pet")).ok
+    assert not (await choose(owner, "r1")).ok
+    granted = set(owner.permissions or ())
+    owner.permissions = granted - {"item.use"}
+    assert not (await choose(owner, "knock")).ok
+    owner.permissions = granted
+    cat.params["rules"][2]["enabled"] = False
+    assert not (await choose(owner, "knock")).ok
+    del cat.params["rules"][1]
+    assert not (await choose(owner, "pet")).ok
+    # Someone else's held item offers nothing.
+    cat.carrierId = far.id
+    assert await offered(owner) == []
+    assert chat(world, owner) == ["Owner pets widget"]

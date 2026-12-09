@@ -228,9 +228,19 @@
     ]
   },
   {
+    "id": "openNamedActions",
+    "label": "Item actions",
+    "shortcut": "U",
+    "tooltip": "Choose a named action, such as Pet or Knock, on an item here or one you hold.",
+    "section": "Items",
+    "whenAny": [
+      "namedActionCount"
+    ]
+  },
+  {
     "id": "speakUsers",
     "label": "Speak connected users",
-    "shortcut": "U",
+    "shortcut": "Shift+U",
     "tooltip": "Announce connected users including yourself.",
     "section": "Users",
     "whenAny": []
