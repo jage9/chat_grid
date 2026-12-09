@@ -16,8 +16,8 @@
   },
   {
     "id": "x",
-    "label": "Shaft X",
-    "tooltip": "Move the shaft and every stop east or west.",
+    "label": "Route X",
+    "tooltip": "Move every stop east or west, keeping the route's shape. Shows the first stop's X.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -29,8 +29,8 @@
   },
   {
     "id": "y",
-    "label": "Shaft Y",
-    "tooltip": "Move the shaft and every stop north or south.",
+    "label": "Route Y",
+    "tooltip": "Move every stop north or south, keeping the route's shape. Shows the first stop's Y.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -43,10 +43,10 @@
   {
     "id": "stops",
     "label": "Stops",
-    "tooltip": "Comma-separated stop heights, for example 0, 40. Use between 2 and 100 distinct whole numbers. Stops can change only while the elevator is parked and empty.",
+    "tooltip": "Stops in the order the car travels them, each as x, y, z, separated by semicolons, for example 1, 1, 0; 1, 1, 40; 5, 1, 40. The car moves in a straight line from one stop to the next. Use between 2 and 100 distinct stops. Stops can change only while the elevator is parked and empty.",
     "valueType": "text",
     "minLength": 1,
-    "maxLength": 1000
+    "maxLength": 4000
   },
   {
     "id": "doorOpenSeconds",

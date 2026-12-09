@@ -21,9 +21,10 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   await builder.keyboard.press('Enter');
   await pressUntil(builder, 's', /^Stops/);
   await builder.keyboard.press('Enter');
-  await builder.keyboard.type('0, 40, 80');
+  // Stops in travel order as x, y, z; this car climbs the builder's square.
+  await builder.keyboard.type('0, 1, 0; 0, 1, 40; 0, 1, 80');
   await builder.keyboard.press('Enter');
-  await expect(status(builder)).toContainText('0, 40, 80');
+  await expect(status(builder)).toContainText('0, 1, 0; 0, 1, 40; 0, 1, 80');
   await pressUntil(builder, 'c', /^Create elevator/);
   await builder.keyboard.press('Enter');
   await expect.poll(() => builderApp.received('elevator_upsert').length).toBeGreaterThan(0);

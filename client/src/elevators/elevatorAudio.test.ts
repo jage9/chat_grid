@@ -26,6 +26,12 @@ describe('shouldPlayElevatorAmbience', () => {
     }
   });
 
+  it('places a car crossing a floor where it is on its route', () => {
+    const car = elevator(0, { state: 'moving', travelX: 60, travelY: 10, travelZ: 0 });
+    expect(shouldPlayElevatorAmbience(car, { x: 61, y: 10, z: 0 }, null)).toBe(true);
+    expect(shouldPlayElevatorAmbience(car, { x: 10, y: 10, z: 0 }, null)).toBe(false);
+  });
+
   it('keeps outside ambience loaded on its landing but not a distant floor', () => {
     const open = elevator(80, { state: 'door_open', doorOpen: true });
     expect(shouldPlayElevatorAmbience(open, { x: 25, y: 10, z: 80 }, null)).toBe(true);

@@ -592,7 +592,7 @@ ramp square and the floor square with the same coordinates is a new arrival. Inc
 
 Elevator sound plans contain the canonical closed cabin material (`soundTransmission: 0.25`, `occlusionLowpassHz: 800`) and any active door phase. The browser interpolates these supplied curves. Each distinct cabin contributes one barrier; the former global welcome material and browser geometry tracing path are retired.
 
-`elevator_position` carries `elevatorId` and integer `z` for a moving cabin. This transient height drives cabin ambience and the elevator's own sound, including an empty car passing a listener. Welcome and elevator snapshots include `live.travelZ` for a car in transit, so a joining client starts at the current height. Arrival uses the normal elevator upsert to clear it. Riders keep their authoritative progressive position updates and carried items follow them. Intermediate heights are never saved.
+`elevator_position` carries `elevatorId` and the integer `x`, `y` and `z` of a moving cabin on its route. This transient square drives cabin ambience and the elevator's own sound, including an empty car passing a listener. Welcome and elevator snapshots include `live.travelX`, `live.travelY` and `live.travelZ` for a car in transit, so a joining client starts where the car is. Arrival uses the normal elevator upsert to clear it. Riders keep their authoritative progressive position updates and carried items follow them. Intermediate heights are never saved.
 
 ### Effect editing
 

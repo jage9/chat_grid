@@ -196,7 +196,9 @@ class ElevatorLive(BaseModel):
     doorOpen: bool = False
     targetStopId: str | None = None
     requestedStopIds: list[str] = Field(default_factory=list)
-    # The car's height while it travels between stops.
+    # The car's square while it travels between stops.
+    travelX: int | None = None
+    travelY: int | None = None
     travelZ: int | None = None
     acousticPhase: ElevatorAcousticPhase | None = None
     controls: ElevatorControls | None = None
@@ -205,8 +207,9 @@ class ElevatorLive(BaseModel):
 class Elevator(BaseModel):
     """A World Builder car that carries riders between ordered stops.
 
-    Stops are stored as coordinates so routes need no later conversion; for now
-    every stop shares one x and y. `landingStopId` is where the car last parked.
+    The car travels the stops in list order, in straight lines between them, so
+    a route can climb a shaft, cross a floor or run diagonally. `landingStopId`
+    is where the car last parked.
     """
 
     # A valid route for generated wire fixtures, which can't infer the rules below.
@@ -538,10 +541,12 @@ class ElevatorPassengerPacket(BasePacket):
 
 
 class ElevatorPositionPacket(BasePacket):
-    """Publish a moving cabin's height without changing its saved landing."""
+    """Publish a moving cabin's square without changing its saved landing."""
 
     type: Literal["elevator_position"] = "elevator_position"
     elevatorId: str
+    x: int
+    y: int
     z: int
 
 

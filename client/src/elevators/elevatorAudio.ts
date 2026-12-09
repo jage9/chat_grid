@@ -28,10 +28,11 @@ const SUBSCRIBE_PRELOAD_SQUARES = 5;
 /** The grid's acoustic source ids for a car's enclosure and its own sound. */
 export const elevatorAudioId = (elevatorId: string, role: 'cabin' | 'emit'): string => `elevator:${elevatorId}:${role}`;
 
-/** The car's shaft square and current height: its travel height while moving, else its landing. */
+/** The car's square: where it is on its route while moving, else its landing. */
 export function elevatorCarPosition(elevator: Elevator): Listener {
   const landing = elevator.stops.find(stop => stop.id === elevator.landingStopId) ?? elevator.stops[0];
-  return { x: landing.x, y: landing.y, z: elevator.live?.travelZ ?? landing.z };
+  const live = elevator.live;
+  return { x: live?.travelX ?? landing.x, y: live?.travelY ?? landing.y, z: live?.travelZ ?? landing.z };
 }
 
 /** Chooses a valid nonzero starting point within the cabin ambience file. */

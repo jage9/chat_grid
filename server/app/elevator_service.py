@@ -107,12 +107,10 @@ class ElevatorService:
     def validate(
         self, elevator: Elevator, *, others: Mapping[str, Elevator] | None = None
     ) -> None:
-        """Require one shaft for now and no stop shared with another elevator.
+        """Require that no stop is shared with another elevator.
 
         Unsupported landings are left to World issues, so work in progress saves.
         """
-        if len({(stop.x, stop.y) for stop in elevator.stops}) != 1:
-            raise ElevatorError("Every elevator stop must be at the same x and y.")
         mine = {(s.x, s.y, s.z) for s in elevator.stops}
         for other in (self.elevators if others is None else others).values():
             if other.id != elevator.id and mine & {
@@ -187,4 +185,16 @@ def vertical_stops(
     return [
         ElevatorStop(id=by_z.get(z) or uuid.uuid4().hex[:12], x=x, y=y, z=z)
         for z in heights
+    ]
+
+
+def route_stops(
+    places: Iterable[tuple[int, int, int]], previous: Iterable[ElevatorStop] = ()
+) -> list[ElevatorStop]:
+    """Stops at the given places in order, keeping the ids of places kept."""
+    by_place = {(stop.x, stop.y, stop.z): stop.id for stop in previous}
+    return [
+        ElevatorStop(id=by_place.get(place) or uuid.uuid4().hex[:12], x=x, y=y, z=z)
+        for place in places
+        for x, y, z in (place,)
     ]

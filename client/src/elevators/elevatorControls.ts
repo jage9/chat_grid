@@ -125,7 +125,7 @@ export function createElevatorMessages(deps: ElevatorMessageDeps) {
       const elevator = deps.state.world.elevators.get(message.elevatorId);
       if (!elevator) return;
       const live = elevator.live ?? { state: 'moving' as const, doorOpen: false, requestedStopIds: [] };
-      deps.state.world.upsert('elevators', { ...elevator, live: { ...live, travelZ: message.z } });
+      deps.state.world.upsert('elevators', { ...elevator, live: { ...live, travelX: message.x, travelY: message.y, travelZ: message.z } });
       return;
     }
     const previous = deps.state.player.elevatorId;

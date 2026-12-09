@@ -557,7 +557,7 @@ async def test_builder_creates_and_edits_an_elevator(world):
     draft = await author(world, builder, action="new")
     assert draft.ok
     rows = {row["id"]: row for row in draft.fields}
-    assert rows["stops"]["value"] == "0, 40"
+    assert rows["stops"]["value"] == "10, 10, 0; 10, 10, 40"
     assert "emitVolume" not in rows  # Hidden until a sound is chosen.
     # A draft ends with the row that creates it; delete is for saved elevators.
     assert draft.fields[-1]["id"] == "create" and "delete" not in rows
@@ -575,7 +575,7 @@ async def test_builder_creates_and_edits_an_elevator(world):
         action="set",
         elevatorId=elevator.id,
         field="stops",
-        value="0, 40, 80",
+        value="10, 10, 0; 10, 10, 40; 10, 10, 80",
         expectedRevision=created.revision,
     )
     assert result.ok
@@ -874,3 +874,104 @@ def test_stop_chooser_matches_the_shared_web_app_fixture(world):
     assert runtime.destination_controls(car) == fixture["arrived"]
     two = car.model_copy(update={"stops": stops[::2], "landingStopId": "ground"})
     assert not runtime.destination_controls(two)["autoOpen"]
+
+
+# ----- routes beyond one shaft ------------------------------------------------
+
+
+def route(world, *places, landing: int = 0, **settings) -> Elevator:
+    """Add an elevator whose stops are these (x, y, z) places, in order."""
+    stops = [
+        {"id": f"s{index}", "x": x, "y": y, "z": z}
+        for index, (x, y, z) in enumerate(places)
+    ]
+    return world.server.elevator_service.add(
+        {"stops": stops, "landingStopId": f"s{landing}", **settings}
+    )
+
+
+async def test_a_car_follows_its_route_through_stops_it_passes(world, instant):
+    # Along a floor, then up: two legs of 4 and 3 at speed 1.
+    car = route(world, (0, 0, 0), (4, 0, 0), (4, 0, 3), speed=1)
+    rider = world.join("Rider", x=0, y=0, z=0)
+    set_elevator_membership(rider, car.id)
+    runtime = runtime_of(world)
+    await runtime._travel(car, car.stops[0], car.stops[2])
+    assert sum(instant) == pytest.approx(7)
+    places = [
+        (p.x, p.y, p.z)
+        for p in world.transport.packets_of_type(rider, ElevatorPositionPacket)
+    ]
+    # Every square on the way in order, the middle stop passed without stopping.
+    assert places == [(1, 0, 0), (2, 0, 0), (3, 0, 0), (4, 0, 0), (4, 0, 1), (4, 0, 2)]
+    assert (rider.x, rider.y, rider.z) == (4, 0, 2)
+    assert runtime.car_position(car) == (4, 0, 2)
+
+    # Back the other way, a diagonal leg takes its straight-line length.
+    instant.clear()
+    world.transport.clear()
+    diagonal = route(world, (20, 20, 0), (23, 24, 0), speed=1)
+    await runtime._travel(diagonal, diagonal.stops[1], diagonal.stops[0])
+    assert sum(instant) == pytest.approx(5)
+    trip = [
+        (p.x, p.y)
+        for p in world.transport.packets_of_type(rider, ElevatorPositionPacket)
+        if p.elevatorId == diagonal.id
+    ]
+    assert trip[0] == (22, 23) and trip[-1] == (21, 21)
+
+
+async def test_a_shuttle_carries_riders_and_items_across_a_floor(world, instant):
+    car = route(world, (10, 10, 0), (16, 10, 0), name="Shuttle")
+    rider = world.join("Rider", x=10, y=10, z=0)
+    observer = world.join("Observer", x=17, y=10, z=0)
+    set_elevator_membership(rider, car.id)
+    item = world.server.item_service.default_item(rider, "widget")
+    item.carrierId = rider.id
+    world.server.item_service.add_item(item)
+    live = runtime_of(world).live(car.id)
+    live.state, live.targetStopId = "moving", "s1"
+
+    await runtime_of(world).run_cycle(car.id)
+
+    assert current(world, car).landingStopId == "s1"
+    assert (rider.x, rider.y, rider.z) == (16, 10, 0) and (item.x, item.y) == (16, 10)
+    assert runtime_of(world).car_position(current(world, car)) == (16, 10, 0)
+    sounds = world.transport.packets_of_type(observer, WorldSoundPacket)
+    assert sounds and all((s.x, s.y, s.z) == (16, 10, 0) for s in sounds)
+
+
+def test_stops_are_edited_in_route_order_and_keep_their_ids():
+    from app.elevator_authoring import new_draft, parse_stops, set_field
+
+    draft = new_draft(1, 1, 0)
+    kept = draft.landing.id
+    edited = set_field(draft, "stops", "1, 1, 0; 5, 1, 0; 5, 9, 12")
+    assert [(s.x, s.y, s.z) for s in edited.stops] == [(1, 1, 0), (5, 1, 0), (5, 9, 12)]
+    assert edited.stops[0].id == kept and edited.landingStopId == kept
+    # Route X moves every stop, keeping the route's shape.
+    moved = set_field(edited, "x", 3)
+    assert [(s.x, s.y) for s in moved.stops] == [(3, 1), (7, 1), (7, 9)]
+    for text, message in (
+        ("1, 1, 0", "Use between 2 and 100 stops."),
+        ("1, 1, 0; 1, 1, 0", "Stops must be at distinct places."),
+        (
+            "1, 1; 2, 2, 2",
+            "Write each stop as x, y, z in whole numbers, separated by semicolons.",
+        ),
+    ):
+        try:
+            parse_stops(text)
+        except ValueError as exc:
+            assert str(exc) == message
+        else:
+            raise AssertionError(text)
+
+
+def test_a_route_names_stops_by_place_and_directions_by_order(world):
+    car = route(world, (0, 0, 0), (6, 0, 0), (6, 0, 20), landing=1)
+    controls = runtime_of(world).destination_controls(car)
+    labels = [option["label"] for option in controls["options"]]
+    assert labels[0].endswith(", 0, 0, 0, back")
+    assert labels[1].endswith(", 6, 0, 20, forward")
+    assert controls["title"].endswith(", 6, 0, 0")

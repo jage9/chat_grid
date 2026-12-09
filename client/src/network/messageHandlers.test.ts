@@ -841,9 +841,10 @@ it('applies a moving cabin height without boarding an outside listener', async (
   await handler(incomingMessageSchema.parse({ type: 'elevator_upsert', elevator: {
     id: 'car', stops: [{ id: 'low', x: 10, y: 10, z: 0 }, { id: 'high', x: 10, y: 10, z: 40 }], landingStopId: 'low',
     live: { state: 'moving', targetStopId: 'high' } } }));
-  await handler(incomingMessageSchema.parse({ type: 'elevator_position', elevatorId: 'car', z: 38 }));
+  await handler(incomingMessageSchema.parse({ type: 'elevator_position', elevatorId: 'car', x: 14, y: 10, z: 38 }));
   const car = state.world.elevators.get('car')!;
   expect(car.live?.travelZ).toBe(38);
+  expect(car.live?.travelX).toBe(14);
   expect(car.landingStopId).toBe('low');
   expect(state.player.elevatorId).toBeNull();
   expect(deps.refreshAudioSubscriptions).not.toHaveBeenCalled();

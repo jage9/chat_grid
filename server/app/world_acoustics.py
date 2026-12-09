@@ -370,7 +370,7 @@ class WorldAcoustics:
             return ()
         runtime = self.server.elevator_runtime
         return elevator_sources(
-            elevator, runtime.live(elevator_id), runtime.car_z(elevator)
+            elevator, runtime.live(elevator_id), runtime.car_position(elevator)
         )
 
     def _peer_sources(self, peer: ClientConnection) -> tuple[WorldAudioSource, ...]:

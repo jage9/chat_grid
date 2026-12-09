@@ -124,7 +124,7 @@ export const elevatorPassengerSchema = z.object({
   elevatorId: z.string(), playerId: z.string(), event: z.enum(['entered', 'left']), message: z.string(),
 });
 
-export const elevatorPositionSchema = z.object({ type: z.literal('elevator_position'), elevatorId: z.string(), z: z.number().int() });
+export const elevatorPositionSchema = z.object({ type: z.literal('elevator_position'), elevatorId: z.string(), x: z.number().int(), y: z.number().int(), z: z.number().int() });
 
 export const elevatorStatusSchema = z.object({
   type: z.literal('elevator_status'),

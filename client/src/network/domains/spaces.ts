@@ -78,6 +78,8 @@ export const elevatorLiveSchema = z.object({
   doorOpen: z.boolean().default(false),
   targetStopId: z.string().nullish(),
   requestedStopIds: z.array(z.string()).default([]),
+  travelX: z.number().int().nullish(),
+  travelY: z.number().int().nullish(),
   travelZ: z.number().int().nullish(),
   acousticPhase: elevatorAcousticPhaseSchema.nullish(),
   controls: elevatorControlsSchema.nullish(),
