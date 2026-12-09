@@ -27,6 +27,7 @@ export const itemSchema = z.object({
   soundPlayback: itemSoundPlaybackSchema.nullish(),
   params: z.record(z.string(), z.unknown()),
   carrierId: z.string().nullable().optional(),
+  quantity: z.number().int().positive().optional(),
   display: z.record(z.string(), z.string()).optional(),
   editorFields: z.array(z.object({ id: z.string(), value: z.unknown(), displayValue: z.string().optional(), metadata: z.record(z.string(), z.unknown()).optional() })).transform(rows =>
     rows.flatMap((row): Array<{ id: string; value: string | number | boolean; displayValue?: string; metadata?: Record<string, unknown> }> => {

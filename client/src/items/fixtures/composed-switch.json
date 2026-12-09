@@ -151,6 +151,16 @@
         "displayValue": "15"
       },
       {
+        "id": "stackable",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Stackable",
+          "tooltip": "Hold identical copies of this item, such as tickets, as one item with a quantity. Copies merge when picked up, handed or created."
+        },
+        "displayValue": "off"
+      },
+      {
         "id": "lockEdit",
         "value": false,
         "metadata": {
@@ -309,6 +319,16 @@
         "id": "emitRange",
         "value": 15,
         "displayValue": "15"
+      },
+      {
+        "id": "stackable",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Stackable",
+          "tooltip": "Hold identical copies of this item, such as tickets, as one item with a quantity. Copies merge when picked up, handed or created."
+        },
+        "displayValue": "off"
       },
       {
         "id": "lockEdit",
@@ -496,6 +516,16 @@
         "id": "emitRange",
         "value": 15,
         "displayValue": "15"
+      },
+      {
+        "id": "stackable",
+        "value": false,
+        "metadata": {
+          "valueType": "boolean",
+          "label": "Stackable",
+          "tooltip": "Hold identical copies of this item, such as tickets, as one item with a quantity. Copies merge when picked up, handed or created."
+        },
+        "displayValue": "off"
       },
       {
         "id": "lockEdit",

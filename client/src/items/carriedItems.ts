@@ -6,8 +6,13 @@ const titleListFormatter = new Intl.ListFormat('en', {
   type: 'conjunction',
 });
 
+/** An item's title, followed by its quantity when it is a stack of several, as the grid writes it. */
+export function itemTitle(item: Pick<WorldItem, 'title' | 'quantity'>): string {
+  return (item.quantity ?? 1) > 1 ? `${item.title}, ${item.quantity}` : item.title;
+}
+
 function formatTitles(items: Iterable<WorldItem>): string {
-  return titleListFormatter.format(Array.from(items, (item) => item.title));
+  return titleListFormatter.format(Array.from(items, itemTitle));
 }
 
 /** Returns the items carried by the requested player in iteration order. */

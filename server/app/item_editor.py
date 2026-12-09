@@ -16,6 +16,7 @@ from .item_geometry import supports_dimensions
 from .item_type_handlers import get_item_type_handler
 from .items.rules_capability import RULE_PARAMS
 from .item_protection import editor_rows as protection_rows
+from .item_stacks import editor_rows as stack_rows
 
 
 def _visible(values: dict, conditions: dict) -> bool:
@@ -63,7 +64,13 @@ def editor_fields(item: WorldItem) -> list[dict]:
     ids = [row["id"] for row in rows]
     anchor = "description" if "description" in ids else "title"
     at = ids.index(anchor) + 1 if anchor in ids else len(rows)
-    return rows[:at] + _variable_fields(item) + rows[at:] + protection_rows(item)
+    return (
+        rows[:at]
+        + _variable_fields(item)
+        + rows[at:]
+        + stack_rows(item)
+        + protection_rows(item)
+    )
 
 
 def _variable_fields(item: WorldItem) -> list[dict]:
