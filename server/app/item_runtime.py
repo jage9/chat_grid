@@ -819,8 +819,13 @@ class ItemRuntime:
         if nearby and self.client_has_permission(client, "item.use"):
             # Named actions need no use of the item's own.
             actions.extend(
-                ItemActionDescriptor(id=f"rule:{rule_id}", label=label, tooltip=tooltip)
-                for rule_id, label, tooltip in self.rules.named_actions(item)
+                ItemActionDescriptor(
+                    id=f"rule:{rule_id}",
+                    label=label,
+                    tooltip=tooltip,
+                    expectedRevision=revision,
+                )
+                for rule_id, label, tooltip, revision in self.rules.named_actions(item)
             )
         if "editable" in item.capabilities and self._item_permission(
             client, item, "edit"
@@ -1961,19 +1966,28 @@ class ItemRuntime:
 
         The offer is projected again from current state, so distance,
         permissions, a held item changing hands and an edited, disabled or
-        deleted rule all refuse a choice made from an older menu.
+        deleted rule all refuse a choice made from an older menu, and a rule
+        edited since the menu opened is refused rather than run as changed.
         """
         item = self.items.get(packet.itemId)
-        if item is None or not any(
-            action.id == f"rule:{packet.ruleId}"
-            for action in self.available_actions(client, item)
-        ):
+        offers = self.available_actions(client, item) if item is not None else []
+        offer = next((a for a in offers if a.id == f"rule:{packet.ruleId}"), None)
+        if item is None or offer is None:
             await self.send_result(
                 client,
                 False,
                 "named_action",
                 "This item action is no longer available.",
                 packet.itemId,
+            )
+            return
+        if offer.expectedRevision != packet.expectedRevision:
+            await self.send_result(
+                client,
+                False,
+                "named_action",
+                "This item action has changed. Open the menu again.",
+                item.id,
             )
             return
         if self.is_teleporting(client):
