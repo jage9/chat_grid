@@ -58,4 +58,30 @@ describe('item action requests', () => {
     requests.handle({ type: 'item_actions_result', requestId: 'item-actions-5', items: {} });
     expect(requests.get('one')).toEqual([]);
   });
+
+  it('speaks progress only for a slow reply on the same screen', () => {
+    vi.useFakeTimers();
+    let mode = 'normal';
+    const status = vi.fn();
+    const send = vi.fn();
+    const requests = createItemActionRequests({ send, context: () => mode, status });
+    const reply = () => requests.handle({ type: 'item_actions_result', requestId: send.mock.lastCall![0].requestId, items: {} });
+    requests.request(undefined, true, vi.fn(), undefined, 'Loading item actions.');
+    vi.advanceTimersByTime(400);
+    reply();
+    vi.advanceTimersByTime(500);
+    expect(status).not.toHaveBeenCalled();
+    requests.request(undefined, true, vi.fn(), undefined, 'Loading item actions.');
+    vi.advanceTimersByTime(500);
+    expect(status).toHaveBeenCalledExactlyOnceWith('Loading item actions.');
+    reply();
+    requests.request(undefined, true, vi.fn(), undefined, 'Loading item actions.');
+    mode = 'chat';
+    vi.advanceTimersByTime(500);
+    requests.request(undefined, true, vi.fn(), undefined, 'Loading item actions.');
+    requests.reset();
+    vi.advanceTimersByTime(500);
+    expect(status).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
 });

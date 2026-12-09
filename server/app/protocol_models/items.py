@@ -263,6 +263,7 @@ class ItemNamedActionPacket(BasePacket):
     type: Literal["item_named_action"]
     itemId: str = Field(max_length=80)
     ruleId: str = Field(max_length=80)
+    expectedRevision: StrictInt
 
 
 class ItemSecondaryUsePacket(BasePacket):

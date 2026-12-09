@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { login, pressUntil, status, watch } from './grid';
+import { login, pressUntil, status, step, watch } from './grid';
 
 async function openRules(page: Page) {
   await page.keyboard.press('z');
@@ -139,6 +139,87 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   // Adjusting it goes through the grid like any other setting.
   await builder.keyboard.press('ArrowRight');
   await expect(status(builder)).toHaveText('1');
+  expect(app.errors).toEqual([]);
+  expect(otherApp.errors).toEqual([]);
+});
+
+test('U runs a named action, and one edited after the menu opened is refused until reopened', async ({ browser }) => {
+  await restoreAdmin(browser);
+  const builder = await browser.newPage();
+  const other = await browser.newPage();
+  const app = await watch(builder);
+  const otherApp = await watch(other);
+  await login(builder);
+  await login(other, 'helper');
+  // Use a square of its own so only this item answers.
+  await step(builder, app, 'ArrowRight');
+  await step(other, otherApp, 'ArrowRight');
+  await builder.keyboard.press('Shift+A');
+  await builder.keyboard.press('m');
+  await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText(/^You placed Magic 8-ball/);
+
+  // The builder offers Shake, which tells the chooser something.
+  await openRules(builder);
+  await startRule(builder);
+  await pressUntil(builder, 't', /^Trigger: /);
+  await builder.keyboard.press('Enter');
+  await pressUntil(builder, 'k', /^Kind, /);
+  await builder.keyboard.press('Enter');
+  await pressUntil(builder, 'n', 'Named action');
+  await builder.keyboard.press('Enter');
+  await pressUntil(builder, 'l', /^Label/);
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toContainText('Edit Label');
+  await builder.keyboard.type('Shake');
+  await builder.keyboard.press('Enter');
+  await expect.poll(async () => (await app.spoken()).at(-1)).toBe('Shake');
+  await builder.keyboard.press('Escape');
+  await expect(status(builder)).toHaveText(/^Trigger: When Shake is chosen/);
+  await builder.keyboard.press('ArrowUp');
+  await expect(status(builder)).toHaveText('Enabled, on');
+  await finishSayRule(builder, 'It rattles.', 'actor');
+  await expect(status(builder)).toContainText('When Shake is chosen, say to actor: It rattles.');
+
+  await other.keyboard.press('u');
+  await expect(status(other)).toHaveText(/^Item actions\. Shake/);
+  await other.keyboard.press('Enter');
+  await expect.poll(otherApp.spoken).toContain('It rattles.');
+
+  // The menu is open again when the builder changes what Shake says.
+  await other.keyboard.press('u');
+  await expect(status(other)).toHaveText(/^Item actions\. Shake/);
+  // The preset's own Used rule is first; Shake is the second.
+  await pressUntil(builder, '2', /^2\. /);
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toContainText('Edit');
+  await builder.keyboard.press('Enter');
+  await expect.poll(async () => (await app.spoken()).at(-1)).toBe('Edit rule. Enabled, on');
+  await pressUntil(builder, 't', /^Then: say to actor/);
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toContainText('Action. Kind, Say');
+  await pressUntil(builder, 't', /^Text/);
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toContainText('Edit Text');
+  await builder.keyboard.press('End');
+  await builder.keyboard.type(' It hums.');
+  await builder.keyboard.press('Enter');
+  await expect.poll(async () => (await app.spoken()).at(-1)).toBe('It rattles. It hums.');
+  await builder.keyboard.press('Escape');
+  await expect(status(builder)).toHaveText(/^Then: say to actor: It rattles\. It hums\./);
+  await pressUntil(builder, 's', 'Save rule');
+  await builder.keyboard.press('Enter');
+  await expect.poll(async () => (await app.spoken()).at(-1)).toMatch(/^Saved\. When Shake is chosen/);
+
+  await other.keyboard.press('Enter');
+  await expect.poll(otherApp.spoken).toContain('This item action has changed. Open the menu again.');
+  await other.keyboard.press('u');
+  await expect(status(other)).toHaveText(/^Item actions\. Shake/);
+  await other.keyboard.press('Enter');
+  await expect.poll(otherApp.spoken).toContain('It rattles. It hums.');
+  expect(await otherApp.spoken()).not.toContain('Loading item actions.');
+  expect(otherApp.sent('item_named_action')).toHaveLength(3);
   expect(app.errors).toEqual([]);
   expect(otherApp.errors).toEqual([]);
 });
