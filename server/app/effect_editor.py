@@ -10,7 +10,14 @@ from pathlib import Path
 from .builder_authoring import revision
 from .builder_list import with_sort_key
 from .item_editor import editor_fields
-from .ordered_list import can_move, entry_actions, entry_index, move, number_actions
+from .ordered_list import (
+    STEPS,
+    entry_actions,
+    entry_index,
+    move,
+    move_controls,
+    number_actions,
+)
 from .protocol_models.audio import EffectStage
 from .protocol_models.builder import AmbianceUpsertPacket
 from .protocol_models.effects import EffectEditorPacket, EffectEditorResultPacket
@@ -128,15 +135,13 @@ def menu(
             if stage.bypass
             else "Skip this effect while keeping its settings and position.",
         )
-        moves = can_move(index, len(chain))
-        if "earlier" in moves:
-            row(
-                "earlier",
-                "Move earlier",
-                "Apply this effect before the previous effect.",
-            )
-        if "later" in moves:
-            row("later", "Move later", "Apply this effect after the next effect.")
+        for direction, label, tooltip in move_controls(
+            index,
+            len(chain),
+            "Apply this effect before the previous effect.",
+            "Apply this effect after the next effect.",
+        ):
+            row(direction, label, tooltip)
         row("remove", "Remove effect", "Remove this effect from the chain.")
     if context:
         for entry in rows:
@@ -171,7 +176,7 @@ def menu(
                         (
                             (str(c["id"]), str(c["label"]), str(c["tooltip"]))
                             for c in menu(chain, selected_page, voice, context=False)
-                            if c["id"] in {"bypass", "earlier", "later", "remove"}
+                            if c["id"] in {"bypass", *STEPS, "remove"}
                         ),
                     )
                 )
@@ -239,7 +244,7 @@ def change(
     if action == "remove":
         chain.pop(index)
         return "chain"
-    if action in {"earlier", "later"}:
+    if action in STEPS:
         return str(move(chain, index, action))
     if action == "bypass":
         stage.bypass = not stage.bypass

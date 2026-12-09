@@ -260,8 +260,8 @@ it('queues microphone shortcuts against accepted voice state and reads only each
 
 it('moves the selected effect with Alt+Up and Alt+Down through its actions menu', () => {
   const t = interaction();
-  const entry = (id: string, earlier: boolean) => ({ id, label: id, tooltip: '', contextActions: [
-    ...(earlier ? [{ id: 'earlier', label: 'Move earlier', tooltip: '', page: '1', action: 'earlier' }] : []),
+  const entry = (id: string, up: boolean) => ({ id, label: id, tooltip: '', contextActions: [
+    ...(up ? [{ id: 'up', label: 'Move up', tooltip: '', page: '1', action: 'up' }] : []),
     { id: 'remove', label: 'Remove effect', tooltip: '', page: '1', action: 'remove' }] });
   t.key('Escape');
   t.reply([entry('open:0', false), entry('open:1', true)], '1', 'chain');
@@ -269,5 +269,5 @@ it('moves the selected effect with Alt+Up and Alt+Down through its actions menu'
   t.editor.key('ArrowDown', 'ArrowDown', false, false, true);
   expect(t.status).toHaveBeenLastCalledWith('It cannot move further.');
   t.editor.key('ArrowUp', 'ArrowUp', false, false, true);
-  expect(t.send.mock.lastCall![0]).toMatchObject({ page: '1', action: 'earlier' });
+  expect(t.send.mock.lastCall![0]).toMatchObject({ page: '1', action: 'up' });
 });

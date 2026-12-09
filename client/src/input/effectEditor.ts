@@ -3,7 +3,7 @@ import { EFFECT_SEQUENCE, type EffectStage } from '../audio/effects';
 import { createMenuCursor } from './menuCursor';
 import { createAuthoringRequests } from './authoringRequests';
 import { createFieldEditorSession } from './fieldEditorSession';
-import { orderedMove, orderedMoveShortcut, type CommandDescriptor } from './commandTypes';
+import { orderedMoveAction, orderedMoveShortcut, type CommandDescriptor } from './commandTypes';
 import { announcePropertyAdjustment, announcePropertyValue, describePropertyHelp, propertyOperation } from './propertyControls';
 
 type Request = Extract<OutgoingMessage, { type: 'effect_editor' }>;
@@ -178,11 +178,11 @@ export function createEffectEditor(deps: {
       }
       if (shift && code === 'Enter') { if (target !== 'elevator_stops') deps.preview(target, id, result.chain); return; }
       const row = result.rows[navigation().index];
-      const move = orderedMove({ code, altKey });
+      // An entry is any row the grid lets you remove; its moves are its up and down actions.
+      const move = orderedMoveAction({ code, altKey }, row?.contextActions, Boolean(row?.contextActions?.some(a => a.id === 'remove')));
       if (move) {
-        const entry = row?.contextActions?.find(action => action.id === (move === 'up' ? 'earlier' : 'later'));
-        if (entry?.page && entry.action) send(entry.page, entry.action);
-        else if (row?.contextActions?.some(action => action.id === 'earlier' || action.id === 'later')) { deps.status('It cannot move further.'); deps.cancel(); }
+        if (move === 'blocked') { deps.status('It cannot move further.'); deps.cancel(); }
+        else if (move !== 'ignored' && move.page && move.action) send(move.page, move.action);
         return;
       }
       if (code === 'Enter' && row?.edit && fieldEditor) {

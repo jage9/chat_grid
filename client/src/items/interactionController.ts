@@ -1,5 +1,5 @@
 import type { ConfirmationRequest } from '../input/confirmationController';
-import { orderedMove, orderedMoveShortcut, type CommandDescriptor, type ModeInput } from '../input/commandTypes';
+import { orderedMoveAction, orderedMoveShortcut, type CommandDescriptor, type ModeInput } from '../input/commandTypes';
 import { createMenuCursor, type MenuCursor } from '../input/menuCursor';
 import { createFieldEditorSession } from '../input/fieldEditorSession';
 import { createPendingAnnouncement } from '../input/pendingAnnouncement';
@@ -196,11 +196,10 @@ export function createInteractionController(deps: Deps) {
       return true;
     }
     const selected = view.rows[navigation().index];
-    const move = orderedMove(input);
+    const move = orderedMoveAction(input, selected?.menu, Boolean(selected?.menu.length));
     if (move) {
-      const entry = selected?.menu.find(entry => entry.id === move);
-      if (!entry) { if (selected?.menu.length) { deps.status('It cannot move further.'); deps.cancel(); } }
-      else if (!pending) send(entry.action);
+      if (move === 'blocked') { deps.status('It cannot move further.'); deps.cancel(); }
+      else if (move !== 'ignored' && !pending) send(move.action);
       return true;
     }
     const operation = adjustments[input.code];
