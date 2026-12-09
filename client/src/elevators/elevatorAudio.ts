@@ -79,7 +79,7 @@ type Dependencies = {
   occupiedElevatorId: () => string | null;
 };
 
-/** Play every nearby car's cabin ambience and emitted sound, and the ambience of the car you ride. */
+/** Play every nearby car's cabin ambience and emitted sound on the World layer, and the ambience of the car you ride. */
 export class ElevatorAudio {
   private readonly cabins = new Map<string, CabinOutput>();
   private readonly emitters: ItemEmitRuntime;
@@ -91,7 +91,7 @@ export class ElevatorAudio {
       deps.audio, deps.resolveSoundUrl,
       item => ({ range: Number(item.params.emitRange), directional: item.params.directional === true, facingDeg: Number(item.params.facing) }),
       item => deps.acousticMix(elevatorAudioId(item.id, 'emit')),
-      () => true, () => {}, item => elevatorAudioId(item.id, 'emit'),
+      () => true, () => {}, item => elevatorAudioId(item.id, 'emit'), 'world',
     );
   }
 
@@ -181,7 +181,7 @@ export class ElevatorAudio {
         const { element, source } = adapter;
         const destination = this.deps.audio.getOutputDestinationNode() ?? context.destination;
         const renderer = createSourceRenderer(context, destination, 'item', {
-          id: sourceId, ownerId: id, assetId: CABIN_SOUND_PATH, timelineId: sourceId, acousticAnchorId: sourceId, layer: 'item',
+          id: sourceId, ownerId: id, assetId: CABIN_SOUND_PATH, timelineId: sourceId, acousticAnchorId: sourceId, layer: 'world',
         });
         scope.defer(() => disconnectSourceRenderer(renderer));
         source.connect(sourceRendererInput(renderer.gain));

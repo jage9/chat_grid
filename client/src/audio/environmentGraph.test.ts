@@ -502,6 +502,8 @@ it('abandons elevator playback when the item layer closes during context startup
   runtime.setLayerEnabled(true);
   await runtime.sync(listener);
   expect(elements).toHaveLength(1);
+  // Elevators are world structures, muted with the World layer.
+  expect([...sourceRegistry(context.audio()).sources.values()].map(source => source.layer)).toEqual(['world']);
 });
 
 it('rolls back a failed radio channel and effect path while retaining its shared station', async () => {

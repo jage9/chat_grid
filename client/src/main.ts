@@ -1080,7 +1080,7 @@ async function applyAudioLayerState(layers: Readonly<AudioLayerState>, isCurrent
   } else {
     peerManager.suspendRemoteAudio();
   }
-  elevatorAudio.setLayerEnabled(layers.item);
+  elevatorAudio.setLayerEnabled(layers.world);
   if (isCurrent()) await itemBehaviorRegistry.applyAudioLayers(layers);
 }
 

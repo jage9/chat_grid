@@ -104,6 +104,8 @@ export class ItemEmitRuntime {
     private readonly reportFailure: (itemId: string) => void = () => {},
     /** The grid's acoustic source for this sound; elevators publish their own. */
     private readonly anchorOf: (item: WorldItem) => string = item => itemAudioId(item.id),
+    /** The audio layer that mutes these sources; world structures use the World layer. */
+    private readonly layer: 'item' | 'world' = 'item',
   ) {}
 
   admissionBounds(item: WorldItem) {
@@ -332,7 +334,7 @@ export class ItemEmitRuntime {
         const effectInput = scope.node(audioCtx.createGain());
         const renderer = createSourceRenderer(audioCtx, this.audio.getOutputDestinationNode() ?? audioCtx.destination, 'item', {
           id: sourceId, ownerId: item.id, assetId: soundUrl, timelineId: managed ? sourceKey : `emit:${item.id}`,
-          acousticAnchorId: sourceId, layer: 'item',
+          acousticAnchorId: sourceId, layer: this.layer,
         });
         scope.defer(() => disconnectSourceRenderer(renderer));
         source.connect(effectInput);

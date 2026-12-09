@@ -24,8 +24,8 @@ replacement apply it together with the grid's current voice grant.
 - Media: radio station streams. HTTPS streams play directly when possible. HTTP
   streams and Dropbox media use the authenticated same-origin proxy to avoid
   mixed-content and download-page restrictions.
-- Item: item emitters, piano voices and elevator cabin loops.
-- World: fixed one-shots such as footsteps, teleports, structure contact, item use and clock speech. Ambiance and travelator loops retain their own timelines and source placement. Actor-local world feedback uses a centered route.
+- Item: item emitters and piano voices.
+- World: fixed one-shots such as footsteps, teleports, structure contact, item use and clock speech. Ambiance, travelator and elevator loops, including an elevator's own sound, retain their own timelines and source placement. Actor-local world feedback uses a centered route.
 - UI: confirmation tones, status samples and media auditions. Local spatial indicators use the listener's environment.
 
 ## Layer Toggles
