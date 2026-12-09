@@ -8,25 +8,28 @@ from pathlib import Path
 import pytest
 
 from app.acoustics import AcousticEvaluator, AcousticMix, AcousticPoint, EnclosurePlan
-from app.models import ElevatorAcousticPhase, WallDoor, WallStructure, WorldItem
+from app.elevator_service import vertical_stops
+from app.models import ElevatorAcousticPhase, WallDoor, WallStructure
+from app.protocol_models.spaces import Elevator, ElevatorLive
 from app.structure_service import StructureService
-from app.world_audio_sources import WorldAudioCatalog, item_sources
+from app.world_audio_sources import WorldAudioCatalog, elevator_sources
 
 
-def evaluator_for(walls, items, elevator_phase=None):
+def car_sources(car):
+    elevator, live = car
+    return elevator_sources(elevator, live, elevator.landing.z)
+
+
+def evaluator_for(walls, cars, elevator_phase=None):
     """Install test walls in the same canonical edge index used by the grid."""
     structures = StructureService(state_file=None, grid_size=100, presets={})
     for wall in walls:
         structures._insert(wall)
     enclosures = {}
-    for item in items.values():
-        for source in item_sources(item):
+    for car in cars.values():
+        for source in car_sources(car):
             if source.zone_id is not None and source.enclosure is not None:
-                phase = (
-                    elevator_phase(item)
-                    if elevator_phase
-                    else item.elevatorAcousticPhase
-                )
+                phase = elevator_phase(car) if elevator_phase else None
                 enclosures[source.zone_id] = source.enclosure.sample(
                     source.zone_id, phase
                 )
@@ -204,43 +207,28 @@ def test_cross_elevation_retains_existing_open_air_behavior():
     assert evaluator.evaluate(point(0, 1), point(2, 1, 1, "floor:900")) == AcousticMix()
 
 
-def elevator(state="moving"):
-    return WorldItem(
-        id="car",
-        type="elevator",
-        title="Car",
-        x=1,
-        y=1,
-        z=0,
-        params={"state": state},
-        createdBy="builder",
-        createdByName="Builder",
-        updatedBy="builder",
-        updatedByName="Builder",
-        createdAt=0,
-        updatedAt=0,
-        version=1,
-        capabilities=[],
-    )
+def elevator(state="moving", identity="car"):
+    stops = vertical_stops(1, 1, (0, 40))
+    car = Elevator(id=identity, stops=stops, landingStopId=stops[0].id)
+    return car, ElevatorLive(state=state)
 
 
 def test_cabins_leak_sound_at_all_elevations_and_same_cabin_is_open_air():
     item = elevator()
-    evaluator = evaluator_for([], {item.id: item})
+    evaluator = evaluator_for([], {"car": item})
     cabin = point(0, 0, 10, "elevator:car")
     assert evaluator.evaluate(cabin, point(0, 0)) == AcousticMix(0.25, 800)
     assert evaluator.evaluate(cabin, cabin) == AcousticMix()
     assert not evaluator.can_transmit(cabin, point(0, 0, 10, "elevator:missing"))
-    other = elevator()
-    other.id = "other"
-    evaluator = evaluator_for([], {item.id: item, other.id: other})
+    other = elevator(identity="other")
+    evaluator = evaluator_for([], {"car": item, "other": other})
     assert evaluator.evaluate(cabin, point(0, 0, 10, "elevator:other")).gain == 0.0625
 
 
 def test_catalog_rejects_two_owners_of_one_enclosure_without_replacing_either():
     catalog = WorldAudioCatalog()
-    (first,) = item_sources(elevator())
-    (second,) = item_sources(elevator().model_copy(update={"id": "other"}))
+    (first,) = car_sources(elevator())
+    (second,) = car_sources(elevator(identity="other"))
     catalog.replace("first", (first,))
     catalog.replace("second", (second,))
 
@@ -267,7 +255,7 @@ def test_catalog_rejects_two_owners_of_one_enclosure_without_replacing_either():
 def test_door_timeline_samples_authoritative_phase(state, elapsed, gain):
     item = elevator(state)
     phase = ElevatorAcousticPhase(id=1, state=state, elapsedMs=elapsed, durationMs=1000)
-    evaluator = evaluator_for([], {item.id: item}, lambda _item: phase)
+    evaluator = evaluator_for([], {"car": item}, lambda _item: phase)
     mix = evaluator.evaluate(point(0, 0, zone="elevator:car"), point(0, 0))
     assert mix.gain == gain
     assert 800 <= mix.lowpass_hz <= 20_000
@@ -335,7 +323,7 @@ def test_retired_browser_join_and_phase_cases_use_authoritative_timeline(
     phase = ElevatorAcousticPhase(
         id=10, state=state, elapsedMs=elapsed, durationMs=duration
     )
-    evaluator = evaluator_for([], {item.id: item}, lambda _item: phase)
+    evaluator = evaluator_for([], {"car": item}, lambda _item: phase)
     assert evaluator.evaluate(
         point(0, 0, zone="elevator:car"), point(0, 0)
     ).gain == pytest.approx(expected)

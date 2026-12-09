@@ -1,6 +1,9 @@
-"""Action projections share the server's ownership, placement and elevator rules."""
+"""Action projections share the server's ownership and placement rules."""
 
 import json
+
+from app.item_type_handlers import ITEM_TYPE_HANDLERS
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -39,13 +42,22 @@ def test_nearby_items_owns_held_order_footprints_and_cabin_selection(world: Worl
     ] == ["held"]
 
 
-async def test_map_cells_share_canonical_item_geometry_and_order(world: World):
+async def test_map_cells_share_canonical_item_geometry_and_order(
+    world: World, monkeypatch
+):
     fixture = Path(__file__).parents[2] / "client/src/items/fixtures/map-items.json"
     case = json.loads(fixture.read_text())
     actor = world.join("guest", permissions=set())
-    lift = world.server.item_service.default_item(actor, "elevator")
+    # A package that serves several floors from one square.
+    monkeypatch.setitem(
+        ITEM_TYPE_HANDLERS,
+        "radio_station",
+        replace(
+            ITEM_TYPE_HANDLERS["radio_station"], occupied_elevations=lambda _: (-5, 40)
+        ),
+    )
+    lift = world.server.item_service.default_item(actor, "radio_station")
     lift.id, lift.x, lift.y = "lift", 1, 1
-    lift.params["floorZs"] = [-5, 40]
     lift.occupiedOffsets = [{"x": 1, "y": 0}]
     broad = world.server.item_service.default_item(actor, "widget")
     broad.id, broad.x, broad.y, broad.z = "broad", 1, 1, 40
@@ -122,37 +134,6 @@ async def test_remote_owner_actions_and_pickup_proximity(world: World):
     assert [
         action.id for action in (await actions(world, owner, item.id))[item.id]
     ] == ["inspect"]
-
-
-@pytest.mark.asyncio
-async def test_moving_and_other_occupied_elevators_hide_delete_and_recheck(
-    world: World,
-):
-    owner = world.join("owner")
-    rider = world.join("rider")
-    item = world.server.item_service.default_item(owner, "elevator")
-    world.server.item_service.add_item(item)
-    assert "delete" in {
-        action.id for action in (await actions(world, owner, item.id))[item.id]
-    }
-    rider.elevator_id = item.id
-    assert "delete" not in {
-        action.id for action in (await actions(world, owner, item.id))[item.id]
-    }
-    await world.server._handle_message(
-        owner, json.dumps({"type": "item_delete", "itemId": item.id})
-    )
-    assert item.id in world.server.item_service.items
-    denied = world.transport.last_packet_of_type(owner, ItemActionResultPacket)
-    assert (
-        not denied.ok
-        and denied.message == "The elevator cannot be deleted while moving or occupied."
-    )
-    rider.elevator_id = None
-    item.params["state"] = "moving"
-    assert "delete" not in {
-        action.id for action in (await actions(world, owner, item.id))[item.id]
-    }
 
 
 async def test_package_delete_reason_and_unrelated_floor_parameter(world: World):

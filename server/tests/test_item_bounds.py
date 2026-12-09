@@ -14,7 +14,7 @@ from app.models import ItemActionResultPacket
 
 
 def test_exact_cell_queries_preserve_sparse_offsets_rectangles_and_package_floors(
-    world,
+    world, monkeypatch
 ):
     actor = world.join("Walker", x=5, y=5)
     service = world.server.item_service
@@ -22,8 +22,15 @@ def test_exact_cell_queries_preserve_sparse_offsets_rectangles_and_package_floor
     sparse.occupiedOffsets = [{"x": -2, "y": 1}, {"x": 3, "y": -1}]
     rectangle = service.default_item(actor, "widget")
     rectangle.endX, rectangle.endY, rectangle.endZ = 7, 6, 2
-    shaft = service.default_item(actor, "elevator")
-    shaft.params["floorZs"] = [0, 40]
+    # A package that serves several floors from one square.
+    monkeypatch.setitem(
+        ITEM_TYPE_HANDLERS,
+        "radio_station",
+        replace(
+            ITEM_TYPE_HANDLERS["radio_station"], occupied_elevations=lambda _: (0, 40)
+        ),
+    )
+    shaft = service.default_item(actor, "radio_station")
     items = [sparse, rectangle, shaft]
     cases = [
         ((3, 6, 0), [sparse]),

@@ -4,11 +4,10 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
-from .audio import ElevatorAcousticPhase, ItemSoundPlayback
+from .audio import ItemSoundPlayback
 from .common import (
     BasePacket,
     EditorValue,
-    ElevatorControls,
     InspectValue,
     ItemEditorValue,
     Offset,
@@ -49,7 +48,6 @@ class ItemActionsResultPacket(BasePacket):
     requestId: str
     items: dict[str, list[ItemActionDescriptor]]
     itemOrder: list[str] = Field(default_factory=list)
-    defaultUseItemId: str | None = None
 
 
 class ItemPickupPacket(BasePacket):
@@ -250,14 +248,6 @@ class ItemSessionClosedPacket(BasePacket):
     reason: str = ""
 
 
-class ElevatorSelectFloorPacket(BasePacket):
-    """Request a configured stop from inside an elevator."""
-
-    type: Literal["elevator_select_floor"]
-    itemId: str
-    z: WorldCoordinate
-
-
 class ItemPlaybackActionPacket(BasePacket):
     """Request one action on the current shared playback selection."""
 
@@ -353,14 +343,11 @@ class WorldItem(BaseModel):
     # Server-only rule variables and memory; saved with the world, never sent.
     ruleState: dict = Field(default_factory=dict, exclude=True)
     display: dict[str, str] | None = None
-    elevatorAcousticPhase: ElevatorAcousticPhase | None = None
-    elevatorTravelZ: int | None = None
     editorFields: list[ItemEditorValue] | None = None
     inspectFields: list[InspectValue] | None = None
     pianoPitchMap: list[Annotated[int, Field(ge=0, le=127)]] | None = Field(
         default=None, min_length=128, max_length=128
     )
-    elevatorControls: ElevatorControls | None = None
     occupiedOffsets: list[Offset] = Field(default_factory=lambda: [{"x": 0, "y": 0}])
 
 
@@ -456,31 +443,3 @@ class ItemPianoStatusPacket(BasePacket):
     ]
     recordingState: Literal["idle", "recording", "paused", "playback"] | None = None
     controls: list[dict] = Field(default_factory=list)
-
-
-class ElevatorPassengerPacket(BasePacket):
-    """One passenger crossing announced only to cabin and landing listeners."""
-
-    type: Literal["elevator_passenger"] = "elevator_passenger"
-    itemId: str
-    playerId: str
-    event: Literal["entered", "left"]
-    message: str
-
-
-class ElevatorPositionPacket(BasePacket):
-    """Publish a moving cabin's transient height without changing its saved landing."""
-
-    type: Literal["elevator_position"] = "elevator_position"
-    itemId: str
-    z: int
-
-
-class ItemElevatorStatusPacket(BasePacket):
-    """Targeted elevator occupancy/travel state for one rider."""
-
-    type: Literal["item_elevator_status"]
-    itemId: str
-    event: Literal["entered", "moving", "arrived", "exited"]
-    z: int
-    message: str | None = None

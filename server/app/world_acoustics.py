@@ -28,11 +28,10 @@ from .protocol_models.player import (
     BroadcastPositionPacket,
     BroadcastTeleportCompletePacket,
 )
+from .protocol_models.builder import ElevatorRemovePacket, ElevatorUpsertPacket
 from .protocol_models.items import (
-    ItemElevatorStatusPacket,
     ItemRemovePacket,
     ItemUpsertPacket,
-    ElevatorPositionPacket,
     WorldItem,
 )
 from .protocol_models.session import UserLeftPacket, WelcomePacket, WorldRestoredPacket
@@ -42,13 +41,18 @@ from .protocol_models.audio import (
     WorldAcousticsPacket,
     AudioListenerContext,
 )
-from .protocol_models.spaces import WallStructure
+from .protocol_models.spaces import (
+    ElevatorPositionPacket,
+    ElevatorStatusPacket,
+    WallStructure,
+)
 from .spatial_volumes import Bounds, SpatialVolumes
 from .voice_acoustics import acoustic_point
 from .world_audio_sources import (
     WorldAudioCatalog,
     WorldAudioSource,
     ambiance_source,
+    elevator_sources,
     expanded,
     item_sources,
     item_audio_source,
@@ -195,11 +199,13 @@ class WorldAcoustics:
         AmbianceUpsertPacket,
         AmbianceRemovePacket,
         ElevatorPositionPacket,
+        ElevatorUpsertPacket,
+        ElevatorRemovePacket,
         StructureUpsertPacket,
         StructureRemovePacket,
         UserLeftPacket,
     )
-    EVENTS = COMMIT_EVENTS + (ItemElevatorStatusPacket,)
+    EVENTS = COMMIT_EVENTS + (ElevatorStatusPacket,)
 
     def __init__(self, server: SignalingServer) -> None:
         """Bind the world without taking ownership of its data or transport."""
@@ -256,6 +262,10 @@ class WorldAcoustics:
             self.catalog.replace(f"item:{item.id}", sources)
         for region in self.server.ambiance_service.ambiances.values():
             self.catalog.replace(f"ambiance:{region.id}", (ambiance_source(region),))
+        for elevator_id in self.server.elevator_service.elevators:
+            self.catalog.replace(
+                f"elevator:{elevator_id}", self._elevator_sources(elevator_id)
+            )
         for listener in self.server.clients.values():
             self.catalog.replace(f"peer:{listener.id}", self._peer_sources(listener))
         self.environments = EnvironmentIndex()
@@ -351,12 +361,18 @@ class WorldAcoustics:
         self._replace(f"peer:{listener.id}", self._peer_sources(listener))
 
     def _item_sources(self, item: WorldItem) -> tuple[WorldAudioSource, ...]:
-        sources = item_sources(item)
-        if any(source.enclosure is not None for source in sources):
-            runtime = self.server.item_runtime.runtime_projection(item)
-            if runtime:
-                sources = item_sources(item.model_copy(update=runtime))
-        return tuple(self._place_carried_source(source) for source in sources)
+        return tuple(
+            self._place_carried_source(source) for source in item_sources(item)
+        )
+
+    def _elevator_sources(self, elevator_id: str) -> tuple[WorldAudioSource, ...]:
+        elevator = self.server.elevator_service.elevators.get(elevator_id)
+        if elevator is None:
+            return ()
+        runtime = self.server.elevator_runtime
+        return elevator_sources(
+            elevator, runtime.live(elevator_id), runtime.car_z(elevator)
+        )
 
     def _peer_sources(self, peer: ClientConnection) -> tuple[WorldAudioSource, ...]:
         if not peer.riding_travelator_id:
@@ -403,10 +419,9 @@ class WorldAcoustics:
         identities = self.catalog.replace(owner, sources)
         self._mark_sources(identities, old)
 
-    def _replace_item(
-        self, item_id: str, sources: tuple[WorldAudioSource, ...]
+    def _replace_enclosing(
+        self, owner: str, sources: tuple[WorldAudioSource, ...]
     ) -> None:
-        owner = f"item:{item_id}"
         zones = self.catalog.enclosure_zones(owner)
         self._replace(owner, sources)
         zones.update(self.catalog.enclosure_zones(owner))
@@ -481,11 +496,23 @@ class WorldAcoustics:
                 event.item.id if isinstance(event, ItemUpsertPacket) else event.itemId
             )
             item = self.server.items.get(item_id)
-            self._replace_item(item_id, self._item_sources(item) if item else ())
+            self._replace_enclosing(
+                f"item:{item_id}", self._item_sources(item) if item else ()
+            )
         elif isinstance(event, ElevatorPositionPacket):
-            item = self.server.items.get(event.itemId)
-            if item is not None:
-                self._replace(f"item:{item.id}", self._item_sources(item))
+            self._replace(
+                f"elevator:{event.elevatorId}",
+                self._elevator_sources(event.elevatorId),
+            )
+        elif isinstance(event, (ElevatorUpsertPacket, ElevatorRemovePacket)):
+            identity = (
+                event.elevator.id
+                if isinstance(event, ElevatorUpsertPacket)
+                else event.elevatorId
+            )
+            self._replace_enclosing(
+                f"elevator:{identity}", self._elevator_sources(identity)
+            )
         elif isinstance(event, (AmbianceUpsertPacket, AmbianceRemovePacket)):
             identity = (
                 event.ambiance.id
@@ -787,7 +814,11 @@ class WorldAcoustics:
             if source is None or source.enclosure is None:
                 continue
             item = self.server.items.get(source.owner_id)
-            phase = self.server.item_runtime.acoustic_phase(item) if item else None
+            phase = (
+                self.server.item_runtime.acoustic_phase(item)
+                if item is not None
+                else self.server.elevator_runtime.acoustic_phase(source.owner_id)
+            )
             plans[zone] = source.enclosure.sample(zone, phase)
         return sampled_at, plans
 

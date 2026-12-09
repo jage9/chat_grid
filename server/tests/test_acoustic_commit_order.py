@@ -5,13 +5,13 @@ from collections.abc import Callable
 
 from app.models import (
     EffectStage,
-    ItemUpsertPacket,
     NamedRegion,
     RegionUpsertPacket,
     StructureUpsertPacket,
     VoiceAcousticsPacket,
     WorldAcousticsPacket,
 )
+from .conftest import make_elevator
 
 
 async def overlap(world, monkeypatch, slow, old, newer: Callable[[], object]):
@@ -59,27 +59,25 @@ async def test_older_item_delivery_cannot_close_a_newer_open_enclosure(
     )
     outside = world.join("Outside", x=0, y=0)
     slow = world.join("Slow", x=1, y=0)
-    car = world.server.item_service.default_item(outside, "elevator")
-    car.x = 2
-    world.server.item_service.add_item(car)
+    car = make_elevator(world.server, x=2, y=0)
+    runtime = world.server.elevator_runtime
 
     def payload():
-        item = world.server.item_runtime.outbound_item(car)
-        return ItemUpsertPacket(type="item_upsert", item=item.model_copy(deep=True))
+        return runtime.upsert_packet(car).model_copy(deep=True)
 
     old = payload()
     await world.server._send_welcome(outside)
     await world.server._send_welcome(slow)
 
     def opened():
-        car.params.update(state="door_open", doorOpen=True)
-        car.version += 1
+        runtime.live(car.id).state = "door_open"
+        runtime.live(car.id).doorOpen = True
         return payload()
 
     await overlap(world, monkeypatch, slow, old, opened)
     acoustics = world.server.world_acoustics
     assert acoustics.catalog.enclosures[f"elevator:{car.id}"].enclosure.is_open
-    entry = acoustics.entries[slow.id][f"item:{car.id}:cabin"]
+    entry = acoustics.entries[slow.id][f"elevator:{car.id}:cabin"]
     assert entry.plan.evaluate().gain == 1.0
     await world.server.delivery.send(slow, old)
     await world.server.delivery.send(slow, old.model_copy(deep=True))

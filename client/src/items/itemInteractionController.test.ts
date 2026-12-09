@@ -43,7 +43,7 @@ function createFixture() {
     get selection(): ItemSelection { return controller.selection; },
     world: { items, peers: new Map<string, unknown>() },
     player: { id: PLAYER_ID, x: 1, y: 1, z: 0 },
-    elevatorItemId: null as string | null,
+    elevatorId: null as string | null,
   };
   const projections = new Map<string, ItemAction[]>([
     ['ground', [

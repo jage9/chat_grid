@@ -275,7 +275,7 @@ export class ItemBehaviorRegistry {
       const prepared = (item: WorldItem) => !!preparation && ITEM_AUDIO_ROLES.some(role => preparation.ids.has(itemAudioId(item.id, role)));
       const { player } = this.deps.state;
       for (const id of this.carriedAudioItems.get(player.id ?? '') ?? []) this.audioIndex.include(candidates, id);
-      if (player.elevatorItemId) this.audioIndex.include(candidates, player.elevatorItemId);
+      if (player.elevatorId) this.audioIndex.include(candidates, player.elevatorId);
       for (const { audio } of this.behaviors) {
         if (generation !== this.audioGeneration) return;
         if (!audio) continue;

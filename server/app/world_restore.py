@@ -25,6 +25,7 @@ class PublicWorld(TypedDict):
     platforms: list[dict]
     travelators: list[dict]
     inclines: list[dict]
+    elevators: list[dict]
 
 
 def public_world(server: SignalingServer) -> PublicWorld:
@@ -41,6 +42,12 @@ def public_world(server: SignalingServer) -> PublicWorld:
         inclines=[
             with_sort_key(value).model_dump(exclude_none=True)
             for value in server.incline_service.inclines.values()
+        ],
+        elevators=[
+            with_sort_key(server.elevator_runtime.public(value)).model_dump(
+                exclude_none=True
+            )
+            for value in server.elevator_service.elevators.values()
         ],
         items=[
             server.item_runtime.outbound_item(item).model_dump(exclude_none=True)
@@ -89,7 +96,8 @@ async def reconcile_world_restore(
     travelators_running = server.travelator_runtime.running
     travelators_stopped = server.travelator_runtime.stop()
     doors_stopped = server.door_runtime.stop()
-    stopped = asyncio.gather(doors_stopped, travelators_stopped)
+    elevators_stopped = server.elevator_runtime.shutdown()
+    stopped = asyncio.gather(doors_stopped, travelators_stopped, elevators_stopped)
     reconciled = False
     try:
         await server.item_runtime.shutdown()

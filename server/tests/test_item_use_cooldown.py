@@ -11,7 +11,7 @@ from app.items.types.piano.runtime import PianoRuntime
 
 import pytest
 
-from app.items.types.elevator.runtime import set_elevator_membership
+from app.elevator_runtime import set_elevator_membership
 from app.models import (
     ItemUpsertPacket,
     ItemClockAnnouncePacket,

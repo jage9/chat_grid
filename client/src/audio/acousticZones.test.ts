@@ -1,14 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { WorldItem } from '../state/gameState';
 import { resolveWorldItemSourcePosition } from './worldItemPosition';
 import {
   worldItemAcousticZoneId,
 } from './acousticZones';
 
+vi.mock('../items/types/behaviorRegistry', async importOriginal => {
+  const { liftGeometry } = await import('../items/types/testLiftGeometry');
+  return { ...await importOriginal<typeof import('../items/types/behaviorRegistry')>(),
+    getItemGeometryHooks: (type: string) => type === 'lift' ? liftGeometry : undefined };
+});
+
 function elevator(state: string, currentZ = 0): WorldItem {
   return {
     id: 'car-1',
-    type: 'elevator',
+    type: 'lift',
     title: 'Elevator',
     x: 10,
     y: 10,

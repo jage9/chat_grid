@@ -52,6 +52,13 @@ from .world_acoustics import WorldAcoustics
 from .acoustic_environments import ENVIRONMENT_EVENTS
 from .transient_acoustics import TransientAcoustics
 from .travelator_runtime import TravelatorRuntime
+from .elevator_runtime import ElevatorCallbacks, ElevatorRuntime
+from .elevator_service import ElevatorService
+from .protocol_models.spaces import (
+    ElevatorSelectStopPacket,
+    ElevatorStatusPacket,
+    ElevatorUsePacket,
+)
 from .incline_service import (
     InclineService,
 )
@@ -168,8 +175,12 @@ from .protocol_models.audio import WorldSoundInterestPacket
 from .network_security import normalize_origin
 from .structure_service import StructureService
 from .door_runtime import DoorRuntime
-from .protocol_models.builder import BuilderAuthoringResultPacket, DoorActionsPacket
-from .protocol_models.items import ItemElevatorStatusPacket
+from .protocol_models.builder import (
+    BuilderAuthoringResultPacket,
+    DoorActionsPacket,
+    ElevatorRemovePacket,
+    ElevatorUpsertPacket,
+)
 from .protocol_models.player import BroadcastTeleportCompletePacket
 from .protocol_models.spaces import WallDoor
 from .ui_metadata import (
@@ -354,6 +365,10 @@ class SignalingServer:
             state_file=state_file.with_name("travelators.json") if state_file else None,
             geometry=self.platform_service,
         )
+        self.elevator_service = ElevatorService(
+            state_file=state_file.with_name("elevators.json") if state_file else None,
+            geometry=self.platform_service,
+        )
         self.world_store.bind_services(
             self.item_service,
             self.structure_service,
@@ -363,6 +378,7 @@ class SignalingServer:
             self.travelator_service,
             self.incline_service,
             self.sound_library,
+            self.elevator_service,
         )
         self.world_events = WorldEvents()
         self.proximity = Proximity()
@@ -384,6 +400,23 @@ class SignalingServer:
                     "authorization storage close failed during constructor rollback"
                 )
             raise
+        self.elevator_runtime = ElevatorRuntime(
+            self.elevator_service,
+            ElevatorCallbacks(
+                iter_clients=lambda: self.clients.values(),
+                delivery=self.delivery,
+                request_state_save=self._request_state_save,
+                persist_client_position=lambda client: self._persist_client_position(
+                    client, force=True
+                ),
+                find_carried_items=self.item_service.find_carried_items,
+                now_ms=self.item_service.now_ms,
+                floor_name=lambda x, y, z: self._floor_name(x, y, z),
+                landing_position=self.platform_service.landing_position,
+                fallback_spawn=self.platform_service.spawn,
+                can_use=lambda client: self._client_has_permission(client, "item.use"),
+            ),
+        )
         self.runtime_events = WorldRuntimeEvents(self)
         self.delivery.committed_observer = self.runtime_events.observe
         self.teleport_targets = TeleportTargetRuntime(
@@ -612,6 +645,8 @@ class SignalingServer:
                 ambiance_service=self.ambiance_service,
                 travelator_service=self.travelator_service,
                 incline_service=self.incline_service,
+                elevator_service=self.elevator_service,
+                elevator_runtime=self.elevator_runtime,
                 sound_library=self.sound_library,
                 door_runtime=self.door_runtime,
                 grid_size=self.grid_size,
@@ -633,6 +668,12 @@ class SignalingServer:
             )
         )
         self.builder_domain.register(self._world_handlers)
+        self._world_handlers.register(
+            ElevatorUsePacket, self._elevator_use, owner="elevators"
+        )
+        self._world_handlers.register(
+            ElevatorSelectStopPacket, self._elevator_select_stop, owner="elevators"
+        )
         self._door_action_snapshots: dict[str, list[dict]] = {}
         self.delivery.register_ordered_projection(
             (ItemUpsertPacket, ItemRemovePacket, WorldRestoredPacket),
@@ -642,7 +683,9 @@ class SignalingServer:
             (
                 BroadcastPositionPacket,
                 BroadcastTeleportCompletePacket,
-                ItemElevatorStatusPacket,
+                ElevatorStatusPacket,
+                ElevatorUpsertPacket,
+                ElevatorRemovePacket,
                 StructureUpsertPacket,
                 StructureRemovePacket,
                 PlatformUpsertPacket,
@@ -714,7 +757,9 @@ class SignalingServer:
                 StructureRemovePacket,
                 ItemUpsertPacket,
                 ItemRemovePacket,
-                ItemElevatorStatusPacket,
+                ElevatorStatusPacket,
+                ElevatorUpsertPacket,
+                ElevatorRemovePacket,
                 AuthPermissionsPacket,
                 UserLeftPacket,
                 WorldRestoredPacket,
@@ -758,6 +803,20 @@ class SignalingServer:
             commandAccess=command_palette.command_access(self, client)
         )
 
+    async def _elevator_use(
+        self, client: ClientConnection, packet: ElevatorUsePacket
+    ) -> None:
+        await self.elevator_runtime.handle_use(
+            client, packet.elevatorId, packet.secondary
+        )
+
+    async def _elevator_select_stop(
+        self, client: ClientConnection, packet: ElevatorSelectStopPacket
+    ) -> None:
+        await self.elevator_runtime.select_stop(
+            client, packet.elevatorId, packet.stopId
+        )
+
     def _project_door_actions(
         self, client: ClientConnection, event: object
     ) -> DoorActionsPacket | None:
@@ -772,10 +831,12 @@ class SignalingServer:
         ):
             return None
         targets = self.door_runtime.available_actions(client)
-        if self._door_action_snapshots.get(client.id, []) == targets:
+        elevators = self.elevator_runtime.available_actions(client)
+        snapshot = [*targets, *(e.model_dump() for e in elevators)]
+        if self._door_action_snapshots.get(client.id, []) == snapshot:
             return None
-        self._door_action_snapshots[client.id] = targets
-        return DoorActionsPacket(targets=targets)
+        self._door_action_snapshots[client.id] = snapshot
+        return DoorActionsPacket(targets=targets, elevators=elevators)
 
     async def _publish_door_wall(self, wall: WallStructure) -> None:
         """Save and broadcast one authoritative wall after a door transition."""
@@ -872,7 +933,8 @@ class SignalingServer:
             if now_ms - last_saved_ms < POSITION_PERSIST_DEBOUNCE_MS:
                 return
         position = (
-            self.item_runtime.recovery_position(client)
+            self.elevator_runtime.recovery_position(client)
+            or self.item_runtime.recovery_position(client)
             or self.incline_service.recovery_landing(client)
             or (client.x, client.y, client.z)
         )
@@ -1481,6 +1543,12 @@ class SignalingServer:
             disconnected.incline_progress = None
             dropped: list[WorldItem] = []
             try:
+                self.elevator_runtime.prepare_disconnect(disconnected)
+            except Exception:
+                LOGGER.exception(
+                    "disconnect elevator landing failed id=%s", disconnected.id
+                )
+            try:
                 dropped = self.item_runtime.release_carried_items(disconnected)
             except Exception:
                 LOGGER.exception(
@@ -1566,7 +1634,11 @@ class SignalingServer:
             if ws is not client.websocket
         ]
         door_actions = self.door_runtime.available_actions(client)
-        self._door_action_snapshots[client.id] = door_actions
+        elevator_actions = self.elevator_runtime.available_actions(client)
+        self._door_action_snapshots[client.id] = [
+            *door_actions,
+            *(e.model_dump() for e in elevator_actions),
+        ]
         self._reset_projected_ownership(client)
         capabilities = [
             "chat_submit",
@@ -1578,6 +1650,7 @@ class SignalingServer:
             "travelator_motion",
             "travelator_authoring",
             "incline_authoring",
+            "elevator_authoring",
             "builder_action_ids",
             "door_interact",
             "builder_authoring",
@@ -1589,6 +1662,7 @@ class SignalingServer:
         return WelcomePacket(
             type="welcome",
             doorActions=door_actions,
+            elevatorActions=elevator_actions,
             id=client.id,
             player=RemoteUser(
                 id=client.id,

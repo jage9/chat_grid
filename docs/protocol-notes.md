@@ -152,8 +152,11 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `item_clock_announce`: ordered list of clock speech samples to play sequentially as spatial audio, including source `acousticZoneId`.
 - `item_piano_note`: broadcast piano note on/off with resolved instrument/envelope/spatial params.
 - `item_piano_status`: structured piano mode/record/playback state events for client runtime control.
-- `item_elevator_status`: targeted rider state (`entered`, `moving`, `arrived`, or `exited`) with `itemId`, `z`, and an optional user-facing `message`.
-- `elevator_select_floor` carries `itemId` and integer `z`. The server accepts a request from a current rider for a configured stop and replies through the existing item-use result path. Accepted destinations join the car's ordered queue. Invalid or stale requests leave the current trip intact.
+- `elevator_use` carries `elevatorId` and `secondary`. It calls, opens, enters or leaves the car, or with `secondary` asks for its status. `door_actions.elevators` and the welcome's `elevatorActions` list the cars a player can use from where they stand, as `{elevatorId, label, secondaryLabel}`.
+- `elevator_select_stop` carries `elevatorId` and `stopId`. The server accepts it from a current rider for one of the car's stops. Accepted stops join the car's ordered queue. Invalid or stale requests leave the current trip intact.
+- `elevator_result` answers both with `ok`, `message` and `elevatorId`.
+- `elevator_status`: targeted rider state (`entered`, `moving`, `arrived`, or `exited`) with `elevatorId`, `z`, and an optional user-facing `message`.
+- `elevator_upsert` carries the whole elevator with its current `live` state; `elevator_remove` carries `elevatorId`. Welcome and `world_restored` include `elevators`. World Builder uses `elevator_authoring` and `elevator_delete`, answered by `elevator_authoring_result` and `elevator_action_result`, in the same revision-bound flow as travelators and inclines.
 - `structure_upsert`: full wall-run replacement after a live create, resize, slide, rotation, or property update.
 - `structure_remove`: removal of one wall run.
 - `structure_action_result`: success/error and user-facing status for add, resize, slide, rotate, update, or delete. Successful edit results contain only the authoritative new coordinate/property value so shared controls do not receive a second narrative announcement.
@@ -188,7 +191,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `item_upsert.item.occupiedOffsets` contains the server-owned horizontal footprint relative to the item anchor.
 - Elevator travel sends progressive intermediate `update_position.z` values so rider coordinates advance throughout the trip while remaining outside both floor audio and visibility groups until arrival.
 - Elevator entry and exit also broadcast `update_position` even when coordinates do not change, so every client updates the rider's acoustic-zone membership immediately.
-- At each elevator opening, the server publishes the opening state and sends the direction chime and opening clip as consecutive `item_use_sound` packets. Arriving riders receive their landing position before either cue. The chime uses the cabin acoustic zone for riders and the landing zone for everyone else. Opening and closing clips use the landing zone so riders hear them through the door.
+- At each elevator opening, the server publishes the opening state and sends the direction chime and opening clip as consecutive `world_sound` packets. Arriving riders receive their landing position before either cue. The chime and door clips use the cabin acoustic zone for riders and the landing zone for everyone else, so both sides hear them unmuffled.
 
 ## Welcome Metadata
 
@@ -445,18 +448,18 @@ World Builder categories are ordered by the server in `uiDefinitions.builderCata
 
 ### Elevator acoustic phases and passengers
 
-Outbound elevator items include `elevatorAcousticPhase` while their doors are
+An elevator's `live.acousticPhase` is present while its doors are
 opening, arriving or closing. Its `id` identifies the server phase, `state`
 identifies its direction, `elapsedMs` is sampled when the snapshot is built, and
 `durationMs` gives the complete phase duration. The server supplies the same
-representation in item upserts and full world snapshots, including reconnects.
+representation in elevator upserts and full world snapshots, including reconnects.
 Clients advance the sampled elapsed time on their local monotonic clock and
 interpolate transmission from zero to one while opening or one to zero while
 closing. Repeated local audio updates preserve that clock. The browser client receives
 the door fade duration from the server. A fully open door transmits fully and a
 closed or moving cabin remains isolated.
 
-`elevator_passenger` carries `itemId`, `playerId`, `event` (`entered` or `left`) and
+`elevator_passenger` carries `elevatorId`, `playerId`, `event` (`entered` or `left`) and
 one ready-to-read `message`. The server targets each notice to the other riders
 and floor listeners within 20 squares of the doorway. For an exit over empty
 space, the audience is based on the departure landing before the passenger falls.
@@ -544,7 +547,7 @@ The nickname draft has a separate `nicknameInputMaxLength` raw-input budget.
 Final nickname length applies after server NFC normalization, so a decomposed
 accented draft can normalize to a valid name even when its raw length is larger.
 Clients send these drafts unchanged for canonical validation.
-Elevator snapshots include `elevatorControls` with a selector title, ordered destination `options` and `autoOpen` on entry. These rows use the actual current or target landing, platform names and configured stops. Clients render the projection and submit the selected elevation through `elevator_select_floor`; the server rechecks cabin occupancy and the destination.
+An elevator's `live.controls` holds the stop chooser: a title, ordered stop `options` and `autoOpen` on entry. These rows use the actual current or target landing, platform names and configured stops. Clients render the projection and submit the chosen stop's id through `elevator_select_stop`; the server rechecks cabin occupancy and the stop.
 
 `item_piano_status.controls` supplies per-client piano action rows with labels, shortcuts and help. A row with `unavailableMessage` is a server-projected physical-shortcut rejection: clients omit it from menus and announce that message when the matching key is deliberately pressed, without sending an action. Enter/demo and X/saved playback use the same canonical recording denial during both recording and pause. Recording actions carry `recordingActions`; setting actions carry a `field` and either a relative `operation` or a `value`. `item_piano_recording` accepts `action: "controls"` to request a fresh projection, returned with status event `controls`. Permission changes and other nearby recording transitions refresh the projection. Clients keep held keys, note releases, key repeat and local synthesis. Existing server recording and item-field validation apply when commands execute.
 Door keypad sessions publish `keypadPolicy` and `keypadDeadlineMs` in active
@@ -587,7 +590,7 @@ ramp square and the floor square with the same coordinates is a new arrival. Inc
 
 Elevator sound plans contain the canonical closed cabin material (`soundTransmission: 0.25`, `occlusionLowpassHz: 800`) and any active door phase. The browser interpolates these supplied curves. Each distinct cabin contributes one barrier; the former global welcome material and browser geometry tracing path are retired.
 
-`elevator_position` carries `itemId` and integer `z` for a moving cabin. This transient height drives cabin ambience spatial position and range, including an empty car passing a listener. Welcome and item snapshots include optional `elevatorTravelZ` for a car in transit, so a joining client starts at the current height. Arrival uses the normal item upsert to clear it. Riders and carried items retain the existing authoritative progressive position updates. Intermediate heights are excluded from saved item state and checkpoints.
+`elevator_position` carries `elevatorId` and integer `z` for a moving cabin. This transient height drives cabin ambience and the elevator's own sound, including an empty car passing a listener. Welcome and elevator snapshots include `live.travelZ` for a car in transit, so a joining client starts at the current height. Arrival uses the normal elevator upsert to clear it. Riders keep their authoritative progressive position updates and carried items follow them. Intermediate heights are never saved.
 
 ### Effect editing
 

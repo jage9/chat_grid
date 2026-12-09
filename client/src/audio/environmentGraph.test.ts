@@ -13,8 +13,8 @@ import { AmbianceRuntime } from './ambianceRuntime';
 import { ItemEmitRuntime } from './itemEmitRuntime';
 import { PianoSynth } from './pianoSynth';
 import { RadioStationRuntime } from '../items/types/radio_station/runtime';
-import { ElevatorAudioRuntime } from '../items/types/elevator/runtime';
-import { createInitialState, type AmbianceRegion, type WorldItem } from '../state/gameState';
+import { ElevatorAudio } from '../elevators/elevatorAudio';
+import { createInitialState, type AmbianceRegion, type Elevator, type WorldItem } from '../state/gameState';
 import { itemAudioId } from './worldAudioIdentity';
 import { audioDiagnostics } from './diagnostics';
 import { TravelatorPresentation } from '../input/travelatorMovement';
@@ -142,24 +142,23 @@ it('releases and restores real package audio with its layer, item and world life
     item('speaker', 'widget', { emitSound: '/speaker.ogg' }),
     item('station', 'radio_station', { emitSound: '/station.ogg' }),
     item('twin', 'radio_station', { emitSound: '/station.ogg' }),
-    item('cabin', 'elevator', { currentZ: 0 }),
   ]) state.world.upsert('items', source);
   const layers = { item: true, media: true, world: true, voice: true, navigation: true };
   await registry.applyAudioLayers(layers);
-  expect(owners()).toEqual(['cabin', 'speaker', 'station', 'twin']);
-  expect(elements).toHaveLength(3);
+  expect(owners()).toEqual(['speaker', 'station', 'twin']);
+  expect(elements).toHaveLength(2);
 
   const movedListener = { ...listener, x: 2, y: 1 };
   audio.updateSpatialSamples(movedListener);
   expect(sourceRegistry(context.audio()).listeners.get('local')).toBe(movedListener);
   await registry.applyAudioLayers({ ...layers, media: false });
-  expect(owners()).toEqual(['cabin', 'speaker']);
+  expect(owners()).toEqual(['speaker']);
   state.world.remove('items', 'speaker');
-  expect(owners()).toEqual(['cabin']);
+  expect(owners()).toEqual([]);
   registry.resetWorld();
   expect(owners()).toEqual([]);
   await registry.applyAudioLayers(layers);
-  expect(owners()).toEqual(['cabin', 'station', 'twin']);
+  expect(owners()).toEqual(['station', 'twin']);
   registry.resetWorld();
   expect(owners()).toEqual([]);
 });
@@ -203,7 +202,6 @@ it('visits only nearby playback candidates on a movement refresh in a 608-item w
   const sources = [
     item('speaker', 'widget', { emitSound: '/speaker.ogg' }),
     item('station', 'radio_station', { emitSound: '/station.ogg' }),
-    item('cabin', 'elevator', { currentZ: 0 }),
   ];
   for (let i = 0; i < 608; i++) {
     const source = sources[i % sources.length];
@@ -215,21 +213,20 @@ it('visits only nearby playback candidates on a movement refresh in a 608-item w
   const scans = vi.spyOn(state.world.items, 'values');
   const emitter = vi.spyOn(ItemEmitRuntime.prototype, 'sync');
   const radio = vi.spyOn(RadioStationRuntime.prototype, 'sync');
-  const elevator = vi.spyOn(ElevatorAudioRuntime.prototype, 'sync');
   try {
     const next = { ...listener, x: 2, y: 1 };
     await registry.refreshAudio(false, next);
     expect(scans).not.toHaveBeenCalled();
-    const visits = [emitter, radio, elevator].map(runtime => ({
+    const visits = [emitter, radio].map(runtime => ({
       ids: Array.from(runtime.mock.lastCall![0], candidate => candidate.id),
       listener: runtime.mock.lastCall![1],
     }));
     expect(visits).toEqual([
-      { ids: ['speaker'], listener: next }, { ids: ['station'], listener: next }, { ids: ['cabin'], listener: next },
+      { ids: ['speaker'], listener: next }, { ids: ['station'], listener: next },
     ]);
-    expect(owners()).toEqual(['cabin', 'speaker', 'station']);
+    expect(owners()).toEqual(['speaker', 'station']);
   } finally {
-    scans.mockRestore(); emitter.mockRestore(); radio.mockRestore(); elevator.mockRestore();
+    scans.mockRestore(); emitter.mockRestore(); radio.mockRestore();
     registry.resetWorld();
   }
 });
@@ -324,13 +321,12 @@ it('releases prepared sources when a teleport is cancelled or the world is reset
   registry.resetWorld();
 });
 
-it('keeps the exact warm and active margins, three-dimensional cabin range and occupied exception', async () => {
+it('keeps the exact warm and active margins', async () => {
   const { audio } = installMedia();
   const { state, registry, owners } = setupItemAudio(audio);
   for (const source of [
     item('emit', 'widget', { emitSound: '/speaker.ogg', emitRange: 5 }),
     item('radio', 'radio_station', { emitSound: '/station.ogg', emitRange: 5 }),
-    { ...item('cabin', 'elevator', { currentZ: 0, emitRange: 5 }), elevatorTravelZ: 10 },
   ]) state.world.upsert('items', { ...source, x: 11 });
   await registry.refreshAudio();
   expect(owners()).toEqual([]);
@@ -340,11 +336,6 @@ it('keeps the exact warm and active margins, three-dimensional cabin range and o
   expect(owners()).toEqual(['emit', 'radio']);
   await registry.refreshAudio(false, { ...listener, x: -3 });
   expect(owners()).toEqual([]);
-  await registry.refreshAudio(false, { ...listener, x: 1, z: 10 });
-  expect(owners()).toEqual(['cabin']);
-  state.player.occupyElevator('cabin');
-  await registry.refreshAudio(false, { ...listener, x: 500, z: 100 });
-  expect(owners()).toEqual(['cabin']);
   registry.resetWorld();
 });
 
@@ -471,14 +462,25 @@ it('keeps actual emitter, radio and piano playback through the same environment 
   expect(elements.every(element => element.play.mock.calls.length === 1)).toBe(true);
 });
 
+function car(id: string): Elevator {
+  return { id, name: id, landingStopId: 'low', stops: [{ id: 'low', x: 1, y: 0, z: 0 }, { id: 'high', x: 1, y: 0, z: 40 }],
+    emitSound: '', emitVolume: 100, emitRange: 15, emitSoundSpeed: 50, emitSoundTempo: 50, emitInitialDelay: 0,
+    emitLoopDelay: 0, emitEffects: [], directional: false, facing: 0 };
+}
+
+function elevatorAudio(audio: AudioEngine, cars: Elevator[]): ElevatorAudio {
+  const elevators = new Map(cars.map(entry => [entry.id, entry]));
+  return new ElevatorAudio({ audio, resolveSoundUrl: url => url, librarySoundUrl: url => url,
+    acousticMix: () => ({ gain: 1, lowpassHz: 20_000 }), elevators: () => elevators, occupiedElevatorId: () => null });
+}
+
 it.each(['emitter', 'elevator'] as const)('releases a failed %s adapter and attaches its next sibling', async kind => {
   const { audio, elements, sources } = installMedia();
-  const failed = item('failed', kind === 'emitter' ? 'widget' : kind, { emitSound: '/sample.ogg', currentZ: 0 });
+  const failed = item('failed', 'widget', { emitSound: '/sample.ogg' });
   const ready = { ...failed, id: 'ready' };
-  const runtime = kind === 'emitter' ? new ItemEmitRuntime(audio, url => url, spatialConfig)
-    : new ElevatorAudioRuntime(audio, url => url, spatialConfig, () => null, () => ({ gain: 1, lowpassHz: 20_000 }));
   vi.spyOn(context, 'createPanner').mockImplementationOnce(() => { throw new Error('Panner unavailable'); });
-  await runtime.sync([failed, ready], listener);
+  if (kind === 'emitter') await new ItemEmitRuntime(audio, url => url, spatialConfig).sync([failed, ready], listener);
+  else await elevatorAudio(audio, [car('failed'), car('ready')]).sync(listener);
   expect(elements[0].pause).toHaveBeenCalledOnce();
   expect(sources[0].connections.size).toBe(0);
   expect(path(sources[1], context.destination)).toBeDefined();
@@ -490,16 +492,15 @@ it('abandons elevator playback when the item layer closes during context startup
   Object.assign(audio, { audioCtx: null });
   let finishContext = () => {};
   vi.mocked(audio.ensureContext).mockImplementationOnce(() => new Promise<void>(resolve => { finishContext = resolve; }));
-  const runtime = new ElevatorAudioRuntime(audio, url => url, spatialConfig, () => null, () => ({ gain: 1, lowpassHz: 20_000 }));
-  const cabin = item('cab', 'elevator', { currentZ: 0 });
-  const pending = runtime.sync([cabin], listener);
+  const runtime = elevatorAudio(audio, [car('cab')]);
+  const pending = runtime.sync(listener);
   runtime.setLayerEnabled(false);
   Object.assign(audio, { audioCtx: context });
   finishContext();
   await pending;
   expect(elements).toHaveLength(0);
   runtime.setLayerEnabled(true);
-  await runtime.sync([cabin], listener);
+  await runtime.sync(listener);
   expect(elements).toHaveLength(1);
 });
 

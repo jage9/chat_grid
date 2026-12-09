@@ -287,6 +287,7 @@ async def handle(
             raise ValueError("Connect to the grid to edit effects.")
         item = None
         ambiance = None
+        elevator = None
         environment: Platform | NamedRegion | None = None
         if packet.target == "item":
             item = server.items.get(packet.targetId)
@@ -319,6 +320,14 @@ async def handle(
                 raise ValueError("This environment is no longer editable.")
             chain = [stage.model_copy() for stage in environment.effects]
             token = revision(environment)
+        elif packet.target == "elevator":
+            elevator = server.elevator_service.elevators.get(packet.targetId)
+            if elevator is None or not server._client_has_permission(
+                actor, "world.structure.edit"
+            ):
+                raise ValueError("This elevator is no longer editable.")
+            chain = [s.model_copy() for s in elevator.emitEffects]
+            token = revision(elevator)
         elif packet.target == "ambiance":
             ambiance = server.ambiance_service.ambiances.get(packet.targetId)
             if not ambiance or not server._client_has_permission(
@@ -380,6 +389,15 @@ async def handle(
                                 region=public_entity(server, environment),
                             )
                         )
+                elif elevator is not None:
+                    elevator = server.elevator_service.update(
+                        elevator.id, {"emitEffects": [s.model_dump() for s in chain]}
+                    )
+                    token = revision(elevator)
+                    server._request_state_save()
+                    await server.delivery.broadcast(
+                        server.elevator_runtime.upsert_packet(elevator)
+                    )
                 elif ambiance:
                     ambiance.effects = chain
                     token = revision(ambiance)

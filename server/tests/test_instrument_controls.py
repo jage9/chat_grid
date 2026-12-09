@@ -1,6 +1,5 @@
 """Canonical instrument controls consumed by both presentation clients."""
 
-from dataclasses import replace
 import json
 from pathlib import Path
 
@@ -20,32 +19,6 @@ async def piano_control(world, actor, item, session_id, action):
             }
         ),
     )
-
-
-def test_elevator_destination_projection_matches_shared_fixture(world):
-    runtime = world.server.item_runtime
-    owner = world.join("owner")
-    car = world.server.item_service.default_item(owner, "elevator")
-    car.params.update(floorZs=[0, 20, 40, 60], currentZ=20)
-    runtime.runtimes["elevator"].callbacks = replace(
-        runtime.runtimes["elevator"].callbacks,
-        floor_name=lambda x, y, z: {0: "Ground", 20: "Studio"}.get(
-            z, f"open air at z {z}"
-        ),
-    )
-    fixture = json.loads(
-        (
-            Path(__file__).parents[2]
-            / "client/src/items/types/elevator/destinations.fixture.json"
-        ).read_text()
-    )
-    assert runtime.outbound_item(car).elevatorControls == fixture["parked"]
-    car.params.update(state="moving", targetZ=40)
-    assert runtime.outbound_item(car).elevatorControls == fixture["moving"]
-    car.params.update(state="door_open", currentZ=40, targetZ=None)
-    assert runtime.outbound_item(car).elevatorControls == fixture["arrived"]
-    car.params["floorZs"] = [0, 40]
-    assert not runtime.outbound_item(car).elevatorControls["autoOpen"]
 
 
 async def test_piano_projection_owns_recording_ownership_and_edit_permissions(world):

@@ -296,7 +296,7 @@ async def test_transition_rejects_duplicate_use_and_client_completion(world) -> 
 
 @pytest.mark.asyncio
 async def test_elevator_rider_cannot_start_item_teleport(world) -> None:
-    """An actor must leave an elevator before starting a floor transition."""
+    """A rider can't reach floor items, so can't start a transition from a car."""
 
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=6, client_id="u1", elevator_id="car-1")
@@ -306,8 +306,7 @@ async def test_elevator_rider_cannot_start_item_teleport(world) -> None:
 
     await use_item(server, client, teleporter)
 
-    told = transport.last_packet_of_type(client, BroadcastChatMessagePacket)
-    assert told.message == "Leave the elevator before teleporting."
+    assert not transport.last_packet_of_type(client, ItemActionResultPacket).ok
     assert not server.item_runtime.is_teleporting(client)
 
 

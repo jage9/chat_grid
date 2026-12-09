@@ -14,6 +14,7 @@ from app.models import (
     WorldRestoredPacket,
 )
 from app.world_restore import public_world
+from .conftest import make_elevator
 
 
 def request(ids=None, **facts):
@@ -296,8 +297,7 @@ def test_door_keypad_and_user_elevations_use_canonical_targets(make_world):
     assert {"listUsers", "locateNearestUser"} <= available
     peer.z = actor.z
     assert "locateNearestUser" in ids(world, actor)
-    car = world.server.item_service.default_item(actor, "elevator")
-    world.server.item_service.add_item(car)
+    car = make_elevator(world.server, x=actor.x, y=actor.y)
     actor.elevator_id = car.id
     assert "chooseElevatorFloor" in ids(world, actor)
     assert "secondaryUseItem" in ids(world, actor)

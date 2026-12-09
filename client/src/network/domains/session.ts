@@ -5,7 +5,7 @@ import { soundResourceSchema } from '../soundLibraryProtocol';
 import { builderFieldsSchema } from '../../state/builderCatalog';
 import { actionMetadataSchema, checkpointUiSchema, commandAccessSchema, facingDegSchema } from './common';
 import { itemSchema } from './items';
-import { ambianceRegionSchema, ambianceTypeSchema, inclineSchema, namedRegionSchema, platformSchema, structurePresetSchema, travelatorSchema, wallStructureSchema } from './spaces';
+import { ambianceRegionSchema, ambianceTypeSchema, elevatorSchema, elevatorTargetSchema, inclineSchema, namedRegionSchema, platformSchema, structurePresetSchema, travelatorSchema, wallStructureSchema } from './spaces';
 import { chatDeliveryPolicySchema } from './chat';
 import { movementPolicySchema } from './player';
 import { itemControlType, omitUnknownItemControls } from './catalog';
@@ -14,6 +14,7 @@ export const welcomeMessageSchema = z.object({
   type: z.literal('welcome'),
   preflight: z.boolean().optional(),
   doorActions: z.array(doorActionTargetSchema).optional(),
+  elevatorActions: z.array(elevatorTargetSchema).optional(),
   id: z.string(),
   player: z.object({
     id: z.string(),
@@ -45,6 +46,7 @@ export const welcomeMessageSchema = z.object({
   regions: z.array(namedRegionSchema).optional(),
   travelators: z.array(travelatorSchema).optional(),
   inclines: z.array(inclineSchema).optional(),
+  elevators: z.array(elevatorSchema).optional(),
   platforms: z.array(platformSchema).optional(),
   worldConfig: z
     .object({
@@ -249,6 +251,7 @@ export const worldRestoredSchema = z.object({
   soundLibrary: z.array(soundResourceSchema).optional(),
   travelators: z.array(travelatorSchema).optional(),
   inclines: z.array(inclineSchema).optional(),
+  elevators: z.array(elevatorSchema).optional(),
   platforms: z.array(platformSchema).optional(),
 });
 

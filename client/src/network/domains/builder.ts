@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pinPolicySchema } from '../../state/pinPolicy';
 import { doorActionTargetSchema } from '../../state/doorActions';
 import { builderFieldSchema, builderFieldsSchema } from '../../state/builderCatalog';
-import { ambianceRegionSchema, inclineDraftSchema, inclineSchema, namedRegionSchema, platformSchema, travelatorDraftSchema, travelatorSchema, wallStructureSchema } from './spaces';
+import { ambianceRegionSchema, elevatorDraftSchema, elevatorSchema, elevatorTargetSchema, inclineDraftSchema, inclineSchema, namedRegionSchema, platformSchema, travelatorDraftSchema, travelatorSchema, wallStructureSchema } from './spaces';
 import { type RelativePropertyOperation, checkpointUiSchema } from './common';
 
 export const doorOperation = z.enum(['add','update','remove','interact','open','close','lock','unlock','keypad_begin','keypad_digit','keypad_submit','keypad_cancel']);
@@ -18,6 +18,7 @@ export const doorResultSchema = z.object({
 
 export const doorActionsSchema = z.object({
   type: z.literal('door_actions'), targets: z.array(doorActionTargetSchema),
+  elevators: z.array(elevatorTargetSchema).default([]),
 });
 
 export const structureUpsertSchema = z.object({
@@ -84,6 +85,14 @@ export const travelatorRemoveSchema = z.object({ type: z.literal('travelator_rem
 export const travelatorAuthoringResultSchema = draftAuthoringResultSchema('travelator_authoring_result', 'travelatorId', travelatorDraftSchema);
 
 export const travelatorActionResultSchema = draftActionResultSchema('travelator_action_result', 'travelatorId');
+
+export const elevatorUpsertSchema = z.object({ type: z.literal('elevator_upsert'), elevator: elevatorSchema });
+
+export const elevatorRemoveSchema = z.object({ type: z.literal('elevator_remove'), elevatorId: z.string() });
+
+export const elevatorAuthoringResultSchema = draftAuthoringResultSchema('elevator_authoring_result', 'elevatorId', elevatorDraftSchema);
+
+export const elevatorActionResultSchema = draftActionResultSchema('elevator_action_result', 'elevatorId');
 
 export const inclineUpsertSchema = z.object({ type: z.literal('incline_upsert'), incline: inclineSchema });
 
@@ -162,6 +171,6 @@ export type DraftAuthoringRequest<Draft> = {
   value?: string | number | boolean; operation?: RelativePropertyOperation; expectedRevision?: string;
 };
 
-export const builderMessages = [doorActionsSchema, builderAuthoringResultSchema, doorResultSchema, structureUpsertSchema, structureRemoveSchema, structureActionResultSchema, ambianceUpsertSchema, ambianceRemoveSchema, ambianceActionResultSchema, travelatorUpsertSchema, travelatorRemoveSchema, travelatorActionResultSchema, travelatorAuthoringResultSchema, inclineUpsertSchema, inclineRemoveSchema, inclineActionResultSchema, inclineAuthoringResultSchema, regionUpsertSchema, regionRemoveSchema, regionActionResultSchema, platformUpsertSchema, platformRemoveSchema, platformActionResultSchema, checkpointResultSchema] as const;
+export const builderMessages = [doorActionsSchema, builderAuthoringResultSchema, doorResultSchema, structureUpsertSchema, structureRemoveSchema, structureActionResultSchema, ambianceUpsertSchema, ambianceRemoveSchema, ambianceActionResultSchema, travelatorUpsertSchema, travelatorRemoveSchema, travelatorActionResultSchema, travelatorAuthoringResultSchema, inclineUpsertSchema, inclineRemoveSchema, inclineActionResultSchema, inclineAuthoringResultSchema, elevatorUpsertSchema, elevatorRemoveSchema, elevatorActionResultSchema, elevatorAuthoringResultSchema, regionUpsertSchema, regionRemoveSchema, regionActionResultSchema, platformUpsertSchema, platformRemoveSchema, platformActionResultSchema, checkpointResultSchema] as const;
 
 export type BuilderMessage = z.infer<(typeof builderMessages)[number]>;

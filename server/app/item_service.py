@@ -71,6 +71,8 @@ class ItemService:
         self.items: dict[str, WorldItem] = {}
         self.resting_positions: dict[str, tuple[int, int, int]] = {}
         self.drop_placement: Callable[[WorldItem], tuple[int, int, int]] | None = None
+        # Elevators saved as items, set aside for World Builder to convert.
+        self.legacy_elevators: list[dict] = []
         self.load_state()
 
     def dataset(self, spec: ItemDataset[Store]) -> Store:
@@ -213,6 +215,15 @@ class ItemService:
     def restore_state(self, raw: object) -> None:
         """Validate and hydrate a complete item dataset before replacing it."""
 
+        if isinstance(raw, list):
+            self.legacy_elevators = [
+                r for r in raw if isinstance(r, dict) and r.get("type") == "elevator"
+            ]
+            raw = [
+                r
+                for r in raw
+                if not (isinstance(r, dict) and r.get("type") == "elevator")
+            ]
         loaded: dict[str, WorldItem] = {}
         for persisted in parse_item_records(raw):
             item_def = get_item_definition(persisted.type)

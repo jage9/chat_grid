@@ -22,7 +22,7 @@ export type PoseChange = {
 
 export class PlayerState {
   #value: Player = Object.freeze({ id: null, nickname: 'anon', x: 20, y: 20, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' });
-  #elevatorItemId: string | null = null;
+  #elevatorId: string | null = null;
 
   get snapshot(): Player { return this.#value; }
   get id(): string | null { return this.#value.id; }
@@ -33,11 +33,11 @@ export class PlayerState {
   get facingDeg(): number { return this.#value.facingDeg; }
   get acousticZoneId(): string { return this.#value.acousticZoneId; }
   get ridingTravelatorId(): string | null | undefined { return this.#value.ridingTravelatorId; }
-  get elevatorItemId(): string | null { return this.#elevatorItemId; }
+  get elevatorId(): string | null { return this.#elevatorId; }
 
   identify(id: string | null): void { this.#value = Object.freeze({ ...this.#value, id }); }
   setNickname(nickname: string): void { this.#value = Object.freeze({ ...this.#value, nickname }); }
-  occupyElevator(itemId: string | null): void { this.#elevatorItemId = itemId; }
+  occupyElevator(elevatorId: string | null): void { this.#elevatorId = elevatorId; }
 
   /** Commit a complete accepted pose before consumers act on any of its changes. */
   applyPosition(pose: Pose): PoseChange {
@@ -54,5 +54,5 @@ export class PlayerState {
   }
 
   /** A disconnected/renewed session must not retain its old identity or enclosure. */
-  clearSession(): void { this.identify(null); this.#elevatorItemId = null; }
+  clearSession(): void { this.identify(null); this.#elevatorId = null; }
 }

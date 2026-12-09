@@ -19,5 +19,6 @@ def test_builder_menu_selects_categories_in_canonical_order():
         "region",
         "travelator",
         "incline",
+        "elevator",
         "worldIssues",
     ]

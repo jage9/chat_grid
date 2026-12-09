@@ -4,7 +4,7 @@ The grid emits `world_sound` for confirmed walking, entering a travelator and bo
 
 Continuous emitters and issued item-use sounds resolve placement through the same
 item bounds and package-declared `occupied_elevations` hook. Generic audio does
-not interpret package parameters such as elevator stop lists. Packages provide
+not interpret package parameters such as a widget's levels. Packages provide
 their own additional audio anchors, including moving cabin placement; equal-distance
 discrete levels retain the package's declared order.
 
@@ -73,9 +73,9 @@ Current defaults:
 - LiveKit subscribes to nearby voices across elevations. Closed elevator doors transmit 25 percent of sound with an 800 Hz low-pass cutoff. Opening and closing doors fade transmission. Passengers in the same cabin can hear each other while traveling.
 - The grid sends `worldConfig.hearingRadius` at login, from `world.hearing_radius` in its config. The grid applies it to voice eligibility. The browser uses it for spatial fades and standard world sounds. Item-specific ranges still come from the item. Interpolation, final gain, HRTF and device selection run locally.
 - Ambiance regions play at their authored elevation. Walls affect sound paths between points on their own elevation.
-- The dedicated client elevator runtime loops `/sounds/elevator_inside.ogg` from a randomized offset. A passenger hears it in every car state; a nearby landing listener hears it through the opening/closing door transmission while the car is at that floor.
-- An elevator's optional `emitSound` belongs to the multi-floor shaft and emits at its configured stops. A rider hears it through the door at the current landing.
-- Door opening and closing play their spatial clips for landing listeners and riders. Entry/exit remains blocked for each clip's duration. `/sounds/elevator_up.ogg` or `/sounds/elevator_down.ogg` starts alongside the opening clip so the direction beep adds no delay.
+- The web app's elevator audio loops `/sounds/elevator_inside.ogg` from a randomized offset. A passenger hears it in every car state; anyone else in range hears it from the car's current height through the cabin's door transmission, including a car passing by.
+- An elevator's optional `emitSound` plays from the car through the shared item emitter, with the grid's `elevator:<id>:emit` plan. It sits in the cabin zone, so riders hear it directly and others hear it through the door.
+- Door opening and closing play their spatial clips for landing listeners and riders, unmuffled on both sides. Entry/exit remains blocked for each clip's duration. `/sounds/elevator_up.ogg` or `/sounds/elevator_down.ogg` starts alongside the opening clip so the direction beep adds no delay.
 - The direction chime plays directly in the cabin for passengers and in the landing zone for other listeners. The door clips use the landing zone and reach passengers as the door opens.
 - The grid traces paths for all world sounds, including microphone audio. It traces center-to-center rays through canonical wall edges and multiplies crossed walls' `soundTransmission` values. The browser applies the result alongside its distance presentation.
 - Solid walls use transmission `0`; curtains default to `0.5`. Multiple crossed walls multiply (for example, two curtains produce `0.25`).

@@ -63,10 +63,16 @@ def test_ordinary_item_does_not_interpret_an_unowned_floor_parameter(world):
     assert (position.x, position.y, position.z) == (2, 3, 2)
 
 
-def test_package_served_floor_order_breaks_audio_ties(world):
+def test_package_served_floor_order_breaks_audio_ties(world, monkeypatch):
     actor = world.join("Author")
-    item = world.server.item_service.default_item(actor, "elevator")
-    item.params["floorZs"] = [40, 0]
+    monkeypatch.setitem(
+        ITEM_TYPE_HANDLERS,
+        "radio_station",
+        replace(
+            ITEM_TYPE_HANDLERS["radio_station"], occupied_elevations=lambda _: (40, 0)
+        ),
+    )
+    item = world.server.item_service.default_item(actor, "radio_station")
     position = item_audio_source(item).point(
         AcousticPoint(item.x, item.y, 20, "floor:20")
     )

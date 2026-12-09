@@ -7,6 +7,8 @@ from ..ambiance_service import AmbianceService
 from ..client import ClientConnection, RateLimitName
 from ..delivery import Delivery
 from ..door_runtime import DoorRuntime
+from ..elevator_runtime import ElevatorRuntime
+from ..elevator_service import ElevatorService
 from ..incline_service import InclineService
 from ..platform_service import PlatformService
 from ..protocol_models.items import WorldItem
@@ -28,6 +30,8 @@ class BuilderServices:
     ambiance_service: AmbianceService
     travelator_service: TravelatorService
     incline_service: InclineService
+    elevator_service: ElevatorService
+    elevator_runtime: ElevatorRuntime
     sound_library: SoundLibrary
     door_runtime: DoorRuntime
     grid_size: int

@@ -1,7 +1,6 @@
 /** Items wire schemas and decoder policies. */
 import { z } from 'zod';
 import { itemSoundPlaybackSchema } from './audio';
-import { actionMetadataSchema } from './common';
 
 export const itemPlaybackActions = ['next', 'previous', 'repeat', 'shuffle'] as const;
 
@@ -29,12 +28,6 @@ export const itemSchema = z.object({
   params: z.record(z.string(), z.unknown()),
   carrierId: z.string().nullable().optional(),
   display: z.record(z.string(), z.string()).optional(),
-  elevatorControls: z.object({ title: z.string(), autoOpen: z.boolean(), options: z.array(actionMetadataSchema) }).nullish(),
-  elevatorTravelZ: z.number().int().optional(),
-  elevatorAcousticPhase: z.object({
-    id: z.number().int(), state: z.enum(['opening', 'arriving', 'closing']),
-    elapsedMs: z.number().int().nonnegative(), durationMs: z.number().positive(),
-  }).optional(),
   editorFields: z.array(z.object({ id: z.string(), value: z.unknown(), displayValue: z.string().optional(), metadata: z.record(z.string(), z.unknown()).optional() })).transform(rows =>
     rows.flatMap((row): Array<{ id: string; value: string | number | boolean; displayValue?: string; metadata?: Record<string, unknown> }> => {
       const { value } = row;
@@ -128,17 +121,21 @@ export const itemPianoStatusSchema = z.object({
 
 export const elevatorPassengerSchema = z.object({
   type: z.literal('elevator_passenger'),
-  itemId: z.string(), playerId: z.string(), event: z.enum(['entered', 'left']), message: z.string(),
+  elevatorId: z.string(), playerId: z.string(), event: z.enum(['entered', 'left']), message: z.string(),
 });
 
-export const elevatorPositionSchema = z.object({ type: z.literal('elevator_position'), itemId: z.string(), z: z.number().int() });
+export const elevatorPositionSchema = z.object({ type: z.literal('elevator_position'), elevatorId: z.string(), z: z.number().int() });
 
-export const itemElevatorStatusSchema = z.object({
-  type: z.literal('item_elevator_status'),
-  itemId: z.string(),
+export const elevatorStatusSchema = z.object({
+  type: z.literal('elevator_status'),
+  elevatorId: z.string(),
   event: z.enum(['entered', 'moving', 'arrived', 'exited']),
   z: z.number().int(),
-  message: z.string().optional(),
+  message: z.string().nullish(),
+});
+
+export const elevatorResultSchema = z.object({
+  type: z.literal('elevator_result'), ok: z.boolean(), message: z.string(), elevatorId: z.string().nullish(),
 });
 
 export const itemInteractionActionSchema = z.object({id:z.string(),data:z.record(z.string(),z.string()).default({})});
@@ -174,6 +171,6 @@ export const itemSessionClosedSchema = z.object({
 
 
 
-export const itemsMessages = [itemInteractionResultSchema, itemSessionClosedSchema, itemUpsertSchema, itemRemoveSchema, itemActionsResultSchema, itemActionResultSchema, itemTransferTargetsSchema, itemHandTargetsSchema, itemPianoStatusSchema, itemElevatorStatusSchema, elevatorPositionSchema, elevatorPassengerSchema] as const;
+export const itemsMessages = [itemInteractionResultSchema, itemSessionClosedSchema, itemUpsertSchema, itemRemoveSchema, itemActionsResultSchema, itemActionResultSchema, itemTransferTargetsSchema, itemHandTargetsSchema, itemPianoStatusSchema, elevatorStatusSchema, elevatorResultSchema, elevatorPositionSchema, elevatorPassengerSchema] as const;
 
 export type ItemsMessage = z.infer<(typeof itemsMessages)[number]>;

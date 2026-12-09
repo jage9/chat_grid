@@ -122,10 +122,9 @@ capability hook with the type's authored hook. The grid checks these contracts
 when constructing the package and rolls back idle registrations on failure.
 
 A runtime can supply `delete_error(item)` to withhold Delete and return the
-same current reason when a player submits an older offer. An elevator checks
-its riders and motion here. Its `validate_placement` checks shaft support at
-the configured stops. Generic items validate their occupied cells at their own
-elevation.
+same current reason when a player submits an older offer. A package's
+`validate_placement` can check its own support. Generic items validate their
+occupied cells at their own elevation.
 
 Packages can also declare behavior needed before a runtime exists. A
 `hydrate(item, raw_params, geometry)` callback receives a staged item and a
@@ -133,9 +132,8 @@ read-only mapping of its saved fields. Capability hydrators run in declaration
 order, then the authored hydrator runs. The grid publishes the replacement map
 only after every staged item validates. Radio uses this hook to interpret its
 old sound field names. After field hydration, a package can take responsibility
-for the staged placement with `hydrate_placement(item, geometry)`. Elevators
-use this hook to park and check the shaft. Other carried items use the ordinary
-resting-position recovery.
+for the staged placement with `hydrate_placement(item, geometry)`. Other items
+use the ordinary resting-position recovery.
 
 Checkpoint validation uses the same placement owner against the staged
 platforms. A package that supplies `hydrate_placement` must check its complete
@@ -152,8 +150,8 @@ replaces the shared naming for its own field.
 
 `INSPECT_PROPERTIES` puts named readouts in order after the standard system
 rows. A package with editable rectangular dimensions sets `VARIABLE_BOUNDS`.
-Use `occupied_elevations(item)` to declare discrete levels such as elevator
-stops. Listings, targeting and nearest-cell queries use the same geometry.
+Use `occupied_elevations(item)` to declare discrete levels that one footprint
+serves. Listings, targeting and nearest-cell queries use the same geometry.
 
 For package-owned durable data, declare an `ItemDataset` in the plugin's
 `datasets` tuple. Its name determines the JSON filename. Its synchronous

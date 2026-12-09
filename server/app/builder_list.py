@@ -6,6 +6,7 @@ from .builder_catalog import builder_catalog
 
 from .protocol_models.common import COORDINATE_LIMIT
 from .protocol_models.spaces import (
+    Elevator,
     AmbianceRegion,
     Incline,
     NamedRegion,
@@ -15,7 +16,14 @@ from .protocol_models.spaces import (
 )
 
 Entity = TypeVar(
-    "Entity", Platform, NamedRegion, WallStructure, AmbianceRegion, Travelator, Incline
+    "Entity",
+    Platform,
+    NamedRegion,
+    WallStructure,
+    AmbianceRegion,
+    Travelator,
+    Incline,
+    Elevator,
 )
 
 if TYPE_CHECKING:
@@ -46,14 +54,21 @@ def sort_key(floor: int, name: str, entity_id: str) -> str:
 def with_sort_key(entity: Entity) -> Entity:
     """Attach canonical list text and order without changing authored fields."""
     floor = (
-        entity.z
+        min(stop.z for stop in entity.stops)
+        if isinstance(entity, Elevator)
+        else entity.z
         if isinstance(entity, Platform)
         else entity.lowerZ
         if isinstance(entity, Incline)
         else entity.floorZ
     )
     name = entity.title if isinstance(entity, WallStructure) else entity.name
-    if isinstance(entity, Incline):
+    if isinstance(entity, Elevator):
+        shaft = entity.stops[0]
+        heights = ", ".join(str(stop.z) for stop in entity.stops)
+        label = f"{name}, {shaft.x}, {shaft.y}, stops {heights}"
+        kind = "elevator"
+    elif isinstance(entity, Incline):
         label = (
             f"{name}, {entity.startX}, {entity.startY} to "
             f"{entity.endX}, {entity.endY}, elevation {entity.startZ} to {entity.end_tenths / 10:g}"
@@ -85,6 +100,7 @@ def with_sort_key(entity: Entity) -> Entity:
             "id": entity.id,
             "label": label,
             "tooltip": {
+                "elevator": "Edit the stops, timing, sound and position of this elevator.",
                 "incline": "Edit the climbing route, step timing and allowed entry ends.",
                 "wall": "Edit this wall run, its sound blocking and its doors.",
                 "platform": "Edit the platform boundaries, elevation and walking surface.",

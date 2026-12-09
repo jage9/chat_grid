@@ -18,15 +18,14 @@ candidate, performs ordinary validation and geometry checks, then invokes
 commit_duplicate before publishing. Piano recording copies are persisted only at
 that commit boundary; a failed save preserves the source and publishes no copy.
 
-Elevator occupancy, shaft support and accepted placement feedback live in the
-package. Widget dimension display is a stateless package projection. Radio source
+Widget dimension display is a stateless package projection. Radio source
 metadata cleanup belongs to the radio runtime. Wheel announcements are independently
 owned by item and initiating session; deletion, disconnect and world teardown
 cancel them before they can publish stale outcomes.
 
 The registry tests exercise generic lifecycle/projection participation and reject
 malformed factories. Wheel tests use injected sleep to verify independent results
-and cancellation without waiting three seconds. Existing item, elevator, field,
+and cancellation without waiting three seconds. Existing item, field,
 duplication and cooldown tests preserve the domain contracts.
 
 Packages can declare `event_subscriptions(services)` returning typed

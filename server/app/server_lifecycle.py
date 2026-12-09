@@ -46,6 +46,7 @@ async def stop_server(server: SignalingServer) -> None:
         ("server:reboot", retire_reboot),
         ("server:travelators", server.travelator_runtime.stop),
         ("server:doors", server.door_runtime.stop),
+        ("server:elevators", server.elevator_runtime.shutdown),
         ("server:items", server.item_runtime.shutdown),
         ("server:media", server.media_authorization.stop),
         ("server:state-flush", _synchronous(server._flush_state_save)),

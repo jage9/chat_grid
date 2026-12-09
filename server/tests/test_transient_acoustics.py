@@ -19,6 +19,7 @@ from app.models import (
     ItemClockAnnouncePacket,
 )
 from app.world_audio_sources import WorldAudioSource
+from .conftest import make_elevator
 
 
 async def issue(world, listener, *, x=2, **fields):
@@ -188,10 +189,8 @@ async def test_begin_resends_an_equal_phase_to_preserve_interpolation_clock(
     server = world.server
     listener = world.join("Listener", x=0, y=0)
     monkeypatch.setattr(server.item_service, "now_ms", lambda: 1000)
-    cabin = server.item_service.default_item(listener, "elevator")
-    cabin.x, cabin.y = 2, 0
-    server.item_service.add_item(cabin)
-    server.item_runtime.runtimes["elevator"]._begin_phase(cabin, "opening", 1.0)
+    cabin = make_elevator(server, x=2, y=0)
+    server.elevator_runtime._begin_phase(cabin.id, "opening", 1.0)
     await server._send_welcome(listener)
     packet = WorldSoundPacket(
         type="world_sound",
@@ -271,10 +270,11 @@ async def test_empty_index_and_distant_wall_deliver_identical_acoustic_packets(
         world = make_world(structure_presets={"solid": {"soundTransmission": 0}})
         server = world.server
         listener = world.join("Listener", client_id="listener", x=0, y=0)
-        cabin = server.item_service.default_item(listener, "elevator")
-        cabin.id, cabin.x, cabin.y = "car", 2, 0
-        cabin.params.update(currentZ=0, state="idle")
-        server.item_service.add_item(cabin)
+        cabin = make_elevator(server, x=2, y=0)
+        server.elevator_service.elevators["car"] = cabin.model_copy(
+            update={"id": "car"}
+        )
+        del server.elevator_service.elevators[cabin.id]
         if with_wall:
             builder = world.join("Builder", x=20, y=20)
             server.structure_service.add_wall(

@@ -2,13 +2,13 @@ import { fieldRegistry } from './fieldRegistry';
 import { createFieldEditorSession } from './fieldEditorSession';
 import { createAuthoringRequests } from './authoringRequests';
 import { compareBuilderSortKeys } from './builderSort';
-import type { GameState, Incline, Travelator } from '../state/gameState';
+import type { Elevator, GameState, Incline, Travelator } from '../state/gameState';
 import type { GameMode } from '../state/interfaceState';
 import { builderCategoryPresent, builderField, builderListEntry } from './builderDefinitions';
 import type { BuilderField, BuilderListEntry } from '../state/builderCatalog';
 import type { WorldBuilderDeps } from './worldBuilderController';
 import { createMenuCursor } from './menuCursor';
-import type { DraftAuthoringRequest, InclineDraft, OutgoingMessage, TravelatorDraft } from '../network/protocol';
+import type { DraftAuthoringRequest, ElevatorDraft, InclineDraft, OutgoingMessage, TravelatorDraft } from '../network/protocol';
 import type { MobileTextEntry } from './mobileController';
 import {
   describePropertyHelp, formatPropertyRow, formatPropertyValue, getPropertyOptions, isReadonlyProperty,
@@ -52,6 +52,14 @@ export const inclineBuilder: DraftEntityKind<InclineDraft, Incline, 'inclineId'>
   entities: (state) => state.world.inclines,
   authoring: (request, inclineId) => ({ type: 'incline_authoring', ...request, ...(inclineId ? { inclineId } : {}) }),
   remove: (inclineId, expectedRevision, requestId) => ({ type: 'incline_delete', inclineId, expectedRevision, requestId }),
+};
+
+export const elevatorBuilder: DraftEntityKind<ElevatorDraft, Elevator, 'elevatorId'> = {
+  kind: 'elevator', capability: 'elevator_authoring', idKey: 'elevatorId', singular: 'elevator', plural: 'elevators',
+  modes: { list: 'worldBuilderElevatorList', actions: 'worldBuilderElevatorActions', edit: 'worldBuilderElevatorEdit' },
+  entities: (state) => state.world.elevators,
+  authoring: (request, elevatorId) => ({ type: 'elevator_authoring', ...request, ...(elevatorId ? { elevatorId } : {}) }),
+  remove: (elevatorId, expectedRevision, requestId) => ({ type: 'elevator_delete', elevatorId, expectedRevision, requestId }),
 };
 
 const ADJUSTMENT_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']);
@@ -317,6 +325,43 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     });
   }
 
+  /** Choose a library sound; the grid stores the reference and confirms the accepted value. */
+  function openSound(property: string): boolean {
+    const objectId = selectedId;
+    const expectedRevision = revision;
+    let opened = false;
+    fieldEditor.delegate<string>({
+      active: () => objectId === selectedId && allowed(),
+      open: (onSelect, onCancel) => {
+        const request = { title: propertyLabel(property), purpose: 'continuous' as const,
+          current: String(propertyValue(property) ?? ''), allowNone: true, onSelect, onCancel };
+        opened = deps.openSoundPicker?.(request) ?? false;
+        return opened ? () => { deps.closeSoundPicker?.(request); } : undefined;
+      },
+      select: value => {
+        if (selectedId && !spec.entities(deps.state).has(selectedId)) { reportMissing(true); return; }
+        deps.state.ui.mode = modes.actions;
+        fieldEditor.submitChoice({ id: property,
+          active: () => objectId === selectedId && allowed(), submit: () => setProperty(property, value, expectedRevision) });
+      },
+      cancel: () => { returnToActions(false, () => deps.updateStatus(entries()[navigation.index].label)); },
+    });
+    return opened;
+  }
+
+  /** Edit a saved entity's effect chain in the shared effects editor. */
+  function openEffects(): void {
+    const objectId = selectedId;
+    const openEnvironment = deps.openEnvironmentEffects;
+    if (!objectId || !openEnvironment || (spec.kind !== 'elevator')) { deps.updateStatus('Effects are unavailable here.'); deps.cancel(); return; }
+    fieldEditor.delegate<void>({
+      active: () => objectId === selectedId && allowed(),
+      open: (_select, onCancel) => openEnvironment(spec.kind as 'elevator', objectId, onCancel),
+      select: () => {},
+      cancel: () => { returnToActions(false, () => deps.updateStatus(entries()[navigation.index].label)); },
+    });
+  }
+
   function openTextEditor(property: string): void {
     fieldEditor.open({ id: property, label: propertyLabel(property), value: propertyValue(property),
       revision, metadata: () => fields.find(field => field.id === property), numericAuthority: 'server',
@@ -370,8 +415,11 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     else if (control.type === 'select') {
       if (requests.pending) return;
       if (property) {
+        const editor = fieldRegistry.resolve(metadata(property)).editor;
         if (metadata(property).valueType === 'boolean') setOperation(property, 'ArrowRight');
-        else if (fieldRegistry.resolve(metadata(property)).editor === 'options') openOptions(property);
+        else if (editor === 'options') openOptions(property);
+        else if (editor === 'sound') { if (!openSound(property)) { deps.updateStatus('The sound library is unavailable.'); deps.cancel(); } }
+        else if (editor === 'effects') openEffects();
         else openTextEditor(property);
       } else if (draft) {
         sendAuthoring({ action: 'create', draft }, 'add');

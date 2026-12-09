@@ -12,6 +12,7 @@ from .. import (
     rectangle_editor,
     entity_authoring,
     travelator_authoring,
+    elevator_authoring,
     incline_authoring,
 )
 from ..ambiance_service import AmbianceError
@@ -24,6 +25,8 @@ from ..packet_handlers import PacketHandlers
 from .builder_services import BuilderServices
 from .platform_builder import PlatformBuilder
 from ..protocol_models.builder import (
+    ElevatorAuthoringPacket,
+    ElevatorDeletePacket,
     TravelatorAddPacket,
     TravelatorUpdatePacket,
     TravelatorDeletePacket,
@@ -88,6 +91,11 @@ class BuilderDomain:
         self.platforms = PlatformBuilder(services)
         self.travelator_kind = travelator_authoring.authored_kind(
             services.travelator_service
+        )
+        self.elevator_kind = elevator_authoring.authored_kind(
+            services.elevator_service,
+            guard=services.elevator_runtime.guard,
+            public=services.elevator_runtime.public,
         )
         self.incline_kind = incline_authoring.authored_kind(
             services.incline_service, guard=self.guard_ridden_incline
@@ -160,6 +168,10 @@ class BuilderDomain:
             InclineAuthoringPacket, self._incline_authoring, owner="builder"
         )
         handlers.register(InclineDeletePacket, self._incline_delete, owner="builder")
+        handlers.register(
+            ElevatorAuthoringPacket, self._elevator_authoring, owner="builder"
+        )
+        handlers.register(ElevatorDeletePacket, self._elevator_delete, owner="builder")
 
     async def _author(
         self, client: ClientConnection, packet: BuilderAuthoringPacket
@@ -179,6 +191,27 @@ class BuilderDomain:
         await entity_authoring.handle(
             self.services, client, self.incline_kind, packet, packet.inclineId
         )
+
+    async def _elevator_authoring(
+        self, client: ClientConnection, packet: ElevatorAuthoringPacket
+    ) -> None:
+        await entity_authoring.handle(
+            self.services, client, self.elevator_kind, packet, packet.elevatorId
+        )
+
+    async def _elevator_delete(
+        self, client: ClientConnection, packet: ElevatorDeletePacket
+    ) -> None:
+        await entity_authoring.delete(
+            self.services,
+            client,
+            self.elevator_kind,
+            entity_id=packet.elevatorId,
+            expected_revision=packet.expectedRevision,
+            request_id=packet.requestId,
+        )
+        if packet.elevatorId not in self.services.elevator_service.elevators:
+            await self.services.elevator_runtime.removed(packet.elevatorId)
 
     async def _incline_delete(
         self, client: ClientConnection, packet: InclineDeletePacket

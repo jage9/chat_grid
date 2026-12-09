@@ -213,7 +213,8 @@
     "section": "Items",
     "whenAny": [
       "usableItemCount",
-      "nearbyDoorCount"
+      "nearbyDoorCount",
+      "nearbyElevator"
     ]
   },
   {
@@ -224,7 +225,8 @@
     "section": "Items",
     "whenAny": [
       "secondaryItemCount",
-      "nearbyKeypad"
+      "nearbyKeypad",
+      "nearbyElevator"
     ]
   },
   {

@@ -286,12 +286,18 @@ def test_every_items_sound_links_join_the_library_named_after_the_item(
     billboard.params.update(emitSound=shared, useSound="https://audio.example/ding.ogg")
     copy = items.default_item(actor, "widget")
     copy.params.update(emitSound=shared)
-    lift = items.default_item(actor, "elevator")
-    lift.title = "Lift"
-    lift.params["emitSound"] = "https://audio.example/lounge.mp3"
-    for item in (billboard, copy, lift):
+    for item in (billboard, copy):
         items.add_item(item)
     items.save_state()
+    # A legacy elevator item converts into a World Builder elevator.
+    raw = json.loads(path.read_text())
+    records = raw["items"] if isinstance(raw, dict) else raw
+    lift = items.default_item(actor, "widget").model_copy(
+        update={"type": "elevator", "title": "Lift"}
+    )
+    lift.params = {"floorZs": [0, 40], "emitSound": "https://audio.example/lounge.mp3"}
+    records.append(lift.model_dump())
+    path.write_text(json.dumps(raw))
 
     loaded = make_world(state_file=path).server
     library = loaded.sound_library
@@ -304,7 +310,9 @@ def test_every_items_sound_links_join_the_library_named_after_the_item(
     assert linked(billboard, "emitSound").name == "Billboard"
     assert linked(billboard, "useSound").name == "Billboard, use sound"
     assert linked(copy, "emitSound") is linked(billboard, "emitSound")
-    assert linked(lift, "emitSound").name == "Lift"
-    assert library.playable_url(linked(lift, "emitSound")) == (
+    (car,) = loaded.elevator_service.elevators.values()
+    assert car.emitSound.startswith("sound:")
+    assert library.find(car.emitSound[6:]).name == "Lift"
+    assert library.playable_url(library.find(car.emitSound[6:])) == (
         "https://audio.example/lounge.mp3"
     )

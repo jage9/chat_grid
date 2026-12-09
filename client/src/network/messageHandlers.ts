@@ -1,3 +1,4 @@
+import type { ElevatorMessage } from '../elevators/elevatorControls';
 import { followCarrier } from '../items/carriedItems';
 import type { EnvironmentProfiles } from '../audio/environmentProfiles';
 import { type IncomingMessage, type MovementPolicy } from './protocol';
@@ -101,6 +102,9 @@ type MessageHandlerDeps = {
   handleTravelatorGeometryChanged?: () => void;
   handleInclineAuthoringResult?: (message: Extract<IncomingMessage, { type: 'incline_authoring_result' }>) => void;
   handleInclineActionResult?: (message: Extract<IncomingMessage, { type: 'incline_action_result' }>) => void;
+  handleElevatorAuthoringResult?: (message: Extract<IncomingMessage, { type: 'elevator_authoring_result' }>) => void;
+  handleElevatorActionResult?: (message: Extract<IncomingMessage, { type: 'elevator_action_result' }>) => void;
+  handleElevatorMessage?: (message: ElevatorMessage) => Promise<void>;
   handleRegionActionResult?: (message: Extract<IncomingMessage, { type: 'region_action_result' }>) => void;
   handlePlatformActionResult?: (message: Extract<IncomingMessage, { type: 'platform_action_result' }>) => void;
   handlePlatformGeometryChanged?: () => void;
@@ -132,7 +136,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.setSoundLibrary?.(message.sounds);
         break;
       case 'door_actions':
-        deps.state.session.setDoorActions(message.targets);
+        deps.state.session.setDoorActions(message.targets, message.elevators);
         break;
       case 'command_menu_result':
         deps.handleCommandMenu?.(message);
@@ -238,6 +242,18 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         break;
       case 'incline_action_result':
         deps.handleInclineActionResult?.(message);
+        break;
+      case 'elevator_authoring_result':
+        deps.handleElevatorAuthoringResult?.(message);
+        break;
+      case 'elevator_action_result':
+        deps.handleElevatorActionResult?.(message);
+        break;
+      case 'elevator_upsert':
+        deps.state.world.upsert('elevators', message.elevator);
+        break;
+      case 'elevator_remove':
+        deps.state.world.remove('elevators', message.elevatorId);
         break;
       case 'incline_upsert':
         deps.state.world.upsert('inclines', message.incline);
@@ -524,6 +540,13 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         deps.playWorldSound(soundUrl, message);
         break;
       }
+
+      case 'elevator_status':
+      case 'elevator_position':
+      case 'elevator_passenger':
+      case 'elevator_result':
+        await deps.handleElevatorMessage?.(message);
+        break;
 
       case 'item_clock_announce': {
         deps.playWorldSoundSequence(message.sounds.map(deps.resolveIncomingSoundUrl), message);

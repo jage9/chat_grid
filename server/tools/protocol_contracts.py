@@ -76,6 +76,16 @@ def specimen(
         return specimen(branch, definitions, populated, path, boundary)
     if not populated and "default" in schema:
         return schema["default"]
+    if "examples" in schema:
+        # A model's example supplies fields its cross-field rules constrain.
+        generated = specimen(
+            {key: value for key, value in schema.items() if key != "examples"},
+            definitions,
+            populated,
+            path,
+            boundary,
+        )
+        return {**generated, **schema["examples"][0]}
     kind = schema.get("type")
     if kind == "object":
         properties = schema.get("properties", {})

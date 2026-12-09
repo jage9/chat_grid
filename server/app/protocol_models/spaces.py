@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     FiniteFloat,
     StrictInt,
@@ -12,7 +13,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from .audio import EffectStage
+from .audio import EffectStage, ElevatorAcousticPhase
 from .common import (
     Action,
     BuilderProjection,
@@ -20,6 +21,8 @@ from .common import (
     CardinalDirection,
     DEFAULT_TRAVELATOR_SECONDS_PER_SQUARE,
     DEFAULT_TRAVEL_TIME_MS,
+    BasePacket,
+    ElevatorControls,
     TravelTimeMs,
     TravelatorSecondsPerSquare,
     WorldCoordinate,
@@ -171,6 +174,98 @@ class Travelator(BaseModel):
             (self.endX > self.startX) - (self.endX < self.startX),
             (self.endY > self.startY) - (self.endY < self.startY),
         )
+
+
+MAX_ELEVATOR_STOPS = 100
+ElevatorState = Literal["idle", "moving", "opening", "arriving", "door_open", "closing"]
+
+
+class ElevatorStop(BaseModel):
+    """One landing a car serves, identified independently of its coordinates."""
+
+    id: str = Field(min_length=1, max_length=64)
+    x: WorldCoordinate
+    y: WorldCoordinate
+    z: WorldCoordinate
+
+
+class ElevatorLive(BaseModel):
+    """The car's current state, sent to clients and never saved."""
+
+    state: ElevatorState = "idle"
+    doorOpen: bool = False
+    targetStopId: str | None = None
+    requestedStopIds: list[str] = Field(default_factory=list)
+    # The car's height while it travels between stops.
+    travelZ: int | None = None
+    acousticPhase: ElevatorAcousticPhase | None = None
+    controls: ElevatorControls | None = None
+
+
+class Elevator(BaseModel):
+    """A World Builder car that carries riders between ordered stops.
+
+    Stops are stored as coordinates so routes need no later conversion; for now
+    every stop shares one x and y. `landingStopId` is where the car last parked.
+    """
+
+    # A valid route for generated wire fixtures, which can't infer the rules below.
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "stops": [
+                        {"id": "lobby", "x": 1, "y": 1, "z": 0},
+                        {"id": "roof", "x": 1, "y": 1, "z": 40},
+                    ],
+                    "landingStopId": "lobby",
+                }
+            ]
+        }
+    )
+
+    id: str = Field(min_length=1, max_length=128)
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+    ] = "Elevator"
+    stops: list[ElevatorStop] = Field(min_length=2, max_length=MAX_ELEVATOR_STOPS)
+    landingStopId: str
+    doorOpenSeconds: FiniteFloat = Field(default=5, ge=0, le=300)
+    speed: FiniteFloat = Field(default=10, ge=0.1, le=1000)
+    emitSound: str = Field(default="", max_length=2048)
+    emitVolume: StrictInt = Field(default=100, ge=0, le=100)
+    emitRange: StrictInt = Field(default=15, ge=1, le=20)
+    emitSoundSpeed: FiniteFloat = Field(default=50, ge=0, le=100)
+    emitSoundTempo: FiniteFloat = Field(default=50, ge=0, le=100)
+    emitInitialDelay: FiniteFloat = Field(default=0, ge=0, le=300)
+    emitLoopDelay: FiniteFloat = Field(default=0, ge=0, le=300)
+    emitEffects: list[EffectStage] = Field(default_factory=list, max_length=12)
+    directional: bool = False
+    facing: FiniteFloat = Field(default=0, ge=0, le=360)
+    live: ElevatorLive | None = None
+    sortKey: str | None = None
+    listEntry: Action | None = None
+
+    @model_validator(mode="after")
+    def _stops_are_distinct(self) -> "Elevator":
+        if len({stop.id for stop in self.stops}) != len(self.stops):
+            raise ValueError("Elevator stops need distinct ids.")
+        if len({(s.x, s.y, s.z) for s in self.stops}) != len(self.stops):
+            raise ValueError("Elevator stops must be at distinct places.")
+        if self.landingStopId not in {stop.id for stop in self.stops}:
+            raise ValueError("The elevator's landing must be one of its stops.")
+        return self
+
+    def stop(self, stop_id: str | None) -> ElevatorStop | None:
+        """Return one stop by id."""
+        return next((stop for stop in self.stops if stop.id == stop_id), None)
+
+    @property
+    def landing(self) -> ElevatorStop:
+        """The stop where the car last parked."""
+        stop = self.stop(self.landingStopId)
+        assert stop is not None  # nosec B101 - enforced by validation
+        return stop
 
 
 class Incline(BaseModel):
@@ -397,3 +492,64 @@ class AmbianceType(BaseModel):
     id: str = Field(min_length=1, max_length=128)
     title: str = Field(min_length=1, max_length=100)
     url: str = Field(min_length=1)
+
+
+class ElevatorTarget(BaseModel):
+    """An elevator the receiving player can use from where they stand."""
+
+    elevatorId: str
+    label: str
+    secondaryLabel: str
+
+
+class ElevatorUsePacket(BasePacket):
+    """Call, enter, open or leave a car; secondary asks for its status."""
+
+    type: Literal["elevator_use"]
+    elevatorId: str = Field(max_length=128)
+    secondary: bool = False
+
+
+class ElevatorSelectStopPacket(BasePacket):
+    """Request one of the car's stops from inside it."""
+
+    type: Literal["elevator_select_stop"]
+    elevatorId: str = Field(max_length=128)
+    stopId: str = Field(max_length=64)
+
+
+class ElevatorResultPacket(BasePacket):
+    """Answer one elevator use, stop choice or status request."""
+
+    type: Literal["elevator_result"] = "elevator_result"
+    ok: bool
+    message: str
+    elevatorId: str | None = None
+
+
+class ElevatorPassengerPacket(BasePacket):
+    """One passenger crossing announced only to cabin and landing listeners."""
+
+    type: Literal["elevator_passenger"] = "elevator_passenger"
+    elevatorId: str
+    playerId: str
+    event: Literal["entered", "left"]
+    message: str
+
+
+class ElevatorPositionPacket(BasePacket):
+    """Publish a moving cabin's height without changing its saved landing."""
+
+    type: Literal["elevator_position"] = "elevator_position"
+    elevatorId: str
+    z: int
+
+
+class ElevatorStatusPacket(BasePacket):
+    """Occupancy and travel state sent to one rider."""
+
+    type: Literal["elevator_status"] = "elevator_status"
+    elevatorId: str
+    event: Literal["entered", "moving", "arrived", "exited"]
+    z: int
+    message: str | None = None

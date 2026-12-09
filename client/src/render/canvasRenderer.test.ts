@@ -2,6 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { CanvasRenderer } from './canvasRenderer';
 import { createInitialState, type WorldItem } from '../state/gameState';
 
+vi.mock('../items/types/behaviorRegistry', async importOriginal => {
+  const { liftGeometry } = await import('../items/types/testLiftGeometry');
+  return { ...await importOriginal<typeof import('../items/types/behaviorRegistry')>(),
+    getItemGeometryHooks: (type: string) => type === 'lift' ? liftGeometry : undefined };
+});
+
 describe('canvas item selection', () => {
   it('maps a pointer to the drawn cell for the grid to resolve its items', () => {
     const canvas = { width: 410, height: 410, getContext: vi.fn(() => ({})),
@@ -12,7 +18,7 @@ describe('canvas item selection', () => {
   });
 });
 
-it('draws the elevator footprint only on its served stops alongside ordinary bounded items', () => {
+it('draws a package footprint only on its served stops alongside ordinary bounded items', () => {
   const context = {
     fillStyle: '', clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(),
     beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), fillText: vi.fn(), fillRect: vi.fn(),
@@ -20,7 +26,7 @@ it('draws the elevator footprint only on its served stops alongside ordinary bou
   const canvas = { width: 410, height: 410, getContext: () => context } as unknown as HTMLCanvasElement;
   const state = createInitialState();
   const car: WorldItem = {
-    id: 'car', type: 'elevator', title: 'Elevator', x: 4, y: 7, z: 0, endZ: 40,
+    id: 'car', type: 'lift', title: 'Elevator', x: 4, y: 7, z: 0, endZ: 40,
     createdBy: 'owner', updatedBy: 'owner', createdAt: 0, updatedAt: 0, version: 1,
     capabilities: [], params: { floorZs: [0, 40] }, occupiedOffsets: [{ x: 0, y: 0 }],
   };

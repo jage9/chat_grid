@@ -143,9 +143,9 @@ Radio metadata polling is limited to stations near a listener, deduplicated by s
 
 The grid projects each playlist's current entry, elapsed time, repeat mode, and shuffle state on its item snapshot. The item action list offers the current playback controls. The apply handler checks the operator's present permission, proximity, and action revision. All playback-capable packages share one 250 ms grid clock. An emitter's finite playlist advances even when the radio package is absent or no listeners are connected. The clock uses a declared or server-measured recording duration. When neither is available, the current selection remains available for manual Next or Previous. Clients seek to the projected finite playhead when entering range and after buffering. A browser playback failure can be retried locally.
 
-The browser's item behavior registry refreshes nearby sources on movement, authoritative item changes, and audio-layer changes. The radio package owns shared stations on the media layer. The elevator package owns cabin ambience on the item layer and applies the grid's cabin movement, passenger notices, and floor choices. The common emitter supplies playback for types without a custom playback owner. Restore and disconnect release package resources and cancel pending refreshes.
+The browser's item behavior registry refreshes nearby sources on movement, authoritative item changes, and audio-layer changes. The radio package owns shared stations on the media layer. The common emitter supplies playback for types without a custom playback owner. Restore and disconnect release package resources and cancel pending refreshes.
 
-The registry indexes each playback source's horizontal footprint and warm preload margin from world updates. Each refresh finds nearby candidates once and includes active sources, local carried items, and the occupied cabin. The runtimes still apply their exact three-dimensional range and hysteresis. A footprint that spans more than 64 index cells uses a direct bounds check. Movement over ordinary footprints does not rescan all world items.
+The registry indexes each playback source's horizontal footprint and warm preload margin from world updates. Each refresh finds nearby candidates once and includes active sources and local carried items. The runtimes still apply their exact three-dimensional range and hysteresis. A footprint that spans more than 64 index cells uses a direct bounds check. Movement over ordinary footprints does not rescan all world items.
 
 ## Spatial Audio And Facing
 
@@ -184,7 +184,7 @@ Core incoming message effects:
 - `item_use_sound`: route a positional one-shot through the shared world-audio path.
 - `item_piano_note`: starts synthesized remote notes when the Item layer is enabled and releases their voices even if the layer is muted afterward.
 - `item_piano_status`: structured piano mode/record/playback transitions (client runtime state).
-- `item_elevator_status`: track local elevator entry, travel, arrival, and exit state.
+- `elevator_status`: track local elevator entry, travel, arrival, and exit state.
 - `structure_upsert` / `structure_remove`: apply live wall-run changes used by World Builder and audio rendering.
 - `structure_action_result`: announce World Builder mutation success/failure.
 - `world_sound`: route a server-validated positional structure contact sound for another user's blocked impact or successful crossing.
@@ -234,9 +234,13 @@ Core incoming message effects:
 
 ## Floors And Elevators
 
-The item editor accepts a comma-delimited Stops list, default `0,40`, and exposes Speed in Z units per second. Two-stop boarding selects the other stop. Three or more stops open the common destination selector. Riders can reopen it through Choose floor. Dismissing the list leaves the player aboard. Calls and rider selections join one server-owned queue in acceptance order, with duplicate stops coalesced.
+Elevators are World Builder structures, listed under **Elevators**. Each one has a name, a shaft X/Y, an ordered list of stops, an open-door time, a speed, and its own sound with the standard emitter settings and effects. A new elevator starts with stops at 0, 40 and the builder's height and parks at the builder's height. **Stops** takes comma-separated heights. Stops can change only while the car is parked and empty with no calls waiting; a removed landing parks the car at the nearest new stop. Moving the shaft moves every stop. Two elevators can't share a stop. An elevator with no stop on a platform can be saved, and is listed in **World issues** until one is added.
+
+Use on a stop square calls the car or opens its door, and on board it acts on the car. Boarding and exit wait for the opening sound. Secondary use reports the car's status. Two-stop boarding selects the other stop. Three or more stops open the stop chooser, which Choose floor reopens. Dismissing the list leaves the player aboard. Calls and rider choices join one server-owned queue in acceptance order, with duplicate stops coalesced. The opening chime is up when the next requested stop comes later in stop order and down when it comes earlier. With nothing requested it is up, except at the last stop.
 
 Exiting a fully open car clears cabin membership only when a supported landing can be found. An open-air stop lands on the highest platform strictly below the shaft X/Y, including elevations absent from Stops. If there is no platform below, the rider stays aboard. Facing and carried dimensions are preserved, and final placement is persisted and broadcast.
+
+The grid saves an elevator's settings and its last landing (`landingStopId`). The car's state, queue, travel height, door phase and stop chooser travel as `live` in `elevator_upsert` and are never saved. Elevators saved as items by older versions, in the active world and in retained checkpoints, convert on startup and keep their settings, audio, stop order and last landing. One that can't convert is listed in **World issues**. Each checkpoint is rewritten once and its original kept in `world-checkpoints/.pre-migration`.
 
 - World positions use integer `x`, `y`, and `z`. Ground is `z=0`; the second floor is `z=40`.
 - Player facing uses eight headings in degrees: `0` north (`+y`), `45` northeast, `90` east (`+x`), `135` southeast, `180` south, `225` southwest, `270` west, and `315` northwest. Turns in either audio mode change facing; movement, blocked movement, teleports, and elevator travel preserve it.
@@ -247,13 +251,12 @@ Exiting a fully open car clears cabin membership only when a supported landing c
 - Presence snapshots and position updates include a server-authoritative `acousticZoneId`. A user belongs to a floor zone while outside and to an elevator-cabin zone after boarding, including during travel.
 - Other passengers and people within hearing range on the same landing hear who entered or left the elevator. When someone exits over a gap, the announcement comes from the departure landing.
 - Outdoor voices can be heard across elevations within their 3D hearing range. Voice subscriptions follow the grid's three-dimensional range, wall transmission and cabin connectivity. Closed cabins transmit 25 percent of outside sound through an 800 Hz low-pass filter, using the shared wall barrier curve. Opening interpolates that barrier to full transmission and closing restores it. Sound passing between two separate closed cabins crosses both barriers. Occupants of the same cabin remain connected during travel.
-- Each elevator is one independent single-square shaft object at the same X/Y on every configured stop. Calls, doors, queueing, travel, rider movement, and carried-item movement are server-owned.
+- Each elevator is one independent shaft whose stops share one X/Y. Calls, doors, queueing, travel, rider movement, and carried-item movement are server-owned. Carried items follow their rider: the grid sends no carried-item updates during travel, arrival, exit or recovery, and each web app moves them with the rider's position.
 - Opening and closing are explicit server-owned, non-traversable states whose durations match their sound assets. After opening finishes, the fully open dwell uses the elevator's editable `doorOpenSeconds`; after closing finishes, travel takes the elevation difference divided by editable `speed`, default 10 Z units per second. The default open dwell is five seconds. During travel, riders are broadcast at progressively changing intermediate heights and belong to neither floor.
-- The elevator object's own `z` remains canonical while rider and car travel heights change separately.
 - On arrival, riders and carried items reach the landing as the doors begin opening. Riders hear the direction chime in the cabin while landing audio fades in through the opening doors. On both arrival and manual opening, the chime starts immediately before the door clip. It announces the next queued trip, defaulting to up except at the highest configured stop. When opening finishes, the server marks the door open and sends the arrival announcement. A rider who remains after closing must reopen the door, wait for opening to finish, and use again to exit.
-- The client-owned elevator audio runtime loops the built-in interior ambience from a randomized file offset. Passengers hear it at full cabin level. Nearby listeners hear its attenuated sound at the cabin's current travel height, then hear it open to full transmission as the doors open.
+- The door open and close sounds are heard equally from inside and outside; the door's passthrough curve applies to everything else. The web app loops the built-in interior ambience from a randomized file offset, and plays the elevator's own sound at the car. Passengers hear it at full cabin level. Nearby listeners hear its attenuated sound at the cabin's current travel height, then hear it open to full transmission as the doors open.
 - Continuous floor item emitters, radios, and voices crossing between a cabin and its current landing use that same door-transmission ramp. Continuous sources remain alive through the ramp instead of restarting at each door state. Closed and moving cabins remain connected within range so passing-floor sound fades with physical distance. Cabin listeners also hear ambiance rectangles within their three-dimensional Fade distance, using the nearest rectangle point.
-- On startup, any incomplete persisted elevator timer is cleared and the car becomes closed and idle at its last completed landing.
+- On startup, every car is closed and idle at its last landing.
 - If a timer fails, the car parks closed at its last completed stop and clears its requests. Riders and their carried items return there. If that stop opens into air, the server releases riders onto the highest platform below the shaft or uses the world spawn when there is none.
 - A process restart also drops items whose connection-scoped carrier no longer exists at a supported placement. Rider recovery checks the actual platforms and uses the world fallback when needed.
 
@@ -668,10 +671,8 @@ instantaneous wall/cabin gain, source volume or facing. Producer queries recheck
 the current authenticated session and use the existing listener spatial index;
 closed cabins remain eligible before doors open. Sources need no configured
 continuous emitter role to supply valid geometry for a one-shot or announcement.
-`ItemRuntime` delegates these queries instead of inferring elevator states.
-The elevator package also owns stop parsing and shaft support in its `geometry.py`;
-generic item and audio geometry use the package's registered placement/elevation
-contracts rather than importing shaft-specific helpers.
+Generic item and audio geometry use each package's registered placement and
+elevation contracts.
 Radio metadata/resource polling uses this admission query. The clock scheduler
 already publishes its sequence directly; its recipient plans and whole-sequence
 lease use the same source placement and admission contract. A carried clock

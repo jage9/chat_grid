@@ -63,6 +63,53 @@ export const inclineDraftSchema = inclineSchema.omit({ id: true, sortKey: true, 
 
 export type InclineDraft = z.infer<typeof inclineDraftSchema>;
 
+export const elevatorStopSchema = z.object({ id: z.string(), x: z.number().int(), y: z.number().int(), z: z.number().int() });
+
+export const elevatorAcousticPhaseSchema = z.object({
+  id: z.number().int(), state: z.enum(['opening', 'arriving', 'closing']),
+  elapsedMs: z.number().int().nonnegative(), durationMs: z.number().positive(),
+});
+
+export const elevatorControlsSchema = z.object({ title: z.string(), autoOpen: z.boolean(), options: z.array(actionMetadataSchema) });
+
+/** The car's current state; never saved. */
+export const elevatorLiveSchema = z.object({
+  state: z.enum(['idle', 'moving', 'opening', 'arriving', 'door_open', 'closing']).default('idle'),
+  doorOpen: z.boolean().default(false),
+  targetStopId: z.string().nullish(),
+  requestedStopIds: z.array(z.string()).default([]),
+  travelZ: z.number().int().nullish(),
+  acousticPhase: elevatorAcousticPhaseSchema.nullish(),
+  controls: elevatorControlsSchema.nullish(),
+});
+
+export const elevatorSchema = z.object({
+  id: z.string(),
+  name: z.string().min(1).default('Elevator'),
+  stops: z.array(elevatorStopSchema).min(2),
+  landingStopId: z.string(),
+  emitSound: z.string().default(''),
+  emitVolume: z.number().int().min(0).max(100).default(100),
+  emitRange: z.number().int().min(1).max(20).default(15),
+  emitSoundSpeed: z.number().finite().default(50),
+  emitSoundTempo: z.number().finite().default(50),
+  emitInitialDelay: z.number().finite().default(0),
+  emitLoopDelay: z.number().finite().default(0),
+  emitEffects: z.array(effectStageSchema).default([]),
+  directional: z.boolean().default(false),
+  facing: z.number().finite().default(0),
+  live: elevatorLiveSchema.nullish(),
+  sortKey: z.string().nullish().transform(value => value ?? undefined).optional(),
+  listEntry: actionMetadataSchema.nullish(),
+});
+
+/** The grid's preview of an elevator being authored; the web app only displays and returns it. */
+export type ElevatorDraft = Record<string, unknown> & { name: string };
+
+export const elevatorDraftSchema = z.record(z.string(), z.unknown()).transform(value => value as ElevatorDraft);
+
+export const elevatorTargetSchema = z.object({ elevatorId: z.string(), label: z.string(), secondaryLabel: z.string() });
+
 export const ambianceTypeSchema = z.object({ id: z.string(), title: z.string(), url: z.string() });
 
 export const platformSchema = z.object({

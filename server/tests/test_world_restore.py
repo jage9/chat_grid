@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.items.types.elevator.runtime import set_elevator_membership
+from app.elevator_runtime import set_elevator_membership
 from app.models import BroadcastPositionPacket, WorldRestoredPacket
 from app.world_restore import reconcile_world_restore
 
@@ -33,10 +33,8 @@ async def test_restore_cancels_old_work_before_it_runs_and_releases_riders(world
         rider.x = 30
 
     # This runnable already occupies a place on the loop's ready queue.
-    old_task = server.item_runtime.runtimes["elevator"]._work.spawn(
-        "removed-car", stale_move()
-    )
-    server.item_runtime.runtimes["elevator"]._tasks["removed-car"] = old_task
+    old_task = server.elevator_runtime._work.spawn("removed-car", stale_move())
+    server.elevator_runtime._tasks["removed-car"] = old_task
     server.item_runtime.runtimes["piano"].active_keys_by_client[rider.id] = {
         ("piano", "expired-session", "C4"): 60
     }

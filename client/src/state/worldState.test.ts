@@ -46,13 +46,13 @@ describe('committed browser world state', () => {
     state.upsert('items', item());
     const old = state.items.get('source')!;
     now = 100;
-    state.upsert('items', { ...old, elevatorTravelZ: 12.5 });
-    expect(old.elevatorTravelZ).toBeUndefined();
+    state.upsert('items', { ...old, x: 12 });
+    expect(old.x).not.toBe(12);
     expect(state.items.get('source')?.soundPlaybackReceivedAt).toBe(10);
     const observe = vi.fn(); state.subscribe(observe);
     state.upsert('items', { ...item(), title: 'Accepted edit' });
     expect(state.items.get('source')?.soundPlaybackReceivedAt).toBe(100);
-    expect(observe).toHaveBeenCalledWith(expect.objectContaining({ kind: 'upsert', collection: 'items', previous: expect.objectContaining({ elevatorTravelZ: 12.5 }), current: expect.objectContaining({ title: 'Accepted edit' }) }));
+    expect(observe).toHaveBeenCalledWith(expect.objectContaining({ kind: 'upsert', collection: 'items', previous: expect.objectContaining({ x: 12 }), current: expect.objectContaining({ title: 'Accepted edit' }) }));
     state.remove('items', 'source'); state.remove('items', 'source');
     expect(observe).toHaveBeenCalledTimes(2);
     expect(state.items.size).toBe(0);

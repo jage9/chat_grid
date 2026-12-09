@@ -34,7 +34,7 @@ This is behavior-focused documentation for item types and their defaults.
 
 ## Descriptions and tags
 
-Every item type except the elevator has a **Description** of up to 1,000 characters and up to 8 **Tags**. Tags are short labels of lowercase letters, digits and hyphens, separated by commas, such as `key-red, ticket`. The grid lowercases tags and removes repeats. Rules can check whether a player is holding an item with a given tag. The description is shown exactly as written; placeholders such as `{var:name}` are not filled in, because descriptions go to every player and rule variables stay on the grid. A rule's text can include the description with `{description}`.
+Every item type has a **Description** of up to 1,000 characters and up to 8 **Tags**. Tags are short labels of lowercase letters, digits and hyphens, separated by commas, such as `key-red, ticket`. The grid lowercases tags and removes repeats. Rules can check whether a player is holding an item with a given tag. The description is shown exactly as written; placeholders such as `{var:name}` are not filled in, because descriptions go to every player and rule variables stay on the grid. A rule's text can include the description with `{description}`.
 
 ## Rules
 
@@ -256,50 +256,9 @@ The server supplies each player's available piano actions and settings shortcuts
 - `emitRange`: integer `5..20`
 - Instrument changes reset `voiceMode`/`octave`/`attack`/`decay`/`release`/`brightness` to instrument defaults.
 
-## `elevator`
+## Elevators
 
-The server projects the destination selector from the current car state. The browser client uses its stop ordering, labels, direction descriptions and automatic opening decision, then submits the selected height for validation.
-
-### Defaults
-
-- Title `Elevator`.
-- Stops `0,40`, exposed as a comma-delimited list in the shared item editor.
-- Creating an elevator at another elevation includes that elevation in its initial stops and parks the car there. The builder can then edit Stops through the normal item editor.
-- Footprint of one square at the same X/Y on each stop.
-- Fully open dwell `doorOpenSeconds=5`.
-- Vertical travel speed `speed=10` Z units per second.
-- Door sounds `/sounds/elevator_open.ogg` and `/sounds/elevator_close.ogg`, plus built-in `/sounds/elevator_inside.ogg` cabin ambience.
-- Emitter defaults remain nondirectional at facing zero, range 15, volume 100, normal speed/tempo, no delays, effect off and an empty sound.
-
-### Use
-
-- Enter calls the car or opens its door when present. Board or exit after the opening sound finishes.
-- A two-stop elevator automatically selects the other stop when boarded.
-- As the doors begin opening, one ding indicates up and two indicate down. If nobody has requested the next stop, the car gives one ding except at its highest configured stop, where it gives two.
-- On arrival, passengers hear the chime inside the cabin and the landing sounds fade in as the doors open.
-- Boarding an elevator with three or more stops opens the shared destination selector. Up/Down browse stops, Enter requests one, and Escape dismisses the selector while remaining aboard. Choose floor in Commands or touch controls reopens it.
-- Rider destinations and outside calls enter one queue in acceptance order. Duplicate destinations are coalesced, and the current trip finishes before the next request is served.
-- The door closes after its open dwell, then travel starts when the closing sound finishes. Trip time is distance divided by speed.
-- Secondary use reports the current stop, door state, destination and travel direction.
-- Riders remain aboard on arrival. Exiting into open air lands on the highest platform below the shaft X/Y, even if its elevation is absent from Stops. If there is no platform below, the rider remains aboard.
-
-### Rules
-
-- Each elevator has its own car, queue and riders. Riders cannot walk or teleport while inside.
-- At least one configured stop must have platform support at the shaft X/Y so people can board. Other stops may open into air. Platform edits preserve that boardable stop.
-- Stops can be changed while the car is idle, empty and has no pending calls. Omitting its old parked elevation parks the car closed at the nearest new stop.
-- Moving and occupied elevators cannot be deleted.
-- Riders and their carried items move together while traveling or exiting. Closed cabins transmit 25 percent of outside sound through an 800 Hz low-pass cutoff. Doors blend to full transmission as they open. Voices, item sounds, cabin ambience and nearby floor ambiances follow three-dimensional range as the car approaches or passes. Audio between separate closed cars crosses both cabins barriers.
-- Restart clears transient trips, queues and door timers and parks the car closed at its last completed stop. Forced player recovery uses a supported landing below that location or the world fallback.
-
-### Validation
-
-- `floorZs` accepts 2 through 100 distinct signed integer elevations, each between -1,000,000 and 1,000,000, and stores them in ascending order.
-- `doorOpenSeconds` accepts 0 through 300 seconds in tenths.
-- `speed` accepts 0.1 through 1,000 Z units per second in tenths.
-- `directional` is boolean and `facing` accepts 0 through 360 degrees.
-- `emitRange` accepts 1 through 20, `emitVolume` accepts 0 through 100, and standard sound speed, tempo and effect controls apply.
-- `emitSound` accepts an empty value, a sound filename, or a full URL.
+Elevators are World Builder structures rather than items. See [Floors and elevators](runtime-flow.md#floors-and-elevators).
 
 ## Adding A New Item Type (Plugin Discovery)
 

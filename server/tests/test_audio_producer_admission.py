@@ -13,12 +13,13 @@ from app.models import (
     WorldAcousticsPacket,
 )
 from app.acoustic_zones import client_position_packet
-from app.items.types.elevator.runtime import set_elevator_membership
+from app.elevator_runtime import set_elevator_membership
 from app.runtime_tasks import RuntimeTasks
 from app.spatial_volumes import Bounds
 from app.world_audio_sources import item_sources
 
 from .test_item_rules import usable_rules
+from .conftest import make_elevator
 
 
 async def test_radio_refresh_runs_for_closed_cabin_listener_before_opening(
@@ -30,9 +31,7 @@ async def test_radio_refresh_runs_for_closed_cabin_listener_before_opening(
         }
     )
     listener = world.join("Listener", x=0, y=0)
-    cabin = world.server.item_service.default_item(listener, "elevator")
-    cabin.params.update(state="idle", currentZ=0)
-    world.server.item_service.add_item(cabin)
+    cabin = make_elevator(world.server, x=0, y=0)
     set_elevator_membership(listener, cabin.id)
     radio = world.server.item_service.default_item(listener, "radio_station")
     radio.x = 2
