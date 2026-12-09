@@ -132,4 +132,33 @@ KINDS = (
         describe=lambda _args: "When handed to someone",
         needs_actor=True,
     ),
+    RuleKind(
+        kind="named_action",
+        role="trigger",
+        label="Named action",
+        help=(
+            "Offers an action by this label, such as Pet or Knock, in the item's "
+            "action menus to anyone who can use the item, and runs when they choose it."
+        ),
+        describe=lambda args: f"When {args['label'] or 'an unnamed action'} is chosen",
+        fields=(
+            {
+                "id": "label",
+                "label": "Label",
+                "tooltip": "The name people choose in the item's actions, such as Pet or Knock.",
+                "valueType": "text",
+                "maxLength": 40,
+                "default": "",
+            },
+            {
+                "id": "tooltip",
+                "label": "Tooltip",
+                "tooltip": "Optional help read with the action in menus.",
+                "valueType": "text",
+                "maxLength": 200,
+                "default": "",
+            },
+        ),
+        needs_actor=True,
+    ),
 )

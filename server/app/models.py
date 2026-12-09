@@ -183,6 +183,7 @@ from .protocol_models.items import (
     ItemPianoRecordingPacket as ItemPianoRecordingPacket,
     ItemPianoStatusPacket as ItemPianoStatusPacket,
     ItemPickupPacket as ItemPickupPacket,
+    ItemNamedActionPacket as ItemNamedActionPacket,
     ItemPlaybackActionPacket as ItemPlaybackActionPacket,
     ItemRemovePacket as ItemRemovePacket,
     ItemSecondaryUsePacket as ItemSecondaryUsePacket,

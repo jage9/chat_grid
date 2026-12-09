@@ -267,6 +267,14 @@ class ItemPlaybackActionPacket(BasePacket):
     expectedRevision: StrictInt = Field(ge=1)
 
 
+class ItemNamedActionPacket(BasePacket):
+    """Choose one named action a rule offers on an item, by its rule's id."""
+
+    type: Literal["item_named_action"]
+    itemId: str = Field(max_length=80)
+    ruleId: str = Field(max_length=80)
+
+
 class ItemSecondaryUsePacket(BasePacket):
     type: Literal["item_secondary_use"]
     itemId: str
@@ -404,6 +412,7 @@ class ItemActionResultPacket(BasePacket):
         "use",
         "secondary_use",
         "playback",
+        "named_action",
         "update",
     ]
     message: str

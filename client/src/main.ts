@@ -2309,6 +2309,7 @@ const mainModeCommandHandlers: Record<MainModeCommand, () => void> & Partial<Rec
   useItem: useItemCommand,
   secondaryUseItem: secondaryUseItemCommand,
   speakUsers: speakUsersCommand,
+  openNamedActions: openNamedActionsCommand,
   addItem: addItemCommand,
   locateNearestItem: () => signaling.send({ type: 'locate', kind: 'item' }),
   listItems: listItemsCommand,
@@ -2338,6 +2339,7 @@ function itemContextActions(itemId: string | undefined) {
   if (!item) return [];
   const offered = itemActionRequests.get(itemId);
   const actions = getItemActions(offered, (action) => {
+    if (runNamedAction(itemId, action)) return;
     const packet = playlistAction(action, itemId, offered.find(entry => entry.id === action)?.expectedRevision);
     if (packet) {
       signaling.send(packet);
@@ -2364,6 +2366,23 @@ function itemContextActions(itemId: string | undefined) {
   return actions;
 }
 
+/** Send a rule's named action; the grid rechecks it. Returns whether `action` was one. */
+function runNamedAction(itemId: string, action: string): boolean {
+  if (!action.startsWith('rule:')) return false;
+  signaling.send({ type: 'item_named_action', itemId, ruleId: action.slice('rule:'.length) });
+  return true;
+}
+
+function presentItemActions(commands: ReturnType<typeof itemContextActions>, itemId: string | undefined): void {
+  commandPaletteCommands.splice(0, commandPaletteCommands.length, ...commands);
+  commandPaletteNavigation.open(commands);
+  commandPaletteItemId = itemId;
+  commandPaletteInserts = undefined;
+  commandPaletteReturnMode = ui.mode === 'optionSelect' ? 'normal' : ui.mode;
+  ui.mode = 'commandPalette';
+  announceMenuEntry('Item actions', formatCommandMenuLabel(commands[0]));
+}
+
 function openItemContext(itemId: string | undefined, fromList = false): void {
   if (!itemId) return;
   commandText.cancel();
@@ -2372,13 +2391,25 @@ function openItemContext(itemId: string | undefined, fromList = false): void {
     if (fromList && selectedReadoutId('items') !== itemId) return;
     const commands = itemContextActions(itemId);
     if (!commands.length) { updateStatus('No item actions available.'); audio.sfxUiCancel(); return; }
-    commandPaletteCommands.splice(0, commandPaletteCommands.length, ...commands);
-    commandPaletteNavigation.open(commands);
-    commandPaletteItemId = itemId;
-    commandPaletteInserts = undefined;
-    commandPaletteReturnMode = ui.mode === 'optionSelect' ? 'normal' : ui.mode;
-    ui.mode = 'commandPalette';
-    announceMenuEntry('Item actions', formatCommandMenuLabel(commands[0]));
+    presentItemActions(commands, itemId);
+  });
+}
+
+/** U: the named actions of items here and items you hold, naming the item when several offer them. */
+function openNamedActionsCommand(): void {
+  commandText.cancel();
+  mainCommandMenu.cancel();
+  itemActionRequests.request(undefined, true, () => {
+    const targets = itemActionRequests.order().flatMap(itemId =>
+      itemActionRequests.get(itemId).filter(action => action.id.startsWith('rule:')).map(action => ({ itemId, action })));
+    if (!targets.length) { updateStatus('No item actions here.'); audio.sfxUiCancel(); return; }
+    const several = new Set(targets.map(target => target.itemId)).size > 1;
+    const commands = targets.map(({ itemId, action }) => ({
+      ...action, id: `${itemId}/${action.id}`, shortcut: '', section: 'Item actions',
+      label: several ? `${action.label}, ${state.world.items.get(itemId)?.title ?? 'item'}` : action.label,
+      run: () => { runNamedAction(itemId, action.id); },
+    }));
+    presentItemActions(commands, several ? undefined : targets[0].itemId);
   });
 }
 

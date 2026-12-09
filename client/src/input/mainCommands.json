@@ -25,6 +25,7 @@
   "calibrateMicrophone",
   "useItem",
   "secondaryUseItem",
+  "openNamedActions",
   "speakUsers",
   "addItem",
   "locateNearestItem",

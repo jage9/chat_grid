@@ -306,6 +306,31 @@ class RuleEngine:
             return
         self._spawn(item, self._fire(trigger, item, actor, result, event or {}))
 
+    def named_actions(self, item: WorldItem) -> list[tuple[str, str, str]]:
+        """Each offered named action as (rule id, label, tooltip), in rule order.
+
+        Only enabled rules with a label and at least one action are offered.
+        """
+        offered = []
+        for rule in item.params.get("rules", []):
+            if not self._triggered(rule, "named_action", None) or not rule["actions"]:
+                continue
+            try:
+                args = RULE_KINDS["named_action"].resolve(rule["when"].get("args"))
+            except ValueError:
+                continue
+            if args["label"].strip():
+                offered.append((rule["id"], args["label"].strip(), args["tooltip"]))
+        return offered
+
+    def fire_named(
+        self, item: WorldItem, rule_id: str, actor: ClientConnection
+    ) -> None:
+        """Run the one named action rule `actor` chose, as an ordinary firing."""
+        self._spawn(
+            item, self._fire("named_action", item, actor, None, {}, only=rule_id)
+        )
+
     def run_now(self, item: WorldItem, rule_id: str, actor: ClientConnection) -> None:
         """Run one rule for real as an owned firing; its trace goes to `actor`."""
         self._spawn(item, self._fire(None, item, actor, None, {}, only=rule_id))
@@ -360,7 +385,8 @@ class RuleEngine:
                     item, rule, actor, result, pause=pause, values=event.get("values")
                 )
                 readers = self.watchers(item)
-                if only is not None and actor is not None and actor not in readers:
+                # Run now shows its trace to the caller even when not watching.
+                if trigger is None and actor is not None and actor not in readers:
                     readers.append(actor)
                 prefix = f"Rules, {item.title}, rule {index + 1}: "
                 for client in readers:
@@ -641,7 +667,19 @@ class RuleEngine:
         """Describe stored rules the engine cannot run, for World issues."""
         found: list[str] = []
         for item in sorted(self.items(), key=lambda i: (i.title.casefold(), i.id)):
+            labels: set[str] = set()
             for index, rule in enumerate(item.params.get("rules", []), start=1):
+                if rule["when"]["kind"] == "named_action":
+                    label = str(rule["when"].get("args", {}).get("label", "")).strip()
+                    if not label:
+                        found.append(
+                            f"{item.title}, rule {index}: the named action has no label, so it is not offered."
+                        )
+                    elif label.casefold() in labels:
+                        found.append(
+                            f"{item.title}, rule {index}: another named action is also called {label}."
+                        )
+                    labels.add(label.casefold())
                 for part in (rule["when"], *rule["conditions"], *rule["actions"]):
                     if part["kind"] not in RULE_KINDS:
                         found.append(

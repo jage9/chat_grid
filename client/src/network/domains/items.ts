@@ -74,7 +74,7 @@ export const itemActionResultSchema = z.object({
   type: z.literal('item_action_result'),
   acceptedField: z.object({ id: z.string(), value: z.union([z.string(), z.number(), z.boolean()]), displayValue: z.string().optional() }).nullish(),
   ok: z.boolean(),
-  action: z.enum(['add', 'duplicate', 'pickup', 'drop', 'delete', 'transfer', 'hand', 'use', 'secondary_use', 'playback', 'update']),
+  action: z.enum(['add', 'duplicate', 'pickup', 'drop', 'delete', 'transfer', 'hand', 'use', 'secondary_use', 'playback', 'named_action', 'update']),
   message: z.string(),
   itemId: z.string().optional(),
   requestId: z.string().nullish(),
