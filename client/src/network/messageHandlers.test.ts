@@ -59,7 +59,7 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
     selection: state.selection, state, signalingSend: propertySend,
     formatItemPropertyEcho: overrides.formatItemPropertyEcho,
     getItemPropertyValue: (item, key) => key === 'title' ? item.title : String(item.params[key]),
-    itemPropertyLabel: key => key, isItemPropertyEditable: () => true,
+    itemPropertyLabel: (_item, key) => key, isItemPropertyEditable: () => true,
     getItemPropertyOptionValues: () => undefined, openOptionSelector: vi.fn(),
     describeItemPropertyHelp: () => '', getItemPropertyMetadata: () => ({ valueType: 'number', range: { min: 0, max: 100, step: 5 } }),
     applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(),

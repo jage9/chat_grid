@@ -74,7 +74,7 @@ function createFixture() {
     getEditableItemPropertyKeys: vi.fn(() => ['title']),
     getInspectItemPropertyKeys: vi.fn(() => ['title']),
     getItemPropertyValue: vi.fn(() => 'Test item'),
-    itemPropertyLabel: vi.fn((key: string) => key),
+    itemPropertyLabel: vi.fn((_item: unknown, key: string) => key),
     useItem: vi.fn(),
     secondaryUseItem: vi.fn(),
     pickupDropItem: vi.fn(),
@@ -114,7 +114,7 @@ describe('item interaction controller', () => {
     t.deps.getEditableItemPropertyKeys.mockImplementation(() => keys);
     const editor = createItemPropertyEditor({ selection: t.controller.selection, state: t.deps.state,
       signalingSend: t.deps.signalingSend, updateStatus: t.deps.updateStatus, sfxUiBlip: t.deps.sfxUiBlip, sfxUiCancel: t.deps.sfxUiCancel,
-      itemPropertyLabel: key => key, getItemPropertyValue: (item, key) => String(item.params[key]),
+      itemPropertyLabel: (_item, key) => key, getItemPropertyValue: (item, key) => String(item.params[key]),
       isItemPropertyEditable: (_item, key) => keys.includes(key), getItemPropertyOptionValues: () => undefined,
       getItemPropertyMetadata: (_type, key) => key === 'title' ? { valueType: 'text', maxLength: 80 } : { valueType: 'number', range: { min: 0, max: 100, step: 1 } },
       describeItemPropertyHelp: () => '', openOptionSelector: vi.fn(), applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn() });

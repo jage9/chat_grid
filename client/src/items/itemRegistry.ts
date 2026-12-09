@@ -75,7 +75,6 @@ let itemTypeCapabilities: Partial<Record<ItemType, string[]>> = {};
 let itemTypeGlobalProperties: Partial<Record<ItemType, Record<string, string | number | boolean>>> = {};
 let itemTypePropertyMetadata: Partial<Record<ItemType, Record<string, ItemPropertyMetadata>>> = {};
 let itemTypeInteractions: Partial<Record<ItemType, ItemInteractionMetadata>> = {};
-let propertyLabelByKey: Record<string, string> = {};
 let mainModeCommandMetadataById: Record<string, ServerCommandMetadata> = {};
 let itemManagementActionMetadataById: Record<string, ItemManagementActionMetadata> = {};
 
@@ -213,9 +212,11 @@ export function getItemManagementActionMetadata(actionId: string): ItemManagemen
   return itemManagementActionMetadataById[actionId];
 }
 
-/** Returns human-facing label for a property key. */
-export function itemPropertyLabel(key: string): string {
-  const metadataLabel = propertyLabelByKey[key];
+/** Returns the label an item's own field or its type's metadata gives a property, else the key as words. */
+export function itemPropertyLabel(item: WorldItem | undefined, key: string): string {
+  const metadataLabel = item
+    ? (ownFieldMetadata(item, key)?.label ?? itemTypePropertyMetadata[item.type]?.[key]?.label)?.trim()
+    : undefined;
   if (metadataLabel) return metadataLabel;
   // A rule variable shown in properties reads as its name, as the grid labels it.
   const words = key.replace(/^var:/, '')
@@ -256,7 +257,6 @@ export function applyServerItemUiDefinitions(uiDefinitions: UiDefinitionsPayload
     itemTypeGlobalProperties = {};
     itemTypePropertyMetadata = {};
     itemTypeInteractions = {};
-    propertyLabelByKey = {};
     mainModeCommandMetadataById = {};
     itemManagementActionMetadataById = {};
     rebuildEditablePropertyKeySet();
@@ -275,7 +275,6 @@ export function applyServerItemUiDefinitions(uiDefinitions: UiDefinitionsPayload
   const nextGlobals: Partial<Record<ItemType, Record<string, string | number | boolean>>> = {};
   const nextInteractions: Partial<Record<ItemType, ItemInteractionMetadata>> = {};
   const nextPropertyMetadata: Partial<Record<ItemType, Record<string, ItemPropertyMetadata>>> = {};
-  const nextPropertyLabels: Record<string, string> = {};
   const nextMainModeCommandMetadata: Record<string, ServerCommandMetadata> = {};
   const nextItemManagementActionMetadata: Record<string, ItemManagementActionMetadata> = {};
 
@@ -297,11 +296,6 @@ export function applyServerItemUiDefinitions(uiDefinitions: UiDefinitionsPayload
     if (definition.propertyMetadata && typeof definition.propertyMetadata === 'object') {
       const normalizedMetadata = normalizePropertyMetadataRecord(definition.propertyMetadata);
       nextPropertyMetadata[itemType] = normalizedMetadata;
-      for (const [propertyKey, propertyMetadata] of Object.entries(normalizedMetadata)) {
-        if (typeof propertyMetadata.label === 'string' && propertyMetadata.label.trim().length > 0) {
-          nextPropertyLabels[propertyKey] = propertyMetadata.label.trim();
-        }
-      }
     }
     if (definition.interactionMetadata) {
       const metadata: ItemInteractionMetadata = {};
@@ -358,7 +352,6 @@ export function applyServerItemUiDefinitions(uiDefinitions: UiDefinitionsPayload
   itemTypeGlobalProperties = nextGlobals;
   itemTypePropertyMetadata = nextPropertyMetadata;
   itemTypeInteractions = nextInteractions;
-  propertyLabelByKey = nextPropertyLabels;
   mainModeCommandMetadataById = nextMainModeCommandMetadata;
   itemManagementActionMetadataById = nextItemManagementActionMetadata;
   itemTypeSequence = explicitOrder ?? discoveredOrder;
