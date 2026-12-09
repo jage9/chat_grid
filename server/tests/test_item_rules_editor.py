@@ -120,7 +120,7 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
         "Switch setting",
         "Wait",
         "Pick random",
-        "Roll dice",
+        "Random number",
         "Teleport",
     ]
     await editor.send(kinds.view.back)
