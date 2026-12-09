@@ -1,4 +1,5 @@
 import type { WorldItem } from '../state/gameState';
+import type { WorldState } from '../state/worldState';
 
 const titleListFormatter = new Intl.ListFormat('en', {
   style: 'long',
@@ -27,4 +28,16 @@ export function describeHeldItems(items: Iterable<WorldItem>, carrierId: string 
   const carriedItems = getCarriedItems(items, carrierId);
   if (carriedItems.length === 0) return 'You are holding nothing.';
   return `You are holding ${formatTitles(carriedItems)}.`;
+}
+
+/** Moves the items one person carries to that person's new square; the grid no longer sends each one per step. */
+export function followCarrier(world: WorldState, carrierId: string, position: { x: number; y: number; z: number }): void {
+  for (const item of getCarriedItems(world.items.values(), carrierId)) {
+    if (item.x === position.x && item.y === position.y && item.z === position.z) continue;
+    const moved: WorldItem = { ...item, x: position.x, y: position.y, z: position.z };
+    if (item.endX !== undefined) moved.endX = item.endX + position.x - item.x;
+    if (item.endY !== undefined) moved.endY = item.endY + position.y - item.y;
+    if (item.endZ !== undefined) moved.endZ = item.endZ + position.z - item.z;
+    world.upsert('items', moved);
+  }
 }

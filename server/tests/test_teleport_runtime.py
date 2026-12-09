@@ -119,8 +119,9 @@ async def test_item_use_starts_authoritative_transition_and_moves_held_items(
     )
     position = transport.last_packet_of_type(observer, BroadcastPositionPacket)
     assert (position.x, position.y, position.z, position.facingDeg) == (10, 11, 40, 225)
-    held_update = transport.last_packet_of_type(observer, ItemUpsertPacket)
-    assert (held_update.item.x, held_update.item.y, held_update.item.z) == (10, 11, 40)
+    # The held item lands with its carrier; web apps move it from the position.
+    assert (held.x, held.y, held.z) == (10, 11, 40)
+    assert not transport.packets_of_type(observer, ItemUpsertPacket)
 
     sleep.release_next()
     await _wait_for_transition_end(server, client)

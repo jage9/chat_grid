@@ -1100,11 +1100,12 @@ async def test_item_drop_uses_authoritative_actor_position(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("limit", [1, 2, 3])
+@pytest.mark.parametrize("limit", [1, 3, 50])
 async def test_item_pickup_honors_configured_limit(make_world, limit: int) -> None:
-    """Pickup should honor the configured carrying limit per client."""
+    """Pickup should honor the configured carrying limit, 50 by default."""
 
-    world = make_world(grid_size=41, max_carried_items=limit)
+    configured = {} if limit == 50 else {"max_carried_items": limit}
+    world = make_world(grid_size=41, **configured)
     server, transport = world.server, world.transport
     client = world.join(
         "tester",
@@ -1150,11 +1151,12 @@ async def test_item_pickup_honors_configured_limit(make_world, limit: int) -> No
 async def test_all_carried_items_follow_movement_and_teleport(
     make_world,
 ) -> None:
-    """Every carried item should track ordinary movement and teleport completion."""
+    """Every carried item tracks movement and teleports without a packet per item."""
 
     world = make_world(grid_size=41)
     server = world.server
     client = world.join("tester", x=5, y=6, client_id="u1")
+    observer = world.join("observer", x=8, y=8, client_id="u2")
     items = [server.item_service.default_item(client, "widget") for _ in range(2)]
     for item in items:
         item.carrierId = client.id
@@ -1162,6 +1164,14 @@ async def test_all_carried_items_follow_movement_and_teleport(
 
     await server._handle_message(client, json.dumps({"type": "move", "dx": 1, "dy": 1}))
     assert [(item.x, item.y, item.z) for item in items] == [(6, 7, 0), (6, 7, 0)]
+    # Web apps move carried items from the carrier's position packet.
+    assert world.transport.packets_of_type(observer, ItemUpsertPacket) == []
+    late = world.join("late", x=9, y=9, client_id="u3")
+    await server._send_welcome(late)
+    welcome = world.transport.last_packet_of_type(late, WelcomePacket)
+    carried_ids = {item.id for item in items}
+    landed = {(i["x"], i["y"]) for i in welcome.items if i["id"] in carried_ids}
+    assert landed == {(6, 7)}
 
     await _teleport_to_test_target(world, client, 10, 11, 0)
     assert [(item.x, item.y, item.z) for item in items] == [(10, 11, 0), (10, 11, 0)]
