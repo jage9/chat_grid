@@ -34,7 +34,7 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   await expect(status(builder)).toHaveText(/^Stops, 1\. .*, 0, 1, 0$/);
   // Raise the first stop to 80 by typing its Z.
   await builder.keyboard.press('Enter');
-  await expect(status(builder)).toHaveText('Stop 1, X, 0');
+  await expect(status(builder)).toHaveText('Stop 1, Name, none');
   await pressUntil(builder, 'z', 'Z, 0');
   await builder.keyboard.press('Enter');
   await builder.keyboard.type('80');
@@ -55,6 +55,15 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   await pressUntil(builder, 'ArrowDown', /^2\. /);
   await builder.keyboard.press('Alt+ArrowDown');
   await expect.poll(() => saved().stops.map(stop => stop.z)).toEqual([0, 40, 80]);
+  // Name the middle stop; the rider's chooser announces it by that name.
+  await builder.keyboard.press('Escape');
+  await pressUntil(builder, 'ArrowDown', /^2\. /);
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText('Stop 2, Name, none');
+  await builder.keyboard.press('Enter');
+  await builder.keyboard.type('Studio');
+  await builder.keyboard.press('Enter');
+  await expect.poll(() => (saved().stops as (Stop & { name?: string })[]).map(stop => stop.name ?? '')).toEqual(['', 'Studio', '']);
   const elevator = saved();
   // Out through the stop page, the stop list, the elevator, the list and World Builder.
   for (let i = 0; i < 5; i++) await builder.keyboard.press('Escape');
@@ -78,6 +87,7 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   const second = elevator.stops.find(stop => stop.z === 40)!;
   await expect.poll(() => car()?.live?.controls?.options.length ?? 0).toBeGreaterThan(0);
   const label = car()!.live!.controls!.options.find(option => option.id === second.id)!.label;
+  expect(label).toMatch(/^Studio, /);
   await pressUntil(rider, 'ArrowDown', new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   await rider.keyboard.press('Enter');
   expect(riderApp.sent('elevator_select_stop').at(-1)).toMatchObject({ elevatorId: elevator.id, stopId: second.id });

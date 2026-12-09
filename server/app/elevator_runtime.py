@@ -216,7 +216,10 @@ class ElevatorRuntime:
 
     def guard(self, current: Elevator, edited: Elevator | None) -> None:
         """Keep stops and the shaft fixed while the car is in use."""
-        if edited is not None and edited.stops == current.stops:
+        # Names can change any time; the route itself only while the car is free.
+        if edited is not None and [
+            s.model_copy(update={"name": ""}) for s in edited.stops
+        ] == [s.model_copy(update={"name": ""}) for s in current.stops]:
             return
         if self.busy(current.id):
             raise ValueError(
@@ -690,7 +693,8 @@ class ElevatorRuntime:
         return f"{stop.x}, {stop.y}, {stop.z}"
 
     def _name(self, stop: ElevatorStop) -> str:
-        return self.callbacks.floor_name(stop.x, stop.y, stop.z)
+        """A stop's authored name, else the name of the floor it opens onto."""
+        return stop.name or self.callbacks.floor_name(stop.x, stop.y, stop.z)
 
     def _short_name(self, stop: ElevatorStop) -> str:
         name = self._name(stop)

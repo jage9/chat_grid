@@ -43,11 +43,12 @@ export function createEffectEditor(deps: {
   const fieldEditor = deps.text ? createFieldEditorSession({ state: deps.text.state, status: deps.status,
     cue: success => success ? deps.blip() : deps.cancel(), text: (code, key, limit, ctrlKey = false, replace = false) => deps.text!.applyTextInputEdit(code, key, limit, ctrlKey, replace),
     setReplace: deps.text.setReplaceTextOnNextType, enter: () => { editing = true; } }) : undefined;
-  function send(page: string, action = '', adjustment = false, value?: number, revision = result?.revision ?? '') {
+  function send(page: string, action = '', adjustment = false, value?: number | string, revision = result?.revision ?? '') {
     const requestId = requests.begin('update', id, page);
     pendingAdjustment = adjustment;
     deps.send({ type: 'effect_editor', target, targetId: id, page, action, revision,
-      requestId, ...(value === undefined ? {} : { value }), ...(target === 'voice' ? { voice: deps.voice() } : {}) });
+      requestId, ...(value === undefined ? {} : typeof value === 'string' ? { text: value } : { value }),
+      ...(target === 'voice' ? { voice: deps.voice() } : {}) });
   }
   function reset() { owner += 1; deps.stopPreview(); requests.reset(); pendingAdjustment = false; result = undefined; chainNavigation.reset(); fieldNavigation.reset(); fieldEditor?.reset(); retainedDraft = undefined; editing = false; quickPending = false; quickQueue.length = 0; }
   function sendQuick() {
@@ -195,7 +196,7 @@ export function createEffectEditor(deps: {
           active: () => opened === owner && deps.active() && result?.page === page,
           submit: (value, revision) => {
             const field = result?.rows.find(field => field.id === fieldId);
-            if (pending() || !field?.edit || typeof value !== 'number') return false;
+            if (pending() || !field?.edit || (typeof value !== 'number' && typeof value !== 'string')) return false;
             send(page, field.edit, true, value, revision); return true;
           }, submitted: () => { editing = false; },
           cancel: () => { editing = false; deps.status(result?.rows.find(field => field.id === fieldId)?.label ?? 'This effect field is no longer available.'); return false; } });

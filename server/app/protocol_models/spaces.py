@@ -189,6 +189,8 @@ class ElevatorStop(BaseModel):
     z: WorldCoordinate
     # A bypassed stop is a waypoint: the car passes it but never stops there.
     bypass: bool = False
+    # Announced instead of the floor's name when set, such as Lobby.
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] = ""
 
 
 class ElevatorLive(BaseModel):
