@@ -54,9 +54,7 @@ def test_shared_emit_controls_are_composed_for_each_eligible_plugin(world) -> No
         assert EMIT_KEYS.issubset(module.PARAM_KEYS)
         assert EMIT_KEYS.issubset(item.params)
         assert item.params["emitSound"] == (
-            {"clock": "sounds/clock.ogg", "teleporter": "/sounds/whirr.ogg"}.get(
-                item_type, ""
-            )
+            {"clock": "sounds/clock.ogg"}.get(item_type, "")
         )
         for key in EMIT_KEYS - {"emitSound"}:
             visible_when = module.PROPERTY_METADATA[key].get("visibleWhen", {})
@@ -151,7 +149,7 @@ def test_radio_station_uses_shared_source_and_volume_fields() -> None:
     assert "mediaVolume" not in module.EDITABLE_PROPERTIES
 
 
-@pytest.mark.parametrize("item_type", ["clock", "teleporter"])
+@pytest.mark.parametrize("item_type", ["clock", "widget"])
 @pytest.mark.parametrize("saved_sound", [None, "sounds/custom.ogg", ""])
 def test_old_item_volume_update_preserves_sound(
     tmp_path, world, item_type, saved_sound

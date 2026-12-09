@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+
+from .conftest import use_item
+
 import json
 from typing import cast
 from app.item_presets import apply_preset
@@ -36,23 +39,17 @@ async def test_item_use_has_global_cooldown(
 
     monkeypatch.setattr(server.item_service, "now_ms", lambda: now_ms)
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": item.id})
-    )
+    await use_item(server, client, item)
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
 
     now_ms += 400
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": item.id})
-    )
+    await use_item(server, client, item)
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is False
     assert "cooldown" in item_result.message.lower()
 
     now_ms += 700
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": item.id})
-    )
+    await use_item(server, client, item)
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
 
 
@@ -71,18 +68,14 @@ async def test_radio_use_toggles_enabled(
     monkeypatch.setattr(server.item_service, "now_ms", lambda: now_ms)
 
     assert item.params.get("enabled") is True
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": item.id})
-    )
+    await use_item(server, client, item)
     # The radio's Switch rule flips it once the use is accepted.
     await server.item_runtime.rules.settle()
     assert item.params.get("enabled") is False
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
 
     now_ms += 1200
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": item.id})
-    )
+    await use_item(server, client, item)
     await server.item_runtime.rules.settle()
     assert item.params.get("enabled") is True
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
@@ -275,9 +268,7 @@ async def test_item_use_revalidates_updated_params(
 
     monkeypatch.setattr(server.item_service, "now_ms", lambda: 40_000)
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": item.id})
-    )
+    await use_item(server, client, item)
 
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
     await server.item_runtime.rules.settle()
@@ -298,9 +289,7 @@ async def test_clock_use_reports_time_without_use_sound_packet(
     server.item_service.add_item(item)
 
     monkeypatch.setattr(server.item_service, "now_ms", lambda: 30_000)
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": item.id})
-    )
+    await use_item(server, client, item)
 
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is True
@@ -421,35 +410,6 @@ async def test_clock_timezone_update_validates(
 
 
 @pytest.mark.asyncio
-async def test_failed_use_does_not_consume_cooldown(
-    world: World,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    server, transport = world.server, world.transport
-    client = world.join("tester", x=5, y=6, permissions={"item.use"}, client_id="u1")
-    item = server.item_service.default_item(client, "teleporter")
-    item.params["destination"] = "99999, 99999, 0"
-    server.item_service.add_item(item)
-
-    now_ms = 40_000
-
-    monkeypatch.setattr(server.item_service, "now_ms", lambda: now_ms)
-
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": item.id})
-    )
-    item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
-    assert item_result.ok is False
-    assert item_result.message
-
-    item.params["destination"] = "5, 7, 0"
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": item.id})
-    )
-    assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
-
-
-@pytest.mark.asyncio
 async def test_widget_update_and_use(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -503,9 +463,7 @@ async def test_widget_update_and_use(
     assert item.params.get("useSound") == "sound:builtin-roll"
     assert item.params.get("emitSound") == "sound:builtin-clock"
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": item.id})
-    )
+    await use_item(server, client, item)
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
     await server.item_runtime.rules.settle()
     assert item.params.get("enabled") is False
@@ -594,9 +552,7 @@ async def test_carried_item_use_sound_uses_carrier_position(
 
     monkeypatch.setattr(server.item_service, "now_ms", lambda: now_ms)
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": item.id})
-    )
+    await use_item(server, client, item)
     assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
     sound_packets = transport.packets_of_type(observer, ItemUseSoundPacket)
     assert sound_packets
@@ -669,9 +625,7 @@ async def test_piano_update_and_use(
     assert item.params.get("release") == 15
     assert item.params.get("brightness") == 85
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": item.id})
-    )
+    await use_item(server, client, item)
     item_result = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert item_result.ok is True
     assert "begin playing" in item_result.message.lower()
@@ -751,9 +705,7 @@ async def test_piano_note_packet_broadcasts(
     item.params["decay"] = 60
     item.params["emitRange"] = 12
     server.item_service.add_item(item)
-    await server._handle_message(
-        sender, json.dumps({"type": "item_use", "itemId": item.id})
-    )
+    await use_item(server, sender, item)
     assert sender.item_session is not None
     transport.clear()
 
@@ -795,9 +747,7 @@ async def test_piano_note_key_cap(
     sender = world.join("tester", x=5, y=6, permissions={"item.use"}, client_id="u1")
     item = server.item_service.default_item(sender, "piano")
     server.item_service.add_item(item)
-    await server._handle_message(
-        sender, json.dumps({"type": "item_use", "itemId": item.id})
-    )
+    await use_item(server, sender, item)
     assert sender.item_session is not None
     transport.clear()
 
@@ -844,9 +794,7 @@ async def test_piano_recording_toggle_and_save(
     client = world.join("tester", x=5, y=6, permissions={"item.use"}, client_id="u1")
     item = server.item_service.default_item(client, "piano")
     server.item_service.add_item(item)
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": item.id})
-    )
+    await use_item(server, client, item)
     assert client.item_session is not None
     transport.clear()
 
@@ -983,9 +931,7 @@ async def test_piano_playback_starts_task(
         "events": [[0, 0, 60, 1, 0]],
     }
     server.item_service.add_item(item)
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": item.id})
-    )
+    await use_item(server, client, item)
     assert client.item_session is not None
     transport.clear()
 

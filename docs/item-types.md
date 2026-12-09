@@ -24,19 +24,9 @@ Pickup, carrying, handing and drop translate the widget's bounds together. A dro
 
 Duplicate here is available to users with item creation permission for every ground item or item they hold. Ground items can be duplicated remotely from the item list or map. The new item appears on the caller's square, belongs to the caller and copies the source's current saved authoring properties. It has its own identity, initial revision, timestamps and independent saved piano recording. Carrying, active playback and elevator travel state start fresh. Editing or deleting either item leaves the other intact. The normal ownership cap, footprint validation and creation rate limit apply.
 
-## Use text and who hears it
+## Who hears a use
 
-Teleporters have editable use text. Widgets and radios report through their rules instead. **Use text (you)** is what the user reads. **Use text (others)** is what other players read. New and saved items start with the type's own wording, so the fields show working examples, and each field's help repeats its default.
-
-Templates can include `{actor}` for the user's name, `{item}` for the item's name and `{result}` for the teleporter's destination. Other text in braces stays as written. Each template holds up to 255 characters.
-
-Leave **Use text (others)** empty to keep uses private to the user.
-
-**Who hears it** chooses the other players who read the use text. It starts as **Nearby**:
-
-- **Nearby** reaches players within the item's sound range, measured to the nearest square of a broad item or from the carrier of a held item. These are the players who hear its use sound.
-- **Region** reaches players who share a named region with the item. Outside every region it reaches nearby players.
-- **Everyone** reaches the whole grid.
+Items report their uses through rules: a **Say** action's **Who** and **Where** choose its readers. **Nearby** reaches players within the item's sound range, measured to the nearest square of a broad item or from the carrier of a held item. These are the players who hear its use sound. **Region** reaches players who share a named region with the item; outside every region it reaches nearby players. **Grid** reaches everyone.
 
 Use and secondary-use messages from other item types, such as the piano and a radio's now-playing report, reach nearby players.
 
@@ -66,6 +56,7 @@ Rules let an item respond in new ways without a new item type. A rule reads "whe
   - **Wait**: pause 0.1 to 30 seconds before the next action. If the item or the rule changes or is deleted meanwhile, the rest of the rule doesn't run.
   - **Pick random**: pick one of a comma-separated list of choices. Later actions read it as `{result}`.
   - **Roll dice**: roll 1 to 100 dice of 1 to 100 sides. **Dice** and **Sides** accept a number or a variable such as `{var:number}`. Later actions read the rolls as `{result}`, such as `3, 5 (total 8)` for two dice.
+  - **Teleport**: send the person to a **Destination** written `x, y, z`, which can use variables such as `{var:destination}`. It uses the same landing checks and two-second transition as teleporting from a list: the platform must allow teleporting, and a person riding an elevator must leave it first. Walls along the way don't matter. Later actions read the destination as `{result}`. If the person cannot land there, they are told why and the rest of the rule does not run. A destination with no platform under it, read with the item's current variables, is listed in **World issues**.
 - **Variables** are typed: number, text, on/off, or a list of choices. Each has a starting value. Rules change the current value, which is saved with the world but does not change the item's revision, so a rule firing never makes an open editor stale. **Reset values and memory** returns every variable to its starting value and forgets who has used once-per-person rules. Turn on **Show in properties** to list a variable with the item's own settings, right after **Description**, read by its name. Anyone who may edit the item can change it there like any other setting, which sets both its value and its starting value. When a rule or a reset changes a shown variable, everyone gets the new value right away, even mid-firing before a **Wait**. **Pick random** can read its choices from a variable, such as `{var:spaces}`.
 - **Limits:** 50 rules per item, 20 conditions and 20 actions per rule, 16 variables. Each rule has an optional cooldown, which starts when the rule's conditions pass. An item runs at most 10 rules in 10 seconds; only rules whose conditions passed count. Separately, an item checks at most 100 rules in 10 seconds, whether or not they pass. If a rule is edited, switched off or deleted while it is running, its remaining actions are skipped.
 - **Who a rule runs as:** saving a rule makes you its author. A rule whose author no longer has `item.rules` is skipped. Duplicating an item copies its rules to the new owner when they have `item.rules`; otherwise the copy has no rules.
@@ -74,7 +65,7 @@ Rules let an item respond in new ways without a new item type. A rule reads "whe
 
 ## Presets
 
-The add-item list shows presets after the base types. A preset is a base type with a ready-made title, settings, variables and rules, edited like any other item of that type. **Switch**, **Sign**, **Wheel**, **Coin**, **Magic 8-ball** and **Dice** are widgets whose rules decide what a use does. Each widget has a **Use cooldown**, one second by default; the Wheel starts at four seconds, the Magic 8-ball at three, the Coin at two, and a Sign at none, so it can be read again right away. A wheel, coin or 8-ball keeps its choices in a **spaces** variable shown in its properties; its rule waits (three seconds for the Wheel, two for the 8-ball, one for the Coin), picks one and tells the spinner and the others. The coin plays `/sounds/coin.ogg`. Dice show **number** and **sides** in their properties and announce each roll with the total half a second after it starts. When an item has a use sound, using it plays that sound instead of the locate blip. Preset rules run without an author until someone saves an edit to them and becomes their author. Duplicating an item keeps its unedited preset rules even when the copier may not write rules. A world saved with the retired wheel and dice types loads them as these presets, keeping their wording, sounds, choices, dice and rules. Until the conversions are removed (#367), an unedited Wheel, Coin, Magic 8-ball or Dice rule also takes the current waits, and an unedited Coin its two second cooldown. A wheel converted before rules announced the spin gets its spin wording back in its rule.
+The add-item list shows presets after the base types. A preset is a base type with a ready-made title, settings, variables and rules, edited like any other item of that type. **Switch**, **Sign**, **Wheel**, **Coin**, **Magic 8-ball**, **Dice** and **Teleporter** are widgets whose rules decide what a use does. Each widget has a **Use cooldown**, one second by default; the Wheel starts at four seconds, the Magic 8-ball at three, the Coin at two, and a Sign at none, so it can be read again right away. A wheel, coin or 8-ball keeps its choices in a **spaces** variable shown in its properties; its rule waits (three seconds for the Wheel, two for the 8-ball, one for the Coin), picks one and tells the spinner and the others. The coin plays `/sounds/coin.ogg`. Dice show **number** and **sides** in their properties and announce each roll with the total half a second after it starts. When an item has a use sound, using it plays that sound instead of the locate blip. Preset rules run without an author until someone saves an edit to them and becomes their author. Duplicating an item keeps its unedited preset rules even when the copier may not write rules. A **Teleporter** keeps its destination in a **destination** variable shown in its properties, written `x, y, z` with `z` the platform's elevation, starting at `0, 0, 0`. Its rule teleports the user there, tells them "You teleport to {result}." and tells everyone on the grid. It hums `/sounds/whirr.ogg` within 5 squares. A world saved with the retired wheel, dice and teleporter types loads them as these presets, keeping their wording, sounds, choices, dice, destinations and rules. Until the conversions are removed (#367), an unedited Wheel, Coin, Magic 8-ball or Dice rule also takes the current waits, and an unedited Coin its two second cooldown. A wheel converted before rules announced the spin gets its spin wording back in its rule.
 
 ## Shared Item Behavior
 
@@ -101,7 +92,7 @@ The grid chooses inspection rows, editable fields and available actions for each
 
 ## Shared emitted sound controls
 
-Items with sound playback use the **Emitted sound** field. Signs and whiteboards have no emitter. The clock retains its ticking sound by default, and teleporters emit `/sounds/whirr.ogg`. Other eligible items start with no emitted sound. Choose **No sound** to disable the emitter.
+Items with sound playback use the **Emitted sound** field. Signs and whiteboards have no emitter. The clock retains its ticking sound by default, and the Teleporter preset emits `/sounds/whirr.ogg`. Other eligible items start with no emitted sound. Choose **No sound** to disable the emitter.
 
 Emitted sound appears first in the audio settings, followed by its volume, range, speed/pitch, tempo, delays, effect, and direction settings.
 
@@ -109,17 +100,6 @@ Volume, range, speed/pitch, tempo, initial delay, loop delay, effect, and direct
 
 Radios use the same sound library and effects as other emitters. Their own playback controls include on/off, channel selection, and now playing.
 In a sound field, choose **Link** to reuse a saved station or **Sound** to use an uploaded or built-in resource. New and saved links accept public HTTP or HTTPS URLs, including stations on ports such as 8000. Existing stations appear under **Link** when the grid loads the world.
-
-## `teleporter`
-
-- Default name: `Teleporter`; destination: `0, 0, 0`.
-- Default emitted sound: `/sounds/whirr.ogg`, with an emit range of `5` squares.
-- Editable, deletable, usable, and stationary. Edit its name and **Destination** using the shared item property editor.
-- Destination uses the shared coordinate editor: enter the complete `x, y, z` tuple or edit signed X/Y/Z fields, then save the whole draft. `z` is the destination platform's elevation.
-- Use from its square to teleport to a platform with **Teleportable** turned on. Walls along the route do not affect teleportation.
-- The transition lasts two seconds: current location audio fades out for one second, the server switches position, then destination audio fades in for one second. The existing teleport start and arrival sounds play.
-- Facing and held items follow the user. Ordinary item use permissions apply. Movement and further item use are blocked during the transition; elevator riders must leave the elevator before using it.
-- You can set the destination before building its landing. **World issues** lists its coordinates until a platform covers that square. Using the device requires a landing that allows teleporting. Turning off **Teleportable** preserves the device's saved destination. Turning it back on allows the device to work again. Editing or deleting the device after activation does not change the captured destination.
 
 ## `radio_station`
 
@@ -367,7 +347,6 @@ and the shared interaction capability for opening read/write views. Their
 message IDs, stale-content checks, trimming rules and length limits remain owned
 by the whiteboard package.
 
-The teleporter composes its destination field and travel action. Packages
-can reuse the same coordinate editor, landing checks and transition. The
-optional listening waypoint demonstrates this with a listener-specific readout
+A rule's **Teleport** action reuses the shared landing checks and transition.
+The optional listening waypoint demonstrates this with a listener-specific readout
 of one public playlist shared by several waypoints. [Listening waypoint example](examples/listening-waypoint/README.md)

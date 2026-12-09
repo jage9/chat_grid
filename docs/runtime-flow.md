@@ -324,7 +324,7 @@ The server persists authored ambiance rectangles and supplies the sound catalog.
 
 ## Item teleport transitions
 
-An item plugin can return `ItemUseResult.teleport_destination`. Shared server orchestration validates the destination and runs a two-second transition; it does not branch on the teleporter type. The client fades location audio out for 1000 ms, waits for the server's position change, then fades the new location in for 1000 ms. It never interpolates through intervening squares or sends a completion coordinate. The server moves carried items with the user, preserves facing, persists the new position, and blocks movement and further item use until completion. Disconnect cancels the task and retains whichever endpoint the server has reached.
+A rule's **Teleport** action calls `ItemRuntime.teleport_actor`, which validates the destination, refuses an elevator rider and runs a two-second transition. A refusal is told to the person and ends the rule (`RuleKind.stops_rule`). The client fades location audio out for 1000 ms, waits for the server's position change, then fades the new location in for 1000 ms. It never interpolates through intervening squares or sends a completion coordinate. The server moves carried items with the user, preserves facing, persists the new position, and blocks movement and further item use until completion. Disconnect cancels the task and retains whichever endpoint the server has reached.
 
 The world-audio transition bus tracks its scheduled gain using the audio clock, including when no source is active. Arrival pins this bus to silence before starting the destination fade, so newly loaded radio streams follow the same fade as existing sources.
 
@@ -446,7 +446,7 @@ including an exit that falls to a lower platform. Chimes and door recordings
 continue to use the existing server sound packets and direction selection.
 ### Use text delivery
 
-After a successful use of a type that composes the `use_text` capability (the teleporter), `item_text.present_use` applies the item's use text templates to the type's `result_text`. Other types ignore any use text left in their saved params. `ItemRuntime.send_item_text` delivers the others line by the item's `useTextScope`. Nearby uses `WorldAcoustics.item_listeners`, the same range and footprint admission as the item's use sound. Region compares named-region membership at the item's sound source, which is the carrier for a held item. Everyone uses the ordinary broadcast. Secondary use and a rule's **Say** use the same delivery: `RuleEngine.say` passes its **Where** as the scope (`grid` becomes everyone) and excludes the actor for **others**, so each reader gets one line. Packages reach it through `RuntimeServices.send_item_text`.
+`ItemRuntime.send_item_text` delivers item text to a scope, nearby by default. Nearby uses `WorldAcoustics.item_listeners`, the same range and footprint admission as the item's use sound. Region compares named-region membership at the item's sound source, which is the carrier for a held item. Everyone uses the ordinary broadcast. Secondary use and a rule's **Say** use the same delivery: `RuleEngine.say` passes its **Where** as the scope (`grid` becomes everyone) and excludes the actor for **others**, so each reader gets one line. Packages reach it through `RuntimeServices.send_item_text`.
 
 ### Item rules
 

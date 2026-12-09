@@ -56,6 +56,8 @@ class RuleKind:
     run: Callable[[RuleContext, Args], Awaitable[str | None]] | None = None
     # A trigger whose arguments narrow the event, such as a direction.
     matches: Callable[[Args, Mapping[str, Any]], bool] | None = None
+    # An action whose failure ends the rule, such as a teleport that cannot land.
+    stops_rule: bool = False
 
     def resolve(self, raw: object) -> Args:
         """Validate stored arguments against this kind's fields, filling defaults."""

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from app.item_rules.model import set_shown_variable
+
+from .conftest import make_teleporter, use_item
+
 import asyncio
 import json
 
@@ -15,6 +19,7 @@ from app.models import (
     ItemUpsertPacket,
     LocationArrivalPacket,
     TeleportTransitionPacket,
+    BroadcastChatMessagePacket,
     WorldAcousticsPacket,
 )
 from app.world_audio_sources import item_source_id
@@ -78,8 +83,8 @@ async def test_item_use_starts_authoritative_transition_and_moves_held_items(
     server, transport = world.server, world.transport
     observer = world.join("observer", x=40, y=40)
     client = world.join("tester", x=5, y=6, z=0, client_id="u1", facing_deg=225)
-    teleporter = server.item_service.default_item(client, "teleporter")
-    teleporter.params["destination"] = "10, 11, 40"
+    teleporter = make_teleporter(server, client)
+    set_shown_variable(teleporter, "destination", "10, 11, 40")
     server.item_service.add_item(teleporter)
     cabinet = server.item_service.default_item(client, "widget")
     cabinet.title = "Landing cabinet"
@@ -91,9 +96,7 @@ async def test_item_use_starts_authoritative_transition_and_moves_held_items(
     sleep = ControlledSleep()
     server.item_runtime.teleport._sleep = sleep
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-    )
+    await use_item(server, client, teleporter)
 
     action = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert action.ok is True
@@ -138,42 +141,39 @@ async def test_item_use_starts_authoritative_transition_and_moves_held_items(
 
 
 @pytest.mark.asyncio
-async def test_destination_validation_precedes_cooldown_and_transition_start(
+async def test_a_destination_that_cannot_land_is_explained_and_starts_nothing(
     world,
 ) -> None:
-    """Invalid coordinates produce no success, cooldown, sound, or task."""
+    """The user hears why; nothing moves, no transition starts, the rule stops."""
 
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=6, client_id="u1")
-    teleporter = server.item_service.default_item(client, "teleporter")
-    teleporter.params["destination"] = "1000001, 6, 40"
+    teleporter = make_teleporter(server, client)
     server.item_service.add_item(teleporter)
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-    )
+    def told() -> list[str]:
+        return [
+            p.message
+            for p in transport.packets_of_type(client, BroadcastChatMessagePacket)
+        ]
 
-    action = transport.last_packet_of_type(client, ItemActionResultPacket)
-    assert action.ok is False
-    assert "must be between" in action.message
-    assert teleporter.id not in server.item_runtime.item_last_use_ms
-    assert not server.item_runtime.is_teleporting(client)
-    assert not transport.packets_of_type(client, TeleportTransitionPacket)
+    for destination, reason in (
+        ("1000001, 6, 40", "must be between"),
+        ("41, 6, 40", "Teleport destination needs a platform."),
+        ("7, 8, 13", "Teleport destination needs a platform."),
+    ):
+        set_shown_variable(teleporter, "destination", destination)
+        server.item_runtime.item_last_use_ms.clear()
+        transport.clear()
+        await use_item(server, client, teleporter)
+        assert len(told()) == 1 and reason in told()[0]
+        assert not server.item_runtime.is_teleporting(client)
+        assert not transport.packets_of_type(client, TeleportTransitionPacket)
 
-    for destination in ("41, 6, 40", "7, 8, 13"):
-        teleporter.params["destination"] = destination
-        await server._handle_message(
-            client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-        )
-        action = transport.last_packet_of_type(client, ItemActionResultPacket)
-        assert not action.ok
-        assert action.message == "Teleport destination needs a platform."
-
-    teleporter.params["destination"] = "7, 8, 40"
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-    )
-    assert transport.last_packet_of_type(client, ItemActionResultPacket).ok is True
+    set_shown_variable(teleporter, "destination", "7, 8, 40")
+    server.item_runtime.item_last_use_ms.clear()
+    await use_item(server, client, teleporter)
+    assert server.item_runtime.is_teleporting(client)
     await server.item_runtime.teleport.shutdown()
 
 
@@ -182,15 +182,13 @@ async def test_item_teleport_cancels_if_landing_is_removed_in_flight(world) -> N
 
     server, transport = world.server, world.transport
     actor = world.join("tester", x=5, y=6)
-    item = server.item_service.default_item(actor, "teleporter")
-    item.params["destination"] = "10, 11, 40"
+    item = make_teleporter(server, actor)
+    set_shown_variable(item, "destination", "10, 11, 40")
     server.item_service.add_item(item)
     sleep = ControlledSleep()
     server.item_runtime.teleport._sleep = sleep
 
-    await server._handle_message(
-        actor, json.dumps(dict(type="item_use", itemId=item.id))
-    )
+    await use_item(server, actor, item)
     assert transport.last_packet_of_type(actor, ItemActionResultPacket).ok
     del server.platform_service.platforms["second-floor"]
     await _drain_transition_half(sleep, 1)
@@ -208,8 +206,8 @@ async def test_item_teleport_rejects_non_teleportable_platform(world) -> None:
 
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=6, client_id="u1")
-    teleporter = server.item_service.default_item(client, "teleporter")
-    teleporter.params["destination"] = "10, 11, 40"
+    teleporter = make_teleporter(server, client)
+    set_shown_variable(teleporter, "destination", "10, 11, 40")
     server.item_service.add_item(teleporter)
 
     await server._handle_message(
@@ -227,13 +225,11 @@ async def test_item_teleport_rejects_non_teleportable_platform(world) -> None:
         ),
     )
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-    )
+    await use_item(server, client, teleporter)
 
-    result = transport.last_packet_of_type(client, ItemActionResultPacket)
-    assert not result.ok
-    assert result.message == "Teleporting to this platform is disabled."
+    told = transport.last_packet_of_type(client, BroadcastChatMessagePacket)
+    assert told.message == "Teleporting to this platform is disabled."
+    assert not server.item_runtime.is_teleporting(client)
 
 
 @pytest.mark.asyncio
@@ -266,18 +262,14 @@ async def test_transition_rejects_duplicate_use_and_client_completion(world) -> 
     server, transport = world.server, world.transport
     observer = world.join("observer", x=40, y=40)
     client = world.join("tester", x=5, y=6, client_id="u1")
-    teleporter = server.item_service.default_item(client, "teleporter")
-    teleporter.params["destination"] = "10, 11, 0"
+    teleporter = make_teleporter(server, client)
+    set_shown_variable(teleporter, "destination", "10, 11, 0")
     server.item_service.add_item(teleporter)
     sleep = ControlledSleep()
     server.item_runtime.teleport._sleep = sleep
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-    )
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-    )
+    await use_item(server, client, teleporter)
+    await use_item(server, client, teleporter)
     await server._handle_message(
         client,
         json.dumps({"type": "item_secondary_use", "itemId": teleporter.id}),
@@ -307,17 +299,14 @@ async def test_elevator_rider_cannot_start_item_teleport(world) -> None:
 
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=6, client_id="u1", elevator_id="car-1")
-    teleporter = server.item_service.default_item(client, "teleporter")
-    teleporter.params["destination"] = "10, 11, 40"
+    teleporter = make_teleporter(server, client)
+    set_shown_variable(teleporter, "destination", "10, 11, 40")
     server.item_service.add_item(teleporter)
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-    )
+    await use_item(server, client, teleporter)
 
-    action = transport.last_packet_of_type(client, ItemActionResultPacket)
-    assert action.ok is False
-    assert "elevator" in action.message.lower()
+    told = transport.last_packet_of_type(client, BroadcastChatMessagePacket)
+    assert told.message == "Leave the elevator before teleporting."
     assert not server.item_runtime.is_teleporting(client)
 
 
@@ -336,15 +325,13 @@ async def test_teleporter_keeps_generic_permission_and_proximity_checks(
 
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=6, client_id="u1", permissions=permissions)
-    teleporter = server.item_service.default_item(client, "teleporter")
+    teleporter = make_teleporter(server, client)
     teleporter.x += offset[0]
     teleporter.y += offset[1]
-    teleporter.params["destination"] = "10, 11, 40"
+    set_shown_variable(teleporter, "destination", "10, 11, 40")
     server.item_service.add_item(teleporter)
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-    )
+    await use_item(server, client, teleporter)
 
     action = transport.last_packet_of_type(client, ItemActionResultPacket)
     assert action.ok is False
@@ -359,15 +346,13 @@ async def test_disconnect_before_midpoint_cancels_transition_task(world) -> None
 
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=6, client_id="u1")
-    teleporter = server.item_service.default_item(client, "teleporter")
-    teleporter.params["destination"] = "10, 11, 40"
+    teleporter = make_teleporter(server, client)
+    set_shown_variable(teleporter, "destination", "10, 11, 40")
     server.item_service.add_item(teleporter)
     sleep = ControlledSleep()
     server.item_runtime.teleport._sleep = sleep
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-    )
+    await use_item(server, client, teleporter)
     await sleep.wait_for_call(1)
     server.clients.pop(client.websocket)
     await server.item_runtime.prepare_client_disconnect(client)
@@ -389,15 +374,13 @@ async def test_disconnect_after_midpoint_retains_authoritative_destination(
 
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=6, client_id="u1")
-    teleporter = server.item_service.default_item(client, "teleporter")
-    teleporter.params["destination"] = "10, 11, 40"
+    teleporter = make_teleporter(server, client)
+    set_shown_variable(teleporter, "destination", "10, 11, 40")
     server.item_service.add_item(teleporter)
     sleep = ControlledSleep()
     server.item_runtime.teleport._sleep = sleep
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-    )
+    await use_item(server, client, teleporter)
     await _drain_transition_half(sleep, 1)
     await sleep.wait_for_call(2)
     server.clients.pop(client.websocket)
@@ -418,15 +401,13 @@ async def test_shutdown_cleans_active_transition_task(world) -> None:
 
     server = world.server
     client = world.join("tester", x=5, y=6, client_id="u1")
-    teleporter = server.item_service.default_item(client, "teleporter")
-    teleporter.params["destination"] = "10, 11, 40"
+    teleporter = make_teleporter(server, client)
+    set_shown_variable(teleporter, "destination", "10, 11, 40")
     server.item_service.add_item(teleporter)
     sleep = ControlledSleep()
     server.item_runtime.teleport._sleep = sleep
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-    )
+    await use_item(server, client, teleporter)
     await sleep.wait_for_call(1)
     await server.item_runtime.shutdown()
 
@@ -442,8 +423,8 @@ async def test_transition_captures_destination_and_cancels_on_task_failure(
 
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=6, client_id="u1")
-    teleporter = server.item_service.default_item(client, "teleporter")
-    teleporter.params["destination"] = "10, 11, 40"
+    teleporter = make_teleporter(server, client)
+    set_shown_variable(teleporter, "destination", "10, 11, 40")
     server.item_service.add_item(teleporter)
 
     calls = 0
@@ -455,9 +436,7 @@ async def test_transition_captures_destination_and_cancels_on_task_failure(
             raise RuntimeError("injected transition failure")
 
     server.item_runtime.teleport._sleep = sleep_with_failure
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-    )
+    await use_item(server, client, teleporter)
     await _wait_for_transition_end(server, client)
 
     assert (client.x, client.y, client.z) == (10, 11, 40)
@@ -477,8 +456,8 @@ async def test_fade_plans_destination_before_start_and_cancel_withdraws_it(
 
     server, transport = world.server, world.transport
     client = world.join("tester", x=5, y=6, z=0)
-    teleporter = server.item_service.default_item(client, "teleporter")
-    teleporter.params["destination"] = "30, 30, 40"
+    teleporter = make_teleporter(server, client)
+    set_shown_variable(teleporter, "destination", "30, 30, 40")
     server.item_service.add_item(teleporter)
     landing = server.item_service.default_item(client, "radio_station")
     landing.x, landing.y, landing.z = 32, 30, 40
@@ -490,9 +469,7 @@ async def test_fade_plans_destination_before_start_and_cancel_withdraws_it(
     sleep = ControlledSleep()
     server.item_runtime.teleport._sleep = sleep
 
-    await server._handle_message(
-        client, json.dumps({"type": "item_use", "itemId": teleporter.id})
-    )
+    await use_item(server, client, teleporter)
     packets = transport.packets_to(client)
     start = transport.last_packet_of_type(client, TeleportTransitionPacket)
     plans = [

@@ -90,3 +90,24 @@ def make_world(tmp_path):
 @pytest.fixture
 def world(make_world) -> World:
     return make_world()
+
+
+def make_teleporter(server: SignalingServer, owner, destination: str = "0, 0, 0"):
+    """A Teleporter preset widget sending its user to `destination`, not yet placed."""
+    from app.item_presets import apply_preset
+    from app.item_rules.model import set_shown_variable
+
+    item = server.item_service.default_item(owner, "widget")
+    apply_preset(item, "teleporter")
+    set_shown_variable(item, "destination", destination)
+    return item
+
+
+async def use_item(server: SignalingServer, client, item) -> None:
+    """Use an item and let the rules it fires finish, as a teleport now runs from one."""
+    import json
+
+    await server._handle_message(
+        client, json.dumps({"type": "item_use", "itemId": item.id})
+    )
+    await server.item_runtime.rules.settle()
