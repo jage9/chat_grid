@@ -2,7 +2,7 @@
 
 The stop list reuses the effects editor's screen and packets: a list page of
 stops in travel order, and a page per stop with its X, Y and Z, Bypass, Move
-earlier, Move later and Remove. Every edit is a whole elevator candidate, so
+up, Move down and Remove. Every edit is a whole elevator candidate, so
 the model, the shared-stop check and the busy guard all apply.
 """
 
@@ -15,7 +15,15 @@ import uuid
 
 from .protocol_models.common import COORDINATE_LIMIT
 from .protocol_models.spaces import MAX_ELEVATOR_STOPS, Elevator, ElevatorStop
-from .ordered_list import can_move, entry_actions, entry_index, move, number_actions
+from .ordered_list import (
+    MOVE_LABELS,
+    STEPS,
+    entry_actions,
+    entry_index,
+    move,
+    move_controls,
+    number_actions,
+)
 from .property_controls import resolve_adjustment, stepped_number
 
 if TYPE_CHECKING:
@@ -85,11 +93,13 @@ def menu(
             if stop.bypass
             else "Make this stop a waypoint the car passes without stopping.",
         )
-        moves = can_move(index, len(stops))
-        if "earlier" in moves:
-            row("earlier", "Move earlier", "Visit this stop before the previous one.")
-        if "later" in moves:
-            row("later", "Move later", "Visit this stop after the next one.")
+        for direction, label, tooltip in move_controls(
+            index,
+            len(stops),
+            "Visit this stop before the previous one.",
+            "Visit this stop after the next one.",
+        ):
+            row(direction, label, tooltip)
         row("remove", "Remove stop", "Remove this stop from the route.")
     for entry in rows:
         selected = (
@@ -119,8 +129,7 @@ def menu(
                         (action, label, label)
                         for action, label in (
                             ("bypass", "Serve" if stops[index].bypass else "Bypass"),
-                            ("earlier", "Move earlier"),
-                            ("later", "Move later"),
+                            *MOVE_LABELS.items(),
                             ("remove", "Remove stop"),
                         )
                     ),
@@ -174,7 +183,7 @@ def change(
             )
         stops.pop(index)
         return stops, "chain"
-    if action in {"earlier", "later"}:
+    if action in STEPS:
         return stops, str(move(stops, index, action))
     if action == "bypass":
         stop.bypass = not stop.bypass

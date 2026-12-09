@@ -263,7 +263,7 @@ async def test_move_delete_variables_and_reset(world: World):
     sideways = down.model_dump()
     sideways["data"] = {**sideways["data"], "direction": "sideways"}
     refused = await editor.send(sideways)
-    assert not refused.ok and "earlier or later" in refused.message
+    assert not refused.ok and "up or down" in refused.message
     assert [r["actions"][0]["args"]["text"] for r in item.params["rules"]] == ["B", "A"]
     await editor.choose("1.")
     assert not any(r.label.startswith("Move") for r in editor.view.rows)

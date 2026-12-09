@@ -132,7 +132,7 @@ async def test_ambiance_and_voice_offer_same_editing_and_separate_state(world):
         for cmd, page in (
             ("add:tremolo", "add"),
             ("add:wah", "add"),
-            ("earlier", "1"),
+            ("up", "1"),
             ("bypass", "0"),
             ("remove", "1"),
         ):
@@ -210,7 +210,7 @@ async def test_context_actions_offer_current_stage_controls_and_recheck_permissi
         "preview",
         "controls",
         "bypass",
-        "later",
+        "down",
         "remove",
     ]
     actions = chain["rows"][1]["contextActions"]
@@ -218,10 +218,10 @@ async def test_context_actions_offer_current_stage_controls_and_recheck_permissi
         "preview",
         "controls",
         "bypass",
-        "earlier",
+        "up",
         "remove",
     ]
-    earlier = next(action for action in actions if action["id"] == "earlier")
+    earlier = next(action for action in actions if action["id"] == "up")
     actor.permissions = set()
     denied = await edit(
         world,

@@ -13,8 +13,9 @@ from typing import TypeVar
 
 T = TypeVar("T")
 
-# Earlier/later in the effects-style editors; up/down in item interaction menus.
-STEPS = {"earlier": -1, "later": 1, "up": -1, "down": 1}
+# Every ordered list moves an entry up (earlier) or down (later), and nothing else.
+STEPS = {"up": -1, "down": 1}
+MOVE_LABELS = {"up": "Move up", "down": "Move down"}
 CANNOT_MOVE = "It cannot move further."
 
 
@@ -27,22 +28,30 @@ def entry_index(key: object, count: int, missing: str) -> int:
 
 
 def can_move(index: int, count: int) -> tuple[str, ...]:
-    """The moves the entry at `index` allows: earlier unless first, later unless last."""
+    """The moves the entry at `index` allows: up unless first, down unless last."""
     return (
-        *(("earlier",) if index else ()),
-        *(("later",) if index + 1 < count else ()),
+        *(("up",) if index else ()),
+        *(("down",) if index + 1 < count else ()),
     )
+
+
+def move_controls(
+    index: int, count: int, up: str, down: str
+) -> list[tuple[str, str, str]]:
+    """The allowed moves as (id, label, tooltip), with each editor's own tooltips."""
+    tooltips = {"up": up, "down": down}
+    return [(d, MOVE_LABELS[d], tooltips[d]) for d in can_move(index, count)]
 
 
 def move(
     entries: list[T], index: int, direction: str, refusal: str = CANNOT_MOVE
 ) -> int:
-    """Move one entry a place earlier or later in place and return its new index.
+    """Move one entry a place up or down in place and return its new index.
 
     An unknown direction is refused rather than guessed.
     """
     if direction not in STEPS:
-        raise ValueError("Choose whether to move it earlier or later.")
+        raise ValueError("Choose whether to move it up or down.")
     target = index + STEPS[direction]
     if not 0 <= target < len(entries):
         raise ValueError(refusal)
@@ -73,5 +82,5 @@ def entry_actions(
     return [
         dict(id=action, label=label, tooltip=tooltip, page=page, action=action)
         for action, label, tooltip in controls
-        if action not in ("earlier", "later") or action in allowed
+        if action not in STEPS or action in allowed
     ]

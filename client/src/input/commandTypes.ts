@@ -18,9 +18,22 @@ export function orderedMove(input: Pick<ModeInput, 'code' | 'altKey'>): 'up' | '
 
 /** The spoken shortcut for an ordered list's move action, or '' for any other action. */
 export function orderedMoveShortcut(actionId: string): string {
-  if (actionId === 'up' || actionId === 'earlier') return 'Alt Up Arrow';
-  if (actionId === 'down' || actionId === 'later') return 'Alt Down Arrow';
+  if (actionId === 'up') return 'Alt Up Arrow';
+  if (actionId === 'down') return 'Alt Down Arrow';
   return '';
+}
+
+/**
+ * Match Alt+Up/Down to the move the grid offers on the selected entry, by its `up` or `down` id,
+ * so the shortcut sends exactly what the context menu would. Returns null for other keys,
+ * 'blocked' when the entry can't move that way, and 'ignored' when the row isn't an entry.
+ */
+export function orderedMoveAction<T extends { id: string }>(
+  input: Pick<ModeInput, 'code' | 'altKey'>, actions: readonly T[] | undefined, isEntry: boolean,
+): T | 'blocked' | 'ignored' | null {
+  const move = orderedMove(input);
+  if (!move) return null;
+  return actions?.find(action => action.id === move) ?? (isEntry ? 'blocked' : 'ignored');
 }
 
 export type CommandDescriptor<CommandId extends string = string> = {

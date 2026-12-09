@@ -994,10 +994,10 @@ async def test_the_stop_editor_builds_a_route_in_order(world):
         "y",
         "z",
         "bypass",
-        "earlier",
+        "up",
         "remove",
     ]
-    moved = await edit_stops(world, builder, car, page="2", action="earlier")
+    moved = await edit_stops(world, builder, car, page="2", action="up")
     assert moved.page == "1"
     await edit_stops(world, builder, car, page="1", action="y:next")
     typed = await edit_stops(world, builder, car, page="1", action="z:set", value=5)
@@ -1195,7 +1195,7 @@ async def test_named_stops_are_announced_and_kept(make_world, tmp_path, no_cycle
     set_elevator_membership(rider, None)
 
     # Names follow their stops through reorder, a route shift, clearing and a restart.
-    await edit_stops(world, builder, car, page="1", action="earlier")
+    await edit_stops(world, builder, car, page="1", action="up")
     from app.elevator_authoring import set_field
 
     shifted = set_field(current(world, car), "x", 20)
