@@ -22,6 +22,7 @@ STATE_FILES = [
     "platforms.json",
     "travelators.json",
     "inclines.json",
+    "elevators.json",
     "sounds.json",
 ]
 # A save cut off partway through, well-formed JSON of the wrong shape, and the

@@ -9,6 +9,7 @@
     {"id": "region", "label": "Regions", "tooltip": "Name areas that players hear through navigation and location readouts."},
     {"id": "travelator", "label": "Travelators", "tooltip": "Create or edit a moving sidewalk."},
     {"id": "incline", "label": "Inclines", "tooltip": "Build stairs, ramps and vertical ladders, including one-way routes."},
+    {"id": "elevator", "label": "Elevators", "tooltip": "Build cars that carry people between the stops of a shaft."},
     {"id":"worldIssues","label":"World issues","tooltip":"Find missing landing platforms and broken sound assignments in the authored world."}
   ],
   "revoked": []
