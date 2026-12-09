@@ -13,7 +13,8 @@ def compare(value: str, comparison: str, to: str, as_: str = "number", **extra):
     return {
         "kind": "variable",
         "args": {
-            "name": value,
+            "operand": "value",
+            "subject": value,
             "comparison": comparison,
             "value": to,
             "compare_as": as_,
@@ -130,6 +131,7 @@ async def test_author_adds_a_condition_to_one_action_in_the_editor(world: World)
     assert added.message.startswith("Condition. Kind, ")
     kinds = await editor.choose("Kind")
     await editor.send(next(r for r in kinds.view.rows if r.label == "Compare").action)
+    assert (await editor.adjust("Compare", "next")).message == "value"
     await editor.type_into("Value", "{result}")
     await editor.type_into("To", "{actor}")
     assert (await editor.adjust("Not", "next")).ok
@@ -148,7 +150,9 @@ async def test_author_adds_a_condition_to_one_action_in_the_editor(world: World)
         {
             "kind": "variable",
             "args": {
-                "name": "{result}",
+                "operand": "value",
+                "name": "",
+                "subject": "{result}",
                 "comparison": "equals",
                 "value": "{actor}",
                 "compare_as": "text",
@@ -164,7 +168,10 @@ async def test_written_values_compare_as_the_chosen_type(world: World):
     item = place(
         world,
         owner,
-        ruleVariables=[{"name": "code", "valueType": "text", "initial": "001"}],
+        ruleVariables=[
+            {"name": "code", "valueType": "text", "initial": "001"},
+            {"name": "yes", "valueType": "text", "initial": "no"},
+        ],
         rules=[
             rule(
                 [
@@ -173,15 +180,35 @@ async def test_written_values_compare_as_the_chosen_type(world: World):
                     only_if(
                         say("written"), compare("{var:code}", "equals", "001", "text")
                     ),
-                    # A plain name no variable has never matches.
-                    only_if(say("missing"), compare("gone", "equals", "gone", "text")),
+                    # A written word is text, even when a variable has that name.
+                    only_if(say("literal"), compare("yes", "equals", "yes", "text")),
+                    only_if(
+                        say("variable"),
+                        {
+                            "kind": "variable",
+                            "args": {
+                                "operand": "variable",
+                                "name": "yes",
+                                "value": "no",
+                            },
+                        },
+                    ),
+                    # Saved before Compare took values: a variable by name.
+                    only_if(
+                        say("saved"),
+                        {"kind": "variable", "args": {"name": "yes", "value": "no"}},
+                    ),
+                    only_if(
+                        say("missing"),
+                        {"kind": "variable", "args": {"name": "gone", "value": ""}},
+                    ),
                 ]
             )
         ],
     )
     world.transport.clear()
     await use(world, owner, item)
-    assert chat(world, owner) == ["number", "written"]
+    assert chat(world, owner) == ["number", "written", "literal", "variable", "saved"]
 
 
 async def test_once_per_person_is_kept_apart_for_each_action_and_the_rule(

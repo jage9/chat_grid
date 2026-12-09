@@ -15,7 +15,6 @@ from ..item_geometry import item_bounds, item_occupies_cell, list_item_point
 from ..item_text import MAX_RENDERED_LENGTH, render
 from ..items.destination_capability import format_destination, parse_destination
 from ..runtime_tasks import RuntimeTasks
-from .kinds.conditions import VARIABLE_NAME
 from .model import MAX_TEXT_VARIABLE, coerce, current_values, rule_parts
 from .registry import RULE_KINDS, RuleContext
 from .selection import cycle
@@ -834,10 +833,9 @@ class RuleEngine:
                         if problem := self._destination_issue(item, part):
                             found.append(f"{item.title}, rule {index}: {problem}")
                     elif part["kind"] in {"variable", "set_variable"}:
-                        name = part.get("args", {}).get("name", "")
-                        written = part[
-                            "kind"
-                        ] == "variable" and not VARIABLE_NAME.fullmatch(name.strip())
+                        args = part.get("args", {})
+                        name = args.get("name", "")
+                        written = args.get("operand") == "value"
                         if not written and self.declaration(item, name) is None:
                             found.append(
                                 f"{item.title}, rule {index}: variable '{name}' is not declared."
