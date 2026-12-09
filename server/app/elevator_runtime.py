@@ -345,14 +345,7 @@ class ElevatorRuntime:
                 client, "Exit your current elevator first.", elevator.id, ok=False
             )
             return
-        here = next(
-            (
-                s
-                for s in elevator.stops
-                if (s.x, s.y, s.z) == (client.x, client.y, client.z)
-            ),
-            None,
-        )
+        here = elevator.served_at(client.x, client.y, client.z)
         if here is None:
             await self._result(
                 client, "The elevator does not stop here.", elevator.id, ok=False
@@ -670,10 +663,7 @@ class ElevatorRuntime:
     def _reachable(self, client: ClientConnection, elevator: Elevator) -> bool:
         return client.elevator_id == elevator.id or (
             client.elevator_id is None
-            and any(
-                (s.x, s.y, s.z) == (client.x, client.y, client.z)
-                for s in elevator.stops
-            )
+            and elevator.served_at(client.x, client.y, client.z) is not None
         )
 
     @staticmethod
@@ -719,7 +709,12 @@ class ElevatorRuntime:
         live = self.live(elevator.id)
         for index, stop_id in enumerate(live.requestedStopIds):
             stop = elevator.stop(stop_id)
-            if stop is not None and stop.id != elevator.landingStopId:
+            # A stop bypassed since it was requested is never a destination.
+            if (
+                stop is not None
+                and not stop.bypass
+                and stop.id != elevator.landingStopId
+            ):
                 if consume:
                     live.requestedStopIds = live.requestedStopIds[index + 1 :]
                 return stop
