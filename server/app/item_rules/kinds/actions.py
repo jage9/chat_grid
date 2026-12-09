@@ -7,6 +7,7 @@ import random
 
 from ...choice_list import split_choices
 from ..registry import Args, RuleContext, RuleKind
+from ..selection import choose
 
 MAX_WAIT_SECONDS = 30
 MAX_DICE = 100
@@ -59,7 +60,14 @@ async def _pick(ctx: RuleContext, args: Args) -> str | None:
     if not choices:
         ctx.values["result"] = ""
         return "there are no choices."
-    ctx.values["result"] = random.choice(choices)  # nosec B311
+    if args["mode"] == "random":
+        ctx.values["result"] = random.choice(choices)  # nosec B311
+        return None
+    # One place per item, rule and action; saving rules drops removed rules' places.
+    picks = ctx.item.ruleState.setdefault("picks", {})
+    state = picks.setdefault(str(ctx.rule["id"]), {}).setdefault(str(ctx.step), {})
+    ctx.values["result"] = choices[choose(state, choices, args["mode"])]
+    ctx.engine.state_changed()
     return None
 
 
@@ -181,15 +189,19 @@ KINDS = (
             {
                 "id": "operation",
                 "label": "Operation",
-                "tooltip": "Set replaces the value. Add adds to a number.",
+                "tooltip": (
+                    "Set replaces the value. Add adds to a number. Next and Previous "
+                    "move a list to its next or previous choice, wrapping at the ends."
+                ),
                 "valueType": "list",
-                "options": ["set", "add"],
+                "options": ["set", "add", "next", "previous"],
                 "default": "set",
             },
             {
                 "id": "value",
                 "variables": True,
                 "label": "Value",
+                "visibleWhen": {"operation": ["set", "add"]},
                 "tooltip": "The new value, or the amount to add.",
                 "valueType": "text",
                 "maxLength": 80,
@@ -197,7 +209,9 @@ KINDS = (
             },
         ),
         describe=lambda args: (
-            f"{args['operation']} {args['name']} {'to' if args['operation'] == 'set' else 'by'} {args['value']}"
+            f"{args['operation']} {args['name']}"
+            if args["operation"] in ("next", "previous")
+            else f"{args['operation']} {args['name']} {'to' if args['operation'] == 'set' else 'by'} {args['value']}"
         ),
         run=_set_variable,
     ),
@@ -253,9 +267,24 @@ KINDS = (
     RuleKind(
         kind="pick_random",
         role="action",
-        label="Pick random",
-        help="Pick one choice at random. Later actions read it as {result}.",
+        label="Pick",
+        help=(
+            "Pick one choice at random, in order, or shuffled so each comes up once "
+            "a round. Later actions read it as {result}."
+        ),
         fields=(
+            {
+                "id": "mode",
+                "label": "Mode",
+                "tooltip": (
+                    "Random picks any choice each time. Sequential takes the next one, "
+                    "starting over after the last. Shuffle takes each once in a random "
+                    "order, then starts a new round."
+                ),
+                "valueType": "list",
+                "options": ["random", "sequential", "shuffle"],
+                "default": "random",
+            },
             {
                 "id": "choices",
                 "variables": True,
@@ -266,7 +295,11 @@ KINDS = (
                 "default": "",
             },
         ),
-        describe=lambda args: f"pick one of {args['choices'] or 'nothing'}",
+        describe=lambda args: (
+            f"pick {'one' if args['mode'] == 'random' else 'the next'}"
+            f" of {args['choices'] or 'nothing'}"
+            + ("" if args["mode"] == "random" else f", {args['mode']}")
+        ),
         run=_pick,
     ),
     RuleKind(
