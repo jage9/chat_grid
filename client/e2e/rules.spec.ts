@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { login, pressUntil, status, watch } from './grid';
+import { login, pressUntil, status, step, watch } from './grid';
 
 async function openRules(page: Page) {
   await page.keyboard.press('z');
@@ -35,10 +35,9 @@ async function startRule(page: Page) {
   await expect(status(page)).toHaveText('Edit rule. Enabled, on');
 }
 
-/** In a new rule draft, add "say <text>" to the actor or to everyone nearby, and save it. */
+/** In a rule draft, add "say <text>" to the actor or to everyone nearby, and save it. */
 async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone', variable?: string) {
-  for (const _ of [1, 2, 3]) await page.keyboard.press('ArrowDown');
-  await expect(status(page)).toHaveText('Add action');
+  await pressUntil(page, 'a', 'Add action');
   await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText('Action. Kind, Say');
   await page.keyboard.press('ArrowDown');
@@ -141,4 +140,57 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   await expect(status(builder)).toHaveText('1');
   expect(app.errors).toEqual([]);
   expect(otherApp.errors).toEqual([]);
+});
+
+test('Choose asks the person using the item, reads the answer, and Escape stops the rule', async ({ browser }) => {
+  await restoreAdmin(browser);
+  const builder = await browser.newPage();
+  const app = await watch(builder);
+  await login(builder);
+  // A square of its own, so only this item answers Use.
+  await step(builder, app, 'ArrowRight');
+  await step(builder, app, 'ArrowRight');
+  await builder.keyboard.press('Shift+A');
+  await builder.keyboard.press('m');
+  await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText(/^You placed Magic 8-ball/);
+
+  // Replace the preset's answer with a question: Choose yes or no, then say it.
+  await openRules(builder);
+  await startRule(builder);
+  await pressUntil(builder, 'a', 'Add action');
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText('Action. Kind, Say');
+  await builder.keyboard.press('Enter');
+  await pressUntil(builder, 'c', 'Choose');
+  await builder.keyboard.press('Enter');
+  await expect.poll(async () => (await app.spoken()).at(-1)).toBe('Choose');
+  await builder.keyboard.press('Escape');
+  await expect.poll(async () => (await app.spoken()).at(-1)).toBe('Add action');
+  await finishSayRule(builder, 'You said {result}', 'actor');
+  await expect(status(builder)).toContainText('then say to actor: You said {result}');
+  await builder.keyboard.press('Escape');
+  await expect(builder.locator('#gameCanvas')).toBeFocused();
+
+  await builder.keyboard.press('Enter');
+  await expect.poll(async () => (await app.spoken()).includes('yes')).toBe(true);
+  await builder.keyboard.press('ArrowDown');
+  await expect(status(builder)).toHaveText('no');
+  await builder.keyboard.press('Enter');
+  await expect.poll(app.spoken).toContain('You said no');
+
+  // Escape closes the question and nothing after it runs.
+  await expect.poll(async () => (await app.spoken()).some(line => line.startsWith('The 8-ball says'))).toBe(true);
+  await builder.keyboard.press('Enter');
+  await expect.poll(async () => (await app.spoken()).filter(line => line === 'yes').length).toBe(2);
+  await builder.keyboard.press('Escape');
+  await expect(builder.locator('#gameCanvas')).toBeFocused();
+  await builder.waitForTimeout(500);
+  expect((await app.spoken()).filter(line => /^You said (yes|no)$/.test(line))).toEqual(['You said no']);
+  expect(app.sent('item_interaction').map(packet => (packet.action as { id: string }).id).filter(id => id.startsWith('prompt.')))
+    .toEqual(['prompt.answer', 'prompt.cancel']);
+  await step(builder, app, 'ArrowLeft');
+  await step(builder, app, 'ArrowLeft');
+  expect(app.errors).toEqual([]);
 });

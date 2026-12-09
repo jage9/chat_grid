@@ -500,6 +500,7 @@ class ItemRuntime:
         self, client: ClientConnection, session: ItemSession
     ) -> None:
         """Release every interested package after the shared session identity is retired."""
+        self.rules.prompts.session_closed(client, session)
         for kind in self.runtimes:
             callback = self._hooks(kind).session_closed
             if callback is not None:
@@ -1840,6 +1841,9 @@ class ItemRuntime:
     ) -> None:
         """Authorize an item plugin's ordinary interaction against current state."""
 
+        if self.rules.prompts.owns(packet.action):
+            await self.rules.prompts.respond(client, packet)
+            return
         item = self.items.get(packet.itemId)
         session = client.item_session
         if packet.sessionId is not None and (
