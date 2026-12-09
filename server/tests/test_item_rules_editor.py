@@ -257,6 +257,13 @@ async def test_move_delete_variables_and_reset(world: World):
     assert moved.view.focus == f"rule:{item.params['rules'][0]['id']}"
     assert [r["actions"][0]["args"]["text"] for r in item.params["rules"]] == ["B", "A"]
     assert "up" not in {e.id for e in editor.row("1.").menu}
+    # A malformed direction is refused and moves nothing.
+    down = next(e for e in editor.row("1.").menu if e.id == "down").action
+    sideways = down.model_dump()
+    sideways["data"] = {**sideways["data"], "direction": "sideways"}
+    refused = await editor.send(sideways)
+    assert not refused.ok and "earlier or later" in refused.message
+    assert [r["actions"][0]["args"]["text"] for r in item.params["rules"]] == ["B", "A"]
     await editor.choose("1.")
     assert not any(r.label.startswith("Move") for r in editor.view.rows)
     confirm = await editor.choose("Delete")

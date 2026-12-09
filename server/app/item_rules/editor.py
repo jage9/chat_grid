@@ -196,8 +196,9 @@ def ordered(
 
 
 def _direction(data: dict) -> str:
-    """The move a menu entry asks for: up is earlier, anything else later."""
-    return "up" if data.get("direction") == "up" else "down"
+    """The move a menu entry asks for, up or down; anything else is refused by `move`."""
+    direction = data.get("direction")
+    return direction if direction in ("up", "down") else ""
 
 
 def describe(part: dict[str, Any], name: Callable[[str], str] = str) -> str:

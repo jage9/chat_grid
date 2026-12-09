@@ -37,7 +37,12 @@ def can_move(index: int, count: int) -> tuple[str, ...]:
 def move(
     entries: list[T], index: int, direction: str, refusal: str = CANNOT_MOVE
 ) -> int:
-    """Move one entry a place earlier or later in place and return its new index."""
+    """Move one entry a place earlier or later in place and return its new index.
+
+    An unknown direction is refused rather than guessed.
+    """
+    if direction not in STEPS:
+        raise ValueError("Choose whether to move it earlier or later.")
     target = index + STEPS[direction]
     if not 0 <= target < len(entries):
         raise ValueError(refusal)

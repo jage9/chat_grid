@@ -124,8 +124,11 @@ async def test_use_opens_the_door_then_enters_and_exits(world, no_cycle):
     presence = world.transport.last_packet_of_type(observer, BroadcastPositionPacket)
     assert presence.acousticZoneId == f"elevator:{elevator.id}"
 
+    # Stepping out onto a named stop announces the stop's name.
+    world.server.elevator_service.elevators[elevator.id].landing.name = "Lobby"
     await use(world, client, elevator)
     assert client.elevator_id is None
+    assert last_result(world, client).message == "You exit Elevator on Lobby."
     exit_presence = world.transport.last_packet_of_type(
         observer, BroadcastPositionPacket
     )
