@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.version import describe_release
+from app.version import describe_release, load_release_versions
 
 import asyncio
 import json
@@ -192,23 +192,21 @@ def test_client_ip_ignores_forwarded_for_from_non_loopback_peer(world: World) ->
 
 async def test_login_and_welcome_publish_the_shared_version(world: World) -> None:
     server, transport = world.server, world.transport
-    source = Path(__file__).resolve().parents[2] / "client" / "public" / "version.js"
-    version = (
-        source.read_text(encoding="utf-8")
-        .split('window.CHGRID_VERSION = "')[1]
-        .split('"')[0]
-    )
-
+    release = load_release_versions()
+    # Cached 0.1.x pages compare expectedClientRevision with their own build.
     guest = world.connect("guest")
     await server.admission.send_auth_required(guest)
     auth = transport.last_packet_of_type(guest, AuthRequiredPacket)
-    assert auth.serverVersion == auth.expectedClientRevision == version
+    assert auth.serverVersion == release.server
+    assert auth.expectedClientRevision == auth.clientVersion == release.client
+    assert auth.minClientVersion == release.min_client
 
     player = world.join("player")
     await server._send_welcome(player)
     info = transport.last_packet_of_type(player, WelcomePacket).serverInfo
     assert info is not None
-    assert info["serverVersion"] == info["expectedClientRevision"] == version
+    assert info["serverVersion"] == release.server
+    assert info["expectedClientRevision"] == info["clientVersion"] == release.client
     assert "releaseVersion" not in info
 
 
