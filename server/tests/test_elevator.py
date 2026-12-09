@@ -21,6 +21,7 @@ from app.protocol_models.builder import (
     ElevatorAuthoringResultPacket,
     ElevatorUpsertPacket,
 )
+from app.protocol_models.effects import EffectEditorResultPacket
 from app.protocol_models.spaces import (
     Elevator,
     ElevatorStop,
@@ -557,7 +558,7 @@ async def test_builder_creates_and_edits_an_elevator(world):
     draft = await author(world, builder, action="new")
     assert draft.ok
     rows = {row["id"]: row for row in draft.fields}
-    assert rows["stops"]["value"] == "10, 10, 0; 10, 10, 40"
+    assert "stops" not in rows  # The stop list opens once the elevator is saved.
     assert "emitVolume" not in rows  # Hidden until a sound is chosen.
     # A draft ends with the row that creates it; delete is for saved elevators.
     assert draft.fields[-1]["id"] == "create" and "delete" not in rows
@@ -569,19 +570,13 @@ async def test_builder_creates_and_edits_an_elevator(world):
     assert upsert.elevator.live.state == "idle"
 
     keep = stop_at(elevator, 40)
-    result = await author(
-        world,
-        builder,
-        action="set",
-        elevatorId=elevator.id,
-        field="stops",
-        value="10, 10, 0; 10, 10, 40; 10, 10, 80",
-        expectedRevision=created.revision,
-    )
-    assert result.ok
+    builder.z = 80
+    added = await edit_stops(world, builder, elevator, action="add")
+    assert added.ok
     elevator = current(world, elevator)
     assert [s.z for s in elevator.stops] == [0, 40, 80]
     assert stop_at(elevator, 40) == keep
+    result = await author(world, builder, action="inspect", elevatorId=elevator.id)
 
     result = await author(
         world,
@@ -648,16 +643,11 @@ async def test_stop_edits_wait_for_a_parked_empty_car(world):
         live.state = "moving" if busy == "moving" else "idle"
         live.requestedStopIds = [stop_at(elevator, 40)] if busy == "calls" else []
         builder.elevator_id = elevator.id if busy == "rider" else None
-        result = await author(
-            world,
-            builder,
-            action="set",
-            elevatorId=elevator.id,
-            field="stops",
-            value="0, 20, 40",
-            expectedRevision=inspect.revision,
+        builder.z = 20
+        result = await edit_stops(world, builder, elevator, action="add")
+        assert result.message == (
+            "Stops can only be changed while the elevator is idle, empty, and has no pending calls."
         )
-        assert not result.ok
     assert [s.z for s in current(world, elevator).stops] == [0, 40]
     builder.elevator_id = None
     live.requestedStopIds = []
@@ -941,31 +931,132 @@ async def test_a_shuttle_carries_riders_and_items_across_a_floor(world, instant)
     assert sounds and all((s.x, s.y, s.z) == (16, 10, 0) for s in sounds)
 
 
-def test_stops_are_edited_in_route_order_and_keep_their_ids():
-    from app.elevator_authoring import new_draft, parse_stops, set_field
+async def edit_stops(
+    world, client, elevator, page: str = "chain", action: str = "", value=None
+) -> EffectEditorResultPacket:
+    """Send one stop editor request against the elevator's current revision."""
+    from app.builder_authoring import revision
 
-    draft = new_draft(1, 1, 0)
-    kept = draft.landing.id
-    edited = set_field(draft, "stops", "1, 1, 0; 5, 1, 0; 5, 9, 12")
-    assert [(s.x, s.y, s.z) for s in edited.stops] == [(1, 1, 0), (5, 1, 0), (5, 9, 12)]
-    assert edited.stops[0].id == kept and edited.landingStopId == kept
-    # Route X moves every stop, keeping the route's shape.
-    moved = set_field(edited, "x", 3)
-    assert [(s.x, s.y) for s in moved.stops] == [(3, 1), (7, 1), (7, 9)]
-    for text, message in (
-        ("1, 1, 0", "Use between 2 and 100 stops."),
-        ("1, 1, 0; 1, 1, 0", "Stops must be at distinct places."),
-        (
-            "1, 1; 2, 2, 2",
-            "Write each stop as x, y, z in whole numbers, separated by semicolons.",
+    live = world.server.elevator_service.elevators[elevator.id]
+    await world.server._handle_message(
+        client,
+        json.dumps(
+            {
+                "type": "effect_editor",
+                "requestId": "s",
+                "target": "elevator_stops",
+                "targetId": elevator.id,
+                "page": page,
+                "action": action,
+                "revision": revision(live),
+                **({} if value is None else {"value": value}),
+            }
         ),
-    ):
-        try:
-            parse_stops(text)
-        except ValueError as exc:
-            assert str(exc) == message
-        else:
-            raise AssertionError(text)
+    )
+    return last_editor_result(world, client)
+
+
+def last_editor_result(world, client) -> EffectEditorResultPacket:
+    """The editor's latest reply, which the grid sends as plain JSON."""
+    reply = [
+        p
+        for p in world.transport.packets_to(client)
+        if isinstance(p, dict) and p.get("type") == "effect_editor_result"
+    ][-1]
+    return EffectEditorResultPacket.model_validate(reply)
+
+
+async def test_the_stop_editor_builds_a_route_in_order(world):
+    builder = world.join("Builder", x=10, y=10, z=0)
+    car = make_elevator(world.server)  # 10, 10 at 0 and 40, parked at 0
+    kept = car.landingStopId
+    listed = await edit_stops(world, builder, car)
+    labels = [r["label"] for r in listed.rows]
+    assert labels[0] == "1. Ground floor, 10, 10, 0"
+    assert labels[1].startswith("2. ") and labels[1].endswith(", 10, 10, 40")
+    assert labels[2] == "Add stop here"
+    # Walk across the floor and add the square: the route turns east.
+    builder.x = 16
+    added = await edit_stops(world, builder, car, action="add")
+    assert added.ok and added.rows[2]["label"].endswith(", 16, 10, 0")
+    again = await edit_stops(world, builder, car, action="add")
+    assert again.message == "Your square is already a stop."
+
+    # Move it earlier, nudge its Y and type its Z.
+    opened = await edit_stops(world, builder, car, action="open:2")
+    assert opened.title == "Stop 3"
+    assert [r["id"] for r in opened.rows] == [
+        "x",
+        "y",
+        "z",
+        "bypass",
+        "earlier",
+        "remove",
+    ]
+    moved = await edit_stops(world, builder, car, page="2", action="earlier")
+    assert moved.page == "1"
+    await edit_stops(world, builder, car, page="1", action="y:next")
+    typed = await edit_stops(world, builder, car, page="1", action="z:set", value=5)
+    assert [r["label"] for r in typed.rows][:3] == ["X, 16", "Y, 11", "Z, 5"]
+    car = current(world, car)
+    assert [(s.x, s.y, s.z) for s in car.stops] == [
+        (10, 10, 0),
+        (16, 11, 5),
+        (10, 10, 40),
+    ]
+    assert car.landingStopId == kept
+
+    # Bypass makes it a waypoint: still on the route, never offered.
+    bypassed = await edit_stops(world, builder, car, page="1", action="bypass")
+    assert bypassed.rows[3]["label"] == "Serve"
+    car = current(world, car)
+    assert car.stops[1].bypass and len(car.served) == 2
+    options = runtime_of(world).destination_controls(car)["options"]
+    assert [o["id"] for o in options] == [car.stops[2].id]
+    assert world.server.elevator_service.at(16, 11, 5) is None
+    # Two stops must stay served; the refusal keeps the editor on that stop.
+    refused = await edit_stops(world, builder, car, page="2", action="bypass")
+    assert (
+        refused.ok and refused.page == "2" and not current(world, car).stops[2].bypass
+    )
+    assert (
+        refused.message == "An elevator needs at least two stops that aren't bypassed."
+    )
+
+    await edit_stops(world, builder, car, page="1", action="bypass")
+    # Removing the landing parks the car at the nearest stop left.
+    removed = await edit_stops(world, builder, car, page="0", action="remove")
+    assert removed.ok and removed.page == "chain"
+    car = current(world, car)
+    assert [(s.x, s.y, s.z) for s in car.stops] == [(16, 11, 5), (10, 10, 40)]
+    assert car.landingStopId == car.stops[0].id
+    last = await edit_stops(world, builder, car, page="1", action="remove")
+    assert last.message == "A route needs at least two stops."
+    assert len(current(world, car).stops) == 2
+
+
+async def test_the_stop_editor_refuses_stale_and_unauthorized_edits(world):
+    builder = world.join("Builder", x=10, y=10, z=20)
+    visitor = world.join("Visitor", x=10, y=10, z=20, permissions={"item.use"})
+    car = make_elevator(world.server)
+    denied = await edit_stops(world, visitor, car, action="add")
+    assert not denied.ok and denied.message == "This elevator is no longer editable."
+    await world.server._handle_message(
+        builder,
+        json.dumps(
+            {
+                "type": "effect_editor",
+                "requestId": "s",
+                "target": "elevator_stops",
+                "targetId": car.id,
+                "action": "add",
+                "revision": "old",
+            }
+        ),
+    )
+    stale = last_editor_result(world, builder)
+    assert stale.message == "Stops changed. Review and retry."
+    assert len(current(world, car).stops) == 2
 
 
 def test_a_route_names_stops_by_place_and_directions_by_order(world):

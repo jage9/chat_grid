@@ -5,6 +5,8 @@ type Stop = { id: string; z: number };
 type Elevator = { id: string; stops: Stop[]; live?: { state: string; controls?: { options: { id: string; label: string }[] } } };
 
 test('a builder creates an elevator and a rider calls it, boards, chooses a stop and steps out', async ({ browser }) => {
+  // The car starts at 80 after the stop edits, so it rides down to the rider first.
+  test.setTimeout(90_000);
   const builder = await browser.newPage();
   const rider = await browser.newPage();
   const builderApp = await watch(builder);
@@ -19,18 +21,44 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   await builder.keyboard.press('Enter');
   await expect(status(builder)).toContainText('Add elevator');
   await builder.keyboard.press('Enter');
-  await pressUntil(builder, 's', /^Stops/);
-  await builder.keyboard.press('Enter');
-  // Stops in travel order as x, y, z; this car climbs the builder's square.
-  await builder.keyboard.type('0, 1, 0; 0, 1, 40; 0, 1, 80');
-  await builder.keyboard.press('Enter');
-  await expect(status(builder)).toContainText('0, 1, 0; 0, 1, 40; 0, 1, 80');
   await pressUntil(builder, 'c', /^Create elevator/);
   await builder.keyboard.press('Enter');
   await expect.poll(() => builderApp.received('elevator_upsert').length).toBeGreaterThan(0);
-  const elevator = builderApp.received('elevator_upsert').at(-1)!.elevator as Elevator;
-  expect(elevator.stops.map(stop => stop.z)).toEqual([0, 40, 80]);
-  for (let i = 0; i < 3; i++) await builder.keyboard.press('Escape');
+  const id = (builderApp.received('elevator_upsert').at(-1)!.elevator as Elevator).id;
+  const saved = () => builderApp.received('elevator_upsert').map(p => p.elevator as Elevator).filter(e => e.id === id).at(-1)!;
+  expect(saved().stops.map(stop => stop.z)).toEqual([0, 40]);
+
+  // The saved elevator's Stops opens the ordered stop editor.
+  await pressUntil(builder, 's', 'Stops');
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText(/^Stops, 1\. .*, 0, 1, 0$/);
+  // Raise the first stop to 80 by typing its Z.
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText('Stop 1, X, 0');
+  await pressUntil(builder, 'z', 'Z, 0');
+  await builder.keyboard.press('Enter');
+  await builder.keyboard.type('80');
+  await builder.keyboard.press('Enter');
+  await expect.poll(() => saved().stops.map(stop => stop.z)).toEqual([80, 40]);
+  await builder.keyboard.press('Escape');
+  // Add the builder's own square at the end, then reorder with Alt+arrows.
+  await pressUntil(builder, 'a', 'Add stop here');
+  await builder.keyboard.press('Enter');
+  await expect.poll(() => saved().stops.map(stop => stop.z)).toEqual([80, 40, 0]);
+  await pressUntil(builder, 'ArrowDown', /^3\. /);
+  await builder.keyboard.press('Alt+ArrowUp');
+  await expect.poll(() => saved().stops.map(stop => stop.z)).toEqual([80, 0, 40]);
+  await builder.keyboard.press('Alt+ArrowUp');
+  await expect.poll(() => saved().stops.map(stop => stop.z)).toEqual([0, 80, 40]);
+  // A moved stop opens its own page, as a moved effect does; go back to the list.
+  await builder.keyboard.press('Escape');
+  await pressUntil(builder, 'ArrowDown', /^2\. /);
+  await builder.keyboard.press('Alt+ArrowDown');
+  await expect.poll(() => saved().stops.map(stop => stop.z)).toEqual([0, 40, 80]);
+  const elevator = saved();
+  // Out through the stop page, the stop list, the elevator, the list and World Builder.
+  for (let i = 0; i < 5; i++) await builder.keyboard.press('Escape');
+  await expect(builder.locator('#gameCanvas')).toBeFocused();
   await step(builder, builderApp, 'ArrowDown');
 
   await register(rider, 'rider');

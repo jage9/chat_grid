@@ -187,6 +187,8 @@ class ElevatorStop(BaseModel):
     x: WorldCoordinate
     y: WorldCoordinate
     z: WorldCoordinate
+    # A bypassed stop is a waypoint: the car passes it but never stops there.
+    bypass: bool = False
 
 
 class ElevatorLive(BaseModel):
@@ -257,7 +259,16 @@ class Elevator(BaseModel):
             raise ValueError("Elevator stops must be at distinct places.")
         if self.landingStopId not in {stop.id for stop in self.stops}:
             raise ValueError("The elevator's landing must be one of its stops.")
+        if len(self.served) < 2:
+            raise ValueError(
+                "An elevator needs at least two stops that aren't bypassed."
+            )
         return self
+
+    @property
+    def served(self) -> list[ElevatorStop]:
+        """Stops riders can call the car to or choose; bypassed ones are waypoints."""
+        return [stop for stop in self.stops if not stop.bypass]
 
     def stop(self, stop_id: str | None) -> ElevatorStop | None:
         """Return one stop by id."""

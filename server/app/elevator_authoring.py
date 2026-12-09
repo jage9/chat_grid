@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Mapping
 from copy import deepcopy
-from math import hypot
 
 from pydantic import ValidationError
 
@@ -13,7 +11,6 @@ from .builder_catalog import builder_catalog
 from .elevator_service import (
     ElevatorError,
     ElevatorService,
-    route_stops,
     vertical_stops,
 )
 from .entity_authoring import AuthoredKind, draft_values
@@ -23,8 +20,7 @@ from .protocol_models.builder import (
     ElevatorRemovePacket,
     ElevatorUpsertPacket,
 )
-from .protocol_models.common import COORDINATE_LIMIT
-from .protocol_models.spaces import MAX_ELEVATOR_STOPS, Elevator
+from .protocol_models.spaces import Elevator
 from .property_controls import resolve_adjustment, stepped_number
 
 DEFAULT_HEIGHTS = (0, 40)
@@ -56,34 +52,6 @@ def new_draft(x: int, y: int, z: int) -> Elevator:
     )
 
 
-def parse_stops(value: object) -> list[tuple[int, int, int]]:
-    """Parse ordered `x, y, z` stops separated by semicolons."""
-    entries = [entry for entry in str(value).split(";") if entry.strip()]
-    stops = []
-    for entry in entries:
-        fields = entry.split(",")
-        if len(fields) != 3 or any(
-            not re.fullmatch(r"[+-]?\d+", field.strip()) for field in fields
-        ):
-            raise ElevatorError(
-                "Write each stop as x, y, z in whole numbers, separated by semicolons."
-            )
-        x, y, z = (int(field.strip()) for field in fields)
-        stops.append((x, y, z))
-    if not 2 <= len(stops) <= MAX_ELEVATOR_STOPS:
-        raise ElevatorError(f"Use between 2 and {MAX_ELEVATOR_STOPS} stops.")
-    if len(set(stops)) != len(stops):
-        raise ElevatorError("Stops must be at distinct places.")
-    if any(abs(c) > COORDINATE_LIMIT for stop in stops for c in stop):
-        raise ElevatorError("Stop coordinates must be between -1000000 and 1000000.")
-    return stops
-
-
-def format_stops(elevator: Elevator) -> str:
-    """The Stops field's text: each stop's x, y, z in travel order."""
-    return "; ".join(f"{s.x}, {s.y}, {s.z}" for s in elevator.stops)
-
-
 def _visible(row: dict, values: Mapping[str, object]) -> bool:
     for key, expected in row.get("visibleWhen", {}).items():
         actual = values.get(key)
@@ -101,7 +69,6 @@ def project(elevator: Elevator, *, existing: bool) -> list[dict]:
         **draft_values(elevator),
         "x": shaft.x,
         "y": shaft.y,
-        "stops": format_stops(elevator),
     }
     context = "existing" if existing else "draft"
     result = []
@@ -112,6 +79,8 @@ def project(elevator: Elevator, *, existing: bool) -> list[dict]:
         field = row["id"]
         if field == "emitEffects":
             row["displayValue"] = f"{len(elevator.emitEffects)} effects"
+        elif field == "stops":
+            row["displayValue"] = f"{len(elevator.stops)} stops"
         elif field in values:
             row["value"] = values[field]
         if field == "delete":
@@ -130,7 +99,7 @@ def set_field(
     rows = {
         row["id"]: row
         for row in deepcopy(builder_catalog([])["elevator"])
-        if "valueType" in row and row["valueType"] != "effects"
+        if "valueType" in row and row["valueType"] not in {"effects", "stops"}
     }
     row = rows.get(field or "")
     if row is None:
@@ -146,17 +115,7 @@ def set_field(
             raise ElevatorError(str(exc)) from exc
     values = draft_values(elevator)
     shaft = elevator.stops[0]
-    if field == "stops":
-        stops = route_stops(parse_stops(value), elevator.stops)
-        old = elevator.landing
-        # Stay parked where the car is, or at the nearest remaining stop.
-        parked = min(
-            stops,
-            key=lambda s: (hypot(s.x - old.x, s.y - old.y, s.z - old.z), s.z),
-        )
-        values["stops"] = [s.model_dump() for s in stops]
-        values["landingStopId"] = parked.id
-    elif row["valueType"] == "number":
+    if row["valueType"] == "number":
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ElevatorError("Enter a number for this property.")
         limits = row["range"]

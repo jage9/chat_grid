@@ -271,6 +271,11 @@ async def handle(
     server: SignalingServer, actor: ClientConnection, packet: EffectEditorPacket
 ) -> None:
     """Apply only current, authorized edits and return server-ordered controls."""
+    if packet.target == "elevator_stops":
+        from .elevator_stop_editor import handle as handle_stops
+
+        await handle_stops(server, actor, packet)
+        return
     reply: dict = dict(
         type="effect_editor_result",
         requestId=packet.requestId,
