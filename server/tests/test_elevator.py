@@ -559,6 +559,8 @@ async def test_builder_creates_and_edits_an_elevator(world):
     rows = {row["id"]: row for row in draft.fields}
     assert rows["stops"]["value"] == "0, 40"
     assert "emitVolume" not in rows  # Hidden until a sound is chosen.
+    # A draft ends with the row that creates it; delete is for saved elevators.
+    assert draft.fields[-1]["id"] == "create" and "delete" not in rows
     created = await author(world, builder, action="create", draft=draft.draft)
     assert created.ok
     elevator = world.server.elevator_service.elevators[created.elevatorId]
@@ -591,6 +593,50 @@ async def test_builder_creates_and_edits_an_elevator(world):
         expectedRevision=result.revision,
     )
     assert result.ok and current(world, elevator).speed == pytest.approx(10.1)
+
+
+async def test_elevator_sound_is_a_playable_library_sound_and_follows_replace_all(
+    make_world, tmp_path
+):
+    from app.builder_authoring import revision
+
+    from .test_item_playback import playlist
+    from .test_sound_library import audio_bytes, request, upload
+
+    world = make_world(state_file=tmp_path / "items.json")
+    builder = world.join("Builder", x=10, y=10, z=0)
+    elevator = make_elevator(world.server)
+    hum = (await upload(world, builder, audio_bytes())).soundId
+
+    async def choose_sound(value):
+        return await author(
+            world,
+            builder,
+            action="set",
+            elevatorId=elevator.id,
+            field="emitSound",
+            value=value,
+            expectedRevision=revision(current(world, elevator)),
+        )
+
+    refused = await choose_sound(playlist(world))
+    assert not refused.ok
+    assert refused.message == "Choose a recording or live stream for this elevator."
+    link = await choose_sound("https://audio.example/hum.ogg")
+    assert not link.ok and "sound library" in link.message
+    assert current(world, elevator).emitSound == ""
+    assert (await choose_sound(f"sound:{hum}")).ok
+
+    # The library counts the elevator as a use and Replace all reaches it.
+    removed = await request(world, builder, "remove", soundId=hum)
+    assert not removed.ok and "used by 1" in removed.message
+    replaced = await request(
+        world, builder, "replace_all", soundId=hum, replacementId="builtin-roll"
+    )
+    assert replaced.ok and replaced.message == "Replaced 1 sound assignment."
+    assert current(world, elevator).emitSound == "sound:builtin-roll"
+    upsert = world.transport.last_packet_of_type(builder, ElevatorUpsertPacket)
+    assert upsert.elevator.emitSound == "sound:builtin-roll"
 
 
 async def test_stop_edits_wait_for_a_parked_empty_car(world):

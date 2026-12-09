@@ -1,29 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { login, pressUntil, status, trackAudio, watch } from './grid';
-
-type Watched = Awaited<ReturnType<typeof watch>>;
-
-/**
- * Walking follows held keys: hold the arrow until one move is sent, then wait for the grid to place us.
- * The grid may refuse a move that arrives early after the last one and resend our old square, so retry until we land.
- */
-async function step(page: Page, app: Watched, key: string) {
-  const placements = () => {
-    const ids = new Set(app.received('welcome').map(packet => packet.id));
-    return app.received('update_position').filter(packet => ids.has(packet.id));
-  };
-  const square = () => { const last = placements().at(-1); return last ? `${last.x},${last.y},${last.z}` : ''; };
-  const start = square();
-  await expect(async () => {
-    const moves = app.sent('move').length;
-    const before = placements().length;
-    await page.keyboard.down(key);
-    await expect.poll(() => app.sent('move').length, { intervals: [10] }).toBeGreaterThan(moves);
-    await page.keyboard.up(key);
-    await expect.poll(() => placements().length).toBeGreaterThan(before);
-    expect(square()).not.toBe(start);
-  }).toPass({ timeout: 10_000 });
-}
+import { login, pressUntil, status, step, trackAudio, watch, type Watched } from './grid';
 
 /** Reads the player's square with C, as a player would, waiting for a fresh readout. */
 async function square(page: Page, app: Watched) {

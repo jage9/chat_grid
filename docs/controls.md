@@ -80,7 +80,7 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - **Whiteboard**: Enter opens the list and reads its first row. Up and Down read one row at a time. Enter on a message offers **Replace message** and **Erase message**. Replace opens the existing text for editing. Erase asks for confirmation and defaults to No. When the board holds fewer than 20 messages, the last row is **Add message**. Shift+Enter is a shortcut to add. Escape backs out.
 - For an elevator, `Enter` on a stop square calls or starts opening it, enters or exits only after the door is fully open, and has no boarding effect while the door is opening or closing. Inside, `Enter` acts on the car and `Shift+Enter` reports its status.
 - A two-stop car selects the other stop when you board. With three or more stops, boarding opens the shared floor selector. `Up`/`Down` browse destinations and direction, `Enter` requests the selected stop, and `Escape` closes the selector while you remain aboard. An open selector updates silently at departure and arrival, keeping the highlighted stop when it is still available. The grid still announces arrival. During a trip, each listed stop is described as above or below the current destination. **Choose floor** in Commands or touch controls reopens it. `Shift+Enter` reports the car's status.
-- In **World Builder > Elevators**, **Stops** accepts a comma-delimited list such as `0,20,40`. **Speed** controls Z units traveled per second, defaulting to 10. **Shaft X** and **Shaft Y** move every stop. The elevator's own sound uses the sound library and the shared effects editor. Exiting at a stop without a platform lands you on the highest platform below; with none, you stay aboard.
+- Build elevators in World Builder; see [Elevators (World Builder)](#elevators-world-builder). Exiting at a stop without a platform lands you on the highest platform below; with none, you stay aboard.
 
 ### Wall doors
 
@@ -94,7 +94,7 @@ Door PINs are 1–12 digits. Leading zeroes count, so 007 and 7 are different PI
 
 ### World Builder
 
-Open **World Builder** with Shift+W or through Commands. Choose **World issues** to find missing incline landings, teleporter destinations without a platform, and named region elevations without any platform. Up/Down reads each warning, Escape returns to the menu, and reopening checks the current world. When available, **World checkpoints** is the last menu item. It refreshes when your permissions change, including while you are looking at a preview.
+Open **World Builder** with Shift+W or through Commands. Choose **World issues** to find missing incline landings, elevator stops without a platform, teleporter destinations without a platform, and named region elevations without any platform. Up/Down reads each warning, Escape returns to the menu, and reopening checks the current world. When available, **World checkpoints** is the last menu item. It refreshes when your permissions change, including while you are looking at a preview.
 
 - **Save checkpoint** takes an optional label. Press Enter or touch Save checkpoint. The server confirms after writing the checkpoint.
 - **Browse checkpoints** lists the newest first, 25 per page. Enter or Select previews a checkpoint with the changes it would make to the current world. Space reads help. Back returns to the selected row.
@@ -290,6 +290,14 @@ Focus loss releases held notes while retaining the active piano mode.
 - **End point** shows the calculated coordinates. Choose **Create incline** when X, Y and elevation are whole numbers. You can add the landing platforms later. Saved inclines keep their chosen start and direction when reopened. You can edit **Name** and **Travel time per step (ms)** while someone is on the incline. Geometry changes and deletion require it to be unoccupied.
 - **Entry ends** selects both ends, the authored start or end only, or neither. A single enabled end makes the incline one-way. Closing both ends lets current riders finish.
 - During play, press `PageUp` to climb and `PageDown` to descend. At a landing they step onto the incline that goes up or down from that square, as announced by its entrance; on the incline they step uphill or downhill whichever way you face. Arrows and WASD walk across the landing in any supported direction. On the incline itself, use the page keys to move. At an exact whole X/Y position and elevation, arrows can leave for a directly reachable platform. With Navigation on, the destination platform name and direction are announced with a directional cue. You can reach the final stair even when its landing is missing. On a two-way incline, reverse with the opposite page key to return. With Navigation on, stepping onto an entrance announces it, for example “West stairs, up east” at the bottom or “West stairs, down west” at the top. Closed entrances are identified as closed. On arrival, you hear any other entrances or exits. A door where the incline meets a landing is announced and can be opened from the incline square next to it; other doors, and items on the floor below, cannot be reached from an incline. Drop and place items after stepping off.
+
+### Elevators (World Builder)
+
+- In World Builder, choose **Elevators**, then **Add elevator** or an existing elevator. A new elevator's shaft is at your square, with stops at 0, 40 and your height. Choose **Create elevator** to save the draft. Edits to existing elevators save as the grid accepts them.
+- **Stops** accepts a comma-delimited list such as `0,20,40`. Stops can change only while the car is parked and empty with no calls waiting. **Shaft X** and **Shaft Y** move every stop. **Speed** controls Z units traveled per second, defaulting to 10, and **Door open seconds** how long the door stays open.
+- **Emitted sound** opens the sound library with recordings and live streams; playlists can't play from an elevator. The emitter settings appear once a sound is chosen, and **Emit effects** opens the shared effects editor.
+- **World issues** lists an elevator with no stop on a platform, each stop that opens into the air, and any elevator saved by an older version that couldn't be converted.
+- **Delete elevator** asks for confirmation and works only while the car is parked and empty.
 
 ### Ambiance editor (World Builder)
 

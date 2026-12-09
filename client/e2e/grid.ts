@@ -94,3 +94,27 @@ export async function pressUntil(page: Page, letter: string, text: string | RegE
     }
   }
 }
+
+export type Watched = Awaited<ReturnType<typeof watch>>;
+
+/**
+ * Walking follows held keys: hold the arrow until one move is sent, then wait for the grid to place us.
+ * The grid may refuse a move that arrives early after the last one and resend our old square, so retry until we land.
+ */
+export async function step(page: Page, app: Watched, key: string) {
+  const placements = () => {
+    const ids = new Set(app.received('welcome').map(packet => packet.id));
+    return app.received('update_position').filter(packet => ids.has(packet.id));
+  };
+  const square = () => { const last = placements().at(-1); return last ? `${last.x},${last.y},${last.z}` : ''; };
+  const start = square();
+  await expect(async () => {
+    const moves = app.sent('move').length;
+    const before = placements().length;
+    await page.keyboard.down(key);
+    await expect.poll(() => app.sent('move').length, { intervals: [10] }).toBeGreaterThan(moves);
+    await page.keyboard.up(key);
+    await expect.poll(() => placements().length).toBeGreaterThan(before);
+    expect(square()).not.toBe(start);
+  }).toPass({ timeout: 10_000 });
+}
