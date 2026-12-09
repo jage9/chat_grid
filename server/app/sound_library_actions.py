@@ -12,7 +12,7 @@ from websockets.http11 import Request, Response
 
 from .builder_list import with_sort_key
 from .item_playback import emit_reference
-from .protocol_models.builder import AmbianceUpsertPacket
+from .protocol_models.builder import AmbianceUpsertPacket, ElevatorUpsertPacket
 from .item_rules.registry import RULE_KINDS
 from .protocol_models.items import WorldItem
 from .sound_library import (
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 
 def used_resources(server: SignalingServer) -> dict[str, list[str]]:
-    """Identify shared resources used by live item, ambiance, and wall sound fields."""
+    """Identify shared resources used by item, ambiance, wall and elevator sounds."""
     uses: dict[str, list[str]] = defaultdict(list)
     for item in server.items.values():
         for _, label, reference in _item_sounds(item):
@@ -46,6 +46,9 @@ def used_resources(server: SignalingServer) -> dict[str, list[str]]:
     for wall in server.structure_service.structures.values():
         if wall.contactSound.startswith("sound:"):
             uses[wall.contactSound[6:]].append(f"{wall.title}, Contact sound")
+    for elevator in server.elevator_service.elevators.values():
+        if elevator.emitSound.startswith("sound:"):
+            uses[elevator.emitSound[6:]].append(f"{elevator.name}, Emitted sound")
     return uses
 
 
@@ -93,6 +96,9 @@ def _replacement_rows(
     has_ambiance = any(
         region.soundId == reference
         for region in server.ambiance_service.ambiances.values()
+    ) or any(
+        elevator.emitSound == reference
+        for elevator in server.elevator_service.elevators.values()
     )
     purpose = "one-shot" if one_shot else "ambiance" if has_ambiance else "continuous"
     return [
@@ -214,6 +220,11 @@ async def _replace_all(
         for wall in server.structure_service.structures.values()
         if wall.contactSound == old
     ]
+    elevators = [
+        elevator
+        for elevator in server.elevator_service.elevators.values()
+        if elevator.emitSound == old
+    ]
     try:
         server.sound_library.validate_reference(
             new,
@@ -223,6 +234,8 @@ async def _replace_all(
         )
         if regions:
             server.sound_library.validate_ambiance(new)
+        if elevators:
+            server.sound_library.validate_ambiance(new, "elevator")
     except SoundSourceError as exc:
         result.message = str(exc)
         return result
@@ -241,6 +254,10 @@ async def _replace_all(
         region.soundId = new
     for wall in walls:
         wall.contactSound = new
+    changed_elevators = [
+        server.elevator_service.update(elevator.id, {"emitSound": new})
+        for elevator in elevators
+    ]
     server._request_state_save()
     for item, _ in items:
         await server.item_runtime.broadcast_item(item)
@@ -250,11 +267,16 @@ async def _replace_all(
         )
     for wall in walls:
         await server._publish_door_wall(wall)
+    for elevator in changed_elevators:
+        await server.delivery.broadcast(
+            ElevatorUpsertPacket(elevator=server.elevator_runtime.public(elevator))
+        )
     count = (
         sum(len(fields) for _, fields in items)
         + len(rule_uses)
         + len(regions)
         + len(walls)
+        + len(elevators)
     )
     result.ok = True
     result.message = (
