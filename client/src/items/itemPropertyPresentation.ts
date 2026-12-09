@@ -25,7 +25,7 @@ export function createItemPropertyPresentation(): {
   const describeItemPropertyHelp = (item: WorldItem, key: string): string => {
     const metadata = ownFieldMetadata(item, key) ?? getItemPropertyMetadata(item.type, key);
     return describePropertyHelp(
-      itemPropertyLabel(key),
+      itemPropertyLabel(item, key),
       { ...metadata, options: getItemPropertyOptionValues(item.type, key) },
       isItemPropertyEditable(item, key),
     );

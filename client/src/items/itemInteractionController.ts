@@ -54,7 +54,7 @@ type ItemControllerDeps = {
   getEditableItemPropertyKeys: (item: WorldItem) => string[];
   getInspectItemPropertyKeys: (item: WorldItem) => string[];
   getItemPropertyValue: (item: WorldItem, key: string) => string;
-  itemPropertyLabel: (key: string) => string;
+  itemPropertyLabel: (item: WorldItem | undefined, key: string) => string;
   useItem: (item: WorldItem) => void;
   secondaryUseItem: (item: WorldItem) => void;
   pickupDropItem: (item: WorldItem) => void;
@@ -277,7 +277,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     }
     const key = selection.itemPropertyKeys[0];
     const value = deps.getItemPropertyValue(item, key);
-    deps.updateStatus(`${deps.itemPropertyLabel(key)}: ${value}`);
+    deps.updateStatus(`${deps.itemPropertyLabel(item, key)}: ${value}`);
     deps.sfxUiBlip();
   }
 
