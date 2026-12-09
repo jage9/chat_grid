@@ -139,7 +139,7 @@ async def test_dice_saved_by_the_first_conversion_roll_again(
     roller = world.join("Roller", x=20, y=20)
     dice = world.server.items["d6"]
     await use(world, roller, dice)
-    assert chat(world, roller)[-1].startswith("You rolled d6: ")
+    assert chat(world, roller)[-1].endswith(")."), "the roll result is said"
     assert (await Editor(world, roller, dice).open()).ok
 
 
@@ -208,6 +208,18 @@ def test_unedited_preset_rules_take_the_current_timings(tmp_path: Path):
             if not (preset == "dice" and part["kind"] == "wait")
         ]
         params["rules"][0]["authorId"] = author
+        if preset == "dice":
+            # Dice were first saved rolling straight away, then saying the result.
+            params["rules"][0]["actions"] = [
+                {
+                    "kind": "roll",
+                    "args": {"count": "{var:number}", "sides": "{var:sides}"},
+                },
+                {
+                    "kind": "say",
+                    "args": {"text": "You rolled {item}: {result}.", "who": "actor"},
+                },
+            ]
         return params
 
     def waits(item):
