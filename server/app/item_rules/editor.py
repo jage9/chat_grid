@@ -1224,11 +1224,18 @@ class RulesEditor:
     ) -> None:
         handler = get_item_type_handler(item.type)
         before = AuthoredSnapshot.capture(item)
+        old_actions = {r["id"]: r["actions"] for r in item.params.get("rules", [])}
         candidate = item.model_copy(update={"params": {**item.params, **params}})
         item.params = handler.validate_update(candidate, candidate.params)
         if picks := item.ruleState.get("picks"):
-            kept = {rule["id"] for rule in item.params.get("rules", [])}
-            item.ruleState["picks"] = {k: v for k, v in picks.items() if k in kept}
+            # A Pick's place belongs to its rule's exact action sequence; any change
+            # to those actions starts the rule's picks over.
+            unchanged = {
+                r["id"]
+                for r in item.params.get("rules", [])
+                if old_actions.get(r["id"]) == r["actions"]
+            }
+            item.ruleState["picks"] = {k: v for k, v in picks.items() if k in unchanged}
         commit_item_mutation(
             item,
             before,

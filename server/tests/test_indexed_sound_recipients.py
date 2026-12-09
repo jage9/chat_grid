@@ -1,10 +1,8 @@
 """Indexed transient-sound fanout admits only geometrically audible listeners."""
 
 import asyncio
-from dataclasses import replace
 
 from app.acoustic_zones import client_position_packet
-from app.item_type_handlers import ITEM_TYPE_HANDLERS
 from app.models import (
     BroadcastPositionPacket,
     ItemClockAnnouncePacket,
@@ -152,23 +150,13 @@ async def test_vertical_door_near_side_is_selected_at_exact_radius(world):
     assert not world.transport.packets_of_type(outside, WorldSoundPacket)
 
 
-async def test_clock_rectangle_selects_listener_on_served_floor_far_from_origin(
-    world, monkeypatch
+async def test_clock_rectangle_selects_listener_on_upper_floor_far_from_origin(
+    world,
 ):
     listener = world.join("Upper floor listener", x=100, y=100, z=40)
     clock = world.server.item_service.default_item(listener, "clock")
     clock.x, clock.y, clock.z = 0, 0, 0
     clock.endX, clock.endY, clock.endZ = 100, 100, 40
-    clock.params["servedFloors"] = [0, 40]
-    handler = ITEM_TYPE_HANDLERS["clock"]
-    monkeypatch.setitem(
-        ITEM_TYPE_HANDLERS,
-        "clock",
-        replace(
-            handler,
-            occupied_elevations=lambda item: tuple(item.params["servedFloors"]),
-        ),
-    )
     world.server.item_service.add_item(clock)
     event = ItemClockAnnouncePacket(
         type="item_clock_announce",

@@ -1311,3 +1311,69 @@ async def test_variable_condition_compares_text(world: World):
         await engine.run_rule(item, stored, owner)
         passed.append(chat(world, owner) == ["ok"])
     assert passed == [False, True, True, True, False]
+
+
+async def test_variable_condition_resolves_placeholders_before_comparing(
+    world: World,
+):
+    owner = world.join("Owner", x=20, y=20)
+
+    def when(name: str, comparison: str, value: str, **extra) -> dict:
+        args = {"name": name, "comparison": comparison, "value": value}
+        return {"kind": "variable", "args": args, **extra}
+
+    item = place(
+        world,
+        owner,
+        ruleVariables=[
+            {"name": "score", "valueType": "number", "initial": 7},
+            {"name": "best", "valueType": "number", "initial": 12},
+            {"name": "word", "valueType": "text", "initial": "Sesame"},
+            {"name": "copy", "valueType": "text", "initial": "Sesame"},
+            {
+                "name": "door",
+                "valueType": "list",
+                "options": ["Open", "Shut"],
+                "initial": "Open",
+            },
+            {"name": "said", "valueType": "text", "initial": "OPEN"},
+        ],
+    )
+    engine = world.server.item_runtime.rules
+    passed = []
+    for index, condition in enumerate(
+        [
+            when("score", "less", "{var:best}"),
+            when("score", "greater", "{var:best}"),
+            when("score", "equals", "7"),
+            when("word", "equals", "{var:copy}"),  # case-sensitive by default
+            when("door", "equals", "{var:said}", case_sensitive=False),
+            when("door", "equals", "{var:said}"),
+            when("score", "less", "{var:word}"),  # not a number: no match
+            when("word", "equals", "{var:copy}", negate=True),
+        ]
+    ):
+        if "case_sensitive" in condition:
+            condition["args"]["case_sensitive"] = condition.pop("case_sensitive")
+        stored = validate_rules(
+            [
+                rule(
+                    [say("ok", "actor")],
+                    conditions=[condition],
+                    rule_id=f"v{index}",
+                    author=owner.user_id,
+                )
+            ]
+        )[0]
+        world.transport.clear()
+        item.params["rules"] = [stored]
+        await engine.run_rule(item, stored, owner)
+        passed.append(chat(world, owner) == ["ok"])
+    assert passed == [True, False, True, True, True, False, False, False]
+
+
+def test_variable_condition_value_offers_variable_inserts():
+    from app.item_rules.registry import RULE_KINDS
+
+    value = next(f for f in RULE_KINDS["variable"].fields if f["id"] == "value")
+    assert value.get("variables") is True

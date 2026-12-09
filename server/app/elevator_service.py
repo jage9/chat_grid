@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -20,6 +21,8 @@ if TYPE_CHECKING:
 
 MAX_ELEVATORS = 1000
 
+LOGGER = logging.getLogger("chgrid.server.elevator")
+
 
 class ElevatorError(ValueError):
     """Describe rejected elevator geometry or a missing elevator."""
@@ -33,7 +36,6 @@ class ElevatorService:
         self.state_file = state_file
         self.geometry = geometry
         self.elevators: dict[str, Elevator] = {}
-        self.unconverted: list[str] = []
         if state_file is not None:
             try:
                 raw = read_state_text(state_file)
@@ -118,30 +120,45 @@ class ElevatorService:
             }:
                 raise ElevatorError("Elevators cannot share a stop.")
 
-    def issues(self) -> list[str]:
-        """Describe elevators that cannot be used as authored, for World issues."""
-        found = list(self.unconverted)
+    def issues(self, legacy: list[dict] | None = None) -> list[str]:
+        """Describe elevators that cannot be used as authored, for World issues.
+
+        `legacy` holds saved elevator items that have not converted yet.
+        """
+        found = convert_legacy_elevators(legacy, self.dump_state())[2] if legacy else []
         for elevator in sorted(
             self.elevators.values(), key=lambda e: e.name.casefold()
         ):
-            if not any(self.geometry.contains(s.x, s.y, s.z) for s in elevator.stops):
+            open_air = [
+                s for s in elevator.stops if not self.geometry.contains(s.x, s.y, s.z)
+            ]
+            if len(open_air) == len(elevator.stops):
                 found.append(
                     f"Elevator {elevator.name} has no stop on a platform, so nobody can board it."
                 )
+                continue
+            found.extend(
+                f"Elevator {elevator.name}, stop at {s.x}, {s.y}, {s.z} has no platform. "
+                "Riders leaving there land on the platform below, or stay aboard."
+                for s in open_air
+            )
         return found
 
     def adopt_legacy(self, items: ItemService) -> None:
         """Convert elevators the item store set aside, then save both stores.
 
-        Elevators that cannot be converted are reported in World issues.
+        An elevator that cannot be converted keeps its saved item record and is
+        reported in World issues until a later start converts it.
         """
         if not items.legacy_elevators:
             return
-        _, converted, self.unconverted = convert_legacy_elevators(
+        kept, converted, problems = convert_legacy_elevators(
             items.legacy_elevators, self.dump_state()
         )
+        for problem in problems:
+            LOGGER.warning(problem)
         self.restore_state(converted)
-        items.legacy_elevators = []
+        items.legacy_elevators = kept
         self.save_state()
         items.save_state()
 

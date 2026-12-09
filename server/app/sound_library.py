@@ -352,13 +352,13 @@ class SoundLibrary:
         if not continuous and sound.kind != "recording":
             raise SoundSourceError("Choose a recording for this sound.")
 
-    def validate_ambiance(self, reference: str) -> None:
-        """Allow a recording or live stream as an ambiance source."""
+    def validate_ambiance(self, reference: str, what: str = "ambiance") -> None:
+        """Allow a recording or live stream as a looping source such as an ambiance."""
         self.validate_reference(reference, continuous=True)
         sound = self.find(reference.removeprefix("sound:"))
         if sound is not None and sound.kind == "playlist":
             raise SoundSourceError(
-                "Choose a recording or live stream for this ambiance."
+                f"Choose a recording or live stream for this {what}."
             )
 
     def blob_exists(self, resource: SoundResource) -> bool:

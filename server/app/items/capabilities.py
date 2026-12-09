@@ -205,8 +205,6 @@ def compose_capabilities(
                 restore(item, raw_params, geometry)
 
         exports["hydrate"] = hydrate
-    if exports.get("occupied_elevations") is not None:
-        validate_sync_callback(exports["occupied_elevations"], 1, "occupied elevations")
     if exports.get("hydrate_placement") is not None:
         validate_sync_callback(exports["hydrate_placement"], 2, "placement hydrator")
     if authored_validate is not None:

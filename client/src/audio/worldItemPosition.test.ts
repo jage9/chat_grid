@@ -1,18 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { type WorldItem } from '../state/gameState';
 import { resolveWorldItemSourcePosition } from './worldItemPosition';
-
-vi.mock('../items/types/behaviorRegistry', async importOriginal => {
-  const { liftGeometry } = await import('../items/types/testLiftGeometry');
-  return { ...await importOriginal<typeof import('../items/types/behaviorRegistry')>(),
-    getItemGeometryHooks: (type: string) => type === 'lift' ? liftGeometry : undefined };
-});
 
 function item(overrides: Partial<WorldItem> = {}): WorldItem {
   return {
     id: 'item-1',
-    type: 'lift',
-    title: 'Elevator',
+    type: 'widget',
+    title: 'Widget',
     x: 10,
     y: 12,
     z: 0,
@@ -22,7 +16,7 @@ function item(overrides: Partial<WorldItem> = {}): WorldItem {
     updatedAt: 1,
     version: 1,
     capabilities: [],
-    params: { floorZs: [0, 40] },
+    params: {},
     occupiedOffsets: [{ x: 0, y: 0 }],
     ...overrides,
   };
@@ -40,18 +34,8 @@ describe('resolveWorldItemSourcePosition', () => {
     expect(resolveWorldItemSourcePosition(radio, 60, 32, 16)).toEqual({ x: 30, y: 16, z: 40 });
     expect(resolveWorldItemSourcePosition(radio, 20, 11, 16)).toEqual({ x: 11, y: 16, z: 20 });
   });
-  it('anchors a floor-aware source to the listener landing', () => {
-    expect(resolveWorldItemSourcePosition(item(), 40)).toEqual({ x: 10, y: 12, z: 40 });
-    expect(resolveWorldItemSourcePosition(item(), 15)).toEqual({ x: 10, y: 12, z: 0 });
-    expect(resolveWorldItemSourcePosition(item(), 30)).toEqual({ x: 10, y: 12, z: 40 });
-  });
-
   it('keeps ordinary and carried sources at their synchronized world z', () => {
     expect(resolveWorldItemSourcePosition(item({ type: 'radio_station', params: {}, z: 40 }), 0))
       .toEqual({ x: 10, y: 12, z: 40 });
-  });
-
-  it('keeps an unserved listener floor at the item z', () => {
-    expect(resolveWorldItemSourcePosition(item(), 20)).toEqual({ x: 10, y: 12, z: 0 });
   });
 });

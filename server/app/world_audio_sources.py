@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from math import dist, isfinite
 
 from .acoustics import AcousticEnclosure, AcousticPoint
-from .item_geometry import item_bounds, occupied_elevations
+from .item_geometry import item_bounds
 from .protocol_models.spaces import AmbianceRegion, Elevator, ElevatorLive
 from .protocol_models.items import WorldItem
 from .spatial_volumes import Bounds, SpatialVolumes
@@ -57,7 +57,6 @@ class WorldAudioSource:
     owner_id: str
     bounds: Bounds
     radius: float
-    floors: tuple[float, ...] = ()
     zone_id: str | None = None
     carrier_id: str | None = None
     enclosure: AcousticEnclosure | None = None
@@ -70,12 +69,8 @@ class WorldAudioSource:
             raise ValueError("An enclosure requires a non-floor acoustic zone ID.")
 
     def point(self, listener: AcousticPoint) -> AcousticPoint:
-        """Match browser nearest-rectangle and stable nearest-served-floor rules."""
-        z = (
-            min(self.floors, key=lambda floor: abs(floor - listener.z))
-            if self.floors
-            else max(self.bounds.min_z, min(self.bounds.max_z, listener.z))
-        )
+        """Match the browser's nearest point in the source's box."""
+        z = max(self.bounds.min_z, min(self.bounds.max_z, listener.z))
         return AcousticPoint(
             max(self.bounds.min_x, min(self.bounds.max_x, listener.x)),
             max(self.bounds.min_y, min(self.bounds.max_y, listener.y)),
@@ -96,27 +91,16 @@ class WorldAudioSource:
         )
 
 
-def item_source_bounds(item: WorldItem) -> tuple[Bounds, tuple[float, ...]]:
+def item_source_bounds(item: WorldItem) -> Bounds:
     """Share nearest-point placement between continuous and item-use events."""
-    levels = occupied_elevations(item)
-    floors = tuple(float(z) for z in levels) if levels is not None else ()
-    start_x, start_y, start_z, end_x, end_y, end_z = item_bounds(item)
-    bounds = Bounds(
-        start_x,
-        start_y,
-        min(floors, default=start_z),
-        end_x,
-        end_y,
-        max(floors, default=end_z),
-    )
-    return bounds, floors
+    return Bounds(*item_bounds(item))
 
 
 def item_audio_source(item: WorldItem) -> WorldAudioSource:
     """Describe generic item placement/range even before playback resources are acquired."""
     from .item_catalog import get_item_global_properties
 
-    bounds, floors = item_source_bounds(item)
+    bounds = item_source_bounds(item)
     raw = item.params.get(
         "emitRange", get_item_global_properties(item.type)["emitRange"]
     )
@@ -130,7 +114,6 @@ def item_audio_source(item: WorldItem) -> WorldAudioSource:
         item.id,
         bounds,
         radius,
-        floors,
         carrier_id=item.carrierId,
     )
 

@@ -46,9 +46,9 @@ below describe validation scope and retained policies.
   stay ordered for each recipient. Other recipients continue independently.
   Targeted rider status rechecks membership without rebuilding shared cabin
   geometry for every passenger.
-- Generic geometry and audio no longer interpret `floorZs`. Package geometry
-  supplies served levels and moving-car placement. The elevator package owns its
-  shaft parser/support helper; there is no obsolete core import path.
+- Generic geometry and audio no longer interpret `floorZs`. Items occupy their
+  footprint across their height; elevators are World Builder structures with
+  their own stops and car placement.
 - Empty wall indexes bypass ray traversal without bypassing enclosure, floor or
   authorization decisions. Tests retain one evaluator while adding/removing
   walls and verify identical serialized plans/admissions against distant walls.
