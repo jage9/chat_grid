@@ -81,6 +81,8 @@ export const welcomeMessageSchema = z.object({
       instanceId: z.string(),
       capabilities: z.array(z.string()).optional(),
       serverVersion: z.string().optional(),
+      clientVersion: z.string().optional(),
+      minClientVersion: z.string().optional(),
       gridName: z.string().optional(),
       welcomeMessage: z.string().optional(),
       motd: z.string().optional(),
@@ -181,6 +183,8 @@ export const authRequiredSchema = z.object({
   gridName: z.string().optional(),
   welcomeMessage: z.string().optional(),
   serverVersion: z.string().optional(),
+  clientVersion: z.string().optional(),
+  minClientVersion: z.string().optional(),
   authPolicy: z
     .object({
       usernameMinLength: z.number().int().positive(),

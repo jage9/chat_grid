@@ -194,6 +194,9 @@ class AuthRequiredPacket(BasePacket):
     gridName: str | None = None
     welcomeMessage: str | None = None
     serverVersion: str | None = None
+    # The published web app build, and the oldest build this grid accepts.
+    clientVersion: str | None = None
+    minClientVersion: str | None = None
     expectedClientRevision: str | None = None
 
 

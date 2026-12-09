@@ -188,7 +188,7 @@ from .ui_metadata import (
     ITEM_MANAGEMENT_ACTION_DEFINITIONS,
     user_actions,
 )
-from .version import load_release_version
+from .version import load_release_versions
 from .grid_settings import GridSettings
 from .protocol_models.commands import GridSettingsPacket, GridSettingsResultPacket
 
@@ -470,7 +470,8 @@ class SignalingServer:
             gate=self._world_gate,
         )
         self.instance_id = str(uuid.uuid4())
-        self.server_version = load_release_version()
+        self.release = load_release_versions()
+        self.server_version = self.release.server
         self.host_origin = (
             normalize_origin(host_origin, field_name="host origin")
             if host_origin
@@ -533,7 +534,7 @@ class SignalingServer:
                     client, key
                 ),
                 consume=lambda client, budget: self._consume_rate_limit(client, budget),
-                server_version=lambda: self.server_version,
+                release=lambda: self.release,
                 events=self.world_events,
                 motd=lambda: self.motd,
             )
@@ -557,7 +558,7 @@ class SignalingServer:
                 branding=lambda: (
                     self.grid_name,
                     self.welcome_message,
-                    self.server_version,
+                    self.release,
                     self.instance_id,
                 ),
                 nickname_taken=lambda nickname, client_id: self.chat.nickname_taken(
@@ -1702,9 +1703,9 @@ class SignalingServer:
             serverInfo={
                 "instanceId": self.instance_id,
                 "capabilities": capabilities,
-                "serverVersion": self.server_version,
+                **self.release.handshake(),
                 # Cached 0.1.x pages use this key to request their first refresh.
-                "expectedClientRevision": self.server_version,
+                "expectedClientRevision": self.release.client,
                 "gridName": self.grid_name,
                 "welcomeMessage": self.welcome_message,
                 "motd": self.motd,

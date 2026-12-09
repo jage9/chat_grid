@@ -5,7 +5,7 @@ import { acceptWelcome } from './welcomeHandshake';
 const envelope = {
   type: 'welcome', id: 'joining', users: [],
   player: { id: 'joining', nickname: 'Joining', x: 0, y: 0, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' },
-  serverInfo: { instanceId: 'grid', serverVersion: '0.2.5' },
+  serverInfo: { instanceId: 'grid', serverVersion: '0.2.5', clientVersion: '0.2.4', minClientVersion: '0.2.3' },
 };
 
 describe('welcome admission', () => {
@@ -29,7 +29,7 @@ describe('welcome admission', () => {
     const acknowledge = vi.fn();
     const refresh = vi.fn(() => true);
     expect(acceptWelcome(welcomeMessageSchema.parse({ ...envelope, preflight: true }), refresh, acknowledge)).toBe(false);
-    expect(refresh).toHaveBeenCalledWith('0.2.5');
+    expect(refresh).toHaveBeenCalledWith(expect.objectContaining({ serverVersion: '0.2.5', clientVersion: '0.2.4', minClientVersion: '0.2.3' }));
     expect(acknowledge).not.toHaveBeenCalled();
   });
 });

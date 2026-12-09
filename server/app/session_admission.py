@@ -28,6 +28,7 @@ from .delivery import Delivery
 from .movement import FACING_DEGREES
 from .names import NICKNAME_MAX_LENGTH, normalize_nickname, normalize_username
 from .platform_service import PlatformService
+from .version import ReleaseVersions
 from .protocol_models.envelope import ClientPacket
 from .protocol_models.session import (
     AuthLoginPacket,
@@ -82,7 +83,7 @@ class AdmissionServices:
     now_ms: Callable[[], int]
     client_ip: Callable[[ClientConnection], str]
     auth_policy: Callable[[], Any]
-    branding: Callable[[], tuple[str, str, str, str]]
+    branding: Callable[[], tuple[str, str, ReleaseVersions, str]]
     """Grid name, welcome message, server version and instance id."""
     nickname_taken: Callable[[str, str], bool]
     refresh_permissions: Callable[[ClientConnection], object]
@@ -197,9 +198,11 @@ class SessionAdmission:
                 authPolicy=self.services.auth_policy(),
                 gridName=grid_name,
                 welcomeMessage=welcome_message,
-                serverVersion=version or None,
+                serverVersion=version.server or None,
+                clientVersion=version.client or None,
+                minClientVersion=version.min_client or None,
                 # Cached 0.1.x pages use this key to request their first refresh.
-                expectedClientRevision=version or None,
+                expectedClientRevision=version.client or None,
             ),
         )
 
@@ -564,8 +567,8 @@ class SessionAdmission:
                 users=[],
                 serverInfo={
                     "instanceId": instance_id,
-                    "serverVersion": version,
-                    "expectedClientRevision": version,
+                    **version.handshake(),
+                    "expectedClientRevision": version.client,
                 },
             ),
         )

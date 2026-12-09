@@ -208,7 +208,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `auth_required.gridName` / `auth_required.welcomeMessage`: server-owned pre-login branding values.
 - Before connecting, the browser reads those same public values from `auth/session/branding` under the grid's mount. A successful branding edit broadcasts `grid_branding` to active players. Authenticated welcome includes `serverInfo.motd` for the login announcement.
 - Shift+Z offers `grid_settings` to roles with `server.manage_settings`. An `inspect` request returns `grid_settings_result` with the current revision, values, ordered fields, constraints, and help. A `set` submits one field and its displayed revision. The grid rechecks permission and revision and validates start coordinates against the current platforms. The result supplies the accepted values or explains the denial.
-- `auth_required.serverVersion`: shared app release version used for stale-browser detection before login.
+- `auth_required.serverVersion`, `clientVersion` and `minClientVersion`: the grid's release, the web app build published with it, and the oldest web app build the grid accepts. The browser checks them before login.
 - `auth_result.authPolicy`: server auth limits echoed on auth success/failure responses.
 - `auth_result.sessionToken` is used by the client to call the instance-scoped HTTP endpoint `GET <base_path>auth/session/set` (`Authorization: Bearer <sessionToken>`, `X-Chgrid-Auth-Client: 1`) so the server can issue an instance-scoped `HttpOnly` session cookie.
 - `welcome.platforms` and `world_restored.platforms` carry the complete set of walkable rectangles. Records have a stable `id`, `name`, signed inclusive `startX`, `startY`, `endX`, `endY`, and one elevation `z`. The server sends `platform_upsert` and `platform_remove` for live changes.
@@ -231,7 +231,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `welcome.player`: server-assigned spawn/current self position at connect time.
 - `welcome.serverInfo`: server process identity/version metadata:
   - `instanceId`: unique id generated at server startup
-  - `serverVersion`: shared app release version used for stale-browser detection and connect/reconnect messaging
+  - `serverVersion`, `clientVersion`, `minClientVersion`: the same three release numbers, used for the stale-browser check and connect/reconnect messaging
   - `gridName`: server-owned user-facing grid name
   - `welcomeMessage`: server-owned pre-login welcome string
 - `welcome.uiDefinitions` supplies shared editor definitions.
@@ -296,7 +296,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - After reconnect, if `welcome.serverInfo.instanceId` changed, client announces `Server restarted.`
 - Client emits `Connected to server. Version <version>.` on initial `welcome` and
   `Reconnected to server. Version <version>.` after reconnect. On initial login, the connection notice and any message of the day appear on separate lines in a single live-region update. Each has its own history entry. Players can read the current message again with `/motd`.
-- If `auth_required.serverVersion` or `welcome.serverInfo.serverVersion` differs from the browser release, the browser tries one cache-busted reload for that version. The grid also sends `expectedClientRevision` as an alias of `serverVersion` so cached 0.1.x pages can pick up the upgrade.
+- The browser compares its own build, compiled into the bundle, numerically with `minClientVersion` (so 0.3.10 is newer than 0.3.9). Only a build below the minimum reloads, once and cache-busted, to `clientVersion`. If that reload still loads an old build, the browser stops joining and asks the player to reload or clear the cache instead of looping. A newer server release or a newer published web app doesn't force a reload. The grid also sends `expectedClientRevision` set to `clientVersion` so cached 0.1.x pages can pick up the upgrade.
 
 ## Ambiance regions
 

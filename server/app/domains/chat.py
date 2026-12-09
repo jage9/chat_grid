@@ -11,6 +11,7 @@ import re
 import signal
 import time
 
+from ..version import ReleaseVersions, describe_release
 from ..world_events import WorldEvent, WorldEvents
 from ..auth_service import AuthService
 from ..chat_submission import parse_chat_submission
@@ -47,7 +48,7 @@ class ChatServices:
     reserved: Callable[[], Iterable[ClientConnection]]
     has_permission: Callable[[ClientConnection, str], bool]
     consume: Callable[[ClientConnection, RateLimitName], bool]
-    server_version: Callable[[], str]
+    release: Callable[[], ReleaseVersions]
     motd: Callable[[], str]
     events: WorldEvents
 
@@ -342,9 +343,7 @@ class ChatDomain:
             return True
         replies = {
             "up": lambda: f"Server uptime: {self.uptime()}",
-            "version": lambda: (
-                f"Server version: {services.server_version() or 'unknown'}"
-            ),
+            "version": lambda: describe_release(services.release()),
             "motd": lambda: services.motd() or "No message of the day is set.",
         }
         if command in replies:

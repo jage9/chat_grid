@@ -98,7 +98,7 @@ import { createItemActionRequests } from './items/itemActionRequests';
 import { createWorldReadouts, presentArrival } from './input/worldReadouts';
 import { getUserActions } from './input/userActions';
 import { loadGridBranding } from './session/gridBranding';
-import { versionRefreshTarget } from './session/releaseVersion';
+import { clientUpdateTarget, type ReleaseInfo } from './session/releaseVersion';
 import { createAuthController } from './session/authController';
 import { createMicrophoneCapture } from './session/microphoneCapture';
 import { runConnectFlow, runDisconnectFlow, type ConnectFlowDeps } from './session/connectionFlow';
@@ -128,9 +128,8 @@ const HEARTBEAT_INTERVAL_MS = 10_000;
 const AUTH_POLICY_STORAGE_KEY = 'chgridAuthPolicy';
 
 declare global {
-  interface Window {
-    CHGRID_VERSION?: string;
-  }
+  /** This bundle's web app build, fixed when it is compiled (see vite.config.ts). */
+  const __CHGRID_CLIENT_BUILD__: string;
 }
 
 type Dom = {
@@ -300,7 +299,8 @@ function announceMenuEntry(title: string, firstOption: string): void {
   audio.sfxUiBlip();
 }
 
-const APP_VERSION = String(window.CHGRID_VERSION ?? '').trim();
+// The build this bundle was compiled as, not version.js, which may be cached or newer.
+const APP_VERSION = __CHGRID_CLIENT_BUILD__;
 dom.appVersion.textContent = APP_VERSION
   ? `Another AI experiment with Jage. Version ${APP_VERSION}`
   : 'Another AI experiment with Jage. Version unknown';
@@ -1128,13 +1128,18 @@ function reloadClientForVersion(versionToken: string): void {
   window.location.replace(nextUrl.toString());
 }
 
-/** Schedule a cache-busted reload when the grid reports a different release. */
-function refreshClientIfVersionDiffers(reportedVersion?: string): boolean {
+/** Schedule a cache-busted reload when this build is older than the grid accepts; true stops joining. */
+function refreshClientIfVersionDiffers(info: ReleaseInfo): boolean {
   if (reloadScheduledForVersionMismatch) return true;
-  const version = versionRefreshTarget(APP_VERSION, reportedVersion, window.location.search);
+  const version = clientUpdateTarget(APP_VERSION, info, window.location.search);
   if (!version) return false;
   reloadScheduledForVersionMismatch = true;
-  pushChatMessage(`Server is running version ${version}. Reloading client...`);
+  if (version === 'failed') {
+    pushChatMessage(`This web app is version ${APP_VERSION}, and the grid needs ${info.minClientVersion} or newer. `
+      + 'Reload the page, or clear the browser cache if this message returns.');
+    return true;
+  }
+  pushChatMessage(`The grid needs web app version ${info.minClientVersion} or newer. Loading ${version}...`);
   window.setTimeout(() => reloadClientForVersion(version), 50);
   return true;
 }
@@ -1578,7 +1583,7 @@ function sendAuthRequest(): void {
 /** Handles server auth-required prompts prior to world welcome. */
 function handleAuthRequired(message: Extract<IncomingMessage, { type: 'auth_required' }>): void {
   applyGridName(message.gridName);
-  if (refreshClientIfVersionDiffers(message.serverVersion)) return;
+  if (refreshClientIfVersionDiffers(message)) return;
   authController.handleAuthRequired(message);
 }
 
@@ -1951,9 +1956,10 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
     voiceMutes.setScope(signalingUrl, authController.getAuthUserId());
     const incomingInstanceId = String(message.serverInfo?.instanceId ?? '').trim() || null;
     const incomingServerVersion = String(message.serverInfo?.serverVersion ?? '').trim() || 'unknown';
-    connectedAnnouncement = reconnectInFlight
-      ? `Reconnected to server. Version ${incomingServerVersion}.`
-      : `Connected to server. Version ${incomingServerVersion}.`;
+    // Name the web app's build too when it isn't the grid's release.
+    const versions = APP_VERSION && APP_VERSION !== incomingServerVersion
+      ? `Server version ${incomingServerVersion}, web app ${APP_VERSION}.` : `Version ${incomingServerVersion}.`;
+    connectedAnnouncement = `${reconnectInFlight ? 'Reconnected' : 'Connected'} to server. ${versions}`;
     playSelfLoginSound = !reconnectInFlight;
     if (activeServerInstanceId && incomingInstanceId && activeServerInstanceId !== incomingInstanceId) {
       restartAnnouncement = 'Server restarted.';
