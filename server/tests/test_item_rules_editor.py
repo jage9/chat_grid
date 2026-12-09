@@ -352,6 +352,36 @@ async def test_switch_setting_offers_the_items_own_settings(world: World):
     assert editor.row("Turn").label == "Turn, flip"
 
 
+async def test_holding_a_specific_item_offers_the_item_list(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    gate = place(world, owner)
+    far, near, badge = (place(world, owner) for _ in range(3))
+    for item, title, x in ((far, "Far key", 30), (near, "Near key", 22)):
+        item.title, item.x = title, x
+    badge.title, badge.carrierId = "Badge", owner.id
+    editor = Editor(world, owner, gate)
+    await editor.open()
+    await editor.choose("Add rule")
+    await editor.choose("Add condition")
+    while not editor.row("Kind").label.endswith("Holding"):
+        await editor.adjust("Kind", "next")
+    assert editor.row("Tag").label == "Tag"
+    await editor.adjust("Match", "next")
+    choices = await editor.choose("Item")
+    labels = [r.label for r in choices.view.rows]
+    # What you hold comes first, then the item list, nearest first.
+    assert labels[0] == "Badge, held by you"
+    assert labels.index(
+        "Near key, 2 squares directly east, 22, 20, 0, Ground floor"
+    ) < labels.index("Far key, 10 squares directly east, 30, 20, 0, Ground floor")
+    chosen = await editor.choose("Near key")
+    assert (
+        chosen.message == "Near key, 2 squares directly east, 22, 20, 0, Ground floor"
+    )
+    assert editor.row("Item").label == "Item, Near key"
+    assert gate.params["rules"] == []
+
+
 async def test_parts_and_variables_move_from_their_actions_menu(world: World):
     owner = world.join("Owner", x=20, y=20)
     item = place(world, owner)

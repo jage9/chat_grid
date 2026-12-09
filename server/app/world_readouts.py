@@ -161,6 +161,30 @@ def entry(
     )
 
 
+def item_list(
+    server: SignalingServer, actor: ClientConnection
+) -> list[WorldReadoutEntry]:
+    """The item list: every item not being held, nearest first."""
+    candidates = sorted(
+        locatable_items(actor, server.items.values()),
+        key=lambda target: distance_squared(actor, target),
+    )
+    return [entry(server, actor, "item", key, x, y, z) for key, x, y, z in candidates]
+
+
+def item_choices(
+    server: SignalingServer, actor: ClientConnection
+) -> list[dict[str, str]]:
+    """Items to choose from: what the person holds, then the item list."""
+    held = [
+        {"id": item.id, "label": f"{item.title}, held by you"}
+        for item in server.item_service.find_carried_items(actor.id)
+    ]
+    return held + [
+        {"id": row.id, "label": row.description} for row in item_list(server, actor)
+    ]
+
+
 def _world_issues(server: SignalingServer) -> list[str]:
     geometry = server.platform_service
     inclines = server.incline_service
@@ -220,13 +244,7 @@ def readout(
             for person in sorted(people, key=lambda p: (p.nickname.casefold(), p.id))
         ]
     elif packet.kind == "items":
-        candidates = sorted(
-            locatable_items(actor, server.items.values()),
-            key=lambda target: distance_squared(actor, target),
-        )
-        result.entries = [
-            entry(server, actor, "item", key, x, y, z) for key, x, y, z in candidates
-        ]
+        result.entries = item_list(server, actor)
     elif packet.kind == "people":
         names = [actor.nickname] + [
             p.nickname

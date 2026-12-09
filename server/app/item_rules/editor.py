@@ -304,6 +304,8 @@ class RulesEditor:
         if state is None or state.get("itemId") != item.id:
             state = {"itemId": item.id, "rule": None, "variables": None}
             client.rules_editor = state
+        # Choices such as the item list are offered from where this person is.
+        state["client"] = client
         return state
 
     def _rule(self, state: dict[str, Any]) -> dict[str, Any]:
@@ -606,7 +608,7 @@ class RulesEditor:
                 )
             )
         args = part.get("args", {})
-        for field in self._arg_fields(item, kind, args):
+        for field in self._arg_fields(item, kind, args, state):
             rows.append(
                 self._field_row(
                     f"arg:{field['id']}",
@@ -637,9 +639,12 @@ class RulesEditor:
         )
         return ItemInteractionResult(view=view, message=text)
 
-    @staticmethod
     def _arg_fields(
-        item: WorldItem, kind: RuleKind | None, args: dict[str, Any]
+        self,
+        item: WorldItem,
+        kind: RuleKind | None,
+        args: dict[str, Any],
+        state: dict[str, Any],
     ) -> list[dict[str, Any]]:
         """The kind's visible fields, with choices that depend on the item filled in."""
         if kind is None:
@@ -650,6 +655,12 @@ class RulesEditor:
                 continue
             if field.get("choicesFrom") == "switches":
                 field = {**field, "valueType": "list", "options": switch_fields(item)}
+            elif field.get("choicesFrom") == "items":
+                field = {
+                    **field,
+                    "valueType": "list",
+                    "options": self.runtime.host.item_choices(state["client"]),
+                }
             fields.append(field)
         return fields
 
@@ -994,7 +1005,7 @@ class RulesEditor:
         arg_meta = next(
             (
                 f
-                for f in self._arg_fields(item, kind, part.get("args", {}))
+                for f in self._arg_fields(item, kind, part.get("args", {}), state)
                 if f["id"] == arg
             ),
             None,
@@ -1137,6 +1148,9 @@ class RulesEditor:
         shown = display_value(current, meta) if current is not None else ""
         if meta.get("valueType") == "sound":
             shown = self.sound_name(shown) if shown else "none"
+        if meta.get("choicesFrom") == "items" and current:
+            chosen = self.runtime.items.get(str(current))
+            shown = chosen.title if chosen else "a removed item"
         label = (
             f"{meta.get('label', row_id)}, {shown}"
             if shown != ""
