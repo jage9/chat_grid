@@ -13,6 +13,8 @@ from collections.abc import Callable
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
+from ..ordered_list import can_move
+from ..ordered_list import move as shift
 from ..choice_list import join_choices
 from ..item_editor import _visible, switch_fields
 from ..item_text import TEMPLATE_VARIABLES
@@ -165,7 +167,8 @@ def ordered(
     """Give an ordered list's entry its actions menu: move up, move down, remove."""
     menu = list(before)
     name, data = move
-    if index > 0:
+    moves = can_move(index, count)
+    if "earlier" in moves:
         menu.append(
             row(
                 "up",
@@ -174,7 +177,7 @@ def ordered(
                 act(name, direction="up", **data),
             )
         )
-    if index + 1 < count:
+    if "later" in moves:
         menu.append(
             row(
                 "down",
@@ -190,6 +193,11 @@ def ordered(
         for item in (*menu, remove)
     ]
     return entry
+
+
+def _direction(data: dict) -> str:
+    """The move a menu entry asks for: up is earlier, anything else later."""
+    return "up" if data.get("direction") == "up" else "down"
 
 
 def describe(part: dict[str, Any], name: Callable[[str], str] = str) -> str:
@@ -487,11 +495,8 @@ class RulesEditor:
 
     async def _do_move(self, client, item, state, data, value) -> ItemInteractionResult:
         index, _ = self._stored(item, data.get("rule", ""))
-        target = index - 1 if data.get("direction") == "up" else index + 1
         rules = deepcopy(item.params["rules"])
-        if not 0 <= target < len(rules):
-            raise ValueError("The rule cannot move further.")
-        rules.insert(target, rules.pop(index))
+        target = shift(rules, index, _direction(data), "The rule cannot move further.")
         await self._commit(client, item, {"rules": rules})
         view = self._list_view(client, item)
         view.focus = f"rule:{rules[target]['id']}"
@@ -772,10 +777,7 @@ class RulesEditor:
     ) -> ItemInteractionResult:
         section, index, _ = self._part(state, data)
         parts = self._rule(state)[section]
-        target = index - 1 if data.get("direction") == "up" else index + 1
-        if not 0 <= target < len(parts):
-            raise ValueError("It cannot move further.")
-        parts.insert(target, parts.pop(index))
+        target = shift(parts, index, _direction(data))
         return self._rule_result(
             item, state, message=f"Moved to {target + 1}.", focus=f"{section}:{target}"
         )

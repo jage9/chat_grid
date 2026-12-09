@@ -15,6 +15,7 @@ import uuid
 
 from .protocol_models.common import COORDINATE_LIMIT
 from .protocol_models.spaces import MAX_ELEVATOR_STOPS, Elevator, ElevatorStop
+from .ordered_list import can_move, entry_actions, entry_index, move, number_actions
 from .property_controls import resolve_adjustment, stepped_number
 
 if TYPE_CHECKING:
@@ -64,11 +65,7 @@ def menu(
                 name=axis.upper(),
                 value=value,
                 displayValue=str(value),
-                edit=f"{axis}:set",
-                left=f"{axis}:previous",
-                right=f"{axis}:next",
-                pageUp=f"{axis}:pageUp",
-                pageDown=f"{axis}:pageDown",
+                **number_actions(axis),
             )
         row(
             "bypass",
@@ -77,9 +74,10 @@ def menu(
             if stop.bypass
             else "Make this stop a waypoint the car passes without stopping.",
         )
-        if index:
+        moves = can_move(index, len(stops))
+        if "earlier" in moves:
             row("earlier", "Move earlier", "Visit this stop before the previous one.")
-        if index + 1 < len(stops):
+        if "later" in moves:
             row("later", "Move later", "Visit this stop after the next one.")
         row("remove", "Remove stop", "Remove this stop from the route.")
     for entry in rows:
@@ -101,25 +99,22 @@ def menu(
                     )
                 )
             index = int(selected)
-            for action, label in (
-                ("bypass", "Serve" if stops[index].bypass else "Bypass"),
-                ("earlier", "Move earlier"),
-                ("later", "Move later"),
-                ("remove", "Remove stop"),
-            ):
-                if action == "earlier" and not index:
-                    continue
-                if action == "later" and index + 1 >= len(stops):
-                    continue
-                actions.append(
-                    dict(
-                        id=action,
-                        label=label,
-                        tooltip=label,
-                        page=selected,
-                        action=action,
-                    )
+            actions.extend(
+                entry_actions(
+                    index,
+                    len(stops),
+                    selected,
+                    (
+                        (action, label, label)
+                        for action, label in (
+                            ("bypass", "Serve" if stops[index].bypass else "Bypass"),
+                            ("earlier", "Move earlier"),
+                            ("later", "Move later"),
+                            ("remove", "Remove stop"),
+                        )
+                    ),
                 )
+            )
         elif page == "chain":
             actions.append(
                 dict(
@@ -169,11 +164,7 @@ def change(
         stops.pop(index)
         return stops, "chain"
     if action in {"earlier", "later"}:
-        target = index + (-1 if action == "earlier" else 1)
-        if not 0 <= target < len(stops):
-            raise ValueError("It cannot move further.")
-        stops.insert(target, stops.pop(index))
-        return stops, str(target)
+        return stops, str(move(stops, index, action))
     if action == "bypass":
         stop.bypass = not stop.bypass
         return stops, page
@@ -213,9 +204,7 @@ def parked(elevator: Elevator, stops: list[ElevatorStop]) -> str:
 
 
 def _index(stops: list[ElevatorStop], page: str) -> int:
-    if not page.isascii() or not page.isdecimal() or int(page) >= len(stops):
-        raise ValueError("This stop is no longer available.")
-    return int(page)
+    return entry_index(page, len(stops), "This stop is no longer available.")
 
 
 async def _apply(
