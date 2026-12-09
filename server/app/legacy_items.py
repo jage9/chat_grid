@@ -123,6 +123,8 @@ def _teleporter(old: dict[str, Any]) -> dict[str, Any]:
     params = _base("teleporter", old)
     params.update({key: deepcopy(old[key]) for key in PARAM_KEYS if key in old})
     params["ruleVariables"][0]["initial"] = str(old.get("destination", "0, 0, 0"))
+    # Old teleporters faded; only new ones travel.
+    params["rules"][0]["actions"][0]["args"]["style"] = "fade"
     # Use text becomes the rule's wording; others hear it across the grid, as
     # before, unless it was kept to a region.
     says = [a for a in params["rules"][0]["actions"] if a["kind"] == "say"]

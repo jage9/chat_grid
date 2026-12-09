@@ -377,7 +377,7 @@ KINDS = (
                 ),
                 "valueType": "list",
                 "options": ["fade", "travel"],
-                "default": "fade",
+                "default": "travel",
             },
         ),
         describe=lambda args: f"teleport to {args['destination']}",
