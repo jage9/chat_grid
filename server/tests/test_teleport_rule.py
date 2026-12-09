@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from app.item_rules.model import set_shown_variable
+from app.item_rules.model import set_shown_variable, validate_rules
 from app.item_service import ItemService
 from app.models import BroadcastChatMessagePacket, TeleportTransitionPacket
 from app.world_readouts import _world_issues
@@ -82,6 +82,8 @@ def test_saved_teleporters_load_as_the_teleporter_preset(tmp_path: Path):
     assert gate.params["ruleVariables"][0]["initial"] == "7, 8, 0"
     assert gate.params["emitVolume"] == 40
     assert "useTextSelf" not in gate.params
+    # Old teleporters faded, and keep doing so.
+    assert gate.params["rules"][0]["actions"][0]["args"]["style"] == "fade"
     teleport = gate.params["rules"][0]
     assert [
         (part["kind"], part["args"].get("text"), part["args"].get("where"))
@@ -93,13 +95,14 @@ def test_saved_teleporters_load_as_the_teleporter_preset(tmp_path: Path):
     ]
 
 
-async def test_travel_style_moves_along_the_route_like_a_list_teleport(world: World):
+async def test_new_teleporters_travel_along_the_route_like_a_list_teleport(
+    world: World,
+):
     builder = world.join("Builder", x=20, y=20)
     item = world.server.items[
         (await add(world, builder, "widget", "teleporter")).itemId
     ]
     set_shown_variable(item, "destination", "20, 30, 0")
-    item.params["rules"][0]["actions"][0]["args"]["style"] = "travel"
 
     await use(world, builder, item.id)
 
@@ -124,3 +127,19 @@ def test_world_issues_check_destinations_their_variables_resolve(world: World):
     assert issues == [
         "Gate, rule 1: the teleport destination somewhere is not x, y, z."
     ]
+
+
+def test_a_new_teleport_action_travels_and_a_saved_fade_stays():
+    new, saved = validate_rules(
+        [
+            {"id": "a", "when": {"kind": "used"}, "actions": [{"kind": "teleport"}]},
+            {
+                "id": "b",
+                "when": {"kind": "used"},
+                "actions": [{"kind": "teleport", "args": {"style": "fade"}}],
+            },
+        ]
+    )
+
+    assert new["actions"][0]["args"]["style"] == "travel"
+    assert saved["actions"][0]["args"]["style"] == "fade"
