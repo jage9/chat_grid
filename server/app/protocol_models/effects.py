@@ -20,6 +20,8 @@ class EffectEditorPacket(BasePacket):
     page: str = Field(default="chain", max_length=20)
     action: str = Field(default="", max_length=40)
     value: FiniteFloat | None = None
+    # A text row's typed value, such as an elevator stop's name.
+    text: str | None = Field(default=None, max_length=200)
     revision: str = Field(default="", max_length=128)
     voice: list[EffectStage] = Field(default_factory=list, max_length=12)
 

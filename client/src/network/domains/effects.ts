@@ -7,8 +7,9 @@ export const effectEditorResult = z.object({
   page: z.string(), title: z.string(), revision: z.string(), chain: z.array(effectStageSchema),
   rows: z.array(z.object({ id: z.string(), label: z.string(), tooltip: z.string(),
     contextActions: z.array(z.object({ id: z.string(), label: z.string(), tooltip: z.string(), page: z.string().optional(), action: z.string().optional() })).optional(),
-    valueType: z.literal('number').optional(), displayValue: z.string().optional(),
-    name: z.string().optional(), value: z.number().optional(), edit: z.string().optional(),
+    valueType: z.enum(['number', 'text']).optional(), displayValue: z.string().optional(),
+    name: z.string().optional(), value: z.union([z.number(), z.string()]).optional(), edit: z.string().optional(),
+    maxLength: z.number().int().optional(),
     range: z.object({ min: z.number(), max: z.number(), step: z.number() }).optional(),
     left: z.string().optional(), right: z.string().optional(), pageUp: z.string().optional(), pageDown: z.string().optional() })),
 });

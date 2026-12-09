@@ -55,6 +55,17 @@ def menu(
     else:
         index = _index(stops, page)
         stop = stops[index]
+        row(
+            "name",
+            f"Name, {stop.name or 'none'}",
+            "Announce this stop by a name such as Lobby. Leave it empty to use the floor's name.",
+            valueType="text",
+            name="Name",
+            value=stop.name,
+            displayValue=stop.name or "none",
+            maxLength=60,
+            edit="name:set",
+        )
         for axis in AXES:
             value = getattr(stop, axis)
             row(
@@ -133,7 +144,7 @@ def change(
     elevator: Elevator,
     page: str,
     action: str,
-    value: float | None,
+    value: float | str | None,
     here: tuple[int, int, int],
 ) -> tuple[list[ElevatorStop], str]:
     """Recheck the offered action and return the new stops and page."""
@@ -168,6 +179,11 @@ def change(
     if action == "bypass":
         stop.bypass = not stop.bypass
         return stops, page
+    if action == "name:set":
+        if not isinstance(value, str):
+            raise ValueError("Enter a name, or leave it empty.")
+        stop.name = value.strip()[:60]
+        return stops, page
     axis, _, operation = action.partition(":")
     if axis not in AXES or operation not in {
         "set",
@@ -179,7 +195,7 @@ def change(
         raise ValueError("That stop action is no longer available.")
     current = getattr(stop, axis)
     if operation == "set":
-        if value is None:
+        if not isinstance(value, (int, float)):
             raise ValueError("Enter a whole number.")
         if value != int(value):
             raise ValueError("Enter a whole number.")
@@ -216,8 +232,9 @@ async def _apply(
     """Apply one action, returning the stored elevator and the page to show."""
     from .elevator_authoring import candidate
 
+    value = packet.text if packet.action == "name:set" else packet.value
     stops, page = change(
-        elevator, packet.page, packet.action, packet.value, (actor.x, actor.y, actor.z)
+        elevator, packet.page, packet.action, value, (actor.x, actor.y, actor.z)
     )
     if not packet.action or packet.action.startswith("open:"):
         return elevator, page

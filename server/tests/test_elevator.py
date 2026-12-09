@@ -986,6 +986,7 @@ async def test_the_stop_editor_builds_a_route_in_order(world):
     opened = await edit_stops(world, builder, car, action="open:2")
     assert opened.title == "Stop 3"
     assert [r["id"] for r in opened.rows] == [
+        "name",
         "x",
         "y",
         "z",
@@ -997,7 +998,7 @@ async def test_the_stop_editor_builds_a_route_in_order(world):
     assert moved.page == "1"
     await edit_stops(world, builder, car, page="1", action="y:next")
     typed = await edit_stops(world, builder, car, page="1", action="z:set", value=5)
-    assert [r["label"] for r in typed.rows][:3] == ["X, 16", "Y, 11", "Z, 5"]
+    assert [r["label"] for r in typed.rows][1:4] == ["X, 16", "Y, 11", "Z, 5"]
     car = current(world, car)
     assert [(s.x, s.y, s.z) for s in car.stops] == [
         (10, 10, 0),
@@ -1008,7 +1009,7 @@ async def test_the_stop_editor_builds_a_route_in_order(world):
 
     # Bypass makes it a waypoint: still on the route, never offered.
     bypassed = await edit_stops(world, builder, car, page="1", action="bypass")
-    assert bypassed.rows[3]["label"] == "Serve"
+    assert bypassed.rows[4]["label"] == "Serve"
     car = current(world, car)
     assert car.stops[1].bypass and len(car.served) == 2
     options = runtime_of(world).destination_controls(car)["options"]
@@ -1132,3 +1133,83 @@ async def test_a_car_parked_on_a_waypoint_still_answers_a_call(world, instant):
     assert last_result(world, caller).message == "You call Elevator."
     await asyncio.gather(*monkey._tasks.values(), return_exceptions=True)
     assert current(world, car).landingStopId == "s0"
+
+
+async def name_stop(world, builder, car, page: str, text: str):
+    from app.builder_authoring import revision
+
+    await world.server._handle_message(
+        builder,
+        json.dumps(
+            {
+                "type": "effect_editor",
+                "requestId": "n",
+                "target": "elevator_stops",
+                "targetId": car.id,
+                "page": page,
+                "action": "name:set",
+                "text": text,
+                "revision": revision(current(world, car)),
+            }
+        ),
+    )
+    return last_editor_result(world, builder)
+
+
+async def test_named_stops_are_announced_and_kept(make_world, tmp_path, no_cycle):
+    world = make_world(state_file=tmp_path / "items.json")
+    builder = world.join("Builder", x=0, y=0, z=0)
+    # Two stops on one floor, and one above.
+    car = route(world, (10, 10, 0), (14, 10, 0), (14, 10, 40))
+    named = await name_stop(world, builder, car, "0", "  West Entrance ")
+    assert named.ok and named.rows[0]["label"] == "Name, West Entrance"
+    await name_stop(world, builder, car, "1", "Food Court")
+    car = current(world, car)
+    assert [s.name for s in car.stops] == ["West Entrance", "Food Court", ""]
+    listed = await edit_stops(world, builder, car)
+    assert listed.rows[0]["label"] == "1. West Entrance, 10, 10, 0"
+    assert listed.rows[1]["label"] == "2. Food Court, 14, 10, 0"
+    runtime = runtime_of(world)
+    labels = [o["label"] for o in runtime.destination_controls(car)["options"]]
+    assert labels[0] == "Food Court, 14, 10, 0, forward"
+    assert not labels[1].startswith("Food Court")  # unnamed: the floor's name
+    assert runtime.status(car) == "Elevator is on West Entrance, door closed."
+
+    # Arrival announces the name; renaming is allowed while a rider is aboard.
+    rider = world.join("Rider", x=10, y=10, z=0)
+    set_elevator_membership(rider, car.id)
+    renamed = await name_stop(world, builder, car, "1", "Market")
+    assert renamed.ok and not renamed.message
+    moved = await edit_stops(world, builder, car, page="1", action="z:next")
+    assert moved.message.startswith("Stops can only be changed")
+    car = current(world, car)
+    car = world.server.elevator_service.elevators[car.id] = car.model_copy(
+        update={"landingStopId": "s1"}
+    )
+    await runtime._announce_arrival(car)
+    arrival = world.transport.last_packet_of_type(rider, ElevatorStatusPacket)
+    assert arrival.message == "Elevator arrives on Market. The door opens."
+    set_elevator_membership(rider, None)
+
+    # Names follow their stops through reorder, a route shift, clearing and a restart.
+    await edit_stops(world, builder, car, page="1", action="earlier")
+    from app.elevator_authoring import set_field
+
+    shifted = set_field(current(world, car), "x", 20)
+    world.server.elevator_service.update(
+        car.id, {"stops": [s.model_dump() for s in shifted.stops]}
+    )
+    await name_stop(world, builder, car, "2", "")
+    car = current(world, car)
+    assert [(s.name, s.x) for s in car.stops] == [
+        ("Market", 20),
+        ("West Entrance", 16),
+        ("", 20),
+    ]
+    world.server.elevator_service.save_state()
+    loaded = make_world(state_file=tmp_path / "items.json").server.elevator_service
+    assert [s.name for s in loaded.elevators[car.id].stops] == [
+        "Market",
+        "West Entrance",
+        "",
+    ]
