@@ -249,10 +249,18 @@
           },
           "actions": [
             {
-              "kind": "roll",
+              "kind": "say",
               "args": {
-                "count": "{var:number}",
-                "sides": "{var:sides}"
+                "text": "You roll {item}.",
+                "who": "actor"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "{actor} rolls {item}.",
+                "who": "others",
+                "where": "nearby"
               }
             },
             {
@@ -262,16 +270,23 @@
               }
             },
             {
+              "kind": "roll",
+              "args": {
+                "count": "{var:number}",
+                "sides": "{var:sides}"
+              }
+            },
+            {
               "kind": "say",
               "args": {
-                "text": "You rolled {item}: {result}.",
+                "text": "{result}.",
                 "who": "actor"
               }
             },
             {
               "kind": "say",
               "args": {
-                "text": "{actor} rolled {item}: {result}.",
+                "text": "{result}.",
                 "who": "others",
                 "where": "nearby"
               }
