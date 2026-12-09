@@ -277,6 +277,7 @@ test('Choose asks the person using the item, reads the answer, and Escape stops 
   expect((await app.spoken()).filter(line => /^You said (yes|no)$/.test(line))).toEqual(['You said no']);
   expect(app.sent('item_interaction').map(packet => (packet.action as { id: string }).id).filter(id => id.startsWith('prompt.')))
     .toEqual(['prompt.answer', 'prompt.cancel']);
+  await deleteItem(builder, 'widget');
   await step(builder, app, 'ArrowLeft');
   await step(builder, app, 'ArrowLeft');
   expect(app.errors).toEqual([]);
