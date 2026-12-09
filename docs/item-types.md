@@ -347,6 +347,5 @@ and the shared interaction capability for opening read/write views. Their
 message IDs, stale-content checks, trimming rules and length limits remain owned
 by the whiteboard package.
 
-A rule's **Teleport** action reuses the shared landing checks and transition.
 The optional listening waypoint demonstrates this with a listener-specific readout
 of one public playlist shared by several waypoints. [Listening waypoint example](examples/listening-waypoint/README.md)

@@ -261,7 +261,7 @@ asyncio.run(run())
     run_installed_example(tmp_path, "item-type-sample", "counter", script)
 
 
-def test_installed_waypoints_follow_one_authorized_source_and_travel(tmp_path):
+def test_installed_waypoints_follow_one_authorized_source(tmp_path):
     run_installed_example(
         tmp_path,
         "listening-waypoint",
@@ -272,7 +272,6 @@ def test_installed_waypoints_follow_one_authorized_source_and_travel(tmp_path):
 
 async def exercise_waypoints():
     """Run against the temporary installed package in its own Python process."""
-    import asyncio
     import json
     from app.delivery import RecordingTransport
     from app.models import ItemActionResultPacket
@@ -352,24 +351,5 @@ async def exercise_waypoints():
     await send(source, "item_delete")
     assert "No linked playlist" in (await send(receiver, "item_secondary_use")).message
 
-    # The same authored destination goes through normal syntax, landing and transition checks.
-    changed = await send(
-        receiver,
-        "item_update",
-        fieldEdit=dict(
-            field="destination",
-            operation="set",
-            value="  +023, 24, 0 ",
-            expectedVersion=receiver.version,
-        ),
-    )
-    assert changed.ok and receiver.params["destination"] == "23, 24, 0"
-    server.platform_service.platforms["ground"].teleportable = False
-    assert not (await send(receiver, "item_use")).ok
-    server.platform_service.platforms["ground"].teleportable = True
-    server.item_runtime.teleport._sleep = lambda delay: asyncio.sleep(0)
-    assert (await send(receiver, "item_use")).ok
-    await asyncio.gather(*tuple(server.item_runtime.teleport._tasks.values()))
-    assert (actor.x, actor.y, actor.z) == (23, 24, 0)
     await server.item_runtime.dispose()
     server.auth_service.close()
