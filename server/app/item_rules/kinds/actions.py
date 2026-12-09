@@ -7,6 +7,15 @@ import random
 
 from ...choice_list import split_choices
 from ..registry import Args, RuleContext, RuleKind
+from ..prompts import (
+    MAX_ANSWER_LENGTH,
+    MAX_CHOICES,
+    NUMBER_LIMIT,
+    MIN_STEP,
+    number_answer,
+    number_limits,
+    text_answer,
+)
 from ..selection import choose
 
 MAX_WAIT_SECONDS = 30
@@ -46,7 +55,54 @@ async def _switch(ctx: RuleContext, args: Args) -> str | None:
 
 async def _wait(ctx: RuleContext, args: Args) -> None:
     if ctx.pause is not None:
-        await ctx.pause(float(args["seconds"]))
+        await ctx.pause(ctx.engine.sleep(float(args["seconds"])))
+    return None
+
+
+NOT_ANSWERED = "no answer came, so the rule stopped."
+
+
+async def _choose(ctx: RuleContext, args: Args) -> str | None:
+    choices = _choices(ctx.engine.render(ctx, args["choices"], limit=MAX_CHOICES_TEXT))
+    if not choices:
+        return "there are no choices."
+    answer = await ctx.engine.prompts.choose(
+        ctx,
+        ctx.engine.render(ctx, args["prompt"]) or "Choose one.",
+        choices[:MAX_CHOICES],
+        ctx.engine.render(ctx, args["default"]).strip(),
+    )
+    if answer is None:
+        return NOT_ANSWERED
+    ctx.values["result"] = answer
+    return None
+
+
+def _bound(ctx: RuleContext, raw: object) -> float | None:
+    text = ctx.engine.render(ctx, str(raw)).strip()
+    return float(text) if text else None
+
+
+async def _ask(ctx: RuleContext, args: Args) -> str | None:
+    prompt = ctx.engine.render(ctx, args["prompt"]) or "Answer."
+    if args["answer"] == "number":
+        try:
+            minimum, maximum, step = (
+                _bound(ctx, args[key]) for key in ("minimum", "maximum", "step")
+            )
+        except ValueError:
+            return "a limit is not a number."
+        if problem := number_limits(minimum, maximum, step):
+            return problem[0].lower() + problem[1:]
+        accept = number_answer(minimum, maximum, step)
+        length = 40
+    else:
+        low, length = args["min_length"], max(args["min_length"], args["max_length"])
+        accept = text_answer(low, length)
+    answer = await ctx.engine.prompts.ask(ctx, prompt, accept, length)
+    if answer is None:
+        return NOT_ANSWERED
+    ctx.values["result"] = answer
     return None
 
 
@@ -389,6 +445,141 @@ KINDS = (
         ),
         describe=lambda args: f"teleport to {args['destination']}",
         run=_teleport,
+    ),
+    RuleKind(
+        kind="choose",
+        role="action",
+        label="Choose",
+        help=(
+            "Ask the person who caused the rule to choose one answer from a list, "
+            "such as yes, no. Later actions read it as {result}. If they close the "
+            "question, walk away or don't answer, the rule stops."
+        ),
+        needs_actor=True,
+        stops_rule=True,
+        fields=(
+            {
+                "id": "prompt",
+                "variables": True,
+                "label": "Question",
+                "tooltip": "What the person is asked. Placeholders are filled in.",
+                "valueType": "text",
+                "maxLength": 200,
+                "default": "",
+            },
+            {
+                "id": "choices",
+                "variables": True,
+                "label": "Choices",
+                "tooltip": "Answers separated by commas, up to {MAX_CHOICES}. Quote an answer that has a comma.",
+                "valueType": "text",
+                "maxLength": 255,
+                "default": "yes, no",
+            },
+            {
+                "id": "default",
+                "variables": True,
+                "label": "Starts on",
+                "tooltip": "The answer the list starts on. Leave empty to start on the first.",
+                "valueType": "text",
+                "maxLength": 80,
+                "default": "",
+            },
+        ),
+        describe=lambda args: (
+            f"ask to choose {args['prompt'] or 'one'}: {args['choices']}"
+        ),
+        run=_choose,
+    ),
+    RuleKind(
+        kind="ask",
+        role="action",
+        label="Ask",
+        help=(
+            "Ask the person who caused the rule to type an answer, text or a number. "
+            "Later actions read it as {result}. If they close the question, walk "
+            "away or don't answer, the rule stops."
+        ),
+        needs_actor=True,
+        stops_rule=True,
+        fields=(
+            {
+                "id": "prompt",
+                "variables": True,
+                "label": "Question",
+                "tooltip": "What the person is asked. Placeholders are filled in.",
+                "valueType": "text",
+                "maxLength": 200,
+                "default": "",
+            },
+            {
+                "id": "answer",
+                "label": "Answer",
+                "tooltip": "Text takes any words. Number takes a number, with optional limits.",
+                "valueType": "list",
+                "options": ["text", "number"],
+                "default": "text",
+            },
+            {
+                "id": "min_length",
+                "label": "Shortest",
+                "tooltip": "The fewest characters an answer can have.",
+                "valueType": "number",
+                "range": {"min": 0, "max": MAX_ANSWER_LENGTH, "step": 1},
+                "default": 0,
+                "visibleWhen": {"answer": ["text"]},
+            },
+            {
+                "id": "max_length",
+                "label": "Longest",
+                "tooltip": "The most characters an answer can have.",
+                "valueType": "number",
+                "range": {"min": 1, "max": MAX_ANSWER_LENGTH, "step": 1},
+                "default": MAX_ANSWER_LENGTH,
+                "visibleWhen": {"answer": ["text"]},
+            },
+            {
+                "id": "minimum",
+                "variables": True,
+                "optional": True,
+                "label": "Minimum",
+                "tooltip": "The smallest number accepted, such as -10 or 0.5, or a variable. Leave empty for no limit.",
+                "valueType": "decimal",
+                "range": {"min": -NUMBER_LIMIT, "max": NUMBER_LIMIT, "step": 1},
+                "maxLength": 40,
+                "default": "",
+                "visibleWhen": {"answer": ["number"]},
+            },
+            {
+                "id": "maximum",
+                "variables": True,
+                "optional": True,
+                "label": "Maximum",
+                "tooltip": "The largest number accepted, or a variable. Leave empty for no limit.",
+                "valueType": "decimal",
+                "range": {"min": -NUMBER_LIMIT, "max": NUMBER_LIMIT, "step": 1},
+                "maxLength": 40,
+                "default": "",
+                "visibleWhen": {"answer": ["number"]},
+            },
+            {
+                "id": "step",
+                "variables": True,
+                "optional": True,
+                "label": "Step",
+                "tooltip": "Accept only multiples of this from the minimum, or from 0, such as 1 for whole numbers. Leave empty for any number.",
+                "valueType": "decimal",
+                "range": {"min": MIN_STEP, "max": NUMBER_LIMIT, "step": 1},
+                "maxLength": 40,
+                "default": "",
+                "visibleWhen": {"answer": ["number"]},
+            },
+        ),
+        describe=lambda args: (
+            f"ask {args['prompt'] or 'for an answer'}"
+            + (", a number" if args["answer"] == "number" else "")
+        ),
+        run=_ask,
     ),
     RuleKind(
         kind="end_rule",

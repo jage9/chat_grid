@@ -18,6 +18,7 @@ from ..item_text import MAX_RENDERED_LENGTH, render
 from ..items.destination_capability import format_destination, parse_destination
 from ..runtime_tasks import RuntimeTasks
 from .model import MAX_TEXT_VARIABLE, coerce, current_values, rule_parts
+from .prompts import RulePrompts
 from .registry import RULE_KINDS, RuleContext
 from .selection import cycle
 from ..world_audio_sources import item_audio_source
@@ -94,6 +95,7 @@ class RuleEngine:
         self._work = RuntimeTasks()
         self._running: set[asyncio.Task[None]] = set()
         self.sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+        self.prompts = RulePrompts(runtime)
 
     # Lifecycle
 
@@ -391,10 +393,13 @@ class RuleEngine:
             # waits for it. A wait action lets go of the gate while it waits.
             hold = _GateHold(self.runtime.host._world_gate)
 
-            async def pause(seconds: float, hold: _GateHold = hold) -> None:
+            async def pause(waiting: Awaitable[Any], hold: _GateHold = hold) -> Any:
                 await hold.drop()
-                await self.sleep(seconds)
+                # Retake only to go on: a cancelled firing, as in a restore that
+                # holds the gate while it waits for firings to stop, just unwinds.
+                result = await waiting
                 await hold.take()
+                return result
 
             try:
                 await hold.take()
@@ -663,7 +668,7 @@ class RuleEngine:
         result: str | None = None,
         *,
         dry_run: bool = False,
-        pause: Callable[[float], Awaitable[None]] | None = None,
+        pause: Callable[[Awaitable[Any]], Awaitable[Any]] | None = None,
         values: Mapping[str, str] | None = None,
     ) -> list[str]:
         """Run one stored rule and return a step-by-step trace of what happened.

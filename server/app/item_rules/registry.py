@@ -28,8 +28,9 @@ class RuleContext:
     rule: Mapping[str, Any]
     actor: ClientConnection | None
     values: dict[str, str] = field(default_factory=dict)
-    # Waits this long without holding the world gate; set for owned firings.
-    pause: Callable[[float], Awaitable[None]] | None = None
+    # Awaits something, such as a delay or an answer, without holding the
+    # world gate; set for owned firings.
+    pause: Callable[[Awaitable[Any]], Awaitable[Any]] | None = None
     # Which of the rule's actions is running, so an action can keep its own state.
     step: int = 0
 
