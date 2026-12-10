@@ -133,7 +133,9 @@ def project(
         "nearbyKeypad": any("secondaryLabel" in door for door in doors),
         "nearbyElevator": bool(server.elevator_runtime.available_actions(actor)),
         "manageableItemCount": bool(
-            near_actions.intersection({"delete", "duplicate", "transfer", "hand"})
+            near_actions.intersection(
+                {"delete", "duplicate", "transfer", "hand", "contents"}
+            )
         ),
         "hasEditableItemTarget": "edit" in near_actions,
         "hasInspectableItemTarget": bool(near),

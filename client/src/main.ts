@@ -721,6 +721,9 @@ function openItemRules(itemId: string): void {
 function openItemVariables(itemId: string): void {
   itemBehaviorRegistry.openInteraction(itemId, { id: 'rules.variables', data: { fresh: '1' } });
 }
+function openItemContents(itemId: string): void {
+  itemBehaviorRegistry.openInteraction(itemId, { id: 'contents.list', data: {} });
+}
 const effectPreview = new EffectPreview(audio, updateStatus);
 let previewingMicrophone = false;
 const effectEditor = createEffectEditor({
@@ -858,6 +861,7 @@ const itemInteractionController = createItemInteractionController({
   pickupDropItem,
   openRules: item => openItemRules(item.id),
   openVariables: item => openItemVariables(item.id),
+  openContents: item => openItemContents(item.id),
   secondaryUseItem: (item) => secondaryUseItem(item),
   openConfirmation: (request) => confirmationController.open(request),
   closeConfirmation: request => confirmationController.close(request),
@@ -2158,7 +2162,7 @@ function pickupDropItemCommand(): void {
 
 function openItemManagementCommand(): void {
   // Held items are managed from the inventory list, H.
-  selectActionItems('manage', ['delete', 'transfer', 'hand', 'duplicate'], 'No items.', beginItemManagement, false);
+  selectActionItems('manage', ['delete', 'transfer', 'hand', 'duplicate', 'contents'], 'No items.', beginItemManagement, false);
 }
 
 function editItemCommand(): void {
@@ -2334,6 +2338,7 @@ function itemContextActions(itemId: string | undefined) {
       else if (action === 'edit') beginItemProperties(item);
       else if (action === 'rules') openItemRules(item.id);
       else if (action === 'variables') openItemVariables(item.id);
+      else if (action === 'contents') openItemContents(item.id);
       else if (action === 'pickup' || action === 'drop') pickupDropItem(item);
       else if (action === 'use') useItem(item);
       else if (action === 'secondary_use') secondaryUseItem(item);

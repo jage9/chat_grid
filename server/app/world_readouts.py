@@ -198,14 +198,22 @@ def held_list(
 def item_choices(
     server: SignalingServer, actor: ClientConnection
 ) -> list[dict[str, str]]:
-    """Items to choose from: what the person holds, then the item list."""
+    """Include authorized contained sources alongside the ordinary item choices."""
     held = [
         {"id": item.id, "label": f"{item.title}, held by you"}
         for item in server.item_service.find_carried_items(actor.id)
     ]
-    return held + [
+    live = [
         {"id": row.id, "label": row.description} for row in item_list(server, actor)
     ]
+    contained = [
+        {"id": item.id, "label": f"{item.title}, inside {parent.title}"}
+        for item in server.item_service.contained.values()
+        if server.item_runtime.contents_permission_error(actor, item) is None
+        and (parent := server.item_service.find_item(item.parentItemId or ""))
+        is not None
+    ]
+    return held + live + contained
 
 
 def _world_issues(server: SignalingServer) -> list[str]:

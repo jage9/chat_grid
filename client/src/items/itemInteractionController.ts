@@ -9,7 +9,7 @@ import type { WorldItem } from '../state/gameState';
 import type { GameMode, InterfaceState } from '../state/interfaceState';
 import type { ItemAction } from './itemActionRequests';
 
-type ItemManagementAction = 'delete' | 'transfer' | 'hand' | 'duplicate' | 'rules' | 'variables';
+type ItemManagementAction = 'delete' | 'transfer' | 'hand' | 'duplicate' | 'rules' | 'variables' | 'contents';
 type ItemManagementTargetAction = 'transfer' | 'hand';
 
 export type ItemManagementOption = {
@@ -60,6 +60,7 @@ type ItemControllerDeps = {
   pickupDropItem: (item: WorldItem) => void;
   openRules?: (item: WorldItem) => void;
   openVariables?: (item: WorldItem) => void;
+  openContents: (item: WorldItem) => void;
   openConfirmation: (request: ConfirmationRequest) => void;
   closeConfirmation: (request: ConfirmationRequest) => boolean;
 };
@@ -103,7 +104,7 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   function getManagementOptions(item: WorldItem): ItemManagementOption[] {
     return deps.getActions(item.id)
       .filter((action): action is ItemAction & { id: ItemManagementAction } =>
-        ['rules', 'variables', 'delete', 'transfer', 'hand', 'duplicate'].includes(action.id))
+        ['rules', 'variables', 'contents', 'delete', 'transfer', 'hand', 'duplicate'].includes(action.id))
       .map(({ id, label, tooltip }) => ({ action: id, label, tooltip }));
   }
 
@@ -210,6 +211,11 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
 
   function startManagementAction(item: WorldItem, action: ItemManagementAction): void {
     resetItemManagementTargetSelection();
+    if (action === 'contents') {
+      closeItemManagement();
+      deps.openContents(item);
+      return;
+    }
     if (action === 'rules' || action === 'variables') {
       closeItemManagement();
       (action === 'rules' ? deps.openRules : deps.openVariables)?.(item);

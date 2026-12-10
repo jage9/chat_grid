@@ -66,6 +66,20 @@ async def test_a_purchase_takes_the_price_and_gives_the_product(world: World):
     ]
 
 
+async def test_existing_exchange_reference_survives_containment(world: World):
+    _, player, soda, stacks, machine = shop(world)
+    service = world.server.item_service
+    source = soda.model_copy(update={"parentItemId": machine.id})
+    service.add_item(source)
+
+    await use(world, player, machine)
+
+    (bought,) = sodas(world, soda)
+    assert bought.carrierId == player.id and bought.parentItemId is None
+    assert tickets(world, stacks) == 2
+    assert service.children(machine.id) == [source]
+
+
 async def test_refusals_change_nothing_and_stop_the_rule(world: World):
     issuer, player, soda, stacks, machine = shop(world, price=6)
     await use(world, player, machine)

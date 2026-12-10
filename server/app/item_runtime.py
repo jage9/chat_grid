@@ -30,6 +30,7 @@ from .item_service import ItemService
 from .item_playback import emit_reference
 from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
+from .item_contents import ItemContents
 from .item_rules.model import set_shown_variable
 from .inventory import Inventory, InventoryPlan
 from .item_stacks import requested_quantity, set_stackable
@@ -130,6 +131,7 @@ _ACTION_TEXT = {
         "Variables",
         "Declare the values this item's rules read and change, and reset them.",
     ),
+    "contents": ("Contents", "Create, move and manage items inside this item."),
     "pickup": ("Pick up item", "Pick up this item on your square."),
     "drop": ("Drop item", "Drop this held item on your square."),
 }
@@ -224,6 +226,7 @@ class ItemRuntime:
         self.item_last_use_ms: dict[str, int] = {}
         self.rules = RuleEngine(self)
         self.inventory = Inventory(self)
+        self.contents = ItemContents(self)
         self.rules_editor = RulesEditor(self)
         self.item_sessions = ItemSessions(self)
         self.playback = ItemPlaybackRuntime(
@@ -831,6 +834,8 @@ class ItemRuntime:
             if self.rules_editor.permission_error(client, item) is None:
                 add("rules")
                 add("variables")
+        if self.contents_permission_error(client, item) is None:
+            add("contents")
         if (
             nearby
             and "carryable" in item.capabilities
@@ -863,6 +868,7 @@ class ItemRuntime:
                     self.creation_error(client) is None
                     and self._placement_error(client) is None
                     and not self._locked(client, item, "duplicate")
+                    and not self.item_service.children(item.id)
                 )
             elif action == "transfer":
                 allowed = allowed and not self._locked(client, item, "transfer")
@@ -905,9 +911,42 @@ class ItemRuntime:
             self.client_has_permission(client, "item.edit.any"),
         )
 
+    def contents_permission_error(
+        self, client: ClientConnection, item: WorldItem
+    ) -> str | None:
+        """Check author access to the item and every enclosing container."""
+        if self.item_service.find_item(item.id) is not item:
+            return "This item is no longer available."
+        current = item
+        while True:
+            if not self._item_permission(client, current, "edit"):
+                return "You do not have permission to manage this item's contents."
+            if current.parentItemId is None:
+                return self.item_sessions.error(client, current.id, False)
+            parent = self.item_service.find_item(current.parentItemId)
+            if parent is None:
+                return "The container is no longer available."
+            current = parent
+
     def _delete_error(self, item: WorldItem) -> str | None:
+        if self.item_service.children(item.id):
+            return "Empty this item's Contents before deleting it."
         query = self._hooks(item.type).delete_error
         return query(item) if query is not None else None
+
+    def prepare_authored_item(
+        self, client: ClientConnection, item_type: str, preset: str | None = None
+    ) -> WorldItem:
+        """Prepare a new authored item independently of its destination."""
+        if not is_known_item_type(item_type):
+            raise ValueError("Unknown item type.")
+        item = self.item_service.default_item(client, item_type)
+        if preset is not None:
+            apply_preset(item, preset)
+        prepare = self._hooks(item.type).prepare_add
+        if prepare is not None:
+            prepare(client, item)
+        return item
 
     async def _handle_add(
         self, client: ClientConnection, packet: ItemAddPacket
@@ -917,20 +956,12 @@ class ItemRuntime:
         if error := self.creation_error(client) or self._placement_error(client):
             await self.send_result(client, False, "add", error)
             return
-        if not is_known_item_type(packet.itemType):
-            await self.send_result(client, False, "add", "Unknown item type.")
+        try:
+            item = self.prepare_authored_item(client, packet.itemType, packet.preset)
+        except ValueError as exc:
+            await self.send_result(client, False, "add", str(exc))
             return
-        item = self.item_service.default_item(client, packet.itemType)
-        if packet.preset is not None:
-            try:
-                apply_preset(item, packet.preset)
-            except ValueError as exc:
-                await self.send_result(client, False, "add", str(exc))
-                return
         runtime = self._hooks(item.type)
-        prepare_add = runtime.prepare_add
-        if prepare_add is not None:
-            prepare_add(client, item)
         if not self._item_footprint_in_bounds(item):
             await self.send_result(
                 client,
@@ -1040,6 +1071,19 @@ class ItemRuntime:
             callback = self._hooks(kind).item_removed
             if callback is not None:
                 await callback(item)
+
+    async def containment_changed(self, item: WorldItem, was_live: bool) -> None:
+        """Publish a move across the live boundary without deleting item resources."""
+        if item.id in self.items:
+            await self.broadcast_item(item)
+        elif was_live:
+            self.item_last_use_ms.pop(item.id, None)
+            self.playback.remove(item.id)
+            await self.rules.item_removed(item)
+            if item.id not in self.items:
+                await self.delivery.broadcast(
+                    ItemRemovePacket(type="item_remove", itemId=item.id)
+                )
 
     def forget_item(self, item: WorldItem) -> None:
         """Take an item out of world state, without cleanup or publication."""
@@ -2081,7 +2125,8 @@ class ItemRuntime:
             await self._answer_quantity(client, packet)
             return
         rules = self.rules_editor.owns(packet.action)
-        requires_proximity = not rules and (
+        contents = self.contents.owns(packet.action)
+        requires_proximity = not (rules or contents) and (
             session.requires_proximity
             if session and session.item_id == packet.itemId
             else True
@@ -2095,7 +2140,17 @@ class ItemRuntime:
             assert item is not None
             handler = get_item_type_handler(item.type)
             try:
-                if rules:
+                if contents:
+                    if packet.action.id in {
+                        "contents.create",
+                        "contents.move",
+                        "contents.remove",
+                    } and not self.consume_rate_limit(client, "item_changes"):
+                        raise ValueError("Wait before changing the contents again.")
+                    result = await self.contents.interact(
+                        client, item, packet.action, packet.value
+                    )
+                elif rules:
                     result = await self.rules_editor.interact(
                         client, item, packet.action, packet.value
                     )
@@ -2332,8 +2387,13 @@ class ItemRuntime:
                     )
                 endpoint = getattr(update_item, start_field) + size - 1
                 setattr(update_item, endpoint_field, endpoint)
-            if edits_bounds and not self._item_footprint_in_bounds(update_item):
-                raise ValueError("The item footprint does not fit on the platforms.")
+            if edits_bounds:
+                if update_item.parentItemId is not None:
+                    validate_item_bounds(update_item)
+                elif not self._item_footprint_in_bounds(update_item):
+                    raise ValueError(
+                        "The item footprint does not fit on the platforms."
+                    )
             next_params = {**update_item.params, **incoming_params}
             handler = get_item_type_handler(update_item.type)
             if key in ("useSound", "emitSound"):
