@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { login, pressUntil, register, status, step, watch } from './grid';
+import { expect } from '@playwright/test';
+import { login, pressUntil, register, status, step, watch, test } from './grid';
 
 type Stop = { id: string; z: number };
 type Elevator = { id: string; stops: Stop[]; live?: { state: string; controls?: { options: { id: string; label: string }[] } } };

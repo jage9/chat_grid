@@ -1,4 +1,18 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from '@playwright/test';
+
+/**
+ * Playwright's test, closing every page a test opened when it ends. A page left open from an
+ * earlier test could reconnect as the same account and sign the current test's page out.
+ */
+export const test = base.extend<{ closePages: void }>({
+  closePages: [
+    async ({ browser }, use) => {
+      await use();
+      await Promise.all(browser.contexts().map(context => context.close()));
+    },
+    { auto: true },
+  ],
+});
 
 export const adminPassword = process.env.CHGRID_E2E_PASSWORD!;
 

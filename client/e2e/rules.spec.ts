@@ -1,5 +1,5 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { deleteItem, login, pressUntil, status, chatLine, step, watch } from './grid';
+import { expect, type Browser, type Page } from '@playwright/test';
+import { deleteItem, login, pressUntil, status, chatLine, step, watch, test } from './grid';
 
 async function openRules(page: Page) {
   await page.keyboard.press('z');
