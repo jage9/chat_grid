@@ -12,6 +12,8 @@ from .registry import RULE_KINDS
 if TYPE_CHECKING:
     from ..protocol_models.items import WorldItem
 
+# Rules that came with a preset, until someone saves an edit and becomes their author.
+PRESET_AUTHOR = "preset"
 MAX_RULES = 50
 MAX_CONDITIONS = 20
 MAX_ACTIONS = 20

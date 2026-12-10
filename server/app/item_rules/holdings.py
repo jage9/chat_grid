@@ -12,8 +12,10 @@ from typing import Any
 
 from ..protocol_models.items import WorldItem
 
-# Largest count a rule may ask for or compare with.
+# Largest count a rule may ask for, compare with or give, well within a stack's capacity.
 MAX_COUNT = 1_000_000_000
+# The most independent items one Create item or Exchange creates; a stack is one item.
+MAX_BATCH = 20
 
 
 def match_fields(what: str) -> tuple[dict[str, Any], ...]:
