@@ -15,32 +15,6 @@
     "default": "Elevator"
   },
   {
-    "id": "x",
-    "label": "Route X",
-    "tooltip": "Move every stop east or west, keeping the route's shape. Shows the first stop's X.",
-    "valueType": "number",
-    "range": {
-      "min": -1000000,
-      "max": 1000000,
-      "step": 1,
-      "anchor": 0
-    },
-    "maxLength": 8
-  },
-  {
-    "id": "y",
-    "label": "Route Y",
-    "tooltip": "Move every stop north or south, keeping the route's shape. Shows the first stop's Y.",
-    "valueType": "number",
-    "range": {
-      "min": -1000000,
-      "max": 1000000,
-      "step": 1,
-      "anchor": 0
-    },
-    "maxLength": 8
-  },
-  {
     "id": "stops",
     "label": "Stops",
     "tooltip": "Open the route's stops in travel order: add your square, move a stop, change its order, bypass it as a waypoint or remove it. Stops can change only while the elevator is parked and empty.",

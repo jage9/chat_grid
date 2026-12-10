@@ -315,6 +315,13 @@ class SoundLibrary:
         """Return the current resource entry for an ID."""
         return self.resources.get(identifier) or self.builtins.get(identifier)
 
+    def display_name(self, reference: object) -> str | None:
+        """A `sound:` reference's library name, or Missing sound; None for anything else."""
+        if not isinstance(reference, str) or not reference.startswith("sound:"):
+            return None
+        resource = self.find(reference[6:])
+        return resource.name if resource else "Missing sound"
+
     def resolve(self, reference: str) -> str:
         """Resolve recordings and streams and leave existing sound URLs intact."""
         if not reference.startswith("sound:"):
