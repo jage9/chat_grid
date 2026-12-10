@@ -1,4 +1,5 @@
 import { createCoordinateEditor } from './input/coordinateEditor';
+import { createChatLog } from './ui/chatLog';
 import { configureSourceOutputLayers, refreshSourceOutputLayers } from './audio/sourceOutput';
 import { createAudioLayerPreferences } from './audio/audioLayerPreferences';
 import { configureSourceEnvironments, type EnvironmentSelection } from './audio/environmentGraph';
@@ -168,6 +169,7 @@ type Dom = {
   audioOutputCurrent: HTMLParagraphElement;
   canvas: HTMLCanvasElement;
   status: HTMLDivElement;
+  chatLog: HTMLElement;
   instructions: HTMLDivElement;
   mobileControls: HTMLElement;
   mobileControlsBody: HTMLElement;
@@ -229,6 +231,7 @@ const dom: Dom = {
   audioOutputCurrent: requiredById('audioOutputCurrent'),
   canvas: requiredById('gameCanvas'),
   status: requiredById('status'),
+  chatLog: requiredById('chatLog'),
   instructions: requiredById('instructions'),
   mobileControls: requiredById('mobileControls'),
   mobileControlsBody: requiredById('mobileControlsBody'),
@@ -254,6 +257,7 @@ const dom: Dom = {
   mobileTextSubmit: requiredById('mobileTextSubmit'),
   mobileTextCancel: requiredById('mobileTextCancel'),
 };
+const chatLog = createChatLog(dom.chatLog);
 
 type ChangelogSection = {
   date: string;
@@ -687,6 +691,7 @@ const authController = createAuthController({
     lastAnnouncementAt = 0;
     ui.setDraft('');
     dom.status.textContent = '';
+    chatLog.reset();
   },
   onServerAdminMenuActions: (actions) => {
     // Grid settings closes itself first so a withdrawn grant is announced
@@ -1160,9 +1165,12 @@ function recordChatMessage(message: string): void {
   messageCursor = messageBuffer.length - 1;
 }
 
+/** Records a chat or system line and adds it to the chat log, where it is read in turn. */
 function pushChatMessage(message: string): void {
   recordChatMessage(message);
-  updateStatus(message);
+  if (!state.session.running) return;
+  const normalized = String(message).replace(/\s*\n+\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  if (normalized) chatLog.append(normalized);
 }
 
 /** The persistent connection status is already a live region. */

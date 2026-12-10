@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { deleteItem, login, pressUntil, status, step, watch } from './grid';
+import { deleteItem, login, pressUntil, status, chatLine, step, watch } from './grid';
 
 async function openRules(page: Page) {
   await page.keyboard.press('z');
@@ -117,7 +117,7 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   await builder.keyboard.press('m');
   await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
   await builder.keyboard.press('Enter');
-  await expect(status(builder)).toHaveText(/^You placed Magic 8-ball/);
+  await expect(chatLine(builder)).toHaveText(/^You placed Magic 8-ball/);
 
   // The other admin starts a rule before the builder saves one.
   await openRules(other);
@@ -191,7 +191,7 @@ test('U runs a named action, and one edited after the menu opened is refused unt
   await builder.keyboard.press('m');
   await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
   await builder.keyboard.press('Enter');
-  await expect(status(builder)).toHaveText(/^You placed Magic 8-ball/);
+  await expect(chatLine(builder)).toHaveText(/^You placed Magic 8-ball/);
 
   // The builder offers Shake, which tells the chooser something.
   await openRules(builder);
@@ -274,7 +274,7 @@ test('an action with its own condition runs only when it holds', async ({ browse
   await builder.keyboard.press('m');
   await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
   await builder.keyboard.press('Enter');
-  await expect(status(builder)).toHaveText(/^You placed Magic 8-ball/);
+  await expect(chatLine(builder)).toHaveText(/^You placed Magic 8-ball/);
 
   await openRules(builder);
   await startRule(builder);
@@ -312,7 +312,7 @@ test('Choose asks the person using the item, reads the answer, and Escape stops 
   await builder.keyboard.press('m');
   await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
   await builder.keyboard.press('Enter');
-  await expect(status(builder)).toHaveText(/^You placed Magic 8-ball/);
+  await expect(chatLine(builder)).toHaveText(/^You placed Magic 8-ball/);
 
   // Replace the preset's answer with a question: Choose yes or no, then say it.
   await openRules(builder);
