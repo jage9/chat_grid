@@ -831,15 +831,15 @@ it('validates and forwards each fresh LiveKit token to the voice connection', as
 });
 
 it('reports an unavailable LiveKit service without attempting a room connection', async () => {
-  const updateStatus = vi.fn();
+  const pushChatMessage = vi.fn();
   const audioUiCancel = vi.fn();
   const connectToLiveKit = vi.fn();
-  const handler = createOnMessageHandler({ updateStatus, audioUiCancel, connectToLiveKit } as unknown as Parameters<typeof createOnMessageHandler>[0]);
+  const handler = createOnMessageHandler({ pushChatMessage, audioUiCancel, connectToLiveKit } as unknown as Parameters<typeof createOnMessageHandler>[0]);
   await handler(incomingMessageSchema.parse({
     type: 'livekit_unavailable',
     message: 'Voice is unavailable on this grid.',
   }));
-  expect(updateStatus).toHaveBeenCalledWith('Voice is unavailable on this grid.');
+  expect(pushChatMessage).toHaveBeenCalledExactlyOnceWith('Voice is unavailable on this grid.');
   expect(audioUiCancel).toHaveBeenCalledOnce();
   expect(connectToLiveKit).not.toHaveBeenCalled();
 });

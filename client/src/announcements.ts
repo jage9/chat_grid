@@ -5,14 +5,26 @@ import { createStorage } from "audiogame-utils/storage";
 export type MessageCategory = "public" | "private" | "system";
 export type ReviewDirection = "previous" | "next" | "first" | "last";
 
-/** One retained history and speech path for player messages and UI feedback. */
+function cleanText(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/** Buffered messages and immediate feedback share one visual status and speech backend. */
 export function createAnnouncements(options: { status: HTMLElement; history: HTMLElement }) {
-  const speech = createSpeech({
+  const { status, history } = options;
+  const backend = createSpeech({
     storage: createStorage("chgrid-announcements"),
     defaultMode: MODE_ARIA,
     idPrefix: "chgrid-speech",
   });
-  speech.setMode(MODE_ARIA);
+  backend.setMode(MODE_ARIA);
+  const speech = {
+    ...backend,
+    speak(text: string, interrupt = true) {
+      status.textContent = text;
+      backend.speak(text, interrupt);
+    },
+  };
   const manager = createBufferManager({ speech });
   const all = manager.createBuffer("All", { maxItems: 10_000 });
   const categories = {
@@ -20,7 +32,6 @@ export function createAnnouncements(options: { status: HTMLElement; history: HTM
     private: manager.createBuffer("Private", { maxItems: 10_000 }),
     system: manager.createBuffer("System", { maxItems: 10_000 }),
   };
-  const { status, history } = options;
   status.removeAttribute("role");
   status.removeAttribute("aria-live");
   history.removeAttribute("role");
@@ -156,15 +167,18 @@ export function createAnnouncements(options: { status: HTMLElement; history: HTM
 
   return {
     manager,
-    announce(text: string, { category = "system", interrupt = true }: { category?: MessageCategory; interrupt?: boolean } = {}) {
-      text = text.replace(/\s+/g, " ").trim();
+    announce(text: string, category: MessageCategory = "system") {
+      text = cleanText(text);
       if (!text) return;
       const item = manager.addItem(all, text, { silent: true });
       manager.addItem(categories[category], item, { silent: true });
-      status.textContent = text;
-      speech.speak(text, interrupt);
+      speech.speak(text, false);
       if (manager.current !== all && manager.current !== categories[category]) return;
       render(windowAnchor === null ? "latest" : undefined);
+    },
+    feedback(text: string) {
+      text = cleanText(text);
+      if (text) speech.speak(text, true);
     },
     review(direction: ReviewDirection) {
       const actions = {

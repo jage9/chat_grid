@@ -354,7 +354,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
       }
 
       case 'livekit_unavailable':
-        deps.updateStatus(message.message);
+        deps.pushChatMessage(message.message);
         deps.audioUiCancel();
         break;
 
@@ -417,10 +417,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
       }
 
       case 'user_left': {
-        const peer = deps.state.world.peers.get(message.id);
-        if (peer) {
-          deps.updateStatus(`${peer.nickname} has left.`);
-        }
+        // The grid sends a separate system message for the logout notice.
         deps.handleItemBehaviorPeerLeft(message.id);
         deps.state.world.remove('peers', message.id);
         deps.peerManager.removePeer(message.id);

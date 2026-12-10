@@ -981,12 +981,12 @@ async function loadChangelog(): Promise<void> {
 
 /** Presents feedback for a player-initiated interaction. */
 function updateStatus(message: string): void {
-  if (state.session.running) announcements.announce(message);
+  if (state.session.running) announcements.feedback(message);
 }
 
 function setConnectionStatus(message: string): void {
   dom.connectionStatus.textContent = message.trim();
-  if (message.trim()) announcements.announce(message, { interrupt: false });
+  announcements.announce(message);
 }
 
 /** Enables/disables the connect button based on state and nickname validity. */
@@ -1137,7 +1137,7 @@ function isVersionReloadedSession(): boolean {
 
 /** Queues unsolicited messages without interrupting the current announcement. */
 function pushChatMessage(message: string, category: MessageCategory = 'system'): void {
-  announcements.announce(message, { category, interrupt: false });
+  announcements.announce(message, category);
 }
 
 function reportConnectionStatus(message: string, motd?: string): void {
@@ -1979,7 +1979,7 @@ function speakFacingCommand(): void {
 
 function speakCoordinatesCommand(): void {
   worldReadouts.request('location', result => {
-    updateStatus(result.text);
+    pushChatMessage(result.text);
     audio.sfxUiBlip(result.hasStructures ? 880 : undefined);
   });
 }
