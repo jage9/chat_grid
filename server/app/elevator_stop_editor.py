@@ -36,6 +36,13 @@ RANGE: dict[str, float] = {"min": -COORDINATE_LIMIT, "max": COORDINATE_LIMIT, "s
 COORDINATE: dict[str, object] = {"valueType": "number", "range": RANGE}
 
 
+AXIS_HELP = {
+    "x": "Move this stop east or west.",
+    "y": "Move this stop north or south.",
+    "z": "Raise or lower this stop.",
+}
+
+
 def menu(
     elevator: Elevator, page: str, name: Callable[[ElevatorStop], str]
 ) -> list[dict[str, object]]:
@@ -52,13 +59,13 @@ def menu(
             row(
                 f"open:{index}",
                 label + (", bypassed" if stop.bypass else ""),
-                "Open this stop's position and order.",
+                "Open this stop to rename it, move it, change its order or make it a waypoint.",
             )
         if len(stops) < MAX_ELEVATOR_STOPS:
             row(
                 "add",
                 "Add stop",
-                "Add a stop at your current square, after the last stop. Edit it to move it elsewhere.",
+                "Add a stop where you stand, at the end of the route. The car travels to it in a straight line from the stop before.",
             )
     else:
         index = _index(stops, page)
@@ -79,7 +86,7 @@ def menu(
             row(
                 axis,
                 f"{axis.upper()}, {value}",
-                f"Move this stop along {axis.upper()}. The car travels to it in a straight line.",
+                AXIS_HELP[axis],
                 **COORDINATE,
                 name=axis.upper(),
                 value=value,
@@ -100,7 +107,11 @@ def menu(
             "Visit this stop after the next one.",
         ):
             row(direction, label, tooltip)
-        row("remove", "Remove stop", "Remove this stop from the route.")
+        row(
+            "remove",
+            "Remove stop",
+            "Remove this stop. The car then travels straight between the stops on either side.",
+        )
     for entry in rows:
         selected = (
             str(entry["id"]).split(":", 1)[1]

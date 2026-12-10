@@ -29,6 +29,7 @@ from app.protocol_models.spaces import (
     ElevatorPositionPacket,
     ElevatorResultPacket,
     ElevatorStatusPacket,
+    NamedRegion,
 )
 from app.world_restore import public_world
 from app.world_state import _checksums, _counts
@@ -568,6 +569,8 @@ async def test_builder_creates_and_edits_an_elevator(world):
     created = await author(world, builder, action="create", draft=draft.draft)
     assert created.ok
     elevator = world.server.elevator_service.elevators[created.elevatorId]
+    # One stop where the builder stands, parked there, named by the floor.
+    assert [(s.x, s.y, s.z, s.name) for s in elevator.stops] == [(10, 10, 40, "")]
     assert elevator.landing.z == 40
     upsert = world.transport.last_packet_of_type(builder, ElevatorUpsertPacket)
     assert upsert.elevator.live.state == "idle"
@@ -577,7 +580,7 @@ async def test_builder_creates_and_edits_an_elevator(world):
     added = await edit_stops(world, builder, elevator, action="add")
     assert added.ok
     elevator = current(world, elevator)
-    assert [s.z for s in elevator.stops] == [0, 40, 80]
+    assert [s.z for s in elevator.stops] == [40, 80]
     assert stop_at(elevator, 40) == keep
     result = await author(world, builder, action="inspect", elevatorId=elevator.id)
 
@@ -1230,3 +1233,28 @@ async def test_named_stops_are_announced_and_kept(make_world, tmp_path, no_cycle
         "West Entrance",
         "",
     ]
+
+
+async def test_a_new_elevator_stop_takes_the_smallest_region_name(world):
+    regions = world.server.region_service
+    for region in (
+        NamedRegion(
+            id="hall", name="Hall", floorZ=20, startX=0, startY=0, endX=30, endY=30
+        ),
+        NamedRegion(
+            id="desk", name="Front desk", floorZ=20, startX=4, startY=4, endX=6, endY=6
+        ),
+        NamedRegion(
+            id="below", name="Basement", floorZ=0, startX=0, startY=0, endX=9, endY=9
+        ),
+    ):
+        regions.regions[region.id] = region
+    regions.restore_state(regions.dump_state())
+    builder = world.join("Builder", x=5, y=5, z=20)
+    draft = await author(world, builder, action="new")
+    created = await author(world, builder, action="create", draft=draft.draft)
+    elevator = world.server.elevator_service.elevators[created.elevatorId]
+    assert [(s.x, s.y, s.z, s.name) for s in elevator.stops] == [
+        (5, 5, 20, "Front desk")
+    ]
+    assert elevator.landingStopId == elevator.stops[0].id
