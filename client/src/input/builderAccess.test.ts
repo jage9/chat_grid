@@ -38,14 +38,14 @@ describe('projected builder access', () => {
     const request = send.mock.lastCall![0];
     expect(request).toMatchObject({ type: 'world_readout', kind: 'worldIssues' });
     const report = { ...request, type: 'world_readout_result', issues: ['West ramp, end at 1, 2, 38 needs a platform.'], entries: [], text: '', hasStructures: false };
-    controller.handleIssuesResult(report);
+    controller.handleReadoutResult(report);
     expect(announceMenuEntry).toHaveBeenLastCalledWith('World issues', report.issues[0]);
     controller.handleIssues('Escape', 'Escape');
     expect(announceMenuEntry).toHaveBeenLastCalledWith('World Builder', 'World issues');
     controller.handleRoot('Enter', 'Enter');
     state.session.builderCatalog.root = access.revoked;
     controller.reconcileAccess();
-    controller.handleIssuesResult({ ...report, requestId: send.mock.lastCall![0].requestId });
+    controller.handleReadoutResult({ ...report, requestId: send.mock.lastCall![0].requestId });
     expect(state.ui.mode).toBe('normal');
     expect(announceMenuEntry).toHaveBeenLastCalledWith('World Builder', 'World issues');
   });

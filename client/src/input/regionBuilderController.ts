@@ -2,7 +2,7 @@ import { createMenuCursor } from './menuCursor';
 import { createFieldEditorSession } from './fieldEditorSession';
 import type { EffectEditorLease } from './effectEditor';
 import { createAuthoringRequests } from './authoringRequests';
-import { compareBuilderSortKeys } from './builderSort';
+import { compareBuilderEntities } from './builderSort';
 import { builderCategoryPresent, builderField, builderRows, builderListEntry } from './builderDefinitions';
 import type { BuilderField } from '../state/builderCatalog';
 import { describePropertyHelp, formatPropertyRow, formatPropertyValue, propertyOperation } from './propertyControls';
@@ -112,7 +112,7 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
   }
 
   function refreshList(focusId = listNavigation.selectedId): void {
-    regions = [...deps.state.world.regions.values()].sort((left, right) => compareBuilderSortKeys(left.sortKey ?? left.id, right.sortKey ?? right.id));
+    regions = [...deps.state.world.regions.values()].sort((left, right) => compareBuilderEntities(left, right));
     listNavigation.reconcile(listEntries(), focusId);
   }
 

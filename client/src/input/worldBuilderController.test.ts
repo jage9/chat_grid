@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { setBuilderOrder } from './builderSort';
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState, type StructurePreset } from '../state/gameState';
 import type { BuilderAuthoring, IncomingMessage, OutgoingMessage } from '../network/protocol';
@@ -26,7 +27,8 @@ function setup() {
   const selector = createOptionSelector({ state: state.ui, announceMenuEntry: announce, updateStatus: status, blip: vi.fn(), cancel: vi.fn() });
   const choose = vi.fn(selector.open);
   const confirm = vi.fn();
-  const controller = createWorldBuilderController({ state, send,
+  const editDoors = vi.fn();
+  const controller = createWorldBuilderController({ state, send, editDoors,
     updateStatus: status, announceMenuEntry: announce, blip: vi.fn(), confirm: vi.fn(), cancel: vi.fn(),
     applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(), openOptionSelector: choose, closeOptionSelector: selector.close, openConfirmation: confirm });
   controller.setPresets([brick]);
@@ -54,7 +56,7 @@ function setup() {
     reply(); send.mockClear();
   }
   openWall();
-  return { controller, state, send, status, announce, choose, selector, confirm, reply, openWall };
+  return { controller, state, send, status, announce, choose, selector, confirm, reply, openWall, editDoors };
 }
 
 describe('wall field projections', () => {
@@ -91,10 +93,12 @@ describe('wall field projections', () => {
 
   it('preserves wall identity through an in-place sort change before normal Enter', () => {
     const t = setup(); t.controller.handleWallActions('Escape', 'Escape');
-    const wall = { ...t.state.world.structures.get('wall')!, sortKey: 'z' }; t.state.world.upsert('structures', wall);
-    t.state.world.upsert('structures', { ...wall, id: 'other', title: 'Other', sortKey: 'a' });
+    const wall = t.state.world.structures.get('wall')!;
+    setBuilderOrder(['other']);
+    t.state.world.upsert('structures', { ...wall, id: 'other', title: 'Other' });
     t.controller.handleWallList('Enter', 'Enter');
     expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'inspect', targetId: 'wall' });
+    setBuilderOrder([]);
   });
 
   it('keeps a type choice bound to the revision shown before a refresh', () => {
@@ -177,6 +181,67 @@ describe('wall field projections', () => {
     test.status.mockClear();
     test.controller.handleRoot('KeyI', 'i');
     expect(test.status).not.toHaveBeenCalled();
+  });
+
+  it('re-sorts an open list from a fresh order after an edit, keeping the selected wall', () => {
+    const t = setup(); t.controller.handleWallActions('Escape', 'Escape');
+    const wall = t.state.world.structures.get('wall')!;
+    const landmarks = (ids: string[]) => {
+      const packet = t.send.mock.calls.map(call => call[0]).filter(sent => sent.type === 'world_readout').at(-1)!;
+      expect(packet).toMatchObject({ kind: 'landmarks' });
+      t.controller.handleReadoutResult({ type: 'world_readout_result', requestId: (packet as { requestId: string }).requestId,
+        kind: 'landmarks', text: '', hasStructures: true,
+        entries: ids.map(id => ({ id, label: id, x: 0, y: 0, z: 0, location: '', direction: '', carrying: '', description: id })) });
+    };
+    t.send.mockClear();
+    // Another builder adds a wall: the order refreshes and the open list re-sorts around its selection.
+    t.state.world.upsert('structures', { ...wall, id: 'other', title: 'Other' });
+    t.controller.reconcileWalls();
+    t.controller.noteWorldChange('structure_upsert');
+    landmarks(['wall', 'other']);
+    // Without reopening, the list now has the new wall after the selected one.
+    t.controller.handleWallList('ArrowDown', 'ArrowDown');
+    t.controller.handleWallList('Enter', 'Enter');
+    expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'inspect', targetId: 'other' });
+    setBuilderOrder([]);
+  });
+
+  it('refreshes the order for an elevator only when its stops change', () => {
+    const t = setup(); t.send.mockClear();
+    const car = { id: 'car', stops: [{ id: 'a', z: 0 }] };
+    t.controller.noteWorldChange('elevator_upsert', car);
+    t.controller.noteWorldChange('elevator_upsert', { ...car });
+    expect(t.send.mock.calls.filter(call => call[0].type === 'world_readout')).toHaveLength(1);
+    t.controller.noteWorldChange('elevator_upsert', { ...car, stops: [{ id: 'a', z: 40 }] });
+    t.controller.noteWorldChange('broadcast_position');
+    expect(t.send.mock.calls.filter(call => call[0].type === 'world_readout')).toHaveLength(2);
+  });
+
+  it('opens a landmark in its own editor after rechecking access and existence', () => {
+    const t = setup(); t.controller.handleWallActions('Escape', 'Escape'); t.send.mockClear();
+    t.state.ui.mode = 'listLandmarks';
+    // Gone since the list was read: nothing opens, and no Add is chosen in its place.
+    expect(t.controller.editLandmark('wall', 'gone')).toBe('missing');
+    expect(t.send).not.toHaveBeenCalled();
+    expect(t.state.ui.mode).toBe('listLandmarks');
+    // Platforms need access this builder lacks.
+    expect(t.controller.editLandmark('platform', 'main')).toBe('denied');
+    expect(t.controller.editLandmark('wall', 'wall')).toBe('opened');
+    const sent = t.send.mock.calls.map(call => call[0]);
+    expect(sent).toContainEqual(expect.objectContaining({ type: 'world_readout', kind: 'landmarks' }));
+    expect(sent.at(-1)).toMatchObject({ type: 'builder_authoring', action: 'inspect', targetId: 'wall' });
+    t.reply();
+    expect(t.state.ui.mode).toBe('worldBuilderWallActions');
+  });
+
+  it('opens a door landmark straight into the door settings on its wall', () => {
+    const t = setup(); t.controller.handleWallActions('Escape', 'Escape');
+    const wall = t.state.world.structures.get('wall')!;
+    t.state.world.upsert('structures', { ...wall, doors: [{ id: 'front', offset: 1, title: 'Front door', isOpen: false, isLocked: false,
+      unlockMode: 'none', keypadSides: 'both', pinRequiredFor: 'unlock', unlockTimeoutSeconds: 10, hasPin: false, revision: 0 }] });
+    expect(t.controller.editLandmark('door', 'back', 'wall')).toBe('missing');
+    expect(t.controller.editLandmark('door', 'front', 'wall')).toBe('opened');
+    expect(t.editDoors).toHaveBeenCalledWith(expect.objectContaining({ id: 'wall' }), expect.any(Function), 'front');
   });
 
   it('keeps Add wall first, lists every elevation, and preserves list focus', () => {

@@ -113,7 +113,7 @@ export const platformRemoveSchema = z.object({ type: z.literal('platform_remove'
 
 export const platformActionResultSchema = z.object({
   type: z.literal('platform_action_result'), ok: z.boolean(), message: z.string(), platformId: z.string().optional(), requestId: z.string().optional(),
-  draft: platformSchema.omit({ id: true, editor: true, sortKey: true }).nullish(),
+  draft: platformSchema.omit({ id: true, editor: true }).nullish(),
   fields: builderFieldsSchema.nullish(),
 });
 

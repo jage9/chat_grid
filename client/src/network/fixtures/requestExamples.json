@@ -319,6 +319,7 @@
   {"model":"WorldReadoutPacket","direction":"request","variant":"enum:kind=people","packet":{"type":"world_readout","requestId":"x","kind":"people"}},
   {"model":"WorldReadoutPacket","direction":"request","variant":"enum:kind=held","packet":{"type":"world_readout","requestId":"x","kind":"held"}},
   {"model":"WorldReadoutPacket","direction":"request","variant":"enum:kind=worldIssues","packet":{"type":"world_readout","requestId":"x","kind":"worldIssues"}},
+  {"model":"WorldReadoutPacket","direction":"request","variant":"enum:kind=landmarks","packet":{"type":"world_readout","requestId":"x","kind":"landmarks"}},
   {"model":"WorldSoundInterestPacket","direction":"request","variant":"minimal","packet":{"type":"world_sound_interest","playbackId":"x","action":"begin"}},
   {"model":"WorldSoundInterestPacket","direction":"request","variant":"populated","packet":{"type":"world_sound_interest","playbackId":"x","action":"begin"}},
   {"model":"WorldSoundInterestPacket","direction":"request","variant":"enum:action=release","packet":{"type":"world_sound_interest","playbackId":"x","action":"release"}}

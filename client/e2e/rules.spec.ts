@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { deleteItem, login, pressUntil, status, step, watch } from './grid';
+import { deleteItem, login, pressUntil, status, chatLine, step, watch } from './grid';
 
 async function openRules(page: Page) {
   await page.keyboard.press('z');
@@ -117,7 +117,7 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   await builder.keyboard.press('m');
   await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
   await builder.keyboard.press('Enter');
-  await expect(status(builder)).toHaveText(/^You placed Magic 8-ball/);
+  await expect(chatLine(builder)).toHaveText(/^You placed Magic 8-ball/);
 
   // The other admin starts a rule before the builder saves one.
   await openRules(other);
@@ -191,7 +191,7 @@ test('U runs a named action, and one edited after the menu opened is refused unt
   await builder.keyboard.press('m');
   await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
   await builder.keyboard.press('Enter');
-  await expect(status(builder)).toHaveText(/^You placed Magic 8-ball/);
+  await expect(chatLine(builder)).toHaveText(/^You placed Magic 8-ball/);
 
   // The builder offers Shake, which tells the chooser something.
   await openRules(builder);
@@ -215,14 +215,21 @@ test('U runs a named action, and one edited after the menu opened is refused unt
   await finishSayRule(builder, 'It rattles.', 'actor');
   await expect(status(builder)).toContainText('When Shake is chosen, say to actor: It rattles.');
 
+  // Chat lines leave the status alone, so a reopened menu can show the same text:
+  // wait for its own answer before choosing from it.
+  const reopenActions = async () => {
+    const before = otherApp.received('item_actions_result').length;
+    await other.keyboard.press('u');
+    await expect.poll(() => otherApp.received('item_actions_result').length).toBeGreaterThan(before);
+    await expect(status(other)).toHaveText(/^Item actions\. Shake/);
+  };
   await other.keyboard.press('u');
   await expect(status(other)).toHaveText(/^Item actions\. Shake/);
   await other.keyboard.press('Enter');
   await expect.poll(otherApp.spoken).toContain('It rattles.');
 
   // The menu is open again when the builder changes what Shake says.
-  await other.keyboard.press('u');
-  await expect(status(other)).toHaveText(/^Item actions\. Shake/);
+  await reopenActions();
   // The preset's own Used rule is first; Shake is the second.
   await pressUntil(builder, '2', /^2\. /);
   await builder.keyboard.press('Enter');
@@ -247,8 +254,7 @@ test('U runs a named action, and one edited after the menu opened is refused unt
 
   await other.keyboard.press('Enter');
   await expect.poll(otherApp.spoken).toContain('This item action has changed. Open the menu again.');
-  await other.keyboard.press('u');
-  await expect(status(other)).toHaveText(/^Item actions\. Shake/);
+  await reopenActions();
   await other.keyboard.press('Enter');
   await expect.poll(otherApp.spoken).toContain('It rattles. It hums.');
   expect(await otherApp.spoken()).not.toContain('Loading item actions.');
@@ -274,7 +280,7 @@ test('an action with its own condition runs only when it holds', async ({ browse
   await builder.keyboard.press('m');
   await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
   await builder.keyboard.press('Enter');
-  await expect(status(builder)).toHaveText(/^You placed Magic 8-ball/);
+  await expect(chatLine(builder)).toHaveText(/^You placed Magic 8-ball/);
 
   await openRules(builder);
   await startRule(builder);
@@ -312,7 +318,7 @@ test('Choose asks the person using the item, reads the answer, and Escape stops 
   await builder.keyboard.press('m');
   await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
   await builder.keyboard.press('Enter');
-  await expect(status(builder)).toHaveText(/^You placed Magic 8-ball/);
+  await expect(chatLine(builder)).toHaveText(/^You placed Magic 8-ball/);
 
   // Replace the preset's answer with a question: Choose yes or no, then say it.
   await openRules(builder);

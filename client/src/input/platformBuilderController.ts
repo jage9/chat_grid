@@ -7,11 +7,11 @@ import type { Platform } from '../state/platformGeometry';
 import type { RelativePropertyOperation } from '../network/protocol';
 import type { WorldBuilderDeps } from './worldBuilderController';
 import type { BuilderField } from '../state/builderCatalog';
-import { compareBuilderSortKeys } from './builderSort';
+import { compareBuilderEntities } from './builderSort';
 import type { MobileTextEntry } from './mobileController';
 import { adjustPropertyValue, announcePropertyValue, describePropertyHelp, formatPropertyRow, formatPropertyValue, getPropertyOptions, propertyOperation } from './propertyControls';
 
-type PlatformDraft = Omit<Platform, 'id' | 'editor' | 'sortKey' | 'listEntry'>;
+type PlatformDraft = Omit<Platform, 'id' | 'editor' | 'listEntry'>;
 type Property = keyof PlatformDraft;
 
 /** Edit flat platforms through the shared property, text, menu and confirmation controls. */
@@ -87,7 +87,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     deps.announceMenuEntry(draft ? 'New platform' : platform.name, rows[navigation.index]?.label ?? 'No properties available.');
   }
 
-  function openList(): void {
+  function openList(focusId?: string): void {
     if (!allowed()) return;
     reset();
     if (!builderField(deps.state.session.builderCatalog, 'platform', 'add') || !editRows().length) {
@@ -95,11 +95,12 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
       deps.cancel();
       return;
     }
-    platforms = [...deps.state.world.platforms.values()].sort((a, b) => compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
+    platforms = [...deps.state.world.platforms.values()].sort((a, b) => compareBuilderEntities(a, b));
     navigation.reset();
     navigation.open(listEntries());
+    if (focusId) navigation.reconcile(listEntries(), focusId);
     deps.state.ui.mode = 'worldBuilderPlatformList';
-    deps.announceMenuEntry('Platforms', listEntries()[0].label);
+    deps.announceMenuEntry('Platforms', listEntries()[navigation.index].label);
   }
 
   function listEntries() {
@@ -126,7 +127,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
       return;
     }
     if (deps.state.ui.mode === 'worldBuilderPlatformList') {
-      platforms = [...deps.state.world.platforms.values()].sort((a, b) => compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
+      platforms = [...deps.state.world.platforms.values()].sort((a, b) => compareBuilderEntities(a, b));
       navigation.reconcile(listEntries());
     } else if ((deps.state.ui.mode === 'worldBuilderPlatformActions' || deps.state.ui.mode === 'worldBuilderPlatformEdit')
       && selectedId && !deps.state.world.platforms.has(selectedId)) {
@@ -231,7 +232,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     if (control.type === 'move') {
       return;
     }
-    else if (control.type === 'cancel') { openList(); deps.cancel(); }
+    else if (control.type === 'cancel') { openList(selectedId ?? undefined); deps.cancel(); }
     else if (control.type === 'select') {
       if (requests.pending) return;
       const selectedRow = editRows()[navigation.index];

@@ -100,6 +100,10 @@ class BuilderDomain:
                 reference, "elevator"
             ),
             sound_name=services.sound_library.display_name,
+            # The most specific named region here, or blank for the floor's name.
+            place_name=lambda x, y, z: next(
+                (r.name for r in services.region_service.at_position(x, y, z)), ""
+            ),
         )
         self.incline_kind = incline_authoring.authored_kind(
             services.incline_service, guard=self.guard_ridden_incline
@@ -393,7 +397,7 @@ class BuilderDomain:
                     f"Added {ambiance.name}.",
                     AmbianceUpsertPacket(
                         type="ambiance_upsert",
-                        ambiance=builder_list.with_sort_key(ambiance),
+                        ambiance=builder_list.with_list_entry(ambiance),
                     ),
                 )
             if not isinstance(packet, AmbianceDeletePacket):
@@ -567,7 +571,7 @@ class BuilderDomain:
             await self.services.delivery.broadcast(
                 TravelatorUpsertPacket(
                     type="travelator_upsert",
-                    travelator=builder_list.with_sort_key(belt),
+                    travelator=builder_list.with_list_entry(belt),
                 )
             )
         except TravelatorError as exc:

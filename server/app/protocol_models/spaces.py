@@ -76,7 +76,6 @@ class Platform(BaseModel):
     editor: BuilderProjection | None = None
     effects: list[EffectStage] = Field(default_factory=list, max_length=12)
     environmentPriority: StrictInt = Field(default=0, ge=-1000, le=1000)
-    sortKey: str | None = None
     listEntry: Action | None = None
 
     def contains(self, x: int, y: int, z: int) -> bool:
@@ -105,7 +104,6 @@ class WallStructure(BaseModel):
     preset: str = Field(default="solid", min_length=1, max_length=40)
     contactSound: str = "/sounds/wall.ogg"
     doors: list[WallDoor] = Field(default_factory=list)
-    sortKey: str | None = None
     listEntry: Action | None = None
     doorActions: list[Action] | None = None
 
@@ -124,7 +122,6 @@ class AmbianceRegion(BaseModel):
     volume: StrictInt = Field(default=25, ge=0, le=100)
     fadeDistance: FiniteFloat = Field(default=5.0, ge=0.0, le=100.0)
     effects: list[EffectStage] = Field(default_factory=list, max_length=12)
-    sortKey: str | None = None
     listEntry: Action | None = None
 
 
@@ -141,7 +138,6 @@ class NamedRegion(BaseModel):
     editor: BuilderProjection | None = None
     effects: list[EffectStage] = Field(default_factory=list, max_length=12)
     environmentPriority: StrictInt = Field(default=0, ge=-1000, le=1000)
-    sortKey: str | None = None
     listEntry: Action | None = None
 
 
@@ -156,7 +152,6 @@ class Travelator(BaseModel):
     endX: WorldCoordinate
     endY: WorldCoordinate
     secondsPerSquare: TravelatorSecondsPerSquare = DEFAULT_TRAVELATOR_SECONDS_PER_SQUARE
-    sortKey: str | None = None
     listEntry: Action | None = None
 
     def contains(self, x: int, y: int, z: int) -> bool:
@@ -190,7 +185,7 @@ class ElevatorStop(BaseModel):
     # A bypassed stop is a waypoint: the car passes it but never stops there.
     bypass: bool = False
     # Announced instead of the floor's name when set, such as Lobby.
-    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] = ""
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = ""
 
 
 class ElevatorLive(BaseModel):
@@ -251,15 +246,12 @@ class Elevator(BaseModel):
     directional: bool = False
     facing: FiniteFloat = Field(default=0, ge=0, le=360)
     live: ElevatorLive | None = None
-    sortKey: str | None = None
     listEntry: Action | None = None
 
     @model_validator(mode="after")
     def _stops_are_distinct(self) -> "Elevator":
         if len({stop.id for stop in self.stops}) != len(self.stops):
             raise ValueError("Elevator stops need distinct ids.")
-        if len({(s.x, s.y, s.z) for s in self.stops}) != len(self.stops):
-            raise ValueError("Elevator stops must be at distinct places.")
         if self.landingStopId not in {stop.id for stop in self.stops}:
             raise ValueError("The elevator's landing must be one of its stops.")
         return self
@@ -268,6 +260,12 @@ class Elevator(BaseModel):
     def served(self) -> list[ElevatorStop]:
         """Stops riders can call the car to or choose; bypassed ones are waypoints."""
         return [stop for stop in self.stops if not stop.bypass]
+
+    @property
+    def shared_squares(self) -> list[tuple[int, int, int]]:
+        """Squares holding more than one stop: work in progress, out of service."""
+        places = [(s.x, s.y, s.z) for s in self.stops]
+        return sorted({p for p in places if places.count(p) > 1})
 
     def served_at(self, x: int, y: int, z: int) -> ElevatorStop | None:
         """The served stop on this square, the one place riders call or board."""
@@ -308,7 +306,6 @@ class Incline(BaseModel):
     entryEnds: Literal["both", "start", "end", "none"] = "both"
     heightChangeTenths: StrictInt = Field(ge=-1000, le=1000)
     travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
-    sortKey: str | None = None
     listEntry: Action | None = None
 
     @model_validator(mode="before")

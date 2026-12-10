@@ -23,7 +23,7 @@ from .protocol_models.common import COORDINATE_LIMIT
 from .protocol_models.spaces import AmbianceRegion, WallDoor, WallStructure
 from .property_controls import resolve_adjustment, validate_field_value
 from .structure_service import StructureError
-from .builder_list import public_wall, with_sort_key
+from .builder_list import public_wall, with_list_entry
 
 if TYPE_CHECKING:
     from .domains.builder_services import BuilderServices
@@ -36,7 +36,6 @@ def revision(entity: BaseModel, parent: WallStructure | None = None) -> str:
     values = entity.model_dump(
         exclude={
             "editor": True,
-            "sortKey": True,
             "listEntry": True,
             "doorActions": True,
             "doors": {"__all__": {"listEntry"}},
@@ -48,9 +47,7 @@ def revision(entity: BaseModel, parent: WallStructure | None = None) -> str:
     if parent is not None:
         values = {
             "door": values,
-            "parent": parent.model_dump(
-                exclude={"doors", "sortKey", "listEntry", "doorActions"}
-            ),
+            "parent": parent.model_dump(exclude={"doors", "listEntry", "doorActions"}),
         }
     return hashlib.sha256(
         json.dumps(values, sort_keys=True, separators=(",", ":")).encode()
@@ -409,7 +406,7 @@ async def handle(
                         await services.delivery.broadcast(
                             AmbianceUpsertPacket(
                                 type="ambiance_upsert",
-                                ambiance=with_sort_key(entity),
+                                ambiance=with_list_entry(entity),
                             )
                         )
                     else:

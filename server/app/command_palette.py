@@ -8,6 +8,7 @@ from .builder_catalog import builder_menu
 from .door_actions import available_actions as door_actions
 from .item_targets import nearby_items
 from .locate import locatable_items, locatable_users
+from .world_readouts import landmark_entities
 from .protocol_models.commands import (
     CommandMenuRequestPacket,
     CommandMenuResultPacket,
@@ -123,6 +124,7 @@ def project(
         "chatMessageCount": request.localFacts.get("chatMessageCount", False),
         "userCount": has_other_users,
         "listedItemCount": any(locatable_items(actor, items)),
+        "landmarkCount": any(landmark_entities(server)),
         "hasCarriedItem": "drop" in near_actions,
         "squareItemCount": "pickup" in near_actions,
         "usableItemCount": "use" in near_actions,

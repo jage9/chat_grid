@@ -76,7 +76,9 @@ class WorldReadoutPacket(BasePacket):
 
     type: Literal["world_readout"]
     requestId: str = Field(min_length=1, max_length=128)
-    kind: Literal["location", "users", "items", "people", "held", "worldIssues"]
+    kind: Literal[
+        "location", "users", "items", "people", "held", "worldIssues", "landmarks"
+    ]
 
 
 class WorldReadoutEntry(BaseModel):
@@ -91,6 +93,12 @@ class WorldReadoutEntry(BaseModel):
     direction: str
     carrying: str = ""
     presence: str = ""
+    # For a landmark, its kind, such as platform or elevator.
+    landmark: str = ""
+    # Whether the requester can open this landmark in World Builder.
+    editable: bool = False
+    # A door's wall id; empty for every other landmark.
+    parent: str = ""
     description: str
 
 
@@ -99,7 +107,9 @@ class WorldReadoutResultPacket(BasePacket):
 
     type: Literal["world_readout_result"] = "world_readout_result"
     requestId: str
-    kind: Literal["location", "users", "items", "people", "held", "worldIssues"]
+    kind: Literal[
+        "location", "users", "items", "people", "held", "worldIssues", "landmarks"
+    ]
     issues: list[str] | None = None
     entries: list[WorldReadoutEntry] = Field(default_factory=list)
     text: str = ""
