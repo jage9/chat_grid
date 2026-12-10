@@ -108,10 +108,10 @@ async def test_use_opens_the_door_then_enters_and_exits(world, no_cycle):
     assert all(s.acousticZoneId == "floor:0" and s.acousticPlan.z == 0 for s in sounds)
 
     await use(world, client, elevator)
-    assert last_result(world, client).message == "The elevator door is opening."
+    assert last_result(world, client).message == "The Elevator door is opening."
     live.state = "closing"
     await use(world, client, elevator)
-    assert last_result(world, client).message == "The elevator door is closing."
+    assert last_result(world, client).message == "The Elevator door is closing."
 
     live.state, live.doorOpen = "door_open", True
     await use(world, client, elevator)
@@ -129,7 +129,7 @@ async def test_use_opens_the_door_then_enters_and_exits(world, no_cycle):
     world.server.elevator_service.elevators[elevator.id].landing.name = "Lobby"
     await use(world, client, elevator)
     assert client.elevator_id is None
-    assert last_result(world, client).message == "You exit Elevator on Lobby."
+    assert last_result(world, client).message == "You exit Elevator at Lobby."
     exit_presence = world.transport.last_packet_of_type(
         observer, BroadcastPositionPacket
     )
@@ -227,7 +227,7 @@ async def test_rider_cannot_leave_a_moving_or_opening_car(world, no_cycle):
     assert last_result(world, client).message == "The elevator is moving."
     live.state = "arriving"
     await use(world, client, elevator)
-    assert last_result(world, client).message == "The elevator door is opening."
+    assert last_result(world, client).message == "The Elevator door is opening."
     assert client.elevator_id == elevator.id
 
 

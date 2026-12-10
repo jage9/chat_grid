@@ -1,7 +1,7 @@
 import type { ModeInput } from './commandTypes';
 import { createFieldEditorSession } from './fieldEditorSession';
 import { formatSteppedNumber } from './numeric';
-import { announcePropertyValue, describePropertyHelp, type PropertyControlMetadata } from './propertyControls';
+import { announcePropertyValue, type PropertyControlMetadata } from './propertyControls';
 import type { TextEditorDependencies } from './textEditorSession';
 
 /** Own gain-entry focus and the temporary loopback used to preview microphone gain. */
@@ -76,10 +76,6 @@ export function createMicrophoneGainEditor(deps: TextEditorDependencies & {
       deps.cue(true);
     },
     handle({ code, key, ctrlKey, repeat }: ModeInput): void {
-      if (code === 'Space' && !ctrlKey) {
-        deps.status(describePropertyHelp('Microphone gain', deps.metadata, true));
-        return;
-      }
       field.handle(code, key, ctrlKey, repeat);
     },
     getTextEntry: field.getTextEntry,
