@@ -1846,8 +1846,6 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
     heartbeatAwaitingPong = false;
     if (message.clientSentAt < 0) return;
   }
-  let restartAnnouncement: string | null = null;
-  let connectedAnnouncement: string | null = null;
   let playSelfLoginSound = false;
   if (message.type === 'welcome') {
     if (!acceptWelcome(message, refreshClientIfVersionDiffers, () => signaling.send({ type: 'welcome_ready' }))) return;
@@ -1868,11 +1866,13 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
     // Name the web app's build too when it isn't the grid's release.
     const versions = APP_VERSION && APP_VERSION !== incomingServerVersion
       ? `Server version ${incomingServerVersion}, web app ${APP_VERSION}.` : `Version ${incomingServerVersion}.`;
-    connectedAnnouncement = `${reconnectInFlight ? 'Reconnected' : 'Connected'} to server. ${versions}`;
+    const connectedAnnouncement = `${reconnectInFlight ? 'Reconnected' : 'Connected'} to server. ${versions}`;
     playSelfLoginSound = !reconnectInFlight;
-    if (activeServerInstanceId && incomingInstanceId && activeServerInstanceId !== incomingInstanceId) {
-      restartAnnouncement = 'Server restarted.';
-    }
+    const restarted = activeServerInstanceId && incomingInstanceId && activeServerInstanceId !== incomingInstanceId;
+    if (restarted) audio.sfxUiConfirm();
+    // Present the welcome before the canvas accepts input or audio setup yields.
+    reportConnectionStatus(restarted ? `Server restarted. ${connectedAnnouncement}` : connectedAnnouncement,
+      playSelfLoginSound ? message.serverInfo?.motd : undefined);
     activeServerInstanceId = incomingInstanceId;
     startHeartbeat();
   }
@@ -1898,13 +1898,6 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
   if (message.type === 'region_upsert' || message.type === 'region_remove') worldBuilderController.reconcileRegions();
   worldBuilderController.noteWorldChange(message.type, message.type === 'elevator_upsert' ? message.elevator : undefined);
   applyConfiguredPeerListenGains();
-  if (restartAnnouncement) {
-    audio.sfxUiConfirm();
-  }
-  if (connectedAnnouncement) {
-    const motd = playSelfLoginSound && message.type === 'welcome' ? message.serverInfo?.motd : '';
-    reportConnectionStatus([restartAnnouncement, connectedAnnouncement].filter(Boolean).join(' '), motd);
-  }
 }
 
 /** Toggles local microphone track mute state. */

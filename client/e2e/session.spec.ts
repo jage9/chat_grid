@@ -38,6 +38,14 @@ async function trackStartedSamples(page: Page) {
 test('settings focus, chat once on held Enter, reconnect', async ({ page }) => {
   const app = await watch(page);
   const startedSamples = await trackStartedSamples(page);
+  // A player can issue commands as soon as the grid takes focus.
+  await page.addInitScript(() => {
+    document.addEventListener('focusin', event => {
+      if ((event.target as Element).id === 'gameCanvas') {
+        document.documentElement.dataset.connectionAtFocus = document.querySelector('#connectionStatus')?.textContent ?? '';
+      }
+    }, { capture: true });
+  });
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.getByLabel('Microphone (Input)')).toBeFocused();
@@ -45,6 +53,7 @@ test('settings focus, chat once on held Enter, reconnect', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused();
 
   await login(page);
+  await expect(page.locator('html')).toHaveAttribute('data-connection-at-focus', /Connected to server/);
   await page.keyboard.press('/');
   await expect(status(page)).toContainText('Chat');
   await page.keyboard.type('hi');

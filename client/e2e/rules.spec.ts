@@ -1,5 +1,5 @@
 import { expect, type Browser, type Page } from '@playwright/test';
-import { deleteItem, login, pressUntil, status, chatLine, step, watch, test } from './grid';
+import { deleteItem, login, pressUntil, status, chatLine, step, watch, test, type Watched } from './grid';
 
 async function openRules(page: Page) {
   await page.keyboard.press('z');
@@ -48,7 +48,7 @@ async function typeField(page: Page, key: string, row: RegExp, label: string, te
 }
 
 /** In a rule draft, add "say <text>" to the actor or to everyone nearby, optionally only if `when` compares equal, and save it. */
-async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone', variable?: string, when?: { value: string; to: string }) {
+async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone', variable?: string, when?: { value: string; to: string; app: Watched }) {
   await pressUntil(page, 'a', 'Add action');
   await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText('Action. Kind, Say');
@@ -86,7 +86,11 @@ async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone'
     await expect(status(page)).toHaveText(/^Condition\. Kind, /);
     await page.keyboard.press('Enter');
     await pressUntil(page, 'c', 'Compare');
+    const replies = when.app.received('item_interaction_result').length;
     await page.keyboard.press('Enter');
+    // The kind picker and the operand row both say Compare. Wait for the
+    // accepted kind change before sending input meant for the condition view.
+    await expect.poll(() => when.app.received('item_interaction_result').length).toBeGreaterThan(replies);
     await expect(status(page)).toHaveText('Compare');
     // Either side takes a written value or placeholders, such as {actor}.
     await typeField(page, 'c', /^Compare(?! as)/, 'Compare', when.value);
@@ -282,11 +286,11 @@ test('an action with its own condition runs only when it holds', async ({ browse
 
   await openRules(builder);
   await startRule(builder);
-  await finishSayRule(builder, 'Welcome back, boss.', 'actor', undefined, { value: '{actor}', to: 'tester' });
+  await finishSayRule(builder, 'Welcome back, boss.', 'actor', undefined, { value: '{actor}', to: 'tester', app });
   await expect.poll(async () => (await app.spoken()).at(-1)).toMatch(/say to actor: Welcome back, boss\., only if \{actor\} equals tester\.$/);
   await pressUntil(builder, 'a', 'Add rule');
   await startRule(builder);
-  await finishSayRule(builder, 'Who are you?', 'actor', undefined, { value: '{actor}', to: 'stranger' });
+  await finishSayRule(builder, 'Who are you?', 'actor', undefined, { value: '{actor}', to: 'stranger', app });
   await expect.poll(async () => (await app.spoken()).at(-1)).toMatch(/^Saved\. .*only if \{actor\} equals stranger\.$/);
   await builder.keyboard.press('Escape');
   await expect(builder.locator('#gameCanvas')).toBeFocused();
