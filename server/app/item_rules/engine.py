@@ -221,14 +221,19 @@ class RuleEngine:
         """Issue copies of a world item to the actor, telling them when none can be."""
         if ctx.actor is None or not self._live(ctx.actor):
             return "the person has left."
-        refusal = await self.runtime.issue_copies(
+        from ..inventory import InventoryPlan  # The inventory reads PRESET_AUTHOR.
+
+        inventory = self.runtime.inventory
+        plan = InventoryPlan()
+        refusal = inventory.plan_issue(
+            plan,
             source_id,
             ctx.actor,
             str(ctx.rule.get("authorId", "")),
             destination,
             quantity,
             ctx.item,
-        )
+        ) or await inventory.apply(plan, notify=ctx.actor)
         if refusal is not None:
             await self.runtime.send_text_to(
                 ctx.actor, f"Nothing was created: {refusal}"
@@ -241,9 +246,13 @@ class RuleEngine:
         """Take matching units from the actor on any trigger, all or nothing."""
         if ctx.actor is None or not self._live(ctx.actor):
             return "the person has left."
-        refusal = await self.runtime.consume_held(
-            ctx.actor, str(ctx.rule.get("authorId", "")), args, quantity
-        )
+        from ..inventory import InventoryPlan  # The inventory reads PRESET_AUTHOR.
+
+        inventory = self.runtime.inventory
+        plan = InventoryPlan()
+        refusal = inventory.plan_take(
+            plan, ctx.actor, str(ctx.rule.get("authorId", "")), args, quantity
+        ) or await inventory.apply(plan, notify=ctx.actor)
         if refusal is not None:
             await self.runtime.send_text_to(ctx.actor, f"Nothing was taken: {refusal}")
         return refusal
