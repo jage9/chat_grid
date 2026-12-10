@@ -16,6 +16,8 @@ if TYPE_CHECKING:
     from .engine import RuleEngine
 
 Role = Literal["trigger", "condition", "action"]
+# An action's label, the name a Go to jumps to.
+MAX_LABEL = 32
 Args = dict[str, Any]
 
 
@@ -33,6 +35,10 @@ class RuleContext:
     pause: Callable[[Awaitable[Any]], Awaitable[Any]] | None = None
     # Which of the rule's actions is running, so an action can keep its own state.
     step: int = 0
+    # A label a Go to asked to run next; the engine resolves it.
+    jump: str | None = None
+    # Accepted Choose and Ask answers, which renew the unattended action budget.
+    answers: int = 0
 
 
 @dataclass(frozen=True)

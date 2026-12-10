@@ -20,6 +20,7 @@ from ..runtime_tasks import RuntimeTasks
 from ..inventory import InventoryPlan
 from .model import (
     MAX_TEXT_VARIABLE,
+    label_index,
     PRESET_AUTHOR,
     coerce,
     current_values,
@@ -38,6 +39,10 @@ if TYPE_CHECKING:
     from ..world_gate import WorldMutationGate
 
 ITEM_BUDGET = 10
+# Actions one firing runs between accepted answers before it stops.
+UNATTENDED_ACTIONS = 100
+# The most recent trace lines a firing keeps; a long game drops the oldest.
+TRACE_LINES = 50
 STEP_TRIGGERS = frozenset({"stepped_on", "stepped_off", "came_in_range", "left_range"})
 RANGE_TRIGGERS = frozenset({"came_in_range", "left_range"})
 # Squares per side of an index chunk.
@@ -53,6 +58,31 @@ def _format(value: object) -> str:
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value)
+
+
+class _Trace(list[str]):
+    """A firing's trace that keeps only its latest `limit` lines and counts the rest.
+
+    An interactive loop can run for as long as a player answers, so neither the
+    memory it holds nor the lines sent when it ends may grow with its length.
+    """
+
+    def __init__(self, limit: int) -> None:
+        super().__init__()
+        self.limit, self.omitted = limit, 0
+
+    def append(self, line: str) -> None:
+        super().append(line)
+        if len(self) > self.limit:
+            del self[0]
+            self.omitted += 1
+
+    def lines(self) -> list[str]:
+        """The kept lines, after a count of those left out."""
+        shown = list(self)
+        if self.omitted:
+            shown.insert(0, f"{self.omitted} earlier steps not shown.")
+        return shown
 
 
 class _GateHold:
@@ -841,6 +871,12 @@ class RuleEngine:
         )
 
     @staticmethod
+    def _named(part: dict[str, Any]) -> str:
+        """An action as its trace reads it, after its label when it has one."""
+        text = RULE_KINDS[part["kind"]].describe(part.get("args", {}))
+        return f"{part['label']}: {text}" if part.get("label") else text
+
+    @staticmethod
     def _failure(ctx: RuleContext, part: dict[str, Any]) -> str | None:
         """Why one condition fails now, or None when it holds."""
         kind = RULE_KINDS[part["kind"]]
@@ -860,7 +896,7 @@ class RuleEngine:
                 kind.commit(ctx, part.get("args", {}))
 
     async def _run(self, ctx: RuleContext, testing: bool) -> list[str]:
-        trace: list[str] = []
+        trace = _Trace(TRACE_LINES)
         ctx.step = -1  # The rule's own conditions, before any action.
         conditions = ctx.rule["conditions"]
         for part in conditions:
@@ -870,7 +906,7 @@ class RuleEngine:
                 continue
             if failure := self._failure(ctx, part):
                 trace.append(f"Stopped at {label}: {failure}")
-                return trace
+                return trace.lines()
             trace.append(f"{label}: passed.")
         if not testing:
             # The cooldown and the item's firing budget count once conditions pass. Remember before acting,
@@ -880,38 +916,63 @@ class RuleEngine:
                 self.now_ms()
             )
             self._commit(ctx, conditions)
-        for ctx.step, part in enumerate(ctx.rule["actions"]):
+        actions = ctx.rule["actions"]
+        index, since_answer, answers = 0, 0, ctx.answers
+        while index < len(actions):
+            ctx.step, part = index, actions[index]
+            index += 1
             kind = RULE_KINDS[part["kind"]]
             args = part.get("args", {})
             own = part.get("conditions", [])
+            name = self._named(part)
+            if not testing:
+                # Bound unattended work: a Go to loop, with or without Waits, stops
+                # here, while each accepted answer lets an interactive game go on.
+                if ctx.answers != answers:
+                    answers, since_answer = ctx.answers, 0
+                since_answer += 1
+                if since_answer > UNATTENDED_ACTIONS:
+                    trace.append(
+                        f"Stopped: {UNATTENDED_ACTIONS} actions ran without an answer. "
+                        "Check for a Go to that loops."
+                    )
+                    return trace.lines()
             if kind.needs_actor and ctx.actor is None:
                 if kind.stops_rule:
                     # What follows depends on this step succeeding.
-                    trace.append(f"{kind.describe(args)}: stopped, no person.")
+                    trace.append(f"{name}: stopped, no person.")
                     break
-                trace.append(f"{kind.describe(args)}: skipped, no person.")
+                trace.append(f"{name}: skipped, no person.")
                 continue
             if testing:
                 # An action's own conditions may read what earlier actions produce,
-                # such as {result}, so a check only lists them.
-                what = "end the rule here" if kind.kind == "end_rule" else "run"
-                line = f"{kind.describe(args)}: would {what}"
+                # such as {result}, so a check only lists them. A check never jumps,
+                # so it reads a loop once.
+                if kind.kind == "go_to":
+                    target = args.get("target", "")
+                    if label_index(ctx.rule, target) is None:
+                        trace.append(
+                            f"{name}: no action is labelled {target or 'here'}."
+                        )
+                        continue
+                    what = f"jump to {target}"
+                else:
+                    what = "end the rule here" if kind.kind == "end_rule" else "run"
+                line = f"{name}: would {what}"
                 if own:
                     line += f" if {' and '.join(map(self._label, own))}, checked when it runs"
                 trace.append(line + ".")
                 if kind.kind == "end_rule" and not own:
-                    return trace
+                    return trace.lines()
                 continue
             if stopped := self._still_current(ctx):
                 trace.append(f"Stopped: {stopped}")
-                return trace
+                return trace.lines()
             failed = next(
                 ((c, reason) for c in own if (reason := self._failure(ctx, c))), None
             )
             if failed is not None:
-                trace.append(
-                    f"{kind.describe(args)}: skipped, {self._label(failed[0])} {failed[1]}"
-                )
+                trace.append(f"{name}: skipped, {self._label(failed[0])} {failed[1]}")
                 continue
             self._commit(ctx, own)
             if kind.run is not None:
@@ -919,13 +980,22 @@ class RuleEngine:
                 # once-per-person rule still counts, since its conditions passed.
                 skipped = await kind.run(ctx, args)
                 if skipped and kind.stops_rule:
-                    trace.append(f"Stopped at {kind.describe(args)}: {skipped}")
-                    return trace
+                    trace.append(f"Stopped at {name}: {skipped}")
+                    return trace.lines()
+                if ctx.jump is not None:
+                    target, ctx.jump = ctx.jump, None
+                    found = label_index(ctx.rule, target)
+                    if found is None:
+                        trace.append(
+                            f"Stopped at {name}: no action is labelled {target or 'here'}."
+                        )
+                        return trace.lines()
+                    index = found
                 outcome = f"skipped, {skipped}" if skipped else "done."
-                trace.append(f"{kind.describe(args)}: {outcome}")
+                trace.append(f"{name}: {outcome}")
         if not ctx.rule["actions"]:
             trace.append("No actions to run.")
-        return trace
+        return trace.lines()
 
     # Reporting
 
@@ -963,6 +1033,12 @@ class RuleEngine:
                     elif part["kind"] == "teleport":
                         if problem := self._destination_issue(item, part):
                             found.append(f"{item.title}, rule {index}: {problem}")
+                    elif part["kind"] == "go_to":
+                        target = str(part.get("args", {}).get("target", ""))
+                        if label_index(rule, target) is None:
+                            found.append(
+                                f"{item.title}, rule {index}: Go to {target or 'with no label'} has no action with that label. Label an action or choose another."
+                            )
                     elif part["kind"] == "create_item":
                         source = str(part.get("args", {}).get("source", ""))
                         if source not in self.runtime.items:
