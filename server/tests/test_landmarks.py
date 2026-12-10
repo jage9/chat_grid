@@ -114,6 +114,51 @@ async def test_the_landmark_readout_lists_every_kind_nearest_first(world):
     assert distances == sorted(distances)
 
 
+async def test_locate_skips_containing_platforms_but_preserves_the_complete_list(world):
+    from app.protocol_models.player import WorldReadoutResultPacket
+
+    platforms = world.server.platform_service.platforms
+    platforms.clear()
+    platforms["ground"] = Platform(
+        id="ground",
+        name="Ground",
+        startX=-100,
+        startY=-100,
+        endX=100,
+        endY=100,
+        z=0,
+    )
+    platforms["upper"] = platforms["ground"].model_copy(
+        update={"id": "upper", "name": "Upper", "z": 40}
+    )
+    actor = world.join("Walker", x=0, y=0, z=0)
+
+    async def snapshot():
+        await world.server._handle_message(
+            actor,
+            json.dumps(
+                {"type": "world_readout", "requestId": "r", "kind": "landmarks"}
+            ),
+        )
+        return world.transport.last_packet_of_type(actor, WorldReadoutResultPacket)
+
+    # The footprint on another floor remains eligible even directly overhead.
+    result = await snapshot()
+    assert [row.id for row in result.entries] == ["ground", "upper"]
+    assert result.text == result.entries[1].description
+
+    world.server.region_service.regions["desk"] = region("desk", "Desk", 2, 0, 3, 1)
+    result = await snapshot()
+    assert [row.id for row in result.entries] == ["ground", "desk", "upper"]
+    assert result.text == result.entries[1].description
+
+    world.server.region_service.regions.clear()
+    platforms.pop("upper")
+    result = await snapshot()
+    assert [row.id for row in result.entries] == ["ground"]
+    assert result.text == ""
+
+
 async def test_landmarks_say_which_the_requester_can_edit(world):
     from app.protocol_models.player import WorldReadoutResultPacket
 

@@ -28,7 +28,7 @@ export function createLandmarkList(deps: LandmarkDeps) {
     /** Announce the nearest landmark, staying quiet when there is none. */
     locate(): void {
       deps.readouts.request('landmarks', result => {
-        if (result.entries.length) deps.updateStatus(result.entries[0].description);
+        if (result.text) deps.updateStatus(result.text);
       });
     },
     open(): void {
