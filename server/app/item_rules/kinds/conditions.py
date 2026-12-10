@@ -54,15 +54,16 @@ def _variable(ctx: RuleContext, args: Args) -> bool:
 
     Automatic takes the declared type of a variable written alone on either
     side; otherwise less and greater compare numbers and the rest text. A
-    reference to a variable that isn't declared never matches.
+    reference to a variable that isn't declared, alone or inside longer text,
+    never matches.
     """
     sides = []
     for text in (args["subject"], args["value"]):
+        for reference in VARIABLE_REFERENCE.finditer(text):
+            if ctx.engine.declaration(ctx.item, reference.group(1)) is None:
+                return False
         found = VARIABLE_REFERENCE.fullmatch(text.strip())
-        declaration = found and ctx.engine.declaration(ctx.item, found.group(1))
-        if found and declaration is None:
-            return False
-        sides.append(declaration or None)
+        sides.append(found and ctx.engine.declaration(ctx.item, found.group(1)))
     kind = args["compare_as"]
     if kind == "automatic":
         typed = sides[0] or sides[1]
