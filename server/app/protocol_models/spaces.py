@@ -267,6 +267,12 @@ class Elevator(BaseModel):
         """Stops riders can call the car to or choose; bypassed ones are waypoints."""
         return [stop for stop in self.stops if not stop.bypass]
 
+    @property
+    def shared_squares(self) -> list[tuple[int, int, int]]:
+        """Squares holding more than one stop: work in progress, out of service."""
+        places = [(s.x, s.y, s.z) for s in self.stops]
+        return sorted({p for p in places if places.count(p) > 1})
+
     def served_at(self, x: int, y: int, z: int) -> ElevatorStop | None:
         """The served stop on this square, the one place riders call or board."""
         return next((s for s in self.served if (s.x, s.y, s.z) == (x, y, z)), None)

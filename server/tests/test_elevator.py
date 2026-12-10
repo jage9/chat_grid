@@ -1269,3 +1269,37 @@ async def test_a_new_elevator_stop_takes_the_smallest_region_name(world):
         (5, 5, 20, "Front desk")
     ]
     assert elevator.landingStopId == elevator.stops[0].id
+
+
+async def test_two_stops_on_one_square_stop_service_until_the_builder_fixes_it(
+    world, no_cycle
+):
+    from app.protocol_models.spaces import ElevatorStop
+
+    rider = world.join("Rider", x=10, y=10, z=0)
+    caller = world.join("Caller", x=10, y=10, z=40)
+    elevator = make_elevator(world.server)
+    live = runtime_of(world).live(elevator.id)
+    # Work in progress: a second served stop on the 40 square.
+    current(world, elevator).stops.append(ElevatorStop(id="dup", x=10, y=10, z=40))
+    refused = "Elevator is unfinished: it has more than one stop at 10, 10, 40."
+    for person in (rider, caller):
+        await use(world, person, elevator)
+        assert (last_result(world, person).ok, last_result(world, person).message) == (
+            False,
+            refused,
+        )
+    assert rider.elevator_id is None and live.state == "idle"
+    assert live.requestedStopIds == []
+    # Status still reads, and a rider already aboard cannot choose a floor.
+    await use(world, rider, elevator, secondary=True)
+    assert last_result(world, rider).ok
+    set_elevator_membership(rider, elevator.id)
+    await choose(world, rider, elevator, 40)
+    assert last_result(world, rider).message == refused
+    assert live.requestedStopIds == [] and live.state == "idle"
+    set_elevator_membership(rider, None)
+    # Removing the duplicate puts the car back in service.
+    current(world, elevator).stops.pop()
+    await use(world, rider, elevator)
+    assert last_result(world, rider).message == "The Elevator door is opening."
