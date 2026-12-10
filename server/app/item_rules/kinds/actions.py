@@ -6,7 +6,7 @@ import math
 import random
 
 from ...choice_list import split_choices
-from ..holdings import MAX_COUNT, describe_match, match_fields
+from ..holdings import MAX_BATCH, MAX_COUNT, describe_match, match_fields
 from ..registry import Args, RuleContext, RuleKind
 from ..prompts import (
     MAX_ANSWER_LENGTH,
@@ -24,7 +24,6 @@ MAX_DICE = 100
 MAX_SIDES = 1_000_000
 MAX_CHOICES_TEXT = 4000
 # Copies one Create item action may make at once.
-MAX_CREATED = 20
 
 
 async def _say(ctx: RuleContext, args: Args) -> str | None:
@@ -463,9 +462,12 @@ KINDS = (
             {
                 "id": "quantity",
                 "label": "Quantity",
-                "tooltip": f"How many copies to create each time, up to {MAX_CREATED}.",
+                "tooltip": (
+                    "How many to create each time. A stackable source gives one "
+                    f"stack of any size; other items, up to {MAX_BATCH} copies."
+                ),
                 "valueType": "number",
-                "range": {"min": 1, "max": MAX_CREATED, "step": 1},
+                "range": {"min": 1, "max": MAX_COUNT, "step": 1},
                 "default": 1,
             },
         ),
@@ -542,9 +544,12 @@ KINDS = (
             {
                 "id": "quantity",
                 "label": "Quantity",
-                "tooltip": f"How many copies of the product to give, up to {MAX_CREATED}.",
+                "tooltip": (
+                    "How many of the product to give. A stackable product comes "
+                    f"as one stack of any size; other items, up to {MAX_BATCH} copies."
+                ),
                 "valueType": "number",
-                "range": {"min": 1, "max": MAX_CREATED, "step": 1},
+                "range": {"min": 1, "max": MAX_COUNT, "step": 1},
                 "default": 1,
             },
             {
