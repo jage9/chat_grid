@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 def used_resources(server: SignalingServer) -> dict[str, list[str]]:
     """Identify shared resources used by item, ambiance, wall and elevator sounds."""
     uses: dict[str, list[str]] = defaultdict(list)
-    for item in server.items.values():
+    for item in server.item_service.all_items():
         for _, label, reference in _item_sounds(item):
             if reference.startswith("sound:"):
                 uses[reference[6:]].append(f"{item.title}, {label}")
@@ -91,7 +91,7 @@ def _replacement_rows(
     ) or any(
         _use_reference(item) == reference
         or any(ref == reference for *_, ref in _rule_sounds(item))
-        for item in server.items.values()
+        for item in server.item_service.all_items()
     )
     has_ambiance = any(
         region.soundId == reference
@@ -197,11 +197,11 @@ async def _replace_all(
     new = f"sound:{new_id}"
     candidates = [
         (item, [field for field, _, value in _item_sounds(item) if value == old])
-        for item in server.items.values()
+        for item in server.item_service.all_items()
     ]
     rule_uses = [
         (item, args, field)
-        for item in server.items.values()
+        for item in server.item_service.all_items()
         for args, field, _, reference in _rule_sounds(item)
         if reference == old
     ]

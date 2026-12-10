@@ -332,3 +332,8 @@ by the whiteboard package.
 
 The optional listening waypoint demonstrates this with a listener-specific readout
 of one public playlist shared by several waypoints. [Listening waypoint example](examples/listening-waypoint/README.md)
+## Contents
+
+Authors can open **Contents** from an item's actions. They can create an item inside, move an eligible existing item inside, or return a child to the grid or their inventory. A child can have Contents of its own. A container can be picked up or dropped with its contents intact. Empty it before deleting or duplicating it.
+
+Contained items have no independent map presence or audio. Their rules and settings stay with them, and existing Create item and Exchange references can still use them as sources.

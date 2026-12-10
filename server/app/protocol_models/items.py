@@ -360,6 +360,8 @@ class WorldItem(BaseModel):
     soundPlayback: ItemSoundPlayback | None = None
     params: dict
     carrierId: str | None = None
+    # Server-only location: contained items never enter the physical world projection.
+    parentItemId: str | None = Field(default=None, min_length=1, exclude=True)
     # Server-only rule variables and memory; saved with the world, never sent.
     ruleState: dict = Field(default_factory=dict, exclude=True)
     # Server-only: shown through editor and inspect rows, never sent raw.
@@ -400,6 +402,7 @@ class PersistedWorldItem(BaseModel):
     carrierId: str | None = None
     # The account holding the item, saved in place of its live carrier.
     holderId: str | None = None
+    parentItemId: str | None = Field(default=None, min_length=1)
     ruleState: dict | None = None
     protection: ItemProtection | None = None
     sourceId: str | None = None

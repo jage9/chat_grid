@@ -598,6 +598,8 @@ class WorldStateStore:
                 geometry = PlatformService(state_file=None)
                 geometry.restore_state(normalized["platforms"])
                 for item in cast(list[dict], normalized.get("items", [])):
+                    if item.get("parentItemId") is not None:
+                        continue  # Contained items have no physical placement.
                     if item["type"] == "elevator":
                         continue  # Waiting to convert; World issues report it.
                     if (

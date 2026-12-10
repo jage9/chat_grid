@@ -78,6 +78,7 @@ function createFixture() {
     useItem: vi.fn(),
     secondaryUseItem: vi.fn(),
     pickupDropItem: vi.fn(),
+    openContents: vi.fn(),
     openConfirmation: vi.fn(),
     closeConfirmation: vi.fn(() => true),
   };

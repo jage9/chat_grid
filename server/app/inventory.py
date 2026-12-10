@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -52,13 +53,31 @@ class InventoryPlan:
     changes: dict[str, int] = field(default_factory=dict)
     removed: list[str] = field(default_factory=list)
     # Existing item id -> (carrier, quantity) when planned, re-checked on commit.
-    seen: dict[str, tuple[str | None, int]] = field(default_factory=dict)
+    seen: dict[str, tuple[Any, ...]] = field(default_factory=dict)
+    moves: dict[str, tuple[str | None, str | None, tuple[int, int, int]]] = field(
+        default_factory=dict
+    )
+    authored: set[str] = field(default_factory=set)
+    checks: list[Callable[[], str | None]] = field(default_factory=list)
     # What to tell the person once the plan is committed.
     notes: list[str] = field(default_factory=list)
 
     def touch(self, item: WorldItem) -> None:
         """Remember an existing item's state before the plan changes it."""
-        self.seen.setdefault(item.id, (item.carrierId, item.quantity))
+        self.seen.setdefault(item.id, self.snapshot(item))
+
+    @staticmethod
+    def snapshot(item: WorldItem) -> tuple[Any, ...]:
+        """The identity's authored revision and location observed by a planner."""
+        return (
+            item.version,
+            item.parentItemId,
+            item.carrierId,
+            item.quantity,
+            item.x,
+            item.y,
+            item.z,
+        )
 
 
 class _StagingFailed(Exception):
@@ -126,6 +145,8 @@ class Inventory:
         whether rules were dropped; raises ValueError when it can't be placed.
         """
         runtime = self.runtime
+        if runtime.item_service.children(source.id):
+            raise ValueError("Empty the item's contents before copying it.")
         item = runtime.item_service.default_item(owner, source.type)
         item.x, item.y, item.z = position
         item.title = source.title
@@ -163,6 +184,144 @@ class Inventory:
 
     # Planners. Each returns why nothing can be done, or None after adding to the plan.
 
+    def create_error(self, client: ClientConnection, parent: WorldItem) -> str | None:
+        """Whether an author may add one new identity inside this current parent."""
+        if error := self.runtime.contents_permission_error(
+            client, parent
+        ) or self.runtime.creation_error(client):
+            return error
+        if parent.quantity != 1:
+            return "A container must be a single item before adding contents."
+        return None
+
+    def move_error(
+        self,
+        client: ClientConnection,
+        item: WorldItem,
+        parent: WorldItem | None = None,
+        destination: str = "ground",
+    ) -> str | None:
+        """Validate the same containment transition for an offer and its commit."""
+        runtime = self.runtime
+        service = runtime.item_service
+        if service.find_item(item.id) is not item:
+            return "Item changed. Review and retry."
+        if error := runtime.contents_permission_error(client, item):
+            return error
+        if item.carrierId and item.carrierId != client.id:
+            return "The item is held by another player."
+        if parent is not None:
+            if service.find_item(parent.id) is not parent:
+                return "Container changed. Review and retry."
+            if error := runtime.contents_permission_error(client, parent):
+                return error
+            if parent.quantity != 1:
+                return "A container must be a single item before adding contents."
+            if item.parentItemId == parent.id:
+                return "The item is already in this container."
+            if item.carrierId and runtime._locked(client, item, "handDrop"):
+                return "The item is protected from being put down."
+            return service.containment_error(item.id, parent.id)
+        if destination not in {"ground", "inventory"}:
+            return "Choose ground or inventory."
+        if destination == "inventory":
+            if "carryable" not in item.capabilities:
+                return "This item cannot be carried."
+            if not runtime._can_pickup_drop_item(client, item):
+                return "Not authorized to pick up this item."
+            held = service.find_carried_items(client.id)
+            if (
+                sum(other.id != item.id for other in held)
+                >= runtime.host.max_carried_items
+            ):
+                return f"You can carry at most {runtime.host.max_carried_items} items."
+        else:
+            if error := runtime._placement_error(client):
+                return error
+            probe = item.model_copy(deep=True)
+            probe.parentItemId = None
+            probe.carrierId = None
+            move_item(probe, client.x, client.y, client.z)
+            if not runtime._item_footprint_in_bounds(probe):
+                return "The item footprint does not fit at this position."
+        return None
+
+    def plan_move(
+        self,
+        plan: InventoryPlan,
+        client: ClientConnection,
+        item: WorldItem,
+        parent: WorldItem | None = None,
+        destination: str = "ground",
+    ) -> str | None:
+        """Plan a whole-identity move, preserving its descendants and resources."""
+        if error := self.move_error(client, item, parent, destination):
+            return error
+        plan.touch(item)
+        if parent is not None:
+            plan.touch(parent)
+        plan.checks.append(lambda: self.move_error(client, item, parent, destination))
+        position = (client.x, client.y, client.z)
+        plan.checks.append(
+            lambda: STALE if (client.x, client.y, client.z) != position else None
+        )
+        plan.moves[item.id] = (
+            parent.id if parent is not None else None,
+            client.id if parent is None and destination == "inventory" else None,
+            position,
+        )
+        return None
+
+    async def move(
+        self,
+        client: ClientConnection,
+        item: WorldItem,
+        parent: WorldItem | None = None,
+        destination: str = "ground",
+    ) -> str | None:
+        """Move an authored item whole through the shared inventory commit."""
+        plan = InventoryPlan()
+        return self.plan_move(
+            plan, client, item, parent, destination
+        ) or await self.apply(plan)
+
+    def plan_create_contained(
+        self,
+        plan: InventoryPlan,
+        client: ClientConnection,
+        parent: WorldItem,
+        item: WorldItem,
+    ) -> str | None:
+        """Plan one newly authored item inside a validated parent."""
+        if error := self.create_error(client, parent):
+            return error
+        plan.touch(parent)
+        plan.checks.append(lambda: self.create_error(client, parent))
+        item.parentItemId = parent.id
+        item.carrierId = None
+        plan.added.append(item)
+        plan.authored.add(item.id)
+        return None
+
+    async def create_contained(
+        self,
+        client: ClientConnection,
+        parent: WorldItem,
+        item_type: str,
+        preset: str | None = None,
+    ) -> str | None:
+        """Create contained stock through the ordinary type's authored creation hooks."""
+        if error := self.create_error(client, parent):
+            return error
+        try:
+            item = self.runtime.prepare_authored_item(client, item_type, preset)
+        except ValueError as exc:
+            return str(exc)
+        plan = InventoryPlan()
+        return self.plan_create_contained(
+            plan, client, parent, item
+        ) or await self.apply(plan)
+
     def plan_issue(
         self,
         plan: InventoryPlan,
@@ -190,6 +349,14 @@ class Inventory:
         source = runtime.item_service.find_item(source_id)
         if source is None:
             return f"the {noun} no longer exists."
+        plan.touch(source)
+        plan.checks.append(
+            lambda: (
+                "Empty the item's contents before copying it."
+                if self.runtime.item_service.children(source.id)
+                else None
+            )
+        )
         if not recipient.user_id:
             return "only signed-in players can receive items."
         if author_id == PRESET_AUTHOR or not runtime.account_may(
@@ -312,9 +479,14 @@ class Inventory:
         emptied items are removed. With `note`, the person is told what they paid.
         """
         held = [item for item in self.carried(actor, plan) if matches(item, args)]
-        eligible = [item for item in held if self.may_take(item, author_id)]
+        allowed = [item for item in held if self.may_take(item, author_id)]
+        eligible = [
+            item for item in allowed if not self.runtime.item_service.children(item.id)
+        ]
         have = sum(self.quantity(item, plan) for item in eligible)
         if have < quantity:
+            if len(eligible) != len(allowed):
+                return "empty the item's contents before consuming it."
             if sum(self.quantity(item, plan) for item in held) > have:
                 return f"this needs {quantity}, and {have} of yours can be used here."
             return f"this needs {quantity}, and you have {have}."
@@ -340,9 +512,15 @@ class Inventory:
         plan: InventoryPlan,
     ) -> WorldItem | None:
         """A stack `client` would hold after the plan that `count` of `item` can join."""
+        if self.runtime.item_service.children(item.id):
+            return None
         return stack_for(
             item,
-            self.carried(client, plan),
+            [
+                held
+                for held in self.carried(client, plan)
+                if not self.runtime.item_service.children(held.id)
+            ],
             count,
             lambda stack: self.quantity(stack, plan),
         )
@@ -351,6 +529,10 @@ class Inventory:
         self, plan: InventoryPlan, item: WorldItem, stack: WorldItem, count: int
     ) -> None:
         """Move `count` units of `item` into `stack`, retiring `item` if none are left."""
+        if self.runtime.item_service.children(
+            item.id
+        ) or self.runtime.item_service.children(stack.id):
+            raise ValueError("Empty the item's contents before merging it.")
         self._grow(plan, item, -count)
         self._grow(plan, stack, count)
 
@@ -368,6 +550,8 @@ class Inventory:
         The piece keeps the owner, source and protection, and counts as one more
         owned item, so the owner's limit applies; raises ValueError past it.
         """
+        if self.runtime.item_service.children(item.id):
+            raise ValueError("Empty the item's contents before splitting it.")
         limit = self.runtime.host.max_items_per_user
         if self.owned(item.createdBy, plan) + 1 > limit:
             raise ValueError(
@@ -380,6 +564,7 @@ class Inventory:
                 "id": str(uuid.uuid4()),
                 "quantity": count,
                 "carrierId": carrier.id if carrier is not None else None,
+                "parentItemId": None,
                 "version": 1,
                 "createdAt": now,
                 "updatedAt": now,
@@ -392,12 +577,16 @@ class Inventory:
 
     def plan_remove(self, plan: InventoryPlan, item: WorldItem) -> None:
         """Remove an existing item whole, as Delete does."""
+        if self.runtime.item_service.children(item.id):
+            raise ValueError("Empty the item's contents before deleting it.")
         plan.touch(item)
         plan.changes.pop(item.id, None)
         plan.removed.append(item.id)
 
     def _grow(self, plan: InventoryPlan, item: WorldItem, count: int) -> None:
         """Change an item's planned quantity, removing it when none are left."""
+        if self.runtime.item_service.children(item.id):
+            raise ValueError("Empty the item's contents before changing its quantity.")
         if item in plan.added:
             item.quantity += count
             if item.quantity <= 0:
@@ -420,7 +609,7 @@ class Inventory:
         plan could not be committed.
         """
         try:
-            added, changed, removed = self._commit(plan)
+            added, changed, removed, moved = self._commit(plan)
         except _StagingFailed as failure:
             for item in failure.staged:
                 await self.runtime.release_resources(item)
@@ -431,7 +620,7 @@ class Inventory:
         # Once committed, the change is finished even if the caller is canceled,
         # such as a rule whose own item this plan removed.
         task = asyncio.ensure_future(
-            self._finish(removed, (*changed, *added), plan.notes, notify)
+            self._finish(removed, (*changed, *added), moved, plan.notes, notify)
         )
         self._finishing.add(task)
         task.add_done_callback(self._finished)
@@ -442,6 +631,7 @@ class Inventory:
         self,
         removed: list[WorldItem],
         updated: tuple[WorldItem, ...],
+        moved: list[tuple[WorldItem, bool]],
         notes: list[str],
         notify: ClientConnection | None,
     ) -> None:
@@ -451,6 +641,8 @@ class Inventory:
         current state, and an item removed meanwhile is not published again.
         """
         runtime = self.runtime
+        for item, was_live in moved:
+            await runtime.containment_changed(item, was_live)
         for item in removed:
             await runtime.release_resources(item)
             await runtime.rules.item_removed(item)
@@ -477,31 +669,98 @@ class Inventory:
 
     def _commit(
         self, plan: InventoryPlan
-    ) -> tuple[list[WorldItem], list[WorldItem], list[WorldItem]]:
+    ) -> tuple[
+        list[WorldItem], list[WorldItem], list[WorldItem], list[tuple[WorldItem, bool]]
+    ]:
         """Re-check, stage and apply a plan with no await, the commit boundary."""
-        for item_id, (carrier, quantity) in plan.seen.items():
-            item = self.items.get(item_id)
-            if item is None or (item.carrierId, item.quantity) != (carrier, quantity):
+        service = self.runtime.item_service
+        originals: dict[str, WorldItem] = {}
+        for item_id in set(plan.moves) | set(plan.changes) | set(plan.removed):
+            item = service.find_item(item_id)
+            if item is None:
                 raise ValueError(STALE)
+            originals[item_id] = item
+        for item_id, snapshot in plan.seen.items():
+            item = service.find_item(item_id)
+            if item is None or InventoryPlan.snapshot(item) != snapshot:
+                raise ValueError(STALE)
+        for check in plan.checks:
+            if error := check():
+                raise ValueError(error)
+        for item_id in (*plan.changes, *plan.removed):
+            if service.children(item_id):
+                raise ValueError(
+                    "Empty the item's contents before changing its quantity or deleting it."
+                )
+        if set(plan.moves).intersection((*plan.changes, *plan.removed)):
+            raise ValueError(
+                "An item cannot be moved and consumed by the same operation."
+            )
+        for owner in {item.createdBy for item in plan.added}:
+            if self.owned(owner, plan) > self.runtime.host.max_items_per_user:
+                raise ValueError(
+                    "This would exceed the owner's maximum number of items."
+                )
+        proposed = {item.id: item for item in plan.added}
+        for item_id, (parent_id, carrier_id, position) in plan.moves.items():
+            proposed[item_id] = originals[item_id].model_copy(deep=True)
+            proposed[item_id].parentItemId = parent_id
+            proposed[item_id].carrierId = carrier_id
+            if parent_id is None:
+                move_item(proposed[item_id], *position)
+        depths = {}
+        for item in proposed.values():
+            if item.parentItemId is not None and item.carrierId is not None:
+                raise ValueError("An item cannot be both carried and contained.")
+            current = item
+            ancestors = {item.id}
+            while current.parentItemId is not None:
+                parent_id = current.parentItemId
+                if parent_id in ancestors:
+                    raise ValueError("An item's contents cannot contain an ancestor.")
+                ancestors.add(parent_id)
+                parent = proposed.get(parent_id) or service.find_item(parent_id)
+                if parent is None or parent_id in plan.removed:
+                    raise ValueError("The container no longer exists.")
+                if self.quantity(parent, plan) != 1:
+                    raise ValueError(
+                        "A container must be a single item before adding contents."
+                    )
+                current = parent
+            depths[item.id] = len(ancestors)
         staged: list[WorldItem] = []
         for item in plan.added:
             commit = self.runtime._hooks(item.type).commit_duplicate
             try:
-                if commit is not None:
+                if commit is not None and item.id not in plan.authored:
                     commit(item)
             except ValueError as exc:
                 raise _StagingFailed(str(exc), staged) from exc
             staged.append(item)
         now = self.runtime.item_service.now_ms()
+        moved = []
+
+        for item_id in sorted(plan.moves, key=lambda identifier: depths[identifier]):
+            item = originals[item_id]
+            was_live = item_id in self.items
+            target = proposed[item_id]
+            item.parentItemId = target.parentItemId
+            item.carrierId = target.carrierId
+            if target.parentItemId is None:
+                move_item(item, target.x, target.y, target.z)
+            item.updatedAt = now
+            item.version += 1
+            service.add_item(item)
+            moved.append((item, was_live))
         changed = []
         for item_id, count in plan.changes.items():
-            item = self.items[item_id]
+            item = originals[item_id]
             item.quantity += count
             item.updatedAt = now
             changed.append(item)
-        removed = [self.items[item_id] for item_id in plan.removed]
+        removed = [originals[item_id] for item_id in plan.removed]
         for item in removed:
             self.runtime.forget_item(item)
         for item in plan.added:
             self.runtime.item_service.add_item(item)
-        return plan.added, changed, removed
+        return plan.added, changed, removed, moved

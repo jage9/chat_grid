@@ -47,6 +47,7 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - `Shift+R` lists landmarks nearest first, using the same order as World Builder's lists. `Up`/`Down` and first letters browse, `Enter` reads the entry again, and nothing teleports. For a landmark you can edit, the context menu (right-click, Applications, `Shift+F10` or `Shift+K`) offers **Edit**, which opens its own World Builder editor, as choosing it in its list does; `Escape` goes back to that list. A door opens its settings on its wall. If the landmark was removed since the list was read, Edit says so and opens nothing. `Escape` leaves the list.
 - In the user list, press `Applications` or `Shift+F10` to open actions for the selected person. You can also right-click their displayed row or use **Actions** on the touch dock. **Mute voice for me** silences only their incoming voice. Choose **Unmute voice for me** to hear them again at their selected volume. Muted rows announce “voice muted for you.” Signed-in listeners' choices are remembered for this grid and account on this device.
 - `U`: Item actions: choose a named action, such as Pet or Knock, on an item on your square or one you hold. The item is named when several offer actions. The same actions appear in item context menus.
+- **Contents** in an item's management actions lets an authorized author open its children, create or move an item inside, or take a child out. Open a child's Contents to work one level deeper.
 - `Shift+U`: Speak connected users
 - `N`: Edit nickname
 - `/`: Start chat

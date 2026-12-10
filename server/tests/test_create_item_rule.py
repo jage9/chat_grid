@@ -172,6 +172,22 @@ async def test_held_sources_squares_and_nested_issuers(world: World):
     )
 
 
+async def test_existing_create_reference_survives_containment(world: World):
+    _, ticket, dispenser = setup(world, quantity=1)
+    service = world.server.item_service
+    source = ticket.model_copy(update={"parentItemId": dispenser.id})
+    service.add_item(source)
+    player = world.join("Player", permissions=USER, x=10, y=10)
+
+    await use(world, player, dispenser)
+
+    (issued,) = held(world, player)
+    assert issued.sourceId == ticket.id and issued.title == ticket.title
+    assert issued.parentItemId is None
+    assert service.find_item(ticket.id) is source
+    assert ticket.id not in service.items
+
+
 async def test_an_unplaceable_square_creates_nothing(make_world):
     world = make_world(grid_size=41)
     issuer, ticket, dispenser = setup(world, quantity=2, destination="item_square")
