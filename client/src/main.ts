@@ -731,6 +731,10 @@ const gridSettingsController = createGridSettingsController({
 function openItemRules(itemId: string): void {
   itemBehaviorRegistry.openInteraction(itemId, { id: 'rules.list', data: { fresh: '1' } });
 }
+/** Variables is the same editor's own screen, opened directly from the item's actions. */
+function openItemVariables(itemId: string): void {
+  itemBehaviorRegistry.openInteraction(itemId, { id: 'rules.variables', data: { fresh: '1' } });
+}
 const effectPreview = new EffectPreview(audio, updateStatus);
 let previewingMicrophone = false;
 const effectEditor = createEffectEditor({
@@ -867,6 +871,7 @@ const itemInteractionController = createItemInteractionController({
   useItem: (item) => useItem(item),
   pickupDropItem,
   openRules: item => openItemRules(item.id),
+  openVariables: item => openItemVariables(item.id),
   secondaryUseItem: (item) => secondaryUseItem(item),
   openConfirmation: (request) => confirmationController.open(request),
   closeConfirmation: request => confirmationController.close(request),
@@ -2436,6 +2441,7 @@ function itemContextActions(itemId: string | undefined) {
       if (action === 'inspect') beginItemProperties(item, true);
       else if (action === 'edit') beginItemProperties(item);
       else if (action === 'rules') openItemRules(item.id);
+      else if (action === 'variables') openItemVariables(item.id);
       else if (action === 'pickup' || action === 'drop') pickupDropItem(item);
       else if (action === 'use') useItem(item);
       else if (action === 'secondary_use') secondaryUseItem(item);

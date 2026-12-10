@@ -43,6 +43,10 @@ class Editor:
     async def open(self) -> ItemInteractionResultPacket:
         return await self.send({"id": "rules.list", "data": {"fresh": "1"}})
 
+    async def variables(self) -> ItemInteractionResultPacket:
+        """Open Variables the way its item action does."""
+        return await self.send({"id": "rules.variables", "data": {"fresh": "1"}})
+
     def row(self, label_start: str):
         return next(r for r in self.view.rows if r.label.startswith(label_start))
 
@@ -185,7 +189,9 @@ async def test_only_rule_authors_see_or_open_rules_and_remote_editing_works(
         json.dumps({"type": "item_actions", "requestId": "a", "itemIds": [item.id]}),
     )
     offers = world.transport.last_packet_of_type(plain, ItemActionsResultPacket)
-    assert "rules" not in [action.id for action in offers.items[item.id]]
+    assert not {"rules", "variables"} & {action.id for action in offers.items[item.id]}
+    refused = await Editor(world, plain, item).variables()
+    assert not refused.ok and "permission" in refused.message
 
     far = world.join("Far", x=0, y=0)
     assert (await Editor(world, far, item).open()).ok
@@ -275,7 +281,7 @@ async def test_move_delete_variables_and_reset(world: World):
     assert deleted.message == "Rule deleted."
     assert [r["actions"][0]["args"]["text"] for r in item.params["rules"]] == ["A"]
 
-    await editor.choose("Variables")
+    await editor.variables()
     await editor.choose("Add variable")
     await editor.adjust("Type", "next")
     await editor.adjust("Type", "next")
@@ -296,7 +302,7 @@ async def test_move_delete_variables_and_reset(world: World):
     ]
     item.ruleState = {"vars": {"var1": "calm"}}
     owner.rule_visits.add((item.id, "x"))
-    await editor.choose("Variables")
+    await editor.variables()
     assert editor.row("var1").label.endswith("now calm")
     reset = await editor.choose("Reset")
     assert reset.message == "Values and memory reset."
@@ -421,7 +427,7 @@ async def test_parts_and_variables_move_from_their_actions_menu(world: World):
     await editor.choose("Save rule")
     assert [a["args"]["text"] for a in item.params["rules"][0]["actions"]] == ["B"]
 
-    await editor.choose("Variables")
+    await editor.variables()
     for _ in range(2):
         await editor.choose("Add variable")
         await editor.send(editor.view.back)
@@ -550,7 +556,7 @@ async def test_pick_memory_restarts_only_when_its_rule_actions_change(world: Wor
     editor = Editor(world, owner, item)
     await editor.open()
     # An unrelated variable edit keeps every rule's place.
-    await editor.choose("Variables")
+    await editor.variables()
     await editor.choose("list")
     await editor.type_into("Starting value", "z")
     await editor.send(editor.view.back)
@@ -558,6 +564,7 @@ async def test_pick_memory_restarts_only_when_its_rule_actions_change(world: Wor
     assert await heard() == ["first c", "second b", "other c"]
 
     # Swapping the two picks, each with its say, starts both over.
+    await editor.open()
     await editor.choose("1.")
     await editor.choose("Edit")
     for index in (2, 1, 3, 2):
@@ -609,3 +616,45 @@ async def test_random_number_refuses_malformed_placeholders(world: World):
         ]
     )
     assert stored[0]["actions"][0]["args"]["count"] == "{var:dice}"
+
+
+async def test_variables_is_its_own_item_action_and_closes_when_done(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    await world.server._handle_message(
+        owner,
+        json.dumps({"type": "item_actions", "requestId": "a", "itemIds": [item.id]}),
+    )
+    offers = world.transport.last_packet_of_type(owner, ItemActionsResultPacket)
+    ids = [action.id for action in offers.items[item.id]]
+    assert ids[ids.index("rules") + 1] == "variables"
+
+    editor = Editor(world, owner, item)
+    await editor.open()
+    # The rules list no longer carries Variables.
+    assert not any(r.label.startswith("Variables") for r in editor.view.rows)
+    opened = await editor.variables()
+    assert opened.message == "Variables. Add variable"
+    # Escape with nothing changed closes.
+    left = await editor.send(editor.view.back)
+    assert left.ok and left.close
+
+    await editor.variables()
+    await editor.choose("Add variable")
+    await editor.send(editor.view.back)
+    asked = await editor.send(editor.view.back)
+    assert asked.view.kind == "confirm"
+    discarded = await editor.send(asked.view.submit)
+    assert discarded.close and discarded.message == "Changes discarded."
+    assert item.params["ruleVariables"] == []
+
+    await editor.variables()
+    await editor.choose("Add variable")
+    await editor.send(editor.view.back)
+    # Another author saves first: the stale save is refused, then retried.
+    item.version += 1
+    stale = await editor.choose("Save variables")
+    assert not stale.ok and stale.message == "Item changed. Review and retry."
+    saved = await editor.choose("Save variables")
+    assert saved.close and saved.message == "Variables saved."
+    assert [v["name"] for v in item.params["ruleVariables"]] == ["var1"]
