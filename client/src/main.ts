@@ -401,6 +401,8 @@ const commandPaletteCommands: Array<CommandDescriptor & { run: () => void | Prom
 const commandPaletteNavigation = createMenuCursor();
 const userListNavigation = createMenuCursor();
 const itemListNavigation = createMenuCursor();
+// Which list the item list mode shows: Shift+I's unheld items, or H's held items.
+let itemListKind: 'items' | 'held' = 'items';
 const addItemNavigation = createMenuCursor();
 let commandPaletteReturnMode: GameMode = 'normal';
 let commandPalettePeerId: string | undefined;
@@ -2235,13 +2237,26 @@ function addItemCommand(): void {
   announceMenuEntry('Add item', rows[addItemNavigation.index].label);
 }
 
-function listItemsCommand(): void {
-  worldReadouts.request('items', result => {
-    if (!result.entries.length) { updateStatus('No items to list.'); audio.sfxUiCancel(); return; }
+function listItemsCommand(kind: 'items' | 'held' = 'items'): void {
+  worldReadouts.request(kind, result => {
+    if (!result.entries.length) {
+      updateStatus(kind === 'held' ? 'You are holding nothing.' : 'No items to list.');
+      audio.sfxUiCancel();
+      return;
+    }
+    itemListKind = kind;
     itemListNavigation.open(result.entries);
     ui.mode = 'listItems';
-    announceMenuEntry(`${result.entries.length} ${result.entries.length === 1 ? 'item' : 'items'}`, result.entries[0].description);
+    const count = `${result.entries.length} ${result.entries.length === 1 ? 'item' : 'items'}`;
+    announceMenuEntry(kind === 'held' ? `Holding ${count}` : count, itemListLabel(result.entries[0]));
   });
+}
+
+/** A list row's name: a held item reads its current title and stack size. */
+function itemListLabel(row: { id: string; description: string }): string {
+  const item = itemListKind === 'held' ? state.world.items.get(row.id) : undefined;
+  if (!item) return row.description;
+  return (item.quantity ?? 1) > 1 ? `${item.title}, ${item.quantity}` : item.title;
 }
 
 /** Sends pickup or drop intent for the selected item using its current server state. */
@@ -2255,11 +2270,12 @@ function pickupDropItem(item: WorldItem): void {
 }
 
 /** Ask the grid for candidates before showing a keyboard item selector. */
-function selectActionItems(context: 'pickupDrop' | 'manage' | 'edit', ids: string[], empty: string, perform: (item: WorldItem) => void): void {
+function selectActionItems(context: 'pickupDrop' | 'manage' | 'edit', ids: string[], empty: string, perform: (item: WorldItem) => void, includeHeld = true): void {
   itemActionRequests.request(undefined, true, (projection) => {
     const items = itemActionRequests.order()
       .filter(id => projection[id]?.some(action => ids.includes(action.id)))
-      .map(id => state.world.items.get(id)).filter((item): item is WorldItem => Boolean(item));
+      .map(id => state.world.items.get(id)).filter((item): item is WorldItem => Boolean(item))
+      .filter(item => includeHeld || item.carrierId !== state.player.id);
     if (!items.length) { updateStatus(empty); audio.sfxUiCancel(); return; }
     if (items.length === 1) perform(items[0]);
     else beginItemSelection(context, items);
@@ -2271,7 +2287,8 @@ function pickupDropItemCommand(): void {
 }
 
 function openItemManagementCommand(): void {
-  selectActionItems('manage', ['delete', 'transfer', 'hand', 'duplicate'], 'No items.', beginItemManagement);
+  // Held items are managed from the inventory list, H.
+  selectActionItems('manage', ['delete', 'transfer', 'hand', 'duplicate'], 'No items.', beginItemManagement, false);
 }
 
 function editItemCommand(): void {
@@ -2304,15 +2321,22 @@ function selectedUser(): PeerState | undefined {
 }
 
 function readoutRows(kind: 'users' | 'items') {
+  if (kind === 'items' && itemListKind === 'held') {
+    // Dropped, handed or used up items leave the inventory list while it is open.
+    return worldReadouts.rows('held').filter(row => {
+      const item = state.world.items.get(row.id);
+      return item !== undefined && item.carrierId === state.player.id;
+    });
+  }
   const entities = kind === 'users' ? state.world.peers : state.world.items;
   return worldReadouts.rows(kind).filter(row => entities.has(row.id));
 }
 
 function selectedReadoutId(kind: 'users' | 'items'): string | undefined {
   const navigation = kind === 'users' ? userListNavigation : itemListNavigation;
-  const entities = kind === 'users' ? state.world.peers : state.world.items;
-  if (navigation.selectedId && entities.has(navigation.selectedId)) return navigation.selectedId;
-  navigation.reconcile(readoutRows(kind));
+  const rows = readoutRows(kind);
+  if (navigation.selectedId && rows.some(row => row.id === navigation.selectedId)) return navigation.selectedId;
+  navigation.reconcile(rows);
   return navigation.selectedId;
 }
 
@@ -2396,11 +2420,11 @@ const mainModeCommandHandlers: Record<MainModeCommand, () => void> & Partial<Rec
   openNamedActions: openNamedActionsCommand,
   addItem: addItemCommand,
   locateNearestItem: () => signaling.send({ type: 'locate', kind: 'item' }),
-  listItems: listItemsCommand,
+  listItems: () => listItemsCommand(),
   locateNearestLandmark: () => landmarkList.locate(),
   listLandmarks: () => landmarkList.open(),
   pickupDropItem: pickupDropItemCommand,
-  speakHeldItems: () => worldReadouts.request('held', result => updateStatus(result.text)),
+  listInventory: () => listItemsCommand('held'),
   openItemManagement: openItemManagementCommand,
   editItem: editItemCommand,
   inspectItem: inspectItemCommand,
@@ -2780,21 +2804,23 @@ function handleListItemsModeInput(code: string, key: string): void {
   }
 
   const control = itemListNavigation.handle(code, key, rows, {
-    label: row => row.description,
+    label: itemListLabel,
     searchLabel: row => {
       const item = state.world.items.get(row.id);
       return item ? itemLabel(item) : row.label;
     },
-    tooltip: row => row.description,
+    tooltip: itemListLabel,
     updateStatus, blip: reason => { if (reason === 'initial') audio.sfxUiBlip(); },
   });
   if (control.type === 'select') {
-    travelToListTarget('item', itemListNavigation.selectedId);
+    // A held item has nowhere to travel to; Enter opens its actions instead.
+    if (itemListKind === 'held') openItemContext(itemListNavigation.selectedId, true);
+    else travelToListTarget('item', itemListNavigation.selectedId);
     return;
   }
   if (control.type === 'cancel') {
     ui.mode = 'normal';
-    updateStatus('Exit item list mode.');
+    updateStatus(itemListKind === 'held' ? 'Exit inventory.' : 'Exit item list mode.');
     audio.sfxUiCancel();
   }
 }

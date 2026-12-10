@@ -172,6 +172,29 @@ def item_list(
     return [entry(server, actor, "item", key, x, y, z) for key, x, y, z in candidates]
 
 
+def held_list(
+    server: SignalingServer, actor: ClientConnection
+) -> list[WorldReadoutEntry]:
+    """The inventory: each item the actor holds, with its stack size, in pickup order."""
+    place = location(server, actor.x, actor.y, actor.z)
+    rows = []
+    for item in server.item_service.find_carried_items(actor.id):
+        label = server.item_runtime.quantity_title(item)
+        rows.append(
+            WorldReadoutEntry(
+                id=item.id,
+                label=label,
+                x=actor.x,
+                y=actor.y,
+                z=actor.z,
+                location=place,
+                direction="held",
+                description=label,
+            )
+        )
+    return rows
+
+
 def item_choices(
     server: SignalingServer, actor: ClientConnection
 ) -> list[dict[str, str]]:
@@ -323,9 +346,8 @@ def readout(
             + ", ".join(names)
         )
     elif packet.kind == "held":
-        titles = [
-            item.title for item in server.item_service.find_carried_items(actor.id)
-        ]
+        result.entries = held_list(server, actor)
+        titles = [row.label for row in result.entries]
         result.text = (
             "You are holding " + format_titles(titles) + "."
             if titles
