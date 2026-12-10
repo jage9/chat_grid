@@ -48,7 +48,6 @@ from .model import (
     MAX_VARIABLES,
     validate_rules,
     validate_variables,
-    case_collisions,
 )
 from .registry import MAX_LABEL, RULE_KINDS, RuleKind
 
@@ -261,10 +260,6 @@ def _variable_draft(declaration: dict[str, Any]) -> dict[str, Any]:
 
 
 def _declarations(drafts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    for first, second in case_collisions(drafts):
-        raise ValueError(
-            f"Variables {second} and {first} differ only by capitals. Rename one."
-        )
     return validate_variables(
         [
             {
