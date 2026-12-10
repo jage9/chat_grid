@@ -113,9 +113,12 @@ export function describePropertyHelp(
   value?: unknown,
 ): string {
   if (isReadonlyProperty(metadata)) return `${metadata?.tooltip ?? `${label}.`} Read only.`;
-  // A choice that explains itself is read in place of the field's general help.
-  const chosen = getPropertyOptions(metadata).find(option => option.id === String(value));
-  const parts = [chosen?.tooltip ? `${chosen.label}: ${chosen.tooltip}` : metadata?.tooltip ?? `${label}.`];
+  // A choice that explains itself is read alone, without the other options.
+  // Server-projected rows carry their current value in their metadata.
+  const current = value ?? (metadata as { value?: unknown } | undefined)?.value;
+  const chosen = getPropertyOptions(metadata).find(option => option.id === String(current));
+  if (chosen?.tooltip) return chosen.tooltip;
+  const parts = [metadata?.tooltip ?? `${label}.`];
   if (metadata?.valueType) parts.push(`Type: ${metadata.valueType}.`);
   if (metadata?.range) {
     const stepText = metadata.range.step !== undefined ? ` step ${metadata.range.step}` : '';
