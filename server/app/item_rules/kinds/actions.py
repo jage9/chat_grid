@@ -481,8 +481,8 @@ KINDS = (
         label="Consume item",
         help=(
             "Take matching items the person holds, such as tickets, food or a key, "
-            "counting each unit of a stack. It runs only when the person uses the "
-            "item or chooses one of its actions. If they don't hold enough, nothing "
+            "counting each unit of a stack. Use Holding, Choose or Say "
+            "first to check, price or confirm if you want. If they don't hold enough, nothing "
             "is taken, they are told why, and the rule stops."
         ),
         needs_actor=True,
