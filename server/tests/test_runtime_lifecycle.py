@@ -32,7 +32,7 @@ async def test_constructor_failure_rolls_back_all_idle_ownership(
     server.world_events.subscribe("runtime:first", ["movement"], preexisting)
     before_events = dict(server.world_events._listeners)
     before_tasks = set(asyncio.all_tasks())
-    before_drop = server.item_service.drop_placement
+    before_account = server.item_service.carrier_account
     released, stopped, returned = [], [], []
 
     class Runtime:
@@ -138,7 +138,7 @@ async def test_constructor_failure_rolls_back_all_idle_ownership(
     assert server.world_events._listeners == before_events
     assert not server.proximity._watches
     assert set(asyncio.all_tasks()) == before_tasks
-    assert server.item_service.drop_placement is before_drop
+    assert server.item_service.carrier_account is before_account
 
 
 def test_idle_ownership_closes_in_reverse_order_and_isolates_failures(caplog):
@@ -240,7 +240,7 @@ async def test_temporary_shutdown_keeps_idle_resources_until_permanent_dispose(
     monkeypatch.setattr(
         registry, "import_module", lambda name: SimpleNamespace(create_runtime=Runtime)
     )
-    previous_drop = world.server.item_service.drop_placement
+    previous_account = world.server.item_service.carrier_account
     runtime = ItemRuntime(world.server)
     await runtime.start()
     await runtime.shutdown()
@@ -249,7 +249,7 @@ async def test_temporary_shutdown_keeps_idle_resources_until_permanent_dispose(
     await runtime.dispose()
     await runtime.dispose()
     assert released == ["permanent"]
-    assert world.server.item_service.drop_placement is previous_drop
+    assert world.server.item_service.carrier_account is previous_account
     with pytest.raises(RuntimeError, match="disposed"):
         await runtime.start()
 
@@ -425,7 +425,7 @@ async def test_server_start_preserves_original_error_and_finishes_ordered_cleanu
         return finish()
 
     def state_flush():
-        assert server.item_service.drop_placement is not None
+        assert server.item_service.carrier_account is not None
         assert not server.item_runtime.running
         assert not server.travelator_runtime.running and not server.door_runtime.running
         steps.append("flush")
@@ -455,7 +455,7 @@ async def test_server_start_preserves_original_error_and_finishes_ordered_cleanu
         await server.start()
     assert steps == ["doors", "media", "flush", "resource", "dispose", "auth"]
     assert set(asyncio.all_tasks()) == before
-    assert server.item_service.drop_placement is None
+    assert server.item_service.carrier_account is None
 
 
 async def test_server_cancellation_drains_connections_before_storage_despite_cleanup_error(
