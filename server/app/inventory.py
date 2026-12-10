@@ -384,6 +384,12 @@ class Inventory:
         plan.added.append(piece)
         return piece
 
+    def plan_remove(self, plan: InventoryPlan, item: WorldItem) -> None:
+        """Remove an existing item whole, as Delete does."""
+        plan.touch(item)
+        plan.changes.pop(item.id, None)
+        plan.removed.append(item.id)
+
     def _grow(self, plan: InventoryPlan, item: WorldItem, count: int) -> None:
         """Change an item's planned quantity, removing it when none are left."""
         if item in plan.added:
