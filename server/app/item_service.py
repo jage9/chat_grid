@@ -372,6 +372,7 @@ class ItemService:
                 ruleState=deepcopy(persisted.ruleState or {}),
                 protection=persisted.protection,
                 sourceId=persisted.sourceId,
+                copyAuthority=persisted.copyAuthority,
                 quantity=persisted.quantity or 1,
                 stackable=bool(persisted.stackable),
                 occupiedOffsets=[
@@ -457,6 +458,7 @@ class ItemService:
                 ruleState=item.ruleState or None,
                 protection=item.protection,
                 sourceId=item.sourceId,
+                copyAuthority=item.copyAuthority,
                 quantity=item.quantity if item.quantity > 1 else None,
                 stackable=item.stackable or None,
             ).model_dump(exclude_none=True)

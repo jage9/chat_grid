@@ -11,32 +11,17 @@ from .item_catalog import (
 )
 from .item_geometry import ITEM_DIMENSIONS, item_bounds
 from .protocol_models.items import ItemFieldEdit, WorldItem
-from .property_controls import resolve_adjustment, stepped_number, validate_field_value
+from .property_controls import (
+    field_visible as _visible,
+    resolve_adjustment,
+    stepped_number,
+    validate_field_value,
+)
 from .item_geometry import supports_dimensions
 from .item_type_handlers import get_item_type_handler
 from .items.rules_capability import RULE_PARAMS
 from .item_protection import editor_rows as protection_rows
 from .item_stacks import editor_rows as stack_rows
-
-
-def _visible(values: dict, conditions: dict) -> bool:
-    for key, expected in conditions.items():
-        actual = values.get(key)
-        if isinstance(expected, str) and expected.startswith("!"):
-            if (
-                key == "emitSound"
-                and expected == "!"
-                and str(actual or "").strip().lower() in {"", "none", "off"}
-            ):
-                return False
-            if str(actual) == expected[1:]:
-                return False
-        elif isinstance(expected, list):
-            if actual not in expected:
-                return False
-        elif actual != expected:
-            return False
-    return True
 
 
 def editor_fields(item: WorldItem) -> list[dict]:

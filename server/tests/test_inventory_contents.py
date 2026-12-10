@@ -53,12 +53,11 @@ async def test_move_rechecks_permissions_and_location_before_commit(world):
     assert child.parentItemId is None
 
 
-async def test_nonempty_parent_cannot_be_copied_consumed_merged_or_removed(world):
+async def test_nonempty_parent_cannot_be_consumed_merged_or_removed(world):
     client, parent, child = items(world)
     inventory = world.server.item_runtime.inventory
     assert await inventory.move(client, child, parent) is None
     for operation in (
-        lambda: inventory.prepare_copy(parent, client, (3, 3, 0), rule_author=None),
         lambda: inventory.plan_remove(InventoryPlan(), parent),
         lambda: inventory.plan_merge(InventoryPlan(), parent, child, 1),
         lambda: inventory.plan_split(
@@ -173,5 +172,5 @@ async def test_copy_prepared_before_a_source_gains_contents_is_refused(world):
         is None
     )
     assert await runtime.inventory.move(client, child, parent) is None
-    assert "contents" in (await runtime.inventory.apply(plan)).lower()
+    assert await runtime.inventory.apply(plan) == STALE
     assert list(runtime.item_service.all_items()) == [parent, child]

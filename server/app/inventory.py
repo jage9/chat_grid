@@ -25,21 +25,21 @@ from typing import TYPE_CHECKING, Any
 
 from .client import ClientConnection
 from .item_geometry import END_COORDINATES, move_item
-from .item_protection import locked
-from .item_rules.model import PRESET_AUTHOR
+from .item_protection import REFUSALS, locked
+from .item_rules.model import PRESET_AUTHOR, remap_item_references
 from .item_rules.holdings import MAX_BATCH, matches
 import uuid
 
 from .item_stacks import stack_for, type_stacks
 from .item_type_handlers import get_item_type_handler
-from .protocol_models.items import ItemRemovePacket, WorldItem
+from .protocol_models.items import ItemCopyAuthority, ItemRemovePacket, WorldItem
 
 if TYPE_CHECKING:
     from .item_runtime import ItemRuntime
 
 LOGGER = logging.getLogger("chgrid.server")
 
-# Passed as prepare_copy's rule_author to keep each rule's own author.
+# Passed as plan_copy's rule_author to keep each rule's own author.
 KEEP_RULE_AUTHORS = "<keep rule authors>"
 STALE = "Something changed while this was being prepared. Please try again."
 
@@ -79,6 +79,9 @@ class InventoryPlan:
             item.y,
             item.z,
             item.stock,
+            (item.copyAuthority.rootId, item.copyAuthority.authorId)
+            if item.copyAuthority
+            else None,
         )
 
 
@@ -129,7 +132,7 @@ class Inventory:
 
     # Building copies.
 
-    def prepare_copy(
+    def _prepare_copy(
         self,
         source: WorldItem,
         owner: ClientConnection,
@@ -137,6 +140,7 @@ class Inventory:
         *,
         rule_author: str | None,
         carried: bool = False,
+        contained: bool = False,
     ) -> tuple[WorldItem, bool]:
         """Build an independent copy of `source`, owned by `owner`, without saving it.
 
@@ -147,14 +151,15 @@ class Inventory:
         whether rules were dropped; raises ValueError when it can't be placed.
         """
         runtime = self.runtime
-        if runtime.item_service.children(source.id):
-            raise ValueError("Empty the item's contents before copying it.")
         item = runtime.item_service.default_item(owner, source.type)
         item.x, item.y, item.z = position
         item.title = source.title
         item.params = deepcopy(source.params)
-        item.protection = source.protection
+        item.protection = deepcopy(source.protection)
         item.stackable = source.stackable
+        item.stock = source.stock
+        if contained:
+            item.quantity = source.quantity
         rules_dropped = False
         if item.params.get("rules") and rule_author != KEEP_RULE_AUTHORS:
             kept = []
@@ -180,9 +185,178 @@ class Inventory:
         )
         if carried:
             item.carrierId = owner.id
-        elif not runtime._item_footprint_in_bounds(item):
+        elif not contained and not runtime._item_footprint_in_bounds(item):
             raise ValueError("The item footprint does not fit at this position.")
         return item, rules_dropped
+
+    def _copy_sources(self, source: WorldItem) -> list[WorldItem]:
+        """Read a contained subtree in parent-first order, rejecting broken cycles."""
+        service = self.runtime.item_service
+        if not service.children(source.id):
+            return [source]
+        children: dict[str | None, list[WorldItem]] = {}
+        for item in service.contained.values():
+            children.setdefault(item.parentItemId, []).append(item)
+        pending = [source]
+        sources = []
+        seen: set[str] = set()
+        while pending:
+            item = pending.pop()
+            if item.id in seen:
+                raise ValueError("An item's contents cannot contain an ancestor.")
+            seen.add(item.id)
+            sources.append(item)
+            pending.extend(reversed(children.get(item.id, [])))
+        return sources
+
+    def issued_copy_allows_source(
+        self,
+        item: WorldItem,
+        origin: WorldItem | None,
+        author_id: str,
+    ) -> bool:
+        """Require both nodes to remain in the same currently owned issued scope."""
+        grant = item.copyAuthority
+        if (
+            grant is None
+            or origin is None
+            or grant.authorId != author_id
+            or origin.copyAuthority is None
+            or origin.copyAuthority.rootId != grant.rootId
+            or origin.createdBy != item.createdBy
+        ):
+            return False
+        for node in (item, origin):
+            seen: set[str] = set()
+            while node.id != grant.rootId:
+                if node.id in seen or node.parentItemId is None:
+                    return False
+                seen.add(node.id)
+                parent = self.runtime.item_service.find_item(node.parentItemId)
+                if parent is None:
+                    return False
+                node = parent
+            if node.createdBy != item.createdBy:
+                return False
+        return True
+
+    def copy_error(
+        self,
+        source: WorldItem,
+        author_id: str,
+        *,
+        require_ownership: bool = False,
+        origin: WorldItem | None = None,
+    ) -> str | None:
+        """Check copy authority for a public root and every private contained child."""
+        runtime = self.runtime
+        if runtime.item_service.find_item(source.id) is not source:
+            return "The source item is no longer available."
+        if not author_id or not runtime.account_may(author_id, "item.create"):
+            return "Not authorized to create items."
+        administrator = runtime.account_may(author_id, "item.edit.any")
+        for current in self._copy_sources(source):
+            if (
+                (require_ownership or current is not source)
+                and current.createdBy != author_id
+                and not administrator
+                and not (
+                    require_ownership
+                    and self.issued_copy_allows_source(current, origin, author_id)
+                )
+            ):
+                return f"You do not own contained item {current.title}."
+            if locked(current, "duplicate", author_id, administrator):
+                return (
+                    REFUSALS["duplicate"]
+                    if current is source
+                    else f"Contained item {current.title} is protected from duplication."
+                )
+        return None
+
+    def plan_copy(
+        self,
+        plan: InventoryPlan,
+        source: WorldItem,
+        owner: ClientConnection,
+        position: tuple[int, int, int],
+        *,
+        rule_author: str | None,
+        carried: bool = False,
+        author_id: str | None = None,
+        require_ownership: bool = False,
+        issued: bool = False,
+        origin: WorldItem | None = None,
+    ) -> tuple[WorldItem, bool]:
+        """Plan one independent subtree with fresh identities and internal references.
+
+        Descendants keep authored quantities and stock. Ordinary Duplicate gives
+        copies no issuance provenance. Genuine issued copies record each node's
+        original identity, while the issued root starts with unlimited stock.
+        """
+        author = author_id or owner.user_id or owner.id
+        if error := self.copy_error(
+            source, author, require_ownership=require_ownership, origin=origin
+        ):
+            raise ValueError(error)
+        sources = self._copy_sources(source)
+        limit = self.runtime.host.max_items_per_user
+        if self.owned(owner.user_id or owner.id, plan) + len(sources) > limit:
+            raise ValueError(
+                f"The copy would exceed your ownership limit of {limit} items."
+            )
+        copied = []
+        rules_dropped = False
+        for original in sources:
+            child = original is not source
+            item, dropped = self._prepare_copy(
+                original,
+                owner,
+                (original.x, original.y, original.z) if child else position,
+                rule_author=rule_author,
+                carried=carried and not child,
+                contained=child,
+            )
+            if issued:
+                item.sourceId = original.id
+                if not child:
+                    item.stock = None
+            copied.append(item)
+            rules_dropped = rules_dropped or dropped
+        identifiers = {old.id: new.id for old, new in zip(sources, copied)}
+        for original, item in zip(sources, copied):
+            if issued:
+                authority = original.createdBy
+                previous = original.copyAuthority
+                if previous is not None and self.issued_copy_allows_source(
+                    original, source, previous.authorId
+                ):
+                    authority = previous.authorId
+                item.copyAuthority = ItemCopyAuthority(
+                    rootId=copied[0].id, authorId=authority
+                )
+            if original is not source:
+                parent_id = original.parentItemId
+                if parent_id is None:
+                    raise ValueError(STALE)
+                item.parentItemId = identifiers[parent_id]
+            remap_item_references(item, identifiers)
+            plan.touch(original)
+        expected = tuple(item.id for item in sources)
+        plan.checks.append(
+            lambda: (
+                STALE
+                if tuple(item.id for item in self._copy_sources(source)) != expected
+                else None
+            )
+        )
+        plan.checks.append(
+            lambda: self.copy_error(
+                source, author, require_ownership=require_ownership, origin=origin
+            )
+        )
+        plan.added.extend(copied)
+        return copied[0], rules_dropped
 
     # Planners. Each returns why nothing can be done, or None after adding to the plan.
 
@@ -353,13 +527,6 @@ class Inventory:
         if source is None:
             return f"the {noun} no longer exists."
         plan.touch(source)
-        plan.checks.append(
-            lambda: (
-                "Empty the item's contents before copying it."
-                if self.runtime.item_service.children(source.id)
-                else None
-            )
-        )
         if not recipient.user_id:
             return "only signed-in players can receive items."
         if author_id == PRESET_AUTHOR or not runtime.account_may(
@@ -367,10 +534,23 @@ class Inventory:
         ):
             return "the rule's author may not create items."
         administrator = runtime.account_may(author_id, "item.edit.any")
-        if source.createdBy != author_id and not administrator:
+        if (
+            source.createdBy != author_id
+            and not administrator
+            and not self.issued_copy_allows_source(source, origin, author_id)
+        ):
             return f"the rule's author does not own the {noun}."
         if locked(source, "duplicate", author_id, administrator):
             return f"the {noun} is protected from duplication."
+        if error := self.copy_error(
+            source, author_id, require_ownership=True, origin=origin
+        ):
+            return error
+        plan.checks.append(
+            lambda: self.copy_error(
+                source, author_id, require_ownership=True, origin=origin
+            )
+        )
         if source.parentItemId is not None and source.stock is not None:
             available = source.stock + plan.stock_changes.get(source.id, 0)
             if quantity > available:
@@ -383,9 +563,10 @@ class Inventory:
         )
         received = f"{quantity} {source.title}" if quantity > 1 else source.title
         # A stackable source issues one stack, joining one the person holds if it can.
-        stacked = source.stackable and type_stacks(source)
+        tree_size = len(self._copy_sources(source))
+        stacked = tree_size == 1 and source.stackable and type_stacks(source)
         try:
-            probe = self.prepare_copy(
+            probe = self._prepare_copy(
                 source, recipient, here, rule_author=KEEP_RULE_AUTHORS, carried=True
             )[0]
             # The same capability pickup checks decides whether copies go to hands.
@@ -408,7 +589,7 @@ class Inventory:
                     "at a time."
                 )
             limit = runtime.host.max_items_per_user
-            if self.owned(recipient.user_id, plan) + objects > limit:
+            if self.owned(recipient.user_id, plan) + objects * tree_size > limit:
                 return f"the recipient would own more than {limit} items."
             held = 0
             if to_hands:
@@ -423,12 +604,17 @@ class Inventory:
             ):
                 return "there is no room to set items down on an incline."
             copies = [
-                self.prepare_copy(
+                self.plan_copy(
+                    plan,
                     source,
                     recipient,
                     here if index < held else square,
                     rule_author=KEEP_RULE_AUTHORS,
                     carried=index < held,
+                    author_id=author_id,
+                    require_ownership=True,
+                    issued=True,
+                    origin=origin,
                 )[0]
                 for index in range(objects)
             ]
@@ -437,7 +623,6 @@ class Inventory:
         for copy in copies:
             copy.sourceId = source.id
             copy.quantity = quantity if stacked else 1
-        plan.added.extend(copies)
         self._reserve_stock(plan, source, quantity)
         message = f"You received {received}."
         set_down = (quantity if held == 0 else 0) if stacked else objects - held

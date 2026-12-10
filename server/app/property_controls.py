@@ -6,6 +6,27 @@ import math
 from .item_text import is_placeholder
 
 
+def field_visible(values: dict, conditions: dict) -> bool:
+    """Match a field's visibility conditions against the current property values."""
+    for key, expected in conditions.items():
+        actual = values.get(key)
+        if isinstance(expected, str) and expected.startswith("!"):
+            if (
+                key == "emitSound"
+                and expected == "!"
+                and str(actual or "").strip().lower() in {"", "none", "off"}
+            ):
+                return False
+            if str(actual) == expected[1:]:
+                return False
+        elif isinstance(expected, list):
+            if actual not in expected:
+                return False
+        elif actual != expected:
+            return False
+    return True
+
+
 def stepped_number(
     value: int | float, limits: dict, step_count: int = 0, *, clamp: bool = False
 ) -> int | float:
