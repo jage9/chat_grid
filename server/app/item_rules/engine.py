@@ -41,6 +41,8 @@ if TYPE_CHECKING:
 ITEM_BUDGET = 10
 # Actions one firing runs between accepted answers before it stops.
 UNATTENDED_ACTIONS = 100
+# The most recent trace lines a firing keeps; a long game drops the oldest.
+TRACE_LINES = 50
 STEP_TRIGGERS = frozenset({"stepped_on", "stepped_off", "came_in_range", "left_range"})
 RANGE_TRIGGERS = frozenset({"came_in_range", "left_range"})
 # Squares per side of an index chunk.
@@ -56,6 +58,31 @@ def _format(value: object) -> str:
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value)
+
+
+class _Trace(list[str]):
+    """A firing's trace that keeps only its latest `limit` lines and counts the rest.
+
+    An interactive loop can run for as long as a player answers, so neither the
+    memory it holds nor the lines sent when it ends may grow with its length.
+    """
+
+    def __init__(self, limit: int) -> None:
+        super().__init__()
+        self.limit, self.omitted = limit, 0
+
+    def append(self, line: str) -> None:
+        super().append(line)
+        if len(self) > self.limit:
+            del self[0]
+            self.omitted += 1
+
+    def lines(self) -> list[str]:
+        """The kept lines, after a count of those left out."""
+        shown = list(self)
+        if self.omitted:
+            shown.insert(0, f"{self.omitted} earlier steps not shown.")
+        return shown
 
 
 class _GateHold:
@@ -869,7 +896,7 @@ class RuleEngine:
                 kind.commit(ctx, part.get("args", {}))
 
     async def _run(self, ctx: RuleContext, testing: bool) -> list[str]:
-        trace: list[str] = []
+        trace = _Trace(TRACE_LINES)
         ctx.step = -1  # The rule's own conditions, before any action.
         conditions = ctx.rule["conditions"]
         for part in conditions:
@@ -879,7 +906,7 @@ class RuleEngine:
                 continue
             if failure := self._failure(ctx, part):
                 trace.append(f"Stopped at {label}: {failure}")
-                return trace
+                return trace.lines()
             trace.append(f"{label}: passed.")
         if not testing:
             # The cooldown and the item's firing budget count once conditions pass. Remember before acting,
@@ -909,7 +936,7 @@ class RuleEngine:
                         f"Stopped: {UNATTENDED_ACTIONS} actions ran without an answer. "
                         "Check for a Go to that loops."
                     )
-                    return trace
+                    return trace.lines()
             if kind.needs_actor and ctx.actor is None:
                 if kind.stops_rule:
                     # What follows depends on this step succeeding.
@@ -936,11 +963,11 @@ class RuleEngine:
                     line += f" if {' and '.join(map(self._label, own))}, checked when it runs"
                 trace.append(line + ".")
                 if kind.kind == "end_rule" and not own:
-                    return trace
+                    return trace.lines()
                 continue
             if stopped := self._still_current(ctx):
                 trace.append(f"Stopped: {stopped}")
-                return trace
+                return trace.lines()
             failed = next(
                 ((c, reason) for c in own if (reason := self._failure(ctx, c))), None
             )
@@ -954,7 +981,7 @@ class RuleEngine:
                 skipped = await kind.run(ctx, args)
                 if skipped and kind.stops_rule:
                     trace.append(f"Stopped at {name}: {skipped}")
-                    return trace
+                    return trace.lines()
                 if ctx.jump is not None:
                     target, ctx.jump = ctx.jump, None
                     found = label_index(ctx.rule, target)
@@ -962,13 +989,13 @@ class RuleEngine:
                         trace.append(
                             f"Stopped at {name}: no action is labelled {target or 'here'}."
                         )
-                        return trace
+                        return trace.lines()
                     index = found
                 outcome = f"skipped, {skipped}" if skipped else "done."
                 trace.append(f"{name}: {outcome}")
         if not ctx.rule["actions"]:
             trace.append("No actions to run.")
-        return trace
+        return trace.lines()
 
     # Reporting
 

@@ -266,3 +266,49 @@ async def test_an_edit_while_a_loop_waits_stops_the_firing(world: World):
     )
     trace = await asyncio.wait_for(firing, 2)
     assert trace[-1] == "Stopped: the rule was changed."
+
+
+async def test_a_long_game_keeps_only_a_bounded_recent_trace(world: World, monkeypatch):
+    monkeypatch.setattr(engine_module, "TRACE_LINES", 6)
+    owner = world.join("Owner", x=20, y=20)
+    item = place(
+        world,
+        owner,
+        ruleVariables=COUNTER,
+        rules=[
+            rule(
+                [
+                    labelled("round", choose("Again?", "Yes, Quit")),
+                    {
+                        "kind": "end_rule",
+                        "conditions": [
+                            {
+                                "kind": "variable",
+                                "args": {
+                                    "operand": "value",
+                                    "subject": "{result}",
+                                    "value": "Quit",
+                                },
+                            }
+                        ],
+                    },
+                    count_up(),
+                    go_to("round"),
+                ]
+            )
+        ],
+    )
+    owner.rule_watch = item.id
+    asked = await start(world, owner, item)
+    for _ in range(8):
+        picked = next(r for r in view(asked).rows if r.label == "Yes")
+        await reply(world, owner, item, asked, picked.action)
+        asked = await next_question(world, owner)
+    quit_row = next(r for r in view(asked).rows if r.label == "Quit")
+    await reply(world, owner, item, asked, quit_row.action)
+    await world.server.item_runtime.rules.settle()
+    trace = [line for line in chat(world, owner) if line.startswith("Rules, ")]
+    # Eight rounds of four steps plus the last two: 34 lines, sent as the latest six.
+    assert len(trace) == 7
+    assert trace[0].endswith("28 earlier steps not shown.")
+    assert trace[-1].endswith("Stopped at end the rule: the rule ended here.")
