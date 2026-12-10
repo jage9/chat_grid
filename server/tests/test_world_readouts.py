@@ -344,3 +344,25 @@ async def test_item_upsert_updates_identity_without_reannouncing_inside_widget(
     )
     arrival = project_arrival(world.server, actor, packet)
     assert arrival is not None and [row.label for row in arrival.entries] == ["Alex"]
+
+
+async def test_held_lists_each_held_item_with_its_stack_and_no_ground_items(
+    make_world,
+):
+    world, actor = setup_world(make_world)
+    for key, title, quantity in (("lamp", "Lamp", 1), ("tickets", "Ticket", 5)):
+        item = world.server.item_service.default_item(actor, "widget")
+        item.id, item.title, item.carrierId = key, title, actor.id
+        item.quantity = quantity
+        world.server.item_service.add_item(item)
+    result = await query(world, actor, "held")
+    assert [(e.id, e.label) for e in result.entries] == [
+        ("lamp", "Lamp"),
+        ("tickets", "Ticket, 5"),
+    ]
+    assert result.text == "You are holding Lamp and Ticket, 5."
+    # Shift+I keeps to unheld items.
+    items = await query(world, actor, "items")
+    assert [e.id for e in items.entries] == ["box"]
+    other = world.join("Empty", x=5, y=5)
+    assert (await query(world, other, "held")).entries == []
