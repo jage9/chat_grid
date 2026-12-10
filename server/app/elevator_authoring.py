@@ -23,8 +23,6 @@ from .protocol_models.builder import (
 from .protocol_models.spaces import Elevator
 from .property_controls import resolve_adjustment, stepped_number
 
-DEFAULT_HEIGHTS = (0, 40)
-
 
 def candidate(values: Mapping[str, object]) -> Elevator:
     """Validate field types and limits without requiring platform support."""
@@ -41,13 +39,14 @@ def candidate(values: Mapping[str, object]) -> Elevator:
         ) from exc
 
 
-def new_draft(x: int, y: int, z: int) -> Elevator:
-    """Seed a draft whose shaft is the builder's square, parked at their height."""
-    stops = vertical_stops(x, y, sorted({*DEFAULT_HEIGHTS, z}))
-    landing = next(stop for stop in stops if stop.z == z)
-    return candidate(
-        {"stops": [s.model_dump() for s in stops], "landingStopId": landing.id}
-    )
+def new_draft(x: int, y: int, z: int, name: str = "") -> Elevator:
+    """Seed a draft with one stop where the builder stands, parked there.
+
+    A blank `name` lets the stop be announced by its floor's name.
+    """
+    (stop,) = vertical_stops(x, y, [z])
+    stop.name = name
+    return candidate({"stops": [stop.model_dump()], "landingStopId": stop.id})
 
 
 def _visible(row: dict, values: Mapping[str, object]) -> bool:
@@ -144,12 +143,14 @@ def authored_kind(
     public: Callable[[Elevator], Elevator],
     check_sound: Callable[[str], None],
     sound_name: Callable[[str], str | None] = lambda reference: None,
+    place_name: Callable[[int, int, int], str] = lambda x, y, z: "",
 ) -> AuthoredKind[Elevator]:
     """Bind elevator projections and packets to the shared authoring flow.
 
     `guard` keeps stops fixed while the car is in use; `public` attaches the
     car's live state to broadcasts. `check_sound` accepts a newly chosen sound
-    the car can play, raising ValueError otherwise.
+    the car can play, raising ValueError otherwise. `place_name` names a new
+    elevator's first stop after where the builder stands.
     """
 
     def sound_checked(elevator: Elevator) -> Elevator:
@@ -176,7 +177,7 @@ def authored_kind(
         update=service.update,
         remove=service.remove,
         candidate=lambda values: sound_checked(candidate(values)),
-        new_draft=new_draft,
+        new_draft=lambda x, y, z: new_draft(x, y, z, place_name(x, y, z)),
         project=lambda elevator, existing: project(
             elevator, existing=existing, sound_name=sound_name
         ),

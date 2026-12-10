@@ -127,6 +127,12 @@ class ElevatorService:
         for elevator in sorted(
             self.elevators.values(), key=lambda e: e.name.casefold()
         ):
+            # Two stops on one square are work in progress until one moves.
+            found.extend(
+                f"Elevator {elevator.name} has more than one stop at {x}, {y}, {z}. "
+                "Move or remove one."
+                for x, y, z in elevator.shared_squares
+            )
             served = len(elevator.served)
             if served < 2:
                 found.append(
