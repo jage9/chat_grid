@@ -80,6 +80,31 @@ def current_values(item: WorldItem) -> dict[str, Any]:
     return values
 
 
+def find_declaration(
+    declarations: list[dict[str, Any]], name: str
+) -> dict[str, Any] | None:
+    """The variable `name` refers to, matched exactly, then without regard to capitals."""
+    exact = next((entry for entry in declarations if entry["name"] == name), None)
+    if exact is not None:
+        return exact
+    return next(
+        (e for e in declarations if e["name"].casefold() == name.casefold()), None
+    )
+
+
+def case_collisions(declarations: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """Pairs of declared names that differ only by capitals, in declaration order."""
+    first: dict[str, str] = {}
+    pairs = []
+    for entry in declarations:
+        key = entry["name"].casefold()
+        if key in first:
+            pairs.append((first[key], entry["name"]))
+        else:
+            first[key] = entry["name"]
+    return pairs
+
+
 def set_shown_variable(item: WorldItem, name: str, raw: object) -> None:
     """Set a variable shown in properties, as its value and its starting value."""
     declaration = next(
