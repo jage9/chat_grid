@@ -160,9 +160,7 @@ export function createEffectEditor(deps: {
     },
     key(code: string, key: string, shift: boolean, ctrlKey = false, altKey = false) {
       if (result) navigation().reconcile(result.rows);
-      const selected = result?.rows[navigation().index];
       if (editing && fieldEditor) {
-        if (code === 'Space' && selected) { deps.status(describePropertyHelp(selected.name ?? selected.label, selected, true)); return; }
         fieldEditor.handle(code, key, ctrlKey); return;
       }
       if (code === 'Escape') {
