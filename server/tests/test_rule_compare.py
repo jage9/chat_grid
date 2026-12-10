@@ -56,6 +56,13 @@ def compare(subject: str, value: str, comparison="equals", **extra) -> dict:
         (compare("{var:player}", "Ro", "starts_with"), True),
         # A reference to a variable that isn't declared never matches.
         (compare("{var:nope}", "{var:nope}"), False),
+        # Embedded in longer text it is just as undeclared, on either side.
+        (compare("Score: {var:nope}", "Score: "), False),
+        (compare("Rock", "Rock{VAR:Nope}"), False),
+        (compare("{var:player} {var:nope}", "Rock "), False),
+        (compare("{var:player} {var:n}", "Rock 1"), True),
+        (compare("x {var:nope}", "x {var:nope}"), False),
+        (compare("x {var:nope}", "x {var:nope}", "contains"), False),
         ({**compare("{result}", "Rock"), "negate": True}, False),
     ],
 )
