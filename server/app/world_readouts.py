@@ -15,7 +15,7 @@ from .incline_service import Place
 from .platform_exits import reachable_incline_entries, reachable_platform_exits
 from .locate import distance_squared, locatable_items, locatable_users
 from .item_targets import nearby_items
-from .landmarks import Landmark, LandmarkKind, landmark_name, ordered
+from .landmarks import DoorLandmark, Landmark, LandmarkKind, landmark_name, ordered
 from .sound_library_actions import resource_issues
 from .protocol_models.player import (
     BroadcastPositionPacket,
@@ -221,6 +221,7 @@ LANDMARK_NOUNS = {
     "region": "named region",
     "ambiance": "ambiance",
     "wall": "wall",
+    "door": "door",
     "travelator": "travelator",
     "incline": "incline",
     "elevator": "elevator",
@@ -235,6 +236,11 @@ def landmark_entities(
     yield from (("region", e) for e in server.region_service.regions.values())
     yield from (("ambiance", e) for e in server.ambiance_service.ambiances.values())
     yield from (("wall", e) for e in server.structure_service.structures.values())
+    yield from (
+        ("door", DoorLandmark(wall, door))
+        for wall in server.structure_service.structures.values()
+        for door in wall.doors
+    )
     yield from (
         ("travelator", e) for e in server.travelator_service.travelators.values()
     )
@@ -256,6 +262,11 @@ def landmark_list(
         landmark_entities(server), actor.x, actor.y, actor.z
     ):
         name = landmark_name(entity)
+        noun = LANDMARK_NOUNS[kind]
+        parent = ""
+        if isinstance(entity, DoorLandmark):
+            parent = entity.wall.id
+            noun = f"door in {entity.wall.title}"
         direction = relative(actor_place, Place.square(x, y, z))
         place = location(server, x, y, z)
         rows.append(
@@ -268,8 +279,9 @@ def landmark_list(
                 location=place,
                 direction=direction,
                 landmark=kind,
-                editable=kind in editable,
-                description=f"{name}, {LANDMARK_NOUNS[kind]}, {direction}, {place}",
+                editable=(kind == "door" and "wall" in editable) or kind in editable,
+                parent=parent,
+                description=f"{name}, {noun}, {direction}, {place}",
             )
         )
     return rows

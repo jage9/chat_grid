@@ -5,6 +5,7 @@ once when a list is opened, never on every step.
 """
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Literal
 
 from .protocol_models.spaces import (
@@ -14,14 +15,37 @@ from .protocol_models.spaces import (
     NamedRegion,
     Platform,
     Travelator,
+    WallDoor,
     WallStructure,
 )
 
+
+@dataclass(frozen=True)
+class DoorLandmark:
+    """A doorway, located on its own edge of its parent wall."""
+
+    wall: WallStructure
+    door: WallDoor
+
+    @property
+    def id(self) -> str:
+        """The door's own id; the wall is its parent."""
+        return self.door.id
+
+
 LandmarkKind = Literal[
-    "platform", "region", "ambiance", "wall", "travelator", "incline", "elevator"
+    "platform",
+    "region",
+    "ambiance",
+    "wall",
+    "door",
+    "travelator",
+    "incline",
+    "elevator",
 ]
 Landmark = (
-    Platform
+    DoorLandmark
+    | Platform
     | NamedRegion
     | AmbianceRegion
     | WallStructure
@@ -43,11 +67,16 @@ def _squared(a: Point, b: Point) -> int:
 def nearest_point(entity: Landmark, x: int, y: int, z: int) -> Point:
     """Return the point of the entity's own geometry nearest to x, y, z.
 
-    An elevator counts by its served stops (all stops when every one is
+    A door is the edge it sits on. An elevator counts by its served stops (all stops when every one is
     bypassed), an incline by its climb steps, a wall by its run of squares
     and anything else by its rectangle.
     """
     here = (x, y, z)
+    if isinstance(entity, DoorLandmark):
+        wall, offset = entity.wall, entity.door.offset
+        if wall.orientation == "horizontal":
+            return (wall.startX + offset, wall.startY, wall.floorZ)
+        return (wall.startX, wall.startY + offset, wall.floorZ)
     if isinstance(entity, Elevator):
         stops = entity.served or entity.stops
         return min(((s.x, s.y, s.z) for s in stops), key=lambda p: _squared(p, here))
@@ -79,6 +108,8 @@ def nearest_point(entity: Landmark, x: int, y: int, z: int) -> Point:
 
 def landmark_name(entity: Landmark) -> str:
     """The name a landmark is listed and announced by."""
+    if isinstance(entity, DoorLandmark):
+        return entity.door.title
     return entity.title if isinstance(entity, WallStructure) else entity.name
 
 

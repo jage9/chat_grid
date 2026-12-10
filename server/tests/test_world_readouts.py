@@ -71,7 +71,7 @@ async def test_location_and_lists_use_canonical_regions_identity_and_order(make_
     assert (await query(world, actor, "location")).text == FIXTURE["location"]
     for kind in ("users", "items"):
         assert [
-            row.model_dump(exclude={"landmark", "editable"})
+            row.model_dump(exclude={"landmark", "editable", "parent"})
             for row in (await query(world, actor, kind)).entries
         ] == FIXTURE[kind]
     # A builder rename is reflected by the next request, without recomputing every player's list.
@@ -175,7 +175,7 @@ async def test_lists_include_users_and_ground_items_on_other_elevations(world):
     # Listing is discovery, including targets whose platform currently blocks arrivals.
     world.server.platform_service.platforms["second-floor"].teleportable = False
     assert [
-        row.model_dump(exclude={"landmark", "editable"})
+        row.model_dump(exclude={"landmark", "editable", "parent"})
         for row in (await query(world, actor, "items")).entries
     ] == FIXTURE["crossElevationItems"]
     peer.x += 1

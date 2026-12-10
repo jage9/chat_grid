@@ -498,9 +498,13 @@ success, the next adjustment uses the accepted revision. A platform adjustment
 announces the accepted field value. If moving a corner swaps the endpoints of
 that axis, the server supplies the resulting range for the announcement.
 
-World Builder lists are ordered nearest first by a `landmarks` readout the browser
-requests each time World Builder opens. Records carry no order of their own; an
-entity missing from the latest readout, such as one just created, follows by id.
+World Builder lists, including a wall's door list, are ordered nearest first by a
+`landmarks` readout. The browser requests it when World Builder or a category opens and
+after a builder entity's upsert or removal while World Builder is open. An elevator upsert
+counts only when its stops change, because the car's movement sends upserts too. The
+newest request wins; lists re-sort on their next key and keep the selected entity.
+Records carry no order of their own; an entity missing from the latest readout follows
+by id.
 Platform creation begins with a correlated `platform_new` request. Its
 `platform_action_result` supplies the server-positioned `draft` and ordered
 `fields`. The browser client edits that draft through the shared controls and submits
@@ -571,11 +575,12 @@ Read-only world descriptions are requested when their UI opens using
 entries with location, relative direction and carrying descriptions. Region
 names are ordered by area, then case-folded name and stable ID, before the
 platform name. `locate_result.target.description` uses the same formatter.
-`landmarks` entries list every platform, named region, ambiance, wall, travelator,
+`landmarks` entries list every platform, named region, ambiance, wall, door, travelator,
 incline and elevator nearest first from the requester, by three-dimensional distance to
-the nearest point of the actual geometry (an elevator's nearest served stop), then
-case-folded name, kind and id. Each entry's `landmark` names its kind, `editable` says whether the requester's World
-Builder can open that kind, and its position is that nearest point. `R` and `Shift+R`
+the nearest point of the actual geometry (a door's own wall edge, an elevator's nearest
+served stop), then case-folded name, kind and id. Each entry's `landmark` names its kind,
+`parent` names a door's wall, `editable` says whether the requester's World Builder can
+open that kind, and its position is that nearest point. `R` and `Shift+R`
 (`locateNearestLandmark`, `listLandmarks`, offered when any structure exists) use it; `app/landmarks.py` owns the order.
 Clients retain local voice gain/mute indicators and locator audio rendering.
 

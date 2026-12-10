@@ -97,6 +97,8 @@ class WorldReadoutEntry(BaseModel):
     landmark: str = ""
     # Whether the requester can open this landmark in World Builder.
     editable: bool = False
+    # A door's wall id; empty for every other landmark.
+    parent: str = ""
     description: str
 
 
