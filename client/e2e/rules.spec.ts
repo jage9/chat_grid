@@ -364,7 +364,7 @@ test('Choose asks the person using the item, reads the answer, and Escape stops 
   expect(app.errors).toEqual([]);
 });
 
-test('a labelled action and a Go to moved ahead of it skip the actions between', async ({ browser }) => {
+test('a labelled action and a Go to moved ahead of it skip the actions between, and Duplicate copies an action', async ({ browser }) => {
   await restoreAdmin(browser);
   const builder = await browser.newPage();
   const app = await watch(builder);
@@ -422,10 +422,16 @@ test('a labelled action and a Go to moved ahead of it skip the actions between',
   await expect(status(builder)).toContainText('Moved to 2.');
   await builder.keyboard.press('Alt+ArrowUp');
   await expect(status(builder)).toContainText('Moved to 1.');
+  // The labelled action's context menu duplicates it, without its label, right after it.
+  await pressUntil(builder, 't', /^Then: end: say/);
+  await builder.keyboard.press('Shift+F10');
+  await pressUntil(builder, 'd', 'Duplicate');
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toContainText('Duplicated.');
   await pressUntil(builder, 's', 'Save rule');
   await builder.keyboard.press('Enter');
   await expect.poll(async () => (await app.spoken()).some(line => line.startsWith('Saved.')
-    && line.includes('go to end, then say to everyone nearby: skipped, then end: say'))).toBe(true);
+    && line.includes('go to end, then say to everyone nearby: skipped, then end: say to everyone nearby: reached, then say to everyone nearby: reached'))).toBe(true);
   await builder.keyboard.press('Escape');
   await expect(builder.locator('#gameCanvas')).toBeFocused();
 
@@ -433,7 +439,7 @@ test('a labelled action and a Go to moved ahead of it skip the actions between',
   const before = (await app.spoken()).length;
   const said = async () => (await app.spoken()).slice(before);
   await builder.keyboard.press('Enter');
-  await expect.poll(said).toContain('reached');
+  await expect.poll(async () => (await said()).filter(line => line === 'reached').length).toBe(2);
   expect(await said()).not.toContain('skipped');
   await deleteItem(builder, 'widget');
   await step(builder, app, 'ArrowLeft');
