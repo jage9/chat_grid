@@ -33,6 +33,7 @@ from .item_playback import emit_reference
 from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
 from .item_rules.model import set_shown_variable
+from .item_rules.holdings import held_matches, units
 from .item_stacks import add_units, requested_quantity, set_stackable, stack_for
 from .item_protection import (
     LOCK_BY_FIELD,
@@ -1205,6 +1206,54 @@ class ItemRuntime:
                 f"{'was' if set_down == 1 else 'were'} set down at your feet."
             )
         await self.send_text_to(recipient, message)
+        return None
+
+    def rule_may_take(self, item: WorldItem, author_id: str) -> bool:
+        """Whether a rule by `author_id` may consume a held item.
+
+        Administrators may take anything. Otherwise the author must be the
+        item's protection authority, or, for an unprotected item, its owner or
+        the owner of the source it was issued from.
+        """
+        if author_id == PRESET_AUTHOR or not author_id:
+            return False
+        if self.account_may(author_id, "item.edit.any"):
+            return True
+        if item.protection is not None:
+            return item.protection.authorityId == author_id
+        source = self.items.get(item.sourceId or "")
+        return item.createdBy == author_id or (
+            source is not None and source.createdBy == author_id
+        )
+
+    async def consume_held(
+        self, actor: ClientConnection, author_id: str, args: dict, quantity: int
+    ) -> str | None:
+        """Take `quantity` matching units from what `actor` holds, all or nothing.
+
+        Only units the rule may take count. Smaller stacks are used first;
+        emptied items are removed. Returns why nothing was taken, or None.
+        """
+        held = held_matches(self.items.values(), actor.id, args)
+        eligible = [item for item in held if self.rule_may_take(item, author_id)]
+        have = units(eligible)
+        if have < quantity:
+            if units(held) > have:
+                return f"this needs {quantity}, and {have} of yours can be used here."
+            return f"this needs {quantity}, and you have {have}."
+        remaining = quantity
+        for item in sorted(eligible, key=lambda i: i.quantity):
+            take = min(item.quantity, remaining)
+            remaining -= take
+            if take == item.quantity:
+                await self.discard(item)
+            else:
+                item.quantity -= take
+                item.updatedAt = self.item_service.now_ms()
+                await self.broadcast_item(item)
+            if not remaining:
+                break
+        self.request_state_save()
         return None
 
     def account_may(self, user_id: str, permission: str) -> bool:

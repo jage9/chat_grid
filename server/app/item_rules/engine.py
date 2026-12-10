@@ -31,6 +31,8 @@ if TYPE_CHECKING:
     from ..world_gate import WorldMutationGate
 
 ITEM_BUDGET = 10
+# Triggers where the person chose to act, so a rule may take what they hold.
+DELIBERATE_TRIGGERS = frozenset({"used", "secondary_used", "named_action"})
 # Rules that came with a preset, until someone saves an edit and becomes their author.
 PRESET_AUTHOR = "preset"
 STEP_TRIGGERS = frozenset({"stepped_on", "stepped_off", "came_in_range", "left_range"})
@@ -233,6 +235,23 @@ class RuleEngine:
             await self.runtime.send_text_to(
                 ctx.actor, f"Nothing was created: {refusal}"
             )
+        return refusal
+
+    async def consume_items(
+        self, ctx: RuleContext, args: dict[str, Any], quantity: int
+    ) -> str | None:
+        """Take matching units from the actor, only on a deliberate trigger."""
+        if ctx.actor is None or not self._live(ctx.actor):
+            return "the person has left."
+        refusal: str | None
+        if ctx.rule["when"]["kind"] not in DELIBERATE_TRIGGERS:
+            refusal = "items are only taken when the person uses the item or chooses an action."
+        else:
+            refusal = await self.runtime.consume_held(
+                ctx.actor, str(ctx.rule.get("authorId", "")), args, quantity
+            )
+        if refusal is not None:
+            await self.runtime.send_text_to(ctx.actor, f"Nothing was taken: {refusal}")
         return refusal
 
     async def play_sound(

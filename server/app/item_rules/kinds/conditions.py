@@ -6,6 +6,14 @@ import math
 import random
 
 from ..text_match import TEXT_COMPARISONS, case_field, text_matches
+from ..holdings import (
+    MAX_COUNT,
+    compare_count,
+    describe_match,
+    held_matches,
+    match_fields,
+    units,
+)
 from ..registry import Args, RuleContext, RuleKind
 
 SEEN_LIMIT = 500
@@ -20,20 +28,20 @@ def _setting(ctx: RuleContext, args: Args) -> bool:
     return state is not None and state == (args["state"] == "on")
 
 
+def _describe_holding(args: Args) -> str:
+    what = describe_match(args)
+    count, comparison = int(args["count"]), args["comparison"]
+    if comparison == "at_least" and count == 1:
+        return f"holding {what}"
+    return f"holding {comparison.replace('_', ' ')} {count} of {what}"
+
+
 def _holding(ctx: RuleContext, args: Args) -> bool:
     actor = ctx.actor
     if actor is None:
         return False
-    held = [item for item in ctx.engine.items() if item.carrierId == actor.id]
-    if args["match"] == "any":
-        return bool(held)
-    wanted = args["value"].strip().lower()
-    if args["match"] == "item":
-        return any(item.id == args["item"] for item in held)
-    return any(
-        wanted in {tag.strip() for tag in str(item.params.get("tags", "")).split(",")}
-        for item in held
-    )
+    have = units(held_matches(ctx.engine.items(), actor.id, args))
+    return compare_count(have, args["comparison"], int(args["count"]))
 
 
 def _variable(ctx: RuleContext, args: Args) -> bool:
@@ -157,41 +165,31 @@ KINDS = (
         kind="holding",
         role="condition",
         label="Holding",
-        help="Continue when the person is holding a matching item.",
+        help=(
+            "Continue when the person holds a number of matching items, counting "
+            "each unit of a stack."
+        ),
         needs_actor=True,
         fields=(
+            *match_fields("held"),
             {
-                "id": "match",
-                "label": "Match",
-                "tooltip": "Any item, an item with a tag, or one specific item.",
+                "id": "comparison",
+                "label": "Count",
+                "tooltip": "Whether they hold at least, exactly or at most the Number.",
                 "valueType": "list",
-                "options": ["any", "tag", "item"],
-                "default": "tag",
+                "options": ["at_least", "exactly", "at_most"],
+                "default": "at_least",
             },
             {
-                "id": "value",
-                "label": "Tag",
-                "tooltip": "The tag the held item must have.",
-                "valueType": "text",
-                "maxLength": 128,
-                "default": "",
-                "visibleWhen": {"match": "tag"},
-            },
-            {
-                "id": "item",
-                "label": "Item",
-                "tooltip": "The item that must be held. Choose from what you hold and the item list.",
-                "valueType": "text",
-                "choicesFrom": "items",
-                "maxLength": 64,
-                "default": "",
-                "visibleWhen": {"match": "item"},
+                "id": "count",
+                "label": "Number",
+                "tooltip": "How many matching units, counting each unit of a stack.",
+                "valueType": "number",
+                "range": {"min": 0, "max": MAX_COUNT, "step": 1},
+                "default": 1,
             },
         ),
-        describe=lambda args: {
-            "any": "holding any item",
-            "tag": f"holding tag {args['value']}",
-        }.get(args["match"], "holding the chosen item"),
+        describe=_describe_holding,
         check=_holding,
     ),
     RuleKind(
