@@ -8,11 +8,15 @@ test('review and master volume preserve open menus while punctuation stays liter
   const canvas = page.locator('#gameCanvas');
   await page.keyboard.press('/');
   await expect(status(page)).toContainText('Chat');
+  const prompt = await status(page).innerText();
   await page.keyboard.type('Literal ,.[ ]=- punctuation');
   await page.keyboard.press('Enter');
   await expect.poll(() => app.sent('chat_submit').length).toBe(1);
   expect(app.sent('chat_submit')[0]).toMatchObject({ message: 'Literal ,.[ ]=- punctuation' });
   await expect(chatLine(page)).toContainText('Literal ,.[ ]=- punctuation');
+  const messages = page.locator('#chatLog li > span');
+  const recorded = await messages.allTextContents();
+  expect(recorded).not.toContain(prompt);
 
   await page.keyboard.press('Shift+W');
   await expect(status(page)).toHaveText('World Builder. Walls.');
@@ -42,5 +46,7 @@ test('review and master volume preserve open menus while punctuation stays liter
   await expect(status(page)).toHaveText(`Master volume ${lowerVolume + 5}`);
   await page.keyboard.press('Escape');
   await expect(status(page)).toHaveText('Cancelled.');
+  await page.keyboard.press('Shift+Period');
+  await expect(messages).toHaveText(recorded);
   expect(app.errors).toEqual([]);
 });

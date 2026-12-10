@@ -40,6 +40,12 @@ test('movement, discovery, item sound through layer toggles and deletion, restor
   const moved = await square(mover, moverApp);
   expect(moved).toBe(`${x + 1}, ${y}, ${z}, Ground floor.`);
   await addItem(mover, 'c', 'clock');
+  const placed = await chatLine(mover).innerText();
+  const speechCount = (await moverApp.spoken()).length;
+  await step(mover, moverApp, 'ArrowLeft');
+  await step(mover, moverApp, 'ArrowRight');
+  await expect.poll(async () => (await moverApp.spoken()).slice(speechCount)).toContain('clock');
+  await expect(chatLine(mover)).toHaveText(placed);
   await mover.keyboard.press('i');
   await expect(status(mover)).toContainText('clock, here');
 

@@ -14,20 +14,22 @@ describe("player announcements", () => {
     return { ...createAnnouncements({ status, history }), status, history };
   }
 
-  it("records public, private and ordinary feedback in All and one category, speaking once", () => {
+  it("records messages in All and their category and speaks feedback without recording it", () => {
     const app = setup();
     const speak = vi.spyOn(app.manager.speech!, "speak");
-    app.announce("Mira: Hello", { category: "public", interrupt: false });
-    app.announce("Private message", { category: "private", interrupt: false });
-    app.announce("Volume 50 percent");
-    expect(app.manager.getBuffer("All")!.items.map(item => item.text)).toEqual(["Mira: Hello", "Private message", "Volume 50 percent"]);
+    app.announce("Mira: Hello", "public");
+    app.announce("Private message", "private");
+    app.announce("You received a clock.");
+    app.feedback("Volume 50 percent");
+    expect(app.manager.getBuffer("All")!.items.map(item => item.text)).toEqual(["Mira: Hello", "Private message", "You received a clock."]);
     expect(app.manager.getBuffer("Public")!.items.map(item => item.text)).toEqual(["Mira: Hello"]);
     expect(app.manager.getBuffer("Private")!.items.map(item => item.text)).toEqual(["Private message"]);
-    expect(app.manager.getBuffer("System")!.items.map(item => item.text)).toEqual(["Volume 50 percent"]);
-    expect(speak.mock.calls).toEqual([["Mira: Hello", false], ["Private message", false], ["Volume 50 percent", true]]);
+    expect(app.manager.getBuffer("System")!.items.map(item => item.text)).toEqual(["You received a clock."]);
+    expect(speak.mock.calls).toEqual([["Mira: Hello", false], ["Private message", false], ["You received a clock.", false], ["Volume 50 percent", true]]);
     expect(app.status.textContent).toBe("Volume 50 percent");
     expect(app.status.hasAttribute("role")).toBe(false);
     expect(app.history.textContent).toContain("Mira: Hello");
+    expect(app.history.textContent).not.toContain("Volume 50 percent");
     expect(app.history.getAttribute("aria-live")).toBe("off");
   });
 
@@ -41,6 +43,7 @@ describe("player announcements", () => {
     expect(app.history.querySelector("ol")!.textContent).not.toContain("third");
     app.review("next");
     expect(app.manager.current!.current!.text).toBe("second");
+    expect(app.status.textContent).toBe("second");
     app.selectBuffer("next");
     expect(document.querySelector("#chgrid-speech-assertive")!.textContent).toBe("Public: 0 items");
     app.review("next");
@@ -93,7 +96,7 @@ describe("player announcements", () => {
     app.announce(" \n\t ");
     expect(app.manager.current!.items.map(item => item.text)).toEqual(["Hello world"]);
     expect(app.status.textContent).toBe("Hello world");
-    expect(speak.mock.calls).toEqual([["Hello world", true]]);
+    expect(speak.mock.calls).toEqual([["Hello world", false]]);
   });
 
   it("reuses visible rows and reveals incoming and reviewed messages without moving focus", () => {
@@ -217,10 +220,10 @@ describe("player announcements", () => {
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scroll });
     try {
       const app = setup();
-      app.announce("public message", { category: "public" });
+      app.announce("public message", "public");
       app.selectBuffer("next");
       const before = scroll.mock.calls.length;
-      app.announce("private message", { category: "private" });
+      app.announce("private message", "private");
       expect(scroll).toHaveBeenCalledTimes(before);
       expect(app.history.querySelector("ol")!.textContent).toContain("public message");
       expect(app.history.querySelector("ol")!.textContent).not.toContain("private message");

@@ -368,10 +368,10 @@ export function createAuthController(deps: AuthControllerDeps): {
       deps.signalingSend({ type: 'livekit_token_request' });
     }
     if (hadVoiceSend && !voiceSendAllowed) {
-      deps.updateStatus('Voice send permission revoked.');
+      deps.pushChatMessage('Voice send permission revoked.');
     }
     if (!hadVoiceSend && voiceSendAllowed) {
-      deps.updateStatus('Voice send permission granted.');
+      deps.pushChatMessage('Voice send permission granted.');
     }
   }
 
