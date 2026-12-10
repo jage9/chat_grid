@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createFieldEditorSession } from './fieldEditorSession';
 import type { PropertyControlMetadata } from './propertyControls';
+import { applyTextInput } from './textInput';
 
 // Kernel policy contracts; each migrated domain also exercises its real controller.
 describe.each([
@@ -90,4 +91,24 @@ it('releases a delegated screen when its permission expires before its callback'
   editor.delegate<string>({ active: () => active, open: callback => { select = callback; return close; }, select: selected, cancel: vi.fn() });
   active = false; select!('late'); editor.reset();
   expect(close).toHaveBeenCalledOnce(); expect(selected).not.toHaveBeenCalled();
+});
+
+it('types Space into text and reads help with Space on a number', () => {
+  const state = { nicknameInput: '', cursorPos: 0 }, status = vi.fn();
+  const text = (_code: string, key: string, limit: number) => {
+    const typed = applyTextInput(key, state.nicknameInput, state.cursorPos, limit);
+    state.nicknameInput = typed.newString; state.cursorPos = typed.newCursorPos;
+  };
+  const editor = createFieldEditorSession({ state, status, cue: vi.fn(), enter: vi.fn(), setReplace: vi.fn(), text });
+  const open = (id: string, value: string | number, metadata: PropertyControlMetadata) => editor.open({
+    id, label: id, value, metadata: () => metadata, active: () => true, submit: () => true, cancel: vi.fn(), submitted: vi.fn(), replace: false });
+  open('Name', 'West', { valueType: 'text', maxLength: 50, tooltip: 'Name this stop.' });
+  status.mockClear();
+  editor.handle('Space', ' '); for (const letter of 'Entrance') editor.handle(`Key${letter.toUpperCase()}`, letter);
+  expect(state.nicknameInput).toBe('West Entrance');
+  expect(status.mock.calls.flat().join(' ')).not.toContain('Name this stop.');
+  open('Speed', 10, { valueType: 'number', range: { min: 1, max: 100, step: 1 }, tooltip: 'Squares per second.' });
+  status.mockClear(); editor.handle('Space', ' ');
+  expect(status.mock.calls.flat().join(' ')).toContain('Squares per second.');
+  expect(state.nicknameInput).toBe('10');
 });
