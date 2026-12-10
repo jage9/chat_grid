@@ -174,6 +174,8 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   await builder.keyboard.press('ArrowRight');
   await expect(status(builder)).toHaveText('on');
   expect(app.sent('item_update').at(-1)).toMatchObject({ fieldEdit: { field: 'lockDuplicate' } });
+  await builder.keyboard.press('Escape');
+  await deleteItem(builder, 'widget');
   expect(app.errors).toEqual([]);
   expect(otherApp.errors).toEqual([]);
 });
