@@ -753,10 +753,11 @@ async def test_actions_insert_before_and_duplicate_after_from_their_menu(world: 
     assert actions[1]["conditions"] is not actions[2]["conditions"]
 
     # A full list refuses both.
+    full = place(world, owner, rules=[rule([say("x")] * 500)])
+    editor = Editor(world, owner, full)
+    await editor.open()
     await editor.choose("1.")
     await editor.choose("Edit")
-    while len([r for r in editor.view.rows if r.id.startswith("actions:")]) < 20:
-        await pick(0, "duplicate")
     for entry in ("duplicate", "insert"):
         refused = await pick(0, entry)
-        assert not refused.ok and refused.message == "A rule holds up to 20 actions."
+        assert not refused.ok and refused.message == "A rule holds up to 500 actions."

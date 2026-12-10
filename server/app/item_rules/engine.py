@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
 ITEM_BUDGET = 10
 # Actions one firing runs between accepted answers before it stops.
-UNATTENDED_ACTIONS = 100
+UNATTENDED_ACTIONS = 500
 # The most recent trace lines a firing keeps; a long game drops the oldest.
 TRACE_LINES = 50
 STEP_TRIGGERS = frozenset({"stepped_on", "stepped_off", "came_in_range", "left_range"})
