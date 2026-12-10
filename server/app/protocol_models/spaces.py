@@ -258,8 +258,6 @@ class Elevator(BaseModel):
     def _stops_are_distinct(self) -> "Elevator":
         if len({stop.id for stop in self.stops}) != len(self.stops):
             raise ValueError("Elevator stops need distinct ids.")
-        if len({(s.x, s.y, s.z) for s in self.stops}) != len(self.stops):
-            raise ValueError("Elevator stops must be at distinct places.")
         if self.landingStopId not in {stop.id for stop in self.stops}:
             raise ValueError("The elevator's landing must be one of its stops.")
         return self

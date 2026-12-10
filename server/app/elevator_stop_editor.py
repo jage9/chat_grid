@@ -180,8 +180,6 @@ def change(
     if action == "add":
         if page != "chain" or len(stops) >= MAX_ELEVATOR_STOPS:
             raise ValueError("No more stops can be added.")
-        if any((s.x, s.y, s.z) == here for s in stops):
-            raise ValueError("Your square is already a stop.")
         x, y, z = here
         stops.append(ElevatorStop(id=uuid.uuid4().hex[:12], x=x, y=y, z=z))
         return stops, "chain"

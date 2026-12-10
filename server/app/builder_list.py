@@ -64,9 +64,8 @@ def with_sort_key(entity: Entity) -> Entity:
     )
     name = entity.title if isinstance(entity, WallStructure) else entity.name
     if isinstance(entity, Elevator):
-        shaft = entity.stops[0]
-        heights = ", ".join(str(stop.z) for stop in entity.stops)
-        label = f"{name}, {shaft.x}, {shaft.y}, stops {heights}"
+        count = len(entity.stops)
+        label = f"{name}, {count} {'stop' if count == 1 else 'stops'}"
         kind = "elevator"
     elif isinstance(entity, Incline):
         label = (

@@ -569,6 +569,8 @@ async def test_builder_creates_and_edits_an_elevator(world):
     created = await author(world, builder, action="create", draft=draft.draft)
     assert created.ok
     elevator = world.server.elevator_service.elevators[created.elevatorId]
+    listed = world.transport.last_packet_of_type(builder, ElevatorUpsertPacket)
+    assert listed.elevator.listEntry["label"] == "Elevator, 1 stop"
     # One stop where the builder stands, parked there, named by the floor.
     assert [(s.x, s.y, s.z, s.name) for s in elevator.stops] == [(10, 10, 40, "")]
     assert elevator.landing.z == 40
@@ -581,6 +583,8 @@ async def test_builder_creates_and_edits_an_elevator(world):
     assert added.ok
     elevator = current(world, elevator)
     assert [s.z for s in elevator.stops] == [40, 80]
+    listed = world.transport.last_packet_of_type(builder, ElevatorUpsertPacket)
+    assert listed.elevator.listEntry["label"] == "Elevator, 2 stops"
     assert stop_at(elevator, 40) == keep
     result = await author(world, builder, action="inspect", elevatorId=elevator.id)
 
@@ -999,8 +1003,15 @@ async def test_the_stop_editor_builds_a_route_in_order(world):
     builder.x = 16
     added = await edit_stops(world, builder, car, action="add")
     assert added.ok and added.rows[2]["label"].endswith(", 16, 10, 0")
+    # A second stop on the same square is work in progress, listed in World issues.
     again = await edit_stops(world, builder, car, action="add")
-    assert again.message == "Your square is already a stop."
+    assert again.ok and len(current(world, car).stops) == 4
+    assert (
+        "Elevator Elevator has more than one stop at 16, 10, 0. Move or remove one."
+        in _world_issues(world.server)
+    )
+    removed = await edit_stops(world, builder, car, page="3", action="remove")
+    assert removed.ok and len(current(world, car).stops) == 3
 
     # Move it earlier, nudge its Y and type its Z.
     opened = await edit_stops(world, builder, car, action="open:2")
