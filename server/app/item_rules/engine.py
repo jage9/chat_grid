@@ -22,8 +22,10 @@ from .model import (
     MAX_TEXT_VARIABLE,
     label_index,
     PRESET_AUTHOR,
+    case_collisions,
     coerce,
     current_values,
+    find_declaration,
     rule_parts,
 )
 from .prompts import RulePrompts
@@ -171,14 +173,7 @@ class RuleEngine:
     @staticmethod
     def declaration(item: WorldItem, name: str) -> dict[str, Any] | None:
         """Return a declared variable, or None."""
-        return next(
-            (
-                entry
-                for entry in item.params.get("ruleVariables", [])
-                if entry["name"] == name
-            ),
-            None,
-        )
+        return find_declaration(item.params.get("ruleVariables", []), name)
 
     @staticmethod
     def variables(item: WorldItem) -> dict[str, Any]:
@@ -346,6 +341,7 @@ class RuleEngine:
         declaration = self.declaration(ctx.item, name)
         if declaration is None:
             return f"there is no variable named {name}."
+        name = declaration["name"]
         try:
             if operation in ("next", "previous"):
                 if declaration["valueType"] != "list":
@@ -1004,6 +1000,10 @@ class RuleEngine:
         found: list[str] = []
         for item in sorted(self.items(), key=lambda i: (i.title.casefold(), i.id)):
             labels: set[str] = set()
+            for first, second in case_collisions(item.params.get("ruleVariables", [])):
+                found.append(
+                    f"{item.title}: variables {first} and {second} differ only by capitals. Rename one in Variables."
+                )
             for index, rule in enumerate(item.params.get("rules", []), start=1):
                 heard = rule["when"].get("args", {})
                 if (
