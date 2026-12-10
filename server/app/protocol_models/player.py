@@ -95,6 +95,8 @@ class WorldReadoutEntry(BaseModel):
     presence: str = ""
     # For a landmark, its kind, such as platform or elevator.
     landmark: str = ""
+    # Whether the requester can open this landmark in World Builder.
+    editable: bool = False
     description: str
 
 

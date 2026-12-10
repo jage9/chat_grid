@@ -112,3 +112,28 @@ async def test_the_landmark_readout_lists_every_kind_nearest_first(world):
         (row.x - 2) ** 2 + (row.y - 2) ** 2 + row.z**2 for row in result.entries
     ]
     assert distances == sorted(distances)
+
+
+async def test_landmarks_say_which_the_requester_can_edit(world):
+    from app.protocol_models.player import WorldReadoutResultPacket
+
+    regions = world.server.region_service
+    regions.regions["desk"] = region("desk", "Front desk", 2, 2, 3, 3)
+
+    async def rows(person):
+        await world.server._handle_message(
+            person,
+            json.dumps(
+                {"type": "world_readout", "requestId": "r", "kind": "landmarks"}
+            ),
+        )
+        result = world.transport.last_packet_of_type(person, WorldReadoutResultPacket)
+        return {row.id: row for row in result.entries}
+
+    builder = world.join("Builder", permissions={"world.structure.edit"})
+    visitor = world.join("Visitor", permissions=set())
+    built = await rows(builder)
+    assert built["desk"].editable
+    # Platforms need a different permission.
+    assert not any(r.editable for r in built.values() if r.landmark == "platform")
+    assert not any(r.editable for r in (await rows(visitor)).values())

@@ -197,14 +197,36 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
         } });
         return;
       }
-      if (entry === 'travelator') { travelators.openList(); return; }
-      if (entry === 'incline') { inclines.openList(); return; }
-      if (entry === 'elevator') { elevators.openList(); return; }
-      if (entry === 'platform') { platformBuilderController.openList(); return; }
-      if (entry === 'region') regionBuilderController.openList();
-      if (entry === 'ambiance') ambianceBuilderController.openList();
-      if (entry === 'wall') walls.openList();
+      openStructureList(entry);
     }, 'World Builder', () => { deps.state.ui.mode = 'normal'; });
+  }
+
+  /** Open one structure kind's list, optionally on one of its entities. */
+  function openStructureList(kind: string, focusId?: string): void {
+    if (kind === 'travelator') travelators.openList(focusId);
+    else if (kind === 'incline') inclines.openList(focusId);
+    else if (kind === 'elevator') elevators.openList(focusId);
+    else if (kind === 'platform') platformBuilderController.openList(focusId);
+    else if (kind === 'region') regionBuilderController.openList(focusId ?? null);
+    else if (kind === 'ambiance') ambianceBuilderController.openList(focusId ?? null);
+    else if (kind === 'wall') walls.openList(focusId);
+  }
+
+  /**
+   * Open World Builder on one landmark in its kind's list, as if chosen there.
+   * Returns false when this builder has no access to that kind.
+   */
+  function editLandmark(kind: string, id: string): boolean {
+    if (!rootActions().some(row => row.id === kind)) return false;
+    activeCategory = kind;
+    closeOwnedPrompt = undefined;
+    walls.reset();
+    ambianceBuilderController.reset();
+    navigation.open(rootActions());
+    navigation.reconcile(rootActions(), kind);
+    deps.state.ui.mode = 'worldBuilder';
+    openStructureList(kind, id);
+    return true;
   }
 
   return {
@@ -222,6 +244,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
       ambianceBuilderController.setTypes(next);
     },
     open,
+    editLandmark,
     openOptionSelector,
     openConfirmation,
     reconcileAccess,

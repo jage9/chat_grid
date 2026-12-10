@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 from .acoustic_zones import client_acoustic_zone_id
@@ -226,22 +227,34 @@ LANDMARK_NOUNS = {
 }
 
 
+def landmark_entities(
+    server: SignalingServer,
+) -> Iterator[tuple[LandmarkKind, Landmark]]:
+    """Every World Builder structure, with its kind."""
+    yield from (("platform", e) for e in server.platform_service.platforms.values())
+    yield from (("region", e) for e in server.region_service.regions.values())
+    yield from (("ambiance", e) for e in server.ambiance_service.ambiances.values())
+    yield from (("wall", e) for e in server.structure_service.structures.values())
+    yield from (
+        ("travelator", e) for e in server.travelator_service.travelators.values()
+    )
+    yield from (("incline", e) for e in server.incline_service.inclines.values())
+    yield from (("elevator", e) for e in server.elevator_service.elevators.values())
+
+
 def landmark_list(
     server: SignalingServer, actor: ClientConnection
 ) -> list[WorldReadoutEntry]:
-    """Every World Builder structure, nearest first from where the actor stands."""
-    entities: list[tuple[LandmarkKind, Landmark]] = [
-        *(("platform", e) for e in server.platform_service.platforms.values()),
-        *(("region", e) for e in server.region_service.regions.values()),
-        *(("ambiance", e) for e in server.ambiance_service.ambiances.values()),
-        *(("wall", e) for e in server.structure_service.structures.values()),
-        *(("travelator", e) for e in server.travelator_service.travelators.values()),
-        *(("incline", e) for e in server.incline_service.inclines.values()),
-        *(("elevator", e) for e in server.elevator_service.elevators.values()),
-    ]
+    """Every World Builder structure, nearest first from where the actor stands.
+
+    `editable` marks the kinds the actor's World Builder can edit.
+    """
+    editable = {row["id"] for row in builder_menu(actor.permissions or set())}
     actor_place = server.incline_service.place(actor)
     rows = []
-    for kind, entity, (x, y, z) in ordered(entities, actor.x, actor.y, actor.z):
+    for kind, entity, (x, y, z) in ordered(
+        landmark_entities(server), actor.x, actor.y, actor.z
+    ):
         name = landmark_name(entity)
         direction = relative(actor_place, Place.square(x, y, z))
         place = location(server, x, y, z)
@@ -255,6 +268,7 @@ def landmark_list(
                 location=place,
                 direction=direction,
                 landmark=kind,
+                editable=kind in editable,
                 description=f"{name}, {LANDMARK_NOUNS[kind]}, {direction}, {place}",
             )
         )

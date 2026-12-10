@@ -87,7 +87,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     deps.announceMenuEntry(draft ? 'New platform' : platform.name, rows[navigation.index]?.label ?? 'No properties available.');
   }
 
-  function openList(): void {
+  function openList(focusId?: string): void {
     if (!allowed()) return;
     reset();
     if (!builderField(deps.state.session.builderCatalog, 'platform', 'add') || !editRows().length) {
@@ -98,8 +98,9 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     platforms = [...deps.state.world.platforms.values()].sort((a, b) => compareBuilderEntities(a, b));
     navigation.reset();
     navigation.open(listEntries());
+    if (focusId) navigation.reconcile(listEntries(), focusId);
     deps.state.ui.mode = 'worldBuilderPlatformList';
-    deps.announceMenuEntry('Platforms', listEntries()[0].label);
+    deps.announceMenuEntry('Platforms', listEntries()[navigation.index].label);
   }
 
   function listEntries() {
