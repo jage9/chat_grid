@@ -52,6 +52,7 @@ def upgrade_legacy_item(record: PersistedWorldItem) -> PersistedWorldItem:
     else:
         return record
     _say_audiences(params.get("rules", []), str(record.params.get("useTextScope", "")))
+    _compare_operands(params.get("rules", []))
     # Validated rules run and open in the editor; raw ones stop both.
     params["rules"] = validate_rules(params.get("rules", []))
     params["ruleVariables"] = validate_variables(params.get("ruleVariables", []))
@@ -163,6 +164,36 @@ def _say_audiences(rules: object, use_text_scope: str) -> None:
                 args["who"], args["where"] = audiences.get(
                     args.pop("to"), ("everyone", "nearby")
                 )
+
+
+def _compare_operands(rules: object) -> None:
+    """Give each Compare saved with Variable or Value mode its two operand fields.
+
+    Variable mode, and the oldest Compare with only a name, becomes `{var:name}`
+    compared automatically by that variable's type; Value mode keeps its
+    subject and its Text or Number choice. Temporary, with the rest of this
+    module (#367).
+    """
+    if not isinstance(rules, list):
+        return
+    for entry in rules:
+        if not isinstance(entry, dict):
+            continue
+        parts = list(entry.get("conditions") or [])
+        for action in entry.get("actions") or []:
+            if isinstance(action, dict):
+                parts += action.get("conditions") or []
+        for part in parts:
+            args = part.get("args") if isinstance(part, dict) else None
+            if part.get("kind") != "variable" or not isinstance(args, dict):
+                continue
+            if "operand" not in args and "name" not in args:
+                continue
+            operand = args.pop("operand", "variable")
+            name = args.pop("name", "")
+            if operand == "variable":
+                args["subject"] = f"{{var:{name}}}"
+                args["compare_as"] = "automatic"
 
 
 # Waits the spin presets started with, by the wording of their result.

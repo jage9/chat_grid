@@ -369,7 +369,7 @@
             {
               "kind": "variable",
               "args": {
-                "name": "text",
+                "subject": "{var:text}",
                 "comparison": "equals",
                 "value": ""
               }
@@ -397,7 +397,7 @@
             {
               "kind": "variable",
               "args": {
-                "name": "text",
+                "subject": "{var:text}",
                 "comparison": "equals",
                 "value": ""
               },

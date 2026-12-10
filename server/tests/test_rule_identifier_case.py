@@ -35,7 +35,10 @@ async def test_placeholders_and_variable_names_ignore_capitals(world: World):
                             {
                                 "kind": "variable",
                                 "negate": True,
-                                "args": {"name": "PLAYER", "value": "Rock Paper"},
+                                "args": {
+                                    "subject": "{var:PLAYER}",
+                                    "value": "Rock Paper",
+                                },
                             }
                         ],
                     },
