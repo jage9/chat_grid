@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 import uuid
 
 from ..client import ClientConnection, ItemSession
+from .choices import ChoiceCandidate, resolve_selection
 from ..models import (
     ItemInteractionAction,
     ItemInteractionPacket,
@@ -37,6 +38,10 @@ MAX_ANSWER_LENGTH = 500
 # Numbers players type, and an Ask's limits, stay within this.
 NUMBER_LIMIT = 1_000_000_000
 MIN_STEP = 0.000001
+
+
+class ChoiceUnavailable(ValueError):
+    """An offered entity stopped being eligible while its question was open."""
 
 
 @dataclass
@@ -67,20 +72,32 @@ class RulePrompts:
         return action.id.startswith(PREFIX)
 
     async def choose(
-        self, ctx: RuleContext, prompt: str, choices: list[str], default: str
+        self,
+        ctx: RuleContext,
+        prompt: str,
+        choices: list[str],
+        default: str,
+        *,
+        dynamic: list[ChoiceCandidate] | None = None,
     ) -> str | None:
         """Offer `choices` to the actor; the chosen one, or None if not answered."""
         token = uuid.uuid4().hex
+        offered = {choice.key: choice for choice in dynamic or []}
+        entries = (
+            [(choice.key, choice.label, choice.key) for choice in dynamic]
+            if dynamic is not None
+            else [(str(index), choice, choice) for index, choice in enumerate(choices)]
+        )
         rows = [
             ItemInteractionRow(
-                id=str(index),
-                label=choice,
+                id=identifier,
+                label=label,
                 tooltip="",
                 action=ItemInteractionAction(
-                    id=PREFIX + "answer", data={"token": token, "value": choice}
+                    id=PREFIX + "answer", data={"token": token, "value": value}
                 ),
             )
-            for index, choice in enumerate(choices)
+            for identifier, label, value in entries
         ]
         focus = next((r.id for r in rows if r.label == default), "")
         view = ItemInteractionView(
@@ -93,6 +110,17 @@ class RulePrompts:
         )
 
         def accept(value: str) -> str:
+            if dynamic is not None:
+                selected = offered.get(value)
+                if selected is None:
+                    raise ValueError("Choose one of the offered answers.")
+                ctx.selection = selected.selection
+                if resolve_selection(ctx, selected.selection.kind) is None:
+                    ctx.selection = None
+                    raise ChoiceUnavailable(
+                        "That choice is no longer available. Please use the item again."
+                    )
+                return selected.label
             if value not in choices:
                 raise ValueError("Choose one of the offered answers.")
             return value
@@ -262,6 +290,12 @@ class RulePrompts:
             raw = packet.action.data.get("value", packet.value or "")
             try:
                 value = question.accept(raw)
+            except ChoiceUnavailable as exc:
+                await self.runtime.item_sessions.close(
+                    client, expected_id=session.id, notify=False
+                )
+                await finish(False, str(exc))
+                return
             except ValueError as exc:
                 await finish(False, str(exc), close=False)
                 return

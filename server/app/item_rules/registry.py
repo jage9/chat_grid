@@ -21,6 +21,15 @@ MAX_LABEL = 32
 Args = dict[str, Any]
 
 
+@dataclass(frozen=True)
+class RuleSelection:
+    """An accepted firing-local identity with its original eligibility criteria."""
+
+    kind: Literal["item", "user"]
+    id: str
+    criteria: Mapping[str, Any]
+
+
 @dataclass
 class RuleContext:
     """One firing of one rule: the item, the person who caused it and named values."""
@@ -39,6 +48,7 @@ class RuleContext:
     jump: str | None = None
     # Accepted Choose and Ask answers, which renew the unattended action budget.
     answers: int = 0
+    selection: RuleSelection | None = None
 
 
 @dataclass(frozen=True)

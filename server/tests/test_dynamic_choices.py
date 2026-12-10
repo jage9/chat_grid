@@ -1,0 +1,346 @@
+"""Dynamic Choose uses live eligibility and firing-local typed identities."""
+
+import asyncio
+
+import pytest
+
+from app.item_rules.choices import resolve_selection
+from app.item_rules.prompts import MAX_CHOICES
+from app.models import ItemInteractionResultPacket
+from app.item_protection import set_lock
+from .test_create_item_rule import create
+from .test_item_rules import chat, place, rule, say, use
+from .test_rule_prompts import ask, choose, reply, start, view
+
+
+def dynamic(choice_source, **criteria):
+    """An ordinary Choose action using live candidates instead of written text."""
+    return {
+        "kind": "choose",
+        "args": {"prompt": "Pick one.", "choices_from": choice_source, **criteria},
+    }
+
+
+def context(world, actor):
+    """Keep the firing context so its public typed-reference contract can be checked."""
+    return world.server.item_runtime.rules.prompts._open[actor.id].ctx
+
+
+async def test_choose_held_duplicate_names_and_stacks_retains_exact_identity(world):
+    actor = world.join("Actor")
+    item = place(
+        world, actor, rules=[rule([dynamic("held"), say("Picked {result}", "actor")])]
+    )
+    first = place(world, actor)
+    second = place(world, actor)
+    for held in (first, second):
+        held.title = "Ticket"
+        held.quantity = 4
+        held.carrierId = actor.id
+    asked = await start(world, actor, item)
+    rows = view(asked).rows
+    assert {row.id for row in rows} == {f"item:{first.id}", f"item:{second.id}"}
+    assert rows[0].label != rows[1].label
+    assert all("Ticket, 4, held by you" in row.label for row in rows)
+    ctx = context(world, actor)
+    selected = next(row for row in rows if row.id == f"item:{second.id}")
+    accepted = await reply(world, actor, item, asked, selected.action)
+    assert accepted.ok and accepted.close
+    assert ctx.selection.kind == "item" and ctx.selection.id == second.id
+    assert resolve_selection(ctx, "item") is second
+    assert resolve_selection(ctx, "user") is None
+    assert ctx.values["result"] == selected.label
+    assert chat(world, actor) == [f"Picked {selected.label}"]
+    assert "selection" not in item.ruleState and "result" not in item.ruleState
+    second.carrierId = None
+    assert resolve_selection(ctx, "item") is None
+
+
+@pytest.mark.parametrize("match", ["any", "tag", "item", "source"])
+async def test_dynamic_item_sources_share_canonical_matching(world, match):
+    actor = world.join("Actor")
+    chosen = place(world, actor, tags="reward")
+    chosen.sourceId = "original-source"
+    other = place(world, actor, tags="other")
+    item = place(
+        world,
+        actor,
+        rules=[
+            rule(
+                [
+                    dynamic(
+                        "square",
+                        match=match,
+                        value="reward",
+                        item=chosen.id,
+                        source="original-source",
+                    )
+                ]
+            )
+        ],
+    )
+    asked = await start(world, actor, item)
+    identities = {row.id for row in view(asked).rows}
+    if match == "any":
+        assert identities == {
+            f"item:{chosen.id}",
+            f"item:{other.id}",
+            f"item:{item.id}",
+        }
+    else:
+        assert identities == {f"item:{chosen.id}"}
+    await reply(world, actor, item, asked, view(asked).back)
+
+
+async def test_nearby_choices_use_nearest_occupied_point_and_three_dimensional_range(
+    world,
+):
+    actor = world.join("Actor")
+    item = place(
+        world,
+        actor,
+        rules=[rule([dynamic("nearby_items", squares=3, match="tag", value="target")])],
+    )
+    footprint = place(world, actor, tags="target")
+    footprint.x, footprint.endX = actor.x - 8, actor.x - 2
+    upper = place(world, actor, tags="target")
+    upper.z = actor.z + 4
+    asked = await start(world, actor, item)
+    assert [row.id for row in view(asked).rows] == [f"item:{footprint.id}"]
+    await reply(world, actor, item, asked, view(asked).back)
+
+
+@pytest.mark.parametrize("change", ["moved", "deleted", "filter"])
+async def test_a_stale_offered_item_closes_the_question_and_stops_the_rule(
+    world, change
+):
+    actor = world.join("Actor")
+    item = place(
+        world,
+        actor,
+        rules=[
+            rule(
+                [
+                    dynamic("square", match="tag", value="target"),
+                    say("must not run", "actor"),
+                ]
+            )
+        ],
+    )
+    chosen = place(world, actor, tags="target")
+    asked = await start(world, actor, item)
+    if change == "moved":
+        chosen.x += 1
+    elif change == "deleted":
+        world.server.item_service.remove_item(chosen.id)
+    else:
+        chosen.params["tags"] = "other"
+    refused = await reply(world, actor, item, asked, view(asked).rows[0].action)
+    assert not refused.ok and refused.close
+    assert "no longer available" in refused.message
+    assert actor.item_session is None and chat(world, actor) == []
+
+
+async def test_contained_choices_use_author_authority_and_recheck_it_after_wait(world):
+    author = world.join("Author")
+    actor = world.join("Player", permissions={"item.use"})
+    item = place(
+        world, author, rules=[rule([dynamic("contained"), say("{result}", "actor")])]
+    )
+    child = place(world, author)
+    child.parentItemId = item.id
+    world.server.item_service.add_item(child)
+    inaccessible = place(world, world.join("Other"))
+    inaccessible.parentItemId = item.id
+    world.server.item_service.add_item(inaccessible)
+    # Remove administrative authority while retaining the author's own item rights.
+    author.permissions.remove("item.edit.any")
+    asked = await start(world, actor, item)
+    assert [row.id for row in view(asked).rows] == [f"item:{child.id}"]
+    assert f"inside {item.title}" in view(asked).rows[0].label
+    ctx = context(world, actor)
+    await reply(world, actor, item, asked, view(asked).rows[0].action)
+    assert resolve_selection(ctx, "item") is child
+    author.permissions.remove("item.edit.own")
+    assert resolve_selection(ctx, "item") is None
+
+
+async def test_online_and_nearby_users_are_visible_connections_with_distinct_labels(
+    world,
+):
+    actor = world.join("Actor")
+    first = world.join("Same name", username="first")
+    second = world.join("Same name", username="second", x=actor.x + 5)
+    world.join("Hidden", world_ready=False)
+    item = place(
+        world, actor, rules=[rule([dynamic("online_users"), say("{result}", "actor")])]
+    )
+    asked = await start(world, actor, item)
+    rows = view(asked).rows
+    assert {row.id for row in rows} == {f"user:{first.id}", f"user:{second.id}"}
+    assert {row.label for row in rows} == {"Same name, first", "Same name, second"}
+    ctx = context(world, actor)
+    accepted = await reply(
+        world,
+        actor,
+        item,
+        asked,
+        next(row.action for row in rows if row.id == f"user:{first.id}"),
+    )
+    assert accepted.ok and resolve_selection(ctx, "user") is first
+    world.server.clients.pop(first.websocket)
+    world.join("Replacement", user_id=first.user_id)
+    assert resolve_selection(ctx, "user") is None
+
+    item.params["rules"][0]["actions"][0]["args"]["choices_from"] = "nearby_users"
+    item.params["rules"][0]["actions"][0]["args"]["squares"] = 3
+    asked = await start(world, actor, item)
+    assert f"user:{second.id}" not in {row.id for row in view(asked).rows}
+    await reply(world, actor, item, asked, view(asked).back)
+
+
+async def test_user_disconnect_before_answer_stops_without_substituting_replacement(
+    world,
+):
+    actor = world.join("Actor")
+    peer = world.join("Peer")
+    item = place(
+        world,
+        actor,
+        rules=[rule([dynamic("online_users"), say("must not run", "actor")])],
+    )
+    asked = await start(world, actor, item)
+    world.server.clients.pop(peer.websocket)
+    world.join("Peer", user_id=peer.user_id)
+    refused = await reply(world, actor, item, asked, view(asked).rows[0].action)
+    assert not refused.ok and refused.close and not chat(world, actor)
+
+
+async def test_simultaneous_dynamic_questions_keep_each_persons_selection_local(world):
+    owner = world.join("Owner")
+    guest = world.join("Guest")
+    item = place(
+        world, owner, rules=[rule([dynamic("held"), say("{actor}: {result}", "actor")])]
+    )
+    first_item = place(world, owner)
+    first_item.carrierId = owner.id
+    second_item = place(world, guest)
+    second_item.carrierId = guest.id
+    first = await start(world, owner, item)
+    first_ctx = context(world, owner)
+    second = await start(world, guest, item)
+    second_ctx = context(world, guest)
+    await reply(world, guest, item, second, view(second).rows[0].action)
+    await reply(world, owner, item, first, view(first).rows[0].action)
+    assert first_ctx is not second_ctx
+    assert resolve_selection(first_ctx, "item") is first_item
+    assert resolve_selection(second_ctx, "item") is second_item
+    assert first_ctx.answers == second_ctx.answers == 1
+    assert "selection" not in item.ruleState
+
+
+async def test_text_choose_and_ask_clear_typed_selection_for_each_firing(world):
+    actor = world.join("Actor")
+    world.join("Peer")
+    item = place(
+        world,
+        actor,
+        rules=[
+            rule(
+                [
+                    dynamic("online_users"),
+                    choose("Text", "yes, no"),
+                    ask("Name"),
+                    say("{result}", "actor"),
+                ]
+            )
+        ],
+    )
+    first = await start(world, actor, item)
+    ctx = context(world, actor)
+    await reply(world, actor, item, first, view(first).rows[0].action)
+    for _ in range(50):
+        if (
+            actor.id in world.server.item_runtime.rules.prompts._open
+            and context(world, actor).selection is None
+        ):
+            break
+        await asyncio.sleep(0)
+    text = next(
+        packet
+        for packet in world.transport.packets_of_type(
+            actor, ItemInteractionResultPacket
+        )
+        if packet.view and packet.view.title == "Text"
+    )
+    assert ctx.selection is None
+    await reply(world, actor, item, text, view(text).rows[0].action)
+    for _ in range(50):
+        questions = [
+            packet
+            for packet in world.transport.packets_of_type(
+                actor, ItemInteractionResultPacket
+            )
+            if packet.view and packet.view.title == "Name"
+        ]
+        if questions:
+            break
+        await asyncio.sleep(0)
+    assert ctx.selection is None
+    await reply(
+        world, actor, item, questions[-1], view(questions[-1]).submit, "Accepted text"
+    )
+    assert chat(world, actor) == ["Accepted text"]
+
+
+async def test_empty_choices_give_feedback_and_overflow_states_the_first_hundred_policy(
+    world,
+):
+    actor = world.join("Actor")
+    item = place(
+        world, actor, rules=[rule([dynamic("held"), say("must not run", "actor")])]
+    )
+    await world.server.item_runtime.rules.run_rule(item, item.params["rules"][0], actor)
+    assert chat(world, actor) == ["There are no eligible choices."]
+    assert actor.item_session is None
+    for _ in range(MAX_CHOICES + 1):
+        held = place(world, actor)
+        held.carrierId = actor.id
+    asked = await start(world, actor, item)
+    assert len(view(asked).rows) == MAX_CHOICES
+    assert "Showing the first 100 choices." in view(asked).title
+    await reply(world, actor, item, asked, view(asked).back)
+
+
+@pytest.mark.parametrize("restriction", ["permission", "lock"])
+async def test_an_issued_machine_preserves_scoped_choose_authority_but_rechecks_current_limits(
+    world, restriction
+):
+    author = world.join("Author")
+    actor = world.join("Player", permissions={"item.use"})
+    author.permissions.remove("item.edit.any")
+    source = place(
+        world, author, rules=[rule([dynamic("contained"), say("{result}", "actor")])]
+    )
+    original_child = place(world, author)
+    original_child.parentItemId = source.id
+    world.server.item_service.add_item(original_child)
+    dispenser = place(world, author, rules=[rule([create(source)])])
+    await use(world, actor, dispenser)
+    copied = next(
+        item
+        for item in world.server.item_service.find_carried_items(actor.id)
+        if item.sourceId == source.id
+    )
+    [child] = world.server.item_service.children(copied.id)
+    assert child.createdBy == actor.user_id
+    asked = await start(world, actor, copied)
+    assert [row.id for row in view(asked).rows] == [f"item:{child.id}"]
+    ctx = context(world, actor)
+    await reply(world, actor, copied, asked, view(asked).rows[0].action)
+    assert resolve_selection(ctx, "item") is child
+    if restriction == "permission":
+        author.permissions.remove("item.edit.own")
+    else:
+        set_lock(child, "lockEdit", True, (actor.user_id, actor.nickname))
+    assert resolve_selection(ctx, "item") is None
