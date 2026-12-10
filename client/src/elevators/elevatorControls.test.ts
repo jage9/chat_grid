@@ -25,7 +25,7 @@ function setup(floors = [0, 20, 40]) {
   return { state, elevator, controls, selector, announceMenuEntry, updateStatus, send, project };
 }
 
-const status = (event: 'entered' | 'moving' | 'arrived', z: number) => ({ type: 'elevator_status' as const, elevatorId: 'car', event, z });
+const status = (event: 'entered' | 'moving' | 'arrived' | 'choose', z: number) => ({ type: 'elevator_status' as const, elevatorId: 'car', event, z });
 
 describe('elevator stop controls', () => {
   it('opens the shared selector after boarding a multi-stop car and requests the chosen elevation', () => {
@@ -48,6 +48,20 @@ describe('elevator stop controls', () => {
     expect(send).not.toHaveBeenCalled();
     controls.open();
     expect(state.ui.mode).toBe('optionSelect');
+  });
+
+  it('reopens the list when Enter is pressed in a shut car, starting with Open door', () => {
+    const { controls, selector, send, state, elevator, announceMenuEntry } = setup();
+    controls.open();
+    selector.handleInput('Escape', 'Escape');
+    // The grid's projection for a shut, idle car starts with Open door.
+    elevator.live = { ...elevator.live!, controls: destinations.parked };
+    state.world.upsert('elevators', { ...elevator });
+    controls.handleStatus(status('choose', 20));
+    expect(state.ui.mode).toBe('optionSelect');
+    expect(announceMenuEntry).toHaveBeenLastCalledWith('Choose floor, current stop Studio, 20', 'Open door');
+    selector.handleInput('Enter', 'Enter');
+    expect(send).toHaveBeenLastCalledWith({ type: 'elevator_select_stop', elevatorId: 'car', stopId: 'open-door' });
   });
 
   it('rechecks the projected destination when the displayed list is stale', () => {

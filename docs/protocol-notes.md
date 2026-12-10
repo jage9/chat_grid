@@ -157,7 +157,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `elevator_use` carries `elevatorId` and `secondary`. It calls, opens, enters or leaves the car, or with `secondary` asks for its status. `door_actions.elevators` and the welcome's `elevatorActions` list the cars a player can use from where they stand, as `{elevatorId, label, secondaryLabel}`.
 - `elevator_select_stop` carries `elevatorId` and `stopId`. The server accepts it from a current rider for one of the car's stops. Accepted stops join the car's ordered queue. Invalid or stale requests leave the current trip intact.
 - `elevator_result` answers both with `ok`, `message` and `elevatorId`.
-- `elevator_status`: targeted rider state (`entered`, `moving`, `arrived`, or `exited`) with `elevatorId`, `z`, and an optional user-facing `message`.
+- `elevator_status`: targeted rider state (`entered`, `moving`, `arrived`, `exited`, or `choose`) with `elevatorId`, `z`, and an optional user-facing `message`. `choose` answers a rider's use of a parked, shut car with three or more stops by reopening the floor list. While the car is parked and shut, its `live.controls` options start with `open-door`, which `elevator_select_stop` accepts to open the door.
 - `elevator_upsert` carries the whole elevator with its current `live` state; `elevator_remove` carries `elevatorId`. Welcome and `world_restored` include `elevators`. World Builder uses `elevator_authoring` and `elevator_delete`, answered by `elevator_authoring_result` and `elevator_action_result`, in the same revision-bound flow as travelators and inclines.
 - `structure_upsert`: full wall-run replacement after a live create, resize, slide, rotation, or property update.
 - `structure_remove`: removal of one wall run.

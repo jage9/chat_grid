@@ -3,6 +3,7 @@
     "title": "Choose floor, current stop Studio, 20",
     "autoOpen": true,
     "options": [
+      {"id":"open-door","label":"Open door","tooltip":"Open the door here so you can step out."},
       {"id":"ground","label":"Ground, 0, down","tooltip":"Request this elevator stop at height 0."},
       {"id":"forty","label":"open air, 40, up","tooltip":"Request this elevator stop at height 40."},
       {"id":"sixty","label":"open air, 60, up","tooltip":"Request this elevator stop at height 60."}

@@ -130,7 +130,7 @@ export const elevatorPositionSchema = z.object({ type: z.literal('elevator_posit
 export const elevatorStatusSchema = z.object({
   type: z.literal('elevator_status'),
   elevatorId: z.string(),
-  event: z.enum(['entered', 'moving', 'arrived', 'exited']),
+  event: z.enum(['entered', 'moving', 'arrived', 'exited', 'choose']),
   z: z.number().int(),
   message: z.string().nullish(),
 });
