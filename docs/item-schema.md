@@ -80,7 +80,7 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 }
 ```
 
-- `quantity` and `stackable` are saved only for stack items (see item-types Stacks). `quantity` is sent to clients on every item, 1 when absent; `stackable` is shown as the `stackable` editor row of carryable items.
+- `quantity` is a whole number from 1 to 2^53 − 1, enforced on packets and when loading. `quantity` and `stackable` are saved only for stack items (see item-types Stacks). `quantity` is sent to clients on every item, 1 when absent; `stackable` is shown as the `stackable` editor row of carryable items.
 - `sourceId` is the item a **Create item** rule copied this one from. It is set only by issuing, never by Duplicate, is omitted otherwise and never sent to clients.
 - `protection` is omitted for an unprotected item and never sent to clients. Players see it as the `lockEdit`, `lockDuplicate`, `lockHandDrop` and `lockTransfer` editor rows of carryable items, and as the `protection` inspect row. Changing a lock bumps `version`. Duplicates copy it, authority included.
 

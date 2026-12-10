@@ -22,6 +22,8 @@ EMIT_SOUND: str | None = None
 USE_COOLDOWN_MS = 1000
 EMIT_RANGE = 15
 DIRECTIONAL = False
+# Each piano owns its own recording, so pianos can't be stack units.
+STACKABLE = False
 DEFAULT_TITLE = "piano"
 DEFAULT_PARAMS: dict = {
     "instrument": "piano",

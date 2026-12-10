@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 import asyncio
 import logging
-import uuid
 from collections.abc import Awaitable, Callable
 from functools import partial
 from datetime import datetime, timezone
@@ -33,7 +32,7 @@ from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
 from .item_rules.model import set_shown_variable
 from .inventory import Inventory, InventoryPlan
-from .item_stacks import add_units, requested_quantity, set_stackable, stack_for
+from .item_stacks import requested_quantity, set_stackable
 from .item_protection import (
     LOCK_BY_FIELD,
     REFUSALS,
@@ -1078,48 +1077,6 @@ class ItemRuntime:
         """An item's title, followed by its quantity when it is a stack of several."""
         return f"{item.title}, {item.quantity}" if item.quantity > 1 else item.title
 
-    def _carried_stack(
-        self, client: ClientConnection, item: WorldItem
-    ) -> WorldItem | None:
-        """The stack `client` holds that `item` would merge into, if any."""
-        return stack_for(item, self.item_service.find_carried_items(client.id))
-
-    async def _merge(self, item: WorldItem, stack: WorldItem) -> WorldItem:
-        """Add `item`'s units to `stack`, retire `item` and publish the stack."""
-        add_units(stack, item.quantity)
-        stack.updatedAt = self.item_service.now_ms()
-        await self.discard(item)
-        await self.broadcast_item(stack)
-        return stack
-
-    async def _split(self, item: WorldItem, count: int) -> WorldItem:
-        """Take `count` units off a stack as a fresh item in the same place.
-
-        The new stack keeps the owner, source and protection, and counts as
-        one more owned item, so the owner's limit applies.
-        """
-        limit = self.host.max_items_per_user
-        if self._owned_item_count(item.createdBy) >= limit:
-            raise ValueError(
-                f"Splitting this stack would pass its owner's limit of {limit} items."
-            )
-        now = self.item_service.now_ms()
-        piece = item.model_copy(
-            deep=True,
-            update={
-                "id": str(uuid.uuid4()),
-                "quantity": count,
-                "version": 1,
-                "createdAt": now,
-                "updatedAt": now,
-            },
-        )
-        item.quantity -= count
-        item.updatedAt = now
-        self.item_service.add_item(piece)
-        await self.broadcast_item(item)
-        return piece
-
     async def _ask_quantity(
         self, client: ClientConnection, item: WorldItem, verb: str, target: str = ""
     ) -> None:
@@ -1265,16 +1222,26 @@ class ItemRuntime:
             return
         from_ground = pickup_item.carrierId is None
         picked_text = self.quantity_title(pickup_item)
-        pickup_item.carrierId = client.id
-        move_item(pickup_item, client.x, client.y, client.z)
-        pickup_item.updatedAt = self.item_service.now_ms()
-        actor_id, actor_name = self._item_updated_actor(client)
-        pickup_item.updatedBy = actor_id
-        pickup_item.updatedByName = actor_name
-        if from_ground and (stack := self._carried_stack(client, pickup_item)):
+        plan = InventoryPlan()
+        stack = (
+            self.inventory.joinable(client, pickup_item, pickup_item.quantity, plan)
+            if pickup_item.carrierId is None
+            else None
+        )
+        if stack is not None:
             # Picked-up units join the stack already held: no new slot.
-            pickup_item = await self._merge(pickup_item, stack)
+            self.inventory.plan_merge(plan, pickup_item, stack, pickup_item.quantity)
+            if error := await self.inventory.apply(plan):
+                await self.send_result(client, False, "pickup", error, pickup_item.id)
+                return
+            pickup_item = stack
         else:
+            pickup_item.carrierId = client.id
+            move_item(pickup_item, client.x, client.y, client.z)
+            pickup_item.updatedAt = self.item_service.now_ms()
+            actor_id, actor_name = self._item_updated_actor(client)
+            pickup_item.updatedBy = actor_id
+            pickup_item.updatedByName = actor_name
             await self.broadcast_item(pickup_item)
         self.request_state_save()
         item_text = f"{picked_text} ({self._item_type_label(pickup_item)})"
@@ -1377,24 +1344,37 @@ class ItemRuntime:
                 drop_item.id,
             )
             return
+        actor_id, actor_name = self._item_updated_actor(client)
         if count < drop_item.quantity:
+            plan = InventoryPlan()
             try:
-                drop_item = await self._split(drop_item, count)
+                piece = self.inventory.plan_split(
+                    plan,
+                    drop_item,
+                    count,
+                    carrier=None,
+                    position=(client.x, client.y, client.z),
+                )
             except ValueError as exc:
                 await self.send_result(client, False, "drop", str(exc), drop_item.id)
                 return
-        drop_item.carrierId = None
-        move_item(drop_item, client.x, client.y, client.z)
-        self.item_service.resting_positions[drop_item.id] = (
-            drop_item.x,
-            drop_item.y,
-            drop_item.z,
-        )
-        drop_item.updatedAt = self.item_service.now_ms()
-        actor_id, actor_name = self._item_updated_actor(client)
-        drop_item.updatedBy = actor_id
-        drop_item.updatedByName = actor_name
-        await self.broadcast_item(drop_item)
+            piece.updatedBy, piece.updatedByName = actor_id, actor_name
+            if error := await self.inventory.apply(plan):
+                await self.send_result(client, False, "drop", error, drop_item.id)
+                return
+            drop_item = piece
+        else:
+            drop_item.carrierId = None
+            move_item(drop_item, client.x, client.y, client.z)
+            self.item_service.resting_positions[drop_item.id] = (
+                drop_item.x,
+                drop_item.y,
+                drop_item.z,
+            )
+            drop_item.updatedAt = self.item_service.now_ms()
+            drop_item.updatedBy = actor_id
+            drop_item.updatedByName = actor_name
+            await self.broadcast_item(drop_item)
         self.request_state_save()
         item_text = (
             f"{self.quantity_title(drop_item)} ({self._item_type_label(drop_item)})"
@@ -1738,28 +1718,54 @@ class ItemRuntime:
         if hand_item.quantity > 1 and packet.quantity is None:
             await self._ask_quantity(client, hand_item, "hand", target_user_id)
             return
-        if count < hand_item.quantity:
+        if not self._can_receive_carried_item(target, hand_item, count):
+            await self.send_result(
+                client,
+                False,
+                "hand",
+                "That user is not nearby or cannot receive the item.",
+                hand_item.id,
+            )
+            return
+
+        target_username = target.username or target.nickname or target_user_id
+        handed_text = f"{hand_item.title}, {count}" if count > 1 else hand_item.title
+        plan = InventoryPlan()
+        received: WorldItem | None = None
+        if stack := self.inventory.joinable(target, hand_item, count, plan):
+            self.inventory.plan_merge(plan, hand_item, stack, count)
+            received = stack
+        elif count < hand_item.quantity:
             try:
-                hand_item = await self._split(hand_item, count)
+                received = self.inventory.plan_split(
+                    plan,
+                    hand_item,
+                    count,
+                    carrier=target,
+                    position=(target.x, target.y, target.z),
+                )
             except ValueError as exc:
                 await self.send_result(client, False, "hand", str(exc), hand_item.id)
                 return
-
-        target_username = target.username or target.nickname or target_user_id
-        before = AuthoredSnapshot.capture(hand_item)
-        handed_text = self.quantity_title(hand_item)
-        hand_item.carrierId = target.id
-        move_item(hand_item, target.x, target.y, target.z)
-        commit_item_mutation(
-            hand_item,
-            before,
-            now_ms=self.item_service.now_ms(),
-            actor=self._item_updated_actor(client),
-            force_revision=True,
-        )
-        if stack := self._carried_stack(target, hand_item):
-            hand_item = await self._merge(hand_item, stack)
+            received.updatedBy, received.updatedByName = self._item_updated_actor(
+                client
+            )
+        if received is not None:
+            if error := await self.inventory.apply(plan):
+                await self.send_result(client, False, "hand", error, hand_item.id)
+                return
+            hand_item = received
         else:
+            before = AuthoredSnapshot.capture(hand_item)
+            hand_item.carrierId = target.id
+            move_item(hand_item, target.x, target.y, target.z)
+            commit_item_mutation(
+                hand_item,
+                before,
+                now_ms=self.item_service.now_ms(),
+                actor=self._item_updated_actor(client),
+                force_revision=True,
+            )
             await self.broadcast_item(hand_item)
         self.request_state_save()
         item_text = f"{handed_text} ({self._item_type_label(hand_item)})"
@@ -1802,7 +1808,8 @@ class ItemRuntime:
             return False
         if not self._can_pickup_drop_item(target, item):
             return False
-        return self._can_receive_carried_item(target, item)
+        # Room for one unit is enough to offer; Hand checks the chosen count.
+        return self._can_receive_carried_item(target, item, 1)
 
     def _hand_source_error(
         self, client: ClientConnection, item: WorldItem
@@ -2738,16 +2745,18 @@ class ItemRuntime:
         return self._item_permission(client, item, "pickup_drop")
 
     def _can_receive_carried_item(
-        self, client: ClientConnection, item: WorldItem
+        self, client: ClientConnection, item: WorldItem, count: int | None = None
     ) -> bool:
-        """Return whether a client has a carrying slot for one transferred item.
+        """Return whether a client can take `count` units of an item, all by default.
 
-        A stackable item that would merge into a stack they hold needs no slot.
+        Units that join a stack they hold with room for them need no slot;
+        otherwise they need a free carrying slot.
         """
 
-        carried_items = self.item_service.find_carried_items(client.id)
-        if stack_for(item, carried_items) is not None:
+        count = item.quantity if count is None else count
+        if self.inventory.joinable(client, item, count, InventoryPlan()) is not None:
             return True
+        carried_items = self.item_service.find_carried_items(client.id)
         carried_count = sum(
             carried_item.id != item.id for carried_item in carried_items
         )

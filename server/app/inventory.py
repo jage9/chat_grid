@@ -21,11 +21,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .client import ClientConnection
-from .item_geometry import END_COORDINATES
+from .item_geometry import END_COORDINATES, move_item
 from .item_protection import locked
 from .item_rules.engine import PRESET_AUTHOR
 from .item_rules.holdings import matches
-from .item_stacks import MAX_QUANTITY, stack_for
+import uuid
+
+from .item_stacks import stack_for
 from .item_type_handlers import get_item_type_handler
 from .protocol_models.items import ItemRemovePacket, WorldItem
 
@@ -205,15 +207,14 @@ class Inventory:
             to_hands = destination == "inventory" and "carryable" in probe.capabilities
             if stacked and to_hands:
                 probe.sourceId = source.id
-                stack = stack_for(probe, self.carried(recipient, plan))
+                stack = self.joinable(recipient, probe, quantity, plan)
                 if stack is not None:
-                    total = self.quantity(stack, plan) + quantity
-                    if total <= MAX_QUANTITY:
-                        self._grow(plan, stack, quantity)
-                        plan.notes.append(
-                            f"You received {received}. You now have {total}."
-                        )
-                        return None
+                    self._grow(plan, stack, quantity)
+                    plan.notes.append(
+                        f"You received {received}. "
+                        f"You now have {self.quantity(stack, plan)}."
+                    )
+                    return None
             objects = 1 if stacked else quantity
             limit = runtime.host.max_items_per_user
             if self.owned(recipient.user_id, plan) + objects > limit:
@@ -309,6 +310,64 @@ class Inventory:
             if not remaining:
                 break
         return None
+
+    def joinable(
+        self,
+        client: ClientConnection,
+        item: WorldItem,
+        count: int,
+        plan: InventoryPlan,
+    ) -> WorldItem | None:
+        """A stack `client` would hold after the plan that `count` of `item` can join."""
+        return stack_for(
+            item,
+            self.carried(client, plan),
+            count,
+            lambda stack: self.quantity(stack, plan),
+        )
+
+    def plan_merge(
+        self, plan: InventoryPlan, item: WorldItem, stack: WorldItem, count: int
+    ) -> None:
+        """Move `count` units of `item` into `stack`, retiring `item` if none are left."""
+        self._grow(plan, item, -count)
+        self._grow(plan, stack, count)
+
+    def plan_split(
+        self,
+        plan: InventoryPlan,
+        item: WorldItem,
+        count: int,
+        *,
+        carrier: ClientConnection | None,
+        position: tuple[int, int, int],
+    ) -> WorldItem:
+        """Take `count` units off a stack as a fresh item, held by `carrier` or on the ground.
+
+        The piece keeps the owner, source and protection, and counts as one more
+        owned item, so the owner's limit applies; raises ValueError past it.
+        """
+        limit = self.runtime.host.max_items_per_user
+        if self.owned(item.createdBy, plan) + 1 > limit:
+            raise ValueError(
+                f"Splitting this stack would pass its owner's limit of {limit} items."
+            )
+        now = self.runtime.item_service.now_ms()
+        piece = item.model_copy(
+            deep=True,
+            update={
+                "id": str(uuid.uuid4()),
+                "quantity": count,
+                "carrierId": carrier.id if carrier is not None else None,
+                "version": 1,
+                "createdAt": now,
+                "updatedAt": now,
+            },
+        )
+        move_item(piece, *position)
+        self._grow(plan, item, -count)
+        plan.added.append(piece)
+        return piece
 
     def _grow(self, plan: InventoryPlan, item: WorldItem, count: int) -> None:
         """Change an item's planned quantity, removing it when none are left."""

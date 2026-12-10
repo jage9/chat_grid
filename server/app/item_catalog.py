@@ -52,6 +52,8 @@ class ItemDefinition:
     emit_range: int = 15
     directional: bool = False
     occupied_offsets: tuple[tuple[int, int], ...] = ((0, 0),)
+    # False when each item owns a resource, such as a recording, that units can't share.
+    stackable: bool = True
 
 
 def _build_definition(
@@ -65,6 +67,7 @@ def _build_definition(
     emit_range: int,
     directional: bool,
     occupied_offsets: tuple[tuple[int, int], ...],
+    stackable: bool,
 ) -> ItemDefinition:
     """Build one immutable catalog definition from an item module."""
 
@@ -78,6 +81,7 @@ def _build_definition(
         emit_range=emit_range,
         directional=directional,
         occupied_offsets=occupied_offsets,
+        stackable=stackable,
     )
 
 
@@ -94,6 +98,7 @@ ITEM_DEFINITIONS: dict[ItemType, ItemDefinition] = {
         occupied_offsets=getattr(
             ITEM_MODULES[item_type], "OCCUPIED_OFFSETS", ((0, 0),)
         ),
+        stackable=getattr(ITEM_MODULES[item_type], "STACKABLE", True),
     )
     for item_type in ITEM_TYPE_SEQUENCE
 }

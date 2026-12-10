@@ -9,13 +9,13 @@ Hand; Drop and Hand can split off part of a stack as a fresh item.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
+from .item_catalog import get_item_definition
 from .item_geometry import END_COORDINATES
-from .protocol_models.items import WorldItem
+from .protocol_models.items import MAX_QUANTITY, WorldItem
 
-# Quantities stay within the integers JSON and browsers represent exactly.
-MAX_QUANTITY = 2**53 - 1
+__all__ = ["MAX_QUANTITY"]
 
 STACKABLE_ROW = {
     "valueType": "boolean",
@@ -27,9 +27,14 @@ STACKABLE_ROW = {
 }
 
 
+def type_stacks(item: WorldItem) -> bool:
+    """Whether items of this type can be stack units: carryable, owning no resource."""
+    return "carryable" in item.capabilities and get_item_definition(item.type).stackable
+
+
 def editor_rows(item: WorldItem) -> list[dict]:
-    """The Stackable setting, for carryable items."""
-    if "carryable" not in item.capabilities:
+    """The Stackable setting, for types that can stack."""
+    if not type_stacks(item):
         return []
     return [{"id": "stackable", "value": item.stackable, "metadata": STACKABLE_ROW}]
 
@@ -38,6 +43,8 @@ def set_stackable(item: WorldItem, on: object) -> None:
     """Turn stacking on or off; a stack must be split down to one first."""
     if not isinstance(on, bool):
         raise ValueError("Choose on or off.")
+    if on and not type_stacks(item):
+        raise ValueError("This kind of item can't be stacked.")
     if not on and item.quantity > 1:
         raise ValueError("Drop or hand away all but one before turning stacking off.")
     item.stackable = on
@@ -57,6 +64,7 @@ def compatible(a: WorldItem, b: WorldItem) -> bool:
         a.id != b.id
         and a.stackable
         and b.stackable
+        and type_stacks(a)
         and (a.type, a.createdBy, a.sourceId, a.title, a.capabilities)
         == (b.type, b.createdBy, b.sourceId, b.title, b.capabilities)
         and a.params == b.params
@@ -66,16 +74,24 @@ def compatible(a: WorldItem, b: WorldItem) -> bool:
     )
 
 
-def stack_for(item: WorldItem, held: Iterable[WorldItem]) -> WorldItem | None:
-    """The first held stack `item` would merge into, if any."""
-    return next((other for other in held if compatible(item, other)), None)
+def stack_for(
+    item: WorldItem,
+    held: Iterable[WorldItem],
+    count: int,
+    quantity: Callable[[WorldItem], int] = lambda stack: stack.quantity,
+) -> WorldItem | None:
+    """The first held stack `item` would merge into that has room for `count` more.
 
-
-def add_units(stack: WorldItem, count: int) -> None:
-    """Grow a stack, refusing a quantity past what can be stored exactly."""
-    if stack.quantity + count > MAX_QUANTITY:
-        raise ValueError("That stack can't hold any more.")
-    stack.quantity += count
+    `quantity` reads a stack's current quantity, such as one a plan has changed.
+    """
+    return next(
+        (
+            other
+            for other in held
+            if compatible(item, other) and quantity(other) + count <= MAX_QUANTITY
+        ),
+        None,
+    )
 
 
 def requested_quantity(raw: object, available: int) -> int:
