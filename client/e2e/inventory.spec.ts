@@ -61,8 +61,9 @@ test('H lists held items, opens their actions, and Z leaves them out', async ({ 
   await expect.poll(last).toMatch(/^Item actions/);
   await pressUntil(page, 'd', /^Delete/);
   await page.keyboard.press('Enter');
+  await expect.poll(last).toMatch(/^Delete .+[?]/);
   await page.keyboard.press('ArrowDown');
-  await expect(status(page)).toHaveText('Yes');
+  await expect.poll(last).toBe('Yes');
   await page.keyboard.press('Enter');
   await expect(chatLine(page)).toHaveText(/^You deleted widget/);
   await step(page, app, 'ArrowLeft');
