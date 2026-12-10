@@ -182,6 +182,40 @@ describe('wall field projections', () => {
     expect(test.status).not.toHaveBeenCalled();
   });
 
+  it('re-sorts an open list from a fresh order after an edit, keeping the selected wall', () => {
+    const t = setup(); t.controller.handleWallActions('Escape', 'Escape');
+    const wall = t.state.world.structures.get('wall')!;
+    const landmarks = (ids: string[]) => {
+      const packet = t.send.mock.calls.map(call => call[0]).filter(sent => sent.type === 'world_readout').at(-1)!;
+      expect(packet).toMatchObject({ kind: 'landmarks' });
+      t.controller.handleReadoutResult({ type: 'world_readout_result', requestId: (packet as { requestId: string }).requestId,
+        kind: 'landmarks', text: '', hasStructures: true,
+        entries: ids.map(id => ({ id, label: id, x: 0, y: 0, z: 0, location: '', direction: '', carrying: '', description: id })) });
+    };
+    t.send.mockClear();
+    // Another builder adds a wall: the order refreshes and the open list re-sorts around its selection.
+    t.state.world.upsert('structures', { ...wall, id: 'other', title: 'Other' });
+    t.controller.reconcileWalls();
+    t.controller.noteWorldChange('structure_upsert');
+    landmarks(['wall', 'other']);
+    // Without reopening, the list now has the new wall after the selected one.
+    t.controller.handleWallList('ArrowDown', 'ArrowDown');
+    t.controller.handleWallList('Enter', 'Enter');
+    expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'inspect', targetId: 'other' });
+    setBuilderOrder([]);
+  });
+
+  it('refreshes the order for an elevator only when its stops change', () => {
+    const t = setup(); t.send.mockClear();
+    const car = { id: 'car', stops: [{ id: 'a', z: 0 }] };
+    t.controller.noteWorldChange('elevator_upsert', car);
+    t.controller.noteWorldChange('elevator_upsert', { ...car });
+    expect(t.send.mock.calls.filter(call => call[0].type === 'world_readout')).toHaveLength(1);
+    t.controller.noteWorldChange('elevator_upsert', { ...car, stops: [{ id: 'a', z: 40 }] });
+    t.controller.noteWorldChange('broadcast_position');
+    expect(t.send.mock.calls.filter(call => call[0].type === 'world_readout')).toHaveLength(2);
+  });
+
   it('keeps Add wall first, lists every elevation, and preserves list focus', () => {
     const test = setup();
     test.controller.handleWallActions('Escape', 'Escape');

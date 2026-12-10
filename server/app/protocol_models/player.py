@@ -95,6 +95,8 @@ class WorldReadoutEntry(BaseModel):
     presence: str = ""
     # For a landmark, its kind, such as platform or elevator.
     landmark: str = ""
+    # A door's wall id; empty for every other landmark.
+    parent: str = ""
     description: str
 
 

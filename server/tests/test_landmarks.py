@@ -112,3 +112,33 @@ async def test_the_landmark_readout_lists_every_kind_nearest_first(world):
         (row.x - 2) ** 2 + (row.y - 2) ** 2 + row.z**2 for row in result.entries
     ]
     assert distances == sorted(distances)
+
+
+async def test_a_door_is_its_own_landmark_at_its_wall_edge_with_its_wall_as_parent(
+    world,
+):
+    from app.protocol_models.player import WorldReadoutResultPacket
+    from app.protocol_models.spaces import WallDoor
+
+    structures = world.server.structure_service
+    structures.structures["lobby"] = WallStructure(
+        id="lobby",
+        title="Lobby wall",
+        floorZ=0,
+        startX=0,
+        startY=8,
+        orientation="horizontal",
+        length=12,
+        doors=[WallDoor(id="front", offset=10, title="Front door")],
+    )
+    walker = world.join("Walker", x=10, y=7, z=0)
+    await world.server._handle_message(
+        walker,
+        json.dumps({"type": "world_readout", "requestId": "r", "kind": "landmarks"}),
+    )
+    result = world.transport.last_packet_of_type(walker, WorldReadoutResultPacket)
+    rows = {row.id: row for row in result.entries}
+    door = rows["front"]
+    assert (door.landmark, door.parent, door.x, door.y) == ("door", "lobby", 10, 8)
+    assert door.description.startswith("Front door, door in Lobby wall, ")
+    assert rows["lobby"].parent == ""

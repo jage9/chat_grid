@@ -1,4 +1,5 @@
 import { URL as NodeURL } from 'node:url';
+import { setBuilderOrder } from './builderSort';
 import { readFileSync } from 'node:fs';
 import { builderFieldSchema } from '../state/builderCatalog';
 const sharedPinPolicy = JSON.parse(readFileSync(new NodeURL('../../../server/app/door_policy.json', import.meta.url), 'utf8'));
@@ -55,6 +56,21 @@ afterEach(() => {
 });
 
 describe('door controls', () => {
+  it('lists doors nearest first after Add', () => {
+    const choose = vi.fn<(request: OptionSelectorRequest) => void>(), sendBuilder = vi.fn();
+    const controls = createDoorControls({ sendBuilder, getFields: () => sharedDoorFields, send: vi.fn(), blip: vi.fn(),
+      textState: { nicknameInput: '', cursorPos: 0 }, applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(),
+      setMode: vi.fn(), getMode: () => 'normal', getWall: () => wall, choose, closeChoice: vi.fn(() => true), confirm: vi.fn(),
+      status: vi.fn(), normal: vi.fn(), focusGrid: vi.fn(), cue: vi.fn(), keypadSound: vi.fn().mockResolvedValue(undefined) });
+    setBuilderOrder(['far-wall', 'back', 'front']);
+    controls.edit(wall, vi.fn());
+    controls.handleAuthoringResult({ type: 'builder_authoring_result', requestId: sendBuilder.mock.lastCall![0].requestId,
+      kind: 'wall', action: 'inspect', ok: true, message: '', entity: { ...wall, doorActions: [
+        { id: 'front', label: 'Front door' }, { id: 'add', label: 'Add' }, { id: 'back', label: 'Back door' }] } });
+    expect(choose.mock.lastCall![0].options.map(option => option.id)).toEqual(['add', 'back', 'front']);
+    setBuilderOrder([]);
+  });
+
   it('keeps replacement door ownership when an older parent releases and retires its late callbacks', () => {
     const choose = vi.fn<(request: OptionSelectorRequest) => void>(), closeChoice = vi.fn(() => true), sendBuilder = vi.fn();
     const controls = createDoorControls({ sendBuilder, getFields: () => sharedDoorFields, send: vi.fn(), blip: vi.fn(),
