@@ -26,9 +26,9 @@ test('review and master volume preserve open menus while punctuation stays liter
   await page.keyboard.press('=');
   await expect(status(page)).toHaveText(`Master volume ${lowerVolume + 5}`);
   await page.keyboard.press('Shift+BracketRight');
-  await expect(page.locator('#chatLog select')).toHaveValue('System');
+  await expect(page.locator('.message-history-category')).toHaveText('System');
   await page.keyboard.press('Shift+BracketLeft');
-  await expect(page.locator('#chatLog select')).toHaveValue('All');
+  await expect(page.locator('.message-history-category')).toHaveText('All');
   await page.keyboard.press('Shift+Comma');
   await expect(page.locator('#chatLog li[aria-current="true"]')).toHaveCount(1);
   await expect(canvas).toBeFocused();

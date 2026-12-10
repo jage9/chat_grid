@@ -136,6 +136,9 @@ test('public, private, system and item messages share visible history and librar
 
   await chat('buffer public');
   await expect(chatLine(player)).toHaveText(`${senderName}: buffer public`);
+  await expect(player.locator('#chatLog time')).toHaveCount(0);
+  await expect(player.getByRole('button', { name: 'History', exact: true })).toBeVisible();
+  await expect(player.getByLabel('Message buffer')).toBeHidden();
   await chat('/me waves for buffers');
   await expect(chatLine(player)).toHaveText(`${senderName} waves for buffers`);
   await chat('/msg helper buffer private');
@@ -145,7 +148,7 @@ test('public, private, system and item messages share visible history and librar
   }
 
   await player.keyboard.press(']');
-  await expect(player.getByLabel('Message buffer')).toHaveValue('Public');
+  await expect(player.locator('.message-history-category')).toHaveText('Public');
   const publicMessages = player.locator('#chatLog li > span');
   await expect(publicMessages).toHaveText([`${senderName}: buffer public`, `${senderName} waves for buffers`]);
   const publicCount = await publicMessages.count();
@@ -153,11 +156,11 @@ test('public, private, system and item messages share visible history and librar
   await expect.poll(async () => (await app.spoken()).at(-1)).toBe(`${senderName}: buffer public`);
   await expect(publicMessages).toHaveCount(publicCount);
   await player.keyboard.press(']');
-  await expect(player.getByLabel('Message buffer')).toHaveValue('Private');
+  await expect(player.locator('.message-history-category')).toHaveText('Private');
   await expect(player.locator('#chatLog li > span')).toHaveText([`Private from ${senderName}: buffer private`]);
 
   await player.keyboard.press('Shift+]');
-  await expect(player.getByLabel('Message buffer')).toHaveValue('System');
+  await expect(player.locator('.message-history-category')).toHaveText('System');
   await player.keyboard.press('Shift+Period');
   await player.keyboard.press('c');
   await expect(status(player)).toHaveText(/^-?\d+, -?\d+, -?\d+, .+[.]$/);
@@ -171,7 +174,7 @@ test('public, private, system and item messages share visible history and librar
   const placed = await chatLine(player).innerText();
   expect((await app.spoken()).filter(message => message === placed)).toHaveLength(1);
   await player.keyboard.press('Shift+[');
-  await expect(player.getByLabel('Message buffer')).toHaveValue('All');
+  await expect(player.locator('.message-history-category')).toHaveText('All');
   await player.keyboard.press('Shift+Period');
   await expect(player.locator('#chatLog li > span').filter({ hasText: placed })).toHaveCount(1);
   await deleteItem(player, 'clock');
@@ -193,5 +196,24 @@ test('public, private, system and item messages share visible history and librar
   await chat('arrived after returning to latest');
   await expect(chatLine(player)).toHaveText(`${senderName}: arrived after returning to latest`);
   await expect.poll(() => history.evaluate(list => list.scrollHeight - list.clientHeight - list.scrollTop)).toBeLessThanOrEqual(1);
+
+  await player.setViewportSize({ width: 390, height: 500 });
+  await player.getByRole('button', { name: 'History', exact: true }).click();
+  const dialog = player.getByRole('dialog', { name: 'Message history' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Message buffer')).toHaveValue('All');
+  await expect(dialog.locator('time').first()).toBeVisible();
+  await expect.poll(() => history.evaluate(list => list.scrollHeight > list.clientHeight)).toBe(true);
+  await history.hover();
+  await player.mouse.wheel(0, -1000);
+  await expect.poll(() => history.evaluate(list => list.scrollTop)).toBe(0);
+  const expandedMessages = await player.locator('#chatLog li > span').allTextContents();
+  await chat('arrived while expanded history is scrolled');
+  await expect(status(player)).toHaveText(`${senderName}: arrived while expanded history is scrolled`);
+  await expect.poll(() => history.evaluate(list => list.scrollTop)).toBe(0);
+  await expect(player.locator('#chatLog li > span')).toHaveText(expandedMessages);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(player.getByRole('button', { name: 'History', exact: true })).toBeFocused();
   expect(app.errors).toEqual([]);
 });
