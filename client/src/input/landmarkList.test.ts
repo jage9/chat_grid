@@ -13,8 +13,8 @@ function setup() {
     setMode: vi.fn(), editLandmark: vi.fn((): 'opened' | 'denied' | 'missing' => 'opened'),
   };
   const list = createLandmarkList(deps);
-  const answer = (entries: ReadoutEntry[]) => readouts.handle({
-    type: 'world_readout_result', requestId: send.mock.lastCall![0].requestId, kind: 'landmarks', entries, text: '', hasStructures: false,
+  const answer = (entries: ReadoutEntry[], text = '') => readouts.handle({
+    type: 'world_readout_result', requestId: send.mock.lastCall![0].requestId, kind: 'landmarks', entries, text, hasStructures: false,
   });
   return { list, deps, send, answer };
 }
@@ -24,10 +24,13 @@ describe('landmark readouts', () => {
     const t = setup();
     t.list.locate();
     expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'world_readout', kind: 'landmarks' }));
-    t.answer([entry('desk', 'Front desk, named region, here', 'region', false)]);
+    t.answer([
+      entry('ground', 'Ground, platform, here', 'platform', false),
+      entry('desk', 'Front desk, named region, here', 'region', false),
+    ], 'Front desk, named region, here');
     expect(t.deps.updateStatus).toHaveBeenLastCalledWith('Front desk, named region, here');
     t.deps.updateStatus.mockClear();
-    t.list.locate(); t.answer([]);
+    t.list.locate(); t.answer([entry('ground', 'Ground, platform, here', 'platform', false)]);
     t.list.open(); t.answer([]);
     expect(t.deps.updateStatus).not.toHaveBeenCalled();
     expect(t.deps.cancelSound).not.toHaveBeenCalled();

@@ -581,7 +581,7 @@ the nearest point of the actual geometry (a door's own wall edge, an elevator's 
 served stop), then case-folded name, kind and id. Each entry's `landmark` names its kind,
 `parent` names a door's wall, `editable` says whether the requester's World Builder can
 open that kind, and its position is that nearest point. `R` and `Shift+R`
-(`locateNearestLandmark`, `listLandmarks`, offered when any structure exists) use it; `app/landmarks.py` owns the order.
+(`locateNearestLandmark`, `listLandmarks`, offered when any structure exists) use it; `app/landmarks.py` owns the order. The readout's `text` supplies the single-landmark announcement for `R`, skipping platforms whose nearest point equals the requester's current square on the same floor, and is empty when none qualifies. The complete `entries` list stays available to `Shift+R` and World Builder.
 `held` entries are the requester's held items in pickup order, each labelled with its title and, for a stack of several, its quantity; `text` reads them as a sentence. `H` (`listInventory`) opens them as a list.
 Clients retain local voice gain/mute indicators and locator audio rendering.
 

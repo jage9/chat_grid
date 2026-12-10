@@ -6,9 +6,15 @@ test('R reads the nearest landmark, Shift+R lists them and Edit opens World Buil
   // The editor test demotes tester earlier in the run, so the other admin builds.
   await login(page, 'helper');
 
-  // The default world's ground platform is under the player.
+  // R uses the grid's eligible nearest landmark. A containing platform stays
+  // in the complete list, but cannot be the single-landmark announcement.
+  const before = await status(page).textContent();
+  const replies = app.received('world_readout_result').length;
   await page.keyboard.press('r');
-  await expect(status(page)).toHaveText(/, platform, here, /);
+  await expect.poll(() => app.received('world_readout_result').length).toBeGreaterThan(replies);
+  const located = app.received('world_readout_result').at(-1)!;
+  expect(located.text).not.toMatch(/, platform, here, /);
+  await expect(status(page)).toHaveText(located.text ? String(located.text) : before!);
   expect(app.sent('world_readout').at(-1)).toMatchObject({ kind: 'landmarks' });
 
   await page.keyboard.press('Shift+R');

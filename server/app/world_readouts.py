@@ -336,6 +336,17 @@ def readout(
         result.entries = item_list(server, actor)
     elif packet.kind == "landmarks":
         result.entries = landmark_list(server, actor)
+        # A platform's nearest point is the player's square only when its
+        # geometry contains that square on the same floor. Keep it in the list.
+        result.text = next(
+            (
+                row.description
+                for row in result.entries
+                if row.landmark != "platform"
+                or (row.x, row.y, row.z) != (actor.x, actor.y, actor.z)
+            ),
+            "",
+        )
     elif packet.kind == "people":
         names = [actor.nickname] + [
             p.nickname
