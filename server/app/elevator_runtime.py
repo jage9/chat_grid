@@ -614,7 +614,7 @@ class ElevatorRuntime:
     async def _announce_arrival(self, elevator: Elevator) -> None:
         """Tell riders when the open car can be left."""
         stop = elevator.landing
-        message = f"{elevator.name} arrives on {self._name(stop)}. The door opens."
+        message = f"{elevator.name} arrives at {self._name(stop)}. The door opens."
         for rider in tuple(self.callbacks.iter_clients()):
             if rider.elevator_id == elevator.id:
                 await self.delivery.send(
@@ -670,7 +670,7 @@ class ElevatorRuntime:
                         elevatorId=elevator.id,
                         event="exited",
                         z=rider.z,
-                        message=f"{elevator.name} stopped unexpectedly. You are on {place}.",
+                        message=f"{elevator.name} stopped unexpectedly. You are at {place}.",
                     ),
                 )
 

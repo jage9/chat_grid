@@ -352,7 +352,7 @@ async def test_trip_moves_riders_and_carried_items_without_item_packets(world, i
         for p in world.transport.packets_of_type(client, ElevatorStatusPacket)
         if p.event == "arrived"
     )
-    assert arrival.message == "Elevator arrives on Second floor. The door opens."
+    assert arrival.message == "Elevator arrives at Second floor. The door opens."
     sounds = world.transport.packets_of_type(observer, WorldSoundPacket)
     assert [s.sound for s in sounds] == [
         "/sounds/elevator_down.ogg",
@@ -489,7 +489,10 @@ async def test_failed_cycle_parks_the_car_and_lands_riders(world):
     await runtime_of(world)._return_to_idle(elevator.id)
     assert rider.elevator_id is None and rider.z == 40
     packet = world.transport.last_packet_of_type(rider, ElevatorStatusPacket)
-    assert packet.event == "exited" and "stopped unexpectedly" in packet.message
+    assert (
+        packet.event == "exited"
+        and "stopped unexpectedly. You are at " in packet.message
+    )
     assert runtime_of(world).live(elevator.id).state == "idle"
 
 
@@ -1205,7 +1208,7 @@ async def test_named_stops_are_announced_and_kept(make_world, tmp_path, no_cycle
     )
     await runtime._announce_arrival(car)
     arrival = world.transport.last_packet_of_type(rider, ElevatorStatusPacket)
-    assert arrival.message == "Elevator arrives on Market. The door opens."
+    assert arrival.message == "Elevator arrives at Market. The door opens."
     set_elevator_membership(rider, None)
 
     # Names follow their stops through reorder, clearing and a restart.
