@@ -1342,7 +1342,7 @@ class RulesEditor:
         if meta.get("valueType") == "sound":
             shown = self.sound_name(shown) if shown else "none"
         if meta.get("choicesFrom") == "items" and current:
-            chosen = self.runtime.items.get(str(current))
+            chosen = self.runtime.item_service.find_item(str(current))
             shown = chosen.title if chosen else "a removed item"
         label = (
             f"{meta.get('label', row_id)}, {shown}"

@@ -1042,7 +1042,7 @@ class RuleEngine:
                             )
                     elif part["kind"] == "create_item":
                         source = str(part.get("args", {}).get("source", ""))
-                        if source not in self.runtime.items:
+                        if self.runtime.item_service.find_item(source) is None:
                             found.append(
                                 f"{item.title}, rule {index}: Create item has no source item, so it creates nothing. Choose an item to copy."
                             )

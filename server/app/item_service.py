@@ -160,6 +160,13 @@ class ItemService:
         for held in self.stowed.values():
             yield from held
 
+    def find_item(self, item_id: str) -> WorldItem | None:
+        """Return an item in the world or held offline, or None once it is gone."""
+
+        return self.items.get(item_id) or next(
+            (i for i in self.all_items() if i.id == item_id), None
+        )
+
     def find_carried_items(self, client_id: str) -> list[WorldItem]:
         """Return all items currently carried by one client."""
 
