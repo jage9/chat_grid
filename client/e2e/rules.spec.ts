@@ -89,7 +89,12 @@ async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone'
     await page.keyboard.press('Enter');
     await expect(status(page)).toHaveText('Compare');
     // Either side takes a written value or placeholders, such as {actor}.
-    await typeField(page, 'c', /^Compare(?! as)/, 'Compare', when.value);
+    // The Compare field is already focused when the condition opens; a letter would move off it.
+    await page.keyboard.press('Enter');
+    await expect(status(page)).toContainText('Edit Compare');
+    await page.keyboard.type(when.value);
+    await page.keyboard.press('Enter');
+    await expect(status(page)).toHaveText(when.value);
     await typeField(page, 't', /^To/, 'To', when.to);
     await page.keyboard.press('Escape');
     await expect(status(page)).toHaveText('Action. Kind, Say');
