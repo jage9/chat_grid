@@ -96,7 +96,7 @@ async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone'
     await expect(status(page)).toHaveText('Action. Kind, Say');
   }
   await page.keyboard.press('Escape');
-  await expect(status(page)).toHaveText('Add action');
+  await expect(status(page)).toHaveText('Edit rule. Add action.');
   await pressUntil(page, 's', 'Save rule');
   await page.keyboard.press('Enter');
 }
@@ -210,7 +210,7 @@ test('U runs a named action, and one edited after the menu opened is refused unt
   await builder.keyboard.press('Enter');
   await expect.poll(async () => (await app.spoken()).at(-1)).toBe('Shake');
   await builder.keyboard.press('Escape');
-  await expect(status(builder)).toHaveText(/^Trigger: When Shake is chosen/);
+  await expect(status(builder)).toHaveText('Edit rule. Trigger: When Shake is chosen.');
   await builder.keyboard.press('ArrowUp');
   await expect(status(builder)).toHaveText('Enabled, on');
   await finishSayRule(builder, 'It rattles.', 'actor');
@@ -248,7 +248,7 @@ test('U runs a named action, and one edited after the menu opened is refused unt
   await builder.keyboard.press('Enter');
   await expect.poll(async () => (await app.spoken()).at(-1)).toBe('It rattles. It hums.');
   await builder.keyboard.press('Escape');
-  await expect(status(builder)).toHaveText(/^Then: say to actor: It rattles\. It hums\./);
+  await expect(status(builder)).toHaveText('Edit rule. Then: say to actor: It rattles. It hums.');
   await pressUntil(builder, 's', 'Save rule');
   await builder.keyboard.press('Enter');
   await expect.poll(async () => (await app.spoken()).at(-1)).toMatch(/^Saved\. When Shake is chosen/);
@@ -331,27 +331,29 @@ test('Choose asks the person using the item, reads the answer, and Escape stops 
   await pressUntil(builder, 'c', 'Choose');
   await builder.keyboard.press('Enter');
   // The list showed Choose before Enter; reaching Question proves the action view is back.
-  await pressUntil(builder, 'q', /^Question/);
+  await typeField(builder, 'q', /^Question/, 'Question', 'OK, Shoot.');
   await builder.keyboard.press('Escape');
-  await expect(status(builder)).toHaveText('Add action');
+  await expect(status(builder)).toHaveText('Edit rule. Add action.');
   await finishSayRule(builder, 'You said {result}', 'actor');
   await expect(status(builder)).toContainText('then say to actor: You said {result}');
   await builder.keyboard.press('Escape');
   await expect(builder.locator('#gameCanvas')).toBeFocused();
 
   await builder.keyboard.press('Enter');
-  await expect.poll(async () => (await app.spoken()).includes('yes')).toBe(true);
+  await expect.poll(async () => (await app.spoken()).filter(line => line === 'OK, Shoot. yes.').length).toBe(1);
+  await expect(builder.locator('#chatLog li > span').filter({ hasText: 'OK, Shoot. yes.' })).toHaveCount(0);
   await builder.keyboard.press('ArrowDown');
   await expect(status(builder)).toHaveText('no');
   await builder.keyboard.press('Enter');
   await expect.poll(app.spoken).toContain('You said no');
+  await expect(builder.locator('#chatLog li > span').filter({ hasText: /^You said no$/ })).toHaveCount(1);
 
   // Escape closes the question and nothing after it runs.
   await expect.poll(async () => (await app.spoken()).some(line => line.startsWith('The 8-ball says'))).toBe(true);
   // Let the 8-ball's 0.1 s use cooldown pass, or this use is refused.
   await builder.waitForTimeout(300);
   await builder.keyboard.press('Enter');
-  await expect.poll(async () => (await app.spoken()).filter(line => line === 'yes').length).toBe(2);
+  await expect.poll(async () => (await app.spoken()).filter(line => line === 'OK, Shoot. yes.').length).toBe(2);
   await builder.keyboard.press('Escape');
   await expect(builder.locator('#gameCanvas')).toBeFocused();
   await builder.waitForTimeout(500);

@@ -17,9 +17,9 @@ function setup(kind = 'whiteboard') {
   const pickers: SoundPickerRequest[] = [];
   const controller = createInteractionController({ state, send, status, confirm: confirmation.open, closeConfirmation: confirmation.close, blip: vi.fn(), cancel: vi.fn(), applyTextInputEdit, setReplaceTextOnNextType: vi.fn(),
     openSoundPicker: request => { pickers.push(request); state.ui.mode = 'soundLibrary'; return true; }, closeSoundPicker: () => true });
-  const show = (view: unknown, requestId?: string, ok = true, message = '') => {
+  const show = (view: unknown, requestId?: string, ok = true, message = '', sessionId = 'session') => {
     const projected = view ? itemInteractionViewSchema.parse(view) : null;
-    controller.result({ type: 'item_interaction_result', sessionKind: 'interaction', itemId: 'item', requestId, ok, message, sessionId: 'session', view: projected, close: false });
+    controller.result({ type: 'item_interaction_result', sessionKind: 'interaction', itemId: 'item', requestId, ok, message, sessionId, view: projected, close: false });
     return projected;
   };
   const input = (code: string, key = '', shiftKey = false) => controller.handleInput(state.ui.mode, { code, key, shiftKey, ctrlKey: false });
@@ -30,6 +30,43 @@ const row = { id: 'add', label: 'Add message', tooltip: 'Write a message.', acti
 const list = { id: 'messages', kind: 'list', title: 'Notes', rows: [row], commands: [row] };
 const editor = { id: 'draft', kind: 'text', title: 'Message', maxLength: 17, submit: { id: 'save', data: { expected: 'original' } }, back: { id: 'read' }, value: 'Original', submitLabel: 'Write' };
 describe('server-authored ordinary interactions', () => {
+  it('announces an ordinary menu title on entry and only the selected row on refresh and navigation', () => {
+    const t = setup();
+    const second = { ...row, id: 'second', label: 'Read notes' };
+    t.show({ ...list, rows: [row, second], focus: 'second' });
+    expect(t.status.mock.calls).toEqual([['Notes. Read notes.']]);
+    t.status.mockClear();
+    t.show({ ...list, rows: [row, second] });
+    expect(t.status.mock.calls).toEqual([['Read notes']]);
+    t.input('ArrowUp');
+    expect(t.status).toHaveBeenLastCalledWith('Add message');
+  });
+
+  it('announces a Choose question and its selected default on every new round with a reused view id', () => {
+    const t = setup('widget');
+    const choices = ['Rock', 'Paper', 'Scissors'].map((label, index) => ({
+      id: String(index), label, tooltip: '', action: { id: 'prompt.answer', data: { token: 'round-one', value: label } },
+    }));
+    const question = { id: 'rules.prompt.choose', kind: 'list', title: 'OK, Shoot.', rows: choices, focus: '1' };
+    t.show(question);
+    expect(t.status.mock.calls).toEqual([['OK, Shoot. Paper.']]);
+    t.input('ArrowDown');
+    expect(t.status).toHaveBeenLastCalledWith('Scissors');
+    t.status.mockClear();
+    t.show({ ...question, focus: '', rows: choices.map(row => ({ ...row, action: { ...row.action, data: { ...row.action.data, token: 'round-two' } } })) },
+      undefined, true, '', 'next-session');
+    expect(t.status.mock.calls).toEqual([['OK, Shoot. Rock.']]);
+  });
+
+  it('speaks a complete server opening message once and announces a newly opened nested menu', () => {
+    const t = setup();
+    t.show(list, undefined, true, 'Notes. Add message.');
+    expect(t.status.mock.calls).toEqual([['Notes. Add message.']]);
+    t.status.mockClear();
+    t.show({ ...list, id: 'nested', title: 'Note actions' });
+    expect(t.status.mock.calls).toEqual([['Note actions. Add message.']]);
+  });
+
   it('offers a selected entry its actions menu and moves it with Alt+Up and Alt+Down', () => {
     const t = setup();
     const move = (direction: string) => ({ id: 'rules.move', data: { rule: 'b', direction } });

@@ -34,7 +34,7 @@ import {
   moveCursorWordRight,
   shouldReplaceCurrentText,
 } from './input/textInput';
-import { formatCommandMenuLabel, type CommandDescriptor, type ModeInput } from './input/commandTypes';
+import { formatCommandMenuLabel, formatMenuOpening, type CommandDescriptor, type ModeInput } from './input/commandTypes';
 import { insertAtCursor, insertCommands } from './input/textInserts';
 import { createMainCommandMenu, runGridCommand, type MainPaletteCommand } from './input/mainModeCommands';
 import { createCommandText } from './input/commandText';
@@ -298,11 +298,7 @@ function buildHelpLines(help: HelpData): string[] {
 
 /** Announces standardized menu entry as `Title. First option.` */
 function announceMenuEntry(title: string, firstOption: string): void {
-  const trimmedTitle = title.trim();
-  const trimmedOption = firstOption.trim();
-  const titleSuffix = /[.!?]$/.test(trimmedTitle) ? '' : '.';
-  const optionSuffix = /[.!?]$/.test(trimmedOption) ? '' : '.';
-  updateStatus(`${trimmedTitle}${titleSuffix} ${trimmedOption}${optionSuffix}`);
+  updateStatus(formatMenuOpening(title, firstOption));
   audio.sfxUiBlip();
 }
 

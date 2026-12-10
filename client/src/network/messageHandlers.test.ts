@@ -512,7 +512,7 @@ describe('ordinary interaction routing', () => {
     const handler=createOnMessageHandler({...deps,handleItemBehaviorIncomingMessage:message=>behavior.onIncomingMessage?.(message)??false,playLocateToneAt});
     await handler(incomingMessageSchema.parse({type:'item_interaction_result',sessionKind:'interaction',ok:true,itemId:'any-kind',view:{id:'choices',kind:'list',title:'Choices',rows:[{id:'one',label:'First',tooltip:'Help',action:{id:'select'}}]}}));
     expect(state.ui.mode).toBe('itemInteraction');
-    expect(updateStatus).toHaveBeenLastCalledWith('First');
+    expect(updateStatus).toHaveBeenLastCalledWith('Choices. First.');
     expect(pushChatMessage).not.toHaveBeenCalled();
     expect(playLocateToneAt).not.toHaveBeenCalled();
   });
