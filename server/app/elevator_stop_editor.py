@@ -200,7 +200,7 @@ def change(
     if action == "name:set":
         if not isinstance(value, str):
             raise ValueError("Enter a name, or leave it empty.")
-        stop.name = value.strip()[:60]
+        stop.name = value.strip()[:100]
         return stops, page
     axis, _, operation = action.partition(":")
     if axis not in AXES or operation not in {
