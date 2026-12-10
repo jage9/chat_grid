@@ -406,6 +406,7 @@ def project_arrival(
         }
     )
     features.update(_incline_features(server, actor, incline, landed_from))
+    features.update(_elevator_features(server, actor, incline))
     for exit in reachable_platform_exits(server, actor):
         if (
             origin_platform is not None
@@ -474,6 +475,25 @@ def _navigation_entry(
     return LocationArrivalEntry(
         label=label, navigation=NavigationDirection(dx=dx, dy=dy, dz=dz)
     )
+
+
+def _elevator_features(
+    server: SignalingServer, actor: ClientConnection, incline: Incline | None
+) -> dict[str, LocationArrivalEntry]:
+    """A served stop under the actor, centered; riders keep their car's key quietly."""
+    if actor.elevator_id is not None:
+        # Kept while riding, so passing stops or stepping out is not a discovery.
+        return {f"elevator/{actor.elevator_id}": _navigation_entry("")}
+    elevator = (
+        server.elevator_service.at(actor.x, actor.y, actor.z)
+        if incline is None
+        else None
+    )
+    stop = elevator.served_at(actor.x, actor.y, actor.z) if elevator else None
+    if elevator is None or stop is None:
+        return {}
+    label = f"{elevator.name}, {stop.name}" if stop.name else elevator.name
+    return {f"elevator/{elevator.id}": _navigation_entry(label)}
 
 
 def _incline_features(
