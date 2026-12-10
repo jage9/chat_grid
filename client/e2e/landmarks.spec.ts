@@ -16,11 +16,14 @@ test('R reads the nearest landmark, Shift+R lists them and Edit opens World Buil
   const [first] = app.received('world_readout_result').at(-1)!.entries as { id: string; label: string; editable: boolean }[];
   expect(first.editable).toBe(true);
 
-  // The context menu offers Edit, which opens that platform in World Builder's list.
+  // The context menu offers Edit, which opens that platform's own editor; Escape returns to its list.
   await page.keyboard.press('Shift+F10');
   await expect(status(page)).toContainText('Edit');
   await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText(`${first.label}. `);
+  expect(app.sent('world_readout').at(-1)).toMatchObject({ kind: 'landmarks' });
+  await page.keyboard.press('Escape');
   await expect(status(page)).toContainText(`Platforms. ${first.label}`);
-  for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+  for (let i = 0; i < 2; i++) await page.keyboard.press('Escape');
   await expect(page.locator('#gameCanvas')).toBeFocused();
 });

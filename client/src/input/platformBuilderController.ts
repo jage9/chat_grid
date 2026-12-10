@@ -232,7 +232,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     if (control.type === 'move') {
       return;
     }
-    else if (control.type === 'cancel') { openList(); deps.cancel(); }
+    else if (control.type === 'cancel') { openList(selectedId ?? undefined); deps.cancel(); }
     else if (control.type === 'select') {
       if (requests.pending) return;
       const selectedRow = editRows()[navigation.index];

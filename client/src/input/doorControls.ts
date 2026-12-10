@@ -41,7 +41,7 @@ export function createDoorControls(deps: Deps) {
   let pending: { structureId: string; doorId: string; requestId: string } | null = null;
   let requestSequence = 0;
   let placementRequest: { id: string; mode: GameMode; wallId: string; back: () => void } | null = null;
-  let doorListRequest: { id: string; mode: GameMode; wallId: string; back: () => void } | null = null;
+  let doorListRequest: { id: string; mode: GameMode; wallId: string; back: () => void; doorId?: string } | null = null;
   let doorMenu: { request: OptionSelectorRequest; wallId: string; signature: string; back: () => void } | null = null;
   let builderGeneration = 0;
   let placementChoice: OptionSelectorRequest | null = null;
@@ -129,7 +129,7 @@ export function createDoorControls(deps: Deps) {
       doorListRequest = null;
       if (deps.getMode() !== current.mode || !deps.getWall(current.wallId)) return true;
       const wall = wallStructureSchema.safeParse(reply.entity);
-      if (reply.ok && wall.success) showDoors(wall.data, current.back);
+      if (reply.ok && wall.success) showDoors(wall.data, current.back, current.doorId);
       else {
         current.back();
         deps.status(reply.message);
@@ -179,21 +179,34 @@ export function createDoorControls(deps: Deps) {
     return true;
   }
 
-  function edit(wall: WallStructure, back: () => void) {
+  /** Open a wall's door list, or one door's settings when `doorId` names it. */
+  function edit(wall: WallStructure, back: () => void, doorId?: string) {
     closeBuilderSettings();
     const owner = builderGeneration;
-    openDoorList(wall, back);
+    openDoorList(wall, back, doorId);
     return () => { if (owner === builderGeneration) closeBuilderSettings(); };
   }
 
-  function openDoorList(wall: WallStructure, back: () => void) {
+  function openDoorList(wall: WallStructure, back: () => void, doorId?: string) {
     const id = `door-list-${++requestSequence}`;
-    doorListRequest = { id, wallId: wall.id, mode: deps.getMode(), back };
+    doorListRequest = { id, wallId: wall.id, mode: deps.getMode(), back, doorId };
     deps.sendBuilder({ type: 'builder_authoring', requestId: id, kind: 'wall', targetId: wall.id, action: 'inspect' });
   }
 
-  function showDoors(wall: WallStructure, back: () => void) {
+  function showDoors(wall: WallStructure, back: () => void, doorId?: string) {
     const doors = wall.doors ?? [];
+    if (doorId) {
+      // Opened on one door: the inspect reply is current, so recheck it is still there.
+      const door = doors.find((d) => d.id === doorId);
+      if (door) {
+        settings.open(wall, door, () => openDoorList(deps.getWall(wall.id) ?? wall, back));
+        return;
+      }
+      back();
+      deps.status('That door no longer exists.');
+      deps.cue(false);
+      return;
+    }
     // Add stays first; doors follow the shared nearest-first order.
     const options = [...(wall.doorActions ?? [])].sort((a, b) =>
       (a.id === 'add' ? -1 : 0) - (b.id === 'add' ? -1 : 0) || compareBuilderEntities(a, b));

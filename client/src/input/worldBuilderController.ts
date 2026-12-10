@@ -22,7 +22,7 @@ type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: st
 export type WorldBuilderDeps = {
   openEffects?: (id: string, back: () => void) => void | (() => void);
   openEnvironmentEffects?: (target: 'platform' | 'region' | 'elevator' | 'elevator_stops', id: string, back: () => void) => EffectEditorLease;
-  editDoors?: (wall: WallStructure, back: () => void) => void | (() => void);
+  editDoors?: (wall: WallStructure, back: () => void, doorId?: string) => void | (() => void);
   state: GameState;
   send: (message: OutgoingMessage) => void;
   updateStatus: (message: string) => void;
@@ -219,21 +219,48 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     else if (kind === 'wall') walls.openList(focusId);
   }
 
+  /** Whether a landmark is still in the world; a door is checked on its wall. */
+  function landmarkExists(kind: string, id: string, parent: string): boolean {
+    const world = deps.state.world;
+    const collections: Record<string, { has(id: string): boolean }> = {
+      platform: world.platforms, region: world.regions, ambiance: world.ambiances, wall: world.structures,
+      travelator: world.travelators, incline: world.inclines, elevator: world.elevators,
+    };
+    if (kind === 'door') return world.structures.get(parent)?.doors?.some(door => door.id === id) ?? false;
+    return collections[kind]?.has(id) ?? false;
+  }
+
   /**
-   * Open World Builder on one landmark in its kind's list, as if chosen there.
-   * Returns false when this builder has no access to that kind.
+   * Open one landmark's own editor, the way choosing it in its World Builder list does, with a
+   * fresh nearest-first order behind it. A door opens its settings from its wall's door list.
+   * Access and existence are rechecked now, so a stale entry never lands on Add or a neighbour.
    */
-  function editLandmark(kind: string, id: string): boolean {
-    if (!rootActions().some(row => row.id === kind)) return false;
-    activeCategory = kind;
+  function editLandmark(kind: string, id: string, parent = ''): 'opened' | 'denied' | 'missing' {
+    const category = kind === 'door' ? 'wall' : kind;
+    if (!rootActions().some(row => row.id === category)) return 'denied';
+    if (!landmarkExists(kind, id, parent)) return 'missing';
+    activeCategory = category;
     closeOwnedPrompt = undefined;
     walls.reset();
     ambianceBuilderController.reset();
     navigation.open(rootActions());
-    navigation.reconcile(rootActions(), kind);
+    navigation.reconcile(rootActions(), category);
     deps.state.ui.mode = 'worldBuilder';
+    refreshOrder();
+    if (kind === 'door') {
+      walls.openList(parent);
+      deps.editDoors?.(deps.state.world.structures.get(parent)!, () => walls.openList(parent), id);
+      return 'opened';
+    }
     openStructureList(kind, id);
-    return true;
+    // Choose it in its list: the same inspect and screens as pressing Enter there.
+    const lists: Record<string, (code: string, key: string) => void> = {
+      wall: walls.handleWallList, region: regionBuilderController.handleList, ambiance: ambianceBuilderController.handleList,
+      platform: platformBuilderController.handleList, travelator: travelators.handleList, incline: inclines.handleList,
+      elevator: elevators.handleList,
+    };
+    lists[kind]?.('Enter', 'Enter');
+    return 'opened';
   }
 
   return {

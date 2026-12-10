@@ -847,7 +847,7 @@ const landmarkList = createLandmarkList({
   blip: () => audio.sfxUiBlip(),
   cancelSound: () => audio.sfxUiCancel(),
   setMode: mode => { ui.mode = mode; },
-  editLandmark: (kind, id) => worldBuilderController.editLandmark(kind, id),
+  editLandmark: (kind, id, parent) => worldBuilderController.editLandmark(kind, id, parent),
 });
 const itemInteractionController = createItemInteractionController({
   onBeginProperties: () => itemPropertyEditor.reset(),

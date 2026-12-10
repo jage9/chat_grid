@@ -10,8 +10,8 @@ type LandmarkDeps = {
   blip: () => void;
   cancelSound: () => void;
   setMode: (mode: 'normal' | 'listLandmarks') => void;
-  /** Open World Builder on the landmark; false when this builder can't edit it. */
-  editLandmark: (kind: string, id: string) => boolean;
+  /** Open the landmark's World Builder editor, after rechecking access and that it still exists. */
+  editLandmark: (kind: string, id: string, parent: string) => 'opened' | 'denied' | 'missing';
 };
 
 /**
@@ -64,7 +64,12 @@ export function createLandmarkList(deps: LandmarkDeps) {
       const kind = row.landmark;
       return [{
         id: 'edit', label: 'Edit', shortcut: '', section: 'Landmark', tooltip: `Open ${row.label} in World Builder.`,
-        run: () => { if (!deps.editLandmark(kind, row.id)) { deps.updateStatus('World Builder permission required.'); deps.cancelSound(); } },
+        run: () => {
+          const outcome = deps.editLandmark(kind, row.id, row.parent ?? '');
+          if (outcome === 'opened') return;
+          deps.updateStatus(outcome === 'missing' ? `${row.label} no longer exists.` : 'World Builder permission required.');
+          deps.cancelSound();
+        },
       }];
     },
     reset(): void { navigation.reset(); },

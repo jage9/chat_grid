@@ -117,8 +117,20 @@ async def test_the_landmark_readout_lists_every_kind_nearest_first(world):
 async def test_landmarks_say_which_the_requester_can_edit(world):
     from app.protocol_models.player import WorldReadoutResultPacket
 
+    from app.protocol_models.spaces import WallDoor
+
     regions = world.server.region_service
     regions.regions["desk"] = region("desk", "Front desk", 2, 2, 3, 3)
+    world.server.structure_service.structures["lobby"] = WallStructure(
+        id="lobby",
+        title="Lobby wall",
+        floorZ=0,
+        startX=0,
+        startY=8,
+        orientation="horizontal",
+        length=4,
+        doors=[WallDoor(id="front", offset=1, title="Front door")],
+    )
 
     async def rows(person):
         await world.server._handle_message(
@@ -134,6 +146,8 @@ async def test_landmarks_say_which_the_requester_can_edit(world):
     visitor = world.join("Visitor", permissions=set())
     built = await rows(builder)
     assert built["desk"].editable
+    # A door is edited through its wall, so wall access covers it.
+    assert built["front"].editable and built["front"].parent == "lobby"
     # Platforms need a different permission.
     assert not any(r.editable for r in built.values() if r.landmark == "platform")
     assert not any(r.editable for r in (await rows(visitor)).values())

@@ -10,7 +10,7 @@ function setup() {
   const readouts = createWorldReadouts({ send, context: () => 'ctx' });
   const deps = {
     readouts, updateStatus: vi.fn(), announceMenuEntry: vi.fn(), blip: vi.fn(), cancelSound: vi.fn(),
-    setMode: vi.fn(), editLandmark: vi.fn(() => true),
+    setMode: vi.fn(), editLandmark: vi.fn((): 'opened' | 'denied' | 'missing' => 'opened'),
   };
   const list = createLandmarkList(deps);
   const answer = (entries: ReadoutEntry[]) => readouts.handle({
@@ -43,7 +43,12 @@ describe('landmark readouts', () => {
     const [edit] = t.list.contextActions();
     expect(edit.label).toBe('Edit');
     edit.run();
-    expect(t.deps.editLandmark).toHaveBeenCalledWith('region', 'desk');
+    expect(t.deps.editLandmark).toHaveBeenCalledWith('region', 'desk', '');
+    // Deleted since the list was read: say so instead of opening anything.
+    t.deps.editLandmark.mockReturnValueOnce('missing');
+    edit.run();
+    expect(t.deps.updateStatus).toHaveBeenLastCalledWith('desk no longer exists.');
+    expect(t.deps.cancelSound).toHaveBeenCalledOnce();
     t.list.handleInput('ArrowDown', 'ArrowDown');
     expect(t.deps.updateStatus).toHaveBeenLastCalledWith('Deck, platform, 3 squares north');
     expect(t.list.contextActions()).toEqual([]);
