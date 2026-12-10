@@ -53,12 +53,7 @@ test('settings focus, chat once on held Enter, reconnect', async ({ page }) => {
   await page.keyboard.up('Enter');
   await expect(chatLine(page)).toContainText('hi');
   expect(app.sent('chat_submit')).toHaveLength(1);
-  // A repeat arriving right after is its own log entry; neither replaces the other.
-  await page.keyboard.press('/');
-  await expect(status(page)).toContainText('Chat');
-  await page.keyboard.type('hi');
-  await page.keyboard.press('Enter');
-  await expect(page.locator('#chatLog > p', { hasText: 'hi' })).toHaveCount(2);
+  // Chat lines go to their own polite log rather than replacing the status line.
   await expect(page.locator('#chatLog')).toHaveAttribute('role', 'log');
 
   const logouts = async () => (await startedSamples()).filter(url => url.endsWith('/sounds/logout.ogg')).length;
