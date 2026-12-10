@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 from .acoustic_zones import client_acoustic_zone_id
@@ -14,6 +15,7 @@ from .incline_service import Place
 from .platform_exits import reachable_incline_entries, reachable_platform_exits
 from .locate import distance_squared, locatable_items, locatable_users
 from .item_targets import nearby_items
+from .landmarks import DoorLandmark, Landmark, LandmarkKind, landmark_name, ordered
 from .sound_library_actions import resource_issues
 from .protocol_models.player import (
     BroadcastPositionPacket,
@@ -214,6 +216,77 @@ def _world_issues(server: SignalingServer) -> list[str]:
     ]
 
 
+LANDMARK_NOUNS = {
+    "platform": "platform",
+    "region": "named region",
+    "ambiance": "ambiance",
+    "wall": "wall",
+    "door": "door",
+    "travelator": "travelator",
+    "incline": "incline",
+    "elevator": "elevator",
+}
+
+
+def landmark_entities(
+    server: SignalingServer,
+) -> Iterator[tuple[LandmarkKind, Landmark]]:
+    """Every World Builder structure, with its kind."""
+    yield from (("platform", e) for e in server.platform_service.platforms.values())
+    yield from (("region", e) for e in server.region_service.regions.values())
+    yield from (("ambiance", e) for e in server.ambiance_service.ambiances.values())
+    yield from (("wall", e) for e in server.structure_service.structures.values())
+    yield from (
+        ("door", DoorLandmark(wall, door))
+        for wall in server.structure_service.structures.values()
+        for door in wall.doors
+    )
+    yield from (
+        ("travelator", e) for e in server.travelator_service.travelators.values()
+    )
+    yield from (("incline", e) for e in server.incline_service.inclines.values())
+    yield from (("elevator", e) for e in server.elevator_service.elevators.values())
+
+
+def landmark_list(
+    server: SignalingServer, actor: ClientConnection
+) -> list[WorldReadoutEntry]:
+    """Every World Builder structure, nearest first from where the actor stands.
+
+    `editable` marks the kinds the actor's World Builder can edit.
+    """
+    editable = {row["id"] for row in builder_menu(actor.permissions or set())}
+    actor_place = server.incline_service.place(actor)
+    rows = []
+    for kind, entity, (x, y, z) in ordered(
+        landmark_entities(server), actor.x, actor.y, actor.z
+    ):
+        name = landmark_name(entity)
+        noun = LANDMARK_NOUNS[kind]
+        parent = ""
+        if isinstance(entity, DoorLandmark):
+            parent = entity.wall.id
+            noun = f"door in {entity.wall.title}"
+        direction = relative(actor_place, Place.square(x, y, z))
+        place = location(server, x, y, z)
+        rows.append(
+            WorldReadoutEntry(
+                id=entity.id,
+                label=name,
+                x=x,
+                y=y,
+                z=z,
+                location=place,
+                direction=direction,
+                landmark=kind,
+                editable=(kind == "door" and "wall" in editable) or kind in editable,
+                parent=parent,
+                description=f"{name}, {noun}, {direction}, {place}",
+            )
+        )
+    return rows
+
+
 def readout(
     server: SignalingServer, actor: ClientConnection, packet: WorldReadoutPacket
 ) -> WorldReadoutResultPacket:
@@ -238,6 +311,8 @@ def readout(
         ]
     elif packet.kind == "items":
         result.entries = item_list(server, actor)
+    elif packet.kind == "landmarks":
+        result.entries = landmark_list(server, actor)
     elif packet.kind == "people":
         names = [actor.nickname] + [
             p.nickname

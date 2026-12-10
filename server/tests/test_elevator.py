@@ -29,6 +29,7 @@ from app.protocol_models.spaces import (
     ElevatorPositionPacket,
     ElevatorResultPacket,
     ElevatorStatusPacket,
+    NamedRegion,
 )
 from app.world_restore import public_world
 from app.world_state import _checksums, _counts
@@ -258,8 +259,8 @@ async def test_open_air_exit_lands_below_or_keeps_rider_aboard(world, no_cycle):
 @pytest.mark.parametrize(
     ("landing", "state", "target", "expected"),
     [
-        (0, "door_open", None, "Elevator is on Ground floor, door open."),
-        (40, "idle", None, "Elevator is on Second floor, door closed."),
+        (0, "door_open", None, "Elevator is at Ground floor, door open."),
+        (40, "idle", None, "Elevator is at Second floor, door closed."),
         (
             0,
             "moving",
@@ -352,7 +353,7 @@ async def test_trip_moves_riders_and_carried_items_without_item_packets(world, i
         for p in world.transport.packets_of_type(client, ElevatorStatusPacket)
         if p.event == "arrived"
     )
-    assert arrival.message == "Elevator arrives on Second floor. The door opens."
+    assert arrival.message == "Elevator arrives at Second floor. The door opens."
     sounds = world.transport.packets_of_type(observer, WorldSoundPacket)
     assert [s.sound for s in sounds] == [
         "/sounds/elevator_down.ogg",
@@ -489,7 +490,10 @@ async def test_failed_cycle_parks_the_car_and_lands_riders(world):
     await runtime_of(world)._return_to_idle(elevator.id)
     assert rider.elevator_id is None and rider.z == 40
     packet = world.transport.last_packet_of_type(rider, ElevatorStatusPacket)
-    assert packet.event == "exited" and "stopped unexpectedly" in packet.message
+    assert (
+        packet.event == "exited"
+        and "stopped unexpectedly. You are at " in packet.message
+    )
     assert runtime_of(world).live(elevator.id).state == "idle"
 
 
@@ -568,6 +572,10 @@ async def test_builder_creates_and_edits_an_elevator(world):
     created = await author(world, builder, action="create", draft=draft.draft)
     assert created.ok
     elevator = world.server.elevator_service.elevators[created.elevatorId]
+    listed = world.transport.last_packet_of_type(builder, ElevatorUpsertPacket)
+    assert listed.elevator.listEntry["label"] == "Elevator, 1 stop"
+    # One stop where the builder stands, parked there, named by the floor.
+    assert [(s.x, s.y, s.z, s.name) for s in elevator.stops] == [(10, 10, 40, "")]
     assert elevator.landing.z == 40
     upsert = world.transport.last_packet_of_type(builder, ElevatorUpsertPacket)
     assert upsert.elevator.live.state == "idle"
@@ -577,7 +585,9 @@ async def test_builder_creates_and_edits_an_elevator(world):
     added = await edit_stops(world, builder, elevator, action="add")
     assert added.ok
     elevator = current(world, elevator)
-    assert [s.z for s in elevator.stops] == [0, 40, 80]
+    assert [s.z for s in elevator.stops] == [40, 80]
+    listed = world.transport.last_packet_of_type(builder, ElevatorUpsertPacket)
+    assert listed.elevator.listEntry["label"] == "Elevator, 2 stops"
     assert stop_at(elevator, 40) == keep
     result = await author(world, builder, action="inspect", elevatorId=elevator.id)
 
@@ -996,8 +1006,15 @@ async def test_the_stop_editor_builds_a_route_in_order(world):
     builder.x = 16
     added = await edit_stops(world, builder, car, action="add")
     assert added.ok and added.rows[2]["label"].endswith(", 16, 10, 0")
+    # A second stop on the same square is work in progress, listed in World issues.
     again = await edit_stops(world, builder, car, action="add")
-    assert again.message == "Your square is already a stop."
+    assert again.ok and len(current(world, car).stops) == 4
+    assert (
+        "Elevator Elevator has more than one stop at 16, 10, 0. Move or remove one."
+        in _world_issues(world.server)
+    )
+    removed = await edit_stops(world, builder, car, page="3", action="remove")
+    assert removed.ok and len(current(world, car).stops) == 3
 
     # Move it earlier, nudge its Y and type its Z.
     opened = await edit_stops(world, builder, car, action="open:2")
@@ -1200,7 +1217,7 @@ async def test_named_stops_are_announced_and_kept(make_world, tmp_path, no_cycle
     labels = [o["label"] for o in runtime.destination_controls(car)["options"]]
     assert labels[0] == "Food Court, 14, 10, 0, forward"
     assert not labels[1].startswith("Food Court")  # unnamed: the floor's name
-    assert runtime.status(car) == "Elevator is on West Entrance, door closed."
+    assert runtime.status(car) == "Elevator is at West Entrance, door closed."
 
     # Arrival announces the name; renaming is allowed while a rider is aboard.
     rider = world.join("Rider", x=10, y=10, z=0)
@@ -1215,7 +1232,7 @@ async def test_named_stops_are_announced_and_kept(make_world, tmp_path, no_cycle
     )
     await runtime._announce_arrival(car)
     arrival = world.transport.last_packet_of_type(rider, ElevatorStatusPacket)
-    assert arrival.message == "Elevator arrives on Market. The door opens."
+    assert arrival.message == "Elevator arrives at Market. The door opens."
     set_elevator_membership(rider, None)
 
     # Names follow their stops through reorder, clearing and a restart.
@@ -1240,3 +1257,62 @@ async def test_named_stops_are_announced_and_kept(make_world, tmp_path, no_cycle
         "West Entrance",
         "",
     ]
+
+
+async def test_a_new_elevator_stop_takes_the_smallest_region_name(world):
+    regions = world.server.region_service
+    for region in (
+        NamedRegion(
+            id="hall", name="Hall", floorZ=20, startX=0, startY=0, endX=30, endY=30
+        ),
+        NamedRegion(
+            id="desk", name="Front desk", floorZ=20, startX=4, startY=4, endX=6, endY=6
+        ),
+        NamedRegion(
+            id="below", name="Basement", floorZ=0, startX=0, startY=0, endX=9, endY=9
+        ),
+    ):
+        regions.regions[region.id] = region
+    regions.restore_state(regions.dump_state())
+    builder = world.join("Builder", x=5, y=5, z=20)
+    draft = await author(world, builder, action="new")
+    created = await author(world, builder, action="create", draft=draft.draft)
+    elevator = world.server.elevator_service.elevators[created.elevatorId]
+    assert [(s.x, s.y, s.z, s.name) for s in elevator.stops] == [
+        (5, 5, 20, "Front desk")
+    ]
+    assert elevator.landingStopId == elevator.stops[0].id
+
+
+async def test_two_stops_on_one_square_stop_service_until_the_builder_fixes_it(
+    world, no_cycle
+):
+    from app.protocol_models.spaces import ElevatorStop
+
+    rider = world.join("Rider", x=10, y=10, z=0)
+    caller = world.join("Caller", x=10, y=10, z=40)
+    elevator = make_elevator(world.server)
+    live = runtime_of(world).live(elevator.id)
+    # Work in progress: a second served stop on the 40 square.
+    current(world, elevator).stops.append(ElevatorStop(id="dup", x=10, y=10, z=40))
+    refused = "Elevator is unfinished: it has more than one stop at 10, 10, 40."
+    for person in (rider, caller):
+        await use(world, person, elevator)
+        assert (last_result(world, person).ok, last_result(world, person).message) == (
+            False,
+            refused,
+        )
+    assert rider.elevator_id is None and live.state == "idle"
+    assert live.requestedStopIds == []
+    # Status still reads, and a rider already aboard cannot choose a floor.
+    await use(world, rider, elevator, secondary=True)
+    assert last_result(world, rider).ok
+    set_elevator_membership(rider, elevator.id)
+    await choose(world, rider, elevator, 40)
+    assert last_result(world, rider).message == refused
+    assert live.requestedStopIds == [] and live.state == "idle"
+    set_elevator_membership(rider, None)
+    # Removing the duplicate puts the car back in service.
+    current(world, elevator).stops.pop()
+    await use(world, rider, elevator)
+    assert last_result(world, rider).message == "The Elevator door is opening."

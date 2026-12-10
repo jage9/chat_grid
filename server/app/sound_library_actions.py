@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 
-from .builder_list import with_sort_key
+from .builder_list import with_list_entry
 from .item_playback import emit_reference
 from .protocol_models.builder import AmbianceUpsertPacket, ElevatorUpsertPacket
 from .item_rules.registry import RULE_KINDS
@@ -263,7 +263,9 @@ async def _replace_all(
         await server.item_runtime.broadcast_item(item)
     for region in regions:
         await server.delivery.broadcast(
-            AmbianceUpsertPacket(type="ambiance_upsert", ambiance=with_sort_key(region))
+            AmbianceUpsertPacket(
+                type="ambiance_upsert", ambiance=with_list_entry(region)
+            )
         )
     for wall in walls:
         await server._publish_door_wall(wall)

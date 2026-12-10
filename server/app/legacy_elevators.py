@@ -127,7 +127,5 @@ def convert_legacy_elevators(
             continue
         taken |= places
         known.add(elevator.id)
-        result.append(
-            elevator.model_dump(mode="json", exclude={"live", "sortKey", "listEntry"})
-        )
+        result.append(elevator.model_dump(mode="json", exclude={"live", "listEntry"}))
     return remaining + kept, result, problems

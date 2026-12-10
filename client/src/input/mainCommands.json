@@ -38,6 +38,8 @@
   "pingServer",
   "locateNearestUser",
   "listUsers",
+  "locateNearestLandmark",
+  "listLandmarks",
   "openHelp",
   "openChat",
   "openPrivateChat",

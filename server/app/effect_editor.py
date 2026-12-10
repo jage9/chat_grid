@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 from .builder_authoring import revision
-from .builder_list import with_sort_key
+from .builder_list import with_list_entry
 from .item_editor import editor_fields
 from .ordered_list import (
     STEPS,
@@ -414,7 +414,7 @@ async def handle(
                     server._request_state_save()
                     await server.delivery.broadcast(
                         AmbianceUpsertPacket(
-                            type="ambiance_upsert", ambiance=with_sort_key(ambiance)
+                            type="ambiance_upsert", ambiance=with_list_entry(ambiance)
                         )
                     )
                 else:
