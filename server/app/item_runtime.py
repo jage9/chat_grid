@@ -94,7 +94,6 @@ from .protocol_models.items import (
     ItemNamedActionPacket,
     ItemPickupPacket,
     ItemPlaybackActionPacket,
-    ItemRemovePacket,
     ItemSecondaryUsePacket,
     ItemTransferPacket,
     ItemTransferTargetSummary,
@@ -1063,15 +1062,6 @@ class ItemRuntime:
         self.item_service.remove_item(item.id)
         self.item_last_use_ms.pop(item.id, None)
 
-    async def discard(self, item: WorldItem) -> None:
-        """Remove an item from the world through every owner's cleanup, and tell everyone."""
-        await self.release_resources(item)
-        await self.rules.item_removed(item)
-        self.forget_item(item)
-        await self.delivery.broadcast(
-            ItemRemovePacket(type="item_remove", itemId=item.id)
-        )
-
     @staticmethod
     def quantity_title(item: WorldItem) -> str:
         """An item's title, followed by its quantity when it is a stack of several."""
@@ -1452,8 +1442,11 @@ class ItemRuntime:
             delete_item.type,
             delete_item.title,
         )
-        await self.discard(delete_item)
-        self.request_state_save()
+        plan = InventoryPlan()
+        self.inventory.plan_remove(plan, delete_item)
+        if error := await self.inventory.apply(plan):
+            await self.send_result(client, False, "delete", error, delete_item.id)
+            return
         item_text = (
             f"{self.quantity_title(delete_item)} ({self._item_type_label(delete_item)})"
         )
