@@ -99,6 +99,7 @@ import { VoiceMutePreferences } from './settings/voiceMutePreferences';
 import { getItemActions, playlistAction } from './input/itemActions';
 import { createItemActionRequests } from './items/itemActionRequests';
 import { createWorldReadouts, presentArrival } from './input/worldReadouts';
+import { itemListRows } from './input/itemListRows';
 import { getUserActions } from './input/userActions';
 import { loadGridBranding } from './session/gridBranding';
 import { clientUpdateTarget, type ReleaseInfo } from './session/releaseVersion';
@@ -2321,13 +2322,7 @@ function selectedUser(): PeerState | undefined {
 }
 
 function readoutRows(kind: 'users' | 'items') {
-  if (kind === 'items' && itemListKind === 'held') {
-    // Dropped, handed or used up items leave the inventory list while it is open.
-    return worldReadouts.rows('held').filter(row => {
-      const item = state.world.items.get(row.id);
-      return item !== undefined && item.carrierId === state.player.id;
-    });
-  }
+  if (kind === 'items') return itemListRows(itemListKind, worldReadouts.rows(itemListKind), state.world.items, state.player.id);
   const entities = kind === 'users' ? state.world.peers : state.world.items;
   return worldReadouts.rows(kind).filter(row => entities.has(row.id));
 }
