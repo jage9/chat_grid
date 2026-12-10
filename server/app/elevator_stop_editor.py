@@ -57,8 +57,8 @@ def menu(
         if len(stops) < MAX_ELEVATOR_STOPS:
             row(
                 "add",
-                "Add stop here",
-                "Add your current square as the last stop on the route.",
+                "Add stop",
+                "Add a stop at your current square, after the last stop. Edit it to move it elsewhere.",
             )
     else:
         index = _index(stops, page)
@@ -113,8 +113,8 @@ def menu(
                 actions.append(
                     dict(
                         id="controls",
-                        label="Open stop",
-                        tooltip="Edit this stop's position.",
+                        label="Edit",
+                        tooltip="Edit this stop's name, position and order.",
                         page="chain",
                         action=str(entry["id"]),
                     )

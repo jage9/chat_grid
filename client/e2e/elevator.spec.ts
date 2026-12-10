@@ -42,7 +42,7 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   await expect.poll(() => saved().stops.map(stop => stop.z)).toEqual([80, 40]);
   await builder.keyboard.press('Escape');
   // Add the builder's own square at the end, then reorder with Alt+arrows.
-  await pressUntil(builder, 'a', 'Add stop here');
+  await pressUntil(builder, 'a', 'Add stop');
   await builder.keyboard.press('Enter');
   await expect.poll(() => saved().stops.map(stop => stop.z)).toEqual([80, 40, 0]);
   await pressUntil(builder, 'ArrowDown', /^3\. /);

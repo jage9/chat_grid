@@ -623,7 +623,19 @@ async def test_elevator_sound_is_a_playable_library_sound_and_follows_replace_al
     link = await choose_sound("https://audio.example/hum.ogg")
     assert not link.ok and "sound library" in link.message
     assert current(world, elevator).emitSound == ""
+
+    async def shown() -> dict:
+        fields = (
+            await author(world, builder, action="inspect", elevatorId=elevator.id)
+        ).fields
+        return next(row for row in fields or [] if row["id"] == "emitSound")
+
+    assert "displayValue" not in await shown()
     assert (await choose_sound(f"sound:{hum}")).ok
+    # The builder reads a chosen sound by its library name, keeping the reference.
+    row = await shown()
+    assert row["value"] == f"sound:{hum}"
+    assert row["displayValue"] == world.server.sound_library.find(hum).name
 
     # The library counts the elevator as a use and Replace all reaches it.
     removed = await request(world, builder, "remove", soundId=hum)
@@ -635,6 +647,8 @@ async def test_elevator_sound_is_a_playable_library_sound_and_follows_replace_al
     assert current(world, elevator).emitSound == "sound:builtin-roll"
     upsert = world.transport.last_packet_of_type(builder, ElevatorUpsertPacket)
     assert upsert.elevator.emitSound == "sound:builtin-roll"
+    world.server.elevator_service.elevators[elevator.id].emitSound = "sound:gone"
+    assert (await shown())["displayValue"] == "Missing sound"
 
 
 async def test_stop_edits_wait_for_a_parked_empty_car(world):
@@ -977,7 +991,7 @@ async def test_the_stop_editor_builds_a_route_in_order(world):
     labels = [r["label"] for r in listed.rows]
     assert labels[0] == "1. Ground floor, 10, 10, 0"
     assert labels[1].startswith("2. ") and labels[1].endswith(", 10, 10, 40")
-    assert labels[2] == "Add stop here"
+    assert labels[2] == "Add stop"
     # Walk across the floor and add the square: the route turns east.
     builder.x = 16
     added = await edit_stops(world, builder, car, action="add")
@@ -1194,20 +1208,20 @@ async def test_named_stops_are_announced_and_kept(make_world, tmp_path, no_cycle
     assert arrival.message == "Elevator arrives on Market. The door opens."
     set_elevator_membership(rider, None)
 
-    # Names follow their stops through reorder, a route shift, clearing and a restart.
+    # Names follow their stops through reorder, clearing and a restart.
     await edit_stops(world, builder, car, page="1", action="up")
+    # Stops are the route: there is no whole-route X or Y to shift any more.
     from app.elevator_authoring import set_field
+    from app.elevator_service import ElevatorError
 
-    shifted = set_field(current(world, car), "x", 20)
-    world.server.elevator_service.update(
-        car.id, {"stops": [s.model_dump() for s in shifted.stops]}
-    )
+    with pytest.raises(ElevatorError, match="Unknown elevator property"):
+        set_field(current(world, car), "x", 20)
     await name_stop(world, builder, car, "2", "")
     car = current(world, car)
     assert [(s.name, s.x) for s in car.stops] == [
-        ("Market", 20),
-        ("West Entrance", 16),
-        ("", 20),
+        ("Market", 14),
+        ("West Entrance", 10),
+        ("", 14),
     ]
     world.server.elevator_service.save_state()
     loaded = make_world(state_file=tmp_path / "items.json").server.elevator_service

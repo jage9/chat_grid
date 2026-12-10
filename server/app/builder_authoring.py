@@ -143,10 +143,8 @@ def project(
             or key == "type"
             and isinstance(entity, AmbianceRegion)
         ):
-            reference = values[key]
-            if isinstance(reference, str) and reference.startswith("sound:"):
-                resource = services.sound_library.find(reference[6:])
-                row["displayValue"] = resource.name if resource else "Missing sound"
+            if name := services.sound_library.display_name(values[key]):
+                row["displayValue"] = name
         if key == "delete":
             name = (
                 entity.title
