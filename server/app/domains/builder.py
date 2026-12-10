@@ -99,6 +99,7 @@ class BuilderDomain:
             check_sound=lambda reference: services.sound_library.validate_ambiance(
                 reference, "elevator"
             ),
+            sound_name=services.sound_library.display_name,
         )
         self.incline_kind = incline_authoring.authored_kind(
             services.incline_service, guard=self.guard_ridden_incline

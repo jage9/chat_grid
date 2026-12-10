@@ -62,14 +62,17 @@ def _visible(row: dict, values: Mapping[str, object]) -> bool:
     return True
 
 
-def project(elevator: Elevator, *, existing: bool) -> list[dict]:
-    """Return ordered fields with authoritative values, hiding inapplicable ones."""
-    shaft = elevator.stops[0]
-    values: dict[str, object] = {
-        **draft_values(elevator),
-        "x": shaft.x,
-        "y": shaft.y,
-    }
+def project(
+    elevator: Elevator,
+    *,
+    existing: bool,
+    sound_name: Callable[[str], str | None] = lambda reference: None,
+) -> list[dict]:
+    """Return ordered fields with authoritative values, hiding inapplicable ones.
+
+    `sound_name` reads a library reference as players know it.
+    """
+    values: dict[str, object] = draft_values(elevator)
     context = "existing" if existing else "draft"
     result = []
     for row in deepcopy(builder_catalog([])["elevator"]):
@@ -83,6 +86,8 @@ def project(elevator: Elevator, *, existing: bool) -> list[dict]:
             row["displayValue"] = f"{len(elevator.stops)} stops"
         elif field in values:
             row["value"] = values[field]
+        if field == "emitSound" and (name := sound_name(elevator.emitSound)):
+            row["displayValue"] = name
         if field == "delete":
             row["confirmation"] = f"Delete {elevator.name}?"
         result.append(row)
@@ -114,7 +119,6 @@ def set_field(
         except ValueError as exc:
             raise ElevatorError(str(exc)) from exc
     values = draft_values(elevator)
-    shaft = elevator.stops[0]
     if row["valueType"] == "number":
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ElevatorError("Enter a number for this property.")
@@ -123,17 +127,7 @@ def set_field(
             raise ElevatorError(
                 f"Keep {row['label'].lower()} from {limits['min']} to {limits['max']}."
             )
-        number = stepped_number(value, limits)
-        if field in {"x", "y"}:
-            if number != int(number):
-                raise ElevatorError("Enter a whole number.")
-            shift = int(number) - getattr(shaft, str(field))
-            values["stops"] = [
-                {**s.model_dump(), str(field): getattr(s, str(field)) + shift}
-                for s in elevator.stops
-            ]
-        else:
-            values[str(field)] = number
+        values[str(field)] = stepped_number(value, limits)
     elif row["valueType"] == "boolean":
         if not isinstance(value, bool):
             raise ElevatorError("Choose on or off.")
@@ -151,6 +145,7 @@ def authored_kind(
     guard: Callable[[Elevator, Elevator | None], None],
     public: Callable[[Elevator], Elevator],
     check_sound: Callable[[str], None],
+    sound_name: Callable[[str], str | None] = lambda reference: None,
 ) -> AuthoredKind[Elevator]:
     """Bind elevator projections and packets to the shared authoring flow.
 
@@ -184,7 +179,9 @@ def authored_kind(
         remove=service.remove,
         candidate=lambda values: sound_checked(candidate(values)),
         new_draft=new_draft,
-        project=project,
+        project=lambda elevator, existing: project(
+            elevator, existing=existing, sound_name=sound_name
+        ),
         set_field=checked_field,
         upsert=lambda elevator: ElevatorUpsertPacket(elevator=public(elevator)),
         removed=lambda elevator_id: ElevatorRemovePacket(elevatorId=elevator_id),
