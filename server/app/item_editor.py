@@ -174,7 +174,13 @@ def inspect_fields(item: WorldItem, display: dict[str, str]) -> list[dict]:
 
 def resolve_edit(item: WorldItem, edit: ItemFieldEdit) -> str | bool | int | float:
     """Resolve one visible field before the ordinary item validators and mutation run."""
-    field = next((row for row in editor_fields(item) if row["id"] == edit.field), None)
+    rows = editor_fields(item)
+    field = next((row for row in rows if row["id"] == edit.field), None)
+    if field is None and edit.field.startswith("var:"):
+        # A variable's field, like its name, matches whatever its capitals.
+        field = next(
+            (r for r in rows if r["id"].casefold() == edit.field.casefold()), None
+        )
     if field is None:
         raise ValueError("This field is no longer editable.")
     metadata: dict[str, Any] = field.get("metadata") or ITEM_TYPE_PROPERTY_METADATA[

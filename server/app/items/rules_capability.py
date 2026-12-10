@@ -31,6 +31,7 @@ def rules_capability() -> ItemCapability:
     """Own the fields every item uses for descriptions, tags and rules."""
 
     def validate(item: WorldItem, params: dict) -> dict:
+        variables = params.get("ruleVariables", item.params.get("ruleVariables", []))
         description = params.get("description", item.params.get("description", ""))
         if (
             not isinstance(description, str)
@@ -44,7 +45,9 @@ def rules_capability() -> ItemCapability:
             "tags": _tags(params.get("tags", item.params.get("tags", ""))),
             "rules": validate_rules(params.get("rules", item.params.get("rules", []))),
             "ruleVariables": validate_variables(
-                params.get("ruleVariables", item.params.get("ruleVariables", []))
+                variables,
+                # An unrelated edit keeps a pair saved before names ignored capitals.
+                legacy=variables == item.params.get("ruleVariables", []),
             ),
         }
 

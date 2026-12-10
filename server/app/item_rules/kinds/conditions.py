@@ -56,7 +56,7 @@ def _variable(ctx: RuleContext, args: Args) -> bool:
         if declaration is None:
             return False
         kind = declaration["valueType"]
-        current: object = ctx.engine.variables(ctx.item)[args["name"]]
+        current: object = ctx.engine.variables(ctx.item)[declaration["name"]]
     else:
         kind = args["compare_as"]
         current = ctx.engine.render(ctx, args["subject"])

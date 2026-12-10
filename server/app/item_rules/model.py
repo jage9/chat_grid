@@ -80,18 +80,37 @@ def current_values(item: WorldItem) -> dict[str, Any]:
     return values
 
 
+def find_declaration(
+    declarations: list[dict[str, Any]], name: str
+) -> dict[str, Any] | None:
+    """The variable `name` refers to, matched exactly, then without regard to capitals."""
+    exact = next((entry for entry in declarations if entry["name"] == name), None)
+    if exact is not None:
+        return exact
+    return next(
+        (e for e in declarations if e["name"].casefold() == name.casefold()), None
+    )
+
+
+def case_collisions(declarations: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """Pairs of declared names that differ only by capitals, in declaration order."""
+    first: dict[str, str] = {}
+    pairs = []
+    for entry in declarations:
+        key = entry["name"].casefold()
+        if key in first:
+            pairs.append((first[key], entry["name"]))
+        else:
+            first[key] = entry["name"]
+    return pairs
+
+
 def set_shown_variable(item: WorldItem, name: str, raw: object) -> None:
     """Set a variable shown in properties, as its value and its starting value."""
-    declaration = next(
-        (
-            entry
-            for entry in item.params.get("ruleVariables", [])
-            if entry["name"] == name and entry.get("shown")
-        ),
-        None,
-    )
-    if declaration is None:
+    declaration = find_declaration(item.params.get("ruleVariables", []), name)
+    if declaration is None or not declaration.get("shown"):
         raise ValueError("This field is no longer editable.")
+    name = declaration["name"]
     value = coerce(declaration, raw)
     item.params["ruleVariables"] = [
         {**entry, "initial": value} if entry is declaration else entry
@@ -100,8 +119,12 @@ def set_shown_variable(item: WorldItem, name: str, raw: object) -> None:
     item.ruleState.setdefault("vars", {})[name] = value
 
 
-def validate_variables(raw: object) -> list[dict[str, Any]]:
-    """Accept up to 16 uniquely named, typed variable declarations."""
+def validate_variables(raw: object, *, legacy: bool = False) -> list[dict[str, Any]]:
+    """Accept up to 16 uniquely named, typed variable declarations.
+
+    Names may not differ only by capitals. `legacy` keeps such a pair saved
+    before that rule, with both values, for World issues to report.
+    """
     if not isinstance(raw, list) or len(raw) > MAX_VARIABLES:
         raise ValueError(f"An item holds up to {MAX_VARIABLES} variables.")
     accepted: list[dict[str, Any]] = []
@@ -141,6 +164,11 @@ def validate_variables(raw: object) -> list[dict[str, Any]]:
         if any(other["name"] == declaration["name"] for other in accepted):
             raise ValueError(f"Variable {declaration['name']} is declared twice.")
         accepted.append(declaration)
+    if not legacy:
+        for first, second in case_collisions(accepted):
+            raise ValueError(
+                f"Variables {second} and {first} differ only by capitals. Rename one."
+            )
     return accepted
 
 
