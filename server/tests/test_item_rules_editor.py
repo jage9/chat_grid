@@ -697,3 +697,66 @@ async def test_variables_is_its_own_item_action_and_closes_when_done(world: Worl
     saved = await editor.choose("Save variables")
     assert saved.close and saved.message == "Variables saved."
     assert [v["name"] for v in item.params["ruleVariables"]] == ["var1"]
+
+
+async def test_actions_insert_before_and_duplicate_after_from_their_menu(world: World):
+    from .test_item_rules import rule, say
+    from .test_rule_go_to import go_to, labelled
+
+    owner = world.join("Owner", x=20, y=20)
+    guarded = {**say("A"), "conditions": [{"kind": "chance", "args": {"percent": 50}}]}
+    item = place(
+        world,
+        owner,
+        rules=[rule([guarded, labelled("two", say("B")), go_to("two")])],
+    )
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("1.")
+    await editor.choose("Edit")
+
+    async def pick(index: int, entry: str):
+        row = next(r for r in editor.view.rows if r.id == f"actions:{index}")
+        return await editor.send(next(e for e in row.menu if e.id == entry).action)
+
+    # Duplicate goes right after, selected, with its own conditions.
+    copied = await pick(0, "duplicate")
+    assert copied.message == "Duplicated." and copied.view.focus == "actions:1"
+    # A labelled action's copy leaves the label behind; a Go to keeps its target.
+    await pick(2, "duplicate")
+    await pick(4, "duplicate")
+    # Add action here opens a new action before the selected one.
+    inserted = await pick(2, "insert")
+    assert inserted.view.id == "rules.part.r1.actions.2"
+    await editor.type_into("Text", "new")
+    await editor.send(editor.view.back)
+    await pick(0, "insert")
+    await editor.type_into("Text", "first")
+    await editor.send(editor.view.back)
+    await editor.choose("Save rule")
+
+    actions = item.params["rules"][0]["actions"]
+    assert [
+        (a.get("label"), a["kind"], a["args"].get("text") or a["args"].get("target"))
+        for a in actions
+    ] == [
+        (None, "say", "first"),
+        (None, "say", "A"),
+        (None, "say", "A"),
+        (None, "say", "new"),
+        ("two", "say", "B"),
+        (None, "say", "B"),
+        (None, "go_to", "two"),
+        (None, "go_to", "two"),
+    ]
+    assert actions[1]["conditions"] == actions[2]["conditions"]
+    assert actions[1]["conditions"] is not actions[2]["conditions"]
+
+    # A full list refuses both.
+    await editor.choose("1.")
+    await editor.choose("Edit")
+    while len([r for r in editor.view.rows if r.id.startswith("actions:")]) < 20:
+        await pick(0, "duplicate")
+    for entry in ("duplicate", "insert"):
+        refused = await pick(0, entry)
+        assert not refused.ok and refused.message == "A rule holds up to 20 actions."
