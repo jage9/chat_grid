@@ -867,8 +867,8 @@ class ItemRuntime:
                 allowed = (
                     self.creation_error(client) is None
                     and self._placement_error(client) is None
-                    and not self._locked(client, item, "duplicate")
-                    and not self.item_service.children(item.id)
+                    and self.inventory.copy_error(item, client.user_id or client.id)
+                    is None
                 )
             elif action == "transfer":
                 allowed = allowed and not self._locked(client, item, "transfer")
@@ -1029,24 +1029,26 @@ class ItemRuntime:
                 source.id,
             )
             return
-        if self._locked(client, source, "duplicate"):
-            await self.send_result(
-                client, False, "duplicate", REFUSALS["duplicate"], source.id
-            )
+        author = client.user_id or client.id
+        if error := self.inventory.copy_error(source, author):
+            await self.send_result(client, False, "duplicate", error, source.id)
             return
+        plan = InventoryPlan()
         try:
-            item, rules_dropped = self.inventory.prepare_copy(
+            item, rules_dropped = self.inventory.plan_copy(
+                plan,
                 source,
                 client,
                 (client.x, client.y, client.z),
-                rule_author=client.user_id or client.id
+                rule_author=author
                 if self.client_has_permission(client, "item.rules")
                 else None,
+                author_id=author,
             )
         except ValueError as exc:
             await self.send_result(client, False, "duplicate", str(exc))
             return
-        if error := await self.inventory.apply(InventoryPlan(added=[item])):
+        if error := await self.inventory.apply(plan):
             await self.send_result(client, False, "duplicate", error)
             return
         await self.send_result(

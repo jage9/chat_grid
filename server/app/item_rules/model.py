@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from ..choice_list import split_choices
-from ..property_controls import validate_field_value
+from ..property_controls import field_visible, validate_field_value
 from .registry import MAX_LABEL, RULE_KINDS
 
 if TYPE_CHECKING:
@@ -224,6 +225,30 @@ def rule_parts(rule: dict[str, Any]) -> list[dict[str, Any]]:
         *rule["actions"],
         *(c for action in rule["actions"] for c in action.get("conditions", [])),
     ]
+
+
+def remap_item_references(item: WorldItem, id_map: Mapping[str, str]) -> None:
+    """Remap active rule item references in an independently copied item.
+
+    Field metadata identifies item choices and their applicable modes. Defaults
+    gate older saved rules too, without adding unrelated arguments to them.
+    References outside the copy map and ordinary authored text stay intact.
+    """
+    for rule in item.params.get("rules", []):
+        for part in rule_parts(rule):
+            kind = RULE_KINDS.get(part["kind"])
+            if kind is None:
+                continue
+            args = part.get("args", {})
+            values = kind.resolve(args)
+            for field in kind.fields:
+                if field.get("choicesFrom") != "items" or not field_visible(
+                    values, field.get("visibleWhen", {})
+                ):
+                    continue
+                target = args.get(field["id"])
+                if target in id_map:
+                    args[field["id"]] = id_map[target]
 
 
 def validate_rules(raw: object) -> list[dict[str, Any]]:

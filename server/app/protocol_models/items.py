@@ -337,6 +337,13 @@ class ItemProtection(BaseModel):
     transfer: bool = False
 
 
+class ItemCopyAuthority(BaseModel):
+    """An issuer's source authority scoped to one current copied subtree."""
+
+    rootId: str = Field(min_length=1)
+    authorId: str = Field(min_length=1)
+
+
 class WorldItem(BaseModel):
     id: str
     type: str = Field(min_length=1)
@@ -370,6 +377,7 @@ class WorldItem(BaseModel):
     protection: ItemProtection | None = Field(default=None, exclude=True)
     # Server-only: the item a Create item rule copied this one from.
     sourceId: str | None = Field(default=None, exclude=True)
+    copyAuthority: ItemCopyAuthority | None = Field(default=None, exclude=True)
     # Units in this stack (see item_stacks); 1 for an ordinary item.
     quantity: int = Field(default=1, ge=1, le=MAX_QUANTITY)
     stackable: bool = Field(default=False, exclude=True)
@@ -409,6 +417,7 @@ class PersistedWorldItem(BaseModel):
     ruleState: dict | None = None
     protection: ItemProtection | None = None
     sourceId: str | None = None
+    copyAuthority: ItemCopyAuthority | None = None
     # Saved only for stacks, so ordinary items keep their saved shape.
     quantity: int | None = Field(default=None, ge=1, le=MAX_QUANTITY)
     stackable: bool | None = None
