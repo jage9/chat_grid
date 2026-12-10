@@ -16,6 +16,10 @@ from .common import (
 )
 
 
+# Quantities stay within the integers JSON and browsers represent exactly.
+MAX_QUANTITY = 2**53 - 1
+
+
 class ItemAddPacket(BasePacket):
     type: Literal["item_add"]
     itemType: str = Field(min_length=1)
@@ -66,7 +70,7 @@ class ItemDropPacket(BasePacket):
     type: Literal["item_drop"]
     itemId: str
     # How many units of a stack to drop; the grid asks when a stack omits it.
-    quantity: int | None = Field(default=None, ge=1)
+    quantity: int | None = Field(default=None, ge=1, le=MAX_QUANTITY)
 
 
 class ItemDeletePacket(BasePacket):
@@ -92,7 +96,7 @@ class ItemHandPacket(BasePacket):
     itemId: str
     targetUserId: str
     # How many units of a stack to hand; the grid asks when a stack omits it.
-    quantity: int | None = Field(default=None, ge=1)
+    quantity: int | None = Field(default=None, ge=1, le=MAX_QUANTITY)
 
 
 class ItemHandTargetsPacket(BasePacket):
@@ -363,7 +367,7 @@ class WorldItem(BaseModel):
     # Server-only: the item a Create item rule copied this one from.
     sourceId: str | None = Field(default=None, exclude=True)
     # Units in this stack (see item_stacks); 1 for an ordinary item.
-    quantity: int = Field(default=1, ge=1)
+    quantity: int = Field(default=1, ge=1, le=MAX_QUANTITY)
     stackable: bool = Field(default=False, exclude=True)
     display: dict[str, str] | None = None
     editorFields: list[ItemEditorValue] | None = None
@@ -398,7 +402,7 @@ class PersistedWorldItem(BaseModel):
     protection: ItemProtection | None = None
     sourceId: str | None = None
     # Saved only for stacks, so ordinary items keep their saved shape.
-    quantity: int | None = Field(default=None, ge=1)
+    quantity: int | None = Field(default=None, ge=1, le=MAX_QUANTITY)
     stackable: bool | None = None
 
 
