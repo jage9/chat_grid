@@ -431,10 +431,10 @@ describe('elevator landing doors', () => {
     const { handler, updateStatus, pushChatMessage } = setup();
     await handler({ type: 'elevator_status', elevatorId: 'car', event: 'exited', z: 0 });
     expect(updateStatus).not.toHaveBeenCalled();
-    await handler({ type: 'elevator_result', elevatorId: 'car', ok: true, message: 'You exit Elevator on Ground.' });
-    expect(pushChatMessage).toHaveBeenLastCalledWith('You exit Elevator on Ground.');
-    await handler({ type: 'elevator_result', elevatorId: 'car', ok: true, message: 'The elevator door is opening.' });
-    expect(pushChatMessage).toHaveBeenLastCalledWith('The elevator door is opening.');
+    await handler({ type: 'elevator_result', elevatorId: 'car', ok: true, message: 'You exit Elevator at Ground.' });
+    expect(pushChatMessage).toHaveBeenLastCalledWith('You exit Elevator at Ground.');
+    await handler({ type: 'elevator_result', elevatorId: 'car', ok: true, message: 'The Elevator door is opening.' });
+    expect(pushChatMessage).toHaveBeenLastCalledWith('The Elevator door is opening.');
   });
 
   it('keeps the canonical unexpected-exit message intact', async () => {

@@ -366,7 +366,9 @@ class ElevatorRuntime:
                     await self._publish(elevator)
                 await self._result(client, called, elevator.id)
                 return
-            await self._result(client, f"The elevator door is {state}.", elevator.id)
+            await self._result(
+                client, f"The {elevator.name} door is {state}.", elevator.id
+            )
             return
         if here.id != landing.id:
             queued = self._queue(elevator, here.id)
@@ -383,7 +385,9 @@ class ElevatorRuntime:
             return
         if not live.doorOpen:
             await self._begin_opening(elevator)
-            await self._result(client, "The elevator door is opening.", elevator.id)
+            await self._result(
+                client, f"The {elevator.name} door is opening.", elevator.id
+            )
             return
         await self._enter(client, elevator)
 
@@ -395,11 +399,15 @@ class ElevatorRuntime:
             await self._result(client, "The elevator is moving.", elevator.id)
             return
         if state in {"opening", "closing"}:
-            await self._result(client, f"The elevator door is {state}.", elevator.id)
+            await self._result(
+                client, f"The {elevator.name} door is {state}.", elevator.id
+            )
             return
         if not live.doorOpen:
             await self._begin_opening(elevator)
-            await self._result(client, "The elevator door is opening.", elevator.id)
+            await self._result(
+                client, f"The {elevator.name} door is opening.", elevator.id
+            )
             return
         stop = elevator.landing
         landing = self.callbacks.landing_position(stop.x, stop.y, stop.z)
@@ -430,7 +438,7 @@ class ElevatorRuntime:
             else self.callbacks.floor_name(client.x, client.y, client.z)
         )
         await self._result(
-            client, f"You {verb} {elevator.name} on {place}.", elevator.id
+            client, f"You {verb} {elevator.name} at {place}.", elevator.id
         )
 
     async def _enter(self, client: ClientConnection, elevator: Elevator) -> None:
