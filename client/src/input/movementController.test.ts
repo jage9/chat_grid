@@ -29,7 +29,7 @@ function setup() {
   const windowListeners = vi.spyOn(window, 'addEventListener');
   setupKeyboardInputHandlers({
     dom: { canvas, settingsButton: other, settingsModal: document.querySelector('div')!, mobileCommandDialog: document.querySelector('dialog')! },
-    ui: state.ui, isRunning: () => state.session.running, handleModeInput: vi.fn(), isTextEditingMode: () => false,
+    ui: state.ui, isRunning: () => state.session.running, handleModeInput: vi.fn(), getTextEntry: () => null,
     closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
     canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(), onPointerContextMenu: vi.fn(),
     getModeKeyUpTarget: () => null, onModeKeyUp: vi.fn(), onReleaseAllKeys: input.clear,

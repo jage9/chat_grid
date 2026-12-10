@@ -149,6 +149,7 @@ test('public, private, system and item messages share visible history and librar
 
   await player.keyboard.press('Shift+]');
   await expect(player.getByLabel('Message buffer')).toHaveValue('System');
+  await player.keyboard.press('Shift+Period');
   await player.keyboard.press('c');
   await expect(status(player)).toHaveText(/^-?\d+, -?\d+, -?\d+, .+[.]$/);
   const readout = await status(player).innerText();
@@ -162,7 +163,26 @@ test('public, private, system and item messages share visible history and librar
   expect((await app.spoken()).filter(message => message === placed)).toHaveLength(1);
   await player.keyboard.press('Shift+[');
   await expect(player.getByLabel('Message buffer')).toHaveValue('All');
+  await player.keyboard.press('Shift+Period');
   await expect(player.locator('#chatLog li > span').filter({ hasText: placed })).toHaveCount(1);
   await deleteItem(player, 'clock');
+
+  const history = player.locator('#chatLog ol');
+  await expect.poll(() => history.evaluate(list => list.scrollHeight > list.clientHeight)).toBe(true);
+  await history.hover();
+  await player.mouse.wheel(0, -1000);
+  await expect.poll(() => history.evaluate(list => list.scrollTop)).toBe(0);
+  const historicalMessages = await player.locator('#chatLog li > span').allTextContents();
+  await chat('arrived while reviewing history');
+  await expect(status(player)).toHaveText(`${senderName}: arrived while reviewing history`);
+  await expect.poll(() => history.evaluate(list => list.scrollTop)).toBe(0);
+  await expect(player.locator('#chatLog li > span')).toHaveText(historicalMessages);
+
+  await history.hover();
+  await player.mouse.wheel(0, 10000);
+  await expect(chatLine(player)).toHaveText(`${senderName}: arrived while reviewing history`);
+  await chat('arrived after returning to latest');
+  await expect(chatLine(player)).toHaveText(`${senderName}: arrived after returning to latest`);
+  await expect.poll(() => history.evaluate(list => list.scrollHeight - list.clientHeight - list.scrollTop)).toBeLessThanOrEqual(1);
   expect(app.errors).toEqual([]);
 });

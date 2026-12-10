@@ -1251,66 +1251,18 @@ function secondaryUseItem(item: WorldItem): void {
   signaling.send({ type: 'item_secondary_use', itemId: item.id });
 }
 
-/** Returns the active text-input max length for the current UI mode, if applicable. */
-function textInputMaxLengthForMode(mode: typeof ui.mode): number | null {
-  if (mode === 'coordinateAxisEdit') return coordinateEditor.getTextEntry()?.maxLength ?? null;
-  const itemTextEntry = itemBehaviorRegistry.getTextEntry();
-  if (itemTextEntry && mode === ui.mode) return itemTextEntry.maxLength;
-  if (mode === 'doorSettingsEdit' && !doorControls.isSecretSettingsEdit()) return doorControls.getSettingsTextEntry()?.maxLength ?? null;
-  if (mode === 'nickname' || mode === 'chat') return commandCompose.getTextEntry()?.maxLength ?? null;
-  if (mode === 'itemPropertyEdit') {
-    return itemPropertyEditor.getTextEntry()?.maxLength ?? null;
-  }
-  if (mode === 'micGainEdit') return microphoneGain.getTextEntry()?.maxLength ?? null;
-  if (mode === 'effectSelect') return effectEditor.getTextEntry()?.maxLength ?? null;
-  if (mode === 'soundLibrary') return soundLibrary.getTextEntry()?.maxLength ?? null;
-  if (mode === 'adminRoleNameEdit') return adminController.getRoleNameTextEntry()?.maxLength ?? null;
-  if (mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry()?.maxLength ?? null;
-  if (mode === 'checkpointLabel') return worldBuilderController.getEditingCheckpointMaxLength();
-  const draftEditor = worldBuilderController.draftTextEditor(mode);
-  if (draftEditor) return draftEditor.getEditingMaxLength();
-  if (mode === 'worldBuilderPlatformEdit') return worldBuilderController.getEditingPlatformMaxLength();
-  if (mode === 'worldBuilderPropertyEdit') return worldBuilderController.getEditingWallMaxLength();
-  if (mode === 'worldBuilderAmbianceEdit') return worldBuilderController.getEditingAmbianceMaxLength();
-  if (mode === 'worldBuilderRegionEdit') return worldBuilderController.getEditingRegionMaxLength();
-  return null;
-}
-
 /** Applies pasted text into whichever mode currently owns the shared text edit buffer. */
 function pasteIntoActiveTextInput(raw: string): boolean {
-  const maxLength = textInputMaxLengthForMode(ui.mode);
-  if (maxLength === null) {
+  const entry = getActiveTextEntry();
+  if (!entry || entry.secret) {
     return false;
   }
-  const result = applyPastedText(raw, ui.nicknameInput, ui.cursorPos, maxLength, ui.replaceTextOnNextType);
+  const result = applyPastedText(raw, ui.nicknameInput, ui.cursorPos, entry.maxLength, ui.replaceTextOnNextType);
   if (!result.handled) return false;
   if (ui.mode === 'chat' && result.newString !== ui.nicknameInput) commandCompose.resetDelivery();
   ui.setDraft(result.newString, result.newCursorPos);
   ui.replaceTextOnNextType = result.replaceTextOnNextType;
   return true;
-}
-
-/** Whether the current mode uses the shared single-line text editing pipeline. */
-function isTextEditingMode(mode: typeof ui.mode): boolean {
-  return (
-    (mode === 'doorSettingsEdit' && !doorControls.isSecretSettingsEdit()) ||
-    mode === 'nickname' ||
-    mode === 'chat' ||
-    (mode === ui.mode && itemBehaviorRegistry.getTextEntry() !== null) ||
-    mode === 'coordinateAxisEdit' ||
-    mode === 'itemPropertyEdit' ||
-    mode === 'micGainEdit' ||
-    (mode === 'effectSelect' && effectEditor.getTextEntry() !== null) ||
-    (mode === 'soundLibrary' && soundLibrary.getTextEntry() !== null) ||
-    mode === 'adminRoleNameEdit' ||
-    mode === 'adminGridSettingsEdit' ||
-    mode === 'checkpointLabel' ||
-    mode === 'worldBuilderPropertyEdit' ||
-    mode === 'worldBuilderAmbianceEdit' ||
-    worldBuilderController.draftTextEditor(mode) !== undefined ||
-    mode === 'worldBuilderPlatformEdit' ||
-    mode === 'worldBuilderRegionEdit'
-  );
 }
 
 /** Applies keyboard edits to the shared text buffer and emits cursor/deletion speech hints. */
@@ -2491,7 +2443,7 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = selec
 
 /** Variables the active text field offers, inserted at its cursor from the command menu. */
 function activeTextInserts(): Array<CommandDescriptor & { run: () => void }> {
-  const entry = getMobileTextEntry();
+  const entry = getActiveTextEntry();
   if (!entry?.inserts?.length) return [];
   return insertCommands(entry.inserts, insert => {
     insertAtCursor(ui, insert, entry.maxLength, { status: updateStatus, cancel: () => audio.sfxUiCancel(), setReplaceTextOnNextType });
@@ -2989,7 +2941,7 @@ const deviceSettings = createDeviceSettingsDialog({
   populateDevices: () => mediaSession.populateAudioDevices(),
 });
 
-function getMobileTextEntry(): MobileTextEntry | null {
+function getActiveTextEntry(): MobileTextEntry | null {
   if (ui.mode === 'coordinateAxisEdit') return coordinateEditor.getTextEntry();
   const itemTextEntry = itemBehaviorRegistry.getTextEntry();
   if (itemTextEntry) return itemTextEntry;
@@ -2998,8 +2950,6 @@ function getMobileTextEntry(): MobileTextEntry | null {
   if (ui.mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry();
   if (ui.mode === 'effectSelect') return effectEditor.getTextEntry();
   if (ui.mode === 'soundLibrary') return soundLibrary.getTextEntry();
-  const maxLength = textInputMaxLengthForMode(ui.mode);
-  if (maxLength === null) return null;
   if (ui.mode === 'chat' || ui.mode === 'nickname') return commandCompose.getTextEntry();
   if (ui.mode === 'micGainEdit') return microphoneGain.getTextEntry();
   if (ui.mode === 'itemPropertyEdit') {
@@ -3022,7 +2972,7 @@ function getMobileTextEntry(): MobileTextEntry | null {
   if (ui.mode === 'worldBuilderPropertyEdit') {
     return worldBuilderController.getWallTextEntry();
   }
-  return adminController.getRoleNameTextEntry();
+  return ui.mode === 'adminRoleNameEdit' ? adminController.getRoleNameTextEntry() : null;
 }
 
 function pressMobileDirection(code: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'): void {
@@ -3070,14 +3020,14 @@ setupKeyboardInputHandlers({
     mobileCommandDialog: dom.mobileCommandDialog,
     canvas: dom.canvas,
   },
-  isTextEditingMode,
+  getTextEntry: getActiveTextEntry,
   closeSettings: deviceSettings.close,
   hasBlockedArrowTeleport: (code, shiftKey) => Boolean((activeTeleport || teleportTransition.isActive())
     && (code.startsWith('Arrow') || (ui.mode === 'normal' && (CLIMBING_KEYS.has(code) || (!shiftKey && WALKING_LETTERS.has(code)))))),
   handleModeInput,
   handleGlobalInput: ({ code, shiftKey }) => {
     const command = resolveGlobalCommand(code, shiftKey);
-    if (!command || getMobileTextEntry()) return false;
+    if (!command) return false;
     dispatchGridCommand(command);
     return true;
   },
@@ -3145,7 +3095,7 @@ mobileControls = setupMobileControls({
   openChat: () => executeGridCommand('openChat'),
   focusGrid,
   toggleMute: () => executeGridCommand('toggleMute'),
-  getTextEntry: getMobileTextEntry,
+  getTextEntry: getActiveTextEntry,
   canFocusTextEntry: () => !deviceSettings.isOpen(),
   setTextEntry: (value, cursor) => {
     if (ui.mode === 'doorKeypad') {

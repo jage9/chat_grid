@@ -1,3 +1,4 @@
+import type { MobileTextEntry } from './mobileController';
 import type { GameMode, InterfaceState } from '../state/interfaceState';
 import { CLIMBING_KEYS, WALKING_LETTERS } from './movement';
 import { isContextMenuShortcut, opensActionMenu, type ModeInput } from './commandTypes';
@@ -12,7 +13,7 @@ type KeyboardControllerDeps = {
   };
   ui: InterfaceState;
   isRunning: () => boolean;
-  isTextEditingMode: (mode: GameMode) => boolean;
+  getTextEntry: () => Pick<MobileTextEntry, 'secret'> | null;
   closeSettings: () => void;
   hasBlockedArrowTeleport: (code: string, shiftKey: boolean) => boolean;
   handleModeInput: (input: ModeInput) => void;
@@ -143,8 +144,9 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
     if (document.activeElement !== deps.dom.canvas) return;
     if (event.defaultPrevented || event.isComposing) return;
     if (settingsOpen || deps.dom.mobileCommandDialog.open) return;
-    if (event.getModifierState('AltGraph') && !deps.isTextEditingMode(deps.ui.mode)) return;
-    if (!deps.isTextEditingMode(deps.ui.mode) && !hasShortcutModifier && !event.altKey
+    const textEntry = deps.getTextEntry();
+    if (event.getModifierState('AltGraph') && !textEntry) return;
+    if (!textEntry && !hasShortcutModifier && !event.altKey
       && deps.handleGlobalInput?.(input)) {
       event.preventDefault();
       globalShortcutKeysDown.add(code);
@@ -152,18 +154,18 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
     }
     // Alt is left to the browser except Alt+Up and Alt+Down, which move a list entry.
     if (event.altKey && (deps.ui.mode === 'normal' || (code !== 'ArrowUp' && code !== 'ArrowDown'))) return;
-    if (hasShortcutModifier && !deps.isTextEditingMode(deps.ui.mode)) return;
+    if (hasShortcutModifier && (!textEntry || textEntry.secret)) return;
     if (deps.hasBlockedArrowTeleport(code, event.shiftKey)) {
       event.preventDefault();
       return;
     }
 
-    const isNativePasteShortcut = hasShortcutModifier && deps.isTextEditingMode(deps.ui.mode) && code === 'KeyV';
+    const isNativePasteShortcut = hasShortcutModifier && textEntry && code === 'KeyV';
     if ((deps.ui.mode !== 'normal' || !code.startsWith('Arrow')) && !isNativePasteShortcut) {
       event.preventDefault();
     }
 
-    if (hasShortcutModifier && deps.isTextEditingMode(deps.ui.mode)) {
+    if (hasShortcutModifier && textEntry) {
       if (code === 'KeyV') {
         return;
       }
@@ -196,7 +198,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
     // In a text field Shift+K types a letter; only the context menu keys open commands there.
     const opensCommandPalette =
       deps.canOpenCommandPaletteInMode(deps.ui.mode) &&
-      (deps.isTextEditingMode(deps.ui.mode) ? isContextMenuShortcut(code, event.shiftKey) : opensActionMenu(code, event.shiftKey));
+      (textEntry ? isContextMenuShortcut(code, event.shiftKey) : opensActionMenu(code, event.shiftKey));
     if (opensCommandPalette) {
       if (isContextMenuShortcut(code, event.shiftKey)) armContextMenuGuard();
       deps.openCommandPalette();

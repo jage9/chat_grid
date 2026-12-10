@@ -42,20 +42,47 @@ export function createAnnouncements(options: { status: HTMLElement; history: HTM
   const newer = document.createElement("button");
   newer.type = "button";
   newer.textContent = "Newer messages";
+  const position = document.createElement("p");
+  position.setAttribute("aria-label", "History position");
   const list = document.createElement("ol");
   list.setAttribute("aria-label", "Message history");
-  history.replaceChildren(label, older, newer, list);
+  history.replaceChildren(label, older, newer, position, list);
   const windowSize = 100;
-  let windowEnd: number | null = null;
+  // An item anchor keeps a historical page stable when retention evicts older entries.
+  // Null follows the latest messages as they arrive.
+  let windowAnchor: BufferItem | null = null;
+  let lastScrollTop = 0;
+  let pausedByScroll = false;
   const rows = new Map<BufferItem, HTMLLIElement>();
 
-  function render(reveal?: "latest" | "current") {
+  function endPosition() {
     const buffer = manager.current!;
-    const end = Math.min(windowEnd ?? buffer.length, buffer.length);
+    if (windowAnchor === null) return buffer.length;
+    const index = buffer.items.indexOf(windowAnchor);
+    return index < 0 ? Math.min(windowSize, buffer.length) : index + 1;
+  }
+
+  function setEnd(end: number) {
+    pausedByScroll = false;
+    const buffer = manager.current!;
+    windowAnchor = end >= buffer.length ? null : buffer.items[Math.max(0, end - 1)] ?? null;
+  }
+
+  function render(reveal?: "latest" | "current") {
+    const top = list.getBoundingClientRect().top;
+    const visibleRow = !reveal && windowAnchor !== null && list.clientHeight > 0
+      ? Array.from(list.children).find(row => row.getBoundingClientRect().bottom > top)
+      : undefined;
+    const visibleTop = visibleRow?.getBoundingClientRect().top;
+    const buffer = manager.current!;
+    const end = endPosition();
     const start = Math.max(0, end - windowSize);
     select.value = buffer.name;
     older.disabled = start === 0;
-    newer.disabled = end === buffer.length;
+    newer.disabled = windowAnchor === null;
+    position.textContent = buffer.length === 0
+      ? `${buffer.name}. No messages.`
+      : `${buffer.name}. Messages ${start + 1}–${end} of ${buffer.length}.`;
     list.start = start + 1;
     const visible = buffer.items.slice(start, end);
     const retained = new Set(visible);
@@ -85,25 +112,45 @@ export function createAnnouncements(options: { status: HTMLElement; history: HTM
       previous = row;
     }
     const target = reveal === "latest" ? list.lastElementChild : reveal === "current" ? rows.get(buffer.current!) : null;
+    if (visibleRow?.parentElement === list && visibleTop !== undefined) {
+      list.scrollTop += visibleRow.getBoundingClientRect().top - visibleTop;
+    }
     target?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    lastScrollTop = list.scrollTop;
   }
   select.addEventListener("change", () => {
     manager.focusBuffer(select.value);
     renderCurrent();
   });
   older.addEventListener("click", () => {
-    windowEnd = Math.max(1, (windowEnd ?? manager.current!.length) - windowSize);
+    setEnd(Math.max(1, endPosition() - windowSize));
     render();
   });
   newer.addEventListener("click", () => {
-    windowEnd = Math.min(manager.current!.length, (windowEnd ?? manager.current!.length) + windowSize);
+    setEnd(Math.min(manager.current!.length, endPosition() + windowSize));
     render();
+  });
+  list.addEventListener("scroll", () => {
+    if (list.scrollTop === lastScrollTop) return;
+    lastScrollTop = list.scrollTop;
+    if (list.scrollHeight - list.clientHeight - list.scrollTop <= 1 && (pausedByScroll || endPosition() === manager.current!.length)) {
+      windowAnchor = null;
+      pausedByScroll = false;
+      render("latest");
+    } else if (windowAnchor === null) {
+      windowAnchor = manager.current!.items.at(-1) ?? null;
+      pausedByScroll = true;
+      render();
+    }
   });
   render();
 
   function renderCurrent() {
     const buffer = manager.current!;
-    windowEnd = Math.min(buffer.length, Math.max(windowSize, buffer.position + 1));
+    setEnd(Math.min(buffer.length, Math.max(windowSize, buffer.position + 1)));
+    if (buffer.current && buffer.position < buffer.length - 1 && windowAnchor === null) {
+      windowAnchor = buffer.items.at(-1)!;
+    }
     render("current");
   }
 
@@ -116,8 +163,8 @@ export function createAnnouncements(options: { status: HTMLElement; history: HTM
       manager.addItem(categories[category], item, { silent: true });
       status.textContent = text;
       speech.speak(text, interrupt);
-      windowEnd = null;
-      render("latest");
+      if (manager.current !== all && manager.current !== categories[category]) return;
+      render(windowAnchor === null ? "latest" : undefined);
     },
     review(direction: ReviewDirection) {
       const actions = {
@@ -143,7 +190,8 @@ export function createAnnouncements(options: { status: HTMLElement; history: HTM
       speech.stop();
       for (const buffer of manager.buffers) manager.clearBuffer(buffer);
       manager.firstBuffer({ silent: true });
-      windowEnd = null;
+      windowAnchor = null;
+      pausedByScroll = false;
       status.textContent = "";
       render();
     },

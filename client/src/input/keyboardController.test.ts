@@ -34,7 +34,7 @@ describe('cross-mode shortcuts', () => {
     const windowListeners = vi.spyOn(window, 'addEventListener');
     setupKeyboardInputHandlers({
       dom, ui: state, isRunning: () => true, handleModeInput, handleGlobalInput, onModeKeyUp,
-      isTextEditingMode: mode => mode === 'chat',
+      getTextEntry: () => state.mode === 'doorKeypad' ? { secret: true } : state.mode === 'chat' ? {} : null,
       closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(),
       onPointerContextMenu: vi.fn(), getModeKeyUpTarget: () => 'pianoUse', onReleaseAllKeys: vi.fn(),
@@ -81,6 +81,14 @@ describe('cross-mode shortcuts', () => {
       expect(handleModeInput).not.toHaveBeenCalled();
 
       dom.canvas.focus();
+      state.mode = 'doorKeypad';
+      handleModeInput.mockClear();
+      key('keydown', 'KeyX', { ctrlKey: true });
+      expect(state.nicknameInput).toBe('unfinished');
+      expect(handleModeInput).not.toHaveBeenCalled();
+      key('keydown');
+      expect(handleGlobalInput).not.toHaveBeenCalled();
+
       state.mode = 'chat';
       key('keydown');
       expect(handleGlobalInput).not.toHaveBeenCalled();
@@ -113,7 +121,7 @@ describe('page focus shortcuts', () => {
     const windowListeners = vi.spyOn(window, 'addEventListener');
     setupKeyboardInputHandlers({
       dom, ui: state, isRunning: () => state.running, handleModeInput, onModeKeyUp,
-      isTextEditingMode: () => true,
+      getTextEntry: () => ({}),
       closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(),
       onPointerContextMenu: vi.fn(), getModeKeyUpTarget: () => 'pianoUse', onReleaseAllKeys: vi.fn(),
@@ -189,7 +197,7 @@ describe('keyboard context menu requests', () => {
     setupKeyboardInputHandlers({
       dom,
       ui: state, isRunning: () => state.running, openCommandPalette, onPointerContextMenu,
-      handleModeInput: vi.fn(), isTextEditingMode: () => false,
+      handleModeInput: vi.fn(), getTextEntry: () => null,
       closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: (mode) => mode === 'normal' || mode === 'commandPalette',
       getModeKeyUpTarget: () => null, onModeKeyUp: vi.fn(), onReleaseAllKeys: vi.fn(),
@@ -230,7 +238,7 @@ describe('audio shortcut key repeat', () => {
     setupKeyboardInputHandlers({
       dom,
       ui: state, isRunning: () => state.running, handleModeInput,
-      isTextEditingMode: (mode) => mode === 'chat',
+      getTextEntry: () => state.mode === 'chat' ? {} : null,
       closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(),
       onPointerContextMenu: vi.fn(),
@@ -305,7 +313,7 @@ describe('held keys after focus loss', () => {
     setupKeyboardInputHandlers({
       dom,
       ui: state, isRunning: () => state.running, handleModeInput,
-      isTextEditingMode: () => false,
+      getTextEntry: () => null,
       closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(),
       onPointerContextMenu: vi.fn(),
@@ -397,7 +405,7 @@ describe('command menu keys in a text field', () => {
     const openCommandPalette = vi.fn();
     setupKeyboardInputHandlers({
       dom, ui: state, isRunning: () => true, handleModeInput, onModeKeyUp: vi.fn(),
-      isTextEditingMode: () => true,
+      getTextEntry: () => ({}),
       closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: () => true, openCommandPalette,
       onPointerContextMenu: vi.fn(), getModeKeyUpTarget: () => null, onReleaseAllKeys: vi.fn(),
@@ -423,7 +431,7 @@ describe('ordered list moves', () => {
     const handleModeInput = vi.fn();
     setupKeyboardInputHandlers({
       dom, ui: state, isRunning: () => state.running, handleModeInput, onModeKeyUp: vi.fn(),
-      isTextEditingMode: () => false,
+      getTextEntry: () => null,
       closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(),
       onPointerContextMenu: vi.fn(), getModeKeyUpTarget: () => 'pianoUse', onReleaseAllKeys: vi.fn(),

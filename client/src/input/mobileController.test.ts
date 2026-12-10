@@ -450,7 +450,7 @@ describe('mobile controls', () => {
       ui: harness.ui,
       isRunning: () => true,
       handleModeInput,
-      isTextEditingMode: (mode) => mode === 'chat',
+      getTextEntry: () => harness.ui.mode === 'chat' ? {} : null,
       closeSettings: vi.fn(),
       hasBlockedArrowTeleport: () => false,
       canOpenCommandPaletteInMode: () => false,

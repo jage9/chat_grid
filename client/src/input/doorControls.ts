@@ -350,6 +350,5 @@ export function createDoorControls(deps: Deps) {
     reconcileWorld,
     getSettingsTextEntry: settings.getTextEntry,
     setSettingsText: settings.setText,
-    isSecretSettingsEdit: settings.isSecretEdit,
   };
 }

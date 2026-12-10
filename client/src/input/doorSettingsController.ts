@@ -291,7 +291,6 @@ export function createDoorSettingsController(deps: Deps) {
         deps.setReplaceTextOnNextType(false);
       }
     },
-    isSecretEdit: () => editing === 'pin' || editing === 'confirmPin',
     close,
   };
 }
