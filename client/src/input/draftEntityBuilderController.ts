@@ -209,15 +209,16 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     return [...spec.entities(deps.state).values()].sort((a, b) => compareBuilderEntities(a, b));
   }
 
-  function openList(): void {
+  function openList(focusId?: string): void {
     if (!allowed()) return;
     reset();
     entities = sortedEntities();
     navigation.reset();
     navigation.open(listEntries());
+    if (focusId) navigation.reconcile(listEntries(), focusId);
     deps.state.ui.mode = modes.list;
     const title = deps.state.session.builderCatalog.root?.find((entry) => entry.id === spec.kind)?.label ?? capitalize(spec.plural);
-    deps.announceMenuEntry(title, listEntries()[0].label);
+    deps.announceMenuEntry(title, listEntries()[navigation.index].label);
   }
 
   function listEntries() {

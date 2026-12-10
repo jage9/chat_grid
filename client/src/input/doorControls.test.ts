@@ -56,6 +56,28 @@ afterEach(() => {
 });
 
 describe('door controls', () => {
+  it('opens one door from a landmark, or returns when it has gone', () => {
+    const choose = vi.fn<(request: OptionSelectorRequest) => void>(), sendBuilder = vi.fn(), status = vi.fn(), back = vi.fn();
+    const controls = createDoorControls({ sendBuilder, getFields: () => sharedDoorFields, send: vi.fn(), blip: vi.fn(),
+      textState: { nicknameInput: '', cursorPos: 0 }, applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(),
+      setMode: vi.fn(), getMode: () => 'normal', getWall: () => wall, choose, closeChoice: vi.fn(() => true), confirm: vi.fn(),
+      status, normal: vi.fn(), focusGrid: vi.fn(), cue: vi.fn(), keypadSound: vi.fn().mockResolvedValue(undefined) });
+    const inspected = (doors: unknown[]) => controls.handleAuthoringResult({ type: 'builder_authoring_result',
+      requestId: sendBuilder.mock.lastCall![0].requestId, kind: 'wall', action: 'inspect', ok: true, message: '',
+      entity: { ...wall, doors, doorActions: [{ id: 'add', label: 'Add' }] } });
+    const front = { id: 'front', offset: 0, title: 'Front door', isOpen: false, isLocked: false, unlockMode: 'none',
+      keypadSides: 'both', pinRequiredFor: 'unlock', unlockTimeoutSeconds: 10, hasPin: false, revision: 0 };
+    controls.edit(wall, back, 'front');
+    inspected([front]);
+    // Straight to the door's own settings, without the door menu.
+    expect(choose).not.toHaveBeenCalled();
+    expect(sendBuilder.mock.lastCall![0]).toMatchObject({ kind: 'door', targetId: 'front' });
+    controls.edit(wall, back, 'front');
+    inspected([]);
+    expect(back).toHaveBeenCalledOnce();
+    expect(status).toHaveBeenLastCalledWith('That door no longer exists.');
+  });
+
   it('lists doors nearest first after Add', () => {
     const choose = vi.fn<(request: OptionSelectorRequest) => void>(), sendBuilder = vi.fn();
     const controls = createDoorControls({ sendBuilder, getFields: () => sharedDoorFields, send: vi.fn(), blip: vi.fn(),

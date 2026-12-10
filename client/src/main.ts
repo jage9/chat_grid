@@ -1,4 +1,5 @@
 import { createCoordinateEditor } from './input/coordinateEditor';
+import { createLandmarkList } from './input/landmarkList';
 import { createChatLog } from './ui/chatLog';
 import { configureSourceOutputLayers, refreshSourceOutputLayers } from './audio/sourceOutput';
 import { createAudioLayerPreferences } from './audio/audioLayerPreferences';
@@ -838,6 +839,15 @@ const itemActionRequests = createItemActionRequests({
 const worldReadouts = createWorldReadouts({
   send: (packet) => signaling.send(packet),
   context: () => `${ui.mode}:${state.player.id}:${state.session.running}`,
+});
+const landmarkList = createLandmarkList({
+  readouts: worldReadouts,
+  updateStatus,
+  announceMenuEntry: (menu, entry) => announceMenuEntry(menu, entry),
+  blip: () => audio.sfxUiBlip(),
+  cancelSound: () => audio.sfxUiCancel(),
+  setMode: mode => { ui.mode = mode; },
+  editLandmark: (kind, id, parent) => worldBuilderController.editLandmark(kind, id, parent),
 });
 const itemInteractionController = createItemInteractionController({
   onBeginProperties: () => itemPropertyEditor.reset(),
@@ -1738,6 +1748,7 @@ function disconnect(terminalReason?: string): void {
   worldReadouts.reset();
   userListNavigation.reset();
   itemListNavigation.reset();
+  landmarkList.reset();
   addItemNavigation.reset();
   commandPaletteNavigation.reset();
   coordinateEditor.reset();
@@ -2381,6 +2392,8 @@ const mainModeCommandHandlers: Record<MainModeCommand, () => void> & Partial<Rec
   addItem: addItemCommand,
   locateNearestItem: () => signaling.send({ type: 'locate', kind: 'item' }),
   listItems: listItemsCommand,
+  locateNearestLandmark: () => landmarkList.locate(),
+  listLandmarks: () => landmarkList.open(),
   pickupDropItem: pickupDropItemCommand,
   speakHeldItems: () => worldReadouts.request('held', result => updateStatus(result.text)),
   openItemManagement: openItemManagementCommand,
@@ -2487,6 +2500,7 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = selec
   if (mode === 'effectSelect') return effectEditor.getContextCommands();
   if (mode === 'soundLibrary') return soundLibrary.getContextCommands();
   if (mode === 'listItems') return itemContextActions(selectedReadoutId('items'));
+  if (mode === 'listLandmarks') return landmarkList.contextActions();
   if (mode === 'listUsers' && peerId) {
     return getUserActions(peerId, {
       get actions() { return state.session.userActions ?? []; },
@@ -2529,7 +2543,7 @@ function activeTextInserts(): Array<CommandDescriptor & { run: () => void }> {
 
 function canOpenCommandPaletteInMode(mode: GameMode): boolean {
   if (mode === ui.mode && activeTextInserts().length > 0) return true;
-  return mode === 'normal' || mode === 'listUsers' || mode === 'listItems' || (mode === 'effectSelect' && effectEditor.getTextEntry() === null) || (mode === 'soundLibrary' && soundLibrary.getTextEntry() === null) || mode === 'commandPalette' || itemBehaviorRegistry.canOpenModeCommandPalette(mode);
+  return mode === 'normal' || mode === 'listUsers' || mode === 'listItems' || mode === 'listLandmarks' || (mode === 'effectSelect' && effectEditor.getTextEntry() === null) || (mode === 'soundLibrary' && soundLibrary.getTextEntry() === null) || mode === 'commandPalette' || itemBehaviorRegistry.canOpenModeCommandPalette(mode);
 }
 
 function refreshCommandPalette(): void {
@@ -2937,6 +2951,7 @@ function handleModeInput(input: ModeInput): void {
       helpView: ({ code: currentCode }) => handleHelpViewModeInput(currentCode),
       listUsers: ({ code: currentCode, key: currentKey }) => handleListModeInput(currentCode, currentKey),
       listItems: ({ code: currentCode, key: currentKey }) => handleListItemsModeInput(currentCode, currentKey),
+      listLandmarks: ({ code: currentCode, key: currentKey }) => landmarkList.handleInput(currentCode, currentKey),
       addItem: ({ code: currentCode, key: currentKey }) => handleAddItemModeInput(currentCode, currentKey),
       selectItem: ({ code: currentCode, key: currentKey }) => handleSelectItemModeInput(currentCode, currentKey),
       itemManageOptions: ({ code: currentCode, key: currentKey }) => handleItemManageOptionsModeInput(currentCode, currentKey),

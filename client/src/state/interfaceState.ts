@@ -14,6 +14,7 @@ export type GameMode =
   | 'soundLibrary'
   | 'listUsers'
   | 'listItems'
+  | 'listLandmarks'
   | 'addItem'
   | 'selectItem'
   | 'itemProperties'

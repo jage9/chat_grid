@@ -579,7 +579,9 @@ platform name. `locate_result.target.description` uses the same formatter.
 incline and elevator nearest first from the requester, by three-dimensional distance to
 the nearest point of the actual geometry (a door's own wall edge, an elevator's nearest
 served stop), then case-folded name, kind and id. Each entry's `landmark` names its kind,
-`parent` names a door's wall, and its position is that nearest point; `app/landmarks.py` owns the order.
+`parent` names a door's wall, `editable` says whether the requester's World Builder can
+open that kind, and its position is that nearest point. `R` and `Shift+R`
+(`locateNearestLandmark`, `listLandmarks`, offered when any structure exists) use it; `app/landmarks.py` owns the order.
 Clients retain local voice gain/mute indicators and locator audio rendering.
 
 Nearby `item_actions_result` replies include explicit `itemOrder` and an optional
