@@ -54,15 +54,18 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - To message one online user, type `/msg Alex Hello` in chat, or press the apostrophe key during play and type `Alex Hello`. In chat, `'Alex Hello` works too. Match the full displayed nickname, ignoring case. Quote a name with spaces, for example `/msg "Alex Lee" Hello`. Inside a quoted name, use `\"` for a literal quote and `\\` for a literal backslash. Unquoted names are read literally.
 - The user's **Actions** menu offers **Mute voice for me** (or **Unmute voice for me**), **Teleport**, and, when you have chat permission, **Send private message**. In the message field, Enter sends and Escape cancels. On touch, use the same action and the native text field.
 - A delivered private message plays a distinct sound. The sender hears “Private to” and the recipient hears “Private from.” Use the ordinary chat history keys to review either line.
-- Chat and system lines go to their own chat log, so a screen reader reads each one in turn and a new line does not cut off the last. Menu, movement and refusal feedback stays in the status line.
+- Messages and status feedback share four review buffers. **All** contains every message, **Public** contains public chat and chat actions, **Private** contains private messages, and **System** contains world messages, connection notices, menu feedback and readouts. Each buffer retains up to 10,000 messages for the current session. Incoming messages use polite speech, while deliberate interactions can interrupt speech. The visible history follows new messages until you scroll up, page back, or review an older entry. Return to the latest messages to resume following. Incoming messages still update the status and are announced while you review.
 - In chat, commands are supported when `/` is the first character:
   - `/me <action>`: Send action text without `name:`
   - `/up`: Show server uptime (self only)
   - `/version`: Show server version (self only)
   - `/motd`: Read the current message of the day (self only)
 - `Shift+Z`: Open Administration. Choose **Grid settings** if your role has **Manage server settings**. Up/Down selects a property, Space reads its help, and Enter edits it. Enter saves and Escape backs out. For **Start square**, type three signed integers separated by commas, such as `-3, 12, 40`. The square must be on a platform at that elevation. Grid title and description appear before login. The message of the day appears after login.
-- `,` / `.`: Previous/next message
-- `<` / `>`: First/last message
+- `,` / `.`: Previous/next message in the selected buffer
+- `Shift+,` / `Shift+.`: First/last message in the selected buffer
+- `[` / `]`: Previous/next buffer
+- `Shift+[` / `Shift+]`: First/last buffer
+- Message review, buffer selection and master volume (`=`, `-`, Numpad Add/Subtract) also work while grid menus, chooser lists and editor lists are open. They preserve the open screen and its selection. These shortcuts require grid focus and pause during text or numeric entry, composition and native dialogs. Browser modifier shortcuts keep their usual behavior. Other gameplay shortcuts retain their existing mode scope.
 
 ### Items
 - `H`: Inventory: list the items you hold, with stack sizes, or hear that you hold nothing. Arrows and first letters move through the list, and `Enter` or the context menu opens the selected item's actions, such as Use, Inspect, Edit, Rules, Drop, Hand and Delete. A dropped, handed or used-up item leaves the list while it is open. `Escape` closes it.
@@ -196,7 +199,7 @@ Applies to effect select, user/item list modes, item selection, item property li
 
 ## Command Palette
 
-Opening the normal grid command list requests current rows from the server. The grid supplies their ordering, labels, shortcuts and Space help using current permissions and world targets. Clients report their supported commands and local help/history availability. Escape can dismiss a pending menu, and a late response cannot reopen it. Actions continue to recheck their world rules when selected.
+Opening the normal grid command list requests current rows from the server. The grid supplies their ordering, labels, shortcuts and Space help using current permissions and world targets. Clients report their supported commands and local help availability. Escape can dismiss a pending menu, and a late response cannot reopen it. Actions continue to recheck their world rules when selected.
 
 - Available in `normal` mode and `pianoUse` mode
 - With the grid focused, `Shift+K`, `Applications`, or `Shift+F10` opens the ChatGrid palette without showing the browser's context menu.

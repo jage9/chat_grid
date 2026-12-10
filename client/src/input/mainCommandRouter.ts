@@ -51,6 +51,10 @@ export type MainModeCommand =
   | 'chatNext'
   | 'chatFirst'
   | 'chatLast'
+  | 'bufferPrevious'
+  | 'bufferNext'
+  | 'bufferFirst'
+  | 'bufferLast'
   | 'escape';
 
 export const climbCommand = { up: 'climbUp', down: 'climbDown' } as const;
@@ -91,6 +95,20 @@ export function resolveMainModeCommand(code: string, shiftKey: boolean): MainMod
   if (code === 'KeyW') return shiftKey ? 'openWorldBuilder' : null;
   if (code === 'Comma') return shiftKey ? 'chatFirst' : 'chatPrev';
   if (code === 'Period') return shiftKey ? 'chatLast' : 'chatNext';
+  if (code === 'BracketLeft') return shiftKey ? 'bufferFirst' : 'bufferPrevious';
+  if (code === 'BracketRight') return shiftKey ? 'bufferLast' : 'bufferNext';
   if (code === 'Escape') return shiftKey ? null : 'escape';
   return null;
+}
+
+/** Commands explicitly available in every grid mode without active text entry. */
+const GLOBAL_COMMANDS: ReadonlySet<MainModeCommand> = new Set([
+  'chatPrev', 'chatNext', 'chatFirst', 'chatLast',
+  'bufferPrevious', 'bufferNext', 'bufferFirst', 'bufferLast',
+  'masterVolumeUp', 'masterVolumeDown',
+]);
+
+export function resolveGlobalCommand(code: string, shiftKey: boolean): MainModeCommand | null {
+  const command = resolveMainModeCommand(code, shiftKey);
+  return command !== null && GLOBAL_COMMANDS.has(command) ? command : null;
 }

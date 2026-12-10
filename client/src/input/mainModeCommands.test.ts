@@ -28,17 +28,17 @@ describe('server normal command projection', () => {
     const send = vi.fn((_packet: Extract<OutgoingMessage, { type: 'command_menu' }>) => true);
     const accept = vi.fn();
     const menu = createMainCommandMenu(send);
-    menu.open({mainHelpAvailable:true,chatMessageCount:false}, accept);
+    menu.open({mainHelpAvailable:true}, accept);
     const first = send.mock.calls[0][0];
-    expect(first).toMatchObject({supportedIds:SUPPORTED_MAIN_COMMANDS,localFacts:{mainHelpAvailable:true,chatMessageCount:false}});
-    menu.open({mainHelpAvailable:true,chatMessageCount:true}, accept);
+    expect(first).toMatchObject({supportedIds:SUPPORTED_MAIN_COMMANDS,localFacts:{mainHelpAvailable:true}});
+    menu.open({mainHelpAvailable:true}, accept);
     const second = send.mock.calls[1][0];
     menu.result({type:'command_menu_result',requestId:first.requestId,actions:commands});
     expect(menu.pending).toBe(true);
     expect(accept).not.toHaveBeenCalled();
     menu.result({type:'command_menu_result',requestId:second.requestId,actions:[]});
     expect(accept).toHaveBeenCalledExactlyOnceWith([]);
-    menu.open({mainHelpAvailable:true,chatMessageCount:true}, accept);
+    menu.open({mainHelpAvailable:true}, accept);
     menu.cancel();
     menu.result({type:'command_menu_result',requestId:send.mock.lastCall![0].requestId,actions:commands});
     expect(accept).toHaveBeenCalledTimes(1);
@@ -48,7 +48,7 @@ describe('server normal command projection', () => {
     const codes = [
       ...Array.from({length:26},(_,i)=>`Key${String.fromCharCode(65+i)}`),
       ...Array.from({length:10},(_,i)=>`Digit${i}`),
-      'Enter','Escape','Slash','Quote','Comma','Period','Equal','Minus','NumpadAdd','NumpadSubtract',
+      'Enter','Escape','Slash','Quote','Comma','Period','BracketLeft','BracketRight','Equal','Minus','NumpadAdd','NumpadSubtract',
     ];
     const routed = new Set(codes.flatMap(code=>[false,true].map(shift=>resolveMainModeCommand(code,shift)).filter(command=>command!==null)));
     expect(new Set(SUPPORTED_MAIN_COMMANDS)).toEqual(new Set([...routed,'chooseElevatorFloor','climbUp','climbDown']));

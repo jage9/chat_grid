@@ -11,7 +11,7 @@ it.each([
   ['Shift+K', 'KeyK', true],
   ['right-click', '', false],
 ] as const)('opens the selected effect commands through %s and preserves selection', (_name, code, shiftKey) => {
-  document.body.innerHTML = '<canvas tabindex="0"></canvas><div></div><button></button><dialog></dialog>';
+  document.body.innerHTML = '<canvas tabindex="0"></canvas><div class="hidden"></div><button></button><dialog></dialog>';
   const canvas = document.querySelector('canvas')!;
   const state = new InterfaceState();
   state.mode = 'effectSelect';
@@ -42,7 +42,7 @@ it.each([
     ui: state, isRunning: () => true, canOpenCommandPaletteInMode: mode => mode === 'effectSelect' || mode === 'commandPalette', openCommandPalette,
     onPointerContextMenu: event => { event.preventDefault(); openCommandPalette(); },
     handleModeInput: input => editor.key(input.code, input.key, input.shiftKey, input.ctrlKey),
-    isTextEditingMode: () => false, closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
+    getTextEntry: editor.getTextEntry, closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
     getModeKeyUpTarget: () => null, onModeKeyUp: vi.fn(), onReleaseAllKeys: vi.fn(), pasteIntoActiveTextInput: () => false,
     updateStatus: status, setReplaceTextOnNextType: vi.fn(),
   });

@@ -106,7 +106,6 @@ def test_client_facts_cannot_invent_world_permissions_or_targets(world):
         hasEditableItemTarget=True,
         voiceSendAllowed=True,
         mainHelpAvailable=True,
-        chatMessageCount=True,
     )
     assert not available.intersection(
         {
@@ -121,6 +120,18 @@ def test_client_facts_cannot_invent_world_permissions_or_targets(world):
     )
     assert {"openHelp", "chatFirst"} <= available
     assert "openHelp" not in ids(world, actor)
+    review = {
+        "chatPrev",
+        "chatNext",
+        "chatFirst",
+        "chatLast",
+        "bufferPrevious",
+        "bufferNext",
+        "bufferFirst",
+        "bufferLast",
+    }
+    assert review <= ids(world, actor)
+    assert all(command_access(world.server, actor)[key] is True for key in review)
 
 
 def test_grid_settings_grant_offers_the_admin_menu_without_user_management(world):

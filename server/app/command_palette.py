@@ -108,7 +108,7 @@ def project(
     actor: "ClientConnection",
     request: CommandMenuRequestPacket,
 ) -> CommandMenuResultPacket:
-    """Trust only local help/history facts, and filter to the client's supported actions."""
+    """Trust only local help availability, and filter to the client's supported actions."""
     items = tuple(server.items.values())
     near = nearby_items(items, actor, on_incline=server.item_runtime.on_incline(actor))
     near_actions = {
@@ -121,7 +121,6 @@ def project(
     access = command_access(server, actor)
     facts = {
         "mainHelpAvailable": request.localFacts.get("mainHelpAvailable", False),
-        "chatMessageCount": request.localFacts.get("chatMessageCount", False),
         "userCount": has_other_users,
         "listedItemCount": any(locatable_items(actor, items)),
         "landmarkCount": any(landmark_entities(server)),

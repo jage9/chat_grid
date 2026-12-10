@@ -1,0 +1,231 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAnnouncements } from "./announcements";
+
+describe("player announcements", () => {
+  beforeEach(() => { vi.useFakeTimers(); document.body.replaceChildren(); });
+  afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
+
+  function setup() {
+    const status = document.createElement("div");
+    const history = document.createElement("section");
+    status.setAttribute("role", "status");
+    document.body.append(status, history);
+    return { ...createAnnouncements({ status, history }), status, history };
+  }
+
+  it("records public, private and ordinary feedback in All and one category, speaking once", () => {
+    const app = setup();
+    const speak = vi.spyOn(app.manager.speech!, "speak");
+    app.announce("Mira: Hello", { category: "public", interrupt: false });
+    app.announce("Private message", { category: "private", interrupt: false });
+    app.announce("Volume 50 percent");
+    expect(app.manager.getBuffer("All")!.items.map(item => item.text)).toEqual(["Mira: Hello", "Private message", "Volume 50 percent"]);
+    expect(app.manager.getBuffer("Public")!.items.map(item => item.text)).toEqual(["Mira: Hello"]);
+    expect(app.manager.getBuffer("Private")!.items.map(item => item.text)).toEqual(["Private message"]);
+    expect(app.manager.getBuffer("System")!.items.map(item => item.text)).toEqual(["Volume 50 percent"]);
+    expect(speak.mock.calls).toEqual([["Mira: Hello", false], ["Private message", false], ["Volume 50 percent", true]]);
+    expect(app.status.textContent).toBe("Volume 50 percent");
+    expect(app.status.hasAttribute("role")).toBe(false);
+    expect(app.history.textContent).toContain("Mira: Hello");
+    expect(app.history.getAttribute("aria-live")).toBe("off");
+  });
+
+  it("uses library review without recording it, preserving a cursor as new messages arrive", () => {
+    const app = setup();
+    app.announce("first");
+    app.announce("second");
+    app.review("first");
+    app.announce("third");
+    expect(app.manager.current!.current!.text).toBe("first");
+    expect(app.history.querySelector("ol")!.textContent).not.toContain("third");
+    app.review("next");
+    expect(app.manager.current!.current!.text).toBe("second");
+    app.selectBuffer("next");
+    expect(document.querySelector("#chgrid-speech-assertive")!.textContent).toBe("Public: 0 items");
+    app.review("next");
+    expect(document.querySelector("#chgrid-speech-assertive")!.textContent).toBe("Public: no items");
+    expect(app.manager.getBuffer("All")!.length).toBe(3);
+  });
+
+  it("sets the retention limit on every buffer and retains the reviewed item during eviction", () => {
+    const app = setup();
+    expect(app.manager.buffers.map(buffer => buffer.maxItems)).toEqual([10_000, 10_000, 10_000, 10_000]);
+    for (let index = 0; index < 10_000; index++) {
+      app.manager.addItem("All", `retained ${index}`, { silent: true });
+      app.manager.addItem("System", `retained ${index}`, { silent: true });
+    }
+    app.announce("overflow");
+    expect(app.manager.getBuffer("All")!.length).toBe(10_000);
+    expect(app.manager.getBuffer("System")!.length).toBe(10_000);
+    expect(app.manager.getBuffer("All")!.items[0].text).toBe("retained 1");
+    app.reset();
+    for (const buffer of app.manager.buffers) buffer.maxItems = 2;
+    app.announce("first");
+    app.announce("second");
+    app.review("last");
+    app.announce("third");
+    expect(app.manager.current!.items.map(item => item.text)).toEqual(["second", "third"]);
+    expect(app.manager.current!.current!.text).toBe("second");
+    app.reset();
+    expect(app.manager.buffers.every(buffer => buffer.length === 0 && buffer.position === -1)).toBe(true);
+    expect(app.manager.current!.name).toBe("All");
+    expect(app.status.textContent).toBe("");
+    expect(app.history.querySelectorAll("li")).toHaveLength(0);
+  });
+
+  it("windows visible history and allows older retained messages to be viewed", () => {
+    const app = setup();
+    for (let index = 0; index < 205; index++) app.announce(`message ${index}`);
+    expect(app.history.querySelectorAll("li")).toHaveLength(100);
+    expect(app.history.querySelector("ol")!.textContent).not.toContain("message 0");
+    app.history.querySelector<HTMLButtonElement>("button")!.click();
+    expect(app.history.querySelector("ol")!.textContent).toContain("message 5");
+    app.review("first");
+    expect(app.history.querySelector("ol")!.textContent).toContain("message 0");
+    expect(app.manager.current!.length).toBe(205);
+  });
+
+  it("normalizes message whitespace and ignores empty announcements", () => {
+    const app = setup();
+    const speak = vi.spyOn(app.manager.speech!, "speak");
+    app.announce("  Hello\n  world\t ");
+    app.announce(" \n\t ");
+    expect(app.manager.current!.items.map(item => item.text)).toEqual(["Hello world"]);
+    expect(app.status.textContent).toBe("Hello world");
+    expect(speak.mock.calls).toEqual([["Hello world", true]]);
+  });
+
+  it("reuses visible rows and reveals incoming and reviewed messages without moving focus", () => {
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scroll });
+    try {
+      const app = setup();
+      const grid = document.createElement("button");
+      document.body.append(grid);
+      grid.focus();
+      app.announce("first");
+      const first = app.history.querySelector("li")!;
+      app.announce("second");
+      expect(app.history.querySelector("li")).toBe(first);
+      expect(scroll.mock.instances.at(-1)).toBe(app.history.querySelector("li:last-child"));
+      for (let index = 0; index < 105; index++) app.announce(`extra ${index}`);
+      app.review("first");
+      const reviewed = app.history.querySelector('[aria-current="true"]');
+      expect(reviewed?.textContent).toContain("first");
+      expect(scroll.mock.instances.at(-1)).toBe(reviewed);
+      app.announce("latest");
+      expect(app.history.querySelector('[aria-current="true"]')).toBe(reviewed);
+      expect(scroll.mock.instances.at(-1)).toBe(reviewed);
+      app.review("last");
+      expect(app.history.querySelector("li:last-child")?.textContent).toContain("latest");
+      expect(scroll.mock.instances.at(-1)).toBe(app.history.querySelector("li:last-child"));
+      expect(document.activeElement).toBe(grid);
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
+  });
+
+  it("keeps an older page through incoming messages and eviction, then resumes following latest", () => {
+    const app = setup();
+    for (const buffer of app.manager.buffers) buffer.maxItems = 205;
+    for (let index = 0; index < 205; index++) app.announce(`message ${index}`);
+    const [older, newer] = app.history.querySelectorAll("button");
+    older.click();
+    const last = app.history.querySelector("li:last-child");
+    app.announce("message 205");
+    expect(app.history.querySelector("li:last-child")).toBe(last);
+    expect(last?.textContent).toContain("message 104");
+    expect(app.history.querySelector('[aria-label="History position"]')?.textContent).toContain("Messages 5–104 of 205");
+    newer.click();
+    newer.click();
+    app.announce("message 206");
+    expect(app.history.querySelector("li:last-child")?.textContent).toContain("message 206");
+  });
+
+  it("preserves the reviewed item across an eviction and offers an explicit return to latest", () => {
+    const app = setup();
+    for (const buffer of app.manager.buffers) buffer.maxItems = 105;
+    for (let index = 0; index < 105; index++) app.announce(`message ${index}`);
+    app.review("first");
+    app.review("next");
+    const reviewed = app.history.querySelector('[aria-current="true"]');
+    app.announce("message 105");
+    expect(app.history.querySelector('[aria-current="true"]')).toBe(reviewed);
+    expect(reviewed?.textContent).toContain("message 1");
+    expect(app.history.querySelector("li:last-child")?.textContent).toContain("message 99");
+    app.history.querySelectorAll("button")[1].click();
+    app.announce("message 106");
+    expect(app.history.querySelector("li:last-child")?.textContent).toContain("message 106");
+    app.reset();
+    expect(app.history.querySelector('[aria-label="History position"]')?.textContent).toBe("All. No messages.");
+  });
+
+  it("pauses following while the visible list is scrolled up and resumes at the bottom", () => {
+    const app = setup();
+    app.announce("first");
+    app.announce("second");
+    const list = app.history.querySelector("ol")!;
+    Object.defineProperties(list, { scrollHeight: { value: 200 }, clientHeight: { value: 100 } });
+    list.scrollTop = 50;
+    list.dispatchEvent(new Event("scroll"));
+    app.announce("third");
+    expect(list.textContent).not.toContain("third");
+    expect(list.scrollTop).toBe(50);
+    list.scrollTop = 100;
+    list.dispatchEvent(new Event("scroll"));
+    expect(list.textContent).toContain("third");
+    app.announce("fourth");
+    expect(list.textContent).toContain("fourth");
+  });
+
+  it("keeps a deliberately older page when scrolling to its bottom", () => {
+    const app = setup();
+    for (let index = 0; index < 305; index++) app.announce(`message ${index}`);
+    app.history.querySelector("button")!.click();
+    const list = app.history.querySelector("ol")!;
+    Object.defineProperties(list, { scrollHeight: { value: 200 }, clientHeight: { value: 100 } });
+    list.scrollTop = 100;
+    list.dispatchEvent(new Event("scroll"));
+    app.announce("newest");
+    expect(list.querySelector("li:last-child")?.textContent).toContain("message 204");
+  });
+
+  it("preserves the visible row's position when eviction removes a row above it", () => {
+    const app = setup();
+    for (const buffer of app.manager.buffers) buffer.maxItems = 105;
+    for (let index = 0; index < 105; index++) app.announce(`message ${index}`);
+    app.review("first");
+    const list = app.history.querySelector("ol")!;
+    Object.defineProperties(list, { clientHeight: { value: 100 }, scrollHeight: { value: 2000 } });
+    for (const row of list.children) {
+      vi.spyOn(row, "getBoundingClientRect").mockImplementation(() => {
+        const top = Array.from(list.children).indexOf(row) * 20 - list.scrollTop;
+        return { top, bottom: top + 20 } as DOMRect;
+      });
+    }
+    list.scrollTop = 50;
+    list.dispatchEvent(new Event("scroll"));
+    const visible = list.children[2];
+    const before = visible.getBoundingClientRect().top;
+    app.announce("message 105");
+    expect(visible.getBoundingClientRect().top).toBe(before);
+  });
+
+  it("leaves the selected category's view alone when another category receives a message", () => {
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scroll });
+    try {
+      const app = setup();
+      app.announce("public message", { category: "public" });
+      app.selectBuffer("next");
+      const before = scroll.mock.calls.length;
+      app.announce("private message", { category: "private" });
+      expect(scroll).toHaveBeenCalledTimes(before);
+      expect(app.history.querySelector("ol")!.textContent).toContain("public message");
+      expect(app.history.querySelector("ol")!.textContent).not.toContain("private message");
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
+  });
+});

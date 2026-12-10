@@ -1,6 +1,6 @@
 import { createCoordinateEditor } from './input/coordinateEditor';
 import { createLandmarkList } from './input/landmarkList';
-import { createChatLog } from './ui/chatLog';
+import { createAnnouncements, type MessageCategory, type ReviewDirection } from './announcements';
 import { configureSourceOutputLayers, refreshSourceOutputLayers } from './audio/sourceOutput';
 import { createAudioLayerPreferences } from './audio/audioLayerPreferences';
 import { configureSourceEnvironments, type EnvironmentSelection } from './audio/environmentGraph';
@@ -41,7 +41,7 @@ import { createCommandText } from './input/commandText';
 import { createCommandComposeController } from './input/commandComposeController';
 import { createDeviceSettingsDialog } from './input/deviceSettingsDialog';
 import { createMicrophoneGainEditor } from './input/microphoneGainEditor';
-import { climbCommand, resolveMainModeCommand, type MainModeCommand } from './input/mainCommandRouter';
+import { climbCommand, resolveGlobalCommand, resolveMainModeCommand, type MainModeCommand } from './input/mainCommandRouter';
 import { dispatchModeInput } from './input/modeDispatcher';
 import { createAdminController } from './input/adminController';
 import { createGridSettingsController } from './input/gridSettingsController';
@@ -259,7 +259,7 @@ const dom: Dom = {
   mobileTextSubmit: requiredById('mobileTextSubmit'),
   mobileTextCancel: requiredById('mobileTextCancel'),
 };
-const chatLog = createChatLog(dom.chatLog);
+const announcements = createAnnouncements({ status: dom.status, history: dom.chatLog });
 
 type ChangelogSection = {
   date: string;
@@ -340,14 +340,8 @@ const voiceMutes = new VoiceMutePreferences(settings);
 let worldGridSize = GRID_SIZE;
 let movementTickMs = MOVE_COOLDOWN_MS;
 let movementPolicy: MovementPolicy | null = null;
-let statusTimeout: number | null = null;
-let lastAnnouncementText = '';
-let lastAnnouncementAt = 0;
-let chatHistoryGeneration = 0;
 let activeGridName = DEFAULT_GRID_NAME;
 let receivedGridBranding = false;
-const messageBuffer: string[] = [];
-let messageCursor = -1;
 const worldAcousticStore = new WorldAcousticStore();
 const environmentProfiles = new EnvironmentProfiles();
 const voiceEnvironmentIds = new Map<string, EnvironmentSelection>();
@@ -424,7 +418,6 @@ function requestNormalCommands(ready: () => void): boolean {
   if (!owner) return false;
   return mainCommandMenu.open({
     mainHelpAvailable: mainHelpViewerLines.length > 0,
-    chatMessageCount: messageBuffer.length > 0,
   }, rows => {
     if (!state.session.running || state.player.id !== owner || ui.mode !== mode) return;
     mainCommandRows = rows;
@@ -688,14 +681,8 @@ const authController = createAuthController({
   pushChatMessage,
   clearChatHistory: () => {
     commandCompose.reset();
-    messageBuffer.length = 0;
-    messageCursor = -1;
-    chatHistoryGeneration += 1;
-    lastAnnouncementText = '';
-    lastAnnouncementAt = 0;
     ui.setDraft('');
-    dom.status.textContent = '';
-    chatLog.reset();
+    announcements.reset();
   },
   onServerAdminMenuActions: (actions) => {
     // Grid settings closes itself first so a withdrawn grant is announced
@@ -992,40 +979,14 @@ async function loadChangelog(): Promise<void> {
   }
 }
 
-/** Announces status text via ARIA with brief de-duplication and auto-clear timing. */
+/** Presents feedback for a player-initiated interaction. */
 function updateStatus(message: string): void {
-  if (!state.session.running) {
-    return;
-  }
-  const normalized = String(message)
-    .replace(/\s*\n+\s*/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-  const now = performance.now();
-  if (normalized && normalized === lastAnnouncementText && now - lastAnnouncementAt < 300) {
-    return;
-  }
-  lastAnnouncementText = normalized;
-  lastAnnouncementAt = now;
-
-  if (statusTimeout !== null) {
-    window.clearTimeout(statusTimeout);
-  }
-  dom.status.textContent = '';
-  const generation = chatHistoryGeneration;
-  requestAnimationFrame(() => {
-    if (generation === chatHistoryGeneration) dom.status.textContent = normalized;
-  });
-  statusTimeout = window.setTimeout(() => {
-    if (dom.status.textContent === normalized) {
-      dom.status.textContent = '';
-    }
-  }, 4000);
+  if (state.session.running) announcements.announce(message);
 }
 
-/** Updates persistent connection/update status shown under the page heading. */
 function setConnectionStatus(message: string): void {
-  dom.connectionStatus.textContent = String(message).trim();
+  dom.connectionStatus.textContent = message.trim();
+  if (message.trim()) announcements.announce(message, { interrupt: false });
 }
 
 /** Enables/disables the connect button based on state and nickname validity. */
@@ -1174,28 +1135,15 @@ function isVersionReloadedSession(): boolean {
   return Boolean(APP_VERSION) && params.get('v') === APP_VERSION && params.has('t');
 }
 
-/** Appends a chat/system line to the bounded status history buffer. */
-function recordChatMessage(message: string): void {
-  messageBuffer.push(message);
-  if (messageBuffer.length > 300) {
-    messageBuffer.shift();
-  }
-  messageCursor = messageBuffer.length - 1;
+/** Queues unsolicited messages without interrupting the current announcement. */
+function pushChatMessage(message: string, category: MessageCategory = 'system'): void {
+  announcements.announce(message, { category, interrupt: false });
 }
 
-/** Records a chat or system line and adds it to the chat log, where it is read in turn. */
-function pushChatMessage(message: string): void {
-  recordChatMessage(message);
-  if (!state.session.running) return;
-  const normalized = String(message).replace(/\s*\n+\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
-  if (normalized) chatLog.append(normalized);
-}
-
-/** The persistent connection status is already a live region. */
 function reportConnectionStatus(message: string, motd?: string): void {
-  recordChatMessage(message);
-  if (motd) recordChatMessage(motd);
-  setConnectionStatus(motd ? `${message}\n${motd}` : message);
+  pushChatMessage(message);
+  if (motd) pushChatMessage(motd);
+  dom.connectionStatus.textContent = motd ? `${message}\n${motd}` : message;
 }
 
 /** Classifies a system chat line into a corresponding notification sound, when applicable. */
@@ -1237,32 +1185,12 @@ function resolveIncomingSoundUrl(url: string): string {
   return raw;
 }
 
-/** Navigates buffered chat lines and speaks the selected entry. */
-function navigateChatBuffer(target: 'prev' | 'next' | 'first' | 'last'): void {
-  if (messageBuffer.length === 0) {
-    updateStatus('No chat messages.');
-    audio.sfxUiCancel();
-    return;
-  }
-
-  if (target === 'first') {
-    messageCursor = 0;
-  } else if (target === 'last') {
-    messageCursor = messageBuffer.length - 1;
-  } else if (target === 'prev') {
-    messageCursor = Math.max(0, messageCursor - 1);
-  } else if (target === 'next') {
-    messageCursor = Math.min(messageBuffer.length - 1, messageCursor + 1);
-  }
-
-  updateStatus(messageBuffer[messageCursor]);
-  if (target === 'prev' || target === 'next') {
-    const atStart = messageCursor === 0;
-    const atEnd = messageCursor === messageBuffer.length - 1;
-    if (atStart || atEnd) {
-      audio.sfxUiBlip();
-    }
-  }
+function navigateChatBuffer(direction: ReviewDirection): void {
+  announcements.review(direction);
+  const buffer = announcements.manager.current!;
+  if (!buffer.length) audio.sfxUiCancel();
+  else if ((direction === 'previous' || direction === 'next')
+    && (buffer.position === 0 || buffer.position === buffer.length - 1)) audio.sfxUiBlip();
 }
 
 /** Updates compact input/output device summary labels in the pre-connect UI. */
@@ -1323,66 +1251,18 @@ function secondaryUseItem(item: WorldItem): void {
   signaling.send({ type: 'item_secondary_use', itemId: item.id });
 }
 
-/** Returns the active text-input max length for the current UI mode, if applicable. */
-function textInputMaxLengthForMode(mode: typeof ui.mode): number | null {
-  if (mode === 'coordinateAxisEdit') return coordinateEditor.getTextEntry()?.maxLength ?? null;
-  const itemTextEntry = itemBehaviorRegistry.getTextEntry();
-  if (itemTextEntry && mode === ui.mode) return itemTextEntry.maxLength;
-  if (mode === 'doorSettingsEdit' && !doorControls.isSecretSettingsEdit()) return doorControls.getSettingsTextEntry()?.maxLength ?? null;
-  if (mode === 'nickname' || mode === 'chat') return commandCompose.getTextEntry()?.maxLength ?? null;
-  if (mode === 'itemPropertyEdit') {
-    return itemPropertyEditor.getTextEntry()?.maxLength ?? null;
-  }
-  if (mode === 'micGainEdit') return microphoneGain.getTextEntry()?.maxLength ?? null;
-  if (mode === 'effectSelect') return effectEditor.getTextEntry()?.maxLength ?? null;
-  if (mode === 'soundLibrary') return soundLibrary.getTextEntry()?.maxLength ?? null;
-  if (mode === 'adminRoleNameEdit') return adminController.getRoleNameTextEntry()?.maxLength ?? null;
-  if (mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry()?.maxLength ?? null;
-  if (mode === 'checkpointLabel') return worldBuilderController.getEditingCheckpointMaxLength();
-  const draftEditor = worldBuilderController.draftTextEditor(mode);
-  if (draftEditor) return draftEditor.getEditingMaxLength();
-  if (mode === 'worldBuilderPlatformEdit') return worldBuilderController.getEditingPlatformMaxLength();
-  if (mode === 'worldBuilderPropertyEdit') return worldBuilderController.getEditingWallMaxLength();
-  if (mode === 'worldBuilderAmbianceEdit') return worldBuilderController.getEditingAmbianceMaxLength();
-  if (mode === 'worldBuilderRegionEdit') return worldBuilderController.getEditingRegionMaxLength();
-  return null;
-}
-
 /** Applies pasted text into whichever mode currently owns the shared text edit buffer. */
 function pasteIntoActiveTextInput(raw: string): boolean {
-  const maxLength = textInputMaxLengthForMode(ui.mode);
-  if (maxLength === null) {
+  const entry = getActiveTextEntry();
+  if (!entry || entry.secret) {
     return false;
   }
-  const result = applyPastedText(raw, ui.nicknameInput, ui.cursorPos, maxLength, ui.replaceTextOnNextType);
+  const result = applyPastedText(raw, ui.nicknameInput, ui.cursorPos, entry.maxLength, ui.replaceTextOnNextType);
   if (!result.handled) return false;
   if (ui.mode === 'chat' && result.newString !== ui.nicknameInput) commandCompose.resetDelivery();
   ui.setDraft(result.newString, result.newCursorPos);
   ui.replaceTextOnNextType = result.replaceTextOnNextType;
   return true;
-}
-
-/** Whether the current mode uses the shared single-line text editing pipeline. */
-function isTextEditingMode(mode: typeof ui.mode): boolean {
-  return (
-    (mode === 'doorSettingsEdit' && !doorControls.isSecretSettingsEdit()) ||
-    mode === 'nickname' ||
-    mode === 'chat' ||
-    (mode === ui.mode && itemBehaviorRegistry.getTextEntry() !== null) ||
-    mode === 'coordinateAxisEdit' ||
-    mode === 'itemPropertyEdit' ||
-    mode === 'micGainEdit' ||
-    (mode === 'effectSelect' && effectEditor.getTextEntry() !== null) ||
-    (mode === 'soundLibrary' && soundLibrary.getTextEntry() !== null) ||
-    mode === 'adminRoleNameEdit' ||
-    mode === 'adminGridSettingsEdit' ||
-    mode === 'checkpointLabel' ||
-    mode === 'worldBuilderPropertyEdit' ||
-    mode === 'worldBuilderAmbianceEdit' ||
-    worldBuilderController.draftTextEditor(mode) !== undefined ||
-    mode === 'worldBuilderPlatformEdit' ||
-    mode === 'worldBuilderRegionEdit'
-  );
 }
 
 /** Applies keyboard edits to the shared text buffer and emits cursor/deletion speech hints. */
@@ -1966,8 +1846,6 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
     heartbeatAwaitingPong = false;
     if (message.clientSentAt < 0) return;
   }
-  let restartAnnouncement: string | null = null;
-  let connectedAnnouncement: string | null = null;
   let playSelfLoginSound = false;
   if (message.type === 'welcome') {
     if (!acceptWelcome(message, refreshClientIfVersionDiffers, () => signaling.send({ type: 'welcome_ready' }))) return;
@@ -1988,11 +1866,13 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
     // Name the web app's build too when it isn't the grid's release.
     const versions = APP_VERSION && APP_VERSION !== incomingServerVersion
       ? `Server version ${incomingServerVersion}, web app ${APP_VERSION}.` : `Version ${incomingServerVersion}.`;
-    connectedAnnouncement = `${reconnectInFlight ? 'Reconnected' : 'Connected'} to server. ${versions}`;
+    const connectedAnnouncement = `${reconnectInFlight ? 'Reconnected' : 'Connected'} to server. ${versions}`;
     playSelfLoginSound = !reconnectInFlight;
-    if (activeServerInstanceId && incomingInstanceId && activeServerInstanceId !== incomingInstanceId) {
-      restartAnnouncement = 'Server restarted.';
-    }
+    const restarted = activeServerInstanceId && incomingInstanceId && activeServerInstanceId !== incomingInstanceId;
+    if (restarted) audio.sfxUiConfirm();
+    // Present the welcome before the canvas accepts input or audio setup yields.
+    reportConnectionStatus(restarted ? `Server restarted. ${connectedAnnouncement}` : connectedAnnouncement,
+      playSelfLoginSound ? message.serverInfo?.motd : undefined);
     activeServerInstanceId = incomingInstanceId;
     startHeartbeat();
   }
@@ -2018,13 +1898,6 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
   if (message.type === 'region_upsert' || message.type === 'region_remove') worldBuilderController.reconcileRegions();
   worldBuilderController.noteWorldChange(message.type, message.type === 'elevator_upsert' ? message.elevator : undefined);
   applyConfiguredPeerListenGains();
-  if (restartAnnouncement) {
-    audio.sfxUiConfirm();
-  }
-  if (connectedAnnouncement) {
-    const motd = playSelfLoginSound && message.type === 'welcome' ? message.serverInfo?.motd : '';
-    reportConnectionStatus([restartAnnouncement, connectedAnnouncement].filter(Boolean).join(' '), motd);
-  }
 }
 
 /** Toggles local microphone track mute state. */
@@ -2431,7 +2304,11 @@ const mainModeCommandHandlers: Record<MainModeCommand, () => void> & Partial<Rec
   openPrivateChat: () => requestTextCommand('openPrivateChat'),
   openAdminMenu: openAdminMenuCommand,
   openWorldBuilder: openWorldBuilderCommand,
-  chatPrev: () => navigateChatBuffer('prev'),
+  bufferPrevious: () => announcements.selectBuffer('previous'),
+  bufferNext: () => announcements.selectBuffer('next'),
+  bufferFirst: () => announcements.selectBuffer('first'),
+  bufferLast: () => announcements.selectBuffer('last'),
+  chatPrev: () => navigateChatBuffer('previous'),
   chatNext: () => navigateChatBuffer('next'),
   chatFirst: () => navigateChatBuffer('first'),
   chatLast: () => navigateChatBuffer('last'),
@@ -2559,7 +2436,7 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = selec
 
 /** Variables the active text field offers, inserted at its cursor from the command menu. */
 function activeTextInserts(): Array<CommandDescriptor & { run: () => void }> {
-  const entry = getMobileTextEntry();
+  const entry = getActiveTextEntry();
   if (!entry?.inserts?.length) return [];
   return insertCommands(entry.inserts, insert => {
     insertAtCursor(ui, insert, entry.maxLength, { status: updateStatus, cancel: () => audio.sfxUiCancel(), setReplaceTextOnNextType });
@@ -2650,6 +2527,10 @@ function executeCommandPaletteSelection(): void {
 /** Handles command-mode keybindings while in main gameplay mode. */
 function executeGridCommand(command: MainPaletteCommand): void {
   commandText.cancel();
+  dispatchGridCommand(command);
+}
+
+function dispatchGridCommand(command: MainPaletteCommand): void {
   runGridCommand(state.session.commandAccess, command,
     mainModeCommandHandlers[command] ?? (() => itemBehaviorRegistry.runModeCommand('normal', command)),
     reason => { updateStatus(reason); audio.sfxUiCancel(); },
@@ -3053,7 +2934,7 @@ const deviceSettings = createDeviceSettingsDialog({
   populateDevices: () => mediaSession.populateAudioDevices(),
 });
 
-function getMobileTextEntry(): MobileTextEntry | null {
+function getActiveTextEntry(): MobileTextEntry | null {
   if (ui.mode === 'coordinateAxisEdit') return coordinateEditor.getTextEntry();
   const itemTextEntry = itemBehaviorRegistry.getTextEntry();
   if (itemTextEntry) return itemTextEntry;
@@ -3062,8 +2943,6 @@ function getMobileTextEntry(): MobileTextEntry | null {
   if (ui.mode === 'adminGridSettingsEdit') return gridSettingsController.getTextEntry();
   if (ui.mode === 'effectSelect') return effectEditor.getTextEntry();
   if (ui.mode === 'soundLibrary') return soundLibrary.getTextEntry();
-  const maxLength = textInputMaxLengthForMode(ui.mode);
-  if (maxLength === null) return null;
   if (ui.mode === 'chat' || ui.mode === 'nickname') return commandCompose.getTextEntry();
   if (ui.mode === 'micGainEdit') return microphoneGain.getTextEntry();
   if (ui.mode === 'itemPropertyEdit') {
@@ -3086,7 +2965,7 @@ function getMobileTextEntry(): MobileTextEntry | null {
   if (ui.mode === 'worldBuilderPropertyEdit') {
     return worldBuilderController.getWallTextEntry();
   }
-  return adminController.getRoleNameTextEntry();
+  return ui.mode === 'adminRoleNameEdit' ? adminController.getRoleNameTextEntry() : null;
 }
 
 function pressMobileDirection(code: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'): void {
@@ -3134,11 +3013,17 @@ setupKeyboardInputHandlers({
     mobileCommandDialog: dom.mobileCommandDialog,
     canvas: dom.canvas,
   },
-  isTextEditingMode,
+  getTextEntry: getActiveTextEntry,
   closeSettings: deviceSettings.close,
   hasBlockedArrowTeleport: (code, shiftKey) => Boolean((activeTeleport || teleportTransition.isActive())
     && (code.startsWith('Arrow') || (ui.mode === 'normal' && (CLIMBING_KEYS.has(code) || (!shiftKey && WALKING_LETTERS.has(code)))))),
   handleModeInput,
+  handleGlobalInput: ({ code, shiftKey }) => {
+    const command = resolveGlobalCommand(code, shiftKey);
+    if (!command) return false;
+    dispatchGridCommand(command);
+    return true;
+  },
   canOpenCommandPaletteInMode,
   openCommandPalette,
   onPointerContextMenu: openPointerItemMenu,
@@ -3203,7 +3088,7 @@ mobileControls = setupMobileControls({
   openChat: () => executeGridCommand('openChat'),
   focusGrid,
   toggleMute: () => executeGridCommand('toggleMute'),
-  getTextEntry: getMobileTextEntry,
+  getTextEntry: getActiveTextEntry,
   canFocusTextEntry: () => !deviceSettings.isOpen(),
   setTextEntry: (value, cursor) => {
     if (ui.mode === 'doorKeypad') {
@@ -3249,7 +3134,7 @@ authController.setupUiHandlers({
 authController.initializeUi();
 updateDeviceSummary();
 if (isVersionReloadedSession()) setConnectionStatus('Client updated, please reconnect.');
-void loadGridBranding(withBase('auth/session/branding'), dom.connectionStatus, applyGridName, () => !receivedGridBranding);
+void loadGridBranding(withBase('auth/session/branding'), dom.connectionStatus, applyGridName, setConnectionStatus, () => !receivedGridBranding);
 
 // Pointer item actions use the same command palette and confirmation controls as keyboard actions.
 function openPointerItemMenu(event: MouseEvent): void {

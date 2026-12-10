@@ -19,7 +19,7 @@ export const adminPassword = process.env.CHGRID_E2E_PASSWORD!;
 type Packet = { type: string } & Record<string, unknown>;
 
 /**
- * Records what a player hears through the status live region and the chat log, and what the page
+ * Records speech live-region deliveries and what the page
  * sends to the grid. Both are read from the outside; the app is not modified.
  */
 export async function watch(page: Page) {
@@ -34,15 +34,9 @@ export async function watch(page: Page) {
   await page.addInitScript(() => {
     const spoken: string[] = [];
     (window as unknown as { spoken: string[] }).spoken = spoken;
-    let last = '';
-    // The app clears the region before each announcement, so a repeat shows up as a new change.
     new MutationObserver(records => {
-      const text = document.querySelector('#status')?.textContent ?? '';
-      if (text !== last && text) spoken.push(text);
-      last = text;
-      // Each chat log entry is announced as it is added.
       for (const record of records) {
-        if ((record.target as Element).id !== 'chatLog') continue;
+        if (!['chgrid-speech-polite', 'chgrid-speech-assertive'].includes((record.target as Element).id)) continue;
         for (const node of record.addedNodes) if (node.textContent) spoken.push(node.textContent);
       }
     }).observe(document, { subtree: true, childList: true, characterData: true });
@@ -56,8 +50,8 @@ export async function watch(page: Page) {
 }
 
 export const status = (page: Page) => page.locator('#status');
-/** The newest chat or system line, the one shown on the page. */
-export const chatLine = (page: Page) => page.locator('#chatLog > p').last();
+/** The text of the newest visible buffered message, excluding its timestamp. */
+export const chatLine = (page: Page) => page.locator('#chatLog li > span').last();
 
 /** Logs in through the real form and waits for the grid to take keyboard focus. */
 export async function login(page: Page, username = 'tester', password = adminPassword) {

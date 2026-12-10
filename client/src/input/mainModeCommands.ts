@@ -39,7 +39,7 @@ export function createMainCommandMenu(send: (packet: Packet) => boolean) {
   return {
     get pending() { return pending !== null; },
     cancel() { pending = null; },
-    open(localFacts: { mainHelpAvailable: boolean; chatMessageCount: boolean }, accept: AcceptMenu): boolean {
+    open(localFacts: { mainHelpAvailable: boolean }, accept: AcceptMenu): boolean {
       pending = { id: `command-menu-${++sequence}`, accept };
       if (send({ type: 'command_menu', requestId: pending.id, supportedIds: SUPPORTED_MAIN_COMMANDS, localFacts })) return true;
       pending = null;

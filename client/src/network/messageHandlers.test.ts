@@ -466,7 +466,7 @@ it('adds one role promotion to history and plays the grid-requested notification
   });
   const message = 'River was promoted to editor.';
   await handler(incomingMessageSchema.parse({ type: 'chat_message', system: true, sound: 'notify', message }));
-  expect(pushChatMessage.mock.calls).toEqual([[message]]);
+  expect(pushChatMessage.mock.calls).toEqual([[message, 'system']]);
   expect(playSample.mock.calls).toEqual([['/sounds/notify.ogg', 1]]);
 });
 
@@ -474,9 +474,19 @@ describe('private message announcements', () => {
   it.each(['incoming', 'outgoing'] as const)('adds one labeled history line and private cue for %s delivery', async (direction) => {
     const { handler, pushChatMessage, playSample } = setupRemoteMovement();
     await handler(incomingMessageSchema.parse({ type: 'private_message', direction, peerNickname: 'Alex', message: 'secret' }));
-    expect(pushChatMessage.mock.calls).toEqual([[`Private ${direction === 'incoming' ? 'from' : 'to'} Alex: secret`]]);
+    expect(pushChatMessage.mock.calls).toEqual([[`Private ${direction === 'incoming' ? 'from' : 'to'} Alex: secret`, 'private']]);
     expect(playSample.mock.calls).toEqual([['/sounds/private.ogg', 1]]);
   });
+});
+
+it.each([
+  [{ type: 'chat_message', senderNickname: 'Alex', message: 'hello' }, 'Alex: hello', 'public'],
+  [{ type: 'chat_message', action: true, message: 'Alex waves.' }, 'Alex waves.', 'public'],
+  [{ type: 'chat_message', system: true, message: 'World saved.' }, 'World saved.', 'system'],
+] as const)('routes structured chat categories to the shared announcement entry', async (packet, text, category) => {
+  const { handler, pushChatMessage } = setupRemoteMovement();
+  await handler(incomingMessageSchema.parse(packet));
+  expect(pushChatMessage.mock.calls).toEqual([[text, category]]);
 });
 
 describe('remote account identity', () => {
