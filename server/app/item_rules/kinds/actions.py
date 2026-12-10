@@ -48,6 +48,10 @@ async def _create_item(ctx: RuleContext, args: Args) -> str | None:
     )
 
 
+async def _exchange(ctx: RuleContext, args: Args) -> str | None:
+    return await ctx.engine.exchange_items(ctx, args)
+
+
 async def _consume(ctx: RuleContext, args: Args) -> str | None:
     return await ctx.engine.consume_items(ctx, args, int(args["quantity"]))
 
@@ -500,6 +504,67 @@ KINDS = (
         ),
         describe=lambda args: f"consume {args['quantity']} of {describe_match(args)}",
         run=_consume,
+    ),
+    RuleKind(
+        kind="exchange",
+        role="action",
+        label="Exchange",
+        help=(
+            "Take a price from what the person holds and give them copies of a "
+            "product in one step, such as 15 tickets for a soda. They get the "
+            "product only if they pay, and pay only if they can receive it. "
+            "Otherwise nothing changes, they are told why, and the rule stops."
+        ),
+        needs_actor=True,
+        stops_rule=True,
+        fields=(
+            *match_fields("paid"),
+            {
+                "id": "price",
+                "label": "Price",
+                "tooltip": "How many matching units to take, counting each unit of a stack.",
+                "valueType": "number",
+                "range": {"min": 1, "max": MAX_COUNT, "step": 1},
+                "default": 1,
+            },
+            {
+                "id": "product",
+                "label": "Product",
+                "tooltip": (
+                    "The item to give copies of, which you must own. "
+                    "Choose from what you hold and the item list."
+                ),
+                "valueType": "text",
+                "choicesFrom": "items",
+                "maxLength": 64,
+                "default": "",
+            },
+            {
+                "id": "quantity",
+                "label": "Quantity",
+                "tooltip": f"How many copies of the product to give, up to {MAX_CREATED}.",
+                "valueType": "number",
+                "range": {"min": 1, "max": MAX_CREATED, "step": 1},
+                "default": 1,
+            },
+            {
+                "id": "destination",
+                "label": "Destination",
+                "tooltip": (
+                    "Inventory puts the product in the person's hands, and any that "
+                    "doesn't fit at their feet. The other choices set it down on "
+                    "the person's square or this item's square."
+                ),
+                "valueType": "list",
+                "options": ["inventory", "actor_square", "item_square"],
+                "default": "inventory",
+            },
+        ),
+        describe=lambda args: (
+            f"exchange {args['price']} of {describe_match(args)} "
+            f"for {args['quantity']} of the chosen product"
+        ),
+        run=_exchange,
     ),
     RuleKind(
         kind="teleport",
