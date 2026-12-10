@@ -23,11 +23,11 @@ from typing import TYPE_CHECKING, Any
 from .client import ClientConnection
 from .item_geometry import END_COORDINATES, move_item
 from .item_protection import locked
-from .item_rules.engine import PRESET_AUTHOR
-from .item_rules.holdings import matches
+from .item_rules.model import PRESET_AUTHOR
+from .item_rules.holdings import MAX_BATCH, matches
 import uuid
 
-from .item_stacks import stack_for
+from .item_stacks import stack_for, type_stacks
 from .item_type_handlers import get_item_type_handler
 from .protocol_models.items import ItemRemovePacket, WorldItem
 
@@ -201,7 +201,7 @@ class Inventory:
         )
         received = f"{quantity} {source.title}" if quantity > 1 else source.title
         # A stackable source issues one stack, joining one the person holds if it can.
-        stacked = source.stackable
+        stacked = source.stackable and type_stacks(source)
         try:
             probe = self.prepare_copy(
                 source, recipient, here, rule_author=KEEP_RULE_AUTHORS, carried=True
@@ -219,6 +219,11 @@ class Inventory:
                     )
                     return None
             objects = 1 if stacked else quantity
+            if objects > MAX_BATCH:
+                return (
+                    f"only a stackable {noun} can be given more than {MAX_BATCH} "
+                    "at a time."
+                )
             limit = runtime.host.max_items_per_user
             if self.owned(recipient.user_id, plan) + objects > limit:
                 return f"the recipient would own more than {limit} items."

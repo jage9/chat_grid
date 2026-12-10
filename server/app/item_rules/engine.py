@@ -17,7 +17,14 @@ from ..item_geometry import item_bounds, item_occupies_cell, list_item_point
 from ..item_text import MAX_RENDERED_LENGTH, render
 from ..items.destination_capability import format_destination, parse_destination
 from ..runtime_tasks import RuntimeTasks
-from .model import MAX_TEXT_VARIABLE, coerce, current_values, rule_parts
+from ..inventory import InventoryPlan
+from .model import (
+    MAX_TEXT_VARIABLE,
+    PRESET_AUTHOR,
+    coerce,
+    current_values,
+    rule_parts,
+)
 from .prompts import RulePrompts
 from .registry import RULE_KINDS, RuleContext
 from .selection import cycle
@@ -31,8 +38,6 @@ if TYPE_CHECKING:
     from ..world_gate import WorldMutationGate
 
 ITEM_BUDGET = 10
-# Rules that came with a preset, until someone saves an edit and becomes their author.
-PRESET_AUTHOR = "preset"
 STEP_TRIGGERS = frozenset({"stepped_on", "stepped_off", "came_in_range", "left_range"})
 RANGE_TRIGGERS = frozenset({"came_in_range", "left_range"})
 # Squares per side of an index chunk.
@@ -221,8 +226,6 @@ class RuleEngine:
         """Issue copies of a world item to the actor, telling them when none can be."""
         if ctx.actor is None or not self._live(ctx.actor):
             return "the person has left."
-        from ..inventory import InventoryPlan  # The inventory reads PRESET_AUTHOR.
-
         inventory = self.runtime.inventory
         plan = InventoryPlan()
         refusal = inventory.plan_issue(
@@ -246,8 +249,6 @@ class RuleEngine:
         """Take the price and give the product in one commit, or change nothing."""
         if ctx.actor is None or not self._live(ctx.actor):
             return "the person has left."
-        from ..inventory import InventoryPlan  # The inventory reads PRESET_AUTHOR.
-
         inventory = self.runtime.inventory
         plan = InventoryPlan()
         author = str(ctx.rule.get("authorId", ""))
@@ -280,8 +281,6 @@ class RuleEngine:
         """Take matching units from the actor on any trigger, all or nothing."""
         if ctx.actor is None or not self._live(ctx.actor):
             return "the person has left."
-        from ..inventory import InventoryPlan  # The inventory reads PRESET_AUTHOR.
-
         inventory = self.runtime.inventory
         plan = InventoryPlan()
         refusal = inventory.plan_take(
