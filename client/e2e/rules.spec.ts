@@ -406,8 +406,8 @@ test('Choose offers online people through the ordinary rule editor and prompt', 
   await builder.keyboard.press('Escape');
   await builder.keyboard.press('Enter');
   await expect(status(builder)).toHaveText(`Who do you choose? ${peerName}.`);
-  const question = app.received('item_interaction_result').findLast(packet =>
-    (packet.view as { id?: string } | undefined)?.id === 'rules.prompt.choose');
+  const question = app.received('item_interaction_result').filter(packet =>
+    (packet.view as { id?: string } | undefined)?.id === 'rules.prompt.choose').at(-1);
   const peerId = peerApp.received('welcome').at(-1)!.id;
   expect((question!.view as { rows: { id: string }[] }).rows).toMatchObject([{ id: `user:${peerId}` }]);
   await builder.keyboard.press('Enter');
