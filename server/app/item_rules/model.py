@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..choice_list import split_choices
 from ..property_controls import validate_field_value
-from .registry import RULE_KINDS
+from .registry import MAX_LABEL, RULE_KINDS
 
 if TYPE_CHECKING:
     from ..protocol_models.items import WorldItem
@@ -161,6 +161,10 @@ def _part(raw: object, role: str) -> dict[str, Any]:
             raise ValueError(f"{kind.label}: {exc}") from exc
     if role == "condition" and raw.get("negate"):
         part["negate"] = True
+    if role == "action" and (label := str(raw.get("label") or "").strip()):
+        if len(label) > MAX_LABEL:
+            raise ValueError(f"A label holds up to {MAX_LABEL} characters.")
+        part["label"] = label
     if role == "action" and (conditions := raw.get("conditions")):
         # A flat list checked just before this action; conditions hold no conditions.
         if not isinstance(conditions, list) or len(conditions) > MAX_ACTION_CONDITIONS:
@@ -169,6 +173,19 @@ def _part(raw: object, role: str) -> dict[str, Any]:
             )
         part["conditions"] = [_part(entry, "condition") for entry in conditions]
     return part
+
+
+def label_index(rule: Any, label: str) -> int | None:
+    """The index of the action carrying `label`, compared without case, or None."""
+    wanted = label.strip().casefold()
+    return next(
+        (
+            index
+            for index, action in enumerate(rule["actions"])
+            if wanted and action.get("label", "").casefold() == wanted
+        ),
+        None,
+    )
 
 
 def rule_parts(rule: dict[str, Any]) -> list[dict[str, Any]]:
@@ -204,13 +221,24 @@ def validate_rules(raw: object) -> list[dict[str, Any]]:
             raise ValueError(
                 "Rule cooldown must be between 0 and 3,600,000 milliseconds."
             )
+        parts = [_part(part, "action") for part in actions]
+        labels = [p["label"].casefold() for p in parts if "label" in p]
+        if duplicate := next(
+            (
+                p["label"]
+                for p in parts
+                if "label" in p and labels.count(p["label"].casefold()) > 1
+            ),
+            None,
+        ):
+            raise ValueError(f"Label {duplicate} is used twice in one rule.")
         accepted.append(
             {
                 "id": entry["id"][:64],
                 "enabled": entry.get("enabled", True) is not False,
                 "when": _part(entry.get("when"), "trigger"),
                 "conditions": [_part(part, "condition") for part in conditions],
-                "actions": [_part(part, "action") for part in actions],
+                "actions": parts,
                 "cooldownMs": cooldown,
                 "authorId": str(entry.get("authorId", "")),
             }

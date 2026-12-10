@@ -132,6 +132,7 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
         "Choose",
         "Ask",
         "End rule",
+        "Go to",
     ]
     await editor.send(kinds.view.back)
     await editor.send(editor.view.back)
@@ -616,6 +617,44 @@ async def test_random_number_refuses_malformed_placeholders(world: World):
         ]
     )
     assert stored[0]["actions"][0]["args"]["count"] == "{var:dice}"
+
+
+async def test_labels_and_go_to_are_authored_in_the_rule_editor(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("Add rule")
+    await editor.choose("Add action")
+    await editor.type_into("Text", "again")
+    labelled = await editor.type_into("Label", "top")
+    assert labelled.ok and editor.row("Label").label == "Label, top"
+    await editor.send(editor.view.back)
+    await editor.choose("Add action")
+    await editor.send(editor.row("Kind").action, "go_to")
+    # Go to offers the rule's labels as choices.
+    options = await editor.choose("Go to")
+    assert [r.label for r in options.view.rows] == ["top"]
+    await editor.send(options.view.rows[0].action)
+    await editor.send(editor.view.back)
+    # Renaming the label carries the Go to with it.
+    await editor.choose("Then: top:")
+    await editor.type_into("Label", "round")
+    await editor.send(editor.view.back)
+    assert editor.row("Then: go to").label == "Then: go to round"
+    # A second action cannot reuse the label.
+    await editor.choose("Then: go to")
+    refused = await editor.type_into("Label", "Round")
+    assert (
+        not refused.ok
+        and refused.message == "Another action is already labelled Round."
+    )
+    await editor.send(editor.view.back)
+    await editor.send(editor.view.back)
+    saved = await editor.choose("Save rule")
+    assert saved.ok, saved.message
+    actions = item.params["rules"][0]["actions"]
+    assert actions[0]["label"] == "round" and actions[1]["args"]["target"] == "round"
 
 
 async def test_variables_is_its_own_item_action_and_closes_when_done(world: World):
