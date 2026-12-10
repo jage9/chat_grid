@@ -1,6 +1,15 @@
 {
   "sections": [
     {
+      "date": "December 9, 2026",
+      "items": [
+        "Elevators can now travel in any direction on a track, and you can add, remove, or rearrange stops. They are now in the world builder instead of items.",
+        "R now gives the nearest landmark such as elevators, regions, or doors and Shift+R lists them.",
+        "New rule actions including choice and ask for getting input from a player, create item for awarding things like prizes, and consume for taking an item from someone.",
+        "The start of an actual inventory system. You can now hold up to 50 item types. Items like prize tickets can stack, and there are more item properties. Press space on just about anything to hear what it does."
+      ]
+    },
+    {
       "date": "December 8, 2026",
       "items": [
         "Items can now have rules that control how they behave. Rules have triggers, such as being used or someone coming near; conditions, such as random chance or holding another item; and actions, such as saying something, playing a sound, or turning on or off. Items also have variables that rules can set or increase. An item can have multiple rules, conditions, and variables. Several existing item types, such as the wheel, dice, and sign, now use this system."
