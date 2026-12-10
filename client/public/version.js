@@ -1,5 +1,5 @@
 // The grid's release; bump it for every release.
-window.CHGRID_VERSION = "0.3.103";
+window.CHGRID_VERSION = "0.3.104";
 // The web app build published with it; bump it when the web app changes.
 window.CHGRID_CLIENT_VERSION = "0.3.102";
 // The oldest web app build that can still use this grid; raise it for incompatible changes.

@@ -167,7 +167,7 @@ class ElevatorRuntime:
             door = "opening" if live.state == "arriving" else live.state
         else:
             door = "open" if live.doorOpen else "closed"
-        return f"{elevator.name} is on {current}, door {door}."
+        return f"{elevator.name} is at {current}, door {door}."
 
     def destination_controls(self, elevator: Elevator) -> dict:
         """Project the stop chooser from the car's actual travel state."""
@@ -637,7 +637,7 @@ class ElevatorRuntime:
     async def _announce_arrival(self, elevator: Elevator) -> None:
         """Tell riders when the open car can be left."""
         stop = elevator.landing
-        message = f"{elevator.name} arrives on {self._name(stop)}. The door opens."
+        message = f"{elevator.name} arrives at {self._name(stop)}. The door opens."
         for rider in tuple(self.callbacks.iter_clients()):
             if rider.elevator_id == elevator.id:
                 await self.delivery.send(
@@ -693,7 +693,7 @@ class ElevatorRuntime:
                         elevatorId=elevator.id,
                         event="exited",
                         z=rider.z,
-                        message=f"{elevator.name} stopped unexpectedly. You are on {place}.",
+                        message=f"{elevator.name} stopped unexpectedly. You are at {place}.",
                     ),
                 )
 
