@@ -215,14 +215,21 @@ test('U runs a named action, and one edited after the menu opened is refused unt
   await finishSayRule(builder, 'It rattles.', 'actor');
   await expect(status(builder)).toContainText('When Shake is chosen, say to actor: It rattles.');
 
+  // Chat lines leave the status alone, so a reopened menu can show the same text:
+  // wait for its own answer before choosing from it.
+  const reopenActions = async () => {
+    const before = otherApp.received('item_actions_result').length;
+    await other.keyboard.press('u');
+    await expect.poll(() => otherApp.received('item_actions_result').length).toBeGreaterThan(before);
+    await expect(status(other)).toHaveText(/^Item actions\. Shake/);
+  };
   await other.keyboard.press('u');
   await expect(status(other)).toHaveText(/^Item actions\. Shake/);
   await other.keyboard.press('Enter');
   await expect.poll(otherApp.spoken).toContain('It rattles.');
 
   // The menu is open again when the builder changes what Shake says.
-  await other.keyboard.press('u');
-  await expect(status(other)).toHaveText(/^Item actions\. Shake/);
+  await reopenActions();
   // The preset's own Used rule is first; Shake is the second.
   await pressUntil(builder, '2', /^2\. /);
   await builder.keyboard.press('Enter');
@@ -247,8 +254,7 @@ test('U runs a named action, and one edited after the menu opened is refused unt
 
   await other.keyboard.press('Enter');
   await expect.poll(otherApp.spoken).toContain('This item action has changed. Open the menu again.');
-  await other.keyboard.press('u');
-  await expect(status(other)).toHaveText(/^Item actions\. Shake/);
+  await reopenActions();
   await other.keyboard.press('Enter');
   await expect.poll(otherApp.spoken).toContain('It rattles. It hums.');
   expect(await otherApp.spoken()).not.toContain('Loading item actions.');
