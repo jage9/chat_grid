@@ -1,4 +1,6 @@
 import { createCoordinateEditor } from './input/coordinateEditor';
+import { createLandmarkList } from './input/landmarkList';
+import { createChatLog } from './ui/chatLog';
 import { configureSourceOutputLayers, refreshSourceOutputLayers } from './audio/sourceOutput';
 import { createAudioLayerPreferences } from './audio/audioLayerPreferences';
 import { configureSourceEnvironments, type EnvironmentSelection } from './audio/environmentGraph';
@@ -168,6 +170,7 @@ type Dom = {
   audioOutputCurrent: HTMLParagraphElement;
   canvas: HTMLCanvasElement;
   status: HTMLDivElement;
+  chatLog: HTMLElement;
   instructions: HTMLDivElement;
   mobileControls: HTMLElement;
   mobileControlsBody: HTMLElement;
@@ -229,6 +232,7 @@ const dom: Dom = {
   audioOutputCurrent: requiredById('audioOutputCurrent'),
   canvas: requiredById('gameCanvas'),
   status: requiredById('status'),
+  chatLog: requiredById('chatLog'),
   instructions: requiredById('instructions'),
   mobileControls: requiredById('mobileControls'),
   mobileControlsBody: requiredById('mobileControlsBody'),
@@ -254,6 +258,7 @@ const dom: Dom = {
   mobileTextSubmit: requiredById('mobileTextSubmit'),
   mobileTextCancel: requiredById('mobileTextCancel'),
 };
+const chatLog = createChatLog(dom.chatLog);
 
 type ChangelogSection = {
   date: string;
@@ -687,6 +692,7 @@ const authController = createAuthController({
     lastAnnouncementAt = 0;
     ui.setDraft('');
     dom.status.textContent = '';
+    chatLog.reset();
   },
   onServerAdminMenuActions: (actions) => {
     // Grid settings closes itself first so a withdrawn grant is announced
@@ -833,6 +839,15 @@ const itemActionRequests = createItemActionRequests({
 const worldReadouts = createWorldReadouts({
   send: (packet) => signaling.send(packet),
   context: () => `${ui.mode}:${state.player.id}:${state.session.running}`,
+});
+const landmarkList = createLandmarkList({
+  readouts: worldReadouts,
+  updateStatus,
+  announceMenuEntry: (menu, entry) => announceMenuEntry(menu, entry),
+  blip: () => audio.sfxUiBlip(),
+  cancelSound: () => audio.sfxUiCancel(),
+  setMode: mode => { ui.mode = mode; },
+  editLandmark: (kind, id, parent) => worldBuilderController.editLandmark(kind, id, parent),
 });
 const itemInteractionController = createItemInteractionController({
   onBeginProperties: () => itemPropertyEditor.reset(),
@@ -1160,9 +1175,12 @@ function recordChatMessage(message: string): void {
   messageCursor = messageBuffer.length - 1;
 }
 
+/** Records a chat or system line and adds it to the chat log, where it is read in turn. */
 function pushChatMessage(message: string): void {
   recordChatMessage(message);
-  updateStatus(message);
+  if (!state.session.running) return;
+  const normalized = String(message).replace(/\s*\n+\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  if (normalized) chatLog.append(normalized);
 }
 
 /** The persistent connection status is already a live region. */
@@ -1730,6 +1748,7 @@ function disconnect(terminalReason?: string): void {
   worldReadouts.reset();
   userListNavigation.reset();
   itemListNavigation.reset();
+  landmarkList.reset();
   addItemNavigation.reset();
   commandPaletteNavigation.reset();
   coordinateEditor.reset();
@@ -1770,8 +1789,9 @@ const onAppMessage = createOnMessageHandler({
     void refreshAudioSubscriptions(true);
   },
   handleWorldReadout: message => {
-    if (message.kind === 'worldIssues') worldBuilderController.handleIssuesResult(message);
-    else worldReadouts.handle(message);
+    // Each readout ignores results it did not ask for.
+    worldBuilderController.handleReadoutResult(message);
+    worldReadouts.handle(message);
   },
   handleLocationArrival: message => {
     const { text, directions } = presentArrival(message, audioLayerPreferences.isEnabled('navigation'));
@@ -1988,6 +2008,7 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
   }
   if (message.type === 'ambiance_upsert' || message.type === 'ambiance_remove') worldBuilderController.reconcileAmbiances();
   if (message.type === 'region_upsert' || message.type === 'region_remove') worldBuilderController.reconcileRegions();
+  worldBuilderController.noteWorldChange(message.type, message.type === 'elevator_upsert' ? message.elevator : undefined);
   applyConfiguredPeerListenGains();
   if (restartAnnouncement) {
     audio.sfxUiConfirm();
@@ -2371,6 +2392,8 @@ const mainModeCommandHandlers: Record<MainModeCommand, () => void> & Partial<Rec
   addItem: addItemCommand,
   locateNearestItem: () => signaling.send({ type: 'locate', kind: 'item' }),
   listItems: listItemsCommand,
+  locateNearestLandmark: () => landmarkList.locate(),
+  listLandmarks: () => landmarkList.open(),
   pickupDropItem: pickupDropItemCommand,
   speakHeldItems: () => worldReadouts.request('held', result => updateStatus(result.text)),
   openItemManagement: openItemManagementCommand,
@@ -2477,6 +2500,7 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = selec
   if (mode === 'effectSelect') return effectEditor.getContextCommands();
   if (mode === 'soundLibrary') return soundLibrary.getContextCommands();
   if (mode === 'listItems') return itemContextActions(selectedReadoutId('items'));
+  if (mode === 'listLandmarks') return landmarkList.contextActions();
   if (mode === 'listUsers' && peerId) {
     return getUserActions(peerId, {
       get actions() { return state.session.userActions ?? []; },
@@ -2519,7 +2543,7 @@ function activeTextInserts(): Array<CommandDescriptor & { run: () => void }> {
 
 function canOpenCommandPaletteInMode(mode: GameMode): boolean {
   if (mode === ui.mode && activeTextInserts().length > 0) return true;
-  return mode === 'normal' || mode === 'listUsers' || mode === 'listItems' || (mode === 'effectSelect' && effectEditor.getTextEntry() === null) || (mode === 'soundLibrary' && soundLibrary.getTextEntry() === null) || mode === 'commandPalette' || itemBehaviorRegistry.canOpenModeCommandPalette(mode);
+  return mode === 'normal' || mode === 'listUsers' || mode === 'listItems' || mode === 'listLandmarks' || (mode === 'effectSelect' && effectEditor.getTextEntry() === null) || (mode === 'soundLibrary' && soundLibrary.getTextEntry() === null) || mode === 'commandPalette' || itemBehaviorRegistry.canOpenModeCommandPalette(mode);
 }
 
 function refreshCommandPalette(): void {
@@ -2927,6 +2951,7 @@ function handleModeInput(input: ModeInput): void {
       helpView: ({ code: currentCode }) => handleHelpViewModeInput(currentCode),
       listUsers: ({ code: currentCode, key: currentKey }) => handleListModeInput(currentCode, currentKey),
       listItems: ({ code: currentCode, key: currentKey }) => handleListItemsModeInput(currentCode, currentKey),
+      listLandmarks: ({ code: currentCode, key: currentKey }) => landmarkList.handleInput(currentCode, currentKey),
       addItem: ({ code: currentCode, key: currentKey }) => handleAddItemModeInput(currentCode, currentKey),
       selectItem: ({ code: currentCode, key: currentKey }) => handleSelectItemModeInput(currentCode, currentKey),
       itemManageOptions: ({ code: currentCode, key: currentKey }) => handleItemManageOptionsModeInput(currentCode, currentKey),

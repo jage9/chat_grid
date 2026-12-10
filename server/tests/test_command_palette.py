@@ -317,3 +317,17 @@ async def test_packet_route_requires_world_admission_and_returns_an_empty_projec
     world.transport.clear()
     await world.server._handle_message(actor, payload)
     assert not world.transport.packets_to(actor)
+
+
+def test_landmark_commands_are_offered_once_a_structure_exists(world):
+    from app.protocol_models.spaces import NamedRegion
+
+    actor = world.join("observer")
+    world.server.platform_service.platforms.clear()
+    assert not {"listLandmarks", "locateNearestLandmark"}.intersection(
+        ids(world, actor)
+    )
+    world.server.region_service.regions["hall"] = NamedRegion(
+        id="hall", name="Hall", floorZ=40, startX=0, startY=0, endX=3, endY=3
+    )
+    assert {"listLandmarks", "locateNearestLandmark"} <= ids(world, actor)

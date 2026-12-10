@@ -6,7 +6,7 @@ from typing import Protocol, TypeVar, cast
 from .builder_authoring import revision
 from .structure_service import StructureError
 from .builder_catalog import builder_catalog
-from .builder_list import with_sort_key
+from .builder_list import with_list_entry
 from .protocol_models.common import BuilderProjection, COORDINATE_LIMIT
 from .protocol_models.spaces import NamedRegion, Platform
 from .property_controls import display_value, resolve_adjustment, validate_field_value
@@ -48,7 +48,7 @@ def project(
     """Project ordered controls with live values, choices and geometry limits."""
     kind = "platform" if isinstance(entity, Platform) else "region"
     fields = []
-    values = entity.model_dump(exclude={"editor", "sortKey", "listEntry"})
+    values = entity.model_dump(exclude={"editor", "listEntry"})
     for row in deepcopy(builder_catalog(services.platform_service.footstep_sets)[kind]):
         if row.get("context") in {"draft", "list"}:
             continue
@@ -84,7 +84,7 @@ def project(
 
 def public_entity(services: "RectangleServices", entity: Rectangle) -> Rectangle:
     """Attach transient metadata without changing live or persisted geometry."""
-    return with_sort_key(
+    return with_list_entry(
         entity.model_copy(update={"editor": project(services, entity)})
     )
 

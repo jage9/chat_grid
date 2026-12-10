@@ -113,7 +113,8 @@ describe('server-authored ordinary interactions', () => {
     expect(t.status).toHaveBeenLastCalledWith(expect.stringContaining('Range: 0 to 3600000 step 500.'));
     t.input('ArrowDown');
     t.input('Space');
-    expect(t.status).toHaveBeenLastCalledWith(expect.stringMatching(/^Say: Send a line of text\. /));
+    // The current choice's own help, without the other choices.
+    expect(t.status).toHaveBeenLastCalledWith('Send a line of text.');
   });
 
   it('preserves raw interaction text and consumes live limits through shared entry', () => {

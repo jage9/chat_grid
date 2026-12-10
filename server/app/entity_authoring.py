@@ -33,7 +33,7 @@ AuthoringAction = Literal["new", "inspect", "set", "create"]
 
 def draft_values(entity: BaseModel) -> dict[str, object]:
     """Share the live schema with previews, excluding identity and list presentation."""
-    return entity.model_dump(exclude={"id", "sortKey", "listEntry"})
+    return entity.model_dump(exclude={"id", "listEntry"})
 
 
 @dataclass(frozen=True)
@@ -128,7 +128,7 @@ async def handle(
         if existing and packet.action in ("set", "create"):
             services.save()
             await services.delivery.broadcast(
-                kind.upsert(builder_list.with_sort_key(entity))
+                kind.upsert(builder_list.with_list_entry(entity))
             )
         ok = True
     except (ValueError, TypeError) as exc:

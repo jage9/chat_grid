@@ -107,9 +107,9 @@ class ElevatorRuntime:
 
     def upsert_packet(self, elevator: Elevator) -> ElevatorUpsertPacket:
         """Return the broadcast for one elevator's current state."""
-        from .builder_list import with_sort_key
+        from .builder_list import with_list_entry
 
-        return ElevatorUpsertPacket(elevator=with_sort_key(self.public(elevator)))
+        return ElevatorUpsertPacket(elevator=with_list_entry(self.public(elevator)))
 
     def car_position(self, elevator: Elevator) -> tuple[int, int, int]:
         """Return the car's square: where it is on the way while moving, else its landing."""
