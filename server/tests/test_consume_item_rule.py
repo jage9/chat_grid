@@ -139,7 +139,9 @@ async def test_consume_takes_units_all_or_nothing(make_world, tmp_path):
     assert chat(world, player)[-1] == "Paid." and large.quantity == 1
 
     world.server.item_service.save_state()
-    assert make_world(state_file=path).server.item_service.items[large.id].quantity == 1
+    # Still held, the stack waits for its holder's account across the restart.
+    restored = make_world(state_file=path).server.item_service.all_items()
+    assert next(i for i in restored if i.id == large.id).quantity == 1
 
 
 async def test_consume_runs_from_stepping_on_and_hearing(world: World):

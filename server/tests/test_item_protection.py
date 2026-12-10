@@ -110,10 +110,14 @@ async def test_issued_item_locks_its_holder_but_not_its_issuer(make_world, tmp_p
         runtime.apply_field(ticket, "lockEdit", False, ("rule", "rule"))
     assert ticket.createdBy == holder.user_id
 
-    # A disconnect still drops it. The issuer then edits the holder's copy and
-    # manages its locks; so does an administrator.
+    # A disconnect keeps it with the holder, out of the world until they return.
     assert runtime.release_carried_items(holder) == [ticket]
-    assert ticket.carrierId is None
+    assert ticket.id not in world.server.items
+    runtime.bind_inventory(holder)
+    assert ticket.carrierId == holder.id
+    # On the ground, as an older save would leave it, the issuer edits the
+    # holder's copy and manages its locks; so does an administrator.
+    ticket.carrierId = None
     assert "edit" in offers(world, issuer, ticket)
     assert (await update(world, issuer, ticket, "lockHandDrop", False)).ok
     admin = world.join("Admin", x=5, y=5)
@@ -124,7 +128,8 @@ async def test_issued_item_locks_its_holder_but_not_its_issuer(make_world, tmp_p
 
     # The locks survive a restart.
     service.save_state()
-    restored = make_world(state_file=path).server.item_service.items[ticket.id]
+    # Still held, it waits for the holder's account.
+    [restored] = make_world(state_file=path).server.item_service.stowed[holder.user_id]
     assert restored.protection == ticket.protection
     assert (restored.protection.edit, restored.protection.handDrop) == (True, False)
 

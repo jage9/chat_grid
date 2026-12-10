@@ -130,10 +130,10 @@ async def test_partial_drop_and_hand_split_and_merge_conserving_units(
     assert (await send(world, owner, {"type": "item_drop", "itemId": stack.id})).ok
     assert units(world) == 5
 
-    # Quantities survive a restart.
+    # Quantities survive a restart, the friend's stack still held by their account.
     world.server.item_service.save_state()
-    restored = make_world(state_file=path).server.item_service.items
-    assert sorted(i.quantity for i in restored.values() if i.title == "Ticket") == [
+    restored = list(make_world(state_file=path).server.item_service.all_items())
+    assert sorted(i.quantity for i in restored if i.title == "Ticket") == [
         1,
         2,
         2,

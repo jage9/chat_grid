@@ -398,6 +398,8 @@ class PersistedWorldItem(BaseModel):
     version: int
     params: dict
     carrierId: str | None = None
+    # The account holding the item, saved in place of its live carrier.
+    holderId: str | None = None
     ruleState: dict | None = None
     protection: ItemProtection | None = None
     sourceId: str | None = None
