@@ -88,11 +88,8 @@ async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone'
     await pressUntil(page, 'c', 'Compare');
     await page.keyboard.press('Enter');
     await expect(status(page)).toHaveText('Compare');
-    // Compare a written value, such as {actor}, rather than a variable.
-    await pressUntil(page, 'c', 'Compare, variable');
-    await page.keyboard.press('ArrowRight');
-    await expect(status(page)).toHaveText('value');
-    await typeField(page, 'v', /^Value/, 'Value', when.value);
+    // Either side takes a written value or placeholders, such as {actor}.
+    await typeField(page, 'c', /^Compare(?! as)/, 'Compare', when.value);
     await typeField(page, 't', /^To/, 'To', when.to);
     await page.keyboard.press('Escape');
     await expect(status(page)).toHaveText('Action. Kind, Say');

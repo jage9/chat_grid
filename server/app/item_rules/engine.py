@@ -29,6 +29,7 @@ from .model import (
     rule_parts,
 )
 from .prompts import RulePrompts
+from .kinds.conditions import VARIABLE_REFERENCE
 from .registry import RULE_KINDS, RuleContext
 from .selection import cycle
 from ..world_audio_sources import item_audio_source
@@ -1053,12 +1054,23 @@ class RuleEngine:
                             )
                     elif part["kind"] in {"variable", "set_variable"}:
                         args = part.get("args", {})
-                        name = args.get("name", "")
-                        written = args.get("operand") == "value"
-                        if not written and self.declaration(item, name) is None:
-                            found.append(
-                                f"{item.title}, rule {index}: variable '{name}' is not declared."
-                            )
+                        names = (
+                            [args.get("name", "")]
+                            if part["kind"] == "set_variable"
+                            else [
+                                found_name.group(1)
+                                for text in (
+                                    args.get("subject", ""),
+                                    args.get("value", ""),
+                                )
+                                for found_name in VARIABLE_REFERENCE.finditer(str(text))
+                            ]
+                        )
+                        for name in names:
+                            if self.declaration(item, name) is None:
+                                found.append(
+                                    f"{item.title}, rule {index}: variable '{name}' is not declared."
+                                )
         return found
 
     def _destination_issue(self, item: WorldItem, part: dict[str, Any]) -> str | None:

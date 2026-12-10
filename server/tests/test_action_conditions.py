@@ -13,7 +13,6 @@ def compare(value: str, comparison: str, to: str, as_: str = "number", **extra):
     return {
         "kind": "variable",
         "args": {
-            "operand": "value",
             "subject": value,
             "comparison": comparison,
             "value": to,
@@ -83,7 +82,7 @@ async def test_a_stateful_condition_counts_only_when_its_action_runs(world: Worl
                         {
                             "kind": "variable",
                             "args": {
-                                "name": "open",
+                                "subject": "{var:open}",
                                 "comparison": "equals",
                                 "value": "on",
                             },
@@ -131,8 +130,7 @@ async def test_author_adds_a_condition_to_one_action_in_the_editor(world: World)
     assert added.message.startswith("Condition. Kind, ")
     kinds = await editor.choose("Kind")
     await editor.send(next(r for r in kinds.view.rows if r.label == "Compare").action)
-    assert (await editor.adjust("Compare", "next")).message == "value"
-    await editor.type_into("Value", "{result}")
+    await editor.type_into("Compare", "{result}")
     await editor.type_into("To", "{actor}")
     assert (await editor.adjust("Not", "next")).ok
     await editor.send(editor.view.back)
@@ -150,12 +148,10 @@ async def test_author_adds_a_condition_to_one_action_in_the_editor(world: World)
         {
             "kind": "variable",
             "args": {
-                "operand": "value",
-                "name": "",
                 "subject": "{result}",
                 "comparison": "equals",
                 "value": "{actor}",
-                "compare_as": "text",
+                "compare_as": "automatic",
                 "case_sensitive": True,
             },
             "negate": True,
@@ -187,8 +183,7 @@ async def test_written_values_compare_as_the_chosen_type(world: World):
                         {
                             "kind": "variable",
                             "args": {
-                                "operand": "variable",
-                                "name": "yes",
+                                "subject": "{var:yes}",
                                 "value": "no",
                             },
                         },
@@ -196,11 +191,17 @@ async def test_written_values_compare_as_the_chosen_type(world: World):
                     # Saved before Compare took values: a variable by name.
                     only_if(
                         say("saved"),
-                        {"kind": "variable", "args": {"name": "yes", "value": "no"}},
+                        {
+                            "kind": "variable",
+                            "args": {"subject": "{var:yes}", "value": "no"},
+                        },
                     ),
                     only_if(
                         say("missing"),
-                        {"kind": "variable", "args": {"name": "gone", "value": ""}},
+                        {
+                            "kind": "variable",
+                            "args": {"subject": "{var:gone}", "value": ""},
+                        },
                     ),
                 ]
             )

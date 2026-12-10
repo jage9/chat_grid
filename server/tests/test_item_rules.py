@@ -1282,7 +1282,7 @@ async def test_variable_condition_compares_text(world: World):
 
     def when(comparison: str, value: str, case: bool | None = None) -> dict:
         args: dict[str, object] = {
-            "name": "word",
+            "subject": "{var:word}",
             "comparison": comparison,
             "value": value,
         }
@@ -1332,7 +1332,7 @@ async def test_variable_condition_resolves_placeholders_before_comparing(
     owner = world.join("Owner", x=20, y=20)
 
     def when(name: str, comparison: str, value: str, **extra) -> dict:
-        args = {"name": name, "comparison": comparison, "value": value}
+        args = {"subject": f"{{var:{name}}}", "comparison": comparison, "value": value}
         return {"kind": "variable", "args": args, **extra}
 
     item = place(
