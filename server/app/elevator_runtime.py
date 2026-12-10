@@ -294,6 +294,8 @@ class ElevatorRuntime:
         if secondary:
             await self._result(client, self.status(elevator), elevator.id)
             return
+        if await self._refuse_unfinished(client, elevator):
+            return
         await self.use(client, elevator)
 
     async def select_stop(
@@ -313,6 +315,8 @@ class ElevatorRuntime:
                 elevator_id,
                 ok=False,
             )
+            return
+        if await self._refuse_unfinished(client, elevator):
             return
         stop = elevator.stop(stop_id)
         if stop is None or stop.bypass:
@@ -334,6 +338,25 @@ class ElevatorRuntime:
         if idle:
             self._restart_task(elevator.id)
         await self._result(client, f"Requested {self._name(stop)}.", elevator.id)
+
+    async def _refuse_unfinished(
+        self, client: ClientConnection, elevator: Elevator
+    ) -> bool:
+        """Refuse service while two stops share a square, which World issues lists.
+
+        The route edits stay open (the car is idle and empty), so the builder can
+        finish it.
+        """
+        if not elevator.shared_squares:
+            return False
+        x, y, z = elevator.shared_squares[0]
+        await self._result(
+            client,
+            f"{elevator.name} is unfinished: it has more than one stop at {x}, {y}, {z}.",
+            elevator.id,
+            ok=False,
+        )
+        return True
 
     async def use(self, client: ClientConnection, elevator: Elevator) -> None:
         """Apply one context-sensitive call, enter, open or exit."""

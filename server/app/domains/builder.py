@@ -100,6 +100,10 @@ class BuilderDomain:
                 reference, "elevator"
             ),
             sound_name=services.sound_library.display_name,
+            # The most specific named region here, or blank for the floor's name.
+            place_name=lambda x, y, z: next(
+                (r.name for r in services.region_service.at_position(x, y, z)), ""
+            ),
         )
         self.incline_kind = incline_authoring.authored_kind(
             services.incline_service, guard=self.guard_ridden_incline

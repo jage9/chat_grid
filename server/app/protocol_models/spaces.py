@@ -185,7 +185,7 @@ class ElevatorStop(BaseModel):
     # A bypassed stop is a waypoint: the car passes it but never stops there.
     bypass: bool = False
     # Announced instead of the floor's name when set, such as Lobby.
-    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] = ""
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = ""
 
 
 class ElevatorLive(BaseModel):
@@ -252,8 +252,6 @@ class Elevator(BaseModel):
     def _stops_are_distinct(self) -> "Elevator":
         if len({stop.id for stop in self.stops}) != len(self.stops):
             raise ValueError("Elevator stops need distinct ids.")
-        if len({(s.x, s.y, s.z) for s in self.stops}) != len(self.stops):
-            raise ValueError("Elevator stops must be at distinct places.")
         if self.landingStopId not in {stop.id for stop in self.stops}:
             raise ValueError("The elevator's landing must be one of its stops.")
         return self
@@ -262,6 +260,12 @@ class Elevator(BaseModel):
     def served(self) -> list[ElevatorStop]:
         """Stops riders can call the car to or choose; bypassed ones are waypoints."""
         return [stop for stop in self.stops if not stop.bypass]
+
+    @property
+    def shared_squares(self) -> list[tuple[int, int, int]]:
+        """Squares holding more than one stop: work in progress, out of service."""
+        places = [(s.x, s.y, s.z) for s in self.stops]
+        return sorted({p for p in places if places.count(p) > 1})
 
     def served_at(self, x: int, y: int, z: int) -> ElevatorStop | None:
         """The served stop on this square, the one place riders call or board."""
