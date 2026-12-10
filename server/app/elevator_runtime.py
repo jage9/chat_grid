@@ -40,6 +40,8 @@ from .runtime_tasks import RuntimeTasks
 DOOR_OPEN_SOUND_SECONDS = 2.563107
 DOOR_CLOSE_SOUND_SECONDS = 3.765601
 TRAVEL_UPDATE_SECONDS = 0.25
+# The floor list's Open door choice; no stop id has a hyphen.
+OPEN_DOOR = "open-door"
 ANNOUNCE_RADIUS = 20
 
 LOGGER = logging.getLogger("chgrid.server.elevator")
@@ -196,6 +198,16 @@ class ElevatorRuntime:
                     "tooltip": f"Request this elevator stop at {self._where(elevator, stop, spoken=True)}.",
                 }
             )
+        if live.state == "idle" and not live.doorOpen:
+            # The shut car's list keeps a way out.
+            options.insert(
+                0,
+                {
+                    "id": OPEN_DOOR,
+                    "label": "Open door",
+                    "tooltip": "Open the door here so you can step out.",
+                },
+            )
         label = "traveling to" if moving else "current stop"
         return {
             "title": f"Choose floor, {label} {self._short_name(reference)}, {self._where(elevator, reference)}",
@@ -314,13 +326,22 @@ class ElevatorRuntime:
                 ok=False,
             )
             return
+        live = self.live(elevator.id)
+        if stop_id == OPEN_DOOR:
+            if live.state == "idle" and not live.doorOpen:
+                await self._begin_opening(elevator)
+                await self._result(
+                    client, f"The {elevator.name} door is opening.", elevator.id
+                )
+            else:
+                await self._result(client, self.status(elevator), elevator.id)
+            return
         stop = elevator.stop(stop_id)
         if stop is None or stop.bypass:
             await self._result(
                 client, "That elevator stop is unavailable.", elevator.id, ok=False
             )
             return
-        live = self.live(elevator.id)
         if stop.id == elevator.landingStopId and live.state != "moving":
             await self._result(client, "Already at that stop.", elevator.id)
             return
@@ -404,6 +425,16 @@ class ElevatorRuntime:
             )
             return
         if not live.doorOpen:
+            if state == "idle" and len(elevator.served) > 2:
+                # Enter in a shut car with floors to choose reopens the list,
+                # which starts with Open door.
+                await self.delivery.send(
+                    client,
+                    ElevatorStatusPacket(
+                        elevatorId=elevator.id, event="choose", z=client.z
+                    ),
+                )
+                return
             await self._begin_opening(elevator)
             await self._result(
                 client, f"The {elevator.name} door is opening.", elevator.id

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from app.elevator_runtime import OPEN_DOOR
 from app.world_readouts import _world_issues
 from app.elevator_runtime import (
     DOOR_CLOSE_SOUND_SECONDS,
@@ -1030,7 +1031,7 @@ async def test_the_stop_editor_builds_a_route_in_order(world):
     car = current(world, car)
     assert car.stops[1].bypass and len(car.served) == 2
     options = runtime_of(world).destination_controls(car)["options"]
-    assert [o["id"] for o in options] == [car.stops[2].id]
+    assert [o["id"] for o in options] == [OPEN_DOOR, car.stops[2].id]
     assert world.server.elevator_service.at(16, 11, 5) is None
     # Work in progress may serve fewer than two stops; World issues says so.
     await edit_stops(world, builder, car, page="2", action="bypass")
@@ -1087,7 +1088,7 @@ async def test_the_stop_editor_refuses_stale_and_unauthorized_edits(world):
 def test_a_route_names_stops_by_place_and_directions_by_order(world):
     car = route(world, (0, 0, 0), (6, 0, 0), (6, 0, 20), landing=1)
     controls = runtime_of(world).destination_controls(car)
-    labels = [option["label"] for option in controls["options"]]
+    labels = [option["label"] for option in controls["options"]][1:]
     assert labels[0].endswith(", 0, 0, 0, back")
     assert labels[1].endswith(", 6, 0, 20, forward")
     assert controls["title"].endswith(", 6, 0, 0")
@@ -1187,7 +1188,7 @@ async def test_named_stops_are_announced_and_kept(make_world, tmp_path, no_cycle
     assert listed.rows[0]["label"] == "1. West Entrance, 10, 10, 0"
     assert listed.rows[1]["label"] == "2. Food Court, 14, 10, 0"
     runtime = runtime_of(world)
-    labels = [o["label"] for o in runtime.destination_controls(car)["options"]]
+    labels = [o["label"] for o in runtime.destination_controls(car)["options"]][1:]
     assert labels[0] == "Food Court, 14, 10, 0, forward"
     assert not labels[1].startswith("Food Court")  # unnamed: the floor's name
     assert runtime.status(car) == "Elevator is on West Entrance, door closed."
@@ -1229,4 +1230,42 @@ async def test_named_stops_are_announced_and_kept(make_world, tmp_path, no_cycle
         "Market",
         "West Entrance",
         "",
+    ]
+
+
+async def test_enter_in_a_shut_multistop_car_reopens_the_floor_list(world, no_cycle):
+    rider = world.join("Rider", x=10, y=10, z=0)
+    car = make_elevator(world.server, heights=(0, 40, 80))
+    set_elevator_membership(rider, car.id)
+    runtime = runtime_of(world)
+    live = runtime.live(car.id)
+    assert not live.doorOpen and live.state == "idle"
+    # The list starts with a way out, while the door is shut.
+    controls = runtime.destination_controls(car)
+    assert controls["options"][0]["label"] == "Open door"
+    await use(world, rider, car)
+    status = world.transport.last_packet_of_type(rider, ElevatorStatusPacket)
+    assert status.event == "choose" and not live.doorOpen
+    await world.server._handle_message(
+        rider,
+        json.dumps(
+            {
+                "type": "elevator_select_stop",
+                "elevatorId": car.id,
+                "stopId": controls["options"][0]["id"],
+            }
+        ),
+    )
+    assert last_result(world, rider).message == "The Elevator door is opening."
+    assert rider.elevator_id == car.id
+    # A two-stop car still opens its door on Enter.
+    pair = make_elevator(world.server, x=20, heights=(0, 40))
+    other = world.join("Other", x=20, y=10, z=0)
+    set_elevator_membership(other, pair.id)
+    await use(world, other, pair)
+    assert last_result(world, other).message == "The Elevator door is opening."
+    # With the door already open, the list offers only floors.
+    live.state, live.doorOpen = "idle", True
+    assert "Open door" not in [
+        o["label"] for o in runtime.destination_controls(car)["options"]
     ]

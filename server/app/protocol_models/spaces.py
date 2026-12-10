@@ -569,6 +569,7 @@ class ElevatorStatusPacket(BasePacket):
 
     type: Literal["elevator_status"] = "elevator_status"
     elevatorId: str
-    event: Literal["entered", "moving", "arrived", "exited"]
+    # "choose" asks the rider's web app to reopen the floor list.
+    event: Literal["entered", "moving", "arrived", "exited", "choose"]
     z: int
     message: str | None = None

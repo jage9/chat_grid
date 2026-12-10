@@ -91,6 +91,8 @@ export function createElevatorControls(deps: ElevatorControlsDeps) {
   function handleStatus(message: Extract<IncomingMessage, { type: 'elevator_status' }>): void {
     reconcile();
     if (message.event === 'entered' && controls()?.autoOpen) open();
+    // Enter in a shut car asks for the floor list again.
+    else if (message.event === 'choose') open();
   }
 
   return { open, handleStatus, reconcile, reset };
