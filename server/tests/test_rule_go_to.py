@@ -34,7 +34,7 @@ def count_up() -> dict:
 def below(limit: int) -> dict:
     return {
         "kind": "variable",
-        "args": {"name": "count", "comparison": "less", "value": str(limit)},
+        "args": {"subject": "{var:count}", "comparison": "less", "value": str(limit)},
     }
 
 
@@ -205,7 +205,6 @@ async def test_hi_lo_plays_rounds_past_the_budget_because_answers_reset_it(
                             {
                                 "kind": "variable",
                                 "args": {
-                                    "operand": "value",
                                     "subject": "{result}",
                                     "value": "Quit",
                                 },
@@ -285,7 +284,6 @@ async def test_a_long_game_keeps_only_a_bounded_recent_trace(world: World, monke
                             {
                                 "kind": "variable",
                                 "args": {
-                                    "operand": "value",
                                     "subject": "{result}",
                                     "value": "Quit",
                                 },

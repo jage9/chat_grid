@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 import random
 
 from ..text_match import TEXT_COMPARISONS, case_field, text_matches
@@ -44,26 +45,44 @@ def _holding(ctx: RuleContext, args: Args) -> bool:
     return compare_count(have, args["comparison"], int(args["count"]))
 
 
-def _variable(ctx: RuleContext, args: Args) -> bool:
-    """Compare a variable, or a written value such as {result}, with the rendered To.
+# A variable written alone in an operand, such as {var:score}, whatever its capitals.
+VARIABLE_REFERENCE = re.compile(r"\{var:([A-Za-z][A-Za-z0-9_]*)\}", re.IGNORECASE)
 
-    A variable compares by its own type and a missing one never matches. A
-    written value compares as the chosen Number or Text, so text 001 and 1
-    differ but numbers don't.
+
+def _variable(ctx: RuleContext, args: Args) -> bool:
+    """Compare two operands, each text, a number or placeholders, filled in first.
+
+    Automatic takes the declared type of a variable written alone on either
+    side; otherwise less and greater compare numbers and the rest text. A
+    reference to a variable that isn't declared never matches.
     """
-    if args["operand"] == "variable":
-        declaration = ctx.engine.declaration(ctx.item, args["name"])
-        if declaration is None:
+    sides = []
+    for text in (args["subject"], args["value"]):
+        found = VARIABLE_REFERENCE.fullmatch(text.strip())
+        declaration = found and ctx.engine.declaration(ctx.item, found.group(1))
+        if found and declaration is None:
             return False
-        kind = declaration["valueType"]
-        current: object = ctx.engine.variables(ctx.item)[declaration["name"]]
-    else:
-        kind = args["compare_as"]
-        current = ctx.engine.render(ctx, args["subject"])
+        sides.append(declaration or None)
+    kind = args["compare_as"]
+    if kind == "automatic":
+        typed = sides[0] or sides[1]
+        if typed is not None:
+            kind = typed["valueType"]
+        else:
+            kind = "number" if args["comparison"] in ("less", "greater") else "text"
+    subject, value = args["subject"], args["value"]
+    if kind == "boolean" and sides[0] is None:
+        # On/off compares the variable with a word; equals reads the same either way.
+        subject, value, sides = value, subject, sides[::-1]
+    current: object = (
+        ctx.engine.variables(ctx.item)[sides[0]["name"]]
+        if kind == "boolean" and sides[0] is not None
+        else ctx.engine.render(ctx, subject)
+    )
     return compare_values(
         kind,
         current,
-        ctx.engine.render(ctx, args["value"]),
+        ctx.engine.render(ctx, value),
         args["comparison"],
         args["case_sensitive"],
     )
@@ -202,34 +221,13 @@ KINDS = (
         ),
         fields=(
             {
-                "id": "operand",
-                "label": "Compare",
-                "tooltip": (
-                    "A variable compares by its own type. A value, such as {result}, "
-                    "{message} or any text, compares as Compare as says."
-                ),
-                "valueType": "list",
-                "options": ["variable", "value"],
-                "default": "variable",
-            },
-            {
-                "id": "name",
-                "label": "Variable",
-                "tooltip": "The item's variable to compare.",
-                "valueType": "text",
-                "maxLength": 32,
-                "default": "",
-                "visibleWhen": {"operand": ["variable"]},
-            },
-            {
                 "id": "subject",
-                "label": "Value",
-                "tooltip": "What to compare, such as {result}. Placeholders are filled in first.",
+                "label": "Compare",
+                "tooltip": "What to compare: text, a number, or a placeholder such as {var:score} or {result}.",
                 "variables": True,
                 "valueType": "text",
                 "maxLength": 80,
                 "default": "",
-                "visibleWhen": {"operand": ["value"]},
             },
             {
                 "id": "comparison",
@@ -245,7 +243,7 @@ KINDS = (
             {
                 "id": "value",
                 "label": "To",
-                "tooltip": "What to compare with, such as 5 or {var:best}. Placeholders are filled in first.",
+                "tooltip": "What to compare with: text, a number, or a placeholder such as {var:best} or {result}.",
                 "variables": True,
                 "valueType": "text",
                 "maxLength": 80,
@@ -254,23 +252,22 @@ KINDS = (
             {
                 "id": "compare_as",
                 "label": "Compare as",
-                "tooltip": "Number compares 001 and 1 as equal; Text compares them as written.",
+                "tooltip": (
+                    "Automatic uses the type of a variable written alone on either side, "
+                    "such as {var:score}; otherwise less and greater compare numbers and "
+                    "the rest compare text. Number compares 001 and 1 as equal; Text "
+                    "compares them as written."
+                ),
                 "valueType": "list",
-                "options": ["text", "number"],
-                "default": "text",
-                "visibleWhen": {"operand": ["value"]},
+                "options": ["automatic", "text", "number"],
+                "default": "automatic",
             },
             # Off keeps Equals as it always was: exact, with capitals.
             {**case_field("comparison"), "default": True},
         ),
         describe=lambda args: (
-            f"{args['name'] if args['operand'] == 'variable' else args['subject']}"
-            f" {args['comparison'].replace('_', ' ')} {args['value']}"
-            + (
-                " as a number"
-                if args["operand"] == "value" and args["compare_as"] == "number"
-                else ""
-            )
+            f"{args['subject']} {args['comparison'].replace('_', ' ')} {args['value']}"
+            + {"number": " as a number", "text": " as text"}.get(args["compare_as"], "")
         ),
         check=_variable,
     ),
