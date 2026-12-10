@@ -337,3 +337,5 @@ of one public playlist shared by several waypoints. [Listening waypoint example]
 Authors can open **Contents** from an item's actions. They can create an item inside, move an eligible existing item inside, or return a child to the grid or their inventory. A child can have Contents of its own. A container can be picked up or dropped with its contents intact. Empty it before deleting or duplicating it.
 
 Contained items have no independent map presence or audio. Their rules and settings stay with them, and existing Create item and Exchange references can still use them as sources.
+
+**Stock** sets how many copies Create item and Exchange can issue from a contained source. A new source has Unlimited stock. Set a number to limit issuance or set it to zero to stop issuing copies until you restock it. Stock counts units, including units added to a stack or set down when hands are full. A failed issue or exchange leaves the stock and any payment in place.

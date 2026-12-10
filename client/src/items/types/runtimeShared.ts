@@ -40,7 +40,7 @@ export type ItemBehaviorDeps = {
   closeConfirmation: (request: ConfirmationRequest) => boolean;
   openSoundPicker?: (request: SoundPickerRequest) => boolean;
   closeSoundPicker?: (request: SoundPickerRequest) => boolean;
-  applyTextInputEdit: (code: string, key: string, maxLength: number, ctrlKey: boolean) => void;
+  applyTextInputEdit: (code: string, key: string, maxLength: number, ctrlKey?: boolean, allowReplaceOnNextType?: boolean) => void;
   setReplaceTextOnNextType: (value: boolean) => void;
 };
 

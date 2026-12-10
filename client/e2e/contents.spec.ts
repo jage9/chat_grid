@@ -44,6 +44,27 @@ test('Contents moves an existing item out of the world and returns it with the s
   await pressUntil(page, 'w', 'widget');
   await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText('widget. Edit item.');
+
+  await pressUntil(page, 's', 'Stock, Unlimited');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText('Edit Stock');
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('-1');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Enter Unlimited or a whole nonnegative number.');
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('0');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('0');
+  await pressUntil(page, 's', 'Stock, 0');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText('Edit Stock');
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('8');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('8');
+  await pressUntil(page, 's', 'Stock, 8');
+
   await pressUntil(page, 'c', 'Contents');
   await page.keyboard.press('Enter');
   await expect(status(page)).toContainText('Contents of widget.');

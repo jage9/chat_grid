@@ -1,8 +1,8 @@
 """Planned, all-or-nothing inventory changes for Create item, Consume item and Exchange.
 
 A plan is built against the world as it is and changes nothing: it lists new
-items, quantity changes and whole removals, and remembers each touched item's
-carrier and quantity. Planners read the world *as the plan would leave it*, so
+items, quantity and stock changes and whole removals, and remembers each touched
+item's revision and location. Planners read the world *as the plan would leave it*, so
 one plan can take a payment and then deliver into the slot it frees.
 
 `apply` commits a plan in one synchronous step. The grid's handlers share one
@@ -52,8 +52,9 @@ class InventoryPlan:
     # Existing item id -> change in quantity.
     changes: dict[str, int] = field(default_factory=dict)
     removed: list[str] = field(default_factory=list)
-    # Existing item id -> (carrier, quantity) when planned, re-checked on commit.
+    # Existing item id -> authored revision, location, quantity and stock at planning.
     seen: dict[str, tuple[Any, ...]] = field(default_factory=dict)
+    stock_changes: dict[str, int] = field(default_factory=dict)
     moves: dict[str, tuple[str | None, str | None, tuple[int, int, int]]] = field(
         default_factory=dict
     )
@@ -77,6 +78,7 @@ class InventoryPlan:
             item.x,
             item.y,
             item.z,
+            item.stock,
         )
 
 
@@ -343,7 +345,8 @@ class Inventory:
         a stack they hold when they can; the rest, and anything that can't be
         carried, go to the recipient's square, or the item's square when
         chosen. The copies belong to the recipient, keep their rules' authors
-        and record their source.
+        and record their source. Finite contained sources reserve the issued
+        unit count, including merges and copies set down on the ground.
         """
         runtime = self.runtime
         source = runtime.item_service.find_item(source_id)
@@ -368,6 +371,12 @@ class Inventory:
             return f"the rule's author does not own the {noun}."
         if locked(source, "duplicate", author_id, administrator):
             return f"the {noun} is protected from duplication."
+        if source.parentItemId is not None and source.stock is not None:
+            available = source.stock + plan.stock_changes.get(source.id, 0)
+            if quantity > available:
+                return (
+                    f"the {noun} has {available} in stock, but {quantity} are needed."
+                )
         here = (recipient.x, recipient.y, recipient.z)
         square = (
             (origin.x, origin.y, origin.z) if destination == "item_square" else here
@@ -386,6 +395,7 @@ class Inventory:
                 stack = self.joinable(recipient, probe, quantity, plan)
                 if stack is not None:
                     self._grow(plan, stack, quantity)
+                    self._reserve_stock(plan, source, quantity)
                     plan.notes.append(
                         f"You received {received}. "
                         f"You now have {self.quantity(stack, plan)}."
@@ -428,6 +438,7 @@ class Inventory:
             copy.sourceId = source.id
             copy.quantity = quantity if stacked else 1
         plan.added.extend(copies)
+        self._reserve_stock(plan, source, quantity)
         message = f"You received {received}."
         set_down = (quantity if held == 0 else 0) if stacked else objects - held
         if destination == "inventory" and set_down:
@@ -444,6 +455,14 @@ class Inventory:
                 )
         plan.notes.append(message)
         return None
+
+    @staticmethod
+    def _reserve_stock(plan: InventoryPlan, source: WorldItem, quantity: int) -> None:
+        """Reserve issued units without changing an unlimited or physical source."""
+        if source.parentItemId is not None and source.stock is not None:
+            plan.stock_changes[source.id] = (
+                plan.stock_changes.get(source.id, 0) - quantity
+            )
 
     def may_take(self, item: WorldItem, author_id: str) -> bool:
         """Whether a rule by `author_id` may take a held item.
@@ -687,6 +706,19 @@ class Inventory:
         for check in plan.checks:
             if error := check():
                 raise ValueError(error)
+        stocked: list[tuple[WorldItem, int]] = []
+        for item_id, count in plan.stock_changes.items():
+            source = service.find_item(item_id)
+            if (
+                source is None
+                or source.parentItemId is None
+                or source.stock is None
+                or count > 0
+                or source.stock + count < 0
+                or item_id in plan.removed
+            ):
+                raise ValueError(STALE)
+            stocked.append((source, source.stock + count))
         for item_id in (*plan.changes, *plan.removed):
             if service.children(item_id):
                 raise ValueError(
@@ -753,6 +785,11 @@ class Inventory:
             service.add_item(item)
             moved.append((item, was_live))
         changed = []
+        for source, remaining in stocked:
+            source.stock = remaining
+            source.updatedAt = now
+            source.version += 1
+            changed.append(source)
         for item_id, count in plan.changes.items():
             item = originals[item_id]
             item.quantity += count
