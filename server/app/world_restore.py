@@ -135,6 +135,9 @@ async def reconcile_world_restore(
                 server._persist_client_position(client, force=True)
             if position_changed or client.id in previous_riders or was_enclosed:
                 corrected.append(client)
+        # The checkpoint's held items return to their accounts' connected clients.
+        for client in server.clients.values():
+            server.item_runtime.bind_inventory(client)
         await server.runtime_events.seed_restore()
         await server.delivery.broadcast(
             WorldRestoredPacket(

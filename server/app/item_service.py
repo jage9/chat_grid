@@ -7,7 +7,7 @@ import logging
 import time
 import uuid
 from copy import deepcopy
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from .client import ClientConnection
 from types import MappingProxyType
@@ -70,7 +70,10 @@ class ItemService:
         self._package_data: dict[ItemDataset, DurableService] = {}
         self.items: dict[str, WorldItem] = {}
         self.resting_positions: dict[str, tuple[int, int, int]] = {}
-        self.drop_placement: Callable[[WorldItem], tuple[int, int, int]] | None = None
+        # Items held by accounts that are not connected, out of the live world.
+        self.stowed: dict[str, list[WorldItem]] = {}
+        # The account behind a live carrier id, while that carrier is connected.
+        self.carrier_account: Callable[[str], str | None] | None = None
         # Elevators saved as items, set aside for World Builder to convert.
         # Any that cannot convert yet are saved back unchanged.
         self.legacy_elevators: list[dict] = []
@@ -150,6 +153,13 @@ class ItemService:
             del self.items[item_id]
         self.resting_positions.pop(item_id, None)
 
+    def all_items(self) -> Iterator[WorldItem]:
+        """Every item that exists: those in the world, then those held offline."""
+
+        yield from self.items.values()
+        for held in self.stowed.values():
+            yield from held
+
     def find_carried_items(self, client_id: str) -> list[WorldItem]:
         """Return all items currently carried by one client."""
 
@@ -171,27 +181,30 @@ class ItemService:
 
         return item_occupies_cell(item, x, y, z)
 
-    def drop_carried_items_for_disconnect(
-        self,
-        client: ClientConnection,
-        placement: Callable[[WorldItem], tuple[int, int, int]] | None = None,
-    ) -> list[WorldItem]:
-        """Drop all items carried by a disconnected client onto their last tile."""
+    def stow_carried_items(self, client: ClientConnection) -> list[WorldItem]:
+        """Take what a leaving account carries out of the world, kept for its return.
 
-        changed: list[WorldItem] = []
-        for item in self.items.values():
-            if item.carrierId == client.id:
-                item.carrierId = None
-                move_item(
-                    item,
-                    *(placement(item) if placement else (client.x, client.y, client.z)),
-                )
-                self.resting_positions[item.id] = (item.x, item.y, item.z)
-                item.updatedAt = self.now_ms()
-                item.updatedBy = "system"
-                item.updatedByName = "system"
-                changed.append(item)
-        return changed
+        The items keep their identity, quantity, variables and resources; while
+        stowed nothing in the world can find, hear or change them.
+        """
+
+        held = self.find_carried_items(client.id)
+        for item in held:
+            del self.items[item.id]
+            self.resting_positions.pop(item.id, None)
+            item.carrierId = None
+        self.stowed.setdefault(client.user_id or client.id, []).extend(held)
+        return held
+
+    def unstow_items(self, client: ClientConnection) -> list[WorldItem]:
+        """Put an arriving account's stowed items back in its hands."""
+
+        held = self.stowed.pop(client.user_id or "", [])
+        for item in held:
+            item.carrierId = client.id
+            move_item(item, client.x, client.y, client.z)
+            self.items[item.id] = item
+        return held
 
     def load_state(self) -> None:
         """Restore items with catalog defaults for missing params and global fields."""
@@ -226,6 +239,8 @@ class ItemService:
                 if not (isinstance(r, dict) and r.get("type") == "elevator")
             ]
         loaded: dict[str, WorldItem] = {}
+        stowed: dict[str, list[WorldItem]] = {}
+        seen: set[str] = set()
         for persisted in parse_item_records(raw):
             item_def = get_item_definition(persisted.type)
             item = WorldItem(
@@ -267,6 +282,14 @@ class ItemService:
                 handler.hydrate(
                     item, MappingProxyType(deepcopy(persisted.params)), self.geometry
                 )
+            if persisted.holderId:
+                # Held by an account: it waits for that account, not in the world.
+                item.carrierId = None
+                if item.id in seen:
+                    raise ValueError("Duplicate item id.")
+                seen.add(item.id)
+                stowed.setdefault(persisted.holderId, []).append(item)
+                continue
             if handler.hydrate_placement is not None:
                 handler.hydrate_placement(item, self.geometry)
             elif item.carrierId is not None:
@@ -289,10 +312,12 @@ class ItemService:
                             "Carried item has no supported resting placement."
                         )
             validate_item_bounds(item)
-            if item.id in loaded:
+            if item.id in seen:
                 raise ValueError("Duplicate item id.")
+            seen.add(item.id)
             loaded[item.id] = item
         self.items = loaded
+        self.stowed = stowed
         self.resting_positions = {
             item.id: (item.x, item.y, item.z) for item in loaded.values()
         }
@@ -300,6 +325,10 @@ class ItemService:
     def dump_state(self) -> list[dict]:
         """Encode the durable item dataset shared by live saves and checkpoints."""
 
+        live = [(item, self._holder(item)) for item in self.items.values()]
+        offline = [
+            (item, holder) for holder, held in self.stowed.items() for item in held
+        ]
         return [
             PersistedWorldItem(
                 id=item.id,
@@ -319,26 +348,23 @@ class ItemService:
                 updatedAt=item.updatedAt,
                 version=item.version,
                 params=item.params,
-                carrierId=item.carrierId,
+                carrierId=None if holder else item.carrierId,
+                holderId=holder,
                 ruleState=item.ruleState or None,
                 protection=item.protection,
                 sourceId=item.sourceId,
                 quantity=item.quantity if item.quantity > 1 else None,
                 stackable=item.stackable or None,
             ).model_dump(exclude_none=True)
-            for live_item in self.items.values()
-            for item in [self._durable_item(live_item)]
+            for item, holder in (*live, *offline)
         ] + [dict(record) for record in self.legacy_elevators]
 
-    def _durable_item(self, item: WorldItem) -> WorldItem:
-        """Save a supported resting position for carried items across restart."""
+    def _holder(self, item: WorldItem) -> str | None:
+        """The account a carried item is saved under; None for an item in the world."""
 
-        if not item.carrierId or self.drop_placement is None:
-            return item
-        durable = item.model_copy(deep=True)
-        move_item(durable, *self.drop_placement(item))
-        durable.carrierId = None
-        return durable
+        if not item.carrierId or self.carrier_account is None:
+            return None
+        return self.carrier_account(item.carrierId)
 
     def save_state(self) -> None:
         """Persist instance-only item data to configured state file."""
