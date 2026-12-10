@@ -88,14 +88,10 @@ async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone'
     await pressUntil(page, 'c', 'Compare');
     await page.keyboard.press('Enter');
     await expect(status(page)).toHaveText('Compare');
-    // Either side takes a written value or placeholders, such as {actor}.
-    // The Compare field is already focused when the condition opens; a letter would move off it.
-    await page.keyboard.press('Enter');
-    await expect(status(page)).toContainText('Edit Compare');
-    await page.keyboard.type(when.value);
-    await page.keyboard.press('Enter');
-    await expect(status(page)).toHaveText(when.value);
+    // Either side takes a written value or placeholders, such as {actor}. To goes first: its row
+    // only appears once the grid's new view has arrived, which "Compare" alone does not prove.
     await typeField(page, 't', /^To/, 'To', when.to);
+    await typeField(page, 'c', /^Compare(?! as)/, 'Compare', when.value);
     await page.keyboard.press('Escape');
     await expect(status(page)).toHaveText('Action. Kind, Say');
   }
