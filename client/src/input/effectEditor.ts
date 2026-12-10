@@ -140,7 +140,8 @@ export function createEffectEditor(deps: {
         }
       }
       result = message;
-      if (last?.page === message.page || message.page === 'chain') navigation().reconcile(message.rows);
+      // An entry action sent from the list returns to it with that entry selected.
+      if (last?.page === message.page || message.page === 'chain') navigation().reconcile(message.rows, message.selectedId ?? undefined);
       else navigation().open(message.rows);
       if (last?.page !== message.page) { editing = false; fieldEditor?.reset(); }
 

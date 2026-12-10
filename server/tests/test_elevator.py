@@ -1013,6 +1013,16 @@ async def test_the_stop_editor_builds_a_route_in_order(world):
     ]
     moved = await edit_stops(world, builder, car, page="2", action="up")
     assert moved.page == "1"
+    # From the list, a move stays on the list with the moved stop selected.
+    listed = await edit_stops(world, builder, car)
+    up = next(a for a in listed.rows[1]["contextActions"] if a["id"] == "up")
+    there = await edit_stops(world, builder, car, page=up["page"], action=up["action"])
+    assert (there.page, there.selectedId, there.title) == ("chain", "open:0", "Stops")
+    down = next(a for a in there.rows[0]["contextActions"] if a["id"] == "down")
+    back = await edit_stops(
+        world, builder, car, page=down["page"], action=down["action"]
+    )
+    assert (back.page, back.selectedId) == ("chain", "open:1")
     await edit_stops(world, builder, car, page="1", action="y:next")
     typed = await edit_stops(world, builder, car, page="1", action="z:set", value=5)
     assert [r["label"] for r in typed.rows][1:4] == ["X, 16", "Y, 11", "Z, 5"]

@@ -17,6 +17,26 @@ T = TypeVar("T")
 STEPS = {"up": -1, "down": 1}
 MOVE_LABELS = {"up": "Move up", "down": "Move down"}
 CANNOT_MOVE = "It cannot move further."
+# Marks an entry action sent from the list, so the editor returns to the list.
+FROM_LIST = "@list"
+
+
+def from_list(action: str) -> tuple[str, bool]:
+    """Split an entry action into the action itself and whether the list sent it."""
+    if action.endswith(FROM_LIST):
+        return action.removesuffix(FROM_LIST), True
+    return action, False
+
+
+def list_result(page: str, on_list: bool) -> tuple[str, str | None]:
+    """The page to show and the row to select after an entry action.
+
+    An action sent from the list shows the list again with the entry it acted
+    on selected; otherwise the editor stays on the page it returned.
+    """
+    if on_list and page.isascii() and page.isdecimal():
+        return "chain", f"open:{page}"
+    return page, None
 
 
 def entry_index(key: object, count: int, missing: str) -> int:
@@ -71,16 +91,28 @@ def number_actions(key: str) -> dict[str, str]:
 
 
 def entry_actions(
-    index: int, count: int, page: str, controls: Iterable[tuple[str, str, str]]
+    index: int,
+    count: int,
+    page: str,
+    controls: Iterable[tuple[str, str, str]],
+    on_list: bool = False,
 ) -> list[dict[str, str]]:
     """Context actions for one entry, leaving out moves past either end.
 
     `controls` are (id, label, tooltip) in menu order; each sends its id as the
-    action on the entry's own page.
+    action on the entry's own page. Offered on the list (`on_list`), the action
+    is marked so the editor comes back to the list.
     """
     allowed = can_move(index, count)
+    suffix = FROM_LIST if on_list else ""
     return [
-        dict(id=action, label=label, tooltip=tooltip, page=page, action=action)
+        dict(
+            id=action,
+            label=label,
+            tooltip=tooltip,
+            page=page,
+            action=action + suffix,
+        )
         for action, label, tooltip in controls
         if action not in STEPS or action in allowed
     ]

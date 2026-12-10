@@ -48,16 +48,17 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   await pressUntil(builder, 'ArrowDown', /^3\. /);
   await builder.keyboard.press('Alt+ArrowUp');
   await expect.poll(() => saved().stops.map(stop => stop.z)).toEqual([80, 0, 40]);
+  // The list stays open with the moved stop selected, so it can move again.
+  await expect(status(builder)).toHaveText(/^2\. .*, 0$/);
   await builder.keyboard.press('Alt+ArrowUp');
   await expect.poll(() => saved().stops.map(stop => stop.z)).toEqual([0, 80, 40]);
-  // A moved stop opens its own page, as a moved effect does; go back to the list.
-  await builder.keyboard.press('Escape');
+  await expect(status(builder)).toHaveText(/^1\. .*, 0$/);
   await pressUntil(builder, 'ArrowDown', /^2\. /);
   await builder.keyboard.press('Alt+ArrowDown');
   await expect.poll(() => saved().stops.map(stop => stop.z)).toEqual([0, 40, 80]);
+  await expect(status(builder)).toHaveText(/^3\. .*, 80$/);
   // Name the middle stop; the rider's chooser announces it by that name.
-  await builder.keyboard.press('Escape');
-  await pressUntil(builder, 'ArrowDown', /^2\. /);
+  await pressUntil(builder, 'ArrowUp', /^2\. /);
   await builder.keyboard.press('Enter');
   await expect(status(builder)).toHaveText('Stop 2, Name, none');
   await builder.keyboard.press('Enter');
