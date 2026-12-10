@@ -166,8 +166,11 @@ class Inventory:
         destination: str,
         quantity: int,
         origin: WorldItem,
+        noun: str = "source item",
     ) -> str | None:
         """Plan new copies of a world item for `recipient`, as Create item issues them.
+
+        `noun` names the source in refusals, such as "product" for Exchange.
 
         The rule's author must be allowed to create items and own the source,
         or administer items, and the source's duplicate lock must allow them.
@@ -180,7 +183,7 @@ class Inventory:
         runtime = self.runtime
         source = self.items.get(source_id)
         if source is None:
-            return "the source item no longer exists."
+            return f"the {noun} no longer exists."
         if not recipient.user_id:
             return "only signed-in players can receive items."
         if author_id == PRESET_AUTHOR or not runtime.account_may(
@@ -189,9 +192,9 @@ class Inventory:
             return "the rule's author may not create items."
         administrator = runtime.account_may(author_id, "item.edit.any")
         if source.createdBy != author_id and not administrator:
-            return "the rule's author does not own the source item."
+            return f"the rule's author does not own the {noun}."
         if locked(source, "duplicate", author_id, administrator):
-            return "the source item is protected from duplication."
+            return f"the {noun} is protected from duplication."
         here = (recipient.x, recipient.y, recipient.z)
         square = (
             (origin.x, origin.y, origin.z) if destination == "item_square" else here
@@ -289,11 +292,13 @@ class Inventory:
         author_id: str,
         args: dict[str, Any],
         quantity: int,
+        *,
+        note: bool = False,
     ) -> str | None:
         """Plan taking `quantity` matching units from what `actor` holds.
 
         Only units the rule may take count. Smaller stacks are used first and
-        emptied items are removed.
+        emptied items are removed. With `note`, the person is told what they paid.
         """
         held = [item for item in self.carried(actor, plan) if matches(item, args)]
         eligible = [item for item in held if self.may_take(item, author_id)]
@@ -303,12 +308,17 @@ class Inventory:
                 return f"this needs {quantity}, and {have} of yours can be used here."
             return f"this needs {quantity}, and you have {have}."
         remaining = quantity
+        titles = set()
         for item in sorted(eligible, key=lambda i: self.quantity(i, plan)):
             take = min(self.quantity(item, plan), remaining)
             remaining -= take
+            titles.add(item.title)
             self._grow(plan, item, -take)
             if not remaining:
                 break
+        if note:
+            paid = titles.pop() if len(titles) == 1 else "items"
+            plan.notes.append(f"You paid {quantity} {paid}.")
         return None
 
     def joinable(

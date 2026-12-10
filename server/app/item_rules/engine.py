@@ -240,6 +240,40 @@ class RuleEngine:
             )
         return refusal
 
+    async def exchange_items(
+        self, ctx: RuleContext, args: dict[str, Any]
+    ) -> str | None:
+        """Take the price and give the product in one commit, or change nothing."""
+        if ctx.actor is None or not self._live(ctx.actor):
+            return "the person has left."
+        from ..inventory import InventoryPlan  # The inventory reads PRESET_AUTHOR.
+
+        inventory = self.runtime.inventory
+        plan = InventoryPlan()
+        author = str(ctx.rule.get("authorId", ""))
+        # Payment is planned first, so the delivery sees the slots it frees.
+        refusal = (
+            inventory.plan_take(
+                plan, ctx.actor, author, args, int(args["price"]), note=True
+            )
+            or inventory.plan_issue(
+                plan,
+                args["product"],
+                ctx.actor,
+                author,
+                args["destination"],
+                int(args["quantity"]),
+                ctx.item,
+                noun="product",
+            )
+            or await inventory.apply(plan, notify=ctx.actor)
+        )
+        if refusal is not None:
+            await self.runtime.send_text_to(
+                ctx.actor, f"Nothing was exchanged: {refusal}"
+            )
+        return refusal
+
     async def consume_items(
         self, ctx: RuleContext, args: dict[str, Any], quantity: int
     ) -> str | None:
@@ -935,6 +969,12 @@ class RuleEngine:
                         if source not in self.runtime.items:
                             found.append(
                                 f"{item.title}, rule {index}: Create item has no source item, so it creates nothing. Choose an item to copy."
+                            )
+                    elif part["kind"] == "exchange":
+                        product = str(part.get("args", {}).get("product", ""))
+                        if product not in self.runtime.items:
+                            found.append(
+                                f"{item.title}, rule {index}: Exchange has no product, so it takes and gives nothing. Choose an item to give."
                             )
                     elif part["kind"] in {"variable", "set_variable"}:
                         args = part.get("args", {})
