@@ -69,7 +69,7 @@ class TravelatorService:
     def dump_state(self) -> list[dict]:
         """Use one canonical representation for live saves and checkpoints."""
         return [
-            belt.model_dump(mode="json", exclude={"editor", "sortKey", "listEntry"})
+            belt.model_dump(mode="json", exclude={"editor", "listEntry"})
             for belt in self.travelators.values()
         ]
 

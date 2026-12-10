@@ -44,12 +44,12 @@ export const teleportTargetResultSchema = z.object({
 
 export const worldReadoutEntrySchema = z.object({
   id: z.string(), label: z.string(), x: z.number().int(), y: z.number().int(), z: z.number().int(),
-  location: z.string(), direction: z.string(), carrying: z.string(), presence: z.string().optional(), description: z.string(),
+  location: z.string(), direction: z.string(), carrying: z.string(), presence: z.string().optional(), landmark: z.string().optional(), parent: z.string().optional(), description: z.string(),
 });
 
 export const worldReadoutResultSchema = z.object({
   type: z.literal('world_readout_result'), requestId: z.string(),
-  kind: z.enum(['location', 'users', 'items', 'people', 'held', 'worldIssues']), entries: z.array(worldReadoutEntrySchema),
+  kind: z.enum(['location', 'users', 'items', 'people', 'held', 'worldIssues', 'landmarks']), entries: z.array(worldReadoutEntrySchema),
   issues: z.array(z.string()).nullish(),
   text: z.string(), hasStructures: z.boolean(),
 });

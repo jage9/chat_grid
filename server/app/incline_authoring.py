@@ -34,7 +34,6 @@ def _tenths(value: int) -> int | float:
 def candidate(values: Mapping[str, object]) -> Incline:
     """Validate field types and limits without requiring platform support."""
     values = dict(values)
-    values.pop("sortKey", None)
     values.pop("listEntry", None)
     if isinstance(values.get("name"), str):
         values["name"] = str(values["name"]).strip()

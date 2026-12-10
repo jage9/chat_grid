@@ -1,7 +1,7 @@
 import { fieldRegistry } from './fieldRegistry';
 import { createFieldEditorSession } from './fieldEditorSession';
 import { createAuthoringRequests } from './authoringRequests';
-import { compareBuilderSortKeys } from './builderSort';
+import { compareBuilderEntities } from './builderSort';
 import type { Elevator, GameState, Incline, Travelator } from '../state/gameState';
 import type { GameMode } from '../state/interfaceState';
 import { builderCategoryPresent, builderField, builderListEntry } from './builderDefinitions';
@@ -16,7 +16,7 @@ import {
 } from './propertyControls';
 
 type ProjectedField = BuilderField & { value?: string | number | boolean; displayValue?: string };
-type DraftEntity = { id: string; name: string; sortKey?: string; listEntry?: BuilderListEntry | null };
+type DraftEntity = { id: string; name: string; listEntry?: BuilderListEntry | null };
 
 /** Server reply to a draft-entity authoring request, keyed by the kind's target id field. */
 export type DraftAuthoringResult<Draft, IdKey extends string> = {
@@ -206,7 +206,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   }
 
   function sortedEntities(): Entity[] {
-    return [...spec.entities(deps.state).values()].sort((a, b) => compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
+    return [...spec.entities(deps.state).values()].sort((a, b) => compareBuilderEntities(a, b));
   }
 
   function openList(): void {

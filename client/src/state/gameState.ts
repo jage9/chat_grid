@@ -62,7 +62,6 @@ export type AmbianceRegion = {
   endY: number;
   volume: number;
   fadeDistance: number;
-  sortKey?: string;
   listEntry?: import('./builderCatalog').BuilderListEntry | null;
 };
 
@@ -77,7 +76,6 @@ export type NamedRegion = {
   effects?: import('../audio/effects').EffectStage[];
   environmentPriority?: number;
   editor?: BuilderProjection;
-  sortKey?: string;
   listEntry?: import('./builderCatalog').BuilderListEntry | null;
 };
 
@@ -110,7 +108,6 @@ export type WallStructure = {
   height: number;
   preset: string;
   contactSound: string;
-  sortKey?: string;
   listEntry?: import('./builderCatalog').BuilderListEntry | null;
 };
 

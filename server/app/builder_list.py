@@ -1,10 +1,9 @@
-"""Ephemeral server-owned ordering keys for World Builder entity lists."""
+"""Server-owned list text for World Builder entities; `landmarks` orders them."""
 
 from typing import TYPE_CHECKING, TypeVar
 
 from .builder_catalog import builder_catalog
 
-from .protocol_models.common import COORDINATE_LIMIT
 from .protocol_models.spaces import (
     Elevator,
     AmbianceRegion,
@@ -32,7 +31,7 @@ if TYPE_CHECKING:
 
 def public_wall(service: "StructureService", wall: WallStructure) -> WallStructure:
     """Project the door list and expose creation only on supported free edges."""
-    projected = with_sort_key(wall)
+    projected = with_list_entry(wall)
     choices = [
         {key: row[key] for key in ("id", "label", "tooltip")}
         for row in builder_catalog([])["door"]
@@ -44,15 +43,8 @@ def public_wall(service: "StructureService", wall: WallStructure) -> WallStructu
     return projected.model_copy(update={"doorActions": choices})
 
 
-def sort_key(floor: int, name: str, entity_id: str) -> str:
-    """Encode elevation, casefolded Unicode name and ID as a client-neutral ASCII key."""
-    name_key = name.casefold().encode("utf-8").hex()
-    id_key = entity_id.encode("utf-8").hex()
-    return f"{floor + COORDINATE_LIMIT + 1:07d}:{name_key}!{id_key}"
-
-
-def with_sort_key(entity: Entity) -> Entity:
-    """Attach canonical list text and order without changing authored fields."""
+def with_list_entry(entity: Entity) -> Entity:
+    """Attach canonical list text without changing authored fields."""
     floor = (
         min(stop.z for stop in entity.stops)
         if isinstance(entity, Elevator)
@@ -95,7 +87,6 @@ def with_sort_key(entity: Entity) -> Entity:
             else "travelator"
         )
     values: dict[str, object] = {
-        "sortKey": sort_key(floor, name, entity.id),
         "listEntry": {
             "id": entity.id,
             "label": label,

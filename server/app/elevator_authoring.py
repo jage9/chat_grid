@@ -29,9 +29,7 @@ DEFAULT_HEIGHTS = (0, 40)
 def candidate(values: Mapping[str, object]) -> Elevator:
     """Validate field types and limits without requiring platform support."""
     values = {
-        key: value
-        for key, value in values.items()
-        if key not in {"sortKey", "listEntry", "live"}
+        key: value for key, value in values.items() if key not in {"listEntry", "live"}
     }
     if isinstance(values.get("name"), str):
         values["name"] = str(values["name"]).strip()

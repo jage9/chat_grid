@@ -1390,7 +1390,7 @@ async def test_recovery_position_is_the_nearest_endpoint(grid):
 async def test_fractional_endpoint_saves_as_wip_without_using_the_floor_below(
     grid, change
 ):
-    from app.builder_list import with_sort_key
+    from app.builder_list import with_list_entry
 
     end_height = 3 * change / 10
     occupied_floor = int(end_height // 1)
@@ -1402,7 +1402,7 @@ async def test_fractional_endpoint_saves_as_wip_without_using_the_floor_below(
     )
     incline = grid.server.incline_service.inclines[created.inclineId]
     assert incline.endZ is None
-    assert with_sort_key(incline).listEntry["label"].endswith(f"to {end_height}")
+    assert with_list_entry(incline).listEntry["label"].endswith(f"to {end_height}")
     grid.server.incline_service.restore_state(grid.server.incline_service.dump_state())
     issues = await grid.reply(
         grid.builder,

@@ -103,7 +103,7 @@ Open **World Builder** with Shift+W or through Commands. Choose **World issues**
 
 
 - `Shift+W`: Open World Builder when the account has `world.structure.edit`.
-- Choose **Walls**, **Ambiances**, or **Regions**. Each list opens on its Add option, followed by existing objects across all platforms, ordered by elevation and name. Each object's row includes its coordinates and elevation.
+- Choose **Walls**, **Ambiances**, or **Regions**. Each list opens on its Add option, followed by existing objects across all platforms, nearest first from where you stood when you opened the list. Distance is to the nearest part of each object, such as the closest square of a long wall or an elevator's nearest served stop; ties go by name. A wall's door list orders its doors the same way, by the edge each door is on. The order refreshes when you open a list and after a builder adds, moves or removes something, and the list keeps your place. Reopen the list after walking somewhere else to reorder. Each object's row includes its coordinates and elevation.
 - In **Walls**, choose **Add wall**, select a type, then select the north, south, east, or west edge of your current square. Select an existing wall to change its type, orientation, edge anchors, position, or acoustic properties.
 - `Set start edge` / `Set end edge`: Each entry shows its current `x, y, z` unit-edge anchor. Start and end are inclusive, so a one-square wall reports the same coordinate for both. `ArrowLeft` decreases that anchor's run-axis coordinate by one; `ArrowRight` increases it. The result announces only the authoritative new coordinate.
 - `Slide vertically` / `Slide horizontally`: `ArrowLeft` or `ArrowRight` moves a horizontal run along y or a vertical run along x without changing its length.

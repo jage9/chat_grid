@@ -3,7 +3,7 @@ import { createFieldEditorSession } from './fieldEditorSession';
 import type { OutgoingMessage } from '../network/protocol';
 import { createAuthoringRequests } from './authoringRequests';
 import { createBuilderFieldSession } from './builderFieldSession';
-import { compareBuilderSortKeys } from './builderSort';
+import { compareBuilderEntities } from './builderSort';
 import { createMenuCursor } from './menuCursor';
 import { builderCategoryPresent, builderField, builderListEntry } from './builderDefinitions';
 import type { BuilderField } from '../state/builderCatalog';
@@ -73,7 +73,7 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
   }
 
   function refreshList(focusId = listNavigation.selectedId): void {
-    ambiances = [...deps.state.world.ambiances.values()].sort((left, right) => compareBuilderSortKeys(left.sortKey ?? left.id, right.sortKey ?? right.id));
+    ambiances = [...deps.state.world.ambiances.values()].sort((left, right) => compareBuilderEntities(left, right));
     listNavigation.reconcile(listEntries(), focusId);
   }
 

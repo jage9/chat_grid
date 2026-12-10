@@ -370,7 +370,6 @@ class StructureService:
             entry = wall.model_dump(
                 exclude={
                     "editor": True,
-                    "sortKey": True,
                     "listEntry": True,
                     "doorActions": True,
                     "doors": {"__all__": {"listEntry"}},

@@ -1778,8 +1778,9 @@ const onAppMessage = createOnMessageHandler({
     void refreshAudioSubscriptions(true);
   },
   handleWorldReadout: message => {
-    if (message.kind === 'worldIssues') worldBuilderController.handleIssuesResult(message);
-    else worldReadouts.handle(message);
+    // Each readout ignores results it did not ask for.
+    worldBuilderController.handleReadoutResult(message);
+    worldReadouts.handle(message);
   },
   handleLocationArrival: message => {
     const { text, directions } = presentArrival(message, audioLayerPreferences.isEnabled('navigation'));
@@ -1996,6 +1997,7 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
   }
   if (message.type === 'ambiance_upsert' || message.type === 'ambiance_remove') worldBuilderController.reconcileAmbiances();
   if (message.type === 'region_upsert' || message.type === 'region_remove') worldBuilderController.reconcileRegions();
+  worldBuilderController.noteWorldChange(message.type, message.type === 'elevator_upsert' ? message.elevator : undefined);
   applyConfiguredPeerListenGains();
   if (restartAnnouncement) {
     audio.sfxUiConfirm();

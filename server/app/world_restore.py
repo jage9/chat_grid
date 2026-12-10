@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, TypedDict
 from .acoustic_zones import client_position_packet
 from .protocol_models.session import WorldRestoredPacket
 from .rectangle_editor import public_entity
-from .builder_list import public_wall, with_sort_key
+from .builder_list import public_wall, with_list_entry
 
 if TYPE_CHECKING:
     from .server import SignalingServer
@@ -36,15 +36,15 @@ def public_world(server: SignalingServer) -> PublicWorld:
             for value in server.platform_service.platforms.values()
         ],
         travelators=[
-            with_sort_key(value).model_dump(exclude_none=True)
+            with_list_entry(value).model_dump(exclude_none=True)
             for value in server.travelator_service.travelators.values()
         ],
         inclines=[
-            with_sort_key(value).model_dump(exclude_none=True)
+            with_list_entry(value).model_dump(exclude_none=True)
             for value in server.incline_service.inclines.values()
         ],
         elevators=[
-            with_sort_key(server.elevator_runtime.public(value)).model_dump(
+            with_list_entry(server.elevator_runtime.public(value)).model_dump(
                 exclude_none=True
             )
             for value in server.elevator_service.elevators.values()
@@ -62,7 +62,7 @@ def public_world(server: SignalingServer) -> PublicWorld:
             for region in server.region_service.regions.values()
         ],
         ambiances=[
-            with_sort_key(entry).model_dump(exclude_none=True)
+            with_list_entry(entry).model_dump(exclude_none=True)
             for entry in server.ambiance_service.ambiances.values()
         ],
     )

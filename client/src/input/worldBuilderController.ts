@@ -1,4 +1,5 @@
 import { createWallBuilderController } from './wallBuilderController';
+import { setBuilderOrder } from './builderSort';
 import { createWorldReadouts } from './worldReadouts';
 import type { IncomingMessage } from '../network/protocol';
 import { builderCategoryPresent } from './builderDefinitions';
@@ -47,6 +48,14 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
   const issueNavigation = createMenuCursor();
   let issueLines: string[] = [];
   const issueReadout = createWorldReadouts({ send: deps.send, context: () => `${deps.state.ui.mode}:${deps.state.player.id}` });
+  // The nearest-first order for every builder list. It is refreshed when World Builder or a
+  // category opens and after builder edits, never on movement; the newest request wins.
+  const orderReadout = createWorldReadouts({ send: deps.send, context: () => deps.state.player.id ?? '' });
+  const elevatorStops = new Map<string, string>();
+  function refreshOrder(): void {
+    // Lists re-sort on their next key and keep the selected entity.
+    orderReadout.request('landmarks', result => setBuilderOrder(result.entries.map(entry => entry.id)));
+  }
   let activeCategory: string | null = null;
   let closeOwnedPrompt: (() => boolean) | undefined;
   function openOptionSelector(request: OptionSelectorRequest): void {
@@ -144,6 +153,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     }
     navigation.open(rootActions());
     deps.state.ui.mode = 'worldBuilder';
+    refreshOrder();
     deps.announceMenuEntry('World Builder', rootActions()[navigation.index].label);
   }
 
@@ -193,6 +203,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
         } });
         return;
       }
+      refreshOrder();
       if (entry === 'travelator') { travelators.openList(); return; }
       if (entry === 'incline') { inclines.openList(); return; }
       if (entry === 'elevator') { elevators.openList(); return; }
@@ -223,10 +234,27 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     reconcileAccess,
     hasActions: () => rootActions().length > 0,
     handleRoot,
-    handleIssuesResult: issueReadout.handle,
+    /**
+     * Refresh the order after a builder entity changes while World Builder is open. An
+     * elevator's own upserts also carry its car's movement, so only a change of stops counts.
+     */
+    noteWorldChange(type: string, elevator?: { id: string; stops: unknown }): void {
+      if (!/^(structure|ambiance|region|platform|travelator|incline|elevator)_(upsert|remove)$/.test(type)) return;
+      if (elevator) {
+        const stops = JSON.stringify(elevator.stops);
+        if (elevatorStops.get(elevator.id) === stops) return;
+        elevatorStops.set(elevator.id, stops);
+      }
+      if (deps.state.ui.mode.startsWith('worldBuilder')) refreshOrder();
+    },
+    handleReadoutResult: (result: Parameters<typeof issueReadout.handle>[0]) => {
+      issueReadout.handle(result);
+      orderReadout.handle(result);
+    },
     handleIssues(code: string, key: string) {
       if (code === 'Escape') {
         issueReadout.reset();
+        orderReadout.reset();
         activeCategory = null;
         deps.state.ui.mode = 'worldBuilder';
         navigation.reconcile(rootActions(), 'worldIssues');

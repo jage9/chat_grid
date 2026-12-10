@@ -1,4 +1,5 @@
 import type { BuilderField } from '../state/builderCatalog';
+import { compareBuilderEntities } from './builderSort';
 import type { BuilderAuthoring, DoorAction, IncomingMessage } from '../network/protocol';
 import { wallStructureSchema } from '../network/protocol';
 import type { WallStructure } from '../state/gameState';
@@ -193,7 +194,9 @@ export function createDoorControls(deps: Deps) {
 
   function showDoors(wall: WallStructure, back: () => void) {
     const doors = wall.doors ?? [];
-    const options = wall.doorActions ?? [];
+    // Add stays first; doors follow the shared nearest-first order.
+    const options = [...(wall.doorActions ?? [])].sort((a, b) =>
+      (a.id === 'add' ? -1 : 0) - (b.id === 'add' ? -1 : 0) || compareBuilderEntities(a, b));
     if (!options.length) {
       back();
       deps.status('No available entries.');

@@ -61,13 +61,6 @@ async def serialized_session(
         if isinstance(value, list):
             return [canonical(entry) for entry in value]
         if isinstance(value, str):
-            if key == "sortKey":
-                prefix, encoded = value.rsplit("!", 1)
-                return (
-                    prefix
-                    + "!"
-                    + canonical(bytes.fromhex(encoded).decode()).encode().hex()
-                )
 
             def identity(match: re.Match) -> str:
                 return aliases.setdefault(match[0], f"identity-{len(aliases) + 1}")

@@ -7,11 +7,11 @@ import type { Platform } from '../state/platformGeometry';
 import type { RelativePropertyOperation } from '../network/protocol';
 import type { WorldBuilderDeps } from './worldBuilderController';
 import type { BuilderField } from '../state/builderCatalog';
-import { compareBuilderSortKeys } from './builderSort';
+import { compareBuilderEntities } from './builderSort';
 import type { MobileTextEntry } from './mobileController';
 import { adjustPropertyValue, announcePropertyValue, describePropertyHelp, formatPropertyRow, formatPropertyValue, getPropertyOptions, propertyOperation } from './propertyControls';
 
-type PlatformDraft = Omit<Platform, 'id' | 'editor' | 'sortKey' | 'listEntry'>;
+type PlatformDraft = Omit<Platform, 'id' | 'editor' | 'listEntry'>;
 type Property = keyof PlatformDraft;
 
 /** Edit flat platforms through the shared property, text, menu and confirmation controls. */
@@ -95,7 +95,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
       deps.cancel();
       return;
     }
-    platforms = [...deps.state.world.platforms.values()].sort((a, b) => compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
+    platforms = [...deps.state.world.platforms.values()].sort((a, b) => compareBuilderEntities(a, b));
     navigation.reset();
     navigation.open(listEntries());
     deps.state.ui.mode = 'worldBuilderPlatformList';
@@ -126,7 +126,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
       return;
     }
     if (deps.state.ui.mode === 'worldBuilderPlatformList') {
-      platforms = [...deps.state.world.platforms.values()].sort((a, b) => compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
+      platforms = [...deps.state.world.platforms.values()].sort((a, b) => compareBuilderEntities(a, b));
       navigation.reconcile(listEntries());
     } else if ((deps.state.ui.mode === 'worldBuilderPlatformActions' || deps.state.ui.mode === 'worldBuilderPlatformEdit')
       && selectedId && !deps.state.world.platforms.has(selectedId)) {

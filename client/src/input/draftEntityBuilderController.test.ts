@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { setBuilderOrder } from './builderSort';
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState, type GameState } from '../state/gameState';
 import { createDraftEntityBuilderController, inclineBuilder, travelatorBuilder } from './draftEntityBuilderController';
@@ -31,8 +32,9 @@ function setup(kind: Kind, extraEntities = 0) {
   state.session.serverCapabilities = [spec.capability];
   state.session.builderCatalog[kind] = catalog;
   const world = entities(state);
-  world.set(id, { id, ...fixture.draft, sortKey: '00' });
-  for (let n = 1; n <= extraEntities; n++) world.set(`extra-${n}`, { id: `extra-${n}`, ...fixture.draft, sortKey: `${n + 10}` });
+  world.set(id, { id, ...fixture.draft });
+  for (let n = 1; n <= extraEntities; n++) world.set(`extra-${n}`, { id: `extra-${n}`, ...fixture.draft });
+  setBuilderOrder([id, ...Array.from({ length: extraEntities }, (_, n) => `extra-${n + 1}`)]);
   const send = vi.fn<(packet: OutgoingMessage) => void>();
   const updateStatus = vi.fn();
   const cancel = vi.fn();

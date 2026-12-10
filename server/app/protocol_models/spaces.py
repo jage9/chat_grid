@@ -76,7 +76,6 @@ class Platform(BaseModel):
     editor: BuilderProjection | None = None
     effects: list[EffectStage] = Field(default_factory=list, max_length=12)
     environmentPriority: StrictInt = Field(default=0, ge=-1000, le=1000)
-    sortKey: str | None = None
     listEntry: Action | None = None
 
     def contains(self, x: int, y: int, z: int) -> bool:
@@ -105,7 +104,6 @@ class WallStructure(BaseModel):
     preset: str = Field(default="solid", min_length=1, max_length=40)
     contactSound: str = "/sounds/wall.ogg"
     doors: list[WallDoor] = Field(default_factory=list)
-    sortKey: str | None = None
     listEntry: Action | None = None
     doorActions: list[Action] | None = None
 
@@ -124,7 +122,6 @@ class AmbianceRegion(BaseModel):
     volume: StrictInt = Field(default=25, ge=0, le=100)
     fadeDistance: FiniteFloat = Field(default=5.0, ge=0.0, le=100.0)
     effects: list[EffectStage] = Field(default_factory=list, max_length=12)
-    sortKey: str | None = None
     listEntry: Action | None = None
 
 
@@ -141,7 +138,6 @@ class NamedRegion(BaseModel):
     editor: BuilderProjection | None = None
     effects: list[EffectStage] = Field(default_factory=list, max_length=12)
     environmentPriority: StrictInt = Field(default=0, ge=-1000, le=1000)
-    sortKey: str | None = None
     listEntry: Action | None = None
 
 
@@ -156,7 +152,6 @@ class Travelator(BaseModel):
     endX: WorldCoordinate
     endY: WorldCoordinate
     secondsPerSquare: TravelatorSecondsPerSquare = DEFAULT_TRAVELATOR_SECONDS_PER_SQUARE
-    sortKey: str | None = None
     listEntry: Action | None = None
 
     def contains(self, x: int, y: int, z: int) -> bool:
@@ -251,7 +246,6 @@ class Elevator(BaseModel):
     directional: bool = False
     facing: FiniteFloat = Field(default=0, ge=0, le=360)
     live: ElevatorLive | None = None
-    sortKey: str | None = None
     listEntry: Action | None = None
 
     @model_validator(mode="after")
@@ -308,7 +302,6 @@ class Incline(BaseModel):
     entryEnds: Literal["both", "start", "end", "none"] = "both"
     heightChangeTenths: StrictInt = Field(ge=-1000, le=1000)
     travelTimeMs: TravelTimeMs = DEFAULT_TRAVEL_TIME_MS
-    sortKey: str | None = None
     listEntry: Action | None = None
 
     @model_validator(mode="before")
