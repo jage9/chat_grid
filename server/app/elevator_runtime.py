@@ -167,7 +167,7 @@ class ElevatorRuntime:
             door = "opening" if live.state == "arriving" else live.state
         else:
             door = "open" if live.doorOpen else "closed"
-        return f"{elevator.name} is on {current}, door {door}."
+        return f"{elevator.name} is at {current}, door {door}."
 
     def destination_controls(self, elevator: Elevator) -> dict:
         """Project the stop chooser from the car's actual travel state."""

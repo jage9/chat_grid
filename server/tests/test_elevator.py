@@ -258,8 +258,8 @@ async def test_open_air_exit_lands_below_or_keeps_rider_aboard(world, no_cycle):
 @pytest.mark.parametrize(
     ("landing", "state", "target", "expected"),
     [
-        (0, "door_open", None, "Elevator is on Ground floor, door open."),
-        (40, "idle", None, "Elevator is on Second floor, door closed."),
+        (0, "door_open", None, "Elevator is at Ground floor, door open."),
+        (40, "idle", None, "Elevator is at Second floor, door closed."),
         (
             0,
             "moving",
@@ -1193,7 +1193,7 @@ async def test_named_stops_are_announced_and_kept(make_world, tmp_path, no_cycle
     labels = [o["label"] for o in runtime.destination_controls(car)["options"]]
     assert labels[0] == "Food Court, 14, 10, 0, forward"
     assert not labels[1].startswith("Food Court")  # unnamed: the floor's name
-    assert runtime.status(car) == "Elevator is on West Entrance, door closed."
+    assert runtime.status(car) == "Elevator is at West Entrance, door closed."
 
     # Arrival announces the name; renaming is allowed while a rider is aboard.
     rider = world.join("Rider", x=10, y=10, z=0)
