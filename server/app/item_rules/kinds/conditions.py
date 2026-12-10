@@ -15,6 +15,7 @@ from ..holdings import (
     match_fields,
     units,
 )
+from ..targets import item_match
 from ..registry import Args, RuleContext, RuleKind
 
 SEEN_LIMIT = 500
@@ -41,7 +42,10 @@ def _holding(ctx: RuleContext, args: Args) -> bool:
     actor = ctx.actor
     if actor is None:
         return False
-    have = units(held_matches(ctx.engine.items(), actor.id, args))
+    match = item_match(ctx, args)
+    if match is None:
+        return False
+    have = units(held_matches(ctx.engine.items(), actor.id, match))
     return compare_count(have, args["comparison"], int(args["count"]))
 
 
@@ -191,7 +195,7 @@ KINDS = (
         ),
         needs_actor=True,
         fields=(
-            *match_fields("held"),
+            *match_fields("held", selected=True),
             {
                 "id": "comparison",
                 "label": "Count",

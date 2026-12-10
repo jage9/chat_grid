@@ -18,7 +18,7 @@ MAX_COUNT = 1_000_000_000
 MAX_BATCH = 20
 
 
-def match_fields(what: str) -> tuple[dict[str, Any], ...]:
+def match_fields(what: str, *, selected: bool = False) -> tuple[dict[str, Any], ...]:
     """The Match, Tag, Item and Source rows; `what` names the items, such as "held"."""
     return (
         {
@@ -27,9 +27,15 @@ def match_fields(what: str) -> tuple[dict[str, Any], ...]:
             "tooltip": (
                 "Any item, an item with a tag, one specific item, or copies "
                 "issued from a source item by Create item."
+            )
+            + (
+                " Selected uses the item picked by Choose in this firing."
+                if selected
+                else ""
             ),
             "valueType": "list",
-            "options": ["any", "tag", "item", "source"],
+            "options": ["any", "tag", "item", "source"]
+            + (["selected"] if selected else []),
             "default": "tag",
         },
         {
@@ -109,4 +115,5 @@ def describe_match(args: dict[str, Any]) -> str:
         "tag": f"tag {args.get('value', '')}",
         "item": "the chosen item",
         "source": "copies of the chosen source",
+        "selected": "the item selected by Choose",
     }.get(args.get("match", "tag"), "the chosen item")
