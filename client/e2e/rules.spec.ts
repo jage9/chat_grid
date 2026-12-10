@@ -1,5 +1,5 @@
 import { expect, type Browser, type Page } from '@playwright/test';
-import { deleteItem, login, pressUntil, status, chatLine, step, watch, test } from './grid';
+import { deleteItem, login, pressUntil, register, status, chatLine, step, watch, test } from './grid';
 
 async function openRules(page: Page) {
   await page.keyboard.press('z');
@@ -364,6 +364,61 @@ test('Choose asks the person using the item, reads the answer, and Escape stops 
   await step(builder, app, 'ArrowLeft');
   await step(builder, app, 'ArrowLeft');
   expect(app.errors).toEqual([]);
+});
+
+test('Choose offers online people through the ordinary rule editor and prompt', async ({ browser }) => {
+  await restoreAdmin(browser);
+  const builder = await browser.newPage();
+  const peer = await browser.newPage();
+  const app = await watch(builder);
+  const peerApp = await watch(peer);
+  await login(builder);
+  const peerName = `choice${Date.now() % 100000}`;
+  await register(peer, peerName);
+  await step(builder, app, 'ArrowRight');
+  await step(builder, app, 'ArrowRight');
+  await builder.keyboard.press('Shift+A');
+  await builder.keyboard.press('m');
+  await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
+  await builder.keyboard.press('Enter');
+  await expect(chatLine(builder)).toHaveText(/^You placed Magic 8-ball/);
+
+  await openRules(builder);
+  await startRule(builder);
+  await pressUntil(builder, 'a', 'Add action');
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText('Action. Kind, Say');
+  await builder.keyboard.press('Enter');
+  await pressUntil(builder, 'c', 'Choose');
+  await builder.keyboard.press('Enter');
+  await typeField(builder, 'q', /^Question/, 'Question', 'Who do you choose?');
+  await pressUntil(builder, 'c', /^Choices from/);
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText('Text list');
+  await pressUntil(builder, 'o', 'Online users');
+  const replies = app.received('item_interaction_result').length;
+  await builder.keyboard.press('Enter');
+  await expect.poll(() => app.received('item_interaction_result').length).toBeGreaterThan(replies);
+  await builder.keyboard.press('Escape');
+  await expect(status(builder)).toHaveText('Edit rule. Add action.');
+  await finishSayRule(builder, 'Selected {result}', 'actor');
+  await expect(status(builder)).toContainText('from online users');
+  await builder.keyboard.press('Escape');
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText(`Who do you choose? ${peerName}.`);
+  const question = app.received('item_interaction_result').filter(packet =>
+    (packet.view as { id?: string } | undefined)?.id === 'rules.prompt.choose').at(-1);
+  const peerId = peerApp.received('welcome').at(-1)!.id;
+  expect((question!.view as { rows: { id: string }[] }).rows).toMatchObject([{ id: `user:${peerId}` }]);
+  await builder.keyboard.press('Enter');
+  await expect.poll(app.spoken).toContain(`Selected ${peerName}`);
+  expect((await app.spoken()).filter(line => line === `Selected ${peerName}`)).toHaveLength(1);
+  await expect.poll(async () => (await app.spoken()).some(line => line.startsWith('The 8-ball says'))).toBe(true);
+  await deleteItem(builder, 'widget');
+  await step(builder, app, 'ArrowLeft');
+  await step(builder, app, 'ArrowLeft');
+  expect(app.errors).toEqual([]);
+  expect(peerApp.errors).toEqual([]);
 });
 
 test('a labelled action and a Go to moved ahead of it skip the actions between, and Duplicate copies an action', async ({ browser }) => {

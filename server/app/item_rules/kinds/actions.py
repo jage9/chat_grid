@@ -6,6 +6,7 @@ import math
 import random
 
 from ...choice_list import split_choices
+from ..choices import CHOICE_SOURCES, ITEM_SOURCES, NEARBY_SOURCES, candidates
 from ..holdings import MAX_BATCH, MAX_COUNT, describe_match, match_fields
 from ..registry import MAX_LABEL, Args, RuleContext, RuleKind
 from ..prompts import (
@@ -78,15 +79,42 @@ async def _wait(ctx: RuleContext, args: Args) -> None:
 NOT_ANSWERED = "no answer came, so the rule stopped."
 
 
+def _describe_choose(args: Args) -> str:
+    prompt = args["prompt"] or "one"
+    if args["choices_from"] == "text":
+        return f"ask to choose {prompt}: {args['choices']}"
+    source = next(
+        option["label"].lower()
+        for option in CHOICE_SOURCES
+        if option["id"] == args["choices_from"]
+    )
+    return f"ask to choose {prompt} from {source}"
+
+
 async def _choose(ctx: RuleContext, args: Args) -> str | None:
-    choices = _choices(ctx.engine.render(ctx, args["choices"], limit=MAX_CHOICES_TEXT))
-    if not choices:
-        return "there are no choices."
+    ctx.selection = None
+    dynamic = candidates(ctx, args) if args["choices_from"] != "text" else None
+    choices = (
+        _choices(ctx.engine.render(ctx, args["choices"], limit=MAX_CHOICES_TEXT))
+        if dynamic is None
+        else []
+    )
+    count = len(dynamic) if dynamic is not None else len(choices)
+    if not count:
+        if ctx.actor is not None:
+            await ctx.engine.runtime.send_text_to(
+                ctx.actor, "There are no eligible choices."
+            )
+        return "there are no eligible choices."
+    prompt = ctx.engine.render(ctx, args["prompt"]) or "Choose one."
+    if count > MAX_CHOICES:
+        prompt += f" Showing the first {MAX_CHOICES} choices."
     answer = await ctx.engine.prompts.choose(
         ctx,
-        ctx.engine.render(ctx, args["prompt"]) or "Choose one.",
+        prompt,
         choices[:MAX_CHOICES],
-        ctx.engine.render(ctx, args["default"]).strip(),
+        ctx.engine.render(ctx, args["default"]).strip() if dynamic is None else "",
+        dynamic=dynamic[:MAX_CHOICES] if dynamic is not None else None,
     )
     if answer is None:
         return NOT_ANSWERED
@@ -101,6 +129,7 @@ def _bound(ctx: RuleContext, raw: object) -> float | None:
 
 
 async def _ask(ctx: RuleContext, args: Args) -> str | None:
+    ctx.selection = None
     prompt = ctx.engine.render(ctx, args["prompt"]) or "Answer."
     if args["answer"] == "number":
         try:
@@ -639,6 +668,14 @@ KINDS = (
                 "default": "",
             },
             {
+                "id": "choices_from",
+                "label": "Choices from",
+                "tooltip": "Offer written answers, live items or connected people. At most 100 choices are shown in their current order.",
+                "valueType": "list",
+                "options": CHOICE_SOURCES,
+                "default": "text",
+            },
+            {
                 "id": "choices",
                 "variables": True,
                 "label": "Choices",
@@ -646,6 +683,27 @@ KINDS = (
                 "valueType": "text",
                 "maxLength": 255,
                 "default": "yes, no",
+                "visibleWhen": {"choices_from": "text"},
+            },
+            *(
+                {
+                    **field,
+                    "default": "any" if field["id"] == "match" else field["default"],
+                    "visibleWhen": {
+                        "choices_from": list(ITEM_SOURCES),
+                        **field.get("visibleWhen", {}),
+                    },
+                }
+                for field in match_fields("offered")
+            ),
+            {
+                "id": "squares",
+                "label": "Range",
+                "tooltip": "Maximum straight-line distance from the person choosing, in squares. Another floor counts, and items use their nearest occupied square.",
+                "valueType": "number",
+                "range": {"min": 1, "max": 30, "step": 1},
+                "default": 3,
+                "visibleWhen": {"choices_from": list(NEARBY_SOURCES)},
             },
             {
                 "id": "default",
@@ -655,11 +713,10 @@ KINDS = (
                 "valueType": "text",
                 "maxLength": 80,
                 "default": "",
+                "visibleWhen": {"choices_from": "text"},
             },
         ),
-        describe=lambda args: (
-            f"ask to choose {args['prompt'] or 'one'}: {args['choices']}"
-        ),
+        describe=_describe_choose,
         run=_choose,
     ),
     RuleKind(
