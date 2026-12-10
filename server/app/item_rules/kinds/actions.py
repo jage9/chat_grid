@@ -7,7 +7,7 @@ import random
 
 from ...choice_list import split_choices
 from ..holdings import MAX_BATCH, MAX_COUNT, describe_match, match_fields
-from ..registry import Args, RuleContext, RuleKind
+from ..registry import MAX_LABEL, Args, RuleContext, RuleKind
 from ..prompts import (
     MAX_ANSWER_LENGTH,
     MAX_CHOICES,
@@ -91,6 +91,7 @@ async def _choose(ctx: RuleContext, args: Args) -> str | None:
     if answer is None:
         return NOT_ANSWERED
     ctx.values["result"] = answer
+    ctx.answers += 1
     return None
 
 
@@ -119,6 +120,7 @@ async def _ask(ctx: RuleContext, args: Args) -> str | None:
     if answer is None:
         return NOT_ANSWERED
     ctx.values["result"] = answer
+    ctx.answers += 1
     return None
 
 
@@ -175,6 +177,11 @@ async def _roll(ctx: RuleContext, args: Args) -> str | None:
 
 async def _end_rule(ctx: RuleContext, args: Args) -> str | None:
     return "the rule ended here."
+
+
+async def _go_to(ctx: RuleContext, args: Args) -> str | None:
+    ctx.jump = args["target"]
+    return None
 
 
 KINDS = (
@@ -756,5 +763,27 @@ KINDS = (
         describe=lambda args: "end the rule",
         run=_end_rule,
         stops_rule=True,
+    ),
+    RuleKind(
+        kind="go_to",
+        role="action",
+        label="Go to",
+        help=(
+            "Run the action with the chosen label next, earlier or later in this rule. "
+            "Give it conditions to branch or to repeat until something changes."
+        ),
+        fields=(
+            {
+                "id": "target",
+                "label": "Go to",
+                "tooltip": "The labelled action to run next. Give an action a Label to list it here.",
+                "valueType": "text",
+                "choicesFrom": "labels",
+                "maxLength": MAX_LABEL,
+                "default": "",
+            },
+        ),
+        describe=lambda args: f"go to {args['target'] or 'no label'}",
+        run=_go_to,
     ),
 )

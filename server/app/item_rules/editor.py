@@ -49,7 +49,7 @@ from .model import (
     validate_rules,
     validate_variables,
 )
-from .registry import RULE_KINDS, RuleKind
+from .registry import MAX_LABEL, RULE_KINDS, RuleKind
 
 if TYPE_CHECKING:
     from ..client import ClientConnection
@@ -91,6 +91,12 @@ NEGATE = {
     "label": "Not",
     "valueType": "boolean",
     "tooltip": "Continue when this condition does not hold.",
+}
+LABEL = {
+    "label": "Label",
+    "valueType": "text",
+    "maxLength": MAX_LABEL,
+    "tooltip": "A name a Go to can jump to. Renaming it updates Go to actions that use it; leave it empty for none.",
 }
 WATCH = {
     "label": "Watch rule traces",
@@ -195,6 +201,8 @@ def describe(part: dict[str, Any], name: Callable[[str], str] = str) -> str:
         if field.get("valueType") == "sound" and args.get(field["id"]):
             args[field["id"]] = name(args[field["id"]])
     text = kind.describe(args)
+    if part.get("label"):
+        text = f"{part['label']}: {text}"
     if part.get("negate"):
         text = f"not {text}"
     if own := part.get("conditions"):
@@ -665,6 +673,15 @@ class RulesEditor:
                     act("add_condition", **where),
                 )
             )
+            # After the action's own settings, so its fields keep their places.
+            rows.append(
+                self._field_row(
+                    "label",
+                    LABEL,
+                    part.get("label", ""),
+                    act("set", field="label", **where),
+                )
+            )
         if section != "when":
             rows += [
                 row(
@@ -711,6 +728,13 @@ class RulesEditor:
                 continue
             if field.get("choicesFrom") == "switches":
                 field = {**field, "valueType": "list", "options": switch_fields(item)}
+            elif field.get("choicesFrom") == "labels":
+                rule = (state.get("rule") or {}).get("draft") or {"actions": []}
+                field = {
+                    **field,
+                    "valueType": "list",
+                    "options": [a["label"] for a in rule["actions"] if a.get("label")],
+                }
             elif field.get("choicesFrom") == "items":
                 field = {
                     **field,
@@ -1067,12 +1091,18 @@ class RulesEditor:
                 ),
                 None,
             )
+        if field == "label":
+            if self._role(data) != "action":
+                raise ValueError("This field is no longer editable.")
+            return LABEL, part.get("label", ""), self._label_setter(state, part), None
         if field == "kind":
             role = self._role(data)
             meta = _kind_field(role)
 
             def set_kind(v: Any) -> None:
-                kept = {k: part[k] for k in ("negate", "conditions") if k in part}
+                kept = {
+                    k: part[k] for k in ("negate", "conditions", "label") if k in part
+                }
                 part.clear()
                 part.update(_new_part(role, str(v)))
                 part.update(kept)
@@ -1096,6 +1126,34 @@ class RulesEditor:
             lambda v: part["args"].__setitem__(arg, v),
             None,
         )
+
+    def _label_setter(
+        self, state: dict[str, Any], part: dict[str, Any]
+    ) -> Callable[[Any], None]:
+        """Set an action's label, unique in its rule, and carry Go to actions along."""
+
+        def set_label(value: Any) -> None:
+            new, old = str(value).strip(), part.get("label", "")
+            actions = self._rule(state)["actions"]
+            if new and any(
+                a is not part and a.get("label", "").casefold() == new.casefold()
+                for a in actions
+            ):
+                raise ValueError(f"Another action is already labelled {new}.")
+            if new:
+                part["label"] = new
+            else:
+                part.pop("label", None)
+            if old and new:
+                for action in actions:
+                    args = action.get("args", {})
+                    if (
+                        action["kind"] == "go_to"
+                        and args.get("target", "").casefold() == old.casefold()
+                    ):
+                        args["target"] = new
+
+        return set_label
 
     def _screen_for(self, item, state, data, message: str) -> ItemInteractionResult:
         field = data.get("field", "")

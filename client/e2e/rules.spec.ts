@@ -360,3 +360,80 @@ test('Choose asks the person using the item, reads the answer, and Escape stops 
   await step(builder, app, 'ArrowLeft');
   expect(app.errors).toEqual([]);
 });
+
+test('a labelled action and a Go to moved ahead of it skip the actions between', async ({ browser }) => {
+  await restoreAdmin(browser);
+  const builder = await browser.newPage();
+  const app = await watch(builder);
+  await login(builder);
+  await step(builder, app, 'ArrowRight');
+  await step(builder, app, 'ArrowRight');
+  await builder.keyboard.press('Shift+A');
+  await builder.keyboard.press('m');
+  await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
+  await builder.keyboard.press('Enter');
+  await expect(chatLine(builder)).toHaveText(/^You placed Magic 8-ball/);
+
+  await openRules(builder);
+  await startRule(builder);
+  const addSay = async (text: string) => {
+    await pressUntil(builder, 'a', 'Add action');
+    await builder.keyboard.press('Enter');
+    await expect(status(builder)).toHaveText('Action. Kind, Say');
+    await builder.keyboard.press('ArrowDown');
+    await expect(status(builder)).toHaveText('Text');
+    await builder.keyboard.press('Enter');
+    await expect(status(builder)).toContainText('Edit Text');
+    await builder.keyboard.type(text);
+    await builder.keyboard.press('Enter');
+    await expect(status(builder)).toHaveText(text);
+  };
+  await addSay('skipped');
+  await builder.keyboard.press('Escape');
+  await addSay('reached');
+  await typeField(builder, 'l', /^Label/, 'Label', 'end');
+  await builder.keyboard.press('Escape');
+  // The rule list reads the action after its label.
+  await pressUntil(builder, 't', /^Then: end: say/);
+
+  // Go to lists the rule's labels; added last, it moves to the top with Alt+Up.
+  await pressUntil(builder, 'a', 'Add action');
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText('Action. Kind, Say');
+  await builder.keyboard.press('Enter');
+  await pressUntil(builder, 'g', 'Go to');
+  // The kind and its target row read alike, so wait for the action view to come back.
+  const replies = app.received('item_interaction_result').length;
+  await builder.keyboard.press('Enter');
+  await expect.poll(() => app.received('item_interaction_result').length).toBeGreaterThan(replies);
+  await builder.keyboard.press('ArrowDown');
+  await expect(status(builder)).toHaveText(/^Go to/);
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText('end');
+  const chosen = app.received('item_interaction_result').length;
+  await builder.keyboard.press('Enter');
+  await expect.poll(() => app.received('item_interaction_result').length).toBeGreaterThan(chosen);
+  await builder.keyboard.press('Escape');
+  await pressUntil(builder, 't', 'Then: go to end');
+  await builder.keyboard.press('Alt+ArrowUp');
+  await expect(status(builder)).toContainText('Moved to 2.');
+  await builder.keyboard.press('Alt+ArrowUp');
+  await expect(status(builder)).toContainText('Moved to 1.');
+  await pressUntil(builder, 's', 'Save rule');
+  await builder.keyboard.press('Enter');
+  await expect.poll(async () => (await app.spoken()).some(line => line.startsWith('Saved.')
+    && line.includes('go to end, then say to everyone nearby: skipped, then end: say'))).toBe(true);
+  await builder.keyboard.press('Escape');
+  await expect(builder.locator('#gameCanvas')).toBeFocused();
+
+  // Only what the use said counts; the typed text was read back while editing.
+  const before = (await app.spoken()).length;
+  const said = async () => (await app.spoken()).slice(before);
+  await builder.keyboard.press('Enter');
+  await expect.poll(said).toContain('reached');
+  expect(await said()).not.toContain('skipped');
+  await deleteItem(builder, 'widget');
+  await step(builder, app, 'ArrowLeft');
+  await step(builder, app, 'ArrowLeft');
+  expect(app.errors).toEqual([]);
+});
