@@ -65,14 +65,14 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - `<` / `>`: First/last message
 
 ### Items
-- `H`: What are you holding?
+- `H`: Inventory: list the items you hold, with stack sizes, or hear that you hold nothing. Arrows and first letters move through the list, and `Enter` or the context menu opens the selected item's actions, such as Use, Inspect, Edit, Rules, Drop, Hand and Delete. A dropped, handed or used-up item leaves the list while it is open. `Escape` closes it.
 - `I`: Locate the nearest unheld item by 3-D distance across all elevations, including on platforms that disable teleporting
 - `Shift+I`: List unheld items on all elevations, nearest occupied point first by three-dimensional distance. Each entry gives its direction and relative height. Teleport to the selected item with `Enter`. The grid chooses the closest occupied square on a platform with **Teleportable** turned on
 - `Shift+A`: Add item. Browse item types alphabetically or type the first letter of a name. Presets, such as **Magic 8-ball, preset**, follow the base types. If your role or ownership quota prevents creation, the shortcut announces the grid's reason.
 - `O`: Edit item properties
 - `Shift+O`: Inspect all item properties. The first row is the item's type. Elsewhere, including `I`, `Shift+I`, arriving on a square and choosing among several items, an item is named by its title only
 - `Shift+D`: Pick up or drop item
-- `Z`: Manage items on your square or in your hands.
+- `Z`: Manage items on your square. Manage held items from the inventory, `H`.
 - `Duplicate here` in item management creates a separate copy on your square, owned by you, and returns you to the grid with a status message. Anyone with item creation permission can duplicate another user's ground item, including from the item list or map. The usual creation quota and rate limit apply.
 - `Hand to user`: Select an eligible nearby user to receive a held item without changing ownership.
 - `Transfer ownership`: Change an item’s owner without moving it or changing who holds it.

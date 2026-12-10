@@ -307,10 +307,10 @@
     ]
   },
   {
-    "id": "speakHeldItems",
-    "label": "What are you holding?",
+    "id": "listInventory",
+    "label": "Inventory",
     "shortcut": "H",
-    "tooltip": "What are you holding?",
+    "tooltip": "List the items you hold. Enter opens an item's actions, such as Use, Drop and Hand.",
     "section": "Items",
     "whenAny": []
   },

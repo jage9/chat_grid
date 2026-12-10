@@ -33,7 +33,7 @@ export type MainModeCommand =
   | 'locateNearestItem'
   | 'listItems'
   | 'pickupDropItem'
-  | 'speakHeldItems'
+  | 'listInventory'
   | 'openItemManagement'
   | 'editItem'
   | 'inspectItem'
@@ -80,7 +80,7 @@ export function resolveMainModeCommand(code: string, shiftKey: boolean): MainMod
   if (code === 'KeyA') return shiftKey ? 'addItem' : null;
   if (code === 'KeyI') return shiftKey ? 'listItems' : 'locateNearestItem';
   if (code === 'KeyD') return shiftKey ? 'pickupDropItem' : null;
-  if (code === 'KeyH') return shiftKey ? null : 'speakHeldItems';
+  if (code === 'KeyH') return shiftKey ? null : 'listInventory';
   if (code === 'KeyO') return shiftKey ? 'inspectItem' : 'editItem';
   if (code === 'KeyP') return shiftKey ? null : 'pingServer';
   if (code === 'KeyL') return shiftKey ? 'listUsers' : 'locateNearestUser';
