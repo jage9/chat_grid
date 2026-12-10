@@ -1,4 +1,5 @@
 import { createWallBuilderController } from './wallBuilderController';
+import { setBuilderOrder } from './builderSort';
 import { createWorldReadouts } from './worldReadouts';
 import type { IncomingMessage } from '../network/protocol';
 import { builderCategoryPresent } from './builderDefinitions';
@@ -47,6 +48,8 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
   const issueNavigation = createMenuCursor();
   let issueLines: string[] = [];
   const issueReadout = createWorldReadouts({ send: deps.send, context: () => `${deps.state.ui.mode}:${deps.state.player.id}` });
+  // The nearest-first order for every builder list, taken each time World Builder opens.
+  const orderReadout = createWorldReadouts({ send: deps.send, context: () => deps.state.player.id ?? '' });
   let activeCategory: string | null = null;
   let closeOwnedPrompt: (() => boolean) | undefined;
   function openOptionSelector(request: OptionSelectorRequest): void {
@@ -144,6 +147,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     }
     navigation.open(rootActions());
     deps.state.ui.mode = 'worldBuilder';
+    orderReadout.request('landmarks', result => setBuilderOrder(result.entries.map(entry => entry.id)));
     deps.announceMenuEntry('World Builder', rootActions()[navigation.index].label);
   }
 
@@ -223,10 +227,14 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     reconcileAccess,
     hasActions: () => rootActions().length > 0,
     handleRoot,
-    handleIssuesResult: issueReadout.handle,
+    handleReadoutResult: (result: Parameters<typeof issueReadout.handle>[0]) => {
+      issueReadout.handle(result);
+      orderReadout.handle(result);
+    },
     handleIssues(code: string, key: string) {
       if (code === 'Escape') {
         issueReadout.reset();
+        orderReadout.reset();
         activeCategory = null;
         deps.state.ui.mode = 'worldBuilder';
         navigation.reconcile(rootActions(), 'worldIssues');

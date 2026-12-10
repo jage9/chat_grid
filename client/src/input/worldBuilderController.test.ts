@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { setBuilderOrder } from './builderSort';
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState, type StructurePreset } from '../state/gameState';
 import type { BuilderAuthoring, IncomingMessage, OutgoingMessage } from '../network/protocol';
@@ -91,10 +92,12 @@ describe('wall field projections', () => {
 
   it('preserves wall identity through an in-place sort change before normal Enter', () => {
     const t = setup(); t.controller.handleWallActions('Escape', 'Escape');
-    const wall = { ...t.state.world.structures.get('wall')!, sortKey: 'z' }; t.state.world.upsert('structures', wall);
-    t.state.world.upsert('structures', { ...wall, id: 'other', title: 'Other', sortKey: 'a' });
+    const wall = t.state.world.structures.get('wall')!;
+    setBuilderOrder(['other']);
+    t.state.world.upsert('structures', { ...wall, id: 'other', title: 'Other' });
     t.controller.handleWallList('Enter', 'Enter');
     expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'inspect', targetId: 'wall' });
+    setBuilderOrder([]);
   });
 
   it('keeps a type choice bound to the revision shown before a refresh', () => {

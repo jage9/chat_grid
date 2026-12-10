@@ -1,0 +1,98 @@
+"""Nearest-first ordering of World Builder structures from one standing point.
+
+World Builder lists and landmark readouts share this order. It is computed
+once when a list is opened, never on every step.
+"""
+
+from collections.abc import Iterable
+from typing import Literal
+
+from .protocol_models.spaces import (
+    AmbianceRegion,
+    Elevator,
+    Incline,
+    NamedRegion,
+    Platform,
+    Travelator,
+    WallStructure,
+)
+
+LandmarkKind = Literal[
+    "platform", "region", "ambiance", "wall", "travelator", "incline", "elevator"
+]
+Landmark = (
+    Platform
+    | NamedRegion
+    | AmbianceRegion
+    | WallStructure
+    | Travelator
+    | Incline
+    | Elevator
+)
+Point = tuple[int, int, int]
+
+
+def _clamp(value: int, low: int, high: int) -> int:
+    return max(min(low, high), min(value, max(low, high)))
+
+
+def _squared(a: Point, b: Point) -> int:
+    return sum((p - q) ** 2 for p, q in zip(a, b))
+
+
+def nearest_point(entity: Landmark, x: int, y: int, z: int) -> Point:
+    """Return the point of the entity's own geometry nearest to x, y, z.
+
+    An elevator counts by its served stops (all stops when every one is
+    bypassed), an incline by its climb steps, a wall by its run of squares
+    and anything else by its rectangle.
+    """
+    here = (x, y, z)
+    if isinstance(entity, Elevator):
+        stops = entity.served or entity.stops
+        return min(((s.x, s.y, s.z) for s in stops), key=lambda p: _squared(p, here))
+    if isinstance(entity, Incline):
+        steps = (
+            (*entity.xy_at(p), entity.z_at(p)) for p in range(entity.travelSteps + 1)
+        )
+        return min(steps, key=lambda p: _squared(p, here))
+    if isinstance(entity, WallStructure):
+        end = entity.length - 1
+        if entity.orientation == "horizontal":
+            return (
+                _clamp(x, entity.startX, entity.startX + end),
+                entity.startY,
+                entity.floorZ,
+            )
+        return (
+            entity.startX,
+            _clamp(y, entity.startY, entity.startY + end),
+            entity.floorZ,
+        )
+    floor = entity.z if isinstance(entity, Platform) else entity.floorZ
+    return (
+        _clamp(x, entity.startX, entity.endX),
+        _clamp(y, entity.startY, entity.endY),
+        floor,
+    )
+
+
+def landmark_name(entity: Landmark) -> str:
+    """The name a landmark is listed and announced by."""
+    return entity.title if isinstance(entity, WallStructure) else entity.name
+
+
+def ordered(
+    entities: Iterable[tuple[LandmarkKind, Landmark]], x: int, y: int, z: int
+) -> list[tuple[LandmarkKind, Landmark, Point]]:
+    """Order landmarks nearest first, then by name, kind and id for ties."""
+    rows = [(kind, e, nearest_point(e, x, y, z)) for kind, e in entities]
+    return sorted(
+        rows,
+        key=lambda row: (
+            _squared(row[2], (x, y, z)),
+            landmark_name(row[1]).casefold(),
+            row[0],
+            row[1].id,
+        ),
+    )

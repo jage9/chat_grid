@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { setBuilderOrder } from './builderSort';
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState } from '../state/gameState';
 import { createPlatformBuilderController } from './platformBuilderController';
@@ -411,12 +412,14 @@ it('keeps the selected platform identity after an in-place sort change before En
   const test = setup(); test.controller.openList();
   test.controller.handleList('ArrowDown', 'ArrowDown');
   const ground = test.state.world.platforms.get('ground')!;
-  test.state.world.upsert('platforms', { ...ground, sortKey: 'z' });
-  test.state.world.upsert('platforms', { ...ground, id: 'other', name: 'Other', sortKey: 'a' });
+  // A new platform sorts ahead of the selected one.
+  setBuilderOrder(['other']);
+  test.state.world.upsert('platforms', { ...ground, id: 'other', name: 'Other' });
   test.controller.reconcileWorld();
   test.controller.handleList('Enter', 'Enter');
   test.controller.handleActions('Enter', 'Enter');
   expect(test.state.ui.nicknameInput).toBe('Ground');
+  setBuilderOrder([]);
 });
 
 it('reconciles a removed selected property before interpreting adjustment input', () => {

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { setBuilderOrder } from './builderSort';
 import { describe, expect, it, vi } from 'vitest';
 import { createInitialState, type NamedRegion } from '../state/gameState';
 import { projectFixture } from './rectangleProjection.fixture';
@@ -23,8 +24,11 @@ function setup() {
     return Object.assign(() => { if (active) { active = false; stopEnvironmentEffects(); } },
       { isActive: () => active && state.ui.mode === 'effectSelect' });
   });
+  // Opening World Builder asks for the nearest-first order; these tests watch region edits.
+  const readouts: { requestId: string; kind: string }[] = [];
+  const sendEdit = (packet: Parameters<typeof send>[0]) => { if (packet.type === 'world_readout') readouts.push(packet); else send(packet); };
   const controller = createWorldBuilderController({
-    state, send, openConfirmation, openEnvironmentEffects,
+    state, send: sendEdit, openConfirmation, openEnvironmentEffects,
     updateStatus, announceMenuEntry, blip: vi.fn(), confirm: vi.fn(), cancel: vi.fn(),
     applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(), openOptionSelector: vi.fn(),
   });
@@ -36,7 +40,7 @@ function setup() {
     acknowledged.add(packet.requestId);
     controller.handleRegionActionResult({ ...result, requestId: packet.requestId });
   }
-  return { acknowledge, announceMenuEntry, openEnvironmentEffects, stopEnvironmentEffects, controller, state, send, openConfirmation, updateStatus };
+  return { acknowledge, announceMenuEntry, openEnvironmentEffects, stopEnvironmentEffects, controller, state, send, readouts, openConfirmation, updateStatus };
 }
 
 function openRegionList(controller: ReturnType<typeof createWorldBuilderController>) {
@@ -284,14 +288,32 @@ describe('region authoring sessions', () => {
   });
 });
 
+it('lists regions nearest first, in the order taken when World Builder opens', () => {
+  const t = setup();
+  const region = { floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
+  t.state.world.upsert('regions', { id: 'far', name: 'Alpha', ...region });
+  t.state.world.upsert('regions', { id: 'near', name: 'Zeta', ...region });
+  t.controller.open();
+  const request = t.readouts.at(-1)!;
+  expect(request.kind).toBe('landmarks');
+  const entry = (id: string) => ({ id, label: id, x: 0, y: 0, z: 0, location: '', direction: '', carrying: '', description: id, landmark: 'region' });
+  t.controller.handleReadoutResult({ type: 'world_readout_result', requestId: request.requestId, kind: 'landmarks',
+    entries: [entry('near'), entry('far')], text: '', hasStructures: false });
+  openRegionList(t.controller); t.controller.handleRegionList('ArrowDown', 'ArrowDown');
+  t.controller.handleRegionList('Enter', 'Enter');
+  expect(t.announceMenuEntry.mock.lastCall![0]).toBe('Zeta');
+  setBuilderOrder([]);
+});
+
 it('keeps region identity across an in-place sorted list change before Enter', () => {
   const test = setup();
-  test.state.world.upsert('regions', { id: 'room', name: 'Room', sortKey: 'a', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  test.state.world.upsert('regions', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
   openRegionList(test.controller); test.controller.handleRegionList('ArrowDown', 'ArrowDown');
-  test.state.world.upsert('regions', { ...test.state.world.regions.get('room')!, sortKey: 'z' });
-  test.state.world.upsert('regions', { ...test.state.world.regions.get('room')!, id: 'other', name: 'Other', sortKey: 'a' });
+  setBuilderOrder(['other']);
+  test.state.world.upsert('regions', { ...test.state.world.regions.get('room')!, id: 'other', name: 'Other' });
   test.controller.handleRegionList('Enter', 'Enter');
   expect(test.announceMenuEntry.mock.lastCall![0]).toBe('Room');
+  setBuilderOrder([]);
 });
 
 it('reconciles removed region properties before interpreting an adjustment', () => {

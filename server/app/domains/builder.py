@@ -393,7 +393,7 @@ class BuilderDomain:
                     f"Added {ambiance.name}.",
                     AmbianceUpsertPacket(
                         type="ambiance_upsert",
-                        ambiance=builder_list.with_sort_key(ambiance),
+                        ambiance=builder_list.with_list_entry(ambiance),
                     ),
                 )
             if not isinstance(packet, AmbianceDeletePacket):
@@ -567,7 +567,7 @@ class BuilderDomain:
             await self.services.delivery.broadcast(
                 TravelatorUpsertPacket(
                     type="travelator_upsert",
-                    travelator=builder_list.with_sort_key(belt),
+                    travelator=builder_list.with_list_entry(belt),
                 )
             )
         except TravelatorError as exc:

@@ -498,9 +498,9 @@ success, the next adjustment uses the accepted revision. A platform adjustment
 announces the accepted field value. If moving a corner swaps the endpoints of
 that axis, the server supplies the resulting range for the announcement.
 
-Public platform, region, wall, ambiance, travelator and incline records include a
-server-generated `sortKey`. The browser client uses it for builder lists, including live
-renames and elevation changes. It is excluded from saved world data and revisions.
+World Builder lists are ordered nearest first by a `landmarks` readout the browser
+requests each time World Builder opens. Records carry no order of their own; an
+entity missing from the latest readout, such as one just created, follows by id.
 Platform creation begins with a correlated `platform_new` request. Its
 `platform_action_result` supplies the server-positioned `draft` and ordered
 `fields`. The browser client edits that draft through the shared controls and submits
@@ -567,10 +567,15 @@ lock/unlock action. Clients use those choices for their action menus and command
 availability. Actual door operations still recheck adjacency, state and revision.
 Read-only world descriptions are requested when their UI opens using
 `world_readout` with a correlated request ID and kind `location`, `users`, `items`,
-`people`, `held` or `worldIssues`. The grid checks Builder access when the issues report opens and returns current incline landing, teleporter destination and named-region elevation warnings in `issues`, or an empty-state or permission message in `text`. Other results contain canonical text or ordered identity/position
+`people`, `held`, `worldIssues` or `landmarks`. The grid checks Builder access when the issues report opens and returns current incline landing, teleporter destination and named-region elevation warnings in `issues`, or an empty-state or permission message in `text`. Other results contain canonical text or ordered identity/position
 entries with location, relative direction and carrying descriptions. Region
 names are ordered by area, then case-folded name and stable ID, before the
 platform name. `locate_result.target.description` uses the same formatter.
+`landmarks` entries list every platform, named region, ambiance, wall, travelator,
+incline and elevator nearest first from the requester, by three-dimensional distance to
+the nearest point of the actual geometry (an elevator's nearest served stop), then
+case-folded name, kind and id. Each entry's `landmark` names its kind and its position
+is that nearest point; `app/landmarks.py` owns the order.
 Clients retain local voice gain/mute indicators and locator audio rendering.
 
 Nearby `item_actions_result` replies include explicit `itemOrder` and an optional

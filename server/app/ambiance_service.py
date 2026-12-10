@@ -277,7 +277,7 @@ class AmbianceService:
         """Encode the durable dataset used by live saves and checkpoints."""
 
         return [
-            region.model_dump(mode="json", exclude={"editor", "sortKey", "listEntry"})
+            region.model_dump(mode="json", exclude={"editor", "listEntry"})
             for region in self.ambiances.values()
         ]
 

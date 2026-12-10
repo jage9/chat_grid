@@ -22,7 +22,6 @@ from .travelator_service import TravelatorError, TravelatorService
 def candidate(values: Mapping[str, object]) -> Travelator:
     """Validate global geometry without requiring a draft to have platform support."""
     values = dict(values)
-    values.pop("sortKey", None)
     values.pop("listEntry", None)
     values.pop("editor", None)
     if isinstance(values.get("name"), str):

@@ -16,7 +16,6 @@ export const ambianceRegionSchema = z.object({
   endY: z.number().int(),
   volume: z.number().int().min(0).max(100),
   fadeDistance: z.number().finite().nonnegative(),
-  sortKey: z.string().optional(),
   listEntry: actionMetadataSchema.nullish(),
 });
 
@@ -31,7 +30,6 @@ export const namedRegionSchema = z.object({
   effects: z.array(effectStageSchema).optional(),
   environmentPriority: z.number().int().min(-1000).max(1000).optional(),
   editor: builderProjectionSchema.optional(),
-  sortKey: z.string().optional(),
   listEntry: actionMetadataSchema.nullish(),
 });
 
@@ -39,7 +37,7 @@ export const travelatorSchema = namedRegionSchema.extend({
   secondsPerSquare: z.number().finite().positive().optional(),
 });
 
-export const travelatorDraftSchema = travelatorSchema.omit({ id: true, sortKey: true });
+export const travelatorDraftSchema = travelatorSchema.omit({ id: true });
 
 export type TravelatorDraft = z.infer<typeof travelatorDraftSchema>;
 
@@ -55,11 +53,10 @@ export const inclineSchema = z.object({
   heightChangeTenths: z.number().int().min(-1000).max(1000).refine((value) => value !== 0),
   travelTimeMs: z.number().int().min(100).max(1000).default(200),
   entryEnds: z.enum(['both', 'start', 'end', 'none']).optional(),
-  sortKey: z.string().optional(),
   listEntry: actionMetadataSchema.nullish(),
 });
 
-export const inclineDraftSchema = inclineSchema.omit({ id: true, sortKey: true, listEntry: true });
+export const inclineDraftSchema = inclineSchema.omit({ id: true, listEntry: true });
 
 export type InclineDraft = z.infer<typeof inclineDraftSchema>;
 
@@ -101,7 +98,6 @@ export const elevatorSchema = z.object({
   directional: z.boolean().default(false),
   facing: z.number().finite().default(0),
   live: elevatorLiveSchema.nullish(),
-  sortKey: z.string().nullish().transform(value => value ?? undefined).optional(),
   listEntry: actionMetadataSchema.nullish(),
 });
 
@@ -123,7 +119,6 @@ export const platformSchema = z.object({
   effects: z.array(effectStageSchema).optional(),
   environmentPriority: z.number().int().min(-1000).max(1000).optional(),
   editor: builderProjectionSchema.optional(),
-  sortKey: z.string().optional(),
   listEntry: actionMetadataSchema.nullish(),
 });
 
@@ -151,7 +146,6 @@ export const wallStructureSchema = z.object({
   height: z.number().int().nonnegative(),
   preset: z.string(),
   contactSound: z.string(),
-  sortKey: z.string().optional(),
   listEntry: actionMetadataSchema.nullish(),
   doorActions: z.array(actionMetadataSchema).nullish(),
 });

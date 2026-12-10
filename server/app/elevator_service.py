@@ -82,7 +82,7 @@ class ElevatorService:
     def dump_state(self) -> list[dict]:
         """Use one canonical representation for live saves and checkpoints."""
         return [
-            elevator.model_dump(mode="json", exclude={"live", "sortKey", "listEntry"})
+            elevator.model_dump(mode="json", exclude={"live", "listEntry"})
             for elevator in self.elevators.values()
         ]
 
