@@ -121,19 +121,86 @@ async def test_consume_takes_units_all_or_nothing(make_world, tmp_path):
     )
     assert fake.id in world.server.item_service.items and large.quantity == 2
 
-    # Only a deliberate use or action may take anything.
+    # Any trigger may take: picking up a toll token pays one ticket.
     # The player owns this one, so they may pick it up; its rule is still the issuer's.
-    trap = gate(world, issuer, consume(1, source=source.id), when="picked_up")
-    trap.createdBy = player.user_id
+    toll = gate(
+        world,
+        issuer,
+        consume(1, source=source.id),
+        say("Paid.", "actor"),
+        when="picked_up",
+    )
+    toll.createdBy = player.user_id
     await world.server._handle_message(
-        player, json.dumps({"type": "item_pickup", "itemId": trap.id})
+        player, json.dumps({"type": "item_pickup", "itemId": toll.id})
     )
     assert world.transport.packets_of_type(player, ItemActionResultPacket)[-1].ok
     await world.server.item_runtime.rules.settle()
-    assert chat(world, player)[-1].startswith(
-        "Nothing was taken: items are only taken when"
-    )
-    assert large.quantity == 2
+    assert chat(world, player)[-1] == "Paid." and large.quantity == 1
 
     world.server.item_service.save_state()
-    assert make_world(state_file=path).server.item_service.items[large.id].quantity == 2
+    assert make_world(state_file=path).server.item_service.items[large.id].quantity == 1
+
+
+async def test_consume_runs_from_stepping_on_and_hearing(world: World):
+    from .test_item_rules import step
+
+    issuer, player, source, (small, large), _ = setup(world)
+    player.x, player.y = 20, 19
+    mat = gate(
+        world,
+        issuer,
+        consume(1, source=source.id),
+        say("Toll paid.", "actor"),
+        when="stepped_on",
+    )
+    mat.x, mat.y = 20, 20
+    await step(world, player, 0, 1)
+    assert chat(world, player)[-1] == "Toll paid."
+    assert small.quantity + large.quantity == 4
+
+    # A swear jar takes three tickets per word, then can't take more than are left.
+    jar = gate(
+        world,
+        issuer,
+        consume(3, source=source.id),
+        say("Into the jar.", "actor"),
+        when="heard",
+    )
+    jar.params["rules"][0]["when"]["args"] = {
+        "where": "nearby",
+        "match": "contains",
+        "text": "drat",
+        "case_sensitive": False,
+    }
+    jar.x, jar.y = player.x, player.y
+    world.server.item_runtime.rules.items_changed()
+
+    async def speak(message):
+        await world.server._handle_message(
+            player,
+            json.dumps({"type": "chat_submit", "requestId": "c", "message": message}),
+        )
+        await world.server.item_runtime.rules.settle()
+
+    await speak("drat")
+    assert "Into the jar." in chat(world, player)
+    remaining = [i for i in (small, large) if i.id in world.server.item_service.items]
+    assert sum(i.quantity for i in remaining) == 1
+    await speak("drat again")
+    assert chat(world, player)[-1] == "Nothing was taken: this needs 3, and you have 1."
+    assert sum(i.quantity for i in remaining) == 1
+
+
+async def test_consume_without_a_person_stops_the_rule(world: World):
+    issuer, player, source, (small, large), _ = setup(world)
+    item = gate(world, issuer, consume(1, source=source.id), say("Paid.", "everyone"))
+    say_nearby = gate(world, issuer, say("Anyone there?", "everyone"))
+    engine = world.server.item_runtime.rules
+    for gated in (say_nearby, item):
+        engine.fire("used", gated, None)
+    await engine.settle()
+    # Ordinary actions still run without a person; the rest of the toll's rule does not.
+    assert chat(world, player)[-1] == "Anyone there?"
+    assert "Paid." not in chat(world, player)
+    assert (small.quantity, large.quantity) == (2, 3)

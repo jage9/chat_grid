@@ -31,8 +31,6 @@ if TYPE_CHECKING:
     from ..world_gate import WorldMutationGate
 
 ITEM_BUDGET = 10
-# Triggers where the person chose to act, so a rule may take what they hold.
-DELIBERATE_TRIGGERS = frozenset({"used", "secondary_used", "named_action"})
 # Rules that came with a preset, until someone saves an edit and becomes their author.
 PRESET_AUTHOR = "preset"
 STEP_TRIGGERS = frozenset({"stepped_on", "stepped_off", "came_in_range", "left_range"})
@@ -240,16 +238,12 @@ class RuleEngine:
     async def consume_items(
         self, ctx: RuleContext, args: dict[str, Any], quantity: int
     ) -> str | None:
-        """Take matching units from the actor, only on a deliberate trigger."""
+        """Take matching units from the actor on any trigger, all or nothing."""
         if ctx.actor is None or not self._live(ctx.actor):
             return "the person has left."
-        refusal: str | None
-        if ctx.rule["when"]["kind"] not in DELIBERATE_TRIGGERS:
-            refusal = "items are only taken when the person uses the item or chooses an action."
-        else:
-            refusal = await self.runtime.consume_held(
-                ctx.actor, str(ctx.rule.get("authorId", "")), args, quantity
-            )
+        refusal = await self.runtime.consume_held(
+            ctx.actor, str(ctx.rule.get("authorId", "")), args, quantity
+        )
         if refusal is not None:
             await self.runtime.send_text_to(ctx.actor, f"Nothing was taken: {refusal}")
         return refusal
@@ -849,6 +843,10 @@ class RuleEngine:
             args = part.get("args", {})
             own = part.get("conditions", [])
             if kind.needs_actor and ctx.actor is None:
+                if kind.stops_rule:
+                    # What follows depends on this step succeeding.
+                    trace.append(f"{kind.describe(args)}: stopped, no person.")
+                    break
                 trace.append(f"{kind.describe(args)}: skipped, no person.")
                 continue
             if testing:
