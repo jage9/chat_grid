@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './grid';
 
 type TailResult = { case: string; passed: boolean } & Record<string, unknown>;
 

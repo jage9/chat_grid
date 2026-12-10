@@ -1,5 +1,5 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { deleteItem, login, pressUntil, status, chatLine, step, watch } from './grid';
+import { expect, type Browser, type Page } from '@playwright/test';
+import { deleteItem, login, pressUntil, status, chatLine, step, watch, test } from './grid';
 
 async function openRules(page: Page) {
   await page.keyboard.press('z');
@@ -348,9 +348,10 @@ test('Choose asks the person using the item, reads the answer, and Escape stops 
 
   // Escape closes the question and nothing after it runs.
   await expect.poll(async () => (await app.spoken()).some(line => line.startsWith('The 8-ball says'))).toBe(true);
+  // Let the 8-ball's 0.1 s use cooldown pass, or this use is refused.
+  await builder.waitForTimeout(300);
   await builder.keyboard.press('Enter');
-  // The preset's own Used rule runs first and waits before its answer, so the question follows that delay.
-  await expect.poll(async () => (await app.spoken()).filter(line => line === 'yes').length, { timeout: 15_000 }).toBe(2);
+  await expect.poll(async () => (await app.spoken()).filter(line => line === 'yes').length).toBe(2);
   await builder.keyboard.press('Escape');
   await expect(builder.locator('#gameCanvas')).toBeFocused();
   await builder.waitForTimeout(500);

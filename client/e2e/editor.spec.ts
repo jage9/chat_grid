@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { login, status, watch } from './grid';
+import { expect, type Page } from '@playwright/test';
+import { login, status, watch, test } from './grid';
 
 async function openGridSettings(page: Page) {
   await page.keyboard.press('Shift+Z');

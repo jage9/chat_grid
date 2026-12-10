@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { login, status, chatLine, watch } from './grid';
+import { expect, type Page } from '@playwright/test';
+import { login, status, chatLine, watch, test } from './grid';
 
 /** Lists the sound files whose decoded audio has started playing, in order. */
 async function trackStartedSamples(page: Page) {

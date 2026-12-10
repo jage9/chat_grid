@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { deleteItem, login, pressUntil, status, chatLine, step, trackAudio, watch, type Watched } from './grid';
+import { expect, type Page } from '@playwright/test';
+import { deleteItem, login, pressUntil, status, chatLine, step, trackAudio, watch, type Watched, test } from './grid';
 
 /** Reads the player's square with C, as a player would, waiting for a fresh readout. */
 async function square(page: Page, app: Watched) {

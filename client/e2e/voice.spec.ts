@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { login, register, status, watch } from './grid';
+import { expect, type Page } from '@playwright/test';
+import { login, register, status, watch, test } from './grid';
 import { startReceiver, type Packet } from './voice';
 
 // Needs a LiveKit server; see client/README.md. Skipped when none is configured.

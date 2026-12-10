@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { login, status, watch } from './grid';
+import { expect } from '@playwright/test';
+import { login, status, watch, test } from './grid';
 
 test('R reads the nearest landmark, Shift+R lists them and Edit opens World Builder on one', async ({ page }) => {
   const app = await watch(page);
