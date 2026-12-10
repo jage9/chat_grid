@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { deleteItem, login, pressUntil, status, step, trackAudio, watch, type Watched } from './grid';
+import { deleteItem, login, pressUntil, status, chatLine, step, trackAudio, watch, type Watched } from './grid';
 
 /** Reads the player's square with C, as a player would, waiting for a fresh readout. */
 async function square(page: Page, app: Watched) {
@@ -16,7 +16,7 @@ async function addItem(page: Page, letter: string, type: string) {
   await expect(status(page)).toContainText('Add item.');
   await pressUntil(page, letter, `${type}.`);
   await page.keyboard.press('Enter');
-  await expect(status(page)).toHaveText(new RegExp(`^You placed .+ [(]${type}[)]`));
+  await expect(chatLine(page)).toHaveText(new RegExp(`^You placed .+ [(]${type}[)]`));
 }
 
 async function reconnect(page: Page) {
@@ -54,7 +54,7 @@ test('movement, discovery, item sound through layer toggles and deletion, restor
 
   // Deleting the item while it plays stops it for the listener.
   await deleteItem(mover, 'clock');
-  await expect(status(listener)).toHaveText('tester deleted clock (clock).');
+  await expect(chatLine(listener)).toHaveText('tester deleted clock (clock).');
   await expect.poll(playing).toBe(0);
 
   await reconnect(mover);
@@ -76,7 +76,7 @@ test('repeated movement, overlapping item sounds and reconnects leave no audio p
   await expect(status(player)).toContainText('Add item.');
   await pressUntil(player, 's', 'Switch, preset.');
   await player.keyboard.press('Enter');
-  await expect(status(player)).toHaveText(/^You placed Switch/);
+  await expect(chatLine(player)).toHaveText(/^You placed Switch/);
   const widgetSquare = await square(player, playerApp);
   await step(player, playerApp, 'ArrowRight');
   await addItem(player, 'c', 'clock');

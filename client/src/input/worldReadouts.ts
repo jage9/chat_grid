@@ -19,12 +19,14 @@ export function presentArrival(message: Extract<IncomingMessage, { type: 'locati
   return { text: entries.map(entry => entry.label).join(', '), directions };
 }
 
+// Shared by every readout, so a result reaches only the one that asked for it.
+let sequence = 0;
+
 /** Correlate opening-time snapshots with the current grid and navigation context. */
 export function createWorldReadouts(deps: {
   send: (packet: OutgoingMessage) => void;
   context: () => string;
 }) {
-  let sequence = 0;
   let pending: { id: string; context: string; apply: (result: Result) => void } | null = null;
   const snapshots = new Map<ReadoutKind, ReadoutEntry[]>();
   return {

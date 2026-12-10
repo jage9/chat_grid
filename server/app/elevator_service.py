@@ -82,7 +82,7 @@ class ElevatorService:
     def dump_state(self) -> list[dict]:
         """Use one canonical representation for live saves and checkpoints."""
         return [
-            elevator.model_dump(mode="json", exclude={"live", "sortKey", "listEntry"})
+            elevator.model_dump(mode="json", exclude={"live", "listEntry"})
             for elevator in self.elevators.values()
         ]
 
@@ -127,6 +127,12 @@ class ElevatorService:
         for elevator in sorted(
             self.elevators.values(), key=lambda e: e.name.casefold()
         ):
+            # Two stops on one square are work in progress until one moves.
+            found.extend(
+                f"Elevator {elevator.name} has more than one stop at {x}, {y}, {z}. "
+                "Move or remove one."
+                for x, y, z in elevator.shared_squares
+            )
             served = len(elevator.served)
             if served < 2:
                 found.append(

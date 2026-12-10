@@ -498,9 +498,13 @@ success, the next adjustment uses the accepted revision. A platform adjustment
 announces the accepted field value. If moving a corner swaps the endpoints of
 that axis, the server supplies the resulting range for the announcement.
 
-Public platform, region, wall, ambiance, travelator and incline records include a
-server-generated `sortKey`. The browser client uses it for builder lists, including live
-renames and elevation changes. It is excluded from saved world data and revisions.
+World Builder lists, including a wall's door list, are ordered nearest first by a
+`landmarks` readout. The browser requests it when World Builder or a category opens and
+after a builder entity's upsert or removal while World Builder is open. An elevator upsert
+counts only when its stops change, because the car's movement sends upserts too. The
+newest request wins; lists re-sort on their next key and keep the selected entity.
+Records carry no order of their own; an entity missing from the latest readout follows
+by id.
 Platform creation begins with a correlated `platform_new` request. Its
 `platform_action_result` supplies the server-positioned `draft` and ordered
 `fields`. The browser client edits that draft through the shared controls and submits
@@ -567,10 +571,17 @@ lock/unlock action. Clients use those choices for their action menus and command
 availability. Actual door operations still recheck adjacency, state and revision.
 Read-only world descriptions are requested when their UI opens using
 `world_readout` with a correlated request ID and kind `location`, `users`, `items`,
-`people`, `held` or `worldIssues`. The grid checks Builder access when the issues report opens and returns current incline landing, teleporter destination and named-region elevation warnings in `issues`, or an empty-state or permission message in `text`. Other results contain canonical text or ordered identity/position
+`people`, `held`, `worldIssues` or `landmarks`. The grid checks Builder access when the issues report opens and returns current incline landing, teleporter destination and named-region elevation warnings in `issues`, or an empty-state or permission message in `text`. Other results contain canonical text or ordered identity/position
 entries with location, relative direction and carrying descriptions. Region
 names are ordered by area, then case-folded name and stable ID, before the
 platform name. `locate_result.target.description` uses the same formatter.
+`landmarks` entries list every platform, named region, ambiance, wall, door, travelator,
+incline and elevator nearest first from the requester, by three-dimensional distance to
+the nearest point of the actual geometry (a door's own wall edge, an elevator's nearest
+served stop), then case-folded name, kind and id. Each entry's `landmark` names its kind,
+`parent` names a door's wall, `editable` says whether the requester's World Builder can
+open that kind, and its position is that nearest point. `R` and `Shift+R`
+(`locateNearestLandmark`, `listLandmarks`, offered when any structure exists) use it; `app/landmarks.py` owns the order.
 Clients retain local voice gain/mute indicators and locator audio rendering.
 
 Nearby `item_actions_result` replies include explicit `itemOrder` and an optional
@@ -598,7 +609,7 @@ Elevator sound plans contain the canonical closed cabin material (`soundTransmis
 
 Each effect row includes server-ordered `contextActions`. Preview is a private device action. Stage controls and mutation actions carry their page and operation and submit with the menu revision. The browser presents these offers through the shared Commands menu.
 
-`effect_editor` requests the ordered menu for an item, ambiance, or local microphone chain. `effect_editor_result` supplies the current revision, stage list, labels, help and applicable operations. Numeric rows include a name, value, display value and range for the shared property controls and text field. Relative changes use the offered field operation. Direct entry sends the offered set action and a numeric `value`. Delay fields use milliseconds with a 0.01 ms step while their saved stage values retain the existing normalized representation. Send the offered operation with the revision that produced it. The grid rechecks item or builder access and refreshes a stale menu before another edit. World edits publish the usual item or ambiance update. Microphone settings stay per device. Existing single effects on saved items load as one-stage chains. Each listener renders the same authored chain with their own source distance for speaker delay.
+`effect_editor` requests the ordered menu for an item, ambiance, or local microphone chain. `effect_editor_result` supplies the current revision, stage list, labels, help and applicable operations. Numeric rows include a name, value, display value and range for the shared property controls and text field. Relative changes use the offered field operation. Direct entry sends the offered set action and a numeric `value`. Delay fields use milliseconds with a 0.01 ms step while their saved stage values retain the existing normalized representation. Send the offered operation with the revision that produced it. An entry action offered on the list (elevator stops use the same editor) carries an `@list` suffix; its result returns `page: "chain"` with `selectedId` naming the entry's row, so the list stays open on it. The grid rechecks item or builder access and refreshes a stale menu before another edit. World edits publish the usual item or ambiance update. Microphone settings stay per device. Existing single effects on saved items load as one-stage chains. Each listener renders the same authored chain with their own source distance for speaker delay.
 
 
 A sound-library list result includes `fields` for the editable `name` and `url`, using the shared field shape. The limits come from the same server constants as sound resources and request validation. The browser consumes these fields for direct entry and mobile limits, retains drafts on a rejected mutation, and leaves permissions and resource eligibility to the current server handler. Background catalog replies are correlated so an older list cannot replace a newer result.

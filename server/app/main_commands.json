@@ -16,6 +16,26 @@
     "whenAny": []
   },
   {
+    "id": "locateNearestLandmark",
+    "label": "Nearest landmark",
+    "shortcut": "R",
+    "tooltip": "Announce the nearest structure, such as a platform, named region, wall, incline or elevator, with its direction and distance.",
+    "section": "Navigation",
+    "whenAny": [
+      "landmarkCount"
+    ]
+  },
+  {
+    "id": "listLandmarks",
+    "label": "List landmarks",
+    "shortcut": "Shift+R",
+    "tooltip": "List structures nearest first. The context menu offers Edit for any you can edit in World Builder.",
+    "section": "Navigation",
+    "whenAny": [
+      "landmarkCount"
+    ]
+  },
+  {
     "id": "chooseElevatorFloor",
     "label": "Choose floor",
     "shortcut": "",

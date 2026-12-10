@@ -14,7 +14,6 @@ export type Platform = {
   effects?: import('../audio/effects').EffectStage[];
   environmentPriority?: number;
   editor?: BuilderProjection;
-  sortKey?: string;
   listEntry?: import('./builderCatalog').BuilderListEntry | null;
 };
 

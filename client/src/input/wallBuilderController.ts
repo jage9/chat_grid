@@ -2,7 +2,7 @@ import { createAuthoringRequests } from './authoringRequests';
 import { createBuilderFieldSession } from './builderFieldSession';
 import { createFieldEditorSession } from './fieldEditorSession';
 import { createMenuCursor } from './menuCursor';
-import { compareBuilderSortKeys } from './builderSort';
+import { compareBuilderEntities } from './builderSort';
 import { builderCategoryPresent, builderField, builderListEntry } from './builderDefinitions';
 import type { BuilderField } from '../state/builderCatalog';
 import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
@@ -80,7 +80,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
 
   function refreshWallRows(selectedId = navigation.selectedId): void {
     const walls = [...deps.state.world.structures.values()].sort((a, b) =>
-      compareBuilderSortKeys(a.sortKey ?? a.id, b.sortKey ?? b.id));
+      compareBuilderEntities(a, b));
     wallRows = [
       definition('add'),
       ...walls.map(builderListEntry),

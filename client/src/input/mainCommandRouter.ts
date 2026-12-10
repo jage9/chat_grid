@@ -40,6 +40,8 @@ export type MainModeCommand =
   | 'pingServer'
   | 'locateNearestUser'
   | 'listUsers'
+  | 'locateNearestLandmark'
+  | 'listLandmarks'
   | 'openHelp'
   | 'openChat'
   | 'openPrivateChat'
@@ -82,6 +84,7 @@ export function resolveMainModeCommand(code: string, shiftKey: boolean): MainMod
   if (code === 'KeyO') return shiftKey ? 'inspectItem' : 'editItem';
   if (code === 'KeyP') return shiftKey ? null : 'pingServer';
   if (code === 'KeyL') return shiftKey ? 'listUsers' : 'locateNearestUser';
+  if (code === 'KeyR') return shiftKey ? 'listLandmarks' : 'locateNearestLandmark';
   if (code === 'Slash') return shiftKey ? 'openHelp' : 'openChat';
   if (code === 'Quote') return shiftKey ? null : 'openPrivateChat';
   if (code === 'KeyZ') return shiftKey ? 'openAdminMenu' : 'openItemManagement';

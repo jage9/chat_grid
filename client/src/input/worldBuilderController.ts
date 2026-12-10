@@ -1,4 +1,5 @@
 import { createWallBuilderController } from './wallBuilderController';
+import { setBuilderOrder } from './builderSort';
 import { createWorldReadouts } from './worldReadouts';
 import type { IncomingMessage } from '../network/protocol';
 import { builderCategoryPresent } from './builderDefinitions';
@@ -21,7 +22,7 @@ type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: st
 export type WorldBuilderDeps = {
   openEffects?: (id: string, back: () => void) => void | (() => void);
   openEnvironmentEffects?: (target: 'platform' | 'region' | 'elevator' | 'elevator_stops', id: string, back: () => void) => EffectEditorLease;
-  editDoors?: (wall: WallStructure, back: () => void) => void | (() => void);
+  editDoors?: (wall: WallStructure, back: () => void, doorId?: string) => void | (() => void);
   state: GameState;
   send: (message: OutgoingMessage) => void;
   updateStatus: (message: string) => void;
@@ -47,6 +48,14 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
   const issueNavigation = createMenuCursor();
   let issueLines: string[] = [];
   const issueReadout = createWorldReadouts({ send: deps.send, context: () => `${deps.state.ui.mode}:${deps.state.player.id}` });
+  // The nearest-first order for every builder list. It is refreshed when World Builder or a
+  // category opens and after builder edits, never on movement; the newest request wins.
+  const orderReadout = createWorldReadouts({ send: deps.send, context: () => deps.state.player.id ?? '' });
+  const elevatorStops = new Map<string, string>();
+  function refreshOrder(): void {
+    // Lists re-sort on their next key and keep the selected entity.
+    orderReadout.request('landmarks', result => setBuilderOrder(result.entries.map(entry => entry.id)));
+  }
   let activeCategory: string | null = null;
   let closeOwnedPrompt: (() => boolean) | undefined;
   function openOptionSelector(request: OptionSelectorRequest): void {
@@ -144,6 +153,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     }
     navigation.open(rootActions());
     deps.state.ui.mode = 'worldBuilder';
+    refreshOrder();
     deps.announceMenuEntry('World Builder', rootActions()[navigation.index].label);
   }
 
@@ -193,14 +203,64 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
         } });
         return;
       }
-      if (entry === 'travelator') { travelators.openList(); return; }
-      if (entry === 'incline') { inclines.openList(); return; }
-      if (entry === 'elevator') { elevators.openList(); return; }
-      if (entry === 'platform') { platformBuilderController.openList(); return; }
-      if (entry === 'region') regionBuilderController.openList();
-      if (entry === 'ambiance') ambianceBuilderController.openList();
-      if (entry === 'wall') walls.openList();
+      refreshOrder();
+      openStructureList(entry);
     }, 'World Builder', () => { deps.state.ui.mode = 'normal'; });
+  }
+
+  /** Open one structure kind's list, optionally on one of its entities. */
+  function openStructureList(kind: string, focusId?: string): void {
+    if (kind === 'travelator') travelators.openList(focusId);
+    else if (kind === 'incline') inclines.openList(focusId);
+    else if (kind === 'elevator') elevators.openList(focusId);
+    else if (kind === 'platform') platformBuilderController.openList(focusId);
+    else if (kind === 'region') regionBuilderController.openList(focusId ?? null);
+    else if (kind === 'ambiance') ambianceBuilderController.openList(focusId ?? null);
+    else if (kind === 'wall') walls.openList(focusId);
+  }
+
+  /** Whether a landmark is still in the world; a door is checked on its wall. */
+  function landmarkExists(kind: string, id: string, parent: string): boolean {
+    const world = deps.state.world;
+    const collections: Record<string, { has(id: string): boolean }> = {
+      platform: world.platforms, region: world.regions, ambiance: world.ambiances, wall: world.structures,
+      travelator: world.travelators, incline: world.inclines, elevator: world.elevators,
+    };
+    if (kind === 'door') return world.structures.get(parent)?.doors?.some(door => door.id === id) ?? false;
+    return collections[kind]?.has(id) ?? false;
+  }
+
+  /**
+   * Open one landmark's own editor, the way choosing it in its World Builder list does, with a
+   * fresh nearest-first order behind it. A door opens its settings from its wall's door list.
+   * Access and existence are rechecked now, so a stale entry never lands on Add or a neighbour.
+   */
+  function editLandmark(kind: string, id: string, parent = ''): 'opened' | 'denied' | 'missing' {
+    const category = kind === 'door' ? 'wall' : kind;
+    if (!rootActions().some(row => row.id === category)) return 'denied';
+    if (!landmarkExists(kind, id, parent)) return 'missing';
+    activeCategory = category;
+    closeOwnedPrompt = undefined;
+    walls.reset();
+    ambianceBuilderController.reset();
+    navigation.open(rootActions());
+    navigation.reconcile(rootActions(), category);
+    deps.state.ui.mode = 'worldBuilder';
+    refreshOrder();
+    if (kind === 'door') {
+      walls.openList(parent);
+      deps.editDoors?.(deps.state.world.structures.get(parent)!, () => walls.openList(parent), id);
+      return 'opened';
+    }
+    openStructureList(kind, id);
+    // Choose it in its list: the same inspect and screens as pressing Enter there.
+    const lists: Record<string, (code: string, key: string) => void> = {
+      wall: walls.handleWallList, region: regionBuilderController.handleList, ambiance: ambianceBuilderController.handleList,
+      platform: platformBuilderController.handleList, travelator: travelators.handleList, incline: inclines.handleList,
+      elevator: elevators.handleList,
+    };
+    lists[kind]?.('Enter', 'Enter');
+    return 'opened';
   }
 
   return {
@@ -218,15 +278,33 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
       ambianceBuilderController.setTypes(next);
     },
     open,
+    editLandmark,
     openOptionSelector,
     openConfirmation,
     reconcileAccess,
     hasActions: () => rootActions().length > 0,
     handleRoot,
-    handleIssuesResult: issueReadout.handle,
+    /**
+     * Refresh the order after a builder entity changes while World Builder is open. An
+     * elevator's own upserts also carry its car's movement, so only a change of stops counts.
+     */
+    noteWorldChange(type: string, elevator?: { id: string; stops: unknown }): void {
+      if (!/^(structure|ambiance|region|platform|travelator|incline|elevator)_(upsert|remove)$/.test(type)) return;
+      if (elevator) {
+        const stops = JSON.stringify(elevator.stops);
+        if (elevatorStops.get(elevator.id) === stops) return;
+        elevatorStops.set(elevator.id, stops);
+      }
+      if (deps.state.ui.mode.startsWith('worldBuilder')) refreshOrder();
+    },
+    handleReadoutResult: (result: Parameters<typeof issueReadout.handle>[0]) => {
+      issueReadout.handle(result);
+      orderReadout.handle(result);
+    },
     handleIssues(code: string, key: string) {
       if (code === 'Escape') {
         issueReadout.reset();
+        orderReadout.reset();
         activeCategory = null;
         deps.state.ui.mode = 'worldBuilder';
         navigation.reconcile(rootActions(), 'worldIssues');

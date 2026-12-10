@@ -109,9 +109,9 @@ class ElevatorRuntime:
 
     def upsert_packet(self, elevator: Elevator) -> ElevatorUpsertPacket:
         """Return the broadcast for one elevator's current state."""
-        from .builder_list import with_sort_key
+        from .builder_list import with_list_entry
 
-        return ElevatorUpsertPacket(elevator=with_sort_key(self.public(elevator)))
+        return ElevatorUpsertPacket(elevator=with_list_entry(self.public(elevator)))
 
     def car_position(self, elevator: Elevator) -> tuple[int, int, int]:
         """Return the car's square: where it is on the way while moving, else its landing."""
@@ -169,7 +169,7 @@ class ElevatorRuntime:
             door = "opening" if live.state == "arriving" else live.state
         else:
             door = "open" if live.doorOpen else "closed"
-        return f"{elevator.name} is on {current}, door {door}."
+        return f"{elevator.name} is at {current}, door {door}."
 
     def destination_controls(self, elevator: Elevator) -> dict:
         """Project the stop chooser from the car's actual travel state."""
@@ -306,6 +306,8 @@ class ElevatorRuntime:
         if secondary:
             await self._result(client, self.status(elevator), elevator.id)
             return
+        if await self._refuse_unfinished(client, elevator):
+            return
         await self.use(client, elevator)
 
     async def select_stop(
@@ -325,6 +327,8 @@ class ElevatorRuntime:
                 elevator_id,
                 ok=False,
             )
+            return
+        if await self._refuse_unfinished(client, elevator):
             return
         live = self.live(elevator.id)
         if stop_id == OPEN_DOOR:
@@ -355,6 +359,25 @@ class ElevatorRuntime:
         if idle:
             self._restart_task(elevator.id)
         await self._result(client, f"Requested {self._name(stop)}.", elevator.id)
+
+    async def _refuse_unfinished(
+        self, client: ClientConnection, elevator: Elevator
+    ) -> bool:
+        """Refuse service while two stops share a square, which World issues lists.
+
+        The route edits stay open (the car is idle and empty), so the builder can
+        finish it.
+        """
+        if not elevator.shared_squares:
+            return False
+        x, y, z = elevator.shared_squares[0]
+        await self._result(
+            client,
+            f"{elevator.name} is unfinished: it has more than one stop at {x}, {y}, {z}.",
+            elevator.id,
+            ok=False,
+        )
+        return True
 
     async def use(self, client: ClientConnection, elevator: Elevator) -> None:
         """Apply one context-sensitive call, enter, open or exit."""
@@ -645,7 +668,7 @@ class ElevatorRuntime:
     async def _announce_arrival(self, elevator: Elevator) -> None:
         """Tell riders when the open car can be left."""
         stop = elevator.landing
-        message = f"{elevator.name} arrives on {self._name(stop)}. The door opens."
+        message = f"{elevator.name} arrives at {self._name(stop)}. The door opens."
         for rider in tuple(self.callbacks.iter_clients()):
             if rider.elevator_id == elevator.id:
                 await self.delivery.send(
@@ -701,7 +724,7 @@ class ElevatorRuntime:
                         elevatorId=elevator.id,
                         event="exited",
                         z=rider.z,
-                        message=f"{elevator.name} stopped unexpectedly. You are on {place}.",
+                        message=f"{elevator.name} stopped unexpectedly. You are at {place}.",
                     ),
                 )
 

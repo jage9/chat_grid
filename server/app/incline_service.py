@@ -152,7 +152,7 @@ class InclineService:
     def dump_state(self) -> list[dict]:
         """Use one canonical representation for live saves and checkpoints."""
         return [
-            incline.model_dump(mode="json", exclude={"sortKey", "listEntry"})
+            incline.model_dump(mode="json", exclude={"listEntry"})
             for incline in self.inclines.values()
         ]
 
