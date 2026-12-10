@@ -28,6 +28,7 @@ export function createItemPropertyPresentation(): {
       itemPropertyLabel(item, key),
       { ...metadata, options: getItemPropertyOptionValues(item.type, key) },
       isItemPropertyEditable(item, key),
+      item.editorFields?.find(row => row.id === key)?.value ?? item.params?.[key],
     );
   };
 
