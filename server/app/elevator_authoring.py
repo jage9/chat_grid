@@ -47,7 +47,7 @@ def new_draft(x: int, y: int, z: int, name: str = "") -> Elevator:
     A blank `name` lets the stop be announced by its floor's name.
     """
     (stop,) = vertical_stops(x, y, [z])
-    stop.name = name[:60].strip()  # Region names may run longer than stop names.
+    stop.name = name
     return candidate({"stops": [stop.model_dump()], "landingStopId": stop.id})
 
 

@@ -78,7 +78,7 @@ def menu(
             name="Name",
             value=stop.name,
             displayValue=stop.name or "none",
-            maxLength=60,
+            maxLength=100,
             edit="name:set",
         )
         for axis in AXES:
