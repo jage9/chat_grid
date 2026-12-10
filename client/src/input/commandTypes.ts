@@ -72,3 +72,11 @@ export function formatCommandMenuLabel(command: Pick<CommandDescriptor, 'label' 
   if (!command.shortcut) return command.label;
   return `${command.label}: ${formatCommandShortcut(command.shortcut)}`;
 }
+
+/** Read a menu title and its selected option as one immediate announcement. */
+export function formatMenuOpening(title: string, firstOption: string): string {
+  return [title.trim(), firstOption.trim()]
+    .filter(Boolean)
+    .map(text => /[.!?]$/.test(text) ? text : `${text}.`)
+    .join(' ');
+}

@@ -1,5 +1,5 @@
 import type { ConfirmationRequest } from '../input/confirmationController';
-import { orderedMoveAction, orderedMoveShortcut, type CommandDescriptor, type ModeInput } from '../input/commandTypes';
+import { formatMenuOpening, orderedMoveAction, orderedMoveShortcut, type CommandDescriptor, type ModeInput } from '../input/commandTypes';
 import { createMenuCursor, type MenuCursor } from '../input/menuCursor';
 import { createFieldEditorSession } from '../input/fieldEditorSession';
 import { createPendingAnnouncement } from '../input/pendingAnnouncement';
@@ -95,7 +95,7 @@ export function createInteractionController(deps: Deps) {
     else
       close();
   }
-  function present(next: ItemInteractionView, announce = true): void {
+  function present(next: ItemInteractionView, announce = true, opensView = false): void {
     if (view) navigation().reconcile(view.rows);
     view = next;
     navigation(next).reconcile(next.rows, next.focus || undefined);
@@ -113,7 +113,12 @@ export function createInteractionController(deps: Deps) {
         }, select: () => { if (next.submit) send(next.submit); }, cancel: back });
     } else {
       fieldEditor.reset(); deps.state.ui.mode = 'itemInteraction';
-      if (announce) deps.status(next.rows[navigation().index]?.label ?? next.message ?? next.title);
+      if (announce) {
+        const selected = next.rows[navigation().index]?.label;
+        deps.status(opensView && selected !== undefined
+          ? formatMenuOpening(next.title, selected)
+          : selected ?? next.message ?? next.title);
+      }
     }
   }
 
@@ -145,12 +150,18 @@ export function createInteractionController(deps: Deps) {
       return;
     }
     const mayPresent = itemId === null || opening || deps.state.ui.mode === 'itemInteraction' || deps.state.ui.mode === 'itemInteractionText' || (view?.kind === 'confirm' && deps.state.ui.mode === 'confirmYesNo');
+    const newSession = itemId !== message.itemId || sessionId !== (message.sessionId ?? null);
+    const opensView = newSession || opening || view?.id !== message.view?.id;
+    if (newSession) {
+      menus.clear();
+      view = null;
+    }
     itemId = message.itemId;
     sessionId = message.sessionId ?? null;
     version = deps.state.world.items.get(itemId)?.version;
     opening = false;
     if (message.view) {
-      if (mayPresent) present(message.view, !message.message);
+      if (mayPresent) present(message.view, !message.message, opensView);
       else view = message.view;
     }
     if (submitted?.adjust && message.message)

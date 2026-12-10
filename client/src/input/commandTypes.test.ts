@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest';
-import { formatCommandMenuLabel, orderedMoveAction, orderedMoveShortcut } from './commandTypes';
+import { formatCommandMenuLabel, formatMenuOpening, orderedMoveAction, orderedMoveShortcut } from './commandTypes';
 import { describeCharacter } from './textInput';
+
+it('formats menu questions and selected options with sentence punctuation once', () => {
+  expect(formatMenuOpening('OK, Shoot.', 'Rock')).toBe('OK, Shoot. Rock.');
+  expect(formatMenuOpening(' Choose? ', ' Paper! ')).toBe('Choose? Paper!');
+  expect(formatMenuOpening('Notes', '')).toBe('Notes.');
+});
 
 it('speaks shared punctuation names without changing ordinary shortcut labels', () => {
   expect(formatCommandMenuLabel({ label: 'Open chat', shortcut: '/' })).toBe('Open chat: slash');
