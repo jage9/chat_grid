@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { login, status, watch } from './grid';
+import { login, status, chatLine, watch } from './grid';
 
 /** Lists the sound files whose decoded audio has started playing, in order. */
 async function trackStartedSamples(page: Page) {
@@ -51,8 +51,10 @@ test('settings focus, chat once on held Enter, reconnect', async ({ page }) => {
   await page.keyboard.down('Enter');
   await page.keyboard.down('Enter'); // auto-repeat while held
   await page.keyboard.up('Enter');
-  await expect(status(page)).toContainText('hi');
+  await expect(chatLine(page)).toContainText('hi');
   expect(app.sent('chat_submit')).toHaveLength(1);
+  // Chat lines go to their own polite log rather than replacing the status line.
+  await expect(page.locator('#chatLog')).toHaveAttribute('role', 'log');
 
   const logouts = async () => (await startedSamples()).filter(url => url.endsWith('/sounds/logout.ogg')).length;
   expect(await logouts()).toBe(0);

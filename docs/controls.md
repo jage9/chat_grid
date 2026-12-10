@@ -52,6 +52,7 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - To message one online user, type `/msg Alex Hello` in chat, or press the apostrophe key during play and type `Alex Hello`. In chat, `'Alex Hello` works too. Match the full displayed nickname, ignoring case. Quote a name with spaces, for example `/msg "Alex Lee" Hello`. Inside a quoted name, use `\"` for a literal quote and `\\` for a literal backslash. Unquoted names are read literally.
 - The user's **Actions** menu offers **Mute voice for me** (or **Unmute voice for me**), **Teleport**, and, when you have chat permission, **Send private message**. In the message field, Enter sends and Escape cancels. On touch, use the same action and the native text field.
 - A delivered private message plays a distinct sound. The sender hears “Private to” and the recipient hears “Private from.” Use the ordinary chat history keys to review either line.
+- Chat and system lines go to their own chat log, so a screen reader reads each one in turn and a new line does not cut off the last. Menu, movement and refusal feedback stays in the status line.
 - In chat, commands are supported when `/` is the first character:
   - `/me <action>`: Send action text without `name:`
   - `/up`: Show server uptime (self only)
