@@ -871,8 +871,7 @@ async def test_rule_changes_to_a_shown_variable_reach_watchers_without_a_new_ver
 
     world.transport.clear()
     editor = Editor(world, owner, counter)
-    await editor.open()
-    await editor.choose("Variables")
+    await editor.variables()
     await editor.choose("Reset")
     assert watched() == [0]
     assert counter.version == version

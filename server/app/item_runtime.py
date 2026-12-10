@@ -125,6 +125,10 @@ _ACTION_TEXT = {
     "secondary_use": ("Secondary action", "Use this item's secondary action."),
     "edit": ("Edit item", "Open this item's editable properties."),
     "rules": ("Rules", "Add, change, test and watch this item's rules."),
+    "variables": (
+        "Variables",
+        "Declare the values this item's rules read and change, and reset them.",
+    ),
     "pickup": ("Pick up item", "Pick up this item on your square."),
     "drop": ("Drop item", "Drop this held item on your square."),
 }
@@ -850,6 +854,7 @@ class ItemRuntime:
             add("edit")
             if self.rules_editor.permission_error(client, item) is None:
                 add("rules")
+                add("variables")
         if (
             nearby
             and "carryable" in item.capabilities
@@ -2162,6 +2167,20 @@ class ItemRuntime:
             if session and session.item_id == packet.itemId
             else "interaction"
         )
+        if result is not None and error is None and result.close:
+            await self.item_sessions.close(client, notify=False)
+            await self.delivery.send(
+                client,
+                ItemInteractionResultPacket(
+                    type="item_interaction_result",
+                    itemId=packet.itemId,
+                    requestId=packet.requestId,
+                    ok=True,
+                    close=True,
+                    message=result.message,
+                ),
+            )
+            return
         if result is not None and error is None:
             session_kind = result.view.sessionKind
             session_id = await self.item_sessions.open(
