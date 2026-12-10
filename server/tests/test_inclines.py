@@ -292,9 +292,13 @@ class Grid:
 
     def saved(self, item_id, directory=None):
         """Return (carrierId, x, y, z) of an item in a saved items.json."""
-        path = (directory or self.state_dir) / "items.json"
-        entry = next(e for e in json.loads(path.read_text()) if e["id"] == item_id)
+        entry = self.entry(item_id, directory)
         return (entry.get("carrierId"), entry["x"], entry["y"], entry["z"])
+
+    def entry(self, item_id, directory=None):
+        """Return one item's record in a saved items.json."""
+        path = (directory or self.state_dir) / "items.json"
+        return next(e for e in json.loads(path.read_text()) if e["id"] == item_id)
 
 
 @pytest.fixture
@@ -1453,7 +1457,7 @@ async def test_fractional_rider_recovers_to_start_when_neither_endpoint_has_supp
     assert incline_landings(grid.server)[rider.id] == start
     box = grid.carry(rider)
     grid.server._flush_state_save()
-    assert grid.saved(box.id) == (None, *start)
+    assert grid.entry(box.id)["holderId"] == rider.user_id
     grid.server._persist_client_position(rider, force=True)
     saved = grid.server.auth_service.get_user_by_id(rider.user_id)
     assert (saved.last_x, saved.last_y, saved.last_z) == start
@@ -1472,22 +1476,22 @@ async def test_a_rider_disconnecting_mid_incline_lands_before_anything_else_runs
     await grid.server.item_runtime.sync_carried_items(rider)
     assert position(rider) == (box.x, box.y, box.z) == (8, 2, 0)
 
-    # Saves and checkpoints keep a carried item at the nearest endpoint.
+    # Saves and checkpoints keep a carried item with the rider's account.
     grid.server._flush_state_save()
-    assert grid.saved(box.id) == (None, 5, 2, 0)
+    assert grid.entry(box.id)["holderId"] == rider.user_id
     captured = await grid.checkpoint("capture", label="Carry")
     directory = grid.state_dir / "world-checkpoints" / captured.checkpoints[0].id
-    assert grid.saved(box.id, directory) == (None, 5, 2, 0)
+    assert grid.entry(box.id, directory)["holderId"] == rider.user_id
 
     # While the disconnect awaits cleanup: a save runs, a builder deletes the ramp,
-    # and someone at the endpoint deletes the dropped box.
+    # and someone at the endpoint tries to delete the box, which left with its holder.
     runtime = grid.server.item_runtime
     release = runtime.prepare_client_disconnect
     during = []
 
     async def interleave(client):
         grid.server._flush_state_save()
-        during.append(grid.saved(box.id))
+        during.append(grid.entry(box.id)["holderId"])
         during.append((await grid.delete(ramp.inclineId, ramp.revision)).ok)
         await grid.send(deleter, type="item_delete", itemId=box.id)
         await release(client)
@@ -1495,12 +1499,13 @@ async def test_a_rider_disconnecting_mid_incline_lands_before_anything_else_runs
     monkeypatch.setattr(runtime, "prepare_client_disconnect", interleave)
     grid.transport.clear()
     await grid.server._disconnect_client(rider)
-    assert during == [(None, 5, 2, 0), True]
+    assert during == [rider.user_id, True]
     assert not grid.server.incline_service.inclines
     user = grid.server.auth_service.get_user_by_id(rider.user_id)
     assert (user.last_x, user.last_y, user.last_z) == (5, 2, 0)
-    # The deleted box is not republished after its removal.
+    # The box is out of the world, still held, and only its removal was sent.
     assert box.id not in grid.server.items
+    assert grid.server.item_service.stowed[rider.user_id] == [box]
     assert [
         type(packet).__name__
         for packet in grid.transport.packets_to(grid.builder)
@@ -1510,7 +1515,7 @@ async def test_a_rider_disconnecting_mid_incline_lands_before_anything_else_runs
     ] == ["ItemRemovePacket"]
 
 
-async def test_a_failed_elevator_landing_still_drops_carried_items(grid, monkeypatch):
+async def test_a_failed_elevator_landing_still_stows_carried_items(grid, monkeypatch):
     rider = grid.join("Rider", 5, 2)
     box = grid.carry(rider)
 
@@ -1521,7 +1526,8 @@ async def test_a_failed_elevator_landing_still_drops_carried_items(grid, monkeyp
         grid.server.elevator_runtime, "prepare_disconnect", broken_landing
     )
     await grid.server._disconnect_client(rider)
-    assert (box.carrierId, box.x, box.y, box.z) == (None, 5, 2, 0)
+    assert box.id not in grid.server.items
+    assert grid.server.item_service.stowed[rider.user_id] == [box]
 
 
 async def test_incline_rider_ignores_belts_and_platform_footsteps_below(grid):

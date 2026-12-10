@@ -93,6 +93,8 @@ class AdmissionServices:
     persist_position: Callable[..., None]
     persist_last_seen: Callable[..., None]
     world_snapshot: Callable[[ClientConnection], WelcomePacket]
+    bind_inventory: Callable[[ClientConnection], None]
+    publish_inventory: Callable[[ClientConnection], Awaitable[None]]
     expire_doors: Callable[[], Awaitable[None]]
     connected: Callable[[ClientConnection], Awaitable[None]]
     send_media_token: Callable[[ClientConnection], Awaitable[None]]
@@ -615,6 +617,8 @@ class SessionAdmission:
         if not services.platforms.contains(client.x, client.y, client.z):
             client.x, client.y, client.z = services.platforms.spawn()
             services.persist_position(client, force=True)
+        # The account's items return to its hands before anyone sees it arrive.
+        services.bind_inventory(client)
         snapshot = services.world_snapshot(client)
         client.admission_barrier = asyncio.Event()
         services.delivery.pending_admissions[client.websocket] = client
@@ -642,6 +646,7 @@ class SessionAdmission:
             len(services.clients()),
         )
         await delivery.broadcast(client_position_packet(client), exclude=client)
+        await services.publish_inventory(client)
         await services.send_media_token(client)
         await delivery.broadcast(
             BroadcastNicknamePacket(

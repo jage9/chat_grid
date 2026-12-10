@@ -252,7 +252,7 @@ async def run():
     assert item.id not in server.items and not runtime.tasks
     release.set()
     await server.item_runtime.dispose()
-    assert server.item_service.drop_placement is None
+    assert server.item_service.carrier_account is None
     assert not server.world_events._listeners
     server.auth_service.close()
 

@@ -102,7 +102,7 @@ class Inventory:
         gone = set(plan.removed)
         return sum(
             1
-            for item in (*self.items.values(), *plan.added)
+            for item in (*self.runtime.item_service.all_items(), *plan.added)
             if item.createdBy == user_id and item.id not in gone
         )
 
