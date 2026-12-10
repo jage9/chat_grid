@@ -6,6 +6,35 @@ describe("player announcements", () => {
   beforeEach(() => { vi.useFakeTimers(); document.body.replaceChildren(); });
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 
+  function openHistory(history: HTMLElement) {
+    const dialog = history.querySelector("dialog")!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new Event("close")); };
+    history.querySelector<HTMLButtonElement>("button")!.click();
+    expect(dialog.open).toBe(true);
+    return dialog;
+  }
+
+  function findButton(root: HTMLElement, label: string) {
+    return Array.from(root.querySelectorAll("button")).find(button => button.textContent === label)!;
+  }
+
+  it("shows only recent message text and a History button until the full view is opened", () => {
+    const app = setup();
+    const speak = vi.spyOn(app.manager.speech!, "speak");
+    app.announce("A recent message");
+    const recentRow = app.history.querySelector("li")!;
+    expect(recentRow.textContent).toBe("A recent message");
+    expect(app.history.querySelectorAll(".message-history-summary button")).toHaveLength(1);
+    expect(app.history.querySelector("li time")).toBeNull();
+    expect(app.history.querySelector("dialog")?.open).toBe(false);
+    const dialog = openHistory(app.history);
+    expect(dialog.querySelector("li")).toBe(recentRow);
+    expect(dialog.querySelector("time")?.dateTime).toBeTruthy();
+    expect(dialog.querySelector("select")?.value).toBe("All");
+    expect(speak).toHaveBeenCalledExactlyOnceWith("A recent message", false);
+  });
+
   function setup() {
     const status = document.createElement("div");
     const history = document.createElement("section");
@@ -62,7 +91,13 @@ describe("player announcements", () => {
     expect(app.manager.getBuffer("All")!.length).toBe(10_000);
     expect(app.manager.getBuffer("System")!.length).toBe(10_000);
     expect(app.manager.getBuffer("All")!.items[0].text).toBe("retained 1");
+    app.review("first");
+    const dialog = openHistory(app.history);
+    expect(dialog.querySelector("li[aria-current='true'] span")?.textContent).toBe("retained 1");
+    expect(findButton(dialog, "Older messages").disabled).toBe(true);
+    expect(findButton(dialog, "Newer messages").disabled).toBe(false);
     app.reset();
+    expect(dialog.open).toBe(false);
     for (const buffer of app.manager.buffers) buffer.maxItems = 2;
     app.announce("first");
     app.announce("second");
@@ -82,7 +117,8 @@ describe("player announcements", () => {
     for (let index = 0; index < 205; index++) app.announce(`message ${index}`);
     expect(app.history.querySelectorAll("li")).toHaveLength(100);
     expect(app.history.querySelector("ol")!.textContent).not.toContain("message 0");
-    app.history.querySelector<HTMLButtonElement>("button")!.click();
+    const dialog = openHistory(app.history);
+    findButton(dialog, "Older messages").click();
     expect(app.history.querySelector("ol")!.textContent).toContain("message 5");
     app.review("first");
     expect(app.history.querySelector("ol")!.textContent).toContain("message 0");
@@ -133,7 +169,9 @@ describe("player announcements", () => {
     const app = setup();
     for (const buffer of app.manager.buffers) buffer.maxItems = 205;
     for (let index = 0; index < 205; index++) app.announce(`message ${index}`);
-    const [older, newer] = app.history.querySelectorAll("button");
+    const dialog = openHistory(app.history);
+    const older = findButton(dialog, "Older messages");
+    const newer = findButton(dialog, "Newer messages");
     older.click();
     const last = app.history.querySelector("li:last-child");
     app.announce("message 205");
@@ -157,7 +195,7 @@ describe("player announcements", () => {
     expect(app.history.querySelector('[aria-current="true"]')).toBe(reviewed);
     expect(reviewed?.textContent).toContain("message 1");
     expect(app.history.querySelector("li:last-child")?.textContent).toContain("message 99");
-    app.history.querySelectorAll("button")[1].click();
+    findButton(openHistory(app.history), "Newer messages").click();
     app.announce("message 106");
     expect(app.history.querySelector("li:last-child")?.textContent).toContain("message 106");
     app.reset();
@@ -185,7 +223,7 @@ describe("player announcements", () => {
   it("keeps a deliberately older page when scrolling to its bottom", () => {
     const app = setup();
     for (let index = 0; index < 305; index++) app.announce(`message ${index}`);
-    app.history.querySelector("button")!.click();
+    findButton(openHistory(app.history), "Older messages").click();
     const list = app.history.querySelector("ol")!;
     Object.defineProperties(list, { scrollHeight: { value: 200 }, clientHeight: { value: 100 } });
     list.scrollTop = 100;
