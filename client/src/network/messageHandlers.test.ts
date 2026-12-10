@@ -864,7 +864,7 @@ it('routes elevator boarding, arrival, the stop chooser and exit', async () => {
   expect(deps.refreshAudioSubscriptions).toHaveBeenCalledExactlyOnceWith(true);
   await upsert(destinations.arrived);
   expect(updateStatus).not.toHaveBeenCalled();
-  const arrival = 'Car arrives on open air, 40.';
+  const arrival = 'Car arrives at open air, 40.';
   await handler(incomingMessageSchema.parse({ type: 'elevator_status', elevatorId: 'car', event: 'arrived', z: 40, message: arrival }));
   expect(updateStatus).toHaveBeenCalledExactlyOnceWith(arrival);
   expect(announceMenuEntry).toHaveBeenCalledOnce();

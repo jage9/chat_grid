@@ -413,14 +413,6 @@ class RulesEditor:
                 )
             )
         rows.append(
-            row(
-                "variables",
-                f"Variables, {len(item.params['ruleVariables'])}",
-                "Typed values this item's rules can read and change.",
-                act("variables"),
-            )
-        )
-        rows.append(
             self._field_row("watch", WATCH, client.rule_watch == item.id, act("watch"))
         )
         return self._view("rules.list", "Rules", rows, back=None)
@@ -839,9 +831,12 @@ class RulesEditor:
     async def _do_discard(
         self, client, item, state, data, value
     ) -> ItemInteractionResult:
-        state["rule" if data.get("what") == "rule" else "variables"] = None
+        what = "rule" if data.get("what") == "rule" else "variables"
+        state[what] = None
         return ItemInteractionResult(
-            view=self._list_view(client, item), message="Changes discarded."
+            view=self._list_view(client, item),
+            message="Changes discarded.",
+            close=what == "variables",
         )
 
     async def _do_save(self, client, item, state, data, value) -> ItemInteractionResult:
@@ -1030,7 +1025,8 @@ class RulesEditor:
         if held is not None and held["draft"] != stored:
             return self._discard_view("variables")
         state["variables"] = None
-        return ItemInteractionResult(view=self._list_view(client, item), message="")
+        # Variables is its own item action, so leaving it ends the interaction.
+        return ItemInteractionResult(view=self._list_view(client, item), close=True)
 
     async def _do_save_variables(
         self, client, item, state, data, value
@@ -1044,7 +1040,7 @@ class RulesEditor:
         )
         state["variables"] = None
         return ItemInteractionResult(
-            view=self._list_view(client, item), message="Variables saved."
+            view=self._list_view(client, item), message="Variables saved.", close=True
         )
 
     async def _do_reset(

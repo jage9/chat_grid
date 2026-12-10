@@ -34,6 +34,8 @@ class EffectEditorResultPacket(BasePacket):
     ok: bool
     message: str
     page: str
+    # The list row to select, after an entry action sent from the list.
+    selectedId: str | None = None
     title: str
     revision: str
     chain: list[EffectStage]
