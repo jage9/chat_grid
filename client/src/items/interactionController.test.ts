@@ -191,7 +191,7 @@ describe('server-authored ordinary interactions', () => {
     t.show(editor, 'interaction-1');
     expect(t.controller.textEntry()?.maxLength).toBe(17);
     t.input('KeyX', 'x');
-    expect(t.applyTextInputEdit).toHaveBeenCalledWith('KeyX', 'x', 17, false);
+    expect(t.applyTextInputEdit).toHaveBeenCalledWith('KeyX', 'x', 17, false, true);
     t.state.ui.nicknameInput = 'New';
     t.input('Enter');
     expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'New', action: editor.submit }));

@@ -239,3 +239,78 @@ async def test_nested_rules_and_variables_use_the_child_and_reject_a_moved_targe
     refused = await invoke(world, actor, root, old_action)
     assert not refused.ok and "contents" in refused.message
     assert not root.params["rules"] and not child.params["rules"]
+
+
+async def test_author_sets_depleted_stock_restocks_and_returns_to_unlimited(world):
+    actor = world.join("author")
+    root = place(world, actor)
+    child = place(world, actor, title="Source", parent=root)
+    child.quantity = 7
+    child.ruleState = {"variables": {"kept": 3}}
+    menu = await invoke(
+        world, actor, root, {"id": "contents.child", "data": {"child": child.id}}
+    )
+    assert row(menu, "stock").label == "Stock, Unlimited"
+    version = child.version
+    for written, accepted, expected in (
+        ("0", "0", 0),
+        ("12", "12", 12),
+        (" unlimited ", "Unlimited", None),
+    ):
+        editor = await invoke(world, actor, root, row(menu, "stock").action)
+        assert editor.ok and editor.view.kind == "text"
+        assert editor.view.title == "Stock" and editor.view.maxLength == 20
+        menu = await invoke(world, actor, root, editor.view.submit, written)
+        assert menu.ok and menu.message == accepted
+        assert row(menu, "stock").label == f"Stock, {accepted}"
+        assert child.stock == expected and child.quantity == 7
+        assert child.ruleState == {"variables": {"kept": 3}}
+        version += 1
+        assert child.version == version and child.updatedBy == actor.user_id
+
+
+async def test_invalid_stock_and_update_throttle_leave_stock_and_revision_intact(world):
+    actor = world.join("author")
+    root = place(world, actor)
+    child = place(world, actor, parent=root)
+    menu = await invoke(
+        world, actor, root, {"id": "contents.child", "data": {"child": child.id}}
+    )
+    editor = await invoke(world, actor, root, row(menu, "stock").action)
+    version = child.version
+    for value in ("-1", "1.5", "1e3", "+1", "", "unknown", "١", "9" * 21):
+        refused = await invoke(world, actor, root, editor.view.submit, value)
+        assert not refused.ok
+        assert child.stock is None and child.version == version
+    world.server.rate_limits["item_updates"] = (1, 10000)
+    accepted = await invoke(world, actor, root, editor.view.submit, "4")
+    assert accepted.ok and child.stock == 4
+    fresh_editor = await invoke(world, actor, root, row(accepted, "stock").action)
+    throttled = await invoke(world, actor, root, fresh_editor.view.submit, "5")
+    assert not throttled.ok and "quickly" in throttled.message
+    assert child.stock == 4 and child.version == version + 1
+
+
+async def test_stock_submit_rechecks_revision_membership_and_authorization(world):
+    actor = world.join("author")
+    root = place(world, actor)
+    child = place(world, actor, parent=root)
+    menu = await invoke(
+        world, actor, root, {"id": "contents.child", "data": {"child": child.id}}
+    )
+    editor = await invoke(world, actor, root, row(menu, "stock").action)
+    child.version += 1
+    stale = await invoke(world, actor, root, editor.view.submit, "3")
+    assert not stale.ok and "changed" in stale.message
+    assert child.stock is None
+    editor = await invoke(world, actor, root, row(menu, "stock").action)
+    child.parentItemId = None
+    world.server.item_service.add_item(child)
+    moved = await invoke(world, actor, root, editor.view.submit, "3")
+    assert not moved.ok and child.stock is None
+    child.parentItemId = root.id
+    world.server.item_service.add_item(child)
+    actor.permissions.remove("item.edit.any")
+    actor.permissions.remove("item.edit.own")
+    denied = await invoke(world, actor, root, editor.view.submit, "3")
+    assert not denied.ok and child.stock is None

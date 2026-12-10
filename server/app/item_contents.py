@@ -16,6 +16,7 @@ from .item_catalog import (
 )
 from .item_editor import _spoken, display_value, editor_fields, resolve_edit
 from .item_presets import preset_offers
+from .item_mutations import AuthoredSnapshot, commit_item_mutation
 from .item_protection import LOCK_BY_FIELD, manages
 from .item_types import ItemInteractionResult
 from .protocol_models.items import (
@@ -187,6 +188,14 @@ class ItemContents:
             )
         rows.append(
             _row(
+                "stock",
+                f"Stock, {self._stock_text(child)}",
+                "Copies available to issue from this source. Enter Unlimited or a whole nonnegative number. Stock is separate from the item's quantity.",
+                _action("stock", **context),
+            )
+        )
+        rows.append(
+            _row(
                 "contents",
                 "Contents",
                 "Author items inside this item.",
@@ -207,6 +216,59 @@ class ItemContents:
             child.title,
             rows,
             back=_action("list", container=container.id),
+        )
+
+    @staticmethod
+    def _stock_text(child):
+        return "Unlimited" if child.stock is None else str(child.stock)
+
+    def _stock_view(self, container, child):
+        return ItemInteractionView(
+            id=f"contents.{child.id}.stock",
+            kind="text",
+            title="Stock",
+            label="Stock",
+            value=self._stock_text(child),
+            maxLength=20,
+            submit=_action(
+                "set_stock",
+                container=container.id,
+                child=child.id,
+                version=child.version,
+            ),
+            back=_action("child", container=container.id, child=child.id),
+            requiresProximity=False,
+        )
+
+    def _set_stock(self, client, container, child, data, value):
+        self._revision(child, data)
+        raw = (value or "").strip()
+        if value is None or len(value) > 20:
+            raise ValueError(
+                "Enter Unlimited or a whole nonnegative number of up to 20 characters."
+            )
+        if raw.casefold() == "unlimited":
+            stock = None
+        elif raw and raw.isascii() and raw.isdigit():
+            stock = int(raw)
+        else:
+            raise ValueError("Enter Unlimited or a whole nonnegative number.")
+        if not self.runtime.consume_rate_limit(client, "item_updates"):
+            raise ValueError(
+                "You are changing items too quickly. Please wait a moment."
+            )
+        before = AuthoredSnapshot.capture(child)
+        child.stock = stock
+        commit_item_mutation(
+            child,
+            before,
+            now_ms=self.runtime.item_service.now_ms(),
+            actor=self.runtime._item_updated_actor(client),
+            force_revision=True,
+        )
+        self.runtime.request_state_save()
+        return ItemInteractionResult(
+            self._child_view(client, container, child), message=self._stock_text(child)
         )
 
     def _types(self, container):
@@ -544,6 +606,10 @@ class ItemContents:
         child = self._child(client, container, data)
         if name == "child":
             view = self._child_view(client, container, child)
+        elif name == "stock":
+            view = self._stock_view(container, child)
+        elif name == "set_stock":
+            return self._set_stock(client, container, child, data, value)
         elif name == "destinations":
             view = self._destinations(client, container, child)
             if not view.rows:

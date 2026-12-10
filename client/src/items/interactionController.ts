@@ -20,7 +20,7 @@ type Deps = {
   status: (text: string) => void;
   blip: () => void;
   cancel: () => void;
-  applyTextInputEdit: (code: string, key: string, maxLength: number, ctrlKey: boolean) => void;
+  applyTextInputEdit: (code: string, key: string, maxLength: number, ctrlKey?: boolean, allowReplaceOnNextType?: boolean) => void;
   setReplaceTextOnNextType: (value: boolean) => void;
   openSoundPicker?: (request: SoundPickerRequest) => boolean;
   closeSoundPicker?: (request: SoundPickerRequest) => boolean;
@@ -45,7 +45,7 @@ export function createInteractionController(deps: Deps) {
   } | null = null;
   const fieldEditor = createFieldEditorSession({ state: deps.state.ui, status: deps.status,
     cue: ok => ok ? deps.blip() : deps.cancel(), setReplace: deps.setReplaceTextOnNextType,
-    text: (code, key, limit, ctrlKey = false) => deps.applyTextInputEdit(code, key, limit, ctrlKey),
+    text: deps.applyTextInputEdit,
     enter: () => { deps.state.ui.mode = 'itemInteractionText'; } });
   function navigation(next = view): MenuCursor {
     if (!next) throw new Error('No interaction view is open.');

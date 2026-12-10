@@ -19,6 +19,8 @@ def test_contained_lookup_and_location_changes_preserve_subtrees(world):
     owner = world.join("Owner")
     service = world.server.item_service
     parent, child, nested = [service.default_item(owner, "widget") for _ in range(3)]
+    child = child.model_copy(update={"stock": 5})
+    nested = nested.model_copy(update={"stock": 0})
     for item in (parent, child, nested):
         service.add_item(item)
     child = put_inside(service, child, parent)
@@ -33,9 +35,12 @@ def test_contained_lookup_and_location_changes_preserve_subtrees(world):
         parent.id
     ]
     assert "parentItemId" not in nested.model_dump()
+    assert "stock" not in nested.model_dump()
     restored = ItemService()
     restored.restore_state(list(reversed(service.dump_state())))
     assert restored.root_item(nested.id).id == parent.id
+    assert restored.find_item(child.id).stock == 5
+    assert restored.find_item(nested.id).stock == 0
     assert {item.id for item in restored.all_items()} == {
         parent.id,
         child.id,
@@ -49,8 +54,14 @@ def test_contained_lookup_and_location_changes_preserve_subtrees(world):
     resting = service.resting_positions[parent.id]
     carried_parent = parent.model_copy(update={"carrierId": owner.id, "x": 20, "y": 20})
     service.add_item(carried_parent)
+    assert service.find_item(child.id).stock == 5
     assert service.resting_positions[parent.id] == resting
     service.add_item(parent)
+    child = child.model_copy(update={"parentItemId": None, "carrierId": owner.id})
+    service.add_item(child)
+    assert service.find_item(child.id).stock == 5
+    child = put_inside(service, child, parent)
+    assert service.find_item(child.id).stock == 5
     child = child.model_copy(update={"parentItemId": None, "carrierId": owner.id})
     service.add_item(child)
     assert service.children(parent.id) == []
@@ -85,14 +96,15 @@ def test_invalid_saved_locations_do_not_replace_current_state(world, invalid):
     assert list(service.all_items()) == [parent, child]
 
 
+@pytest.mark.parametrize("stock", [7, 0])
 async def test_contained_items_survive_account_logout_restart_and_checkpoint_restore(
-    make_world, tmp_path, monkeypatch
+    make_world, tmp_path, monkeypatch, stock
 ):
     world = grid_at(make_world, tmp_path, monkeypatch)
     keeper = await enter(world, "keeper", register=True)
     service = world.server.item_service
     parent = hold(world, keeper, keeper)
-    child = service.default_item(keeper, "widget")
+    child = service.default_item(keeper, "widget").model_copy(update={"stock": stock})
     child.quantity = 7
     child.ruleState = {"vars": {"score": 9}}
     child.sourceId = "original-source"
@@ -117,6 +129,7 @@ async def test_contained_items_survive_account_logout_restart_and_checkpoint_res
     service = restarted.server.item_service
     back = service.find_item(child.id)
     assert back.parentItemId == parent.id
+    assert back.stock == stock
     assert (back.quantity, back.ruleState, back.sourceId) == (
         7,
         child.ruleState,
@@ -142,8 +155,21 @@ async def test_contained_items_survive_account_logout_restart_and_checkpoint_res
     )
     assert restored.ok
     assert service.find_item(child.id).quantity == 7
+    assert service.find_item(child.id).stock == stock
     assert service.root_item(child.id).carrierId == again.id
     assert child.id not in {
         row["id"] for row in public_world(restarted.server)["items"]
     }
     await retire(restarted)
+
+
+@pytest.mark.parametrize("stock", [-1, 1.5, "2", True])
+def test_invalid_persisted_stock_does_not_replace_existing_items(world, stock):
+    service = world.server.item_service
+    item = service.default_item(world.join("Owner"), "widget")
+    service.add_item(item)
+    records = service.dump_state()
+    records[0]["stock"] = stock
+    with pytest.raises(ValueError):
+        service.restore_state(records)
+    assert service.find_item(item.id) is item
