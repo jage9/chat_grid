@@ -187,7 +187,7 @@ class Inventory:
         and record their source.
         """
         runtime = self.runtime
-        source = self.items.get(source_id)
+        source = runtime.item_service.find_item(source_id)
         if source is None:
             return f"the {noun} no longer exists."
         if not recipient.user_id:
@@ -291,7 +291,7 @@ class Inventory:
             return True
         if item.protection is not None:
             return item.protection.authorityId == author_id
-        source = self.items.get(item.sourceId or "")
+        source = self.runtime.item_service.find_item(item.sourceId or "")
         return item.createdBy == author_id or (
             source is not None and source.createdBy == author_id
         )

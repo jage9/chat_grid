@@ -184,3 +184,17 @@ async def test_an_unplaceable_square_creates_nothing(make_world):
         "Nothing was created: the item footprint does not fit at this position."
     )
     assert len(world.server.item_service.items) == count
+
+
+async def test_an_item_held_by_an_offline_player_can_still_be_copied(world: World):
+    issuer, ticket, dispenser = setup(world, quantity=1)
+    ticket.carrierId = issuer.id
+    world.server.item_service.stow_carried_items(issuer)
+    assert ticket.id not in world.server.item_service.items
+    player = world.join("Player", permissions=USER, x=10, y=10)
+
+    await use(world, player, dispenser)
+    copies = held(world, player)
+    assert [c.sourceId for c in copies] == [ticket.id]
+    assert "You received Ticket." in chat(world, player)
+    assert not any("no source item" in issue for issue in _world_issues(world.server))
