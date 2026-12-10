@@ -349,7 +349,8 @@ test('Choose asks the person using the item, reads the answer, and Escape stops 
   // Escape closes the question and nothing after it runs.
   await expect.poll(async () => (await app.spoken()).some(line => line.startsWith('The 8-ball says'))).toBe(true);
   await builder.keyboard.press('Enter');
-  await expect.poll(async () => (await app.spoken()).filter(line => line === 'yes').length).toBe(2);
+  // The preset's own Used rule runs first and waits before its answer, so the question follows that delay.
+  await expect.poll(async () => (await app.spoken()).filter(line => line === 'yes').length, { timeout: 15_000 }).toBe(2);
   await builder.keyboard.press('Escape');
   await expect(builder.locator('#gameCanvas')).toBeFocused();
   await builder.waitForTimeout(500);
