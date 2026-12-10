@@ -82,3 +82,24 @@ describe('shared property controls', () => {
     expect(help).toBe('Choose a wall preset. Type: list. Options: Brick, Curtain. Editable.');
   });
 });
+
+describe('choice help', () => {
+  const metadata = { valueType: 'list', tooltip: 'How the door opens.', options: [
+    { id: 'swing', label: 'Swing', tooltip: 'Opens on hinges.' },
+    { id: 'slide', label: 'Slide', tooltip: 'Slides aside.' },
+    { id: 'none', label: 'None' },
+  ] };
+  it('reads only the current choice when it explains itself', () => {
+    expect(describePropertyHelp('Opening', metadata, true, 'swing')).toBe('Opens on hinges.');
+    expect(describePropertyHelp('Opening', metadata, true, 'slide')).toBe('Slides aside.');
+    // A projected row's own value counts as the current choice.
+    const projected = { ...metadata, value: 'slide' };
+    expect(describePropertyHelp('Opening', projected, true)).toBe('Slides aside.');
+  });
+  it('keeps general help for a choice without its own help, and for other fields', () => {
+    expect(describePropertyHelp('Opening', metadata, true, 'none')).toBe(
+      'How the door opens. Type: list. Options: Swing, Slide, None. Editable.');
+    expect(describePropertyHelp('Speed', { valueType: 'number', tooltip: 'Squares per second.', range: { min: 1, max: 20, step: 1 } }, true, 5))
+      .toBe('Squares per second. Type: number. Range: 1 to 20 step 1. Editable.');
+  });
+});
