@@ -16,6 +16,8 @@ the commit.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -33,6 +35,8 @@ from .protocol_models.items import ItemRemovePacket, WorldItem
 
 if TYPE_CHECKING:
     from .item_runtime import ItemRuntime
+
+LOGGER = logging.getLogger("chgrid.server")
 
 # Passed as prepare_copy's rule_author to keep each rule's own author.
 KEEP_RULE_AUTHORS = "<keep rule authors>"
@@ -69,6 +73,8 @@ class Inventory:
     def __init__(self, runtime: ItemRuntime) -> None:
         """Bind to the runtime whose items, hooks and publication it uses."""
         self.runtime = runtime
+        # Post-commit cleanup and publication, which outlive a canceled caller.
+        self._finishing: set[asyncio.Task[None]] = set()
 
     @property
     def items(self) -> dict[str, WorldItem]:
@@ -421,20 +427,53 @@ class Inventory:
             return str(failure)
         except ValueError as exc:
             return str(exc)
+        self.runtime.request_state_save()
+        # Once committed, the change is finished even if the caller is canceled,
+        # such as a rule whose own item this plan removed.
+        task = asyncio.ensure_future(
+            self._finish(removed, (*changed, *added), plan.notes, notify)
+        )
+        self._finishing.add(task)
+        task.add_done_callback(self._finished)
+        await asyncio.shield(task)
+        return None
+
+    async def _finish(
+        self,
+        removed: list[WorldItem],
+        updated: tuple[WorldItem, ...],
+        notes: list[str],
+        notify: ClientConnection | None,
+    ) -> None:
+        """Clean up and publish a committed plan.
+
+        Other handlers run during these awaits, so each upsert sends the item's
+        current state, and an item removed meanwhile is not published again.
+        """
         runtime = self.runtime
-        runtime.request_state_save()
         for item in removed:
             await runtime.release_resources(item)
             await runtime.rules.item_removed(item)
             await runtime.delivery.broadcast(
                 ItemRemovePacket(type="item_remove", itemId=item.id)
             )
-        for item in (*changed, *added):
+        for item in updated:
             await runtime.broadcast_item(item)
         if notify is not None:
-            for note in plan.notes:
+            for note in notes:
                 await runtime.send_text_to(notify, note)
-        return None
+
+    def _finished(self, task: asyncio.Task[None]) -> None:
+        self._finishing.discard(task)
+        if not task.cancelled() and (error := task.exception()) is not None:
+            LOGGER.error("Inventory publication failed", exc_info=error)
+
+    async def drain(self) -> None:
+        """Let committed changes finish publishing, before a world restore replaces them."""
+        while pending := tuple(self._finishing):
+            await asyncio.gather(*pending, return_exceptions=True)
+            # Done callbacks may not have run yet; never spin on finished tasks.
+            self._finishing.difference_update(pending)
 
     def _commit(
         self, plan: InventoryPlan

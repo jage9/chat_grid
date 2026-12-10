@@ -417,9 +417,12 @@ class ItemRuntime:
             self._release_events(kind)
         self.item_last_use_ms.clear()
         teleport = self.teleport.shutdown()
+        inventory = self.inventory.drain()
         rules = self.rules.shutdown()
 
         async def stopped() -> None:
+            # Committed inventory changes finish publishing to the old world first.
+            await inventory
             await rules
             await teleport
 
@@ -2933,8 +2936,14 @@ class ItemRuntime:
         )
 
     async def broadcast_item(self, item: WorldItem) -> None:
-        """Broadcast a full item snapshot update to all connected clients."""
+        """Broadcast an item's current snapshot to all connected clients.
 
+        An item removed since the caller looked it up is not published, so a
+        late update can't bring it back for clients.
+        """
+        current = self.items.get(item.id)
+        if current is None:
+            return
         await self.delivery.broadcast(
-            ItemUpsertPacket(type="item_upsert", item=self.outbound_item(item))
+            ItemUpsertPacket(type="item_upsert", item=self.outbound_item(current))
         )
