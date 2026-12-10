@@ -1,5 +1,5 @@
 import { parseFieldInput, fieldRegistry, type FieldValue } from './fieldRegistry';
-import { applyNumericPropertyKey, announcePropertyAdjustment, type PropertyControlMetadata } from './propertyControls';
+import { applyNumericPropertyKey, announcePropertyAdjustment, describePropertyHelp, type PropertyControlMetadata } from './propertyControls';
 import type { MobileTextEntry } from './mobileController';
 import { createOwnedInteraction } from './ownedInteraction';
 import { createTextEditorSession, type TextEditorDependencies } from './textEditorSession';
@@ -108,6 +108,8 @@ export function createFieldEditorSession(deps: TextEditorDependencies & {
       const current = edit!;
       const metadata = current.metadata()!;
       if (fieldRegistry.resolve(metadata).editor === 'number') {
+        // A number can't contain a space, so Space reads its help; text types it.
+        if (code === 'Space' && !ctrlKey) { deps.status(describePropertyHelp(current.label, metadata, true)); return; }
         const adjusted = applyNumericPropertyKey(code, deps.state, metadata,
           { setReplaceTextOnNextType: deps.setReplace, updateStatus: deps.status, cue: deps.cue }, current.value);
         if (adjusted) { current.onAdjust?.(adjusted.value); return; }
