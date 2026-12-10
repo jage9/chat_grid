@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 PRESET_AUTHOR = "preset"
 MAX_RULES = 50
 MAX_CONDITIONS = 20
-MAX_ACTIONS = 20
+MAX_ACTIONS = 500
 MAX_ACTION_CONDITIONS = 5
 MAX_VARIABLES = 16
 MAX_TEXT_VALUE = 80
@@ -107,16 +107,10 @@ def case_collisions(declarations: list[dict[str, Any]]) -> list[tuple[str, str]]
 
 def set_shown_variable(item: WorldItem, name: str, raw: object) -> None:
     """Set a variable shown in properties, as its value and its starting value."""
-    declaration = next(
-        (
-            entry
-            for entry in item.params.get("ruleVariables", [])
-            if entry["name"] == name and entry.get("shown")
-        ),
-        None,
-    )
-    if declaration is None:
+    declaration = find_declaration(item.params.get("ruleVariables", []), name)
+    if declaration is None or not declaration.get("shown"):
         raise ValueError("This field is no longer editable.")
+    name = declaration["name"]
     value = coerce(declaration, raw)
     item.params["ruleVariables"] = [
         {**entry, "initial": value} if entry is declaration else entry
@@ -125,8 +119,12 @@ def set_shown_variable(item: WorldItem, name: str, raw: object) -> None:
     item.ruleState.setdefault("vars", {})[name] = value
 
 
-def validate_variables(raw: object) -> list[dict[str, Any]]:
-    """Accept up to 16 uniquely named, typed variable declarations."""
+def validate_variables(raw: object, *, legacy: bool = False) -> list[dict[str, Any]]:
+    """Accept up to 16 uniquely named, typed variable declarations.
+
+    Names may not differ only by capitals. `legacy` keeps such a pair saved
+    before that rule, with both values, for World issues to report.
+    """
     if not isinstance(raw, list) or len(raw) > MAX_VARIABLES:
         raise ValueError(f"An item holds up to {MAX_VARIABLES} variables.")
     accepted: list[dict[str, Any]] = []
@@ -166,6 +164,11 @@ def validate_variables(raw: object) -> list[dict[str, Any]]:
         if any(other["name"] == declaration["name"] for other in accepted):
             raise ValueError(f"Variable {declaration['name']} is declared twice.")
         accepted.append(declaration)
+    if not legacy:
+        for first, second in case_collisions(accepted):
+            raise ValueError(
+                f"Variables {second} and {first} differ only by capitals. Rename one."
+            )
     return accepted
 
 

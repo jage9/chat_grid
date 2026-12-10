@@ -1175,38 +1175,6 @@ async def test_all_carried_items_follow_movement_and_teleport(
 
 
 @pytest.mark.asyncio
-async def test_disconnect_drops_all_carried_items(
-    make_world,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Disconnect cleanup should drop every item carried by the client."""
-
-    world = make_world()
-    server = world.server
-    client = world.connect("tester", client_id="u1", x=8, y=9, z=40)
-    items = [server.item_service.default_item(client, "widget") for _ in range(2)]
-    for item in items:
-        item.carrierId = client.id
-        server.item_service.add_item(item)
-
-    broadcasted: list[object] = []
-
-    async def fake_broadcast_item(item: object) -> None:
-        broadcasted.append(item)
-
-    monkeypatch.setattr(server.item_runtime, "broadcast_item", fake_broadcast_item)
-    monkeypatch.setattr(server.item_runtime, "request_state_save", lambda: None)
-
-    await server.item_runtime.finish_client_disconnect(
-        server.item_runtime.release_carried_items(client)
-    )
-
-    assert [item.carrierId for item in items] == [None, None]
-    assert [(item.x, item.y, item.z) for item in items] == [(8, 9, 40), (8, 9, 40)]
-    assert broadcasted == items
-
-
-@pytest.mark.asyncio
 async def test_remote_item_transfer_updates_item_owner(
     make_world,
 ) -> None:

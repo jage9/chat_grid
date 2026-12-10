@@ -154,7 +154,7 @@ async def test_resize_rejection_is_atomic_and_whole_base_must_fit(world):
 
 
 @pytest.mark.asyncio
-async def test_carried_widget_preserves_size_and_disconnect_uses_fitting_position(
+async def test_carried_widget_preserves_size_and_stays_held_when_saved_or_disconnected(
     world,
 ):
     actor = world.join("owner", x=10, y=10)
@@ -169,13 +169,16 @@ async def test_carried_widget_preserves_size_and_disconnect_uses_fitting_positio
     assert item_bounds(item) == (40, 40, 0, 42, 41, 2)
     result = await action(world, actor, {"type": "item_drop", "itemId": item.id})
     assert not result.ok
+    # Saved and stowed, it stays held by the account, footprint and all.
     restored = ItemService()
     restored.restore_state(service.dump_state())
-    assert item_bounds(restored.items[item.id]) == (10, 10, 0, 12, 11, 2)
+    assert item.id not in restored.items
+    [held] = restored.stowed[actor.user_id]
+    assert item_bounds(held) == (40, 40, 0, 42, 41, 2)
     runtime = world.server.item_runtime
     await runtime.finish_client_disconnect(runtime.release_carried_items(actor))
-    assert item_bounds(item) == (10, 10, 0, 12, 11, 2)
-    assert item.carrierId is None
+    assert item.id not in service.items and item.carrierId is None
+    assert service.stowed[actor.user_id] == [item]
 
 
 def test_point_records_keep_single_cell_and_move_optional_endpoints(world):

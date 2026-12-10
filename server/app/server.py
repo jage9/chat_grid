@@ -583,6 +583,10 @@ class SignalingServer:
                     self._persist_client_last_seen(client, **options)
                 ),
                 world_snapshot=lambda client: self._welcome_packet(client),
+                bind_inventory=lambda client: self.item_runtime.bind_inventory(client),
+                publish_inventory=lambda client: self.item_runtime.publish_inventory(
+                    client
+                ),
                 expire_doors=lambda: self.door_runtime.expire(),
                 connected=lambda client: self.runtime_events.connected(client),
                 send_media_token=lambda client: self._send_livekit_token(client),
@@ -776,7 +780,9 @@ class SignalingServer:
 
     def _reset_projected_ownership(self, client: ClientConnection) -> None:
         client.projected_owned_items = {
-            item.id for item in self.items.values() if item.createdBy == client.user_id
+            item.id
+            for item in self.item_service.all_items()
+            if item.createdBy == client.user_id
         }
 
     def _project_command_access(
@@ -791,7 +797,8 @@ class SignalingServer:
             owned = client.projected_owned_items
             was_full = len(owned) >= self.max_items_per_user
             key = event.item.id if isinstance(event, ItemUpsertPacket) else event.itemId
-            item = self.items.get(key)
+            # An item that left with an offline holder still exists and counts.
+            item = next((i for i in self.item_service.all_items() if i.id == key), None)
             if item and item.createdBy == client.user_id:
                 owned.add(key)
             else:

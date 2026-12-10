@@ -65,14 +65,14 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - `<` / `>`: First/last message
 
 ### Items
-- `H`: What are you holding?
+- `H`: Inventory: list the items you hold, with stack sizes, or hear that you hold nothing. Arrows and first letters move through the list, and `Enter` or the context menu opens the selected item's actions, such as Use, Inspect, Edit, Rules, Drop, Hand and Delete. A dropped, handed or used-up item leaves the list while it is open. `Escape` closes it.
 - `I`: Locate the nearest unheld item by 3-D distance across all elevations, including on platforms that disable teleporting
 - `Shift+I`: List unheld items on all elevations, nearest occupied point first by three-dimensional distance. Each entry gives its direction and relative height. Teleport to the selected item with `Enter`. The grid chooses the closest occupied square on a platform with **Teleportable** turned on
 - `Shift+A`: Add item. Browse item types alphabetically or type the first letter of a name. Presets, such as **Magic 8-ball, preset**, follow the base types. If your role or ownership quota prevents creation, the shortcut announces the grid's reason.
 - `O`: Edit item properties
 - `Shift+O`: Inspect all item properties. The first row is the item's type. Elsewhere, including `I`, `Shift+I`, arriving on a square and choosing among several items, an item is named by its title only
 - `Shift+D`: Pick up or drop item
-- `Z`: Manage items on your square or in your hands.
+- `Z`: Manage items on your square. Manage held items from the inventory, `H`.
 - `Duplicate here` in item management creates a separate copy on your square, owned by you, and returns you to the grid with a status message. Anyone with item creation permission can duplicate another user's ground item, including from the item list or map. The usual creation quota and rate limit apply.
 - `Hand to user`: Select an eligible nearby user to receive a held item without changing ownership.
 - `Transfer ownership`: Change an item’s owner without moving it or changing who holds it.
@@ -327,7 +327,7 @@ Right-click an item on the map to open its actions. In the item list (Shift+I), 
 
 - The rule list's rows are **Add rule**, then each rule read as a sentence, then **Watch rule traces** (on or off).
 - Enter on a rule offers **Edit**, **Check**, **Run now** and **Delete**. Delete asks you to press Enter again.
-- Rules, a rule's conditions and actions, and variables are ordered lists. Right-click, Applications, Shift+F10 or Shift+K on an entry opens its actions menu from the grid: **Move up**, **Move down** where it can move, and **Remove** or **Delete**, plus a rule's **Edit**, **Check** and **Run now**. Alt+Up and Alt+Down move the entry directly. The grid confirms the new position, such as "Moved to 1.", and the cursor stays on the moved entry; at either end you hear "It cannot move further."
+- Rules, a rule's conditions and actions, and variables are ordered lists. Right-click, Applications, Shift+F10 or Shift+K on an entry opens its actions menu from the grid: **Move up**, **Move down** where it can move, and **Remove** or **Delete**, plus a rule's **Edit**, **Check** and **Run now**, and an action's **Add action here**, which opens a new action before it, and **Duplicate**, which puts a copy with its conditions, but not its label, right after it and selects the copy. Alt+Up and Alt+Down move the entry directly. The grid confirms the new position, such as "Moved to 1.", and the cursor stays on the moved entry; at either end you hear "It cannot move further."
 - The rule editor lists **Enabled**, **Trigger**, each **If** condition, **Add condition**, each **Then** action, **Add action**, **Cooldown** and **Save rule**. Enter on a trigger, condition or action opens its fields: **Kind**, **Not** for conditions, the kind's own fields, an action's own conditions and **Add condition**, an action's **Label**, and **Remove**. A **Go to** action's **Go to** row lists the rule's labels to choose from. These use the shared [property editor controls](#property-editors): Space reads a field's range, and on **Kind** it explains the current choice instead of the field. Enter on a sound field opens the sound chooser. While typing rule text, right-click, Applications or Shift+F10 opens **Variables**: `{actor}`, `{item}`, `{result}`, `{description}` and the item's saved variables. Choosing one inserts it at the cursor.
 - Left and Right change on/off, number and choice rows in place; Enter on a text row opens it for typing. Changes are held by the grid until **Save rule** or **Save variables**. Escape with unsaved changes asks whether to discard them.
 - **Check** reads whether the rule would run for you now without doing anything. **Run now** runs it for real; each step arrives as a private message. While watching, each step of a real firing arrives as a private message.

@@ -100,6 +100,7 @@ from .protocol_models.items import (
     ItemTransferTargetsPacket,
     ItemTransferTargetsResultPacket,
     ItemUpdatePacket,
+    ItemRemovePacket,
     ItemUpsertPacket,
     ItemUsePacket,
     WorldItem,
@@ -272,20 +273,19 @@ class ItemRuntime:
             stop_shared=self._stop_shared,
             dispose=self._dispose_registrations,
         )
-        previous_drop = host.item_service.drop_placement
+        previous_account = host.item_service.carrier_account
 
-        def drop(item: WorldItem) -> tuple[int, int, int]:
-            return self._disconnect_drop_position(
-                item, self.get_client_by_id(item.carrierId or "")
-            )
+        def account(carrier_id: str) -> str | None:
+            carrier = self.get_client_by_id(carrier_id)
+            return carrier.user_id if carrier is not None else None
 
-        host.item_service.drop_placement = drop
+        host.item_service.carrier_account = account
 
-        def release_drop() -> None:
-            if host.item_service.drop_placement is drop:
-                host.item_service.drop_placement = previous_drop
+        def release_account() -> None:
+            if host.item_service.carrier_account is account:
+                host.item_service.carrier_account = previous_account
 
-        self.runtime_services.registration.own(release_drop)
+        self.runtime_services.registration.own(release_account)
         self.runtime_services.registration.seal()
         self._packages.seal()
 
@@ -558,11 +558,10 @@ class ItemRuntime:
         return callback(item) if callback is not None else None
 
     def release_carried_items(self, client: ClientConnection) -> list[WorldItem]:
-        """Drop everything a leaving client carries, without awaiting.
+        """Stow everything a leaving client carries for its account, without awaiting.
 
-        Run before the disconnect's first await: once the client leaves the
-        roster, a save would otherwise record carried items at their last
-        carried square, which can be under a ramp or inside a cabin.
+        Run before the disconnect's first await, so no save or handler sees the
+        items carried by a connection that has left.
         """
 
         for kind in self.runtimes:
@@ -576,57 +575,34 @@ class ItemRuntime:
                         kind,
                         client.id,
                     )
-        return self.item_service.drop_carried_items_for_disconnect(
-            client, lambda item: self._disconnect_drop_position(item, client)
-        )
+        return self.item_service.stow_carried_items(client)
 
-    async def finish_client_disconnect(self, dropped: list[WorldItem]) -> None:
-        """Publish the items a disconnecting client dropped and schedule a save.
+    async def finish_client_disconnect(self, stowed: list[WorldItem]) -> None:
+        """Tell everyone the stowed items left with their holder, and schedule a save.
 
-        Items deleted while the disconnect awaited cleanup are skipped, so
-        clients never receive an upsert after the removal.
+        The items' rule timing stops; their variables and resources are kept.
         """
 
-        for item in dropped:
-            if item.id in self.items:
-                await self.broadcast_item(item)
+        for item in stowed:
+            await self.rules.item_removed(item)
+            await self.delivery.broadcast(
+                ItemRemovePacket(type="item_remove", itemId=item.id)
+            )
         self.request_state_save()
 
-    def _disconnect_drop_position(
-        self, item: WorldItem, client: ClientConnection | None
-    ) -> tuple[int, int, int]:
-        """Prefer the last cell, then the resting anchor, then a fitting platform.
+    def bind_inventory(self, client: ClientConnection) -> None:
+        """Put an arriving account's stowed items in its hands, before its snapshot."""
 
-        A carrier on an incline is placed at its nearest endpoint, as when they
-        disconnect there.
-        """
+        self.item_service.unstow_items(client)
 
-        previous = self.item_service.resting_positions.get(item.id)
-        current = (
-            (item.x, item.y, item.z)
-            if client is None
-            else self.host.incline_service.recovery_landing(client)
-            or (client.x, client.y, client.z)
-        )
-        for position in (current, previous):
-            if position is None:
-                continue
-            candidate = item.model_copy(deep=True)
-            move_item(candidate, *position)
-            if self._item_footprint_in_bounds(candidate):
-                return position
-        bounds = item_bounds(item)
-        width, depth = bounds[3] - item.x + 1, bounds[4] - item.y + 1
-        for z in sorted(self.host.platform_service.elevations):
-            position_xy = self.host.platform_service.find_placement(
-                width, depth, z, current[:2]
+    async def publish_inventory(self, client: ClientConnection) -> None:
+        """Show everyone else what an admitted client carries."""
+
+        for item in self.item_service.find_carried_items(client.id):
+            await self.delivery.broadcast(
+                ItemUpsertPacket(type="item_upsert", item=self.outbound_item(item)),
+                exclude=client,
             )
-            if position_xy is not None:
-                candidate = item.model_copy(deep=True)
-                move_item(candidate, *position_xy, z)
-                if self._item_footprint_in_bounds(candidate):
-                    return (*position_xy, z)
-        raise ValueError("No supported placement remains for the carried item.")
 
     async def sync_carried_items(self, client: ClientConnection) -> None:
         """Keep every item a moving client carries on the client's square.
@@ -2732,7 +2708,9 @@ class ItemRuntime:
     def _owned_item_count(self, user_id: str) -> int:
         """Count items owned by one account, for `items.max_items_per_user`."""
 
-        return sum(1 for item in self.items.values() if item.createdBy == user_id)
+        return sum(
+            1 for item in self.item_service.all_items() if item.createdBy == user_id
+        )
 
     @staticmethod
     def _owns_item(client: ClientConnection, item: WorldItem) -> bool:

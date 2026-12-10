@@ -48,7 +48,6 @@ from .model import (
     MAX_VARIABLES,
     validate_rules,
     validate_variables,
-    case_collisions,
 )
 from .registry import MAX_LABEL, RULE_KINDS, RuleKind
 
@@ -261,10 +260,6 @@ def _variable_draft(declaration: dict[str, Any]) -> dict[str, Any]:
 
 
 def _declarations(drafts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    for first, second in case_collisions(drafts):
-        raise ValueError(
-            f"Variables {second} and {first} differ only by capitals. Rename one."
-        )
     return validate_variables(
         [
             {
@@ -575,6 +570,7 @@ class RulesEditor:
                             "Remove this part from the rule.",
                             act("remove", section=section, index=index),
                         ),
+                        *(self._action_menu(index) if section == "actions" else ()),
                     )
                 )
             noun = "condition" if section == "conditions" else "action"
@@ -759,6 +755,56 @@ class RulesEditor:
             state,
             {"section": section, "index": str(len(rule[section]) - 1)},
             announce=True,
+        )
+
+    @staticmethod
+    def _action_menu(index: int) -> tuple[ItemInteractionRow, ...]:
+        """An action row's own entries, before its move and remove entries."""
+        return (
+            row(
+                "insert",
+                "Add action here",
+                "Add a new action before this one and open it.",
+                act("insert", section="actions", index=index),
+            ),
+            row(
+                "duplicate",
+                "Duplicate",
+                "Add a copy of this action, with its conditions, right after it. "
+                "The copy has no label.",
+                act("duplicate", section="actions", index=index),
+            ),
+        )
+
+    def _room_for_action(self, state) -> list[dict[str, Any]]:
+        actions = self._rule(state)["actions"]
+        if len(actions) >= SECTION_LIMITS["actions"]:
+            raise ValueError(f"A rule holds up to {SECTION_LIMITS['actions']} actions.")
+        return actions
+
+    async def _do_insert(
+        self, client, item, state, data, value
+    ) -> ItemInteractionResult:
+        section, index, _ = self._part(state, data)
+        if section != "actions" or "cond" in data:
+            raise ValueError("That part is no longer open.")
+        self._room_for_action(state).insert(index, _new_part("action"))
+        return self._part_result(
+            item, state, {"section": section, "index": str(index)}, announce=True
+        )
+
+    async def _do_duplicate(
+        self, client, item, state, data, value
+    ) -> ItemInteractionResult:
+        section, index, action = self._part(state, data)
+        if section != "actions" or "cond" in data:
+            raise ValueError("That part is no longer open.")
+        copy = deepcopy(action)
+        # Labels are unique in a rule; Go to actions keep pointing at the original.
+        copy.pop("label", None)
+        self._room_for_action(state).insert(index + 1, copy)
+        return self._rule_result(
+            item, state, message="Duplicated.", focus=f"actions:{index + 1}"
         )
 
     async def _do_add_condition(

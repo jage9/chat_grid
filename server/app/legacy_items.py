@@ -55,7 +55,9 @@ def upgrade_legacy_item(record: PersistedWorldItem) -> PersistedWorldItem:
     _compare_operands(params.get("rules", []))
     # Validated rules run and open in the editor; raw ones stop both.
     params["rules"] = validate_rules(params.get("rules", []))
-    params["ruleVariables"] = validate_variables(params.get("ruleVariables", []))
+    params["ruleVariables"] = validate_variables(
+        params.get("ruleVariables", []), legacy=True
+    )
     new_type = (
         "widget"
         if record.type in {"wheel", "dice", "sign", "teleporter"}
