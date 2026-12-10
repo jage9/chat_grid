@@ -6,6 +6,7 @@ import math
 import random
 
 from ...choice_list import split_choices
+from ..holdings import MAX_COUNT, describe_match, match_fields
 from ..registry import Args, RuleContext, RuleKind
 from ..prompts import (
     MAX_ANSWER_LENGTH,
@@ -45,6 +46,10 @@ async def _create_item(ctx: RuleContext, args: Args) -> str | None:
     return await ctx.engine.create_items(
         ctx, args["source"], args["destination"], int(args["quantity"])
     )
+
+
+async def _consume(ctx: RuleContext, args: Args) -> str | None:
+    return await ctx.engine.consume_items(ctx, args, int(args["quantity"]))
 
 
 async def _play_sound(ctx: RuleContext, args: Args) -> str | None:
@@ -469,6 +474,32 @@ KINDS = (
             }[args["destination"]]
         ),
         run=_create_item,
+    ),
+    RuleKind(
+        kind="consume_item",
+        role="action",
+        label="Consume item",
+        help=(
+            "Take matching items the person holds, such as tickets, food or a key, "
+            "counting each unit of a stack. It runs only when the person uses the "
+            "item or chooses one of its actions. If they don't hold enough, nothing "
+            "is taken, they are told why, and the rule stops."
+        ),
+        needs_actor=True,
+        stops_rule=True,
+        fields=(
+            *match_fields("taken"),
+            {
+                "id": "quantity",
+                "label": "Quantity",
+                "tooltip": "How many units to take, counting each unit of a stack.",
+                "valueType": "number",
+                "range": {"min": 1, "max": MAX_COUNT, "step": 1},
+                "default": 1,
+            },
+        ),
+        describe=lambda args: f"consume {args['quantity']} of {describe_match(args)}",
+        run=_consume,
     ),
     RuleKind(
         kind="teleport",
