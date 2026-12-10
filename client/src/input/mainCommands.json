@@ -49,5 +49,9 @@
   "chatNext",
   "chatFirst",
   "chatLast",
+  "bufferPrevious",
+  "bufferNext",
+  "bufferFirst",
+  "bufferLast",
   "escape"
 ]

@@ -70,11 +70,19 @@
         },
         {
           "keys": "Comma / Period",
-          "description": "Previous/next message"
+          "description": "Previous/next message in the selected buffer, including while a grid menu is open"
         },
         {
           "keys": "Less Than / Greater Than",
-          "description": "First/last message"
+          "description": "First/last message in the selected buffer"
+        },
+        {
+          "keys": "[ / ]",
+          "description": "Previous/next buffer: All, Public, Private and System"
+        },
+        {
+          "keys": "Shift+[ / Shift+]",
+          "description": "First/last buffer"
         }
       ]
     },
@@ -180,7 +188,7 @@
         },
         {
           "keys": "Dash or Equals",
-          "description": "Lower/raise master volume"
+          "description": "Lower/raise master volume, including while a grid menu is open. Numpad Subtract/Add also work."
         },
         {
           "keys": "V",

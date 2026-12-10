@@ -1,6 +1,6 @@
 import { createCoordinateEditor } from './input/coordinateEditor';
 import { createLandmarkList } from './input/landmarkList';
-import { createChatLog } from './ui/chatLog';
+import { createAnnouncements, type MessageCategory, type ReviewDirection } from './announcements';
 import { configureSourceOutputLayers, refreshSourceOutputLayers } from './audio/sourceOutput';
 import { createAudioLayerPreferences } from './audio/audioLayerPreferences';
 import { configureSourceEnvironments, type EnvironmentSelection } from './audio/environmentGraph';
@@ -41,7 +41,7 @@ import { createCommandText } from './input/commandText';
 import { createCommandComposeController } from './input/commandComposeController';
 import { createDeviceSettingsDialog } from './input/deviceSettingsDialog';
 import { createMicrophoneGainEditor } from './input/microphoneGainEditor';
-import { climbCommand, resolveMainModeCommand, type MainModeCommand } from './input/mainCommandRouter';
+import { climbCommand, resolveGlobalCommand, resolveMainModeCommand, type MainModeCommand } from './input/mainCommandRouter';
 import { dispatchModeInput } from './input/modeDispatcher';
 import { createAdminController } from './input/adminController';
 import { createGridSettingsController } from './input/gridSettingsController';
@@ -259,7 +259,7 @@ const dom: Dom = {
   mobileTextSubmit: requiredById('mobileTextSubmit'),
   mobileTextCancel: requiredById('mobileTextCancel'),
 };
-const chatLog = createChatLog(dom.chatLog);
+const announcements = createAnnouncements({ status: dom.status, history: dom.chatLog });
 
 type ChangelogSection = {
   date: string;
@@ -340,14 +340,8 @@ const voiceMutes = new VoiceMutePreferences(settings);
 let worldGridSize = GRID_SIZE;
 let movementTickMs = MOVE_COOLDOWN_MS;
 let movementPolicy: MovementPolicy | null = null;
-let statusTimeout: number | null = null;
-let lastAnnouncementText = '';
-let lastAnnouncementAt = 0;
-let chatHistoryGeneration = 0;
 let activeGridName = DEFAULT_GRID_NAME;
 let receivedGridBranding = false;
-const messageBuffer: string[] = [];
-let messageCursor = -1;
 const worldAcousticStore = new WorldAcousticStore();
 const environmentProfiles = new EnvironmentProfiles();
 const voiceEnvironmentIds = new Map<string, EnvironmentSelection>();
@@ -424,7 +418,6 @@ function requestNormalCommands(ready: () => void): boolean {
   if (!owner) return false;
   return mainCommandMenu.open({
     mainHelpAvailable: mainHelpViewerLines.length > 0,
-    chatMessageCount: messageBuffer.length > 0,
   }, rows => {
     if (!state.session.running || state.player.id !== owner || ui.mode !== mode) return;
     mainCommandRows = rows;
@@ -688,14 +681,8 @@ const authController = createAuthController({
   pushChatMessage,
   clearChatHistory: () => {
     commandCompose.reset();
-    messageBuffer.length = 0;
-    messageCursor = -1;
-    chatHistoryGeneration += 1;
-    lastAnnouncementText = '';
-    lastAnnouncementAt = 0;
     ui.setDraft('');
-    dom.status.textContent = '';
-    chatLog.reset();
+    announcements.reset();
   },
   onServerAdminMenuActions: (actions) => {
     // Grid settings closes itself first so a withdrawn grant is announced
@@ -992,40 +979,14 @@ async function loadChangelog(): Promise<void> {
   }
 }
 
-/** Announces status text via ARIA with brief de-duplication and auto-clear timing. */
+/** Presents feedback for a player-initiated interaction. */
 function updateStatus(message: string): void {
-  if (!state.session.running) {
-    return;
-  }
-  const normalized = String(message)
-    .replace(/\s*\n+\s*/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-  const now = performance.now();
-  if (normalized && normalized === lastAnnouncementText && now - lastAnnouncementAt < 300) {
-    return;
-  }
-  lastAnnouncementText = normalized;
-  lastAnnouncementAt = now;
-
-  if (statusTimeout !== null) {
-    window.clearTimeout(statusTimeout);
-  }
-  dom.status.textContent = '';
-  const generation = chatHistoryGeneration;
-  requestAnimationFrame(() => {
-    if (generation === chatHistoryGeneration) dom.status.textContent = normalized;
-  });
-  statusTimeout = window.setTimeout(() => {
-    if (dom.status.textContent === normalized) {
-      dom.status.textContent = '';
-    }
-  }, 4000);
+  if (state.session.running) announcements.announce(message);
 }
 
-/** Updates persistent connection/update status shown under the page heading. */
 function setConnectionStatus(message: string): void {
-  dom.connectionStatus.textContent = String(message).trim();
+  dom.connectionStatus.textContent = message.trim();
+  if (message.trim()) announcements.announce(message, { interrupt: false });
 }
 
 /** Enables/disables the connect button based on state and nickname validity. */
@@ -1174,28 +1135,15 @@ function isVersionReloadedSession(): boolean {
   return Boolean(APP_VERSION) && params.get('v') === APP_VERSION && params.has('t');
 }
 
-/** Appends a chat/system line to the bounded status history buffer. */
-function recordChatMessage(message: string): void {
-  messageBuffer.push(message);
-  if (messageBuffer.length > 300) {
-    messageBuffer.shift();
-  }
-  messageCursor = messageBuffer.length - 1;
+/** Queues unsolicited messages without interrupting the current announcement. */
+function pushChatMessage(message: string, category: MessageCategory = 'system'): void {
+  announcements.announce(message, { category, interrupt: false });
 }
 
-/** Records a chat or system line and adds it to the chat log, where it is read in turn. */
-function pushChatMessage(message: string): void {
-  recordChatMessage(message);
-  if (!state.session.running) return;
-  const normalized = String(message).replace(/\s*\n+\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
-  if (normalized) chatLog.append(normalized);
-}
-
-/** The persistent connection status is already a live region. */
 function reportConnectionStatus(message: string, motd?: string): void {
-  recordChatMessage(message);
-  if (motd) recordChatMessage(motd);
-  setConnectionStatus(motd ? `${message}\n${motd}` : message);
+  pushChatMessage(message);
+  if (motd) pushChatMessage(motd);
+  dom.connectionStatus.textContent = motd ? `${message}\n${motd}` : message;
 }
 
 /** Classifies a system chat line into a corresponding notification sound, when applicable. */
@@ -1237,32 +1185,12 @@ function resolveIncomingSoundUrl(url: string): string {
   return raw;
 }
 
-/** Navigates buffered chat lines and speaks the selected entry. */
-function navigateChatBuffer(target: 'prev' | 'next' | 'first' | 'last'): void {
-  if (messageBuffer.length === 0) {
-    updateStatus('No chat messages.');
-    audio.sfxUiCancel();
-    return;
-  }
-
-  if (target === 'first') {
-    messageCursor = 0;
-  } else if (target === 'last') {
-    messageCursor = messageBuffer.length - 1;
-  } else if (target === 'prev') {
-    messageCursor = Math.max(0, messageCursor - 1);
-  } else if (target === 'next') {
-    messageCursor = Math.min(messageBuffer.length - 1, messageCursor + 1);
-  }
-
-  updateStatus(messageBuffer[messageCursor]);
-  if (target === 'prev' || target === 'next') {
-    const atStart = messageCursor === 0;
-    const atEnd = messageCursor === messageBuffer.length - 1;
-    if (atStart || atEnd) {
-      audio.sfxUiBlip();
-    }
-  }
+function navigateChatBuffer(direction: ReviewDirection): void {
+  announcements.review(direction);
+  const buffer = announcements.manager.current!;
+  if (!buffer.length) audio.sfxUiCancel();
+  else if ((direction === 'previous' || direction === 'next')
+    && (buffer.position === 0 || buffer.position === buffer.length - 1)) audio.sfxUiBlip();
 }
 
 /** Updates compact input/output device summary labels in the pre-connect UI. */
@@ -2431,7 +2359,11 @@ const mainModeCommandHandlers: Record<MainModeCommand, () => void> & Partial<Rec
   openPrivateChat: () => requestTextCommand('openPrivateChat'),
   openAdminMenu: openAdminMenuCommand,
   openWorldBuilder: openWorldBuilderCommand,
-  chatPrev: () => navigateChatBuffer('prev'),
+  bufferPrevious: () => announcements.selectBuffer('previous'),
+  bufferNext: () => announcements.selectBuffer('next'),
+  bufferFirst: () => announcements.selectBuffer('first'),
+  bufferLast: () => announcements.selectBuffer('last'),
+  chatPrev: () => navigateChatBuffer('previous'),
   chatNext: () => navigateChatBuffer('next'),
   chatFirst: () => navigateChatBuffer('first'),
   chatLast: () => navigateChatBuffer('last'),
@@ -2650,6 +2582,10 @@ function executeCommandPaletteSelection(): void {
 /** Handles command-mode keybindings while in main gameplay mode. */
 function executeGridCommand(command: MainPaletteCommand): void {
   commandText.cancel();
+  dispatchGridCommand(command);
+}
+
+function dispatchGridCommand(command: MainPaletteCommand): void {
   runGridCommand(state.session.commandAccess, command,
     mainModeCommandHandlers[command] ?? (() => itemBehaviorRegistry.runModeCommand('normal', command)),
     reason => { updateStatus(reason); audio.sfxUiCancel(); },
@@ -3139,6 +3075,12 @@ setupKeyboardInputHandlers({
   hasBlockedArrowTeleport: (code, shiftKey) => Boolean((activeTeleport || teleportTransition.isActive())
     && (code.startsWith('Arrow') || (ui.mode === 'normal' && (CLIMBING_KEYS.has(code) || (!shiftKey && WALKING_LETTERS.has(code)))))),
   handleModeInput,
+  handleGlobalInput: ({ code, shiftKey }) => {
+    const command = resolveGlobalCommand(code, shiftKey);
+    if (!command || getMobileTextEntry()) return false;
+    dispatchGridCommand(command);
+    return true;
+  },
   canOpenCommandPaletteInMode,
   openCommandPalette,
   onPointerContextMenu: openPointerItemMenu,
@@ -3249,7 +3191,7 @@ authController.setupUiHandlers({
 authController.initializeUi();
 updateDeviceSummary();
 if (isVersionReloadedSession()) setConnectionStatus('Client updated, please reconnect.');
-void loadGridBranding(withBase('auth/session/branding'), dom.connectionStatus, applyGridName, () => !receivedGridBranding);
+void loadGridBranding(withBase('auth/session/branding'), dom.connectionStatus, applyGridName, setConnectionStatus, () => !receivedGridBranding);
 
 // Pointer item actions use the same command palette and confirmation controls as keyboard actions.
 function openPointerItemMenu(event: MouseEvent): void {

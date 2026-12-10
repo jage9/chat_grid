@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { login, status, chatLine, watch, test } from './grid';
+import { deleteItem, login, pressUntil, register, status, chatLine, watch, test } from './grid';
 
 /** Lists the sound files whose decoded audio has started playing, in order. */
 async function trackStartedSamples(page: Page) {
@@ -53,8 +53,8 @@ test('settings focus, chat once on held Enter, reconnect', async ({ page }) => {
   await page.keyboard.up('Enter');
   await expect(chatLine(page)).toContainText('hi');
   expect(app.sent('chat_submit')).toHaveLength(1);
-  // Chat lines go to their own polite log rather than replacing the status line.
-  await expect(page.locator('#chatLog')).toHaveAttribute('role', 'log');
+  await expect(page.locator('#chatLog')).toHaveAttribute('aria-live', 'off');
+  await expect.poll(async () => (await app.spoken()).filter(text => text === 'tester: hi').length).toBe(1);
 
   const logouts = async () => (await startedSamples()).filter(url => url.endsWith('/sounds/logout.ogg')).length;
   expect(await logouts()).toBe(0);
@@ -100,5 +100,69 @@ test('touch controls share commands, layer preferences and focus with the keyboa
   await expect(page.locator('#mobileTextInput')).toBeFocused();
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('#gameCanvas')).toBeFocused();
+  expect(app.errors).toEqual([]);
+});
+
+test('public, private, system and item messages share visible history and library review', async ({ browser }) => {
+  const player = await browser.newPage();
+  const sender = await browser.newPage();
+  const app = await watch(player);
+  const senderApp = await watch(sender);
+  // Helper keeps builder permissions when earlier editor tests demote tester.
+  await login(player, 'helper');
+  const senderName = `buffer${Date.now() % 100000}`;
+  await register(sender, senderName);
+
+  async function chat(text: string) {
+    const prompts = senderApp.received('command_text_result').length;
+    await sender.keyboard.press('/');
+    await expect.poll(() => senderApp.received('command_text_result').length).toBe(prompts + 1);
+    await expect(status(sender)).toContainText('Chat');
+    await sender.keyboard.type(text);
+    const results = senderApp.received('chat_submit_result').length;
+    await sender.keyboard.press('Enter');
+    await expect.poll(() => senderApp.received('chat_submit_result').length).toBe(results + 1);
+    expect(senderApp.received('chat_submit_result').at(-1)?.ok).toBe(true);
+  }
+
+  await chat('buffer public');
+  await expect(chatLine(player)).toHaveText(`${senderName}: buffer public`);
+  await chat('/me waves for buffers');
+  await expect(chatLine(player)).toHaveText(`${senderName} waves for buffers`);
+  await chat('/msg helper buffer private');
+  await expect(chatLine(player)).toHaveText(`Private from ${senderName}: buffer private`);
+  for (const text of [`${senderName}: buffer public`, `${senderName} waves for buffers`, `Private from ${senderName}: buffer private`]) {
+    expect((await app.spoken()).filter(message => message === text)).toHaveLength(1);
+  }
+
+  await player.keyboard.press(']');
+  await expect(player.getByLabel('Message buffer')).toHaveValue('Public');
+  const publicMessages = player.locator('#chatLog li > span');
+  await expect(publicMessages).toHaveText([`${senderName}: buffer public`, `${senderName} waves for buffers`]);
+  const publicCount = await publicMessages.count();
+  await player.keyboard.press('Shift+,');
+  await expect.poll(async () => (await app.spoken()).at(-1)).toBe(`${senderName}: buffer public`);
+  await expect(publicMessages).toHaveCount(publicCount);
+  await player.keyboard.press(']');
+  await expect(player.getByLabel('Message buffer')).toHaveValue('Private');
+  await expect(player.locator('#chatLog li > span')).toHaveText([`Private from ${senderName}: buffer private`]);
+
+  await player.keyboard.press('Shift+]');
+  await expect(player.getByLabel('Message buffer')).toHaveValue('System');
+  await player.keyboard.press('c');
+  await expect(status(player)).toHaveText(/^-?\d+, -?\d+, -?\d+, .+[.]$/);
+  const readout = await status(player).innerText();
+  await expect(chatLine(player)).toHaveText(readout);
+  await player.keyboard.press('Shift+A');
+  await expect(status(player)).toContainText('Add item.');
+  await pressUntil(player, 'c', 'clock.');
+  await player.keyboard.press('Enter');
+  await expect(chatLine(player)).toHaveText(/^You placed .+ [(]clock[)]/);
+  const placed = await chatLine(player).innerText();
+  expect((await app.spoken()).filter(message => message === placed)).toHaveLength(1);
+  await player.keyboard.press('Shift+[');
+  await expect(player.getByLabel('Message buffer')).toHaveValue('All');
+  await expect(player.locator('#chatLog li > span').filter({ hasText: placed })).toHaveCount(1);
+  await deleteItem(player, 'clock');
   expect(app.errors).toEqual([]);
 });

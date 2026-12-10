@@ -16,6 +16,7 @@ type KeyboardControllerDeps = {
   closeSettings: () => void;
   hasBlockedArrowTeleport: (code: string, shiftKey: boolean) => boolean;
   handleModeInput: (input: ModeInput) => void;
+  handleGlobalInput?: (input: ModeInput) => boolean;
   canOpenCommandPaletteInMode: (mode: GameMode) => boolean;
   openCommandPalette: () => void;
   onPointerContextMenu: (event: MouseEvent) => void;
@@ -35,6 +36,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
   let internalClipboardText = '';
   const keysDown = new Set<string>();
   const focusShortcutKeysDown = new Set<string>();
+  const globalShortcutKeysDown = new Set<string>();
   const armContextMenuGuard = setupGridContextMenu(
     deps.dom.canvas,
     () => deps.isRunning() && deps.canOpenCommandPaletteInMode(deps.ui.mode),
@@ -139,6 +141,15 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
 
     if (!deps.isRunning()) return;
     if (document.activeElement !== deps.dom.canvas) return;
+    if (event.defaultPrevented || event.isComposing) return;
+    if (settingsOpen || deps.dom.mobileCommandDialog.open) return;
+    if (event.getModifierState('AltGraph') && !deps.isTextEditingMode(deps.ui.mode)) return;
+    if (!deps.isTextEditingMode(deps.ui.mode) && !hasShortcutModifier && !event.altKey
+      && deps.handleGlobalInput?.(input)) {
+      event.preventDefault();
+      globalShortcutKeysDown.add(code);
+      return;
+    }
     // Alt is left to the browser except Alt+Up and Alt+Down, which move a list entry.
     if (event.altKey && (deps.ui.mode === 'normal' || (code !== 'ArrowUp' && code !== 'ArrowDown'))) return;
     if (hasShortcutModifier && !deps.isTextEditingMode(deps.ui.mode)) return;
@@ -212,6 +223,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
   document.addEventListener('keyup', (event) => {
     const code = normalizeInputCode(event);
     if (focusShortcutKeysDown.delete(code)) return;
+    if (globalShortcutKeysDown.delete(code)) return;
     keysDown.delete(code);
     const keyUpMode = deps.getModeKeyUpTarget(deps.ui.mode);
     if (code && keyUpMode) {
@@ -230,6 +242,7 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
 
   function releaseGridKeys(): void {
     keysDown.clear();
+    globalShortcutKeysDown.clear();
     deps.ui.releaseKeys();
     deps.onReleaseAllKeys();
   }

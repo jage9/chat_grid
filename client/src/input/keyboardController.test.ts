@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setupKeyboardInputHandlers } from './keyboardController';
-import { InterfaceState } from '../state/interfaceState';
+import { InterfaceState, type GameMode } from '../state/interfaceState';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -20,6 +20,84 @@ function setUpKeyboardDom() {
     canvas: document.querySelector('canvas')!,
   };
 }
+
+describe('cross-mode shortcuts', () => {
+  it('dispatches global input once without changing the active mode or draft, and preserves text and browser input', () => {
+    const dom = setUpKeyboardDom();
+    const state = new InterfaceState();
+    state.mode = 'commandPalette';
+    state.setDraft('unfinished');
+    const handleModeInput = vi.fn();
+    const onModeKeyUp = vi.fn();
+    const handleGlobalInput = vi.fn((input: { code: string }) => input.code === 'Comma');
+    const listeners = vi.spyOn(document, 'addEventListener');
+    const windowListeners = vi.spyOn(window, 'addEventListener');
+    setupKeyboardInputHandlers({
+      dom, ui: state, isRunning: () => true, handleModeInput, handleGlobalInput, onModeKeyUp,
+      isTextEditingMode: mode => mode === 'chat',
+      closeSettings: vi.fn(), hasBlockedArrowTeleport: () => false,
+      canOpenCommandPaletteInMode: () => false, openCommandPalette: vi.fn(),
+      onPointerContextMenu: vi.fn(), getModeKeyUpTarget: () => 'pianoUse', onReleaseAllKeys: vi.fn(),
+      pasteIntoActiveTextInput: () => false, updateStatus: vi.fn(), setReplaceTextOnNextType: vi.fn(),
+    });
+    const key = (type: string, code = 'Comma', options: KeyboardEventInit = {}) =>
+      document.activeElement!.dispatchEvent(new KeyboardEvent(type, {
+        bubbles: true, cancelable: true, code, key: ',', ...options,
+      }));
+    try {
+      dom.canvas.focus();
+      const modes: GameMode[] = ['normal', 'commandPalette', 'itemManageOptions', 'worldBuilder', 'itemProperties', 'effectSelect', 'optionSelect', 'confirmYesNo', 'pianoUse', 'itemInteraction'];
+      for (const mode of modes) {
+        state.mode = mode;
+        expect(key('keydown')).toBe(false);
+        key('keyup');
+        expect(state.mode).toBe(mode);
+      }
+      expect(handleGlobalInput).toHaveBeenCalledTimes(modes.length);
+      expect(handleModeInput).not.toHaveBeenCalled();
+      expect(onModeKeyUp).not.toHaveBeenCalled();
+      state.mode = 'commandPalette';
+      expect(state.nicknameInput).toBe('unfinished');
+      expect(document.activeElement).toBe(dom.canvas);
+
+      handleGlobalInput.mockClear();
+      for (const options of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { modifierAltGraph: true }, { isComposing: true }]) {
+        key('keydown', 'Comma', options);
+      }
+      document.querySelector('input')!.focus();
+      expect(key('keydown')).toBe(true);
+      expect(handleGlobalInput).not.toHaveBeenCalled();
+      expect(handleModeInput).not.toHaveBeenCalled();
+
+      dom.canvas.focus();
+      for (const modal of [dom.settingsModal, dom.mobileCommandDialog]) {
+        dom.settingsModal.classList.toggle('hidden', modal !== dom.settingsModal);
+        dom.mobileCommandDialog.open = modal === dom.mobileCommandDialog;
+        expect(key('keydown')).toBe(true);
+      }
+      dom.settingsModal.classList.add('hidden');
+      dom.mobileCommandDialog.open = false;
+      expect(handleGlobalInput).not.toHaveBeenCalled();
+      expect(handleModeInput).not.toHaveBeenCalled();
+
+      dom.canvas.focus();
+      state.mode = 'chat';
+      key('keydown');
+      expect(handleGlobalInput).not.toHaveBeenCalled();
+      expect(handleModeInput).toHaveBeenCalledWith(expect.objectContaining({ code: 'Comma', key: ',' }));
+      handleModeInput.mockClear();
+      key('keydown', 'Comma', { modifierAltGraph: true });
+      expect(handleModeInput).toHaveBeenCalledWith(expect.objectContaining({ code: 'Comma', key: ',' }));
+      state.mode = 'commandPalette';
+      handleModeInput.mockClear();
+      key('keydown', 'KeyE');
+      expect(handleModeInput).toHaveBeenCalledOnce();
+    } finally {
+      for (const [type, listener, options] of listeners.mock.calls) document.removeEventListener(type, listener, options);
+      for (const [type, listener, options] of windowListeners.mock.calls) window.removeEventListener(type, listener, options);
+    }
+  });
+});
 
 describe('page focus shortcuts', () => {
   it('focuses the connected grid or Settings without forwarding game keys or activating the button', () => {

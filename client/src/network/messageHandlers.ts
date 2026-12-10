@@ -10,6 +10,7 @@ import type { WorldState } from '../state/worldState';
 import type { PlayerState } from '../state/playerState';
 import type { SessionState } from '../state/sessionState';
 import type { InterfaceState } from '../state/interfaceState';
+import type { MessageCategory } from '../announcements';
 
 /**
  * Dependency contract for creating a message handler without hard-coupling to `main.ts`.
@@ -63,7 +64,7 @@ type MessageHandlerDeps = {
   handleItemBehaviorIncomingMessage: (message: IncomingMessage) => boolean | Promise<boolean>;
   handleItemBehaviorPeerLeft: (senderId: string) => void;
   getAudioLayers: () => Readonly<{ world: boolean }>;
-  pushChatMessage: (message: string) => void;
+  pushChatMessage: (message: string, category?: MessageCategory) => void;
   classifySystemMessageSound: (message: string) => 'logon' | 'logout' | 'notify' | null;
   ACTION_SOUND_URL: string;
   CHAT_SOUND_URL: string;
@@ -431,17 +432,17 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         break;
       }
       case 'private_message': {
-        deps.pushChatMessage(`Private ${message.direction === 'incoming' ? 'from' : 'to'} ${message.peerNickname}: ${message.message}`);
+        deps.pushChatMessage(`Private ${message.direction === 'incoming' ? 'from' : 'to'} ${message.peerNickname}: ${message.message}`, 'private');
         deps.playSample(deps.PRIVATE_SOUND_URL, 1);
         break;
       }
 
       case 'chat_message': {
         if (message.action) {
-          deps.pushChatMessage(message.message);
+          deps.pushChatMessage(message.message, 'public');
           deps.playSample(deps.ACTION_SOUND_URL, 1);
         } else if (message.system) {
-          deps.pushChatMessage(message.message);
+          deps.pushChatMessage(message.message, 'system');
           const normalized = message.message.trim().toLowerCase();
           if (normalized === 'server reboot already in progress.') {
             deps.audioUiBlip();
@@ -453,7 +454,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
           }
         } else {
           const sender = message.senderNickname || 'Unknown';
-          deps.pushChatMessage(`${sender}: ${message.message}`);
+          deps.pushChatMessage(`${sender}: ${message.message}`, 'public');
           deps.playSample(deps.CHAT_SOUND_URL, 1);
         }
         break;

@@ -420,43 +420,67 @@
   },
   {
     "id": "chatPrev",
-    "label": "Previous chat message",
+    "label": "Previous message",
     "shortcut": ",",
-    "tooltip": "Read the previous buffered chat message.",
+    "tooltip": "Read the previous message in the selected buffer.",
     "section": "Chat",
-    "whenAny": [
-      "chatMessageCount"
-    ]
+    "whenAny": []
   },
   {
     "id": "chatNext",
-    "label": "Next chat message",
+    "label": "Next message",
     "shortcut": ".",
-    "tooltip": "Read the next buffered chat message.",
+    "tooltip": "Read the next message in the selected buffer.",
     "section": "Chat",
-    "whenAny": [
-      "chatMessageCount"
-    ]
+    "whenAny": []
   },
   {
     "id": "chatFirst",
-    "label": "First chat message",
+    "label": "First message",
     "shortcut": "Shift+,",
-    "tooltip": "Jump to the first buffered chat message.",
+    "tooltip": "Jump to the first message in the selected buffer.",
     "section": "Chat",
-    "whenAny": [
-      "chatMessageCount"
-    ]
+    "whenAny": []
   },
   {
     "id": "chatLast",
-    "label": "Last chat message",
+    "label": "Last message",
     "shortcut": "Shift+.",
-    "tooltip": "Jump to the last buffered chat message.",
+    "tooltip": "Jump to the last message in the selected buffer.",
     "section": "Chat",
-    "whenAny": [
-      "chatMessageCount"
-    ]
+    "whenAny": []
+  },
+  {
+    "id": "bufferPrevious",
+    "label": "Previous message buffer",
+    "shortcut": "[",
+    "tooltip": "Select the previous buffer among All, Public, Private and System.",
+    "section": "Chat",
+    "whenAny": []
+  },
+  {
+    "id": "bufferNext",
+    "label": "Next message buffer",
+    "shortcut": "]",
+    "tooltip": "Select the next buffer among All, Public, Private and System.",
+    "section": "Chat",
+    "whenAny": []
+  },
+  {
+    "id": "bufferFirst",
+    "label": "First message buffer",
+    "shortcut": "Shift+[",
+    "tooltip": "Select All, which contains messages from every category.",
+    "section": "Chat",
+    "whenAny": []
+  },
+  {
+    "id": "bufferLast",
+    "label": "Last message buffer",
+    "shortcut": "Shift+]",
+    "tooltip": "Select System for status, menu feedback and world messages.",
+    "section": "Chat",
+    "whenAny": []
   },
   {
     "id": "escape",

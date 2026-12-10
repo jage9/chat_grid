@@ -216,18 +216,18 @@ canvas {
   margin-bottom: 0.75rem;
 }
 
-/* Only the newest chat line shows; earlier ones stay in the log, hidden. */
 #chatLog {
   color: #86efac;
   margin-bottom: 0.75rem;
 }
 
-#chatLog > p {
-  margin: 0;
+#chatLog ol {
+  max-height: 8rem;
+  overflow-y: auto;
 }
 
-#chatLog > p:not(:last-child) {
-  display: none;
+#chatLog li[aria-current="true"] {
+  font-weight: bold;
 }
 
 #instructions {
