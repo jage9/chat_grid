@@ -1080,6 +1080,29 @@ class RuleEngine:
                             found.append(
                                 f"{item.title}, rule {index}: Exchange has no product, so it takes and gives nothing. Choose an item to give."
                             )
+                    elif part["kind"] == "move_item":
+                        args = part.get("args", {})
+                        fields = (
+                            ("source", "target")
+                            if args.get("destination") == "container"
+                            else ("source",)
+                        )
+                        for field in fields:
+                            if (
+                                args.get(f"{field}_from") != "selected"
+                                and self.runtime.item_service.find_item(
+                                    str(args.get(field, ""))
+                                )
+                                is None
+                            ):
+                                label = (
+                                    "source item"
+                                    if field == "source"
+                                    else "target container"
+                                )
+                                found.append(
+                                    f"{item.title}, rule {index}: Move item has no {label}. Choose one for the move."
+                                )
                     elif part["kind"] in {"variable", "set_variable"}:
                         args = part.get("args", {})
                         names = (
