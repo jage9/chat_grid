@@ -92,7 +92,8 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   await expect(builder.locator('#gameCanvas')).toBeFocused();
   await step(builder, builderApp, 'ArrowDown');
 
-  await register(rider, 'rider');
+  // A new account each run, since a rider is left on the upper floor.
+  await register(rider, `rider${Date.now() % 100000}`);
   const me = riderApp.received('welcome')[0].id;
   const car = () => (riderApp.received('elevator_upsert').map(p => p.elevator as Elevator)
     .filter(e => e.id === elevator.id).at(-1));
@@ -120,6 +121,20 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   await rider.keyboard.press('Enter');
   await expect.poll(() => riderApp.received('update_position').filter(p => p.id === me).at(-1))
     .toMatchObject({ z: 40, acousticZoneId: 'floor:40' });
+
+  // Delete the elevator once its door shuts, so a later run can build on the same square.
+  await expect.poll(() => car()?.live?.state, { timeout: 15_000 }).toBe('idle');
+  await builder.keyboard.press('Shift+W');
+  await pressUntil(builder, 'e', /^Elevators/);
+  await builder.keyboard.press('Enter');
+  await pressUntil(builder, 'ArrowDown', /^Elevator, 3 stops/);
+  await builder.keyboard.press('Enter');
+  await pressUntil(builder, 'd', /^Delete elevator/);
+  await builder.keyboard.press('Enter');
+  await builder.keyboard.press('ArrowDown');
+  await expect(status(builder)).toHaveText('Yes');
+  await builder.keyboard.press('Enter');
+  await expect.poll(() => builderApp.received('elevator_remove').some(p => p.elevatorId === elevator.id)).toBe(true);
   expect(builderApp.errors).toEqual([]);
   expect(riderApp.errors).toEqual([]);
 });
