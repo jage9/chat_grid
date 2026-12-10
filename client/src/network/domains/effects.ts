@@ -4,7 +4,7 @@ import { effectStageSchema } from './audio';
 
 export const effectEditorResult = z.object({
   type: z.literal('effect_editor_result'), requestId: z.string(), ok: z.boolean(), message: z.string(),
-  page: z.string(), title: z.string(), revision: z.string(), chain: z.array(effectStageSchema),
+  page: z.string(), selectedId: z.string().nullish(), title: z.string(), revision: z.string(), chain: z.array(effectStageSchema),
   rows: z.array(z.object({ id: z.string(), label: z.string(), tooltip: z.string(),
     contextActions: z.array(z.object({ id: z.string(), label: z.string(), tooltip: z.string(), page: z.string().optional(), action: z.string().optional() })).optional(),
     valueType: z.enum(['number', 'text']).optional(), displayValue: z.string().optional(),

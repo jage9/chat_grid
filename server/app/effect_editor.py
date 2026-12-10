@@ -14,6 +14,8 @@ from .ordered_list import (
     STEPS,
     entry_actions,
     entry_index,
+    from_list,
+    list_result,
     move,
     move_controls,
     number_actions,
@@ -178,6 +180,7 @@ def menu(
                             for c in menu(chain, selected_page, voice, context=False)
                             if c["id"] in {"bypass", *STEPS, "remove"}
                         ),
+                        on_list=page == "chain",
                     )
                 )
             elif page in {"chain", "add"}:
@@ -344,6 +347,8 @@ async def handle(
         else:
             chain = packet.voice
             token = _chain_revision(chain)
+        action, on_list = from_list(packet.action)
+        packet = packet.model_copy(update={"action": action})
         page = packet.page
         quick_voice_adjustment = packet.target == "voice" and packet.action in {
             "value:shortcutNext",
@@ -414,6 +419,7 @@ async def handle(
                     )
                 else:
                     token = _chain_revision(chain)
+        page, selected = list_result(page, on_list)
         title = (
             "Add effect"
             if page == "add"
@@ -425,6 +431,7 @@ async def handle(
             ok=True,
             rows=menu(chain, page, packet.target == "voice"),
             page=page,
+            selectedId=selected,
             title=title,
             revision=token,
             chain=[s.model_dump() for s in chain],

@@ -20,6 +20,8 @@ from .ordered_list import (
     STEPS,
     entry_actions,
     entry_index,
+    from_list,
+    list_result,
     move,
     move_controls,
     number_actions,
@@ -144,6 +146,7 @@ def menu(
                             ("remove", "Remove stop"),
                         )
                     ),
+                    on_list=page == "chain",
                 )
             )
         elif page == "chain":
@@ -300,6 +303,8 @@ async def handle(
             actor, "world.structure.edit"
         ):
             raise ValueError("This elevator is no longer editable.")
+        action, on_list = from_list(packet.action)
+        packet = packet.model_copy(update={"action": action})
         page = packet.page
         if packet.action and packet.revision != revision(elevator):
             reply["message"] = "Stops changed. Review and retry."
@@ -316,10 +321,12 @@ async def handle(
                     except ValueError:
                         page = "chain"
         name = server.elevator_runtime._short_name
+        page, selected = list_result(page, on_list)
         reply.update(
             ok=True,
             rows=menu(elevator, page, name),
             page=page,
+            selectedId=selected,
             title="Stops" if page == "chain" else f"Stop {int(page) + 1}",
             revision=revision(elevator),
         )

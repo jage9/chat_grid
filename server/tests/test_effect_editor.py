@@ -237,6 +237,23 @@ async def test_context_actions_offer_current_stage_controls_and_recheck_permissi
         "delay",
         "echo",
     ]
+    # Moving from the list stays on the list, with the moved effect selected.
+    actor.permissions = {"item.edit.own"}
+    moved = await edit(
+        world,
+        actor,
+        "item",
+        item.id,
+        earlier["page"],
+        earlier["action"],
+        chain["revision"],
+    )
+    assert moved["ok"] and moved["page"] == "chain"
+    assert moved["selectedId"] == "open:0" and moved["title"] == "Effects"
+    assert [stage["effect"] for stage in item.params["emitEffects"]] == [
+        "echo",
+        "delay",
+    ]
 
 
 async def test_delay_preserves_hundredth_millisecond_values_and_chain_summaries(world):
