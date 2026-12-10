@@ -67,6 +67,8 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   await builder.keyboard.press('Enter');
   await expect.poll(() => (saved().stops as (Stop & { name?: string })[]).map(stop => stop.name ?? '')).toEqual(['', 'West Entrance', '']);
   // Back on the property list, Space reads the selected row's help.
+  // Wait for the list to show the saved name before asking for help.
+  await expect(status(builder)).toContainText('West Entrance');
   await builder.keyboard.press('Space');
   await expect(status(builder)).toContainText('Announce this stop by a name');
   const elevator = saved();
