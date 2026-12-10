@@ -143,9 +143,10 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   // A variable shown in properties is listed with the item's own settings.
   // Let the 8-ball's delayed answer arrive first so it cannot cover a later reading.
   await expect.poll(async () => (await app.spoken()).some(line => line.startsWith('The 8-ball says'))).toBe(true);
-  await openRules(builder);
-  // The preset already shows its spaces; add a second variable beside them.
-  await pressUntil(builder, 'v', /^Variables, 1$/);
+  // Variables is its own item action beside Rules. The preset already shows its spaces; add a second.
+  await builder.keyboard.press('z');
+  await expect(status(builder)).toContainText('Items.');
+  await pressUntil(builder, 'v', 'Variables');
   await builder.keyboard.press('Enter');
   await expect(status(builder)).toHaveText(/^Variables\. spaces, text/);
   await pressUntil(builder, 'a', 'Add variable');
@@ -158,7 +159,7 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   await pressUntil(builder, 's', 'Save variables');
   await builder.keyboard.press('Enter');
   await expect(status(builder)).toHaveText('Variables saved.');
-  await builder.keyboard.press('Escape');
+  // Saving ends the editor and returns to the grid.
   await expect(builder.locator('#gameCanvas')).toBeFocused();
   await builder.keyboard.press('o');
   // The property list opens on its first row before we search it.

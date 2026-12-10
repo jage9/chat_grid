@@ -65,3 +65,5 @@ class ItemInteractionResult:
     message: str = ""
     updated_params: dict | None = None
     play_use_sound: bool = False
+    # End the interaction with `message`, returning to whatever opened it.
+    close: bool = False
