@@ -31,6 +31,7 @@ from .model import (
 from .prompts import RulePrompts
 from .kinds.conditions import VARIABLE_REFERENCE
 from .registry import RULE_KINDS, RuleContext
+from .targets import item_match, item_reference, recipient
 from .selection import cycle
 from ..world_audio_sources import item_audio_source
 from ..world_events import WorldEvent
@@ -246,23 +247,29 @@ class RuleEngine:
             await self.runtime.send_text_to(ctx.actor, refusal)
         return refusal
 
-    async def create_items(
-        self, ctx: RuleContext, source_id: str, destination: str, quantity: int
-    ) -> str | None:
-        """Issue copies of a world item to the actor, telling them when none can be."""
+    async def create_items(self, ctx: RuleContext, args: dict[str, Any]) -> str | None:
+        """Issue copies to the actor or selected recipient after resolving the source."""
         if ctx.actor is None or not self._live(ctx.actor):
             return "the person has left."
         inventory = self.runtime.inventory
         plan = InventoryPlan()
-        refusal = inventory.plan_issue(
-            plan,
-            source_id,
-            ctx.actor,
-            str(ctx.rule.get("authorId", "")),
-            destination,
-            quantity,
-            ctx.item,
-        ) or await inventory.apply(plan, notify=ctx.actor)
+        source_id = item_reference(ctx, args, "source")
+        receiver = recipient(ctx, args.get("recipient", "actor"))
+        refusal: str | None
+        if source_id is None:
+            refusal = "the selected source item is no longer available."
+        elif receiver is None or not self._live(receiver):
+            refusal = "the selected recipient is no longer available."
+        else:
+            refusal = inventory.plan_issue(
+                plan,
+                source_id,
+                receiver,
+                str(ctx.rule.get("authorId", "")),
+                args["destination"],
+                int(args["quantity"]),
+                ctx.item,
+            ) or await inventory.apply(plan, notify=receiver)
         if refusal is not None:
             await self.runtime.send_text_to(
                 ctx.actor, f"Nothing was created: {refusal}"
@@ -279,22 +286,30 @@ class RuleEngine:
         plan = InventoryPlan()
         author = str(ctx.rule.get("authorId", ""))
         # Payment is planned first, so the delivery sees the slots it frees.
-        refusal = (
-            inventory.plan_take(
-                plan, ctx.actor, author, args, int(args["price"]), note=True
+        match = item_match(ctx, args)
+        product = item_reference(ctx, args, "product")
+        refusal: str | None
+        if match is None:
+            refusal = "the selected payment item is no longer available."
+        elif product is None:
+            refusal = "the selected product is no longer available."
+        else:
+            refusal = (
+                inventory.plan_take(
+                    plan, ctx.actor, author, match, int(args["price"]), note=True
+                )
+                or inventory.plan_issue(
+                    plan,
+                    product,
+                    ctx.actor,
+                    author,
+                    args["destination"],
+                    int(args["quantity"]),
+                    ctx.item,
+                    noun="product",
+                )
+                or await inventory.apply(plan, notify=ctx.actor)
             )
-            or inventory.plan_issue(
-                plan,
-                args["product"],
-                ctx.actor,
-                author,
-                args["destination"],
-                int(args["quantity"]),
-                ctx.item,
-                noun="product",
-            )
-            or await inventory.apply(plan, notify=ctx.actor)
-        )
         if refusal is not None:
             await self.runtime.send_text_to(
                 ctx.actor, f"Nothing was exchanged: {refusal}"
@@ -309,9 +324,14 @@ class RuleEngine:
             return "the person has left."
         inventory = self.runtime.inventory
         plan = InventoryPlan()
-        refusal = inventory.plan_take(
-            plan, ctx.actor, str(ctx.rule.get("authorId", "")), args, quantity
-        ) or await inventory.apply(plan, notify=ctx.actor)
+        match = item_match(ctx, args)
+        refusal: str | None
+        if match is None:
+            refusal = "the selected item is no longer available."
+        else:
+            refusal = inventory.plan_take(
+                plan, ctx.actor, str(ctx.rule.get("authorId", "")), match, quantity
+            ) or await inventory.apply(plan, notify=ctx.actor)
         if refusal is not None:
             await self.runtime.send_text_to(ctx.actor, f"Nothing was taken: {refusal}")
         return refusal
@@ -1041,14 +1061,22 @@ class RuleEngine:
                                 f"{item.title}, rule {index}: Go to {target or 'with no label'} has no action with that label. Label an action or choose another."
                             )
                     elif part["kind"] == "create_item":
-                        source = str(part.get("args", {}).get("source", ""))
-                        if self.runtime.item_service.find_item(source) is None:
+                        args = part.get("args", {})
+                        source = str(args.get("source", ""))
+                        if (
+                            args.get("source_from") != "selected"
+                            and self.runtime.item_service.find_item(source) is None
+                        ):
                             found.append(
                                 f"{item.title}, rule {index}: Create item has no source item, so it creates nothing. Choose an item to copy."
                             )
                     elif part["kind"] == "exchange":
-                        product = str(part.get("args", {}).get("product", ""))
-                        if product not in self.runtime.items:
+                        args = part.get("args", {})
+                        product = str(args.get("product", ""))
+                        if (
+                            args.get("product_from") != "selected"
+                            and self.runtime.item_service.find_item(product) is None
+                        ):
                             found.append(
                                 f"{item.title}, rule {index}: Exchange has no product, so it takes and gives nothing. Choose an item to give."
                             )
