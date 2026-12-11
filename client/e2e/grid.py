@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import tempfile
 
+from app.config import RateLimitsConfigSection
 from app.server import SignalingServer
 
 
@@ -28,6 +29,8 @@ def main() -> None:
         auth_token_hash_secret="e2e-secret",
         host_origin=os.environ["CHGRID_E2E_ORIGIN"],
         grid_name="Browser test grid",
+        # The chat history scenario submits six messages without pacing them.
+        rate_limits=RateLimitsConfigSection(chat_messages=6),
         # A short hearing range keeps voice tests' walks brief.
         hearing_radius=6,
         structure_presets={
