@@ -125,11 +125,93 @@ async def test_partial_stack_split_and_merge_use_actual_units_without_issuing_st
     assert world.server.item_service.find_carried_items(actor.id) == [piece]
     assert (piece.quantity, source.quantity, source.stock) == (6, 4, 3)
     assert piece.stock == 8
-    # Moving the whole remainder retains its ID even when a matching stack exists.
+    # The whole remainder joins the same compatible receiving identity too.
     assert await move(ctx, source, "actor_inventory") is None
-    assert {
-        item.id for item in world.server.item_service.find_carried_items(actor.id)
-    } == {source.id, piece.id}
+    assert world.server.item_service.find_carried_items(actor.id) == [piece]
+    assert piece.quantity == 10 and piece.stock == 8
+    assert world.server.item_service.find_item(source.id) is None
+
+
+@pytest.mark.parametrize("destination", ["actor_inventory", "selected_inventory"])
+async def test_whole_stack_joins_at_full_capacity_and_fires_one_transition(
+    world, destination
+):
+    actor, machine, ctx = setup(world)
+    receiver = actor
+    if destination == "selected_inventory":
+        receiver = world.join(
+            "Recipient", permissions={"item.pickup_drop.any", "item.use"}
+        )
+        ctx.selection = RuleSelection(
+            "user", receiver.id, {"choices_from": "online_users"}
+        )
+    source = place(
+        world,
+        actor,
+        rules=[
+            rule([say("picked once", "actor")], when="picked_up", rule_id="pickup"),
+            rule([say("handed once", "actor")], when="handed", rule_id="hand"),
+        ],
+    )
+    source.stackable, source.quantity, source.sourceId, source.stock = (
+        True,
+        4,
+        "issued-source",
+        3,
+    )
+    target = source.model_copy(
+        deep=True,
+        update={
+            "id": "receiving-stack",
+            "carrierId": receiver.id,
+            "quantity": 5,
+            "stock": 8,
+        },
+    )
+    world.server.item_service.add_item(target)
+    if destination == "selected_inventory":
+        source.carrierId = actor.id
+    world.server.max_carried_items = 1
+    world.transport.clear()
+    assert await move(ctx, source, destination) is None
+    await world.server.item_runtime.rules.settle()
+    assert world.server.item_service.find_carried_items(receiver.id) == [target]
+    assert world.server.item_service.find_item(source.id) is None
+    assert (target.quantity, target.stock, target.sourceId, target.createdBy) == (
+        9,
+        8,
+        "issued-source",
+        actor.user_id,
+    )
+    if receiver is actor:
+        assert chat(world, actor) == ["picked once"]
+    else:
+        assert chat(world, actor) == ["handed once"]
+        assert chat(world, receiver) == []
+
+
+@pytest.mark.parametrize("incompatible", ["provenance", "contents"])
+async def test_full_inventory_refuses_whole_merges_that_shared_rules_exclude(
+    world, incompatible
+):
+    actor, machine, ctx = setup(world)
+    source = place(world, actor)
+    source.stackable, source.quantity, source.sourceId = True, 1, "issued-source"
+    target = source.model_copy(
+        deep=True, update={"id": "receiving-stack", "carrierId": actor.id}
+    )
+    world.server.item_service.add_item(target)
+    if incompatible == "provenance":
+        target.sourceId = "another-source"
+    else:
+        child = place(world, actor)
+        child.parentItemId = source.id
+        world.server.item_service.add_item(child)
+    world.server.max_carried_items = 1
+    before = source.model_copy(deep=True)
+    assert await move(ctx, source, "actor_inventory")
+    assert source == before
+    assert target.quantity == 1
 
 
 @pytest.mark.parametrize(
