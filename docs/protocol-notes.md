@@ -582,7 +582,7 @@ availability. Actual door operations still recheck adjacency, state and revision
 Read-only world descriptions are requested when their UI opens using
 `world_readout` with a correlated request ID and kind `location`, `users`, `items`,
 `people`, `held`, `worldIssues` or `landmarks`. The grid checks Builder access when the issues report opens and returns current incline landing, teleporter destination and named-region elevation warnings in `issues`, or an empty-state or permission message in `text`. Other results contain canonical text or ordered identity/position
-entries with location, relative direction and carrying descriptions. Region
+entries with location and relative direction. The `held` readout supplies the requesting player's inventory. Region
 names are ordered by inclusive volume, then case-folded name and stable ID, before the
 platform name. `locate_result.target.description` uses the same formatter.
 `landmarks` entries list every platform, named region, ambiance, wall, door, travelator,
