@@ -328,13 +328,18 @@ async def handle(
                 raise ValueError("This environment is no longer editable.")
             chain = [stage.model_copy() for stage in environment.effects]
             token = revision(environment)
-        elif packet.target == "elevator":
+        elif packet.target in {"elevator", "elevator_outside"}:
             elevator = server.elevator_service.elevators.get(packet.targetId)
             if elevator is None or not server._client_has_permission(
                 actor, "world.structure.edit"
             ):
                 raise ValueError("This elevator is no longer editable.")
-            chain = [s.model_copy() for s in elevator.emitEffects]
+            elevator_field = (
+                "outsideEmitEffects"
+                if packet.target == "elevator_outside"
+                else "emitEffects"
+            )
+            chain = [s.model_copy() for s in getattr(elevator, elevator_field)]
             token = revision(elevator)
         elif packet.target == "ambiance":
             ambiance = server.ambiance_service.ambiances.get(packet.targetId)
@@ -401,7 +406,7 @@ async def handle(
                         )
                 elif elevator is not None:
                     elevator = server.elevator_service.update(
-                        elevator.id, {"emitEffects": [s.model_dump() for s in chain]}
+                        elevator.id, {elevator_field: [s.model_dump() for s in chain]}
                     )
                     token = revision(elevator)
                     server._request_state_save()

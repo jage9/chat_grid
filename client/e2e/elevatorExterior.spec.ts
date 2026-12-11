@@ -13,11 +13,12 @@ test('the elevator sound picker sets and clears an outside emitted sound', async
   await pressUntil(page, 'c', 'Create elevator');
   await page.keyboard.press('Enter');
   await expect.poll(() => app.received('elevator_upsert').length).toBeGreaterThan(0);
-  type Car = { id: string; emitSound: string; outsideEmitSound?: string };
+  type Car = { id: string; emitSound: string; emitVolume: number; outsideEmitSound?: string; outsideEmitVolume?: number };
   const id = (app.received('elevator_upsert').at(-1)!.elevator as Car).id;
   const saved = () => app.received('elevator_upsert').map(packet => packet.elevator as Car)
     .filter(car => car.id === id).at(-1)!;
 
+  await page.keyboard.press('Home');
   await pressUntil(page, 'o', /^Outside emitted sound/);
   await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText(/^Outside emitted sound.*\bSound[.]?$/);
@@ -28,6 +29,15 @@ test('the elevator sound picker sets and clears an outside emitted sound', async
   await expect.poll(() => saved().outsideEmitSound).toBe('sound:builtin-clock');
   expect(saved().emitSound ?? '').toBe('');
 
+  await page.keyboard.press('ArrowDown');
+  await expect(status(page)).toHaveText(/^Outside emit volume/);
+  const cabinVolume = saved().emitVolume;
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => saved().outsideEmitVolume).toBe(99);
+  await expect(status(page)).toContainText('99');
+  expect(saved().emitVolume).toBe(cabinVolume);
+
+  await page.keyboard.press('Home');
   await pressUntil(page, 'o', /^Outside emitted sound/);
   await page.keyboard.press('Enter');
   await expect(status(page)).toContainText('Clock tick');

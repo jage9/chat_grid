@@ -455,7 +455,7 @@ World Builder categories are ordered by the server in `uiDefinitions.builderCata
 
 ### Elevator acoustic phases and passengers
 
-The optional `outsideEmitSound` setting supplies a second loop alongside the cabin's `emitSound`. `outsideEmitVolume` and `outsideEmitRange` set its own level and range. The server anchors `elevator:<id>:outsideEmit` at the car's live coordinates in open world space. The cabin enclosure stays on its own zone and applies to the exterior sound for passengers. Both anchors remain stable as the car travels.
+The optional `outsideEmitSound` setting supplies a second loop alongside the cabin's `emitSound` and defaults to an empty sound. Its independent settings are `outsideEmitVolume`, `outsideEmitRange`, `outsideEmitSoundSpeed`, `outsideEmitSoundTempo`, `outsideEmitInitialDelay`, `outsideEmitLoopDelay`, `outsideEmitEffects`, `outsideDirectional` and `outsideFacing`. They use the cabin emitter's constraints and neutral defaults. The shared effect editor uses target `elevator_outside` to edit and preview the exterior chain; `elevator` continues to address the cabin chain. The server anchors `elevator:<id>:outsideEmit` at the car's live coordinates in open world space. The cabin enclosure stays on its own zone and applies to the exterior sound for passengers. Both anchors remain stable as the car travels. The minimum client version is 0.3.131 so older builds cannot silently omit the exterior loop.
 
 An elevator's `live.acousticPhase` is present while its doors are
 opening, arriving or closing. Its `id` identifies the server phase, `state`

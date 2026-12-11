@@ -282,6 +282,13 @@ class Elevator(BaseModel):
     outsideEmitSound: str = Field(default="", max_length=2048)
     outsideEmitVolume: StrictInt = Field(default=100, ge=0, le=100)
     outsideEmitRange: StrictInt = Field(default=15, ge=1, le=20)
+    outsideEmitSoundSpeed: FiniteFloat = Field(default=50, ge=0, le=100)
+    outsideEmitSoundTempo: FiniteFloat = Field(default=50, ge=0, le=100)
+    outsideEmitInitialDelay: FiniteFloat = Field(default=0, ge=0, le=300)
+    outsideEmitLoopDelay: FiniteFloat = Field(default=0, ge=0, le=300)
+    outsideEmitEffects: list[EffectStage] = Field(default_factory=list, max_length=12)
+    outsideDirectional: bool = False
+    outsideFacing: FiniteFloat = Field(default=0, ge=0, le=360)
     emitSoundSpeed: FiniteFloat = Field(default=50, ge=0, le=100)
     emitSoundTempo: FiniteFloat = Field(default=50, ge=0, le=100)
     emitInitialDelay: FiniteFloat = Field(default=0, ge=0, le=300)

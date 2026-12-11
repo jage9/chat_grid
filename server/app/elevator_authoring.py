@@ -77,8 +77,8 @@ def project(
             continue
         row.pop("visibleWhen", None)
         field = row["id"]
-        if field == "emitEffects":
-            row["displayValue"] = f"{len(elevator.emitEffects)} effects"
+        if field in {"emitEffects", "outsideEmitEffects"}:
+            row["displayValue"] = f"{len(getattr(elevator, field))} effects"
         elif field == "stops":
             row["displayValue"] = f"{len(elevator.stops)} stops"
         elif field in values:

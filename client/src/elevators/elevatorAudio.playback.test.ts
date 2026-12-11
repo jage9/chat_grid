@@ -3,6 +3,7 @@ import { ElevatorAudio } from './elevatorAudio';
 import { sourceRegistry } from '../audio/sourceRegistry';
 import type { AudioEngine } from '../audio/audioEngine';
 import type { Elevator } from '../state/gameState';
+import { resolveEmitRates } from '../audio/emitRates';
 
 function parameter(value = 0) {
   return { value, setTargetAtTime(next: number) { this.value = next; }, setValueAtTime(next: number) { this.value = next; }, cancelScheduledValues() {} };
@@ -50,7 +51,8 @@ describe('elevator continuous playback', () => {
     const car = { id: 'car', name: 'Lift', landingStopId: 'lobby', stops: [{ id: 'lobby', x: 0, y: 0, z: 0 }],
       emitSound: 'sound:cabin', emitVolume: 35, emitRange: 15, emitSoundSpeed: 50, emitSoundTempo: 50,
       emitInitialDelay: 0, emitLoopDelay: 0, emitEffects: [], directional: false, facing: 0,
-      outsideEmitSound: 'sound:motor', outsideEmitVolume: 80, outsideEmitRange: 20 } as Elevator;
+      outsideEmitSound: 'sound:motor', outsideEmitVolume: 80, outsideEmitRange: 20,
+      outsideEmitSoundSpeed: 70, outsideEmitSoundTempo: 80 } as Elevator;
     const cars = new Map([[car.id, car]]);
     const acousticMix = vi.fn((id: string) => ({ gain: id.endsWith(':outsideEmit') ? 1 : 0.2, lowpassHz: id.endsWith(':outsideEmit') ? 20_000 : 1000 }));
     const runtime = new ElevatorAudio({ audio, resolveSoundUrl: path => path, librarySoundUrl: reference => reference.replace('sound:', '/') + '.ogg',
@@ -63,6 +65,8 @@ describe('elevator continuous playback', () => {
       let outsideLoop = media.find(element => element.src === '/motor.ogg')!;
       expect(cabinLoop.play).toHaveBeenCalledOnce();
       expect(outsideLoop.play).toHaveBeenCalledOnce();
+      expect(cabinLoop.playbackRate).toBe(1);
+      expect(outsideLoop.playbackRate).toBe(resolveEmitRates({ emitSoundSpeed: 70, emitSoundTempo: 80 }, {}).playbackRate);
       car.outsideEmitSound = 'sound:motor-two';
       await runtime.sync({ x: 1, y: 0, z: 0 });
       expect(outsideLoop.pause).toHaveBeenCalledOnce();

@@ -14,6 +14,7 @@ from app.protocol_models.builder import (
 from app.sound_library_actions import used_resources
 from .conftest import make_elevator
 from .test_elevator import author, current
+from .test_effect_editor import edit as edit_effects
 from .test_item_playback import playlist
 from .test_sound_library import audio_bytes, request, upload
 
@@ -141,6 +142,18 @@ def test_outside_settings_survive_restart_and_old_elevators_default_to_silence(
         outsideEmitSound="sound:builtin-roll",
         outsideEmitVolume=27,
         outsideEmitRange=9,
+        emitSoundSpeed=30,
+        emitSoundTempo=40,
+        emitInitialDelay=1,
+        emitLoopDelay=2,
+        emitEffects=[{"effect": "low_pass", "value": 25}],
+        outsideEmitSoundSpeed=70,
+        outsideEmitSoundTempo=80,
+        outsideEmitInitialDelay=3,
+        outsideEmitLoopDelay=4,
+        outsideEmitEffects=[{"effect": "reverb", "value": 75}],
+        outsideDirectional=True,
+        outsideFacing=225,
     )
     world.server.elevator_service.save_state()
     restarted = make_world(state_file=path).server
@@ -151,10 +164,25 @@ def test_outside_settings_survive_restart_and_old_elevators_default_to_silence(
         loaded.outsideEmitVolume,
         loaded.outsideEmitRange,
     ) == ("sound:builtin-roll", 27, 9)
+    for field in (
+        "emitSoundSpeed",
+        "emitSoundTempo",
+        "emitInitialDelay",
+        "emitLoopDelay",
+        "emitEffects",
+        "outsideEmitSoundSpeed",
+        "outsideEmitSoundTempo",
+        "outsideEmitInitialDelay",
+        "outsideEmitLoopDelay",
+        "outsideEmitEffects",
+        "outsideDirectional",
+        "outsideFacing",
+    ):
+        assert getattr(loaded, field) == getattr(elevator, field)
     old = {
         key: value
         for key, value in loaded.model_dump().items()
-        if not key.startswith("outsideEmit")
+        if not key.startswith("outside")
     }
     legacy = candidate(old)
     assert (
@@ -162,6 +190,7 @@ def test_outside_settings_survive_restart_and_old_elevators_default_to_silence(
         legacy.outsideEmitVolume,
         legacy.outsideEmitRange,
     ) == ("", 100, 15)
+    assert legacy.outsideEmitEffects == [] and legacy.outsideDirectional is False
 
 
 @pytest.mark.parametrize(
@@ -171,6 +200,11 @@ def test_outside_settings_survive_restart_and_old_elevators_default_to_silence(
         ("outsideEmitVolume", True),
         ("outsideEmitRange", 21),
         ("outsideEmitRange", 1.5),
+        ("outsideEmitSoundSpeed", 101),
+        ("outsideEmitSoundTempo", -1),
+        ("outsideEmitInitialDelay", 301),
+        ("outsideEmitLoopDelay", -1),
+        ("outsideFacing", 361),
     ],
 )
 def test_invalid_saved_exterior_settings_do_not_replace_elevators(world, field, value):
@@ -180,6 +214,88 @@ def test_invalid_saved_exterior_settings_do_not_replace_elevators(world, field, 
     with pytest.raises(ValueError):
         world.server.elevator_service.restore_state(saved)
     assert current(world, elevator) is elevator
+
+
+async def test_outside_standard_controls_share_cabin_metadata_and_validation(world):
+    builder = world.join("Builder")
+    elevator = make_elevator(
+        world.server,
+        emitSound="sound:builtin-roll",
+        outsideEmitSound="sound:builtin-roll",
+        directional=True,
+        outsideDirectional=True,
+    )
+    settings = {
+        "emitSoundSpeed": ("outsideEmitSoundSpeed", 72.5),
+        "emitSoundTempo": ("outsideEmitSoundTempo", 66.5),
+        "emitInitialDelay": ("outsideEmitInitialDelay", 2.5),
+        "emitLoopDelay": ("outsideEmitLoopDelay", 3.5),
+        "directional": ("outsideDirectional", True),
+        "facing": ("outsideFacing", 225),
+    }
+    fields = {row["id"]: row for row in project(elevator, existing=True)}
+    for cabin, (outside, value) in settings.items():
+        assert fields[outside]["valueType"] == fields[cabin]["valueType"]
+        assert fields[outside].get("range") == fields[cabin].get("range")
+        assert (await set_field(world, builder, elevator, outside, value)).ok
+        assert getattr(current(world, elevator), cabin) == getattr(elevator, cabin)
+        assert getattr(current(world, elevator), outside) == value
+    assert fields["outsideEmitEffects"]["displayValue"] == "0 effects"
+    assert not (
+        await set_field(world, builder, elevator, "outsideEmitSoundSpeed", 101)
+    ).ok
+
+
+async def test_outside_effect_editor_targets_only_its_chain_and_rechecks_revision_and_permission(
+    world,
+):
+    builder = world.join("Builder")
+    elevator = make_elevator(
+        world.server,
+        emitSound="sound:builtin-roll",
+        outsideEmitSound="sound:builtin-roll",
+        emitEffects=[{"effect": "low_pass", "value": 25}],
+    )
+    opened = await edit_effects(world, builder, "elevator_outside", elevator.id)
+    assert opened["ok"] and opened["chain"] == []
+    added = await edit_effects(
+        world,
+        builder,
+        "elevator_outside",
+        elevator.id,
+        "add",
+        "add:reverb",
+        opened["revision"],
+    )
+    assert added["ok"] and added["chain"][0]["effect"] == "reverb"
+    saved = current(world, elevator)
+    assert saved.emitEffects == elevator.emitEffects
+    assert saved.outsideEmitEffects[0].effect == "reverb"
+    shown = {row["id"]: row for row in project(saved, existing=True)}
+    assert shown["outsideEmitEffects"]["displayValue"] == "1 effects"
+    stale = await edit_effects(
+        world,
+        builder,
+        "elevator_outside",
+        elevator.id,
+        "0",
+        "remove",
+        opened["revision"],
+    )
+    assert stale["message"] == "Effects changed. Review and retry."
+    assert stale["chain"] == added["chain"]
+    builder.permissions.clear()
+    denied = await edit_effects(
+        world,
+        builder,
+        "elevator_outside",
+        elevator.id,
+        "0",
+        "remove",
+        added["revision"],
+    )
+    assert not denied["ok"]
+    assert current(world, elevator).outsideEmitEffects == saved.outsideEmitEffects
 
 
 async def test_exterior_anchor_follows_car_and_uses_world_walls_and_cabin_barrier(

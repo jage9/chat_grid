@@ -3,6 +3,18 @@ import { createEffectEditor } from './effectEditor';
 import { incomingMessageSchema, type OutgoingMessage } from '../network/protocol';
 import { applyTextInput, mapTextInputKey, shouldReplaceCurrentText } from './textInput';
 
+it('keeps the exterior effect target through the shared preview path', () => {
+  const send = vi.fn(), preview = vi.fn();
+  const editor = createEffectEditor({ enter: vi.fn(), active: () => true, send, status: vi.fn(), blip: vi.fn(), cancel: vi.fn(),
+    voice: () => [], applyVoice: vi.fn(), updatePreview: vi.fn(), preview, stopPreview: vi.fn() });
+  editor.open('elevator_outside', 'car', vi.fn());
+  expect(send.mock.lastCall![0]).toMatchObject({ target: 'elevator_outside', targetId: 'car' });
+  editor.receive({ type: 'effect_editor_result', requestId: send.mock.lastCall![0].requestId, ok: true, message: '',
+    title: 'Effects', revision: 'outside-1', page: 'chain', rows: [], chain: [] });
+  editor.key('Enter', 'Enter', true);
+  expect(preview).toHaveBeenCalledExactlyOnceWith('elevator_outside', 'car', []);
+});
+
 function interaction() {
   const state = { nicknameInput: '', cursorPos: 0 }, status = vi.fn(), blip = vi.fn(), cancel = vi.fn(), close = vi.fn();
   const send = vi.fn<(p: Extract<OutgoingMessage, { type: 'effect_editor' }>) => void>();

@@ -166,41 +166,6 @@
     }
   },
   {
-    "id": "outsideEmitSound",
-    "label": "Outside emitted sound",
-    "tooltip": "Choose audio that plays continuously outside the car, such as a motor loop. It moves with the car and is separate from the cabin's emitted sound.",
-    "valueType": "sound",
-    "maxLength": 2048
-  },
-  {
-    "id": "outsideEmitVolume",
-    "label": "Outside emit volume",
-    "tooltip": "Set the exterior sound's volume before distance, walls and the listener's enclosure reduce it.",
-    "valueType": "number",
-    "range": {
-      "min": 0,
-      "max": 100,
-      "step": 1
-    },
-    "visibleWhen": {
-      "outsideEmitSound": "!"
-    }
-  },
-  {
-    "id": "outsideEmitRange",
-    "label": "Outside emit range",
-    "tooltip": "Maximum distance in squares where the exterior emitted sound can be heard.",
-    "valueType": "number",
-    "range": {
-      "min": 1,
-      "max": 20,
-      "step": 1
-    },
-    "visibleWhen": {
-      "outsideEmitSound": "!"
-    }
-  },
-  {
     "id": "create",
     "label": "Create elevator",
     "tooltip": "Add this elevator to the world at your square.",
