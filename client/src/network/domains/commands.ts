@@ -1,7 +1,7 @@
 /** Commands wire schemas and decoder policies. */
 import { z } from 'zod';
 import { builderFieldSchema } from '../../state/builderCatalog';
-import { actionMetadataSchema, commandAccessSchema } from './common';
+import { actionMetadataSchema, commandAccessSchema, contextActionDescriptorSchema } from './common';
 
 export const commandAccessUpdateSchema = z.object({
   type: z.literal('command_access'), commandAccess: commandAccessSchema,
@@ -10,6 +10,19 @@ export const commandAccessUpdateSchema = z.object({
 export const commandMenuResultSchema = z.object({
   type: z.literal('command_menu_result'), requestId: z.string(),
   actions: z.array(actionMetadataSchema.extend({ shortcut: z.string(), section: z.string() })),
+});
+
+const contextResponseSchema = z.object({
+  requestId: z.string(), targetKind: z.literal('user'), targetId: z.string(),
+});
+
+export const contextActionsResultSchema = contextResponseSchema.extend({
+  type: z.literal('context_actions_result'), actions: z.array(contextActionDescriptorSchema),
+  defaultActionId: z.string().nullish(), defaultDenial: z.string().nullish(),
+});
+
+export const contextActionResultSchema = contextResponseSchema.extend({
+  type: z.literal('context_action_result'), ok: z.boolean(), message: z.string(),
 });
 
 export const textCommandSchema = z.enum(['editNickname', 'openChat', 'openPrivateChat']);
@@ -29,6 +42,6 @@ export const gridSettingsResultSchema = z.object({
   values: z.record(z.string(), z.string()).default({}),
 });
 
-export const commandsMessages = [commandMenuResultSchema, commandTextResultSchema, commandAccessUpdateSchema, gridSettingsResultSchema] as const;
+export const commandsMessages = [commandMenuResultSchema, commandTextResultSchema, commandAccessUpdateSchema, contextActionsResultSchema, contextActionResultSchema, gridSettingsResultSchema] as const;
 
 export type CommandsMessage = z.infer<(typeof commandsMessages)[number]>;

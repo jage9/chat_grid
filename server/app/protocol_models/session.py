@@ -229,7 +229,6 @@ class AuthPermissionsPacket(BasePacket):
     commandAccess: CommandAccess | None = None
     builderMenu: list[BuilderField] | None = None
     checkpointUi: CheckpointUi | None = None
-    userActions: list[Action] | None = None
     adminMenuActions: list[Action] | None = None
 
 

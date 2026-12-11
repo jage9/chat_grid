@@ -26,12 +26,12 @@ from app.models import (
     LocateResultPacket,
     NamedRegion,
     PlatformActionResultPacket,
-    TeleportTargetResultPacket,
     WallDoor,
     WorldReadoutResultPacket,
     WorldRestoredPacket,
     WorldSoundPacket,
 )
+from app.protocol_models.context_actions import ContextActionResultPacket
 
 # A 20-square flight rising 2 per square from the ground floor to the second floor.
 FLIGHT = dict(
@@ -264,10 +264,12 @@ class Grid:
         """List-teleport to a user; return the arrival announcements."""
         result = await self.reply(
             client,
-            TeleportTargetResultPacket,
-            type="teleport_to",
+            ContextActionResultPacket,
+            type="context_action",
+            requestId="incline-travel",
             targetKind="user",
             targetId=target.id,
+            action={"id": "teleport", "data": {}},
         )
         assert result.ok, result.message
         await self.server.item_runtime.teleport._tasks[client.id]

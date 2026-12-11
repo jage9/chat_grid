@@ -101,6 +101,13 @@ from .protocol_models.chat import (
     ChatSubmitResultPacket as ChatSubmitResultPacket,
     PrivateMessageDeliveryPacket as PrivateMessageDeliveryPacket,
 )
+from .protocol_models.context_actions import (
+    ContextActionDescriptor as ContextActionDescriptor,
+    ContextActionPacket as ContextActionPacket,
+    ContextActionResultPacket as ContextActionResultPacket,
+    ContextActionsRequest as ContextActionsRequest,
+    ContextActionsResultPacket as ContextActionsResultPacket,
+)
 from .protocol_models.commands import (
     CommandAccessPacket as CommandAccessPacket,
     CommandMenuRequestPacket as CommandMenuRequestPacket,

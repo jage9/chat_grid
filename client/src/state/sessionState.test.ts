@@ -28,12 +28,11 @@ describe('session-owned effective projections', () => {
     const observe = vi.fn(() => {
       expect(state.commandAccess?.addItem).toBe('Not allowed.');
       expect(state.builderCatalog.root).toEqual([]);
-      expect(state.userActions).toEqual([]);
       expect(state.running).toBe(true);
     });
     const stop = state.subscribe(observe);
     state.applyPermissions({ type: 'auth_permissions', role: 'visitor', voiceSendAllowed: false,
-      commandAccess: { addItem: 'Not allowed.' }, builderMenu: [], userActions: [] });
+      commandAccess: { addItem: 'Not allowed.' }, builderMenu: [] });
     expect(observe).toHaveBeenCalledOnce();
     expect(previous.commandAccess?.addItem).toBe(true);
     expect(previous.builderCatalog.root?.[0].id).toBe('wall');

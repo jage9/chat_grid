@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { getUserActions } from './userActions';
 import { formatCommandMenuLabel } from './commandTypes';
-import actions from './userActions.fixture.json';
+import { contextActionsResultSchema } from '../network/domains/commands';
+import examples from './userActions.fixture.json';
+
+const actions = contextActionsResultSchema.shape.actions.parse(examples);
 
 describe('personal voice action', () => {
   const alex = { id: 'a', nickname: 'Alex', x: 0, y: 0, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' };
-  const menu = { actions, teleport: vi.fn(), sendPrivateMessage: vi.fn() };
+  const menu = { actions, runInteraction: vi.fn(), sendPrivateMessage: vi.fn() };
 
   it('keeps the chosen action and announces the current nickname', () => {
     const getPeer = vi.fn().mockReturnValue(alex);
@@ -55,15 +58,15 @@ describe('personal voice action', () => {
 
   it('uses the grid label and help, and keeps teleport bound to the selected connection', () => {
     const getPeer = vi.fn().mockReturnValue(alex);
-    const teleport = vi.fn();
-    const deps = { ...menu, getPeer, isMuted: () => false, toggleMute: vi.fn(), announce: vi.fn(), teleport };
+    const runInteraction = vi.fn();
+    const deps = { ...menu, getPeer, isMuted: () => false, toggleMute: vi.fn(), announce: vi.fn(), runInteraction };
     const visit = getUserActions(alex.id, deps).find(row => row.id === 'teleport')!;
     expect([visit.label, visit.tooltip]).toEqual(['Visit', 'Go to this person.']);
     visit.run();
-    expect(teleport).toHaveBeenCalledWith(alex);
+    expect(runInteraction).toHaveBeenCalledWith(alex.id, { kind: 'interaction', action: { id: 'teleport', data: {} } });
     getPeer.mockReturnValue(undefined);
     visit.run();
-    expect(teleport).toHaveBeenCalledTimes(1);
+    expect(runInteraction).toHaveBeenCalledTimes(1);
   });
 
   it('honors a permission refresh while a user menu is open', () => {
@@ -78,10 +81,20 @@ describe('personal voice action', () => {
 
   it('gives feedback for a user action with no installed adapter', () => {
     const deps = { ...menu,
-      getPeer: () => alex, isMuted: () => false, toggleMute: vi.fn(), announce: vi.fn(), teleport: vi.fn() };
+      getPeer: () => alex, isMuted: () => false, toggleMute: vi.fn(), announce: vi.fn(), runInteraction: vi.fn() };
     getUserActions(alex.id, deps).find(row => row.id === 'unknown')!.run();
     expect(deps.announce).toHaveBeenCalledWith('This user action needs a newer web app.');
     expect(deps.toggleMute).not.toHaveBeenCalled();
-    expect(deps.teleport).not.toHaveBeenCalled();
+    expect(deps.runInteraction).not.toHaveBeenCalled();
+  });
+
+  it('dispatches an unfamiliar interaction with the selected user and its opaque data', () => {
+    const action = { id: 'offer', label: 'Make an offer', tooltip: 'Offer an item.',
+      executor: { kind: 'interaction' as const, action: { id: 'offer.make', data: { offer: 'opaque' } } } };
+    const runInteraction = vi.fn();
+    const [command] = getUserActions(alex.id, { ...menu, actions: [action], runInteraction,
+      getPeer: () => alex, isMuted: () => false, toggleMute: vi.fn(), announce: vi.fn() });
+    command.run();
+    expect(runInteraction).toHaveBeenCalledWith(alex.id, action.executor);
   });
 });

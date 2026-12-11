@@ -89,6 +89,7 @@ type MessageHandlerDeps = {
   handleSoundLibraryResult?: (message: Extract<IncomingMessage, { type: 'sound_library_result' }>) => void;
   setSoundLibrary?: (sounds: Extract<IncomingMessage, { type: 'sound_library_update' }>['sounds']) => void;
   handleItemActions?: (message: Extract<IncomingMessage, { type: 'item_actions_result' }>) => void;
+  handleContextAction?: (message: Extract<IncomingMessage, { type: 'context_actions_result' | 'context_action_result' }>) => void;
   handleCommandMenu?: (message: Extract<IncomingMessage, { type: 'command_menu_result' }>) => void;
   handleCommandText?: (message: Extract<IncomingMessage, { type: 'command_text_result' }>) => void;
   handleCheckpointResult?: (message: Extract<IncomingMessage, { type: 'checkpoint_result' }>) => void;
@@ -161,6 +162,10 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         break;
       case 'item_actions_result':
         deps.handleItemActions?.(message);
+        break;
+      case 'context_actions_result':
+      case 'context_action_result':
+        deps.handleContextAction?.(message);
         break;
       case 'builder_authoring_result':
         deps.handleBuilderAuthoringResult?.(message);

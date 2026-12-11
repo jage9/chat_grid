@@ -69,7 +69,13 @@ async def _teleport_to_test_target(
     await world.server._handle_message(
         client,
         json.dumps(
-            {"type": "teleport_to", "targetKind": "user", "targetId": target.id}
+            {
+                "type": "context_action",
+                "requestId": "travel-test",
+                "targetKind": "user",
+                "targetId": target.id,
+                "action": {"id": "teleport", "data": {}},
+            }
         ),
     )
     assert world.server.item_runtime.teleport.is_active(client)

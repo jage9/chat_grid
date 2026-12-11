@@ -5,6 +5,11 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from .audio import ItemSoundPlayback
+from .context_actions import (
+    ItemClientExecutor,
+    ItemInteractionAction,
+    ItemInteractionExecutor,
+)
 from .common import (
     BasePacket,
     EditorValue,
@@ -34,29 +39,6 @@ class ItemActionsPacket(BasePacket):
     itemId: str | None = None
     nearby: bool = False
     position: tuple[WorldCoordinate, WorldCoordinate, WorldCoordinate] | None = None
-
-
-class ItemInteractionAction(BaseModel):
-    """Opaque plugin action, echoed unchanged by presentation clients."""
-
-    id: str = Field(min_length=1, max_length=128)
-    data: dict[str, str] = Field(default_factory=dict, max_length=16)
-
-
-class ItemClientExecutor(BaseModel):
-    """An explicitly supported device or specialized item action adapter."""
-
-    kind: Literal["client"] = "client"
-    adapter: str = Field(min_length=1, max_length=96)
-
-
-class ItemInteractionExecutor(BaseModel):
-    """A server-authored opaque action presented by the common interaction renderer."""
-
-    kind: Literal["interaction"] = "interaction"
-    action: ItemInteractionAction
-    restoreMenuOnCancel: bool = False
-    pendingMessage: str | None = Field(default=None, max_length=160)
 
 
 class ItemActionDescriptor(BaseModel):

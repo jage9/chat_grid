@@ -248,7 +248,13 @@ async def test_list_teleport_rejects_non_teleportable_platform(
     await server._handle_message(
         client,
         json.dumps(
-            {"type": "teleport_to", "targetKind": "user", "targetId": target.id}
+            {
+                "type": "context_action",
+                "requestId": "travel-test",
+                "targetKind": "user",
+                "targetId": target.id,
+                "action": {"id": "teleport", "data": {}},
+            }
         ),
     )
 

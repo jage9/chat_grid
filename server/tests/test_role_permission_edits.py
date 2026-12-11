@@ -13,6 +13,7 @@ from app.models import (
     AdminUsersListResultPacket,
     PlatformActionResultPacket,
 )
+from app.protocol_models.context_actions import ContextActionsResultPacket
 
 
 @pytest.fixture
@@ -170,7 +171,7 @@ async def test_two_role_editors_receive_only_their_accepted_field(world):
     assert {"chat.send", "voice.send"} <= set(current["permissions"])
 
 
-async def test_user_menu_follows_live_chat_grant(world):
+async def test_user_context_actions_follow_target_and_live_chat_grant(world):
     auth = world.server.auth_service
     auth.create_role("visitor")
     account = auth.register("visitor", "password99", role="visitor").user
@@ -180,18 +181,30 @@ async def test_user_menu_follows_live_chat_grant(world):
         role=account.role,
         permissions=set(account.permissions),
     )
-    actions = world.server._build_ui_definitions(actor)["userActions"]
-    assert [row["id"] for row in actions] == ["mute", "unmute", "teleport"]
+    target = world.join("Target", x=25, y=25)
+
+    async def query():
+        await world.server._handle_message(
+            actor,
+            json.dumps(
+                {
+                    "type": "context_actions",
+                    "requestId": "user-actions",
+                    "targetKind": "user",
+                    "targetId": target.id,
+                }
+            ),
+        )
+        return world.transport.last_packet_of_type(actor, ContextActionsResultPacket)
+
+    result = await query()
+    assert [row.id for row in result.actions] == ["mute", "unmute", "teleport"]
     for granted in (True, False):
         auth.set_role_permission("visitor", "chat.send", granted)
         await world.server._send_auth_permissions(actor)
-        refresh = world.transport.last_packet_of_type(actor, AuthPermissionsPacket)
+        result = await query()
         expected = ["mute", "unmute", "teleport"] + (["message"] if granted else [])
-        assert [row["id"] for row in refresh.userActions or []] == expected
-        assert (
-            refresh.userActions
-            == world.server._build_ui_definitions(actor)["userActions"]
-        )
+        assert [row.id for row in result.actions] == expected
 
 
 async def test_delegation_choices_and_mutations_share_current_grants(world):

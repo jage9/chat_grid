@@ -56,6 +56,7 @@ from .commands import (
     CommandTextRequestPacket,
     GridSettingsPacket,
 )
+from .context_actions import ContextActionPacket, ContextActionsRequest
 from .effects import EffectEditorPacket
 from .items import (
     ItemActionsPacket,
@@ -104,6 +105,8 @@ ClientPacket = (
     | CommandMenuRequestPacket
     | CommandTextRequestPacket
     | GridSettingsPacket
+    | ContextActionsRequest
+    | ContextActionPacket
     | BuilderAuthoringPacket
     | MovePacket
     | ClimbPacket
