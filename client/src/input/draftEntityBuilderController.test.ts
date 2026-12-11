@@ -31,6 +31,7 @@ function setup(kind: Kind, extraEntities = 0) {
   state.session.builderCatalog.root = access.structure;
   state.session.serverCapabilities = [spec.capability];
   state.session.builderCatalog[kind] = catalog;
+  const runContextAction = vi.fn();
   const world = entities(state);
   world.set(id, { id, ...fixture.draft });
   for (let n = 1; n <= extraEntities; n++) world.set(`extra-${n}`, { id: `extra-${n}`, ...fixture.draft });
@@ -44,7 +45,7 @@ function setup(kind: Kind, extraEntities = 0) {
   const selector = createOptionSelector({ ...shared, state: state.ui });
   const confirmation = createConfirmationController({ ...shared, state: state.ui });
   let replaceText = false;
-  const controller = createDraftEntityBuilderController({ ...shared, send, confirm,
+  const controller = createDraftEntityBuilderController({ ...shared, send, confirm, runContextAction,
     applyTextInputEdit: (code, key, maxLength, _ctrlKey, allowReplace) => {
       const decision = shouldReplaceCurrentText(code, key, replaceText);
       replaceText = decision.replaceTextOnNextType;
@@ -85,7 +86,7 @@ function setup(kind: Kind, extraEntities = 0) {
   const edit = (changes: Record<string, unknown>) => world.set(id, { ...world.get(id)!, ...changes });
   const packets = () => send.mock.calls.map(([packet]) => packet);
   return { state, send, updateStatus, cancel, confirm, announceMenuEntry, selector, confirmation, controller, world,
-    reply, key, down, open, edit, packets };
+    reply, key, down, open, edit, packets, runContextAction };
 }
 
 /** The set packet a saved entity of this kind sends, with the shown revision. */
@@ -97,6 +98,23 @@ const inclineRow = (id: string) => inclineFixture.fields.findIndex((field) => fi
 const inspect = (requestId: string) => ({ type: 'incline_authoring', action: 'inspect', requestId, inclineId: 'stairs' });
 
 describe('shared draft entity builder', () => {
+  it('dispatches an unfamiliar list action and still opens an existing entity after Add is withdrawn', () => {
+    const t = setup('travelator');
+    t.state.session.builderCatalog.travelator.unshift({ id: 'future.action', label: 'Future action', tooltip: '', context: 'list',
+      executor: { kind: 'interaction', action: { id: 'opaque.route', data: { mode: 'inspect' } } } });
+    t.controller.openList();
+    t.controller.handleList('Enter', 'Enter');
+    expect(t.runContextAction).toHaveBeenCalledWith('future.action', {
+      kind: 'interaction', action: { id: 'opaque.route', data: { mode: 'inspect' } },
+    });
+    expect(t.packets()).toEqual([]);
+    t.controller.handleList('ArrowDown', 'ArrowDown');
+    t.controller.handleList('ArrowDown', 'ArrowDown');
+    t.state.session.builderCatalog.travelator = t.state.session.builderCatalog.travelator.filter(row => row.id !== 'add');
+    t.controller.handleList('Enter', 'Enter');
+    expect(t.send.mock.lastCall?.[0]).toMatchObject({ action: 'inspect', travelatorId: 'belt' });
+  });
+
   it('does not treat an unfamiliar context-only action row as Delete', () => {
     const t = setup('travelator');
     const row = { id: 'futureAction', label: 'Future action', tooltip: 'Not Delete.', context: 'existing' as const };

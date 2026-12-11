@@ -5,7 +5,7 @@ import { createAuthoringRequests } from './authoringRequests';
 import { compareBuilderEntities } from './builderSort';
 import type { Elevator, GameState, Incline, Travelator } from '../state/gameState';
 import type { GameMode } from '../state/interfaceState';
-import { builderCategoryPresent, builderField, builderListEntry } from './builderDefinitions';
+import { builderCategoryPresent, builderField, builderListActions, builderListEntry, type BuilderListRow } from './builderDefinitions';
 import type { BuilderField, BuilderListEntry } from '../state/builderCatalog';
 import type { WorldBuilderDeps } from './worldBuilderController';
 import { createMenuCursor } from './menuCursor';
@@ -149,7 +149,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   function allowed(): boolean {
     if (!builderCategoryPresent(deps.state.session.builderCatalog, spec.kind)) return deny(`${Singular} editing permission required.`);
     if (!deps.state.session.serverCapabilities.includes(spec.capability)) return deny(`Update this server to edit ${spec.plural}.`);
-    if (builderField(deps.state.session.builderCatalog, spec.kind, 'add') && builderField(deps.state.session.builderCatalog, spec.kind, 'name')) return true;
+    if (builderField(deps.state.session.builderCatalog, spec.kind, 'name')) return true;
     return deny(`${Singular} builder definitions are unavailable. Reconnect to update them.`);
   }
 
@@ -219,11 +219,11 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     if (focusId) navigation.reconcile(listEntries(), focusId);
     deps.state.ui.mode = modes.list;
     const title = deps.state.session.builderCatalog.root?.find((entry) => entry.id === spec.kind)?.label ?? capitalize(spec.plural);
-    deps.announceMenuEntry(title, listEntries()[navigation.index].label);
+    deps.announceMenuEntry(title, listEntries()[navigation.index]?.label ?? `No ${spec.plural} available.`);
   }
 
-  function listEntries() {
-    return [definition('add'), ...entities.map(builderListEntry)];
+  function listEntries(): BuilderListRow[] {
+    return [...builderListActions(deps.state.session.builderCatalog, spec.kind), ...entities.map(builderListEntry)];
   }
 
   function reconcileWorld(): void { reconcile(true); }
@@ -263,20 +263,23 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     const rows = listEntries();
     const control = navigation.handle(code, key, rows, { label: (row) => row.label, tooltip: (row) => row.tooltip, updateStatus: deps.updateStatus, blip: deps.blip });
     if (control.type === 'move') return;
-    else if (control.type === 'cancel') { reset(); back(); deps.cancel(); }
+    else if (code === 'Escape') { reset(); back(); deps.cancel(); }
     else if (control.type === 'select') {
       if (requests.pending) return;
-      const selected = rows[navigation.index] as BuilderField;
-      if (selected.id === 'add') {
-        let workflow = '';
-        dispatchBuilderAction(selected.executor, '', deps, {
-          'builder.add': () => { workflow = 'add'; },
+      const selected = rows[navigation.index];
+      if ('action' in selected) {
+        dispatchBuilderAction(selected.action.executor, selected.action.id, deps, {
+          'builder.add': () => {
+            selectedId = null;
+            navigation.reset();
+            requestProjection('new');
+          },
         });
-        if (workflow !== 'add') return;
+        return;
       }
-      selectedId = selected.id === 'add' ? null : selected.id;
+      selectedId = selected.id;
       navigation.reset();
-      requestProjection(selectedId ? 'inspect' : 'new');
+      requestProjection('inspect');
     }
   }
 

@@ -6,8 +6,9 @@ import { createBuilderFieldSession } from './builderFieldSession';
 import { compareBuilderEntities } from './builderSort';
 import { createMenuCursor } from './menuCursor';
 import { dispatchBuilderAction } from './builderAction';
-import { builderCategoryPresent, builderField, builderListEntry } from './builderDefinitions';
+import { builderCategoryPresent, builderField, builderListActions, builderListEntry } from './builderDefinitions';
 import type { BuilderField } from '../state/builderCatalog';
+import type { BuilderListRow } from './builderDefinitions';
 import {
   announcePropertyValue,
   describePropertyHelp,
@@ -78,9 +79,9 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
     listNavigation.reconcile(listEntries(), focusId);
   }
 
-  function listEntries() {
+  function listEntries(): BuilderListRow[] {
     return [
-      definition('add'),
+      ...builderListActions(deps.state.session.builderCatalog, 'ambiance'),
       ...ambiances.map(builderListEntry),
     ];
   }
@@ -136,7 +137,7 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
         deps.cancel();
         return false;
       }
-      if (builderField(deps.state.session.builderCatalog, 'ambiance', 'add')) return true;
+      if (builderField(deps.state.session.builderCatalog, 'ambiance', 'type')) return true;
       deps.updateStatus('Ambiance builder definitions are unavailable. Reconnect to update them.');
       deps.state.ui.mode = 'normal';
       deps.cancel();
@@ -160,7 +161,7 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
     fieldEditor.reset();
     deps.setReplaceTextOnNextType(false);
     deps.state.ui.mode = 'worldBuilderAmbianceList';
-    deps.announceMenuEntry('Ambiances', listEntries()[listNavigation.index].label);
+    deps.announceMenuEntry('Ambiances', listEntries()[listNavigation.index]?.label ?? 'No ambiances available.');
   }
 
   function reconcileWorld(): void {
@@ -221,23 +222,20 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
       updateStatus: deps.updateStatus, blip: deps.blip,
     });
     if (control.type === 'move') return;
-    else if (control.type === 'cancel') { returnToRoot(); deps.cancel(); }
+    else if (code === 'Escape') { returnToRoot(); deps.cancel(); }
     else if (control.type === 'select' && !adding) {
-      const selected = entries[listNavigation.index] as BuilderField | undefined;
-      let workflow = '';
-      if (selected?.executor) dispatchBuilderAction(selected.executor, '', deps, {
-        'builder.add': () => { workflow = 'add'; },
-      });
-      if (selected?.id === 'add' && workflow !== 'add') {
-        if (!selected.executor) dispatchBuilderAction(undefined, '', deps, {});
+      const selected = entries[listNavigation.index];
+      if ('action' in selected) {
+        dispatchBuilderAction(selected.action.executor, selected.action.id, deps, {
+          'builder.add': () => {
+            adding = true;
+            sendAmbiance({ type: 'ambiance_add' });
+          },
+        });
         return;
       }
-      const ambiance = workflow === 'add' ? undefined : ambiances[listNavigation.index - 1];
+      const ambiance = deps.state.world.ambiances.get(selected.id);
       if (ambiance) openActions(ambiance);
-      else {
-        adding = true;
-        sendAmbiance({ type: 'ambiance_add' });
-      }
     }
   }
 

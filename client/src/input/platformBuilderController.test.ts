@@ -24,6 +24,7 @@ function setup() {
   vi.spyOn(state.world, 'upsert').mockImplementation((kind, value) => put(kind, kind === 'platforms' ? projectFixture(value as import('../state/platformGeometry').Platform, state.session.builderCatalog, 'platform') : value));
   state.world.upsert('platforms', platform);
   const send = vi.fn();
+  const runContextAction = vi.fn();
   const updateStatus = vi.fn();
   const back = vi.fn();
   const openConfirmation = vi.fn();
@@ -38,7 +39,7 @@ function setup() {
       { isActive: () => active && state.ui.mode === 'effectSelect' });
   });
   const controller = createPlatformBuilderController({
-    state, send, updateStatus, openEnvironmentEffects, announceMenuEntry: vi.fn(),
+    state, send, runContextAction, updateStatus, openEnvironmentEffects, announceMenuEntry: vi.fn(),
     blip: vi.fn(), confirm: vi.fn(), cancel, applyTextInputEdit: vi.fn(),
     setReplaceTextOnNextType: vi.fn(), openOptionSelector, closeOptionSelector, openConfirmation,
   }, back);
@@ -49,10 +50,48 @@ function setup() {
     controller.handleActionResult({ ok: true, requestId: send.mock.lastCall![0].requestId, message: '', draft, fields });
     send.mockClear();
   }
-  return { controller, state, send, updateStatus, back, openConfirmation, openOptionSelector, closeOptionSelector, cancel, replyDraft, openEnvironmentEffects, stopEnvironmentEffects };
+  return { controller, state, send, runContextAction, updateStatus, back, openConfirmation, openOptionSelector, closeOptionSelector, cancel, replyDraft, openEnvironmentEffects, stopEnvironmentEffects };
 }
 
 describe('platform coordinate editing', () => {
+  it('dispatches an unfamiliar offered list action and keeps entities selectable after Add is removed', () => {
+    const { controller, state, runContextAction, updateStatus, send } = setup();
+    const catalog = state.session.builderCatalog;
+    const executor = { kind: 'interaction' as const, action: { id: 'platform.report', data: { scope: 'opaque' } } };
+    catalog.platform.unshift({ id: 'report', label: 'Platform report', tooltip: '', context: 'list', executor });
+    controller.openList();
+    controller.handleList('Enter', 'Enter');
+    expect(runContextAction).toHaveBeenCalledWith('report', executor);
+    expect(send).not.toHaveBeenCalled();
+
+    controller.handleList('ArrowDown', 'ArrowDown');
+    expect(updateStatus).toHaveBeenLastCalledWith('Add platform');
+    controller.handleList('ArrowDown', 'ArrowDown');
+    catalog.platform = catalog.platform.filter(row => row.context !== 'list');
+    controller.handleList('Enter', 'Enter');
+    expect(state.ui.mode).toBe('worldBuilderPlatformActions');
+    expect(send).not.toHaveBeenCalled();
+    controller.openList();
+    expect(state.ui.mode).toBe('worldBuilderPlatformList');
+  });
+
+  it.each([undefined, { kind: 'client', adapter: 'future.action' }] as const)(
+    'requires an explicit creation executor in a new platform draft (%j)', executor => {
+      const { controller, state, send, updateStatus, replyDraft } = setup();
+      const create = state.session.builderCatalog.platform.find(row => row.context === 'draft')!;
+      create.executor = executor;
+      create.valueType = undefined;
+      controller.openList();
+      controller.handleList('Enter', 'Enter');
+      replyDraft();
+      controller.handleActions('KeyC', 'c');
+      expect(updateStatus).toHaveBeenLastCalledWith('Create platform');
+      controller.handleActions('Enter', 'Enter');
+      expect(send).not.toHaveBeenCalled();
+      expect(updateStatus).toHaveBeenLastCalledWith('This action is unavailable.');
+    },
+  );
+
   it('edits newly projected booleans and text by metadata rather than field names', () => {
     const test = setup();
     test.controller.openList();
@@ -103,6 +142,7 @@ describe('platform coordinate editing', () => {
 
   it('keeps a new island in a draft until explicitly created and accepts signed coordinates', () => {
     const { controller, state, send, updateStatus, replyDraft } = setup();
+    state.session.builderCatalog.platform.find(row => row.id === 'add')!.id = 'start-draft';
     controller.openList();
     controller.handleList('Enter', 'Enter');
     replyDraft();

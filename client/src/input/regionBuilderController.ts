@@ -4,8 +4,9 @@ import { createFieldEditorSession } from './fieldEditorSession';
 import type { EffectEditorLease } from './effectEditor';
 import { createAuthoringRequests } from './authoringRequests';
 import { compareBuilderEntities } from './builderSort';
-import { builderCategoryPresent, builderField, builderRows, builderListEntry } from './builderDefinitions';
+import { builderCategoryPresent, builderField, builderListActions, builderRows, builderListEntry } from './builderDefinitions';
 import type { BuilderField } from '../state/builderCatalog';
+import type { BuilderListRow } from './builderDefinitions';
 import { describePropertyHelp, formatPropertyRow, formatPropertyValue, propertyOperation } from './propertyControls';
 import type { NamedRegion } from '../state/gameState';
 import type { RelativePropertyOperation } from '../network/protocol';
@@ -70,7 +71,7 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
         deps.cancel();
         return false;
       }
-      if (builderField(deps.state.session.builderCatalog, 'region', 'add') && builderRows(deps.state.session.builderCatalog, 'region', 'existing').length) return true;
+      if (builderRows(deps.state.session.builderCatalog, 'region', 'existing').length) return true;
       fieldEditor.reset();
       deps.state.ui.mode = 'normal';
       deps.updateStatus('Region builder definitions are unavailable. Reconnect to update them.');
@@ -117,9 +118,9 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
     listNavigation.reconcile(listEntries(), focusId);
   }
 
-  function listEntries() {
+  function listEntries(): BuilderListRow[] {
     return [
-      definition('add'),
+      ...builderListActions(deps.state.session.builderCatalog, 'region'),
       ...regions.map(builderListEntry),
     ];
   }
@@ -135,7 +136,7 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
     selectedId = null;
     deps.setReplaceTextOnNextType(false);
     deps.state.ui.mode = 'worldBuilderRegionList';
-    deps.announceMenuEntry('Regions', listEntries()[listNavigation.index].label);
+    deps.announceMenuEntry('Regions', listEntries()[listNavigation.index]?.label ?? 'No regions available.');
   }
 
   function reconcileWorld(): void {
@@ -179,27 +180,24 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
       updateStatus: deps.updateStatus, blip: deps.blip,
     });
     if (control.type === 'move') return;
-    else if (control.type === 'cancel') {
+    else if (code === 'Escape') {
       regionRequests.reset();
       adding = false;
       onBack();
       deps.cancel();
     } else if (control.type === 'select' && !adding) {
-      const selected = entries[listNavigation.index] as BuilderField | undefined;
-      let workflow = '';
-      if (selected?.executor) dispatchBuilderAction(selected.executor, '', deps, {
-        'builder.add': () => { workflow = 'add'; },
-      });
-      if (selected?.id === 'add' && workflow !== 'add') {
-        if (!selected.executor) dispatchBuilderAction(undefined, '', deps, {});
+      const selected = entries[listNavigation.index];
+      if ('action' in selected) {
+        dispatchBuilderAction(selected.action.executor, selected.action.id, deps, {
+          'builder.add': () => {
+            adding = true;
+            sendRegion({ type: 'region_add' });
+          },
+        });
         return;
       }
-      const region = workflow === 'add' ? undefined : regions[listNavigation.index - 1];
+      const region = deps.state.world.regions.get(selected.id);
       if (region) openActions(region);
-      else {
-        adding = true;
-        sendRegion({ type: 'region_add' });
-      }
     }
   }
 
