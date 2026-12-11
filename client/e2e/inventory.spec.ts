@@ -95,7 +95,8 @@ test('Enter and Shift+Enter use items on the square while H can use held items',
   expect(itemId).toBeTruthy();
 
   await page.keyboard.press('Shift+I');
-  await expect(status(page)).toContainText('whiteboard');
+  await expect(status(page)).toHaveText(/^\d+ items?\./);
+  await pressUntil(page, 'w', /^whiteboard, here/);
   await page.keyboard.press('Shift+F10');
   await expect(status(page)).toHaveText('Item actions. Use.');
   await page.keyboard.press('ArrowDown');

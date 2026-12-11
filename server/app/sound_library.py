@@ -5,8 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-from collections.abc import Callable, Mapping
-from copy import deepcopy
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -15,13 +14,10 @@ import os
 from pathlib import Path, PurePath
 import re
 import time
-from typing import TYPE_CHECKING, Any, Literal
-from types import MappingProxyType
+from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
-from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
-from .item_types import LegacySoundLink
 from .protocol_models.library import SoundLibraryRequest as SoundLibraryRequest
 from .protocol_models.library import (
     MAX_CHUNK_BYTES as MAX_CHUNK_BYTES,
@@ -33,7 +29,6 @@ from .protocol_models.library import (
 from .sound_sources import (
     MAX_PLAYLIST_BYTES,
     MAX_URL_LENGTH,
-    RECORDING_SUFFIXES,
     PlaylistEntry,
     SoundKind,
     SoundSourceError,
@@ -49,7 +44,7 @@ from .state_files import read_state_text, set_aside_unreadable, write_json_atomi
 LINK_PERMISSION = "world.sound.link"
 UPLOAD_PERMISSION = "world.sound.upload"
 if TYPE_CHECKING:
-    from .item_service import ItemService
+    pass
 
 DEFAULT_UPLOAD_BYTES = 25_000_000
 MAX_CATALOG_BYTES = 512_000
@@ -95,92 +90,6 @@ class SoundResource(BaseModel):
     mime: str | None = None
     # Percent; None is full volume, so saves of untouched sounds stay unchanged.
     volume: int | None = Field(default=None, ge=0, le=100)
-
-
-def normalize_item_sound_links(
-    items: list[dict], sounds: list[dict]
-) -> tuple[list[dict], list[dict]]:
-    """Register package-declared audio URLs without contacting their hosts."""
-    # Packet models import this module before the static item handlers are built.
-    from .item_type_handlers import ITEM_TYPE_HANDLERS
-
-    resources = {entry["id"]: SoundResource.model_validate(entry) for entry in sounds}
-    by_url = {
-        public_sound_url(resource.url): resource.id
-        for resource in resources.values()
-        if resource.source == "link" and resource.url
-    }
-    normalized = list(items)
-    for index, original in enumerate(items):
-        # Retired types, such as legacy elevators, still carry the shared fields.
-        handler = ITEM_TYPE_HANDLERS.get(original["type"])
-        declared = handler.legacy_sound_link if handler is not None else None
-        links = [declared] if declared is not None else []
-        links += [
-            link
-            for link in ITEM_SOUND_LINKS
-            if declared is None or link.parameter != declared.parameter
-        ]
-        for link in links:
-            normalized[index] = _link_item_sound(
-                normalized[index], link, resources, by_url
-            )
-    return normalized, [
-        resource.model_dump(exclude_none=True) for resource in resources.values()
-    ]
-
-
-def _item_title(suffix: str) -> Callable[[Mapping[str, Any]], str]:
-    return lambda item: f"{item.get('title') or item.get('type', 'Item')}{suffix}"
-
-
-# Every item's own sound fields; a type's declared link names its field instead.
-ITEM_SOUND_LINKS = (
-    LegacySoundLink("emitSound", "item", _item_title("")),
-    LegacySoundLink("useSound", "item", _item_title(", use sound")),
-)
-
-
-def _link_item_sound(
-    original: dict,
-    link: LegacySoundLink,
-    resources: dict[str, SoundResource],
-    by_url: dict[str, str],
-) -> dict:
-    """Point one item field at a link resource, registering it in `resources`."""
-    reference = str(original.get("params", {}).get(link.parameter, "")).strip()
-    if not reference or reference.startswith("sound:"):
-        return original
-    try:
-        url = public_sound_url(reference)
-    except SoundSourceError:
-        return original
-    identifier = by_url.get(url)
-    if identifier is None:
-        identifier = link.id_prefix + "-" + sha256(url.encode()).hexdigest()[:32]
-        if identifier in resources:
-            return original
-        resource = SoundResource(
-            id=identifier,
-            name=link.title(MappingProxyType(deepcopy(original)))[
-                :MAX_SOUND_NAME_LENGTH
-            ],
-            source="link",
-            kind="recording"
-            if urlsplit(url).path.lower().endswith(RECORDING_SUFFIXES)
-            else "stream",
-            url=url,
-        )
-        try:
-            SoundLibrary._validate_size({**resources, identifier: resource})
-        except SoundSourceError:
-            return original
-        resources[identifier] = resource
-        by_url[url] = identifier
-    return {
-        **original,
-        "params": {**original["params"], link.parameter: f"sound:{identifier}"},
-    }
 
 
 @dataclass
@@ -247,34 +156,6 @@ class SoundLibrary:
                     self.state_file = None
                     self.blob_dir = None
                     self._storage_unreadable = True
-
-    def migrate_item_sound_links(self, items: ItemService) -> None:
-        """Persist linked resources before replacing legacy item assignments."""
-        if self._storage_unreadable:
-            return
-        current = items.dump_state()
-        legacy = items.legacy_elevators
-        normalized, catalog = normalize_item_sound_links(
-            current + legacy, self.dump_state()
-        )
-        if normalized == current + legacy:
-            return
-        # A failure leaves the old URLs playable. A restart repeats this operation
-        # against stable resource IDs if only the catalog write completed.
-        try:
-            self._commit(
-                {entry["id"]: SoundResource.model_validate(entry) for entry in catalog}
-            )
-        except (OSError, SoundSourceError):
-            LOGGER.exception(
-                "Could not register legacy item sounds; keeping their URLs."
-            )
-            return
-        items.restore_state(normalized[: len(current)])
-        items.legacy_elevators = normalized[len(current) :]
-        # Elevator adoption saves both stores; saving here would drop them first.
-        if not items.legacy_elevators:
-            items.save_state()
 
     def dump_state(self) -> list[dict]:
         """Return authored source data for saves and checkpoints."""

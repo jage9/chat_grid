@@ -33,7 +33,6 @@ from app.protocol_models.spaces import (
     NamedRegion,
 )
 from app.world_restore import public_world
-from app.world_state import _checksums, _counts
 from .conftest import make_elevator, stop_at
 
 
@@ -752,114 +751,6 @@ def legacy_record(**params) -> dict:
             **params,
         },
     }
-
-
-def test_saved_elevator_items_become_world_builder_elevators(make_world, tmp_path):
-    path = tmp_path / "items.json"
-    path.write_text(json.dumps([legacy_record()]), encoding="utf-8")
-    server = make_world(state_file=path).server
-    assert "elevator-1" not in server.items
-    elevator = server.elevator_service.elevators["elevator-1"]
-    assert elevator.name == "Old lift"
-    assert [(s.x, s.y, s.z) for s in elevator.stops] == [
-        (10, 10, 0),
-        (10, 10, 40),
-        (10, 10, 80),
-    ]
-    assert elevator.landing.z == 40
-    assert (elevator.speed, elevator.doorOpenSeconds) == (12.5, 3)
-    assert (elevator.emitSound, elevator.emitVolume) == ("sounds/hum.ogg", 60)
-    assert json.loads(path.read_text(encoding="utf-8")) == []
-    stops = [s.id for s in elevator.stops]
-    again = make_world(state_file=path).server.elevator_service.elevators
-    assert [s.id for s in again["elevator-1"].stops] == stops
-
-
-def test_unconvertible_elevator_is_kept_and_reported_until_it_converts(
-    make_world, tmp_path
-):
-    path = tmp_path / "items.json"
-    clash = legacy_record()
-    clash["id"] = "elevator-2"
-    path.write_text(json.dumps([legacy_record(), clash]), encoding="utf-8")
-    server = make_world(state_file=path).server
-    assert list(server.elevator_service.elevators) == ["elevator-1"]
-    assert any("Old lift" in i and "could not" in i for i in _world_issues(server))
-    # The original record stays saved, and is reported again after a restart.
-    assert [r["id"] for r in json.loads(path.read_text("utf-8"))] == ["elevator-2"]
-    server = make_world(state_file=path).server
-    assert any("Old lift" in i and "could not" in i for i in _world_issues(server))
-
-    # Once the clash is gone it converts on the next start.
-    server.elevator_service.remove("elevator-1")
-    server.elevator_service.save_state()
-    server = make_world(state_file=path).server
-    assert list(server.elevator_service.elevators) == ["elevator-2"]
-    assert not any("could not" in issue for issue in _world_issues(server))
-    assert json.loads(path.read_text("utf-8")) == []
-
-
-def test_a_checkpoint_whose_elevator_cannot_convert_is_left_as_it_was(
-    make_world, tmp_path
-):
-    path = tmp_path / "items.json"
-    world = make_world(state_file=path)
-    make_elevator(world.server, x=10, y=10, heights=(0, 40))
-    store = world.server.world_store
-    checkpoint = store.capture("Before", "owner")
-    directory = store.root / checkpoint["id"]
-    items_file = directory / store.datasets["items"].filename
-    items = json.loads(items_file.read_text("utf-8")) + [legacy_record()]
-    items_file.write_text(json.dumps(items), encoding="utf-8")
-    manifest = json.loads((directory / "manifest.json").read_text("utf-8"))
-    data = {
-        name: json.loads((directory / store.datasets[name].filename).read_text("utf-8"))
-        for name in manifest["checksums"]
-    }
-    manifest["checksums"], manifest["counts"] = _checksums(data), _counts(data)
-    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    before = {f.name: f.read_bytes() for f in directory.iterdir()}
-
-    restarted = make_world(state_file=path).server
-    assert {f.name: f.read_bytes() for f in directory.iterdir()} == before
-    assert not (Path(restarted.world_store.root) / ".pre-migration").exists()
-    assert any(
-        "checkpoint Before" in issue and "Old lift" in issue
-        for issue in _world_issues(restarted)
-    )
-
-
-def test_checkpoint_with_elevator_items_restores_and_is_rewritten(make_world, tmp_path):
-    path = tmp_path / "items.json"
-    world = make_world(state_file=path)
-    store = world.server.world_store
-    checkpoint = store.capture("Before", "owner")
-    directory = store.root / checkpoint["id"]
-    manifest = json.loads((directory / "manifest.json").read_text("utf-8"))
-    items_file = directory / store.datasets["items"].filename
-    items = json.loads(items_file.read_text("utf-8")) + [legacy_record()]
-    items_file.write_text(json.dumps(items), encoding="utf-8")
-    (directory / "elevators.json").unlink()
-    data = {
-        name: json.loads((directory / store.datasets[name].filename).read_text("utf-8"))
-        for name in manifest["checksums"]
-        if name != "elevators"
-    }
-    manifest["checksums"], manifest["counts"] = _checksums(data), _counts(data)
-    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-
-    preview = store.preview(checkpoint["id"])
-    store.restore(checkpoint["id"], preview["worldRevision"], "owner")
-    assert "elevator-1" in world.server.elevator_service.elevators
-    assert "elevator-1" not in world.server.items
-
-    restarted = make_world(state_file=path).server.world_store
-    rewritten = json.loads((directory / "manifest.json").read_text("utf-8"))
-    assert "elevators" in rewritten["checksums"]
-    assert json.loads((directory / "elevators.json").read_text("utf-8"))[0]["id"] == (
-        "elevator-1"
-    )
-    assert (Path(restarted.root) / ".pre-migration" / checkpoint["id"]).is_dir()
 
 
 def test_stop_chooser_matches_the_shared_web_app_fixture(world):

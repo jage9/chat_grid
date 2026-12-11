@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
-from app.item_service import ItemService
 from app.models import ItemActionResultPacket
 
 from .conftest import World
@@ -65,39 +63,3 @@ async def test_only_its_editors_change_a_signs_text(world: World):
     assert not await edit_text(world, visitor, sign, "changed")
     assert await edit_text(world, owner, sign, "Welcome")
     assert sign.params["ruleVariables"][0]["initial"] == "Welcome"
-
-
-def test_saved_signs_load_as_the_sign_preset(tmp_path: Path):
-    own = {"id": "own", "when": {"kind": "used"}, "conditions": [], "actions": []}
-    state_file = tmp_path / "items.json"
-    state_file.write_text(
-        json.dumps(
-            [
-                {
-                    "id": "s1",
-                    "type": "sign",
-                    "title": "Notice",
-                    "x": 1,
-                    "y": 1,
-                    "z": 0,
-                    "createdBy": "owner",
-                    "createdAt": 1,
-                    "updatedAt": 1,
-                    "version": 4,
-                    "params": {
-                        "text": 'Open, "daily"',
-                        "description": "A wooden board.",
-                        "rules": [own],
-                    },
-                }
-            ]
-        ),
-        encoding="utf-8",
-    )
-    sign = ItemService(state_file=state_file).items["s1"]
-    assert (sign.type, sign.title, sign.version) == ("widget", "Notice", 4)
-    assert sign.params["description"] == "A wooden board."
-    assert sign.params["ruleVariables"][0]["name"] == "text"
-    assert sign.params["ruleVariables"][0]["initial"] == 'Open, "daily"'
-    assert [entry["id"] for entry in sign.params["rules"]][-1] == "own"
-    assert "text" not in sign.params

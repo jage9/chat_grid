@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from typing import cast
 from uuid import uuid4
@@ -14,6 +15,17 @@ from app.server import SignalingServer
 
 
 os.environ.setdefault("CHGRID_AUTH_SECRET", "test-secret")
+
+
+def assert_pin_is_private(payload: str, pin: str) -> None:
+    """Check public JSON for secrets independently of random IDs and revisions."""
+    assert "argon2" not in payload
+    without_opaque_values = re.sub(
+        r'"(?:[0-9a-f]{32}|[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"',
+        '"<opaque>"',
+        payload,
+    )
+    assert pin not in without_opaque_values
 
 
 @dataclass

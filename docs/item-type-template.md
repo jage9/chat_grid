@@ -130,23 +130,13 @@ Packages can also declare behavior needed before a runtime exists. A
 `hydrate(item, raw_params, geometry)` callback receives a staged item and a
 read-only mapping of its saved fields. Capability hydrators run in declaration
 order, then the authored hydrator runs. The grid publishes the replacement map
-only after every staged item validates. Radio uses this hook to interpret its
-old sound field names. After field hydration, a package can take responsibility
+only after every staged item validates. After field hydration, a package can take responsibility
 for the staged placement with `hydrate_placement(item, geometry)`. Other items
 use the ordinary resting-position recovery.
 
 Checkpoint validation uses the same placement owner against the staged
 platforms. A package that supplies `hydrate_placement` must check its complete
 support requirements there.
-
-Every item's `emitSound` and `useSound` URLs are registered this way, named
-after the item. A package with historical public sound URLs may declare `LEGACY_SOUND_LINK`
-as a `LegacySoundLink(parameter, id_prefix, title)`. The parameter identifies
-an existing sound field. The synchronous title callback receives an isolated
-saved item. Startup and checkpoint restore reuse matching catalog URLs, and
-new resources use the package prefix and a hash of the canonical URL. Startup
-saves the catalog before replacing the historical field. A declared link
-replaces the shared naming for its own field.
 
 `INSPECT_PROPERTIES` puts named readouts in order after the standard system
 rows. A package with editable rectangular dimensions sets `VARIABLE_BOUNDS`.

@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { deleteItem, login, pressUntil, status, chatLine, step, trackAudio, watch, type Watched, test } from './grid';
+import { deleteItem, login, pressUntil, status, chatLine, step, trackAudio, watch, type Watched, test, position, walkTo } from './grid';
 
 /** Reads the player's square with C, as a player would, waiting for a fresh readout. */
 async function square(page: Page, app: Watched) {
@@ -35,6 +35,10 @@ test('movement, discovery, item sound through layer toggles and deletion, restor
   await login(mover);
   await login(listener, 'helper');
 
+  const moverStart = position(moverApp);
+  const listenerStart = position(listenerApp);
+  await Promise.all([walkTo(mover, moverApp, { x: 8, y: 8 }), walkTo(listener, listenerApp, { x: 8, y: 8 })]);
+
   const [x, y, z] = (await square(mover, moverApp)).split(', ').map(Number);
   await step(mover, moverApp, 'ArrowRight');
   const moved = await square(mover, moverApp);
@@ -44,7 +48,7 @@ test('movement, discovery, item sound through layer toggles and deletion, restor
   const speechCount = (await moverApp.spoken()).length;
   await step(mover, moverApp, 'ArrowLeft');
   await step(mover, moverApp, 'ArrowRight');
-  await expect.poll(async () => (await moverApp.spoken()).slice(speechCount)).toContain('clock');
+  await expect.poll(async () => (await moverApp.spoken()).slice(speechCount).some(text => /\bclock\b/.test(text))).toBe(true);
   await expect(chatLine(mover)).toHaveText(placed);
   await mover.keyboard.press('i');
   await expect(status(mover)).toContainText('clock, here');
@@ -65,6 +69,7 @@ test('movement, discovery, item sound through layer toggles and deletion, restor
 
   await reconnect(mover);
   expect(await square(mover, moverApp)).toBe(moved);
+  await Promise.all([walkTo(mover, moverApp, moverStart), walkTo(listener, listenerApp, listenerStart)]);
   expect(moverApp.errors).toEqual([]);
   expect(listenerApp.errors).toEqual([]);
 });
@@ -77,13 +82,16 @@ test('repeated movement, overlapping item sounds and reconnects leave no audio p
   const playing = await trackAudio(listener);
   await login(player);
   await login(listener, 'helper');
+  const playerStart = position(playerApp);
+  const listenerStart = position(listenerApp);
+  await Promise.all([walkTo(player, playerApp, { x: 9, y: 8 }), walkTo(listener, listenerApp, { x: 9, y: 8 })]);
   // The Switch preset announces each use, which the listener counts below.
   await player.keyboard.press('Shift+A');
   await expect(status(player)).toContainText('Add item.');
   await pressUntil(player, 's', 'Switch, preset.');
   await player.keyboard.press('Enter');
   await expect(chatLine(player)).toHaveText(/^You placed Switch/);
-  const widgetSquare = await square(player, playerApp);
+  const widgetSquare = position(playerApp);
   await step(player, playerApp, 'ArrowRight');
   await addItem(player, 'c', 'clock');
   await step(player, playerApp, 'ArrowLeft');
@@ -92,7 +100,7 @@ test('repeated movement, overlapping item sounds and reconnects leave no audio p
   for (let cycle = 0; cycle < 3; cycle++) {
     await step(player, playerApp, 'ArrowRight');
     await step(player, playerApp, 'ArrowLeft');
-    expect(await square(player, playerApp)).toBe(widgetSquare);
+    expect(position(playerApp)).toEqual(widgetSquare);
     // The widget has a short use cooldown, so a use right after the last may be refused.
     await expect(async () => {
       await player.keyboard.press('Enter');
@@ -106,6 +114,7 @@ test('repeated movement, overlapping item sounds and reconnects leave no audio p
   await step(player, playerApp, 'ArrowRight');
   await deleteItem(player, 'clock');
   await expect.poll(playing, { timeout: 10_000 }).toBe(0);
+  await Promise.all([walkTo(player, playerApp, playerStart), walkTo(listener, listenerApp, listenerStart)]);
   expect(playerApp.errors).toEqual([]);
   expect(listenerApp.errors).toEqual([]);
 });

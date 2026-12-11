@@ -5,8 +5,6 @@ from __future__ import annotations
 import pytest
 
 from app.item_rules.registry import RULE_KINDS
-from app.legacy_items import upgrade_legacy_item
-from app.protocol_models.items import PersistedWorldItem
 from app.world_readouts import _world_issues
 from .conftest import World
 from .test_item_rules import chat, place, rule, say, use
@@ -104,67 +102,3 @@ def test_both_operands_offer_the_same_inserts():
     assert fields["subject"]["variables"] and fields["value"]["variables"]
     assert fields["compare_as"]["options"] == ["automatic", "text", "number"]
     assert "operand" not in fields and "name" not in fields
-
-
-def test_saved_variable_and_value_modes_convert(world: World):
-    owner = world.join("Owner", x=20, y=20)
-    item = world.server.item_service.default_item(owner, "widget")
-    old_variable = {
-        "kind": "variable",
-        "args": {
-            "operand": "variable",
-            "name": "n",
-            "comparison": "less",
-            "value": "5",
-        },
-    }
-    oldest = {"kind": "variable", "args": {"name": "player", "value": "Rock"}}
-    old_value = {
-        "kind": "variable",
-        "args": {
-            "operand": "value",
-            "subject": "{result}",
-            "value": "1",
-            "compare_as": "number",
-        },
-    }
-    record = PersistedWorldItem.model_validate(
-        {
-            **item.model_dump(),
-            "params": {
-                **item.params,
-                "ruleVariables": VARIABLES,
-                "rules": [
-                    {
-                        **rule([{**say("x"), "conditions": [old_value]}]),
-                        "conditions": [old_variable, oldest],
-                        "authorId": owner.user_id,
-                    }
-                ],
-            },
-        }
-    )
-    upgraded = upgrade_legacy_item(record).params["rules"][0]
-    assert [c["args"] for c in upgraded["conditions"]] == [
-        {
-            "subject": "{var:n}",
-            "comparison": "less",
-            "value": "5",
-            "compare_as": "automatic",
-            "case_sensitive": True,
-        },
-        {
-            "subject": "{var:player}",
-            "comparison": "equals",
-            "value": "Rock",
-            "compare_as": "automatic",
-            "case_sensitive": True,
-        },
-    ]
-    assert upgraded["actions"][0]["conditions"][0]["args"] == {
-        "subject": "{result}",
-        "comparison": "equals",
-        "value": "1",
-        "compare_as": "number",
-        "case_sensitive": True,
-    }

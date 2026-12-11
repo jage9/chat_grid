@@ -241,8 +241,7 @@ def _world_issues(server: SignalingServer) -> list[str]:
             issues.append(f"{region.name}, named region: no platform {support}.")
     return [
         *issues,
-        *server.elevator_service.issues(server.item_service.legacy_elevators),
-        *server.world_store.migration_issues,
+        *server.elevator_service.issues(),
         *server.item_runtime.rules.issues(),
         *resource_issues(server),
     ]
