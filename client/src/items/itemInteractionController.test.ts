@@ -1,8 +1,7 @@
-import type { SelectionContext } from './itemSelection';
 import type { ItemSelection } from './itemSelection';
 import { describe, expect, it, vi } from 'vitest';
 import type { WorldItem } from '../state/gameState';
-import { InterfaceState, type GameMode } from '../state/interfaceState';
+import { InterfaceState } from '../state/interfaceState';
 import { createItemInteractionController } from './itemInteractionController';
 import { createItemPropertyEditor } from './itemPropertyEditor';
 import type { ItemAction } from './itemActionRequests';
@@ -129,33 +128,22 @@ describe('item interaction controller', () => {
     expect(deps.onBeginProperties).toHaveBeenCalledTimes(2);
   });
 
-  it('uses held items and directs held item management to Inventory', () => {
-    const contexts: Array<{
-      context: Exclude<SelectionContext, null>;
-      expectedMode: GameMode;
-      onSelect?: (fixture: ReturnType<typeof createFixture>) => void;
-    }> = [
-      { context: 'use', expectedMode: 'normal', onSelect: ({ deps }) => expect(deps.useItem).toHaveBeenCalledWith(expect.objectContaining({ id: 'held' })) },
-      { context: 'secondaryUse', expectedMode: 'normal', onSelect: ({ deps }) => expect(deps.secondaryUseItem).toHaveBeenCalledWith(expect.objectContaining({ id: 'held' })) },
-      ...(['edit', 'inspect', 'manage'] as const).map(context => ({
-        context, expectedMode: 'normal' as const,
-        onSelect: ({ deps }: ReturnType<typeof createFixture>) => {
-          expect(deps.updateStatus).toHaveBeenLastCalledWith('Manage held items from Inventory.');
-          expect(deps.state.selection.selectedItemId).toBeNull();
-        },
-      })),
-    ];
+  it.each(['use', 'secondaryUse', 'edit', 'inspect', 'manage'] as const)(
+    'refuses %s when the selected item is picked up after the list opens', context => {
+      const { controller, deps, ground } = createFixture();
+      const secondGround = item('second-ground');
+      deps.state.world.items.set(secondGround.id, secondGround);
+      controller.beginItemSelection(context, [ground, secondGround]);
+      deps.state.world.items.set(ground.id, { ...ground, carrierId: PLAYER_ID });
+      controller.handleSelectItemModeInput('Enter', 'Enter');
 
-    for (const { context, expectedMode, onSelect } of contexts) {
-      const fixture = createFixture();
-      fixture.controller.beginItemSelection(context, [fixture.held, fixture.ground]);
-
-      expect(fixture.deps.announceMenuEntry).toHaveBeenLastCalledWith('Select item', `${ITEM_TITLE}, held`);
-      fixture.controller.handleSelectItemModeInput('Enter', 'Enter');
-      expect(fixture.deps.state.ui.mode).toBe(expectedMode);
-      onSelect?.(fixture);
-    }
-  });
+      expect(deps.updateStatus).toHaveBeenLastCalledWith('Use H for held items.');
+      expect(deps.state.ui.mode).toBe('normal');
+      expect(deps.state.selection.selectedItemId).toBeNull();
+      expect(deps.useItem).not.toHaveBeenCalled();
+      expect(deps.secondaryUseItem).not.toHaveBeenCalled();
+    },
+  );
 
   it('announces pickup and drop labels while matching initials against the base item label', () => {
     const fixture = createFixture();
@@ -173,17 +161,11 @@ describe('item interaction controller', () => {
     expect(fixture.deps.pickupDropItem).toHaveBeenLastCalledWith(fixture.held);
   });
 
-  it('acts on the selected second held item without selecting the first or a ground item', () => {
+  it('drops the selected second held item without picking up a ground item', () => {
     const fixture = createFixture();
     const secondHeld = item('second-held', PLAYER_ID);
     fixture.deps.state.world.items.set(secondHeld.id, secondHeld);
     const candidates = [fixture.held, secondHeld, fixture.ground];
-
-    fixture.controller.beginItemSelection('use', candidates);
-    fixture.controller.handleSelectItemModeInput('ArrowDown', 'ArrowDown');
-    expect(fixture.deps.updateStatus).toHaveBeenLastCalledWith(`${ITEM_TITLE}, held`);
-    fixture.controller.handleSelectItemModeInput('Enter', 'Enter');
-    expect(fixture.deps.useItem).toHaveBeenCalledWith(secondHeld);
 
     fixture.controller.beginItemSelection('pickupDrop', candidates);
     fixture.controller.handleSelectItemModeInput('ArrowDown', 'ArrowDown');

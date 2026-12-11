@@ -81,8 +81,8 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - `Hand to user`: Select an eligible nearby user to receive a held item without changing ownership.
 - `Transfer ownership`: Change an item’s owner without moving it or changing who holds it.
 - `Space` in item management menu: Read tooltip/help for the selected action
-- `Enter`: Use item
-- `Shift+Enter`: Secondary item action
+- `Enter`: Use an item on your square, a nearby door, or an elevator. Use `H` to open a held item's actions.
+- `Shift+Enter`: Choose the secondary action for an item on your square, a nearby door, or an elevator.
 - **Sign**: Press Enter to read the sign to yourself. Its owner or a user with edit-all permission can change **Text** under `O`. Walking onto the sign announces its title without reading its text.
 - **Whiteboard**: Enter or **Read messages** in the item menu opens the list and reads its first row. Up and Down read one row at a time. Enter on a message offers **Replace message** and **Erase message**. Replace opens the existing text for editing. Erase asks for confirmation and defaults to No. When the board holds fewer than 20 messages, the last row is **Add message**. Shift+Enter is a shortcut to add. Escape backs out.
 - For an elevator, `Enter` on a stop square calls or starts opening it, enters or exits only after the door is fully open, and has no boarding effect while the door is opening or closing. Inside, `Enter` acts on the car and `Shift+Enter` reports its status.

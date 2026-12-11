@@ -209,8 +209,8 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       const context = selection.selectionContext;
       deps.state.ui.mode = 'normal';
       selection.clearCandidates();
-      if (selected.carrierId && (context === 'manage' || context === 'edit' || context === 'inspect')) {
-        deps.updateStatus('Manage held items from Inventory.');
+      if (selected.carrierId != null && context !== 'pickupDrop') {
+        deps.updateStatus('Use H for held items.');
         deps.sfxUiCancel();
         return;
       }

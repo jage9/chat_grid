@@ -123,11 +123,11 @@
         },
         {
           "keys": "Enter",
-          "description": "Use item"
+          "description": "Use an item on your square, a door, or an elevator. Press H for held items."
         },
         {
           "keys": "Shift+Enter",
-          "description": "Secondary item action"
+          "description": "Secondary action for an item on your square, a door, or an elevator."
         },
         {
           "keys": "Shift+W",
