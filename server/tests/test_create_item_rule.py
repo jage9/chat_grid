@@ -42,21 +42,20 @@ def held(world: World, client):
 
 
 def assert_acquisitions(world: World, recipient, count: int) -> None:
-    """Check one private pickup cue per committed inventory acquisition."""
-    for client in world.server.clients.values():
-        cues = [
-            packet
-            for packet in world.transport.packets_of_type(client, WorldSoundPacket)
-            if packet.sound == "/sounds/item_pickup.ogg"
-        ]
-        assert len(cues) == (count if client.id == recipient.id else 0)
-        for cue in cues:
-            assert cue.actorId == recipient.id and cue.localFeedback is True
-            assert (cue.x, cue.y, cue.z) == (
-                recipient.x,
-                recipient.y,
-                recipient.z,
-            )
+    """Check one world pickup cue per committed inventory acquisition."""
+    cues = [
+        packet
+        for packet in world.transport.packets_of_type(recipient, WorldSoundPacket)
+        if packet.sound == "/sounds/item_pickup.ogg"
+    ]
+    assert len(cues) == count
+    for cue in cues:
+        assert cue.actorId == recipient.id and cue.localFeedback is True
+        assert (cue.x, cue.y, cue.z) == (
+            recipient.x,
+            recipient.y,
+            recipient.z,
+        )
 
 
 async def test_issued_copies_belong_to_the_player_and_overflow_to_their_feet(
@@ -67,11 +66,19 @@ async def test_issued_copies_belong_to_the_player_and_overflow_to_their_feet(
     world.server.max_carried_items = 3
     issuer, ticket, dispenser = setup(world, quantity=2, after=[say("Enjoy.", "actor")])
     player = world.join("Player", permissions=USER, x=10, y=10)
+    listener = world.join("Listener", x=11, y=10)
 
     await use(world, player, dispenser)
     copies = held(world, player)
     assert len(copies) == 2 and "You received 2 Ticket." in chat(world, player)
     assert_acquisitions(world, player, 1)
+    nearby_cues = [
+        packet
+        for packet in world.transport.packets_of_type(listener, WorldSoundPacket)
+        if packet.sound == "/sounds/item_pickup.ogg"
+    ]
+    assert len(nearby_cues) == 1
+    assert nearby_cues[0].actorId == player.id
     for copy in copies:
         assert copy.id != ticket.id and copy.createdBy == player.user_id
         assert copy.sourceId == ticket.id and copy.title == "Ticket"

@@ -627,7 +627,7 @@ describe('item action results', () => {
     expect(state.ui.mode).toBe('normal');
   });
 
-  it('plays the private pickup sound and records the pickup result without a second cue', async () => {
+  it('plays local pickup feedback and records the result without a second cue', async () => {
     const { handler, playSample, pushChatMessage, audioUiConfirm, audioUiCancel } = setupRemoteMovement();
     const sound = '/sounds/item_pickup.ogg';
     await handler(incomingMessageSchema.parse({

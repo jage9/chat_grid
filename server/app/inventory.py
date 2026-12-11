@@ -819,9 +819,8 @@ class Inventory:
     # Commit.
 
     async def play_acquisition_sound(self, recipient: ClientConnection) -> None:
-        """Send the default cue only to the recipient of a committed acquisition."""
-        await self.runtime.delivery.send(
-            recipient,
+        """Emit the pickup cue from the recipient through the world sound pipeline."""
+        await self.runtime.delivery.broadcast(
             WorldSoundPacket(
                 type="world_sound",
                 sound="/sounds/item_pickup.ogg",
@@ -840,7 +839,7 @@ class Inventory:
         """Commit a plan whole, then clean up, save and publish; or change nothing.
 
         `notify` hears the plan's notes once it is committed. Any acquisition
-        cue goes to its recipient. Returns why the plan could not be committed.
+        cue originates at the recipient. Returns why the plan could not be committed.
         """
         try:
             added, changed, removed, moved = self._commit(plan)

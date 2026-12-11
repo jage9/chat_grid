@@ -26,7 +26,7 @@ Duplicate here is available to users with item creation permission for every gro
 
 ## Stacks
 
-The receiving player hears one pickup sound when an operation adds items to their inventory. It applies to pickups, handoffs, rewards, exchanges, and moves into inventory, including stack merges. A batch that fills inventory and places the remaining items on the ground still plays once.
+A pickup sound plays from the receiving player's position when an operation adds items to their inventory. The player and nearby listeners hear it through the same acoustics as footsteps. It applies to pickups, handoffs, rewards, exchanges, and moves into inventory, including stack merges. A batch that fills inventory and places the remaining items on the ground still plays once.
 
 Carryable items have a **Stackable** setting, off by default. Pianos don't, because each one owns its own recording, which units of a stack couldn't share. A stackable item holds a quantity of identical units, such as tickets, and counts as one carrying slot and one owned item however many units it holds. Lists, held-item readouts, chat and the delete confirmation name a stack of several as its title and quantity, such as "Ticket, 5", and Inspect has a **Quantity** row.
 
