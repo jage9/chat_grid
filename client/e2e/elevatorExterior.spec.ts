@@ -37,8 +37,8 @@ test('the elevator sound picker sets and clears an outside emitted sound', async
   await expect(status(page)).toContainText('99');
   expect(saved().emitVolume).toBe(cabinVolume);
 
-  await page.keyboard.press('Home');
-  await pressUntil(page, 'o', /^Outside emitted sound/);
+  await page.keyboard.press('ArrowUp');
+  await expect(status(page)).toHaveText(/^Outside emitted sound/);
   await page.keyboard.press('Enter');
   await expect(status(page)).toContainText('Clock tick');
   await pressUntil(page, 'n', 'None');
