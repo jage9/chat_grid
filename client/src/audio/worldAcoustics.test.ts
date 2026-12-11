@@ -10,6 +10,20 @@ const source = (id: string): WorldAcousticsMessage['upserts'][number] => ({
 });
 
 describe('continuous grid acoustic deltas', () => {
+  it('retains precise incline pose across source deltas and clears it on flat-ground context or reset', () => {
+    const store = new WorldAcousticStore();
+    const message = { type: 'world_acoustics', reset: false, upserts: [], removedIds: [] };
+    store.apply(worldAcousticsSchema.parse({ ...message, listenerContext: { position: { x: 2.5, y: 3.2, z: -0.5 } } }));
+    expect(store.listenerPosition).toEqual({ x: 2.5, y: 3.2, z: -0.5 });
+    store.apply(worldAcousticsSchema.parse(message));
+    expect(store.listenerPosition?.z).toBe(-0.5);
+    store.apply(worldAcousticsSchema.parse({ ...message, listenerContext: {} }));
+    expect(store.listenerPosition).toBeNull();
+    store.apply(worldAcousticsSchema.parse({ ...message, listenerContext: { position: { x: 0, y: 0, z: 1.5 } } }));
+    store.apply(worldAcousticsSchema.parse({ ...message, reset: true }));
+    expect(store.listenerPosition).toBeNull();
+    expect(worldAcousticsSchema.safeParse({ ...message, listenerContext: { position: { x: 0, y: 0, z: Infinity } } }).success).toBe(false);
+  });
   it('keeps each receipt clock while unrelated sources are changed', () => {
     let time = 0;
     const store = new WorldAcousticStore(() => time);

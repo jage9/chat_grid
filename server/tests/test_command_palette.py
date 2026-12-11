@@ -339,6 +339,6 @@ def test_landmark_commands_are_offered_once_a_structure_exists(world):
         ids(world, actor)
     )
     world.server.region_service.regions["hall"] = NamedRegion(
-        id="hall", name="Hall", floorZ=40, startX=0, startY=0, endX=3, endY=3
+        id="hall", name="Hall", startZ=40, endZ=40, startX=0, startY=0, endX=3, endY=3
     )
     assert {"listLandmarks", "locateNearestLandmark"} <= ids(world, actor)

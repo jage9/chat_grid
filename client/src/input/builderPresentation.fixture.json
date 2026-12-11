@@ -6,12 +6,12 @@
   },
   {
     "kind": "region",
-    "entity": {"id":"region","name":"Studio","startX":1,"startY":2,"endX":3,"endY":4,"floorZ":-2},
-    "listEntry": {"id":"region","label":"Studio, 1, 2 to 3, 4, elevation -2","tooltip":"Edit the name and boundaries announced for this area."}
+    "entity": {"id":"region","name":"Studio","startX":1,"startY":2,"startZ":-2,"endX":3,"endY":4,"endZ":5},
+    "listEntry": {"id":"region","label":"Studio, 1, 2 to 3, 4, elevation -2 to 5","tooltip":"Edit the name and boundaries announced for this area."}
   },
   {
     "kind": "ambiance",
-    "entity": {"id":"ambiance","name":"Courtyard","soundId":"rain","startX":1,"startY":2,"endX":3,"endY":4,"floorZ":40},
+    "entity": {"id":"ambiance","name":"Courtyard","soundId":"rain","startX":1,"startY":2,"startZ":40,"endX":3,"endY":4,"endZ":40},
     "listEntry": {"id":"ambiance","label":"Courtyard, 1, 2 to 3, 4, elevation 40","tooltip":"Edit this region's sound, boundaries, volume and effects."}
   },
   {

@@ -78,7 +78,7 @@ async def test_membership_follows_commits_once_before_fanout_and_includes_bounda
         "test", ["movement", "enter", "exit", "region_membership"], record
     )
     region = NamedRegion(
-        id="room", name="Room", floorZ=0, startX=10, startY=10, endX=11, endY=11
+        id="room", name="Room", startZ=0, endZ=0, startX=10, startY=10, endX=11, endY=11
     )
     server.region_service.restore_state([region.model_dump()])
     await server.delivery.broadcast(
@@ -119,7 +119,7 @@ async def test_region_edits_and_removal_refresh_current_memberships(world):
 
     server.world_events.subscribe("test", ["enter", "exit"], record)
     region = NamedRegion(
-        id="room", name="Room", floorZ=0, startX=10, startY=10, endX=11, endY=11
+        id="room", name="Room", startZ=0, endZ=0, startX=10, startY=10, endX=11, endY=11
     )
     server.region_service.restore_state([region.model_dump()])
     await server.delivery.broadcast(
@@ -137,7 +137,7 @@ async def test_restore_clears_once_then_keeps_corrected_position_baselines(world
     server = world.server
     actor = world.join("Actor", x=10, y=10)
     region = NamedRegion(
-        id="room", name="Room", floorZ=0, startX=0, startY=0, endX=40, endY=40
+        id="room", name="Room", startZ=0, endZ=0, startX=0, startY=0, endX=40, endY=40
     )
     server.region_service.restore_state([region.model_dump()])
     await server.delivery.broadcast(
@@ -213,7 +213,8 @@ async def test_failed_restore_recovers_movement_membership_and_proximity(
     region = NamedRegion(
         id="room",
         name="Room",
-        floorZ=actor.z,
+        startZ=actor.z,
+        endZ=actor.z,
         startX=actor.x,
         endX=actor.x,
         startY=actor.y,
@@ -309,7 +310,7 @@ async def test_disconnect_releases_session_and_final_exits_once(world):
     server = world.server
     actor = world.join("Actor", x=10, y=10)
     region = NamedRegion(
-        id="room", name="Room", floorZ=0, startX=10, startY=10, endX=11, endY=11
+        id="room", name="Room", startZ=0, endZ=0, startX=10, startY=10, endX=11, endY=11
     )
     server.region_service.restore_state([region.model_dump()])
     await server.runtime_events.connected(actor)

@@ -251,9 +251,9 @@ describe('runDisconnectFlow', () => {
     const harness = setupHarness();
     const { state } = harness;
     state.session.setConnected(true);
-    const area = { name: 'Hall', floorZ: 0, startX: 0, startY: 0, endX: 4, endY: 4 };
+    const area = { name: 'Hall', startZ: 0, endZ: 0, startX: 0, startY: 0, endX: 4, endY: 4 };
     state.world.upsert('regions', { id: 'hall', ...area });
-    state.world.upsert('travelators', { id: 'belt', ...area, name: 'Belt', endY: 0 });
+    state.world.upsert('travelators', { id: 'belt', ...area, floorZ: 0, name: 'Belt', endY: 0 });
     state.world.upsert('platforms', { id: 'floor', name: 'Floor', startX: 0, startY: 0, endX: 9, endY: 0, z: 0, teleportable: true });
     state.world.upsert('inclines', { id: 'stairs', name: 'Stairs', startX: 0, startY: 0, startZ: 0, direction: 'east', length: 10, heightChangeTenths: 5, travelTimeMs: 200 });
     runDisconnectFlow(harness.deps);

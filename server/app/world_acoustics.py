@@ -16,7 +16,7 @@ from .acoustic_environments import (
     region_environment,
     environment_event,
 )
-from .acoustic_zones import floor_acoustic_zone_id
+from .acoustic_zones import acoustic_point, floor_acoustic_zone_id
 from .client import ClientConnection
 from .protocol_models.builder import (
     AmbianceRemovePacket,
@@ -40,6 +40,7 @@ from .protocol_models.audio import (
     WorldAcousticSource,
     WorldAcousticsPacket,
     AudioListenerContext,
+    AudioListenerPosition,
 )
 from .protocol_models.spaces import (
     ElevatorPositionPacket,
@@ -47,7 +48,6 @@ from .protocol_models.spaces import (
     WallStructure,
 )
 from .spatial_volumes import Bounds, SpatialVolumes
-from .voice_acoustics import acoustic_point
 from .world_audio_sources import (
     WorldAudioCatalog,
     WorldAudioSource,
@@ -231,15 +231,14 @@ class WorldAcoustics:
         self.serialized_count = 0
         self.environment_bounds: tuple[Bounds, ...] = ()
         self._environment_ids: dict[AcousticPoint, str | None] = {}
-        self._listener_environments: dict[str, str | None] = {}
+        self._listener_contexts: dict[str, AudioListenerContext] = {}
 
     def _index_listener(self, listener: ClientConnection) -> None:
         self.listeners[listener.id] = listener
+        position = self.server.incline_service.spatial_position(listener)
         self.listener_index.upsert(
             listener.id,
-            Bounds(
-                listener.x, listener.y, listener.z, listener.x, listener.y, listener.z
-            ),
+            Bounds(*position, *position),
         )
 
     def _load(self) -> None:
@@ -274,7 +273,7 @@ class WorldAcoustics:
         for named_region in self.server.region_service.regions.values():
             self.environments.upsert(region_environment(named_region))
         self._environment_ids.clear()
-        self._listener_environments.clear()
+        self._listener_contexts.clear()
         self.walls = {
             identity: wall.model_copy(deep=True)
             for identity, wall in self.server.structure_service.structures.items()
@@ -300,7 +299,7 @@ class WorldAcoustics:
         carrier = self.listeners.get(source.carrier_id) if source.carrier_id else None
         if carrier is None:
             return source
-        point = acoustic_point(carrier)
+        point = acoustic_point(carrier, self.server.incline_service)
         return replace(
             source,
             bounds=Bounds(point.x, point.y, point.z, point.x, point.y, point.z),
@@ -317,7 +316,9 @@ class WorldAcoustics:
         """Do not discard an existing timeline because its current gain is zero."""
         return (
             self._active_listener(client)
-            and self.item_source(item).admission_point(acoustic_point(client))
+            and self.item_source(item).admission_point(
+                acoustic_point(client, self.server.incline_service)
+            )
             is not None
         )
 
@@ -330,7 +331,10 @@ class WorldAcoustics:
                 expanded(source.bounds, source.radius)
             )
             if self._active_listener(listener)
-            and source.admission_point(acoustic_point(listener)) is not None
+            and source.admission_point(
+                acoustic_point(listener, self.server.incline_service)
+            )
+            is not None
         ]
 
     def item_has_listener(self, item: WorldItem) -> bool:
@@ -338,7 +342,9 @@ class WorldAcoustics:
         source = self.item_source(item)
         return any(
             self._active_listener(self.listeners[identity])
-            and source.admission_point(acoustic_point(self.listeners[identity]))
+            and source.admission_point(
+                acoustic_point(self.listeners[identity], self.server.incline_service)
+            )
             is not None
             for identity in self.listener_index.intersecting(
                 expanded(source.bounds, source.radius)
@@ -376,7 +382,7 @@ class WorldAcoustics:
     def _peer_sources(self, peer: ClientConnection) -> tuple[WorldAudioSource, ...]:
         if not peer.riding_travelator_id:
             return ()
-        point = acoustic_point(peer)
+        point = acoustic_point(peer, self.server.incline_service)
         return (
             WorldAudioSource(
                 travelator_source_id(peer.id),
@@ -434,7 +440,7 @@ class WorldAcoustics:
 
     def _mark_listener_sources(self, listener: ClientConnection) -> None:
         # Keep the old subscriptions in scope so movement can withdraw their plans.
-        position = listener.x, listener.y, listener.z
+        position = self.server.incline_service.spatial_position(listener)
         identities = set(self.entries.get(listener.id, ()))
         identities.update(self.catalog.volumes.at(*position))
         private = self.private_sources.get(listener.id)
@@ -610,8 +616,8 @@ class WorldAcoustics:
         return WorldAcousticsPacket(
             upserts=[],
             removedIds=[identity],
-            listenerContext=AudioListenerContext(
-                environmentId=self._environment_id(acoustic_point(listener))
+            listenerContext=self._listener_context(
+                listener, acoustic_point(listener, self.server.incline_service)
             ),
         )
 
@@ -625,7 +631,7 @@ class WorldAcoustics:
         self.dirty.pop(identity, None)
         self.listeners.pop(identity, None)
         self.listener_index.remove(identity)
-        self._listener_environments.pop(identity, None)
+        self._listener_contexts.pop(identity, None)
 
     def project(
         self,
@@ -656,13 +662,10 @@ class WorldAcoustics:
         private_sources = private.sources if private is not None else {}
         upserts = []
         removed = []
-        point = acoustic_point(listener)
-        listener_environment = self._environment_id(point)
-        context_changed = (
-            listener.id not in self._listener_environments
-            or self._listener_environments[listener.id] != listener_environment
-        )
-        self._listener_environments[listener.id] = listener_environment
+        point = acoustic_point(listener, self.server.incline_service)
+        context = self._listener_context(listener, point)
+        context_changed = self._listener_contexts.get(listener.id) != context
+        self._listener_contexts[listener.id] = context
         for identity in sorted(identities):
             source = private_sources.get(identity) or self.catalog.sources.get(identity)
             position = source.admission_point(point) if source else None
@@ -723,7 +726,17 @@ class WorldAcoustics:
             reset=reset,
             upserts=upserts,
             removedIds=removed,
-            listenerContext=AudioListenerContext(environmentId=listener_environment),
+            listenerContext=context,
+        )
+
+    def _listener_context(
+        self, listener: ClientConnection, point: AcousticPoint
+    ) -> AudioListenerContext:
+        position = None
+        if (point.x, point.y, point.z) != (listener.x, listener.y, listener.z):
+            position = AudioListenerPosition(x=point.x, y=point.y, z=point.z)
+        return AudioListenerContext(
+            environmentId=self._environment_id(point), position=position
         )
 
     def prepare_route(
@@ -766,7 +779,7 @@ class WorldAcoustics:
             candidates = self.catalog.volumes.intersecting(path_bounds(samples[0], end))
         self.dirty.setdefault(listener.id, {}).update(dict.fromkeys(candidates, True))
         route = self.routes[listener.id]
-        point = acoustic_point(listener)
+        point = acoustic_point(listener, self.server.incline_service)
         prepared = sorted(
             identity
             for identity in candidates

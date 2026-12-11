@@ -135,7 +135,8 @@ async def test_older_environment_delivery_does_not_restore_previous_coverage(
     space = NamedRegion(
         id="space",
         name="Space",
-        floorZ=0,
+        startZ=0,
+        endZ=0,
         startX=0,
         startY=0,
         endX=1,

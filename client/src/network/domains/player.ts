@@ -43,7 +43,7 @@ export const teleportTargetResultSchema = z.object({
 });
 
 export const worldReadoutEntrySchema = z.object({
-  id: z.string(), label: z.string(), x: z.number().int(), y: z.number().int(), z: z.number().int(),
+  id: z.string(), label: z.string(), x: z.number().finite(), y: z.number().finite(), z: z.number().finite(),
   location: z.string(), direction: z.string(), carrying: z.string(), presence: z.string().optional(), landmark: z.string().optional(), editable: z.boolean().optional(), parent: z.string().optional(), description: z.string(),
 });
 

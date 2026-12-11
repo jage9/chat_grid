@@ -4,36 +4,39 @@ import { builderProjectionSchema } from '../../state/builderCatalog';
 import { effectStageSchema } from './audio';
 import { actionMetadataSchema } from './common';
 
+const coordinate = z.number().int().min(-1_000_000).max(1_000_000);
+const volumeBoundsShape = {
+  startX: coordinate, startY: coordinate, startZ: coordinate,
+  endX: coordinate, endY: coordinate, endZ: coordinate,
+};
+const orderedVolume = (bounds: { startX: number; startY: number; startZ: number; endX: number; endY: number; endZ: number }) =>
+  bounds.startX <= bounds.endX && bounds.startY <= bounds.endY && bounds.startZ <= bounds.endZ;
+
 export const ambianceRegionSchema = z.object({
   effects: z.array(effectStageSchema).optional(),
   id: z.string(),
   name: z.string().min(1),
   soundId: z.string().min(1),
-  floorZ: z.number().int(),
-  startX: z.number().int(),
-  startY: z.number().int(),
-  endX: z.number().int(),
-  endY: z.number().int(),
+  ...volumeBoundsShape,
   volume: z.number().int().min(0).max(100),
   fadeDistance: z.number().finite().nonnegative(),
   listEntry: actionMetadataSchema.nullish(),
-});
+}).refine(orderedVolume, 'Volume endpoints must be ordered.');
 
 export const namedRegionSchema = z.object({
   id: z.string(),
   name: z.string().min(1),
-  floorZ: z.number().int(),
-  startX: z.number().int(),
-  startY: z.number().int(),
-  endX: z.number().int(),
-  endY: z.number().int(),
+  ...volumeBoundsShape,
   effects: z.array(effectStageSchema).optional(),
   environmentPriority: z.number().int().min(-1000).max(1000).optional(),
   editor: builderProjectionSchema.optional(),
   listEntry: actionMetadataSchema.nullish(),
-});
+}).refine(orderedVolume, 'Volume endpoints must be ordered.');
 
-export const travelatorSchema = namedRegionSchema.extend({
+export const travelatorSchema = z.object({
+  id: z.string(), name: z.string().min(1), floorZ: z.number().int(),
+  startX: z.number().int(), startY: z.number().int(), endX: z.number().int(), endY: z.number().int(),
+  listEntry: actionMetadataSchema.nullish(),
   secondsPerSquare: z.number().finite().positive().optional(),
 });
 

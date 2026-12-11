@@ -29,7 +29,14 @@ async def test_who_and_where_choose_the_readers_once_each(
 ):
     world.server.region_service._store_region(
         NamedRegion(
-            id="hall", name="Hall", floorZ=0, startX=0, startY=0, endX=40, endY=20
+            id="hall",
+            name="Hall",
+            startZ=0,
+            endZ=0,
+            startX=0,
+            startY=0,
+            endX=40,
+            endY=20,
         )
     )
     actor = world.join("Actor", x=20, y=20)

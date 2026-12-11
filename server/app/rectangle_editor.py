@@ -66,11 +66,11 @@ def project(
                 row["confirmation"] += (
                     " People on it move to 0, 0, 0, or the lowest corner of the first remaining platform."
                 )
-        if kind == "region" and key in {"startX", "startY"}:
+        if kind == "region" and key in {"startX", "startY", "startZ"}:
             row["range"]["max"] = values["end" + key[-1]]
-        elif kind == "region" and key in {"endX", "endY"}:
+        elif kind == "region" and key in {"endX", "endY", "endZ"}:
             row["range"]["min"] = values["start" + key[-1]]
-        elif key in {"slideX", "slideY"}:
+        elif key in {"slideX", "slideY", "slideZ"}:
             start, end = values["start" + key[-1]], values["end" + key[-1]]
             row["value"] = start
             row["displayValue"] = f"{start} to {end}"
@@ -113,7 +113,7 @@ def set_field(
     if operation is not None:
         value = resolve_adjustment(row.get("value"), row, operation)
     validate_field_value(row, value, error=StructureError)
-    if field in {"slideX", "slideY"}:
+    if field in {"slideX", "slideY", "slideZ"}:
         axis = field[-1]
         start, end = getattr(entity, "start" + axis), getattr(entity, "end" + axis)
         return {

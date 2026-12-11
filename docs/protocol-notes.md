@@ -305,14 +305,15 @@ This is a behavior guide for packet semantics beyond raw schemas.
 
 ## Ambiance regions
 
-- `welcome.ambiances` contains server-owned inclusive rectangles: `id`, `name`, `soundId`, `floorZ`, `startX`, `startY`, `endX`, `endY`, `volume`, `fadeDistance`.
+- `welcome.ambiances` and `welcome.regions` contain server-owned inclusive volumes with ordered `startX`, `startY`, `startZ`, `endX`, `endY`, and `endZ`. Older saves and checkpoints migrate `floorZ` to both Z endpoints at load time. Each ambiance has a stable `ambiance:<id>` acoustic anchor and fades from the nearest point on its volume.
 - `welcome.worldConfig.ambianceTypes` contains the server-discovered `{id, title, url}` sound catalog.
 - `welcome.worldConfig.soundLibrary`, `world_restored.soundLibrary`, and `sound_library_update.sounds` carry the grid's public resource catalog. Client playback resolves a `sound:<id>` reference through that catalog. Direct existing sound URLs still play through their usual path. A removed or missing asset resolves silently and its assigned field appears in World issues.
 - `sound_library` requests one ordered list for a picker or applies one source management action. A matching `sound_library_result` contains effective link and upload capabilities and any source-specific controls. The grid checks the current role again when applying the action. `replace_all` checks the replacement against every affected sound field before applying changes.
 - `begin_upload` returns an upload ID and permitted chunk size. Send each base64 `upload_chunk` using that ID and wait for its acknowledgement before the next chunk. `finish_upload` verifies the audio or playlist and publishes a resource. A `begin_upload` with `soundId` replaces that uploaded resource and keeps its current name when `name` is omitted; `replace_link` likewise keeps the link's name and kind when only `url` is sent. A client may abandon staged bytes with `cancel_upload`. Bytes have a configurable 25 MB default limit and uploaded recordings use immutable media URLs with HTTP range support.
 - `ambiance_add` creates a default one-square region at the caller's position; its name is Ambiance, the first configured sound is selected, volume is 25, and Fade distance is 5.
-- `builder_authoring` with `kind: "ambiance"` accepts the selected field and its observed revision. The grid resolves sound, volume, fade, name and rectangle edits. `ambiance_delete` takes the ID and revision shown at confirmation.
-- Every mutation requires `world.structure.edit`. Bounds, minimum area, sound selection, and numeric/name validation are server-owned. Overlap is allowed.
+- `builder_authoring` with `kind: "ambiance"` accepts the selected field and its observed revision. The grid resolves sound, volume, fade, name, endpoint and slide edits. `ambiance_delete` takes the ID and revision shown at confirmation.
+- Every mutation requires `world.structure.edit`. Bounds, sound selection, and numeric/name validation are server-owned. Overlap is allowed.
+- `world_acoustics.listenerContext.position`, when present, supplies the exact listener geometry for fractional climb steps. A replacement context without `position` clears it. Movement packets still use integer grid squares.
 - Accepted mutations broadcast `ambiance_upsert` with the complete `ambiance`, or `ambiance_remove` with `ambianceId`, before sending the caller the correlated `builder_authoring_result` for a field edit or `ambiance_action_result` for creation and deletion (`ok`, `action`, `message`, optional `ambianceId`).
 
 ## Wall doors
@@ -578,7 +579,7 @@ Read-only world descriptions are requested when their UI opens using
 `world_readout` with a correlated request ID and kind `location`, `users`, `items`,
 `people`, `held`, `worldIssues` or `landmarks`. The grid checks Builder access when the issues report opens and returns current incline landing, teleporter destination and named-region elevation warnings in `issues`, or an empty-state or permission message in `text`. Other results contain canonical text or ordered identity/position
 entries with location, relative direction and carrying descriptions. Region
-names are ordered by area, then case-folded name and stable ID, before the
+names are ordered by inclusive volume, then case-folded name and stable ID, before the
 platform name. `locate_result.target.description` uses the same formatter.
 `landmarks` entries list every platform, named region, ambiance, wall, door, travelator,
 incline and elevator nearest first from the requester, by three-dimensional distance to

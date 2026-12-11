@@ -1302,13 +1302,34 @@ async def test_a_new_elevator_stop_takes_the_smallest_region_name(world):
     regions = world.server.region_service
     for region in (
         NamedRegion(
-            id="hall", name="Hall", floorZ=20, startX=0, startY=0, endX=30, endY=30
+            id="hall",
+            name="Hall",
+            startZ=20,
+            endZ=20,
+            startX=0,
+            startY=0,
+            endX=30,
+            endY=30,
         ),
         NamedRegion(
-            id="desk", name="Front desk", floorZ=20, startX=4, startY=4, endX=6, endY=6
+            id="desk",
+            name="Front desk",
+            startZ=20,
+            endZ=20,
+            startX=4,
+            startY=4,
+            endX=6,
+            endY=6,
         ),
         NamedRegion(
-            id="below", name="Basement", floorZ=0, startX=0, startY=0, endX=9, endY=9
+            id="below",
+            name="Basement",
+            startZ=0,
+            endZ=0,
+            startX=0,
+            startY=0,
+            endX=9,
+            endY=9,
         ),
     ):
         regions.regions[region.id] = region

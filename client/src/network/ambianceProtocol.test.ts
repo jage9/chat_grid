@@ -5,7 +5,7 @@ import { createOnMessageHandler } from './messageHandlers';
 import { incomingMessageSchema } from './protocol';
 
 const ambiance: AmbianceRegion = {
-  id: 'forest-region', name: 'Garden', soundId: 'forest', floorZ: 0,
+  id: 'forest-region', name: 'Garden', soundId: 'forest', startZ: 0, endZ: 0,
   startX: 4, startY: 4, endX: 8, endY: 8, volume: 25, fadeDistance: 3,
 };
 

@@ -88,10 +88,19 @@ class WorldAcousticSource(VoiceAcousticSource):
     acousticZoneId: str
 
 
+class AudioListenerPosition(BaseModel):
+    """Precise geometry on a fractional step, separate from the movement cell."""
+
+    x: FiniteFloat
+    y: FiniteFloat
+    z: FiniteFloat
+
+
 class AudioListenerContext(BaseModel):
-    """Presence of this wrapper replaces context; an omitted inner ID clears it."""
+    """Presence replaces context, clearing any omitted ID or precise pose."""
 
     environmentId: str | None = None
+    position: AudioListenerPosition | None = None
 
 
 class WorldAcousticsPacket(BasePacket):

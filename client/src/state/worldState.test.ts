@@ -22,7 +22,7 @@ describe('committed browser world state', () => {
       expect(state.platforms.has('ground')).toBe(true);
     });
     const stop = state.subscribe(observe);
-    state.replaceSnapshot({ items: [item('new')], regions: [{ id: 'room', name: 'Room', floorZ: 0, startX: 0, startY: 0, endX: 4, endY: 4 }] }, 'restore');
+    state.replaceSnapshot({ items: [item('new')], regions: [{ id: 'room', name: 'Room', startZ: 0, endZ: 0, startX: 0, startY: 0, endX: 4, endY: 4 }] }, 'restore');
     expect(observe).toHaveBeenCalledOnce();
     stop();
     state.clear();
@@ -33,7 +33,7 @@ describe('committed browser world state', () => {
   it('starts a renewed session without stale peers or omitted geometry', () => {
     const state = new WorldState();
     state.upsert('peers', { id: 'stale', nickname: 'Old session', x: 0, y: 0, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' });
-    state.upsert('regions', { id: 'stale', name: 'Old grid', floorZ: 0, startX: 0, startY: 0, endX: 4, endY: 4 });
+    state.upsert('regions', { id: 'stale', name: 'Old grid', startZ: 0, endZ: 0, startX: 0, startY: 0, endX: 4, endY: 4 });
     state.replaceSnapshot({ items: [item()] }, 'welcome');
     expect(state.peers.size).toBe(0);
     expect(state.regions.size).toBe(0);

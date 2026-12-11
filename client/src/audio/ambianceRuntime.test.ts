@@ -3,7 +3,6 @@ import type { AudioEngine, SpatialAudioPosition } from './audioEngine';
 import {
   AmbianceRuntime,
   getAmbianceNearestPoint,
-  isAmbianceOnListenerFloor,
   resolveAmbianceSpatialResolution,
 } from './ambianceRuntime';
 import type { AmbianceRegion } from '../state/gameState';
@@ -113,7 +112,7 @@ function region(overrides: Partial<AmbianceRegion> = {}): AmbianceRegion {
     id: 'region-a',
     name: 'Water',
     soundId: 'water',
-    floorZ: 0,
+    startZ: 0, endZ: 0,
     startX: 2,
     startY: 2,
     endX: 4,
@@ -138,18 +137,27 @@ function makeAudio(context: FakeAudioContext): AudioEngine {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('ambiance rectangle geometry', () => {
-  it('lets cabin listeners approach a region vertically within its fade distance', () => {
+describe('ambiance volume geometry', () => {
+  it('clamps all three volume axes and fades above and below fractional heights', () => {
+    const volume = region({ startZ: -2, endZ: 8 });
+    const inside = listener({ z: 3.5 });
+    expect(resolveAmbianceSpatialResolution(volume, inside)).toMatchObject({ inside: true, distance: 0, falloff: 1, source: { x: 3, y: 3, z: 3.5 } });
+    for (const z of [-3.5, 9.5]) {
+      const outside = listener({ z });
+      expect(resolveAmbianceSpatialResolution(volume, outside)).toMatchObject({ inside: false, distance: 1.5, falloff: 0.390625 });
+    }
+    expect(getAmbianceNearestPoint(volume, listener({ x: 7, y: 1, z: 9.5 }))).toEqual({ x: 4, y: 2, z: 8 });
+  });
+  it('fades flat volumes above and below their elevation for every listener', () => {
     const water = region();
     for (const z of [-2, 2]) {
       const rider = listener({ z, acousticZoneId: 'elevator:car' });
-      expect(isAmbianceOnListenerFloor(water, rider)).toBe(true);
       const resolved = resolveAmbianceSpatialResolution(water, rider)!;
       expect(resolved.inside).toBe(false);
       expect(resolved.distance).toBe(2);
       expect(resolved.falloff).toBe(0.25);
       expect(resolved.source.z).toBe(0);
-      expect(isAmbianceOnListenerFloor(water, listener({ z, acousticZoneId: 'floor:2' }))).toBe(false);
+      expect(resolveAmbianceSpatialResolution(water, listener({ z, acousticZoneId: `floor:${z}` }))).toEqual(resolved);
     }
     expect(resolveAmbianceSpatialResolution(water, listener({ z: 5, acousticZoneId: 'elevator:car' }))!.falloff).toBe(0);
   });
@@ -169,7 +177,7 @@ describe('ambiance rectangle geometry', () => {
     const item = region({ startX: 10, startY: 10, endX: 14, endY: 14, fadeDistance: 4 });
     const resolved = resolveAmbianceSpatialResolution(item, listener({ x: 8, y: 12 }))!;
 
-    expect(getAmbianceNearestPoint(item, listener({ x: 8, y: 12 }))).toEqual({ x: 10, y: 12 });
+    expect(getAmbianceNearestPoint(item, listener({ x: 8, y: 12 }))).toEqual({ x: 10, y: 12, z: 0 });
     expect(resolved.distance).toBe(2);
     expect(resolved.falloff).toBe(0.25);
     expect(resolved.source.x).toBe(10);
@@ -184,6 +192,63 @@ describe('ambiance rectangle geometry', () => {
 });
 
 describe('AmbianceRuntime', () => {
+  it.each([
+    { startZ: 0, endZ: 0, z: -1.5, sourceZ: 0 },
+    { startZ: 0, endZ: 0, z: 1.5, sourceZ: 0 },
+    { startZ: -2, endZ: 8, z: -3.5, sourceZ: -2 },
+    { startZ: -2, endZ: 8, z: 9.5, sourceZ: 8 },
+  ])('plays the nearest volume point with vertical fade at $z for $startZ–$endZ', ({ startZ, endZ, z, sourceZ }) => {
+    const context = new FakeAudioContext();
+    const media = installMedia().media;
+    const acoustic = vi.fn(() => ({ gain: 0.4, lowpassHz: 900 }));
+    const runtime = new AmbianceRuntime(makeAudio(context), acoustic);
+    runtime.setTypes([{ id: 'water', title: 'Water', url: '/sounds/water.ogg' }]);
+    const volume = region({ startZ, endZ });
+    const position = listener({ z, acousticZoneId: `floor:${Math.floor(z)}` });
+    runtime.update([volume], position, true);
+    expect(media).toHaveLength(1);
+    expect(acoustic).toHaveBeenLastCalledWith(
+      expect.objectContaining({ z: sourceZ, acousticAnchorId: 'ambiance:region-a' }), position,
+    );
+    expect((context.gains[0] as unknown as { gain: FakeParam }).gain.value).toBeCloseTo(0.078125);
+    acoustic.mockReturnValue({ gain: 0, lowpassHz: 20 });
+    runtime.update([volume], position, true);
+    expect((context.gains[0] as unknown as { gain: FakeParam }).gain.value).toBe(0);
+    expect(media).toHaveLength(1);
+    runtime.cleanup();
+  });
+  it('uses the exact incline pose for flat volumes even across the integer player elevation', () => {
+    const context = new FakeAudioContext();
+    installMedia();
+    const acoustic = vi.fn(() => ({ gain: 1, lowpassHz: 20_000 }));
+    const runtime = new AmbianceRuntime(makeAudio(context), acoustic);
+    runtime.setTypes([{ id: 'water', title: 'Water', url: '/sounds/water.ogg' }]);
+    runtime.update([region()], listener({ z: 1 }), true, null, { x: 2.5, y: 3, z: 0.5 });
+    expect(acoustic).toHaveBeenLastCalledWith(expect.objectContaining({ x: 2.5, z: 0 }), expect.objectContaining({ x: 2.5, z: 0.5 }));
+    expect((context.gains[0] as unknown as { gain: FakeParam }).gain.value).toBeCloseTo(0.3828125);
+    runtime.cleanup();
+  });
+  it.each([0, 40])('keeps one source and playhead across vertical movement and edits to a volume ending at %s', async (endZ) => {
+    const context = new FakeAudioContext();
+    const media = installMedia().media;
+    const acoustic = vi.fn(() => ({ gain: 1, lowpassHz: 20_000 }));
+    const runtime = new AmbianceRuntime(makeAudio(context), acoustic);
+    runtime.setTypes([{ id: 'water', title: 'Water', url: '/sounds/water.ogg' }]);
+    const volume = region({ startZ: 0, endZ });
+    runtime.update([volume], listener(), true);
+    await Promise.resolve();
+    for (const z of endZ === 0 ? [-1.5, 0.5, 1.5] : [5.5, 20, 40]) runtime.update([volume], listener({ z }), true);
+    runtime.update([{ ...volume, endZ: endZ + 5 }], listener({ z: endZ + 4.5 }), true);
+    expect(media).toHaveLength(1);
+    expect(media[0].play).toHaveBeenCalledOnce();
+    expect(media[0].pause).not.toHaveBeenCalled();
+    expect(context.panners).toHaveLength(1);
+    expect(acoustic).toHaveBeenLastCalledWith(expect.objectContaining({ z: endZ + 4.5, acousticAnchorId: 'ambiance:region-a' }), expect.objectContaining({ z: endZ + 4.5 }));
+    acoustic.mockReturnValue({ gain: 0, lowpassHz: 20 });
+    runtime.update([volume], listener({ z: endZ / 2 }), true);
+    expect((context.gains[0] as unknown as { gain: FakeParam }).gain.value).toBe(0);
+    runtime.cleanup();
+  });
   it('smooths movement and fades to silence before releasing an out-of-range loop', () => {
     const context = new FakeAudioContext();
     const media = installMedia().media;
@@ -281,7 +346,7 @@ describe('AmbianceRuntime', () => {
     runtime.cleanup();
   });
 
-  it('stops and releases same-floor sources on a layer toggle or floor change', async () => {
+  it('fades and releases distant sources vertically and stops them on a layer toggle', async () => {
     const context = new FakeAudioContext();
     const audio = makeAudio(context);
     const mediaInstall = installMedia();
@@ -290,6 +355,9 @@ describe('AmbianceRuntime', () => {
     runtime.update([region()], listener(), true);
     await Promise.resolve();
     await Promise.resolve();
+    runtime.update([region()], listener({ z: 40, acousticZoneId: 'floor:40' }), true);
+    expect(mediaInstall.media[0].pause).not.toHaveBeenCalled();
+    context.currentTime = SPATIAL_TIME_CONSTANT_SECONDS * 6;
     runtime.update([region()], listener({ z: 40, acousticZoneId: 'floor:40' }), true);
     expect(mediaInstall.media[0].pause).toHaveBeenCalledOnce();
     expect(context.panners[0].disconnect).toHaveBeenCalledOnce();

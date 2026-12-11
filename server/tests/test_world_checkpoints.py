@@ -402,13 +402,14 @@ def test_checkpoint_restores_all_authored_datasets_and_generation_survives_resta
         [{**wall.model_dump(), "doorPins": {"door": "$argon2id$private-verifier"}}]
     )
     regions.regions["region"] = NamedRegion(
-        id="region", name="Studio", floorZ=0, startX=1, startY=1, endX=8, endY=8
+        id="region", name="Studio", startZ=0, endZ=0, startX=1, startY=1, endX=8, endY=8
     )
     ambiances.ambiances["amb"] = AmbianceRegion(
         id="amb",
         name="Waves",
         soundId="missing",
-        floorZ=0,
+        startZ=0,
+        endZ=6,
         startX=1,
         startY=1,
         endX=8,
@@ -436,6 +437,7 @@ def test_checkpoint_restores_all_authored_datasets_and_generation_survives_resta
     assert items.items[piano.id].carrierId is None
     assert structures.door_pins["door"] == "$argon2id$private-verifier"
     assert regions.regions["region"].name == "Studio"
+    assert ambiances.ambiances["amb"].endZ == 6
     assert items.dataset(PIANO_SONGS).songs == {"item:recording": {"notes": []}}
     items.items[piano.id].title = "Restored piano"
     store.save()
@@ -446,6 +448,32 @@ def test_checkpoint_restores_all_authored_datasets_and_generation_survives_resta
     assert reloaded.active_state_file() != path
 
 
+def test_checkpoint_restores_legacy_region_elevations_as_single_planes(tmp_path):
+    path = tmp_path / "items.json"
+    store, *_ = create_store(path)
+    identity = store.capture("Old regions", "builder")["id"]
+    directory = store.root / identity
+    manifest_path = directory / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    bounds = dict(floorZ=-4, startX=1, startY=1, endX=2, endY=2)
+    for dataset, value in (
+        ("regions", {"id": "room", "name": "Room", **bounds}),
+        ("ambiances", {"id": "wind", "name": "Wind", "soundId": "wind", **bounds}),
+    ):
+        records = [value]
+        (directory / f"{dataset}.json").write_text(
+            json.dumps(records), encoding="utf-8"
+        )
+        manifest["counts"][dataset] = 1
+        manifest["checksums"][dataset] = storage._digest(records)
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    store, _, _, ambiances, regions = create_store(path)
+    preview = store.preview(identity)
+    store.restore(identity, preview["worldRevision"], "builder")
+    assert regions.regions["room"].startZ == regions.regions["room"].endZ == -4
+    assert ambiances.ambiances["wind"].startZ == ambiances.ambiances["wind"].endZ == -4
+
+
 def test_stale_preview_and_corrupt_checkpoint_preserve_live_world(tmp_path):
     """A stale or corrupt candidate cannot publish a generation."""
 
@@ -453,7 +481,7 @@ def test_stale_preview_and_corrupt_checkpoint_preserve_live_world(tmp_path):
     checkpoint = store.capture("Empty", "builder")
     preview = store.preview(checkpoint["id"])
     regions.regions["new"] = NamedRegion(
-        id="new", name="New", floorZ=0, startX=1, startY=1, endX=2, endY=2
+        id="new", name="New", startZ=0, endZ=0, startX=1, startY=1, endX=2, endY=2
     )
     with pytest.raises(CheckpointError, match=r"World changed\. Preview again\."):
         store.restore(checkpoint["id"], preview["worldRevision"], "builder")
@@ -478,7 +506,7 @@ def test_restore_write_failure_keeps_previous_live_generation(
     store, _, _, _, regions = create_store(path)
     checkpoint = store.capture("Empty", "builder")
     regions.regions["new"] = NamedRegion(
-        id="new", name="New", floorZ=0, startX=1, startY=1, endX=2, endY=2
+        id="new", name="New", startZ=0, endZ=0, startX=1, startY=1, endX=2, endY=2
     )
     store.save()
     preview = store.preview(checkpoint["id"])
@@ -637,7 +665,7 @@ def test_pointer_sync_failure_after_replace_applies_selected_complete_world(
     store, _, _, _, regions = create_store(path)
     checkpoint = store.capture("Empty", "builder")
     regions.regions["new"] = NamedRegion(
-        id="new", name="New", floorZ=0, startX=1, startY=1, endX=2, endY=2
+        id="new", name="New", startZ=0, endZ=0, startX=1, startY=1, endX=2, endY=2
     )
     store.save()
     preview = store.preview(checkpoint["id"])

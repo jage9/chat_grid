@@ -38,7 +38,8 @@ def setup_world(make_world):
         world.server.region_service.regions[key] = NamedRegion(
             id=key,
             name=name,
-            floorZ=0,
+            startZ=0,
+            endZ=0,
             startX=0,
             startY=0,
             endX=end,
@@ -125,7 +126,7 @@ async def test_unfinished_destinations_and_regions_survive_platform_deletion_and
     platform = server.platform_service.mutate(
         None, dict(name="Landing", startX=4, startY=4, endX=4, endY=4, z=15)
     )
-    bounds = dict(startX=4, startY=4, endX=4, endY=4, floorZ=15)
+    bounds = dict(startX=4, startY=4, endX=4, endY=4, startZ=15, endZ=15)
     region = NamedRegion(id="roof", name="Roof", **bounds)
     server.region_service.restore_state([region.model_dump()])
     ambiance = AmbianceRegion(id="wind", name="Wind", soundId="city", **bounds)
@@ -162,7 +163,7 @@ async def test_unfinished_destinations_and_regions_survive_platform_deletion_and
     preview = server.world_store.preview(checkpoint["id"])
     server.world_store.restore(checkpoint["id"], preview["worldRevision"], actor.id)
     assert (await query(world, actor, "worldIssues")).issues == warnings
-    assert server.ambiance_service.ambiances[ambiance.id].floorZ == 15
+    assert server.ambiance_service.ambiances[ambiance.id].startZ == 15
 
 
 async def test_lists_include_users_and_ground_items_on_other_elevations(world):

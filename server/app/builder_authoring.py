@@ -108,7 +108,12 @@ def project(
             slide=entity.startY if horizontal else entity.startX,
         )
     elif isinstance(entity, AmbianceRegion):
-        values.update(type=entity.soundId, slideX=entity.startX, slideY=entity.startY)
+        values.update(
+            type=entity.soundId,
+            slideX=entity.startX,
+            slideY=entity.startY,
+            slideZ=entity.startZ,
+        )
     result = []
     for row in _catalog(services, kind):
         key = row["id"]
@@ -174,12 +179,8 @@ def project(
         elif isinstance(entity, AmbianceRegion):
             if key == "effects":
                 row["displayValue"] = str(len(entity.effects))
-            elif key in {"slideX", "slideY"}:
-                first, last = (
-                    (entity.startX, entity.endX)
-                    if key == "slideX"
-                    else (entity.startY, entity.endY)
-                )
+            elif key in {"slideX", "slideY", "slideZ"}:
+                first, last = values["start" + key[-1]], values["end" + key[-1]]
                 row["range"] = {
                     "min": -COORDINATE_LIMIT,
                     "max": COORDINATE_LIMIT - (last - first),
@@ -187,9 +188,9 @@ def project(
                     "anchor": 0,
                 }
                 row["displayValue"] = f"{first} to {last}"
-            elif key in {"startX", "startY"}:
+            elif key in {"startX", "startY", "startZ"}:
                 row["range"]["max"] = values["end" + key[-1]]
-            elif key in {"endX", "endY"}:
+            elif key in {"endX", "endY", "endZ"}:
                 row["range"]["min"] = values["start" + key[-1]]
         result.append(row)
     return result
@@ -262,12 +263,19 @@ def _set_ambiance(
     services: BuilderServices, entity: AmbianceRegion, key: str, value: object
 ) -> AmbianceRegion:
     service = services.ambiance_service
-    edges = {"startX": "west", "endX": "east", "startY": "south", "endY": "north"}
+    edges = {
+        "startX": "west",
+        "endX": "east",
+        "startY": "south",
+        "endY": "north",
+        "startZ": "bottom",
+        "endZ": "top",
+    }
     if key in edges:
         return service.set_ambiance_edge(
             entity.id, edge=edges[key], coordinate=int(cast(int, value))
         )
-    if key in {"slideX", "slideY"}:
+    if key in {"slideX", "slideY", "slideZ"}:
         return service.slide_ambiance_to(
             entity.id, axis=key[-1].lower(), coordinate=int(cast(int, value))
         )
@@ -277,7 +285,6 @@ def _set_ambiance(
         sound_id=cast(str, value) if key == "type" else None,
         volume=int(cast(int, value)) if key == "volume" else None,
         fade_distance=cast(float, value) if key == "fadeDistance" else None,
-        floor_z=int(cast(int, value)) if key == "floorZ" else None,
     )
 
 

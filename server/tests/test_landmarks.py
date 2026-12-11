@@ -16,7 +16,7 @@ from .conftest import make_elevator
 
 def region(identity: str, name: str, x0: int, y0: int, x1: int, y1: int, z: int = 0):
     return NamedRegion(
-        id=identity, name=name, floorZ=z, startX=x0, startY=y0, endX=x1, endY=y1
+        id=identity, name=name, startZ=z, endZ=z, startX=x0, startY=y0, endX=x1, endY=y1
     )
 
 

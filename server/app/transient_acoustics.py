@@ -19,7 +19,7 @@ from .protocol_models.audio import (
 )
 from .protocol_models.session import UserLeftPacket, WelcomePacket, WorldRestoredPacket
 from .spatial_volumes import Bounds
-from .voice_acoustics import acoustic_point
+from .acoustic_zones import acoustic_point
 from .world_audio_sources import (
     WorldAudioSource,
     item_source_bounds,
@@ -129,7 +129,12 @@ class TransientAcoustics:
                 if isinstance(event, WorldSoundPacket) and event.doorOrientation
                 else source
             )
-            if placement.admission_point(acoustic_point(client)) is not None:
+            if (
+                placement.admission_point(
+                    acoustic_point(client, self.server.incline_service)
+                )
+                is not None
+            ):
                 result.append(client)
         return result
 
@@ -161,7 +166,7 @@ class TransientAcoustics:
                         source_point
                     ),
                     "listenerEnvironmentId": self.server.world_acoustics.environment_id(
-                        acoustic_point(client)
+                        acoustic_point(client, self.server.incline_service)
                     ),
                 }
             )
@@ -179,7 +184,7 @@ class TransientAcoustics:
             event.playbackId
         )
         if existing is not None:
-            listener = acoustic_point(client)
+            listener = acoustic_point(client, self.server.incline_service)
             source = existing.source
             position = source.admission_point(listener)
             if position is None:
@@ -192,7 +197,9 @@ class TransientAcoustics:
             )
         if len(session.pending) + len(session.active) >= MAX_ISSUED:
             if (
-                self._source(client, event).admission_point(acoustic_point(client))
+                self._source(client, event).admission_point(
+                    acoustic_point(client, self.server.incline_service)
+                )
                 is None
             ):
                 return None
@@ -200,7 +207,7 @@ class TransientAcoustics:
                 update={"acousticAdmission": "denied", "acousticPlan": None}
             )
         source = self._source(client, event)
-        listener = acoustic_point(client)
+        listener = acoustic_point(client, self.server.incline_service)
         position = source.admission_point(listener)
         if position is None:
             return None

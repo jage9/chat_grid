@@ -25,8 +25,10 @@ export function projectFixture<T extends Platform | NamedRegion>(entity: T, cata
   }
   const values = { ...entity };
   delete values.editor;
+  let elevation = String('z' in entity ? entity.z : entity.startZ);
+  if ('endZ' in entity && entity.endZ !== entity.startZ) elevation += ` to ${entity.endZ}`;
   return Object.assign(entity, {
-    listEntry: { id: entity.id, label: `${entity.name}, ${entity.startX}, ${entity.startY} to ${entity.endX}, ${entity.endY}, elevation ${kind === 'platform' ? (entity as Platform).z : (entity as NamedRegion).floorZ}`, tooltip: kind === 'platform' ? 'Edit the platform boundaries, elevation and walking surface.' : 'Edit the name and boundaries announced for this area.' },
+    listEntry: { id: entity.id, label: `${entity.name}, ${entity.startX}, ${entity.startY} to ${entity.endX}, ${entity.endY}, elevation ${elevation}`, tooltip: kind === 'platform' ? 'Edit the platform boundaries, elevation and walking surface.' : 'Edit the name and boundaries announced for this area.' },
     editor: { revision: JSON.stringify(values), fields },
   });
 }

@@ -52,6 +52,8 @@ def with_list_entry(entity: Entity) -> Entity:
         if isinstance(entity, Platform)
         else entity.lowerZ
         if isinstance(entity, Incline)
+        else entity.startZ
+        if isinstance(entity, (NamedRegion, AmbianceRegion))
         else entity.floorZ
     )
     name = entity.title if isinstance(entity, WallStructure) else entity.name
@@ -72,9 +74,12 @@ def with_list_entry(entity: Entity) -> Entity:
         )
         kind = "wall"
     else:
+        elevation = str(floor)
+        if isinstance(entity, (NamedRegion, AmbianceRegion)) and entity.endZ != floor:
+            elevation += f" to {entity.endZ}"
         label = (
             f"{name}, {entity.startX}, {entity.startY} to "
-            f"{entity.endX}, {entity.endY}, elevation {floor}"
+            f"{entity.endX}, {entity.endY}, elevation {elevation}"
         )
         kind = (
             "platform"

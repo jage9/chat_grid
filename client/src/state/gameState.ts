@@ -49,13 +49,14 @@ export type WorldItem = {
   occupiedOffsets: Array<{ x: number; y: number }>;
 };
 
-/** Server-owned inclusive rectangle carrying a looping world sound. */
+/** Server-owned inclusive volume carrying one looping world sound. */
 export type AmbianceRegion = {
   effects?: import('../audio/effects').EffectStage[];
   id: string;
   name: string;
   soundId: string;
-  floorZ: number;
+  startZ: number;
+  endZ: number;
   startX: number;
   startY: number;
   endX: number;
@@ -68,7 +69,8 @@ export type AmbianceRegion = {
 export type NamedRegion = {
   id: string;
   name: string;
-  floorZ: number;
+  startZ: number;
+  endZ: number;
   startX: number;
   startY: number;
   endX: number;
@@ -80,7 +82,7 @@ export type NamedRegion = {
 };
 
 /** Ordered endpoints of a one-square-wide moving sidewalk. */
-export type Travelator = NamedRegion & { secondsPerSquare?: number };
+export type Travelator = Omit<NamedRegion, 'startZ' | 'endZ'> & { floorZ: number; secondsPerSquare?: number };
 
 /** A straight walkable flight between two platform elevations. */
 export type Incline = import('zod').infer<typeof import('../network/protocol').inclineSchema>;

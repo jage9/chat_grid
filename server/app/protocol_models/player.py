@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, FiniteFloat, StrictInt
 from ..names import CHAT_COMPOSE_MAX_LENGTH
 from typing import Literal
 from .common import BasePacket, FacingDeg, Position, TravelTimeMs
@@ -86,9 +86,9 @@ class WorldReadoutEntry(BaseModel):
 
     id: str
     label: str
-    x: int
-    y: int
-    z: int
+    x: int | FiniteFloat
+    y: int | FiniteFloat
+    z: int | FiniteFloat
     location: str
     direction: str
     carrying: str = ""

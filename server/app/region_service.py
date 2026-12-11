@@ -11,8 +11,8 @@ import uuid
 from pydantic import ValidationError
 
 from .client import ClientConnection
-from .protocol_models.spaces import NamedRegion
-from .spatial_volumes import Bounds, SpatialVolumes
+from .protocol_models.spaces import NamedRegion, migrate_saved_region_bounds
+from .spatial_volumes import SpatialVolumes
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
@@ -26,7 +26,7 @@ class RegionError(ValueError):
 
 
 class RegionService:
-    """Own named rectangles, validation and durable world persistence."""
+    """Own named volumes, validation and durable world persistence."""
 
     def __init__(
         self,
@@ -50,22 +50,36 @@ class RegionService:
         self.regions[region.id] = region
         self._index.upsert(
             region.id,
-            Bounds(
-                region.startX,
-                region.startY,
-                region.floorZ,
-                region.endX,
-                region.endY,
-                region.floorZ,
-            ),
+            region.bounds(),
         )
 
-    def at_position(self, x: int, y: int, z: int) -> list[NamedRegion]:
-        """Return inclusive indexed memberships in canonical smallest-first order."""
+    def at_position(
+        self,
+        x: float,
+        y: float,
+        z: float,
+        *,
+        planar_position: tuple[float, float, float] | None = None,
+    ) -> list[NamedRegion]:
+        """Resolve smallest-first memberships, with an optional legacy floor pose."""
+        hits = self._index.at(x, y, z)
+        if planar_position is not None and planar_position != (x, y, z):
+            hits = {
+                identity
+                for identity in hits
+                if self.regions[identity].startZ != self.regions[identity].endZ
+            }
+            hits.update(
+                identity
+                for identity in self._index.at(*planar_position)
+                if self.regions[identity].startZ == self.regions[identity].endZ
+            )
         return sorted(
-            (self.regions[identity] for identity in self._index.at(x, y, z)),
+            (self.regions[identity] for identity in hits),
             key=lambda region: (
-                (region.endX - region.startX + 1) * (region.endY - region.startY + 1),
+                (region.endX - region.startX + 1)
+                * (region.endY - region.startY + 1)
+                * (region.endZ - region.startZ + 1),
                 region.name.casefold(),
                 region.id,
             ),
@@ -77,7 +91,8 @@ class RegionService:
         region = NamedRegion(
             id=str(uuid.uuid4()),
             name="Region",
-            floorZ=client.z,
+            startZ=client.z,
+            endZ=client.z,
             startX=client.x,
             startY=client.y,
             endX=client.x,
@@ -115,7 +130,8 @@ class RegionService:
             "startY",
             "endX",
             "endY",
-            "floorZ",
+            "startZ",
+            "endZ",
         }:
             raise RegionError("Unknown region property.")
         updated = self._validated_replacement({**current.model_dump(), **values})
@@ -158,13 +174,13 @@ class RegionService:
         """Translate a complete rectangle by one cell along one axis."""
 
         current = self._get(region_id)
-        if axis not in {"x", "y"}:
+        if axis not in {"x", "y", "z"}:
             raise RegionError("Unknown region slide axis.")
         if delta not in {-1, 1}:
             raise RegionError("Region slide delta must be -1 or 1.")
         values = current.model_dump()
-        start_coordinate = "startX" if axis == "x" else "startY"
-        end_coordinate = "endX" if axis == "x" else "endY"
+        start_coordinate = "start" + axis.upper()
+        end_coordinate = "end" + axis.upper()
         values[start_coordinate] += delta
         values[end_coordinate] += delta
         moved = self._validated_replacement(values)
@@ -194,7 +210,7 @@ class RegionService:
             raise RegionError("Region state must be a list.")
         loaded: dict[str, NamedRegion] = {}
         for entry in raw:
-            region = NamedRegion.model_validate(entry)
+            region = NamedRegion.model_validate(migrate_saved_region_bounds(entry))
             self._validate_region(region)
             if region.id in loaded:
                 raise RegionError(f"Duplicate region id: {region.id}")
