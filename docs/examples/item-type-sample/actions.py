@@ -4,7 +4,7 @@ from __future__ import annotations
 
 
 from ....item_types import ItemUseResult, ItemInteractionResult
-from ....models import WorldItem, ItemInteractionAction, ItemInteractionView
+from ....models import WorldItem, InteractionAction, ItemInteractionView
 
 
 def use_item(item: WorldItem, nickname: str) -> ItemUseResult:
@@ -19,7 +19,7 @@ def use_item(item: WorldItem, nickname: str) -> ItemUseResult:
 
 
 def interact(
-    item: WorldItem, action: ItemInteractionAction, value: str | None
+    item: WorldItem, action: InteractionAction, value: str | None
 ) -> ItemInteractionResult:
     """Read a composed text field without adding another central dispatcher."""
     if action.id != "read":
