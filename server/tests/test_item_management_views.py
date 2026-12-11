@@ -324,23 +324,24 @@ async def test_old_target_submission_cannot_apply_to_newly_selected_recipient(
 
 def test_management_and_property_commands_only_project_ground_targets(world):
     actor = world.join("Author")
-    item = place(world, actor, carrierId=actor.id)
     request = CommandMenuRequestPacket(
         type="command_menu",
         requestId="scope",
         supportedIds=["openItemManagement", "editItem", "inspectItem"],
     )
-    assert project(world.server, actor, request).actions == []
-    item.carrierId = None
-    assert {row["id"] for row in project(world.server, actor, request).actions} == {
-        "openItemManagement",
-        "editItem",
-        "inspectItem",
-    }
-    world.server.item_service.remove_item(item.id)
+
+    def offered():
+        return {row["id"] for row in project(world.server, actor, request).actions}
+
+    assert offered() == set()
+    held = place(world, actor, carrierId=actor.id)
+    assert offered() == set()
+    ground = place(world, actor)
+    expected = {"openItemManagement", "editItem", "inspectItem"}
+    assert offered() == expected
+    world.server.item_service.remove_item(held.id)
+    assert offered() == expected
+    world.server.item_service.remove_item(ground.id)
     actor.permissions = {"item.use"}
     place(world, actor, "whiteboard")
-    assert {row["id"] for row in project(world.server, actor, request).actions} == {
-        "openItemManagement",
-        "inspectItem",
-    }
+    assert offered() == {"openItemManagement", "inspectItem"}

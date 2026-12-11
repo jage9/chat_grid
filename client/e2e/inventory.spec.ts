@@ -63,6 +63,14 @@ test('H lists held items, opens their actions, and Z leaves them out', async ({ 
   await expect.poll(last).toBe('Holding 1 item. widget.');
   await page.keyboard.press('Enter');
   await expect.poll(last).toMatch(/^Item actions/);
+  await pressUntil(page, 'i', 'Inspect');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Type: widget');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('h');
+  await expect.poll(last).toBe('Holding 1 item. widget.');
+  await page.keyboard.press('Enter');
+  await expect.poll(last).toMatch(/^Item actions/);
   await pressUntil(page, 'd', /^Delete/);
   await page.keyboard.press('Enter');
   await expect.poll(last).toMatch(/^Delete .+[?]/);
