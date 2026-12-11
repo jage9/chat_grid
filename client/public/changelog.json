@@ -1,6 +1,17 @@
 {
   "sections": [
     {
+      "date": "December 10, 2026",
+      "items": [
+        "Elevators can now emit a sound outside the cabin as well as a separate sound inside it.",
+        "Regions and ambiances can now be three-dimensional, spanning multiple elevations.",
+        "Item rules have more options, including choosing from a list of online users as part of an action.",
+        "Items can now contain other items. Use them for prizes to give out, supplies in a bag, and more.",
+        "Chat messages now use audiogame-utils (https://github.com/cartertemm/audiogame-utils). Press left or right bracket to switch between chat buffers.",
+        "Items you are holding now persist across server restarts. Press H to list what you are holding."
+      ]
+    },
+    {
       "date": "December 9, 2026",
       "items": [
         "Elevators can now travel in any direction on a track, and you can add, remove, or rearrange stops. They are now in the world builder instead of items.",
