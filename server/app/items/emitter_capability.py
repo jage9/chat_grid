@@ -25,15 +25,9 @@ SHARED_EMIT_EDITABLE_PROPERTIES: tuple[str, ...] = (
 SHARED_EMIT_PARAM_KEYS: tuple[str, ...] = SHARED_EMIT_EDITABLE_PROPERTIES
 
 
-def hydrate_effects(
-    item: WorldItem, raw: Mapping[str, Any], *, legacy_key: str
-) -> None:
-    """Validate the saved chain or restore the package's former single effect."""
-    old = item.params.pop(legacy_key, "off")
-    amount = item.params.pop(legacy_key + "Value", 50)
-    stages = raw.get(
-        "emitEffects", [] if old == "off" else [{"effect": old, "value": amount}]
-    )
+def hydrate_effects(item: WorldItem, raw: Mapping[str, Any]) -> None:
+    """Validate the saved shared effect chain."""
+    stages = raw.get("emitEffects", [])
     if not isinstance(stages, list) or len(stages) > 12:
         raise ValueError("Invalid emitted effect chain.")
     item.params["emitEffects"] = [
@@ -180,9 +174,7 @@ def emitter_capability(
         metadata=_shared_emit_metadata(),
         editable=SHARED_EMIT_EDITABLE_PROPERTIES,
         validate=validate,
-        hydrate=lambda item, raw, geometry: hydrate_effects(
-            item, raw, legacy_key="emitEffect"
-        ),
+        hydrate=lambda item, raw, geometry: hydrate_effects(item, raw),
         configure_metadata=lambda metadata: _conditional_metadata(
             metadata, always_visible_keys=always_visible
         ),

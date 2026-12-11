@@ -16,15 +16,6 @@ HydratePlacement = Callable[[WorldItem, "PlatformService | None"], None]
 
 
 @dataclass(frozen=True)
-class LegacySoundLink:
-    """An authored URL field that can be linked to a durable catalog resource."""
-
-    parameter: str
-    id_prefix: str
-    title: Callable[[Mapping[str, Any]], str]
-
-
-@dataclass(frozen=True)
 class ItemUseResult:
     """Result payload for a successful item use action."""
 
@@ -54,7 +45,6 @@ class ItemTypeHandler:
     hydrate_placement: HydratePlacement | None = None
     variable_bounds: bool = False
     inspect_properties: tuple[str, ...] = ()
-    legacy_sound_link: LegacySoundLink | None = None
 
 
 @dataclass(frozen=True)

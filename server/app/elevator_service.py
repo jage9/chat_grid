@@ -3,25 +3,17 @@
 from __future__ import annotations
 
 import json
-import logging
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
 import uuid
 
 from pydantic import ValidationError
 
-from .legacy_elevators import convert_legacy_elevators
 from .platform_service import PlatformService
 from .protocol_models.spaces import Elevator, ElevatorStop
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
-if TYPE_CHECKING:
-    from .item_service import ItemService
-
 MAX_ELEVATORS = 1000
-
-LOGGER = logging.getLogger("chgrid.server.elevator")
 
 
 class ElevatorError(ValueError):
@@ -118,12 +110,9 @@ class ElevatorService:
             }:
                 raise ElevatorError("Elevators cannot share a stop.")
 
-    def issues(self, legacy: list[dict] | None = None) -> list[str]:
-        """Describe elevators that cannot be used as authored, for World issues.
-
-        `legacy` holds saved elevator items that have not converted yet.
-        """
-        found = convert_legacy_elevators(legacy, self.dump_state())[2] if legacy else []
+    def issues(self) -> list[str]:
+        """Describe elevators that cannot be used as authored, for World issues."""
+        found: list[str] = []
         for elevator in sorted(
             self.elevators.values(), key=lambda e: e.name.casefold()
         ):
@@ -157,24 +146,6 @@ class ElevatorService:
                 for s in open_air
             )
         return found
-
-    def adopt_legacy(self, items: ItemService) -> None:
-        """Convert elevators the item store set aside, then save both stores.
-
-        An elevator that cannot be converted keeps its saved item record and is
-        reported in World issues until a later start converts it.
-        """
-        if not items.legacy_elevators:
-            return
-        kept, converted, problems = convert_legacy_elevators(
-            items.legacy_elevators, self.dump_state()
-        )
-        for problem in problems:
-            LOGGER.warning(problem)
-        self.restore_state(converted)
-        items.legacy_elevators = kept
-        self.save_state()
-        items.save_state()
 
     def get(self, elevator_id: str) -> Elevator:
         """Return one elevator or explain that it is gone."""

@@ -19,16 +19,8 @@ from .definition import CHANNEL_OPTIONS, PARAM_KEYS
 def hydrate(
     item: WorldItem, raw: Mapping[str, Any], geometry: PlatformService | None
 ) -> None:
-    """Restore authored radio sources, volume and effect aliases on a staged item."""
-    hydrate_effects(item, raw, legacy_key="mediaEffect")
-    for old_key, new_key in (("streamUrl", "emitSound"), ("mediaVolume", "emitVolume")):
-        unset = new_key not in raw or (
-            new_key == "emitSound"
-            and str(raw[new_key] or "").strip().lower() in {"", "none", "off"}
-        )
-        if old_key in item.params and unset:
-            item.params[new_key] = item.params[old_key]
-        item.params.pop(old_key, None)
+    """Validate authored radio effect stages on a staged item."""
+    hydrate_effects(item, raw)
 
 
 def validate_update(item: WorldItem, next_params: dict) -> dict:

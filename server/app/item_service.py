@@ -31,7 +31,7 @@ from .item_geometry import (
 )
 from .protocol_models.items import PersistedWorldItem, WorldItem
 from .item_type_handlers import get_item_type_handler
-from .legacy_items import upgrade_legacy_item
+from .item_rules.model import validate_rules, validate_variables
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
@@ -114,7 +114,14 @@ def _parse_entries(
             ):
                 raise ValueError("Item definition references are invalid.")
         else:
-            record = upgrade_legacy_item(PersistedWorldItem.model_validate(entry))
+            record = PersistedWorldItem.model_validate(entry)
+            if "rules" in record.params or "ruleVariables" in record.params:
+                params = deepcopy(record.params)
+                params["rules"] = validate_rules(params.get("rules", []))
+                params["ruleVariables"] = validate_variables(
+                    params.get("ruleVariables", []), legacy=True
+                )
+                record = record.model_copy(update={"params": params})
         if not is_known_item_type(record.type):
             raise MissingItemTypeError(
                 f"Saved items require the missing item type '{record.type}'."
@@ -155,9 +162,6 @@ class ItemService:
         self.stowed: dict[str, list[WorldItem]] = {}
         # The account behind a live carrier id, while that carrier is connected.
         self.carrier_account: Callable[[str], str | None] | None = None
-        # Elevators saved as items, set aside for World Builder to convert.
-        # Any that cannot convert yet are saved back unchanged.
-        self.legacy_elevators: list[dict] = []
         self.load_state()
 
     def dataset(self, spec: ItemDataset[Store]) -> Store:
@@ -441,17 +445,6 @@ class ItemService:
         """Validate and hydrate a complete item dataset before replacing it."""
 
         entries, definitions = _unpack_item_state(raw)
-        legacy_elevators = [
-            record
-            for record in entries
-            if isinstance(record, dict) and record.get("type") == "elevator"
-        ]
-        if legacy_elevators:
-            entries = [
-                record
-                for record in entries
-                if not (isinstance(record, dict) and record.get("type") == "elevator")
-            ]
         members_by_definition: dict[str, dict[str, WorldItem]] = {}
         loaded: dict[str, WorldItem] = {}
         contained: dict[str, WorldItem] = {}
@@ -576,7 +569,6 @@ class ItemService:
             for definition_id in members_by_definition
         }
         self.definition_members = members_by_definition
-        self.legacy_elevators = legacy_elevators
         self.resting_positions = {
             item.id: (item.x, item.y, item.z) for item in loaded.values()
         }
@@ -595,7 +587,6 @@ class ItemService:
             for holder, held in self.stowed.items()
             for item in held
         )
-        records.extend(dict(record) for record in self.legacy_elevators)
         if not self.definitions:
             return records
         return {

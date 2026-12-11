@@ -8,11 +8,9 @@ import wave
 
 import pytest
 
-from app.item_service import ItemService
 from app.items import registry
 from app.items.types.radio_station import runtime as radio_runtime
 from app.models import (
-    EffectStage,
     ItemActionResultPacket,
     ItemActionsResultPacket,
     ItemUpsertPacket,
@@ -263,34 +261,6 @@ def test_recording_duration_comes_from_bounded_audio_bytes(monkeypatch):
     assert (
         radio_runtime.RadioRuntime._recording_duration("https://audio.example/track")
         is None
-    )
-
-
-def test_legacy_radio_fields_load_into_the_shared_source(tmp_path, world):
-    """Existing radios keep the same URL, volume and effect."""
-
-    service = ItemService(tmp_path / "items.json")
-    radio = service.default_item(world.join("Builder"), "radio_station")
-    service.add_item(radio)
-    dataset = service.dump_state()
-    dataset[0]["params"].pop("emitSound")
-    dataset[0]["params"].pop("emitVolume")
-    dataset[0]["params"].pop("emitEffects")
-    dataset[0]["params"].update(
-        streamUrl="https://audio.example/station",
-        mediaVolume=75,
-        mediaEffect="echo",
-        mediaEffectValue=31.5,
-    )
-    service.restore_state(dataset)
-    restored = service.items[radio.id]
-    assert restored.params["emitSound"] == "https://audio.example/station"
-    assert restored.params["emitVolume"] == 75
-    assert restored.params["emitEffects"] == [
-        EffectStage(effect="echo", value=31.5).model_dump()
-    ]
-    assert {"streamUrl", "mediaVolume", "mediaEffect", "mediaEffectValue"}.isdisjoint(
-        restored.params
     )
 
 

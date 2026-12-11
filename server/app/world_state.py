@@ -16,10 +16,8 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import cast
 from .world_dataset import DatasetWarnings, DurableService, ItemDataset
 import re
-import shutil
 import uuid
 
 from .ambiance_service import AmbianceService
@@ -28,10 +26,9 @@ from .item_type_handlers import get_item_type_handler
 from .region_service import RegionService
 from .travelator_service import TravelatorService
 from .elevator_service import ElevatorService
-from .legacy_elevators import convert_legacy_elevators
 from .incline_service import InclineService
 from .platform_service import PlatformService
-from .sound_library import SoundLibrary, normalize_item_sound_links
+from .sound_library import SoundLibrary
 from .state_files import _sync_directory, read_state_text, write_json_atomic
 from .structure_service import StructureService
 
@@ -106,8 +103,6 @@ class WorldStateStore:
             state_file.parent / "world-generations" if state_file else None
         )
         self.datasets: dict[str, WorldDataset] = {}
-        # Checkpoints left unmigrated because an elevator in them could not convert.
-        self.migration_issues: list[str] = []
         self._listing_cache: dict[str, tuple[tuple, dict]] = {}
         self.source_grid = ""
         self.world_config: dict = {}
@@ -351,117 +346,6 @@ class WorldStateStore:
                     "The active world generation is incomplete or unreadable."
                 )
 
-        # Legacy elevators link their sounds before they convert.
-        if sounds is not None:
-            sounds.migrate_item_sound_links(items)
-        if elevators is not None:
-            elevators.adopt_legacy(items)
-        self.migrate_checkpoints()
-
-    def migrate_checkpoints(self) -> None:
-        """Store every checkpoint in the current format at startup.
-
-        Temporary, like the conversions it applies (``upgrade_legacy_item`` and
-        ``normalize_item_sound_links``). Reading a checkpoint already upgrades
-        it; this writes the result back so no checkpoint still needs them when
-        they are removed (#367).
-
-        The first original of each checkpoint is kept in
-        ``world-checkpoints/.pre-migration/<id>``. Work in progress lives in
-        ``world-checkpoints/.migrating``: ``<id>`` is a complete replacement,
-        ``<id>.old`` a later version moved aside, and ``.<id>.tmp`` an
-        unfinished replacement. Startup finishes or undoes anything left there.
-        """
-        try:
-            if self.root is None or not self.root.is_dir():
-                return
-            self._recover_checkpoint_migrations()
-            directories = sorted(self.root.iterdir())
-        except OSError:
-            LOGGER.warning("Could not check checkpoints for migration", exc_info=True)
-            return
-        for directory in directories:
-            if not re.fullmatch(r"[a-f0-9]{32}", directory.name):
-                continue
-            try:
-                self._migrate_checkpoint(directory)
-            except (CheckpointError, OSError):
-                LOGGER.warning(
-                    "Could not migrate checkpoint %s", directory.name, exc_info=True
-                )
-
-    def _migrate_checkpoint(self, directory: Path) -> None:
-        manifest, data = self._read(directory.name)
-        # An elevator that could not convert keeps the checkpoint as it was.
-        stuck = [
-            record
-            for record in cast(list, data.get("items", []))
-            if isinstance(record, dict) and record.get("type") == "elevator"
-        ]
-        if stuck:
-            _, _, problems = convert_legacy_elevators(
-                stuck, cast(list, data.get("elevators", []))
-            )
-            label = manifest.get("label") or directory.name
-            for problem in problems:
-                issue = f"In checkpoint {label}: {problem}"
-                LOGGER.warning(issue)
-                self.migration_issues.append(issue)
-            return
-        checksums = _checksums(data)
-        if checksums == manifest["checksums"]:
-            return
-        root = cast(Path, self.root)
-        work = root / ".migrating"
-        staged = self._publish(
-            work,
-            directory.name,
-            data,
-            {**manifest, "counts": _counts(data), "checksums": checksums},
-        )
-        backup = root / ".pre-migration" / directory.name
-        if backup.exists():
-            # Keep the oldest original; this version can be rebuilt from it.
-            previous = work / f"{directory.name}.old"
-        else:
-            backup.parent.mkdir(exist_ok=True)
-            previous = backup
-        os.rename(directory, previous)
-        try:
-            os.rename(staged, directory)
-        except OSError:
-            os.rename(previous, directory)
-            shutil.rmtree(staged)
-            raise
-        if previous != backup:
-            shutil.rmtree(previous)
-        LOGGER.info("Migrated checkpoint %s", directory.name)
-
-    def _recover_checkpoint_migrations(self) -> None:
-        """Undo or finish migrations a stopped server left in ``.migrating``."""
-        root = cast(Path, self.root)
-        work = root / ".migrating"
-        if not work.is_dir():
-            return
-        for entry in sorted(work.iterdir()):
-            if entry.name.startswith(".") or not entry.is_dir():
-                shutil.rmtree(entry)  # An unfinished replacement.
-            elif entry.name.endswith(".old"):
-                identifier = entry.name.removesuffix(".old")
-                if (root / identifier).exists():
-                    shutil.rmtree(entry)  # Its replacement was published.
-                else:
-                    os.rename(entry, root / identifier)
-            elif (
-                not (root / entry.name).exists()
-                and not (work / f"{entry.name}.old").exists()
-            ):
-                # Stopped between moving the first original aside and publishing.
-                os.rename(root / ".pre-migration" / entry.name, root / entry.name)
-        for entry in sorted(work.iterdir()):
-            if not entry.name.endswith(".old"):
-                shutil.rmtree(entry)
-
     def _install_package_datasets(
         self, directory: Path, manifest: dict, staged: ItemService
     ) -> None:
@@ -581,25 +465,11 @@ class WorldStateStore:
             raise _PackageSetMismatch(
                 "Checkpoint datasets do not match this world. Restore using the package set that created it."
             )
-        if "items" in data and isinstance(data["items"], list) and "elevators" in data:
-            data = dict(data)
-            if "sounds" in data:
-                data["items"], data["sounds"] = normalize_item_sound_links(
-                    cast(list[dict], data["items"]), cast(list[dict], data["sounds"])
-                )
-            data["items"], data["elevators"], _ = convert_legacy_elevators(
-                cast(list, data["items"]), cast(list, data["elevators"])
-            )
         try:
             ordered = sorted(data, key=lambda name: name != "platforms")
             normalized = {
                 name: self.datasets[name].normalize(data[name]) for name in ordered
             }
-            if "sounds" in normalized and isinstance(normalized.get("items"), list):
-                normalized["items"], normalized["sounds"] = normalize_item_sound_links(
-                    cast(list[dict], normalized["items"]),
-                    cast(list[dict], normalized["sounds"]),
-                )
             if "platforms" in normalized:
                 geometry = PlatformService(state_file=None)
                 geometry.restore_state(normalized["platforms"])
@@ -608,8 +478,6 @@ class WorldStateStore:
                 for item in staged_items.all_items():
                     if item.parentItemId is not None:
                         continue  # Contained items have no physical placement.
-                    if item.type == "elevator":
-                        continue  # Waiting to convert; World issues report it.
                     if get_item_type_handler(item.type).hydrate_placement is not None:
                         # The package validated its placement against the staged platforms.
                         continue
