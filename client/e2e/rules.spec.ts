@@ -331,7 +331,7 @@ test('an action with its own condition runs only when it holds', async ({ browse
 
   // Only speech after Use counts; the editor read both lines back while authoring.
   const before = (await app.spoken()).length;
-  const heard = async () => (await app.spoken()).slice(before);
+  const heard = async () => (await app.spoken()).slice(before).join(' ');
   await builder.keyboard.press('Enter');
   await expect.poll(heard).toContain('Welcome back, boss.');
   // Rules run in order, so the stranger's line would follow straight after.
