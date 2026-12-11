@@ -79,6 +79,7 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - `Shift+D`: Pick up or drop item
 - `Z`: Manage items on your square. Manage held items from the inventory, `H`.
 - `Duplicate here` in item management creates a separate copy on your square, owned by you, and returns you to the grid with a status message. Anyone with item creation permission can duplicate another user's ground item, including from the item list or map. The usual creation quota and rate limit apply.
+- **Duplicate linked here** places a copy that shares its authored properties with the selected item. **Edit shared definition** updates the linked items together. **Issued copy mode** sets how item rules make copies. Choose **Independent** in a linked item's properties to detach it for individual edits.
 - `Hand to user`: Select an eligible nearby user to receive a held item without changing ownership.
 - `Transfer ownership`: Change an item’s owner without moving it or changing who holds it.
 - `Space` in item management menu: Read tooltip/help for the selected action

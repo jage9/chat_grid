@@ -173,6 +173,25 @@ class RuleEngine:
         self.runtime.request_state_save()
 
     @staticmethod
+    def reconcile_variables(item: WorldItem) -> None:
+        """Keep stored values that still fit their declarations and use defaults otherwise."""
+        stored = item.ruleState.get("vars", {})
+        if not stored:
+            return
+        for declaration in item.params.get("ruleVariables", []):
+            name = declaration["name"]
+            if name not in stored:
+                continue
+            try:
+                stored[name] = coerce(declaration, stored[name])
+            except ValueError:
+                del stored[name]
+        names = {entry["name"] for entry in item.params.get("ruleVariables", [])}
+        item.ruleState["vars"] = {
+            key: value for key, value in stored.items() if key in names
+        }
+
+    @staticmethod
     def declaration(item: WorldItem, name: str) -> dict[str, Any] | None:
         """Return a declared variable, or None."""
         return find_declaration(item.params.get("ruleVariables", []), name)

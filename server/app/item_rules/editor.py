@@ -18,8 +18,6 @@ from ..ordered_list import move as shift
 from ..choice_list import join_choices
 from ..item_editor import _visible, switch_fields
 from ..item_text import TEMPLATE_VARIABLES
-from ..item_mutations import AuthoredSnapshot, commit_item_mutation
-from ..item_type_handlers import get_item_type_handler
 from ..item_types import ItemInteractionResult
 from ..property_controls import (
     display_value,
@@ -309,6 +307,8 @@ class RulesEditor:
             return "You do not have permission to edit item rules."
         if not self.runtime._item_permission(client, item, "edit"):
             return "You do not have permission to edit this item."
+        if not self.runtime.can_edit_definition(client, item):
+            return "Detach this item before editing its shared rules or variables."
         return None
 
     @staticmethod
@@ -1393,11 +1393,11 @@ class RulesEditor:
     async def _commit(
         self, client: ClientConnection, item: WorldItem, params: dict[str, Any]
     ) -> None:
-        handler = get_item_type_handler(item.type)
-        before = AuthoredSnapshot.capture(item)
-        old_actions = {r["id"]: r["actions"] for r in item.params.get("rules", [])}
-        candidate = item.model_copy(update={"params": {**item.params, **params}})
-        item.params = handler.validate_update(candidate, candidate.params)
+        await self.runtime.edit_authored_params(client, item, params)
+
+    def reconcile_rules(self, item: WorldItem, previous: list[dict]) -> None:
+        """Keep action memory only for unchanged sequences."""
+        old_actions = {r["id"]: r["actions"] for r in previous}
         # A Pick's place and an action's Once per person memory belong to its
         # rule's exact action sequence; any change to those actions starts them over.
         unchanged = {
@@ -1420,12 +1420,3 @@ class RulesEditor:
                 for item_id, key in other.rule_visits
                 if item_id != item.id or kept(key)
             }
-        commit_item_mutation(
-            item,
-            before,
-            now_ms=self.runtime.item_service.now_ms(),
-            actor=self.runtime._item_updated_actor(client),
-            force_revision=True,
-        )
-        self.runtime.request_state_save()
-        await self.runtime.broadcast_item(item)

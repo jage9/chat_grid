@@ -79,7 +79,13 @@ def _digest(value: object) -> str:
 
 def _counts(data: dict[str, object]) -> dict[str, int]:
     return {
-        name: len(value) if isinstance(value, (list, dict)) else 1
+        name: (
+            len(value.get("items", []))
+            if name == "items" and isinstance(value, dict)
+            else len(value)
+            if isinstance(value, (list, dict))
+            else 1
+        )
         for name, value in data.items()
     }
 
@@ -575,7 +581,7 @@ class WorldStateStore:
             raise _PackageSetMismatch(
                 "Checkpoint datasets do not match this world. Restore using the package set that created it."
             )
-        if "items" in data and "elevators" in data:
+        if "items" in data and isinstance(data["items"], list) and "elevators" in data:
             data = dict(data)
             if "sounds" in data:
                 data["items"], data["sounds"] = normalize_item_sound_links(
@@ -589,7 +595,7 @@ class WorldStateStore:
             normalized = {
                 name: self.datasets[name].normalize(data[name]) for name in ordered
             }
-            if "sounds" in normalized:
+            if "sounds" in normalized and isinstance(normalized.get("items"), list):
                 normalized["items"], normalized["sounds"] = normalize_item_sound_links(
                     cast(list[dict], normalized["items"]),
                     cast(list[dict], normalized["sounds"]),
@@ -597,21 +603,20 @@ class WorldStateStore:
             if "platforms" in normalized:
                 geometry = PlatformService(state_file=None)
                 geometry.restore_state(normalized["platforms"])
-                for item in cast(list[dict], normalized.get("items", [])):
-                    if item.get("parentItemId") is not None:
+                staged_items = ItemService(geometry=geometry)
+                staged_items.restore_state(normalized.get("items", []))
+                for item in staged_items.all_items():
+                    if item.parentItemId is not None:
                         continue  # Contained items have no physical placement.
-                    if item["type"] == "elevator":
+                    if item.type == "elevator":
                         continue  # Waiting to convert; World issues report it.
-                    if (
-                        get_item_type_handler(item["type"]).hydrate_placement
-                        is not None
-                    ):
+                    if get_item_type_handler(item.type).hydrate_placement is not None:
                         # The package validated its placement against the staged platforms.
                         continue
-                    end_x = item.get("endX", item["x"])
-                    end_y = item.get("endY", item["y"])
+                    end_x = item.endX if item.endX is not None else item.x
+                    end_y = item.endY if item.endY is not None else item.y
                     if not geometry.covers_rectangle(
-                        item["x"], item["y"], end_x, end_y, item["z"]
+                        item.x, item.y, end_x, end_y, item.z
                     ):
                         raise ValueError("Checkpoint item has no platform support.")
             return normalized
@@ -840,6 +845,22 @@ class WorldStateStore:
     @staticmethod
     def _entries(value: object) -> dict:
         if isinstance(value, dict):
+            if set(value) == {"items", "definitions"}:
+                items = value.get("items", [])
+                definitions = value.get("definitions", [])
+                result = {
+                    str(entry["id"]): entry
+                    for entry in items
+                    if isinstance(entry, dict) and "id" in entry
+                }
+                result.update(
+                    {
+                        f"definition:{entry['id']}": entry
+                        for entry in definitions
+                        if isinstance(entry, dict) and "id" in entry
+                    }
+                )
+                return result
             return value
         if isinstance(value, list):
             return {str(entry["id"]): entry for entry in value}

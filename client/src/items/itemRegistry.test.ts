@@ -18,11 +18,12 @@ describe('server item fields', () => {
       params: { width: 99, enabled: false, unprojected: 'private' }, capabilities: [], occupiedOffsets: [],
       ...projection,
     };
-    expect(getEditableItemPropertyKeys(item)).toEqual(['width', 'title']);
+    expect(getEditableItemPropertyKeys(item)).toEqual(['width', 'title', 'copyMode']);
     expect(getInspectItemPropertyKeys(item)).toEqual(['type', 'width', 'title']);
     const presentation = createItemPropertyPresentation();
     expect(presentation.getItemPropertyValue(item, 'title')).toBe('Canonical');
     expect(presentation.getItemPropertyValue(item, 'width')).toBe('3');
+    expect(presentation.getItemPropertyValue(item, 'copyMode')).toBe('Default');
     expect(getEditableItemPropertyKeys({ ...item, editorFields: [] })).toEqual([]);
     expect(getInspectItemPropertyKeys({ ...item, inspectFields: [] })).toEqual([]);
     expect(getEditableItemPropertyKeys({ ...item, editorFields: undefined })).toEqual([]);

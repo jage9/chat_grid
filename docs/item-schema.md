@@ -91,7 +91,7 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 
 - `ruleState` holds rule variable values and saved once-per-person memory. It is omitted when empty, is never sent to clients and does not change `version`. Duplicates start without it.
 
-- Persisted state stores only instance data.
+- Worlds with linked items save an item dataset with `items` and `definitions`. Each definition stores its stable ID, revision, authoring owner, type, title, authored parameters and relative bounds once. A linked item stores its `definitionId`, position, ownership, stock, provenance, quantity, rule state and any instance-owned parameters. The grid resolves its effective properties before sending the usual item projection. Older item lists and records without a `definitionId` load as independent items.
 - Global/type-level properties are loaded from server registry in `server/app/item_catalog.py`.
 - Footprints are derived from the item type when state loads and are not duplicated in persisted state.
 - Per-type use/update validation and message behavior are implemented in per-item modules under `server/app/items/types/*/definition.py`, `validator.py`, and `actions.py`, discovered via plugins in `server/app/items/types/*/plugin.py`.

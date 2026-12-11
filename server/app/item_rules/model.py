@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from ..choice_list import split_choices
@@ -106,17 +106,20 @@ def case_collisions(declarations: list[dict[str, Any]]) -> list[tuple[str, str]]
     return pairs
 
 
-def set_shown_variable(item: WorldItem, name: str, raw: object) -> None:
-    """Set a variable shown in properties, as its value and its starting value."""
+def set_shown_variable(
+    item: WorldItem, name: str, raw: object, *, starting_value: bool = True
+) -> None:
+    """Set a shown variable, optionally also changing its authored starting value."""
     declaration = find_declaration(item.params.get("ruleVariables", []), name)
     if declaration is None or not declaration.get("shown"):
         raise ValueError("This field is no longer editable.")
     name = declaration["name"]
     value = coerce(declaration, raw)
-    item.params["ruleVariables"] = [
-        {**entry, "initial": value} if entry is declaration else entry
-        for entry in item.params["ruleVariables"]
-    ]
+    if starting_value:
+        item.params["ruleVariables"] = [
+            {**entry, "initial": value} if entry is declaration else entry
+            for entry in item.params["ruleVariables"]
+        ]
     item.ruleState.setdefault("vars", {})[name] = value
 
 
@@ -234,7 +237,28 @@ def remap_item_references(item: WorldItem, id_map: Mapping[str, str]) -> None:
     gate older saved rules too, without adding unrelated arguments to them.
     References outside the copy map and ordinary authored text stay intact.
     """
-    for rule in item.params.get("rules", []):
+    for args, key in _item_reference_fields(item.params.get("rules", [])):
+        target = args.get(key)
+        if isinstance(target, str) and target in id_map:
+            args[key] = id_map[target]
+
+
+def active_item_references(item: WorldItem) -> set[str]:
+    """Return explicit item ids in the selected modes of its authored rules."""
+    return rule_item_references(item.params.get("rules", []))
+
+
+def rule_item_references(rules: list[dict]) -> set[str]:
+    """Find active explicit item references in authored rules."""
+    return {
+        target
+        for args, key in _item_reference_fields(rules)
+        if isinstance(target := args.get(key), str) and target
+    }
+
+
+def _item_reference_fields(rules: list[dict]) -> Iterator[tuple[dict, str]]:
+    for rule in rules:
         for part in rule_parts(rule):
             kind = RULE_KINDS.get(part["kind"])
             if kind is None:
@@ -246,9 +270,7 @@ def remap_item_references(item: WorldItem, id_map: Mapping[str, str]) -> None:
                     values, field.get("visibleWhen", {})
                 ):
                     continue
-                target = args.get(field["id"])
-                if target in id_map:
-                    args[field["id"]] = id_map[target]
+                yield args, field["id"]
 
 
 def validate_rules(raw: object) -> list[dict[str, Any]]:

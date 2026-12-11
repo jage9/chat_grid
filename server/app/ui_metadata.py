@@ -130,6 +130,13 @@ ITEM_MANAGEMENT_ACTION_DEFINITIONS: tuple[ItemManagementActionDefinition, ...] =
         "ownPermission": "item.create",
     },
     {
+        "id": "duplicate_linked",
+        "label": "Duplicate linked here",
+        "tooltip": "Place a new item on your square using the same shared authored definition.",
+        "anyPermission": "item.create",
+        "ownPermission": "item.create",
+    },
+    {
         "id": "transfer",
         "label": "Transfer ownership",
         "tooltip": "Transfer ownership of this item to another user.",

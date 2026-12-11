@@ -32,3 +32,4 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "tooltip": "Messages shared by everyone using this board.",
     },
 }
+INSTANCE_PARAMS = ("entries",)

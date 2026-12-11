@@ -253,6 +253,8 @@ class SoundLibrary:
         if self._storage_unreadable:
             return
         current = items.dump_state()
+        if isinstance(current, dict):
+            return
         legacy = items.legacy_elevators
         normalized, catalog = normalize_item_sound_links(
             current + legacy, self.dump_state()
