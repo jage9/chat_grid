@@ -974,8 +974,8 @@ async function loadChangelog(): Promise<void> {
 }
 
 /** Presents feedback for a player-initiated interaction. */
-function updateStatus(message: string): void {
-  if (state.session.running) announcements.feedback(message);
+function updateStatus(message: string, interrupt = true): void {
+  if (state.session.running) announcements.feedback(message, interrupt);
 }
 
 function setConnectionStatus(message: string): void {

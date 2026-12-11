@@ -82,6 +82,19 @@ describe("player announcements", () => {
     expect(polite()).toBe("A later line.");
   });
 
+  it("puts a polite question in speech order without adding it to history", () => {
+    const app = setup();
+    app.announce("Welcome to Rock, Paper, Scissors.");
+    app.feedback("OK, Shoot. Rock.", false);
+
+    expect(app.status.textContent).toBe("OK, Shoot. Rock.");
+    expect(app.manager.getBuffer("System")!.items.map(item => item.text)).toEqual(["Welcome to Rock, Paper, Scissors."]);
+    vi.advanceTimersByTime(16);
+    expect(document.querySelector("#chgrid-speech-polite")?.textContent)
+      .toBe("Welcome to Rock, Paper, Scissors. OK, Shoot. Rock.");
+    expect(document.querySelector("#chgrid-speech-assertive")?.textContent).toBe("");
+  });
+
   it("speaks pending text before immediate feedback without delaying the prompt", () => {
     const app = setup();
     const observer = new MutationObserver(() => {});
