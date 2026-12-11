@@ -23,7 +23,7 @@ from ..targets import item_reference_fields
 
 MAX_WAIT_SECONDS = 30
 MAX_DICE = 100
-MAX_SIDES = 1_000_000
+RANDOM_NUMBER_LIMIT = 1_000_000
 MAX_CHOICES_TEXT = 4000
 # Copies one Create item action may make at once.
 
@@ -205,11 +205,11 @@ async def _roll(ctx: RuleContext, args: Args) -> str | None:
     count = _whole(ctx, args["count"], 1, MAX_DICE)
     if count is None:
         return "the count is not a number."
-    low = _whole(ctx, args["minimum"], 1, MAX_SIDES)
+    low = _whole(ctx, args["minimum"], -RANDOM_NUMBER_LIMIT, RANDOM_NUMBER_LIMIT)
     if low is None:
         return "the minimum is not a number."
     # `sides` is the stored name of the Maximum, kept from Roll dice.
-    high = _whole(ctx, args["sides"], 1, MAX_SIDES)
+    high = _whole(ctx, args["sides"], -RANDOM_NUMBER_LIMIT, RANDOM_NUMBER_LIMIT)
     if high is None:
         return "the maximum is not a number."
     if low > high:
@@ -455,7 +455,11 @@ KINDS = (
                 "label": "Minimum",
                 "tooltip": "The smallest number that can come up. A number variable works too.",
                 "valueType": "number",
-                "range": {"min": 1, "max": MAX_SIDES, "step": 1},
+                "range": {
+                    "min": -RANDOM_NUMBER_LIMIT,
+                    "max": RANDOM_NUMBER_LIMIT,
+                    "step": 1,
+                },
                 "maxLength": 40,
                 "default": 1,
             },
@@ -465,7 +469,11 @@ KINDS = (
                 "label": "Maximum",
                 "tooltip": "The largest number that can come up. For dice, the number of sides. A number variable works too.",
                 "valueType": "number",
-                "range": {"min": 1, "max": MAX_SIDES, "step": 1},
+                "range": {
+                    "min": -RANDOM_NUMBER_LIMIT,
+                    "max": RANDOM_NUMBER_LIMIT,
+                    "step": 1,
+                },
                 "maxLength": 40,
                 "default": 100,
             },
