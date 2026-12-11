@@ -91,7 +91,7 @@ test('repeated movement, overlapping item sounds and reconnects leave no audio p
   await pressUntil(player, 's', 'Switch, preset.');
   await player.keyboard.press('Enter');
   await expect(chatLine(player)).toHaveText(/^You placed Switch/);
-  const widgetSquare = await square(player, playerApp);
+  const widgetSquare = position(playerApp);
   await step(player, playerApp, 'ArrowRight');
   await addItem(player, 'c', 'clock');
   await step(player, playerApp, 'ArrowLeft');
@@ -100,7 +100,7 @@ test('repeated movement, overlapping item sounds and reconnects leave no audio p
   for (let cycle = 0; cycle < 3; cycle++) {
     await step(player, playerApp, 'ArrowRight');
     await step(player, playerApp, 'ArrowLeft');
-    expect(await square(player, playerApp)).toBe(widgetSquare);
+    expect(position(playerApp)).toEqual(widgetSquare);
     // The widget has a short use cooldown, so a use right after the last may be refused.
     await expect(async () => {
       await player.keyboard.press('Enter');

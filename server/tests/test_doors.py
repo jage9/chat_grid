@@ -16,7 +16,7 @@ from app.models import (
 )
 from app.structure_service import StructureError, StructureService
 
-from .conftest import World
+from .conftest import World, assert_pin_is_private
 
 
 @pytest.fixture
@@ -586,9 +586,8 @@ async def test_failures_are_bounded_and_pin_is_private(door_world, caplog):
     payload = world.transport.last_packet_of_type(
         owner, StructureUpsertPacket
     ).model_dump_json()
-    assert (
-        "0042" not in payload and "$argon2" not in payload and "doorPins" not in payload
-    )
+    assert_pin_is_private(payload, "0042")
+    assert "doorPins" not in payload
     await world.server._handle_message(
         owner,
         json.dumps(

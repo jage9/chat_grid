@@ -6,6 +6,8 @@ import pytest
 
 from app.models import BuilderAuthoringResultPacket
 
+from .conftest import assert_pin_is_private
+
 
 @pytest.fixture
 def authoring(make_world, tmp_path):
@@ -228,7 +230,7 @@ async def test_keypad_defaults_visibility_and_secrets_never_enter_projections(
     wire = json.dumps(
         [packet.model_dump() for packet in world.transport.packets_to(actor)]
     )
-    assert "0042" not in wire and "argon2" not in wire
+    assert_pin_is_private(wire, "0042")
     invalid = await edit(world, actor, keyed, "pin", pin="abcD")
     assert not invalid.ok and "abcD" not in invalid.model_dump_json()
     await world.server._handle_message(
