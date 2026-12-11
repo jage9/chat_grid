@@ -10,6 +10,7 @@ from app.models import (
     TeleportTransitionPacket,
     WorldAcousticsPacket,
 )
+from app.protocol_models.context_actions import ContextActionResultPacket
 from app.teleport_targets import item_teleport_landing, list_teleport_duration
 from app.world_audio_sources import item_source_id
 
@@ -17,19 +18,34 @@ from .test_teleport_runtime import ControlledSleep, _wait_for_transition_end
 
 
 async def request(world, actor, kind, target_id, **extra):
+    packet = (
+        {
+            "type": "context_action",
+            "targetKind": "user",
+            "targetId": target_id,
+            "action": {"id": "teleport", "data": {}},
+        }
+        if kind == "user"
+        else {
+            "type": "teleport_to",
+            "targetKind": "item",
+            "targetId": target_id,
+        }
+    )
     await world.server._handle_message(
         actor,
         json.dumps(
             {
-                "type": "teleport_to",
-                "targetKind": kind,
-                "targetId": target_id,
+                **packet,
                 "requestId": "target-1",
                 **extra,
             }
         ),
     )
-    return world.transport.last_packet_of_type(actor, TeleportTargetResultPacket)
+    result_type = (
+        ContextActionResultPacket if kind == "user" else TeleportTargetResultPacket
+    )
+    return world.transport.last_packet_of_type(actor, result_type)
 
 
 @pytest.mark.asyncio

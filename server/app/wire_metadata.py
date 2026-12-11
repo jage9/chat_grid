@@ -284,7 +284,6 @@ class UiDefinitions(Metadata):
     itemPresets: NotRequired[list[ItemPresetMetadata]]
     facingLabels: NotRequired[dict[str, str]]
     commandAccess: NotRequired[dict[str, Literal[True] | str]]
-    userActions: NotRequired[list[Action]]
     builderCatalog: NotRequired[dict[str, list[BuilderField]]]
     checkpointUi: NotRequired[CheckpointUi]
 

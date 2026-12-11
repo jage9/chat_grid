@@ -40,12 +40,15 @@ World Builder follows the same rule at the submenu level. The grid sends availab
 | --- | --- | --- |
 | Walk, turn, teleport or ride | The movement handler validates relative input, resolves terrain and publishes the confirmed pose. The audio event names the recording. | A key direction, a target ID, or a local listening preference. |
 | Select an item on the map | An item action query resolves the square against live footprints, elevation, order and the player's grants. Item snapshots carry ordered inspection and editor rows. | A grid cell or target ID, then the offered action or field edit. |
+| Open a user's Actions or press Enter in the user list | The grid projects the selected connection's actions in order and supplies the Enter action or reason travel is unavailable. It checks the same connection and current landing when applying travel. | The selected connection ID, then the offered opaque action for travel. Voice preferences and the message composer open on the device. |
 | Build a wall, door, region, ambiance, platform, travelator or incline | The builder catalog and entity inspections name the available rows, sections, labels, values and delete prompt. The mutation checks current grants and geometry. | A selected row, a typed value or adjustment, and the revision for a saved edit. |
 | Save, browse or restore a checkpoint | The checkpoint projection supplies each page's actions, field limits and confirmation choices. Restore compares the preview revision with the live world. | The chosen operation and the selected checkpoint or draft label. |
 | Assign a role, toggle a permission or delete an account | The account service filters the live roster, replacement roles and protected accounts. A permission toggle checks the value shown to the administrator. | The stable target ID, request ID and the field value observed before an edit. |
 | Capture voice | Session packets carry the effective capture grant. The server also enforces publishing rights when issuing media credentials. | Device choice and local mute. |
 
 Regression cases for these boundaries live in the [movement protocol tests](../server/tests/test_models.py), [item action tests](../server/tests/test_item_actions.py), [checkpoint tests](../server/tests/test_checkpoints.py) and [role editor tests](../server/tests/test_role_permission_edits.py). Browser tests also consume the same [checkpoint](../client/src/input/checkpointUi.fixture.json), [builder](../client/src/input/builderPresentation.fixture.json) and [map](../client/src/items/fixtures/map-items.json) examples.
+
+The [user context action tests](../server/tests/test_user_context_actions.py) cover the projection and stale targets. The [user actions browser test](../client/e2e/user-actions.spec.ts) selects an offered action after its target moves and tries travel again through the user list's Enter key.
 
 ## Walkable platforms
 

@@ -112,7 +112,6 @@ export const welcomeMessageSchema = z.object({
       itemPresets: z.array(z.object({ id: z.string(), label: z.string(), tooltip: z.string(), type: z.string().min(1) })).optional(),
       facingLabels: z.record(z.string(), z.string()).optional(),
       commandAccess: commandAccessSchema.optional(),
-      userActions: z.array(actionMetadataSchema).optional(),
       builderCatalog: z.record(z.string(), builderFieldsSchema).optional(),
       checkpointUi: checkpointUiSchema.optional(),
       itemTypes: z.array(
@@ -245,7 +244,6 @@ export const authPermissionsSchema = z.object({
   commandAccess: commandAccessSchema.optional(),
   builderMenu: builderFieldsSchema.nullish(),
   checkpointUi: checkpointUiSchema.nullish(),
-  userActions: z.array(actionMetadataSchema).optional(),
   adminMenuActions: z.array(actionMetadataSchema).optional(),
 });
 

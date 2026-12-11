@@ -29,6 +29,7 @@ from websockets.typing import Origin
 from . import builder_list, command_palette
 from .auth_service import AuthError, AuthService
 from .teleport_targets import TeleportTargetRuntime, TeleportTargetCallbacks
+from .user_context_actions import UserContextActions
 from .media_authorization import MediaAuthorization, TOKEN_TTL_SECONDS
 from .names import (
     TEXT_POLICY,
@@ -137,6 +138,7 @@ from .protocol_models.commands import (
 from .protocol_models.effects import EffectEditorPacket
 from .protocol_models.envelope import ClientPacket
 from .protocol_models.envelope import CLIENT_PACKET_ADAPTER
+from .protocol_models.context_actions import ContextActionPacket, ContextActionsRequest
 from .protocol_models.items import (
     ItemAddPacket,
     ItemDuplicatePacket,
@@ -186,7 +188,6 @@ from .protocol_models.spaces import WallDoor
 from .ui_metadata import (
     ADMIN_MENU_ACTION_DEFINITIONS,
     ITEM_MANAGEMENT_ACTION_DEFINITIONS,
-    user_actions,
 )
 from .version import load_release_versions
 from .grid_settings import GridSettings
@@ -538,6 +539,22 @@ class SignalingServer:
                 events=self.world_events,
                 motd=lambda: self.motd,
             )
+        )
+        self.user_context_actions = UserContextActions(
+            delivery=self.delivery,
+            teleport=self.teleport_targets,
+            chat=self.chat,
+            has_permission=self._client_has_permission,
+        )
+        self._world_handlers.register(
+            ContextActionsRequest,
+            self.user_context_actions.project,
+            owner="context_actions",
+        )
+        self._world_handlers.register(
+            ContextActionPacket,
+            self.user_context_actions.apply,
+            owner="context_actions",
         )
         self.chat.register(self._world_handlers)
         self.world_events.subscribe(
@@ -1238,9 +1255,6 @@ class SignalingServer:
                 commandAccess=command_palette.command_access(self, client),
                 builderMenu=builder_menu(set(permissions)),
                 checkpointUi=checkpoint_ui(set(permissions)),
-                userActions=user_actions(
-                    self._client_has_permission(client, "chat.send")
-                ),
                 adminMenuActions=self._build_admin_menu_actions_for_client(client),
             ),
         )
@@ -1655,6 +1669,7 @@ class SignalingServer:
             "move",
             "climb",
             "teleport_to",
+            "context_actions",
             "travelator_motion",
             "travelator_authoring",
             "incline_authoring",
@@ -1792,9 +1807,6 @@ class SignalingServer:
             "commandAccess": command_palette.command_access(self, client)
             if client
             else {},
-            "userActions": user_actions(
-                client is not None and self._client_has_permission(client, "chat.send")
-            ),
             "checkpointUi": checkpoint_ui(
                 (client.permissions or set()) if client else set()
             ),

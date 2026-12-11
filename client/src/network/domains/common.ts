@@ -23,6 +23,23 @@ export const actionMetadataSchema = z.object({
   tooltip: z.string().optional(),
 });
 
+export const interactionActionSchema = z.object({
+  id: z.string(),
+  data: z.record(z.string(), z.string()).default({}),
+});
+
+export const contextActionExecutorSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('client'), adapter: z.string() }),
+  z.object({ kind: z.literal('interaction'), action: interactionActionSchema,
+    restoreMenuOnCancel: z.boolean().optional(), pendingMessage: z.string().nullish() }),
+]);
+
+export type ContextActionExecutor = z.infer<typeof contextActionExecutorSchema>;
+
+export const contextActionDescriptorSchema = actionMetadataSchema.extend({
+  tooltip: z.string(), executor: contextActionExecutorSchema,
+});
+
 export const checkpointUiSchema = z.object({
   pages: z.record(z.string(), z.array(actionMetadataSchema)),
   titles: z.record(z.string(), z.string()),

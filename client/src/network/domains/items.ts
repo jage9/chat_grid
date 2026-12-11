@@ -1,6 +1,7 @@
 /** Items wire schemas and decoder policies. */
 import { z } from 'zod';
 import { itemSoundPlaybackSchema } from './audio';
+import { contextActionDescriptorSchema, interactionActionSchema } from './common';
 
 export const itemPlaybackActions = ['next', 'previous', 'repeat', 'shuffle'] as const;
 
@@ -53,29 +54,17 @@ export const itemRemoveSchema = z.object({
   itemId: z.string(),
 });
 
-export const itemInteractionActionSchema = z.object({
-  id: z.string(),
-  data: z.record(z.string(), z.string()).default({}),
-});
+export const itemInteractionActionSchema = interactionActionSchema;
 
 export const itemActionsResultSchema = z.object({
   type: z.literal('item_actions_result'),
   requestId: z.string(),
   itemOrder: z.array(z.string()).optional(),
   defaultUseItemId: z.string().nullish(),
-  items: z.record(z.string(), z.array(z.object({
-    id: z.string(), label: z.string(), tooltip: z.string(),
+  items: z.record(z.string(), z.array(contextActionDescriptorSchema.extend({
     expectedRevision: z.number().int().positive().nullish(),
     management: z.boolean().optional(),
-    executor: z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('client'), adapter: z.string() }),
-      z.object({
-        kind: z.literal('interaction'),
-        action: itemInteractionActionSchema,
-        restoreMenuOnCancel: z.boolean().optional(),
-        pendingMessage: z.string().nullish(),
-      }),
-    ]).nullish(),
+    executor: contextActionDescriptorSchema.shape.executor.nullish(),
   }))),
 });
 

@@ -32,10 +32,10 @@ class TurnPacket(BasePacket):
 
 
 class TeleportToPacket(BasePacket):
-    """Request a server-resolved snapshot of a listed user or ground item."""
+    """Request a server-resolved snapshot of a listed ground item."""
 
     type: Literal["teleport_to"]
-    targetKind: Literal["user", "item"]
+    targetKind: Literal["item"]
     targetId: str = Field(min_length=1, max_length=128)
     requestId: str | None = Field(default=None, min_length=1, max_length=128)
 

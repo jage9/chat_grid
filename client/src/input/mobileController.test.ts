@@ -104,8 +104,8 @@ function setupHarness(privateMessageAction = false, requestCommands?: (apply: (c
           ]
         : ui.mode === 'listUsers'
           ? privateMessageAction ? getUserActions(peer.id, {
-              actions: [{ id: 'message', label: 'Send private message' }],
-              teleport: vi.fn(),
+              actions: [{ id: 'message', label: 'Send private message', tooltip: '', executor: { kind: 'client', adapter: 'message' } }],
+              runInteraction: vi.fn(),
               getPeer: () => peer,
               isMuted: () => false,
               toggleMute: vi.fn(),

@@ -4,12 +4,18 @@ import pytest
 from app.models import ClientPacket
 
 
-def test_teleport_intent_accepts_targets_and_rejects_absolute_completion() -> None:
+def test_teleport_intent_accepts_items_and_rejects_users_and_absolute_completion() -> (
+    None
+):
     adapter: TypeAdapter[ClientPacket] = TypeAdapter(ClientPacket)
     packet = adapter.validate_python(
-        {"type": "teleport_to", "targetKind": "user", "targetId": "peer"}
+        {"type": "teleport_to", "targetKind": "item", "targetId": "item"}
     )
     assert packet.type == "teleport_to"
+    with pytest.raises(ValidationError):
+        adapter.validate_python(
+            {"type": "teleport_to", "targetKind": "user", "targetId": "peer"}
+        )
     with pytest.raises(ValidationError):
         adapter.validate_python(
             {"type": "teleport_complete", "x": 10, "y": 12, "z": 40}

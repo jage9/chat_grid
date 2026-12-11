@@ -101,6 +101,8 @@ import { createItemActionRequests, type ItemAction } from './items/itemActionReq
 import { createWorldReadouts, presentArrival } from './input/worldReadouts';
 import { itemListRows } from './input/itemListRows';
 import { getUserActions } from './input/userActions';
+import { createUserActionRequests } from './input/userActionRequests';
+import { dispatchContextAction } from './input/contextActionDispatcher';
 import { loadGridBranding } from './session/gridBranding';
 import { clientUpdateTarget, type ReleaseInfo } from './session/releaseVersion';
 import { createAuthController } from './session/authController';
@@ -497,6 +499,7 @@ peerManager.setVoiceMuteResolver((peer) => voiceMutes.isMuted(state.world.peers.
 const teleportTransition = new TeleportTransitionController({
   setWorldTransitionGain: (gain, durationMs) => audio.setWorldTransitionGain(gain, durationMs),
   onStart: (destination) => {
+    if (ui.mode === 'listUsers') ui.mode = 'normal';
     travelatorPresentation.cleanup();
     activeTeleport = destination.style === 'travel' ? {
       origin: destination.origin ?? { x: state.player.x, y: state.player.y, z: state.player.z },
@@ -819,6 +822,13 @@ const itemActionRequests = createItemActionRequests({
   send: (packet) => signaling.send(packet),
   context: () => `${ui.mode}:${state.player.id}`,
   status: updateStatus,
+});
+const userActionRequests = createUserActionRequests({
+  send: packet => signaling.send(packet),
+  context: () => JSON.stringify([state.player.id, state.session.running, ui.mode,
+    ui.mode === 'commandPalette' ? commandPalettePeerId : selectedReadoutId('users'), deviceSettings.isOpen()]),
+  status: updateStatus,
+  refused: refuseUserAction,
 });
 const worldReadouts = createWorldReadouts({
   send: (packet) => signaling.send(packet),
@@ -1514,7 +1524,9 @@ function handleAuthPermissions(message: Extract<IncomingMessage, { type: 'auth_p
     microphoneGain.reset(false);
     audio.setLoopbackEnabled(false);
   }
-  if (ui.mode === 'commandPalette' && commandPaletteReturnMode === 'listUsers') refreshCommandPalette();
+  if (ui.mode === 'commandPalette' && commandPaletteReturnMode === 'listUsers' && commandPalettePeerId) {
+    userActionRequests.request(commandPalettePeerId, refreshCommandPalette, false);
+  }
 }
 
 /** Handles server role-list response for admin menu flows. */
@@ -1619,6 +1631,7 @@ function disconnect(terminalReason?: string): void {
   commandCompose.reset();
   mainCommandRows = [];
   itemActionRequests.reset();
+  userActionRequests.reset();
   effectEditor.reset();
   worldReadouts.reset();
   userListNavigation.reset();
@@ -1762,6 +1775,7 @@ const onAppMessage = createOnMessageHandler({
   handleAdminActionResult,
   handleGridSettingsResult: message => gridSettingsController.result(message),
   handleItemActions: itemActionRequests.handle,
+  handleContextAction: userActionRequests.handle,
   handleCommandMenu: mainCommandMenu.result,
   handleCommandText: commandText.result,
   handleDoorResult: doorControls.result,
@@ -1778,6 +1792,7 @@ const onAppMessage = createOnMessageHandler({
     microphoneGain.reset();
     mainCommandMenu.cancel();
     worldReadouts.reset();
+    userActionRequests.reset();
     travelatorPresentation.cleanup();
     peerTravelatorAudio.cleanup();
     coordinateEditor.reset();
@@ -2196,6 +2211,7 @@ function describeUserListRow(peer: PeerState): string {
 function listUsersCommand(): void {
   worldReadouts.request('users', result => {
     if (!result.entries.length) { updateStatus('No users to list.'); audio.sfxUiCancel(); return; }
+    userActionRequests.reset();
     userListNavigation.open(result.entries);
     ui.mode = 'listUsers';
     const first = selectedUser();
@@ -2308,20 +2324,20 @@ const itemClientAdapters = new Map<string, (item: WorldItem, action: ItemAction)
 function dispatchItemAction(itemId: string, action: ItemAction, onCancel?: () => void): void {
   const item = state.world.items.get(itemId);
   if (!item) { updateStatus('Item no longer exists.'); audio.sfxUiCancel(); return; }
-  const executor = action.executor;
-  if (executor?.kind === 'interaction') {
-    const returnMode = ui.mode;
-    itemBehaviorRegistry.openInteraction(itemId, executor.action, {
-      onCancel: executor.restoreMenuOnCancel ? onCancel ?? (() => { ui.mode = returnMode; }) : undefined,
-      pendingMessage: executor.pendingMessage ?? undefined,
-    });
-    return;
-  }
-  const adapter = executor?.kind === 'client' ? itemClientAdapters.get(executor.adapter) : undefined;
-  if (!adapter || adapter(item, action) === false) {
-    updateStatus('This item action needs a newer web app.');
-    audio.sfxUiCancel();
-  }
+  dispatchContextAction(action.executor, {
+    client: id => {
+      const adapter = itemClientAdapters.get(id);
+      return adapter ? adapter(item, action) : false;
+    },
+    interaction: executor => {
+      const returnMode = ui.mode;
+      itemBehaviorRegistry.openInteraction(itemId, executor.action, {
+        onCancel: executor.restoreMenuOnCancel ? onCancel ?? (() => { ui.mode = returnMode; }) : undefined,
+        pendingMessage: executor.pendingMessage ?? undefined,
+      });
+    },
+    unsupported: () => { updateStatus('This item action needs a newer web app.'); audio.sfxUiCancel(); },
+  });
 }
 
 function itemContextActions(itemId: string | undefined) {
@@ -2388,8 +2404,8 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = selec
   if (mode === 'listLandmarks') return landmarkList.contextActions();
   if (mode === 'listUsers' && peerId) {
     return getUserActions(peerId, {
-      get actions() { return state.session.userActions ?? []; },
-      teleport: (peer) => travelToListTarget('user', peer.id),
+      get actions() { return userActionRequests.get(peerId); },
+      runInteraction: userActionRequests.run,
       getPeer: (id) => state.world.peers.get(id),
       isMuted: (peer) => voiceMutes.isMuted(peer),
       toggleMute: (peer) => {
@@ -2415,6 +2431,20 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = selec
     }));
   }
   return [];
+}
+
+function refuseUserAction(message: string): void {
+  updateStatus(message);
+  audio.sfxUiCancel();
+}
+
+function requestUserActions(peerId: string, apply: Parameters<typeof userActionRequests.request>[1]): boolean {
+  if (!state.session.serverCapabilities.includes('context_actions')) {
+    refuseUserAction('This grid needs an update to support user actions.');
+    return false;
+  }
+  userActionRequests.request(peerId, apply);
+  return true;
 }
 
 /** Variables the active text field offers, inserted at its cursor from the command menu. */
@@ -2478,8 +2508,20 @@ function openCommandPalette(): void {
     }
     return;
   }
+  if (sourceMode === 'listUsers') {
+    const peerId = selectedReadoutId('users');
+    if (peerId) requestUserActions(peerId, menu => {
+      if (!menu.actions.length && menu.defaultDenial) refuseUserAction(menu.defaultDenial);
+      else presentModeCommands(sourceMode, peerId);
+    });
+    return;
+  }
+  presentModeCommands(sourceMode);
+}
+
+function presentModeCommands(sourceMode: GameMode, peerId?: string): void {
   itemBehaviorRegistry.onModeCommandsOpen(sourceMode);
-  commandPalettePeerId = sourceMode === 'listUsers' ? selectedReadoutId('users') : undefined;
+  commandPalettePeerId = peerId;
   const commands = getAvailableCommandPaletteEntriesForMode(sourceMode, commandPalettePeerId);
   if (commands.length === 0) {
     updateStatus('No commands available in this mode.');
@@ -2501,7 +2543,7 @@ function executeCommandPaletteSelection(): void {
     audio.sfxUiCancel();
     return;
   }
-  const sourceAction = commandPaletteReturnMode === 'effectSelect' || commandPaletteReturnMode === 'soundLibrary'
+  const sourceAction = commandPaletteReturnMode === 'effectSelect' || commandPaletteReturnMode === 'soundLibrary' || commandPaletteReturnMode === 'listUsers'
     ? commandPaletteCommands[commandPaletteNavigation.index] : selected;
   ui.mode = commandPaletteReturnMode;
   void sourceAction?.run();
@@ -2598,16 +2640,17 @@ function handleCommandPaletteModeInput(code: string, key: string): void {
     return;
   }
   if (control.type === 'cancel') {
+    if (commandPaletteReturnMode === 'listUsers') userActionRequests.reset();
     ui.mode = commandPaletteReturnMode;
     updateStatus('Closed commands.');
     audio.sfxUiCancel();
   }
 }
 
-function travelToListTarget(targetKind: 'user' | 'item', targetId: string | undefined): void {
+function travelToItem(targetId: string | undefined): void {
   if (!targetId) return;
   ui.mode = 'normal';
-  signaling.send({ type: 'teleport_to', targetKind, targetId });
+  signaling.send({ type: 'teleport_to', targetKind: 'item', targetId });
 }
 
 /** Handles list navigation for nearby/known users and teleport-on-select. */
@@ -2615,6 +2658,7 @@ function handleListModeInput(code: string, key: string): void {
   const rows = readoutRows('users');
   userListNavigation.reconcile(rows);
   if (!rows.length) {
+    userActionRequests.reset();
     ui.mode = 'normal';
     return;
   }
@@ -2637,17 +2681,25 @@ function handleListModeInput(code: string, key: string): void {
     const peer = state.world.peers.get(row.id);
     return peer ? describeUserListRow(peer) : row.description;
   };
+  const previousUser = userListNavigation.selectedId;
   const control = userListNavigation.handle(code, key, rows, {
     label: describe, searchLabel: row => state.world.peers.get(row.id)?.nickname ?? row.label, tooltip: describe,
     updateStatus, blip: reason => { if (reason === 'initial') audio.sfxUiBlip(); },
   });
+  if (previousUser !== userListNavigation.selectedId) userActionRequests.reset();
 
   if (control.type === 'select') {
-    travelToListTarget('user', userListNavigation.selectedId);
+    const peerId = userListNavigation.selectedId;
+    if (peerId) requestUserActions(peerId, menu => {
+      const action = getAvailableCommandPaletteEntriesForMode('listUsers', peerId).find(row => row.id === menu.defaultActionId);
+      if (action) void action.run();
+      else refuseUserAction(menu.defaultDenial ?? 'This user has no default action.');
+    });
     return;
   }
 
   if (control.type === 'cancel') {
+    userActionRequests.reset();
     ui.mode = 'normal';
     updateStatus('Exit list mode.');
     audio.sfxUiCancel();
@@ -2674,7 +2726,7 @@ function handleListItemsModeInput(code: string, key: string): void {
   if (control.type === 'select') {
     // A held item has nowhere to travel to; Enter opens its actions instead.
     if (itemListKind === 'held') openItemContext(itemListNavigation.selectedId, true);
-    else travelToListTarget('item', itemListNavigation.selectedId);
+    else travelToItem(itemListNavigation.selectedId);
     return;
   }
   if (control.type === 'cancel') {
@@ -2977,6 +3029,11 @@ function requestMobileCommands(apply: (commands: MobileCommand[]) => void): void
     });
     return;
   }
+  if (ui.mode === 'listUsers') {
+    const peerId = selectedReadoutId('users');
+    if (!peerId || !requestUserActions(peerId, () => apply(getMobileCommands()))) apply([]);
+    return;
+  }
   apply(getMobileCommands());
 }
 
@@ -3053,7 +3110,7 @@ mobileControls = setupMobileControls({
   },
   isCommandAvailable: id => !deviceSettings.isOpen() && getMobileCommands().some(row => row.id === id),
   requestCommands: requestMobileCommands,
-  canRequestCommands: (mode) => mode === 'normal' || mode === 'listItems',
+  canRequestCommands: (mode) => mode === 'normal' || mode === 'listItems' || mode === 'listUsers',
   getSelectedUserLabel: () => {
     const peer = ui.mode === 'listUsers' ? selectedUser() : undefined;
     return peer ? userListLabel(peer) : null;
