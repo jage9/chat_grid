@@ -455,6 +455,8 @@ World Builder categories are ordered by the server in `uiDefinitions.builderCata
 
 ### Elevator acoustic phases and passengers
 
+The optional `outsideEmitSound` setting supplies a second loop alongside the cabin's `emitSound`. `outsideEmitVolume` and `outsideEmitRange` set its own level and range. The server anchors `elevator:<id>:outsideEmit` at the car's live coordinates in open world space. The cabin enclosure stays on its own zone and applies to the exterior sound for passengers. Both anchors remain stable as the car travels.
+
 An elevator's `live.acousticPhase` is present while its doors are
 opening, arriving or closing. Its `id` identifies the server phase, `state`
 identifies its direction, `elapsedMs` is sampled when the snapshot is built, and

@@ -83,7 +83,9 @@ def project(
             row["displayValue"] = f"{len(elevator.stops)} stops"
         elif field in values:
             row["value"] = values[field]
-        if field == "emitSound" and (name := sound_name(elevator.emitSound)):
+        if field in {"emitSound", "outsideEmitSound"} and (
+            name := sound_name(str(values[field]))
+        ):
             row["displayValue"] = name
         if field == "delete":
             row["confirmation"] = f"Delete {elevator.name}?"
@@ -132,7 +134,11 @@ def set_field(
     else:
         if not isinstance(value, str):
             raise ElevatorError("Enter text for this property.")
-        values[str(field)] = value.strip() if field == "emitSound" else value
+        if row["valueType"] == "sound":
+            value = value.strip()
+            if value == "none":
+                value = ""
+        values[str(field)] = value
     return candidate({**values, "id": elevator.id})
 
 
@@ -153,12 +159,15 @@ def authored_kind(
     elevator's first stop after where the builder stands.
     """
 
-    def sound_checked(elevator: Elevator) -> Elevator:
-        if elevator.emitSound:
-            if not elevator.emitSound.startswith("sound:"):
+    def sound_checked(elevator: Elevator, field: str | None = None) -> Elevator:
+        for selected in (field,) if field else ("emitSound", "outsideEmitSound"):
+            reference = getattr(elevator, selected)
+            if not reference:
+                continue
+            if not reference.startswith("sound:"):
                 raise ElevatorError("Choose this sound from the sound library.")
             try:
-                check_sound(elevator.emitSound)
+                check_sound(reference)
             except ValueError as exc:
                 raise ElevatorError(str(exc)) from exc
         return elevator
@@ -167,7 +176,11 @@ def authored_kind(
         elevator: Elevator, field: str | None, value: object, operation: str | None
     ) -> Elevator:
         edited = set_field(elevator, field, value, operation)
-        return sound_checked(edited) if field == "emitSound" else edited
+        return (
+            sound_checked(edited, field)
+            if field in {"emitSound", "outsideEmitSound"}
+            else edited
+        )
 
     return AuthoredKind(
         noun="elevator",

@@ -18,7 +18,7 @@ def item_source_id(owner: str, role: str = "emit") -> str:
 
 
 def elevator_source_id(owner: str, role: str) -> str:
-    """Identify an elevator car's cabin enclosure or emitted sound."""
+    """Identify an elevator car's enclosure, cabin sound or exterior sound."""
     return f"elevator:{owner}:{role}"
 
 
@@ -130,11 +130,7 @@ def item_sources(item: WorldItem) -> tuple[WorldAudioSource, ...]:
 def elevator_sources(
     elevator: Elevator, live: ElevatorLive, car: tuple[int, int, int]
 ) -> tuple[WorldAudioSource, ...]:
-    """The car as an enclosure at its current square, plus its emitted sound.
-
-    Both sit in the cabin's zone, so people outside hear them muffled while
-    the door is shut, including as the car passes by.
-    """
+    """Project the cabin and each configured loop at the car's live position."""
     from .elevator_runtime import elevator_acoustic_zone_id
 
     bounds = Bounds(*car, *car)
@@ -153,16 +149,27 @@ def elevator_sources(
             phase_state=state if state in ("opening", "arriving", "closing") else None,
         ),
     )
-    if not elevator.emitSound:
-        return (cabin,)
-    emit = WorldAudioSource(
-        elevator_source_id(elevator.id, "emit"),
-        elevator.id,
-        bounds,
-        float(elevator.emitRange),
-        zone_id=zone,
-    )
-    return (cabin, emit)
+    sources = [cabin]
+    if elevator.emitSound:
+        sources.append(
+            WorldAudioSource(
+                elevator_source_id(elevator.id, "emit"),
+                elevator.id,
+                bounds,
+                float(elevator.emitRange),
+                zone_id=zone,
+            )
+        )
+    if elevator.outsideEmitSound:
+        sources.append(
+            WorldAudioSource(
+                elevator_source_id(elevator.id, "outsideEmit"),
+                elevator.id,
+                bounds,
+                float(elevator.outsideEmitRange),
+            )
+        )
+    return tuple(sources)
 
 
 def ambiance_source(region: AmbianceRegion) -> WorldAudioSource:

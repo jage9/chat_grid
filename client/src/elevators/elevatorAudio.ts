@@ -10,6 +10,7 @@ import { ItemEmitRuntime } from '../audio/itemEmitRuntime';
 import type { Elevator, WorldItem } from '../state/gameState';
 
 type Listener = { x: number; y: number; z: number };
+type EmitterRole = 'emit' | 'outsideEmit';
 
 type CabinOutput = {
   adapter: MediaAdapter;
@@ -26,7 +27,7 @@ const CABIN_SOUND_PATH = '/sounds/elevator_inside.ogg';
 const SUBSCRIBE_PRELOAD_SQUARES = 5;
 
 /** The grid's acoustic source ids for a car's enclosure and its own sound. */
-export const elevatorAudioId = (elevatorId: string, role: 'cabin' | 'emit'): string => `elevator:${elevatorId}:${role}`;
+export const elevatorAudioId = (elevatorId: string, role: 'cabin' | EmitterRole): string => `elevator:${elevatorId}:${role}`;
 
 /** The car's square: where it is on its route while moving, else its landing. */
 export function elevatorCarPosition(elevator: Elevator): Listener {
@@ -55,13 +56,15 @@ export function shouldPlayElevatorAmbience(elevator: Elevator, listener: Listene
  * Present a car's emitted sound to the shared item emitter, placed at the car.
  * The emitter plays item-shaped sources; an elevator supplies the same settings.
  */
-export function elevatorEmitter(elevator: Elevator, soundUrl: string): WorldItem {
+export function elevatorEmitter(elevator: Elevator, soundUrl: string, role: EmitterRole = 'emit'): WorldItem {
   const car = elevatorCarPosition(elevator);
   return {
     id: elevator.id, type: 'elevator', title: elevator.name, x: car.x, y: car.y, z: car.z, occupiedOffsets: [{ x: 0, y: 0 }],
     createdBy: '', updatedBy: '', createdAt: 0, updatedAt: 0, version: 0, capabilities: [], carrierId: null,
     emitSound: soundUrl,
-    params: {
+    params: role === 'outsideEmit' ? {
+      emitSound: soundUrl, emitVolume: elevator.outsideEmitVolume ?? 100, emitRange: elevator.outsideEmitRange ?? 15,
+    } : {
       emitSound: soundUrl, emitVolume: elevator.emitVolume, emitRange: elevator.emitRange,
       emitSoundSpeed: elevator.emitSoundSpeed, emitSoundTempo: elevator.emitSoundTempo,
       emitInitialDelay: elevator.emitInitialDelay, emitLoopDelay: elevator.emitLoopDelay,
@@ -80,20 +83,21 @@ type Dependencies = {
   occupiedElevatorId: () => string | null;
 };
 
-/** Play every nearby car's cabin ambience and emitted sound on the World layer, and the ambience of the car you ride. */
+/** Play cabin ambience and both configured elevator loops on the World layer. */
 export class ElevatorAudio {
   private readonly cabins = new Map<string, CabinOutput>();
-  private readonly emitters: ItemEmitRuntime;
+  private readonly emitters: Record<EmitterRole, ItemEmitRuntime>;
   private layerEnabled = true;
   private generation = 0;
 
   constructor(private readonly deps: Dependencies) {
-    this.emitters = new ItemEmitRuntime(
+    const emitter = (role: EmitterRole) => new ItemEmitRuntime(
       deps.audio, deps.resolveSoundUrl,
       item => ({ range: Number(item.params.emitRange), directional: item.params.directional === true, facingDeg: Number(item.params.facing) }),
-      item => deps.acousticMix(elevatorAudioId(item.id, 'emit')),
-      () => true, () => {}, item => elevatorAudioId(item.id, 'emit'), 'world',
+      item => deps.acousticMix(elevatorAudioId(item.id, role)),
+      () => true, () => {}, item => elevatorAudioId(item.id, role), 'world',
     );
+    this.emitters = { emit: emitter('emit'), outsideEmit: emitter('outsideEmit') };
   }
 
   setLayerEnabled(enabled: boolean): void {
@@ -105,7 +109,7 @@ export class ElevatorAudio {
   cleanupAll(): void {
     this.generation++;
     for (const id of Array.from(this.cabins.keys())) this.cleanupCabin(id);
-    this.emitters.cleanupAll();
+    for (const emitter of Object.values(this.emitters)) emitter.cleanupAll();
   }
 
   /** Open sources for cars in range and close the rest. */
@@ -128,13 +132,14 @@ export class ElevatorAudio {
       }
       if (context) this.createCabin(context, elevator.id);
     }
-    const emitters = elevators.flatMap(elevator => {
-      const url = elevator.emitSound ? this.deps.librarySoundUrl(elevator.emitSound) : '';
-      return url ? [elevatorEmitter(elevator, url)] : [];
-    });
-    const current = new Set(emitters.map(item => item.id));
-    for (const id of Array.from(this.emitters.activeItemIds())) if (!current.has(id)) this.emitters.cleanup(id);
-    await this.emitters.sync(emitters, listener);
+    for (const role of ['emit', 'outsideEmit'] as const) {
+      const runtime = this.emitters[role];
+      const emitters = elevators.map(elevator => this.emitterItem(elevator, role)).filter(item => item !== null);
+      const current = new Set(emitters.map(item => item.id));
+      for (const id of Array.from(runtime.activeItemIds())) if (!current.has(id)) runtime.cleanup(id);
+      await runtime.sync(emitters, listener);
+      if (!this.layerEnabled || generation !== this.generation) return;
+    }
   }
 
   updateSpatialAudio(listener: Listener): void {
@@ -155,12 +160,23 @@ export class ElevatorAudio {
       const acoustic = inside ? { gain: 1, lowpassHz: 20_000 } : normalizeAcousticMix(this.deps.acousticMix(elevatorAudioId(id, 'cabin')));
       renderSource(output, context, mix, acoustic);
     }
-    const emitters = new Map<string, WorldItem>();
-    for (const elevator of elevators.values()) {
-      const url = elevator.emitSound ? this.deps.librarySoundUrl(elevator.emitSound) : '';
-      if (url) emitters.set(elevator.id, elevatorEmitter(elevator, url));
+    for (const role of ['emit', 'outsideEmit'] as const) {
+      const runtime = this.emitters[role];
+      const emitters = new Map<string, WorldItem>();
+      for (const id of runtime.activeItemIds()) {
+        const elevator = elevators.get(id);
+        if (!elevator) continue;
+        const item = this.emitterItem(elevator, role);
+        if (item) emitters.set(id, item);
+      }
+      runtime.updateSpatialAudio(emitters, listener);
     }
-    this.emitters.updateSpatialAudio(emitters, listener);
+  }
+
+  private emitterItem(elevator: Elevator, role: EmitterRole): WorldItem | null {
+    const reference = role === 'outsideEmit' ? elevator.outsideEmitSound : elevator.emitSound;
+    const url = reference ? this.deps.librarySoundUrl(reference) : '';
+    return url ? elevatorEmitter(elevator, url, role) : null;
   }
 
   private cleanupCabin(id: string): void {
