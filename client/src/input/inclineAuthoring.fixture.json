@@ -195,6 +195,7 @@
       "label": "Delete incline",
       "tooltip": "Delete this incline after confirmation. The platforms it joins stay in place.",
       "context": "existing",
+      "executor": { "kind": "client", "adapter": "builder.delete" },
       "confirmation": "Delete Stairs?"
     }
   ]

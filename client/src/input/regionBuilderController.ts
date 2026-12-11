@@ -1,4 +1,5 @@
 import { createMenuCursor } from './menuCursor';
+import { dispatchBuilderAction } from './builderAction';
 import { createFieldEditorSession } from './fieldEditorSession';
 import type { EffectEditorLease } from './effectEditor';
 import { createAuthoringRequests } from './authoringRequests';
@@ -184,7 +185,16 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
       onBack();
       deps.cancel();
     } else if (control.type === 'select' && !adding) {
-      const region = regions[listNavigation.index - 1];
+      const selected = entries[listNavigation.index] as BuilderField | undefined;
+      let workflow = '';
+      if (selected?.executor) dispatchBuilderAction(selected.executor, '', deps, {
+        'builder.add': () => { workflow = 'add'; },
+      });
+      if (selected?.id === 'add' && workflow !== 'add') {
+        if (!selected.executor) dispatchBuilderAction(undefined, '', deps, {});
+        return;
+      }
+      const region = workflow === 'add' ? undefined : regions[listNavigation.index - 1];
       if (region) openActions(region);
       else {
         adding = true;
@@ -215,7 +225,18 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
     }
     handleMenu(code, key, entries, (entry) => {
       if (regionRequests.pending) return;
-      if (entry.valueType === 'effects') {
+      let workflow = '';
+      if (entry.executor) {
+        dispatchBuilderAction(entry.executor, region.id, deps, {
+          'builder.effects': () => { workflow = 'effects'; },
+          'builder.delete': () => { workflow = 'delete'; },
+        });
+        if (!workflow) return;
+      } else if (entry.context === 'existing' && (!entry.valueType || entry.valueType === 'action')) {
+        dispatchBuilderAction(undefined, region.id, deps, {});
+        return;
+      }
+      if (workflow === 'effects' || entry.valueType === 'effects') {
         const openEffects = deps.openEnvironmentEffects;
         if (openEffects) {
           fieldEditor.delegate<void>({
@@ -245,7 +266,7 @@ export function createRegionBuilderController(deps: WorldBuilderDeps, onBack: ()
           submitted: () => { deps.state.ui.mode = 'worldBuilderRegionActions'; },
           cancel: () => { deps.state.ui.mode = 'worldBuilderRegionActions'; navigation.reconcile(actionEntries(region)); deps.updateStatus(actionEntries(region)[navigation.index]?.label ?? 'No properties available.'); },
         });
-      } else if (entry.id === 'delete') {
+      } else if (workflow === 'delete') {
         const expectedRevision = region.editor?.revision;
         if (!expectedRevision) return;
         deps.openConfirmation({

@@ -330,17 +330,6 @@ def readout(
 ) -> WorldReadoutResultPacket:
     """Compute one requested snapshot, never every player's list on each step."""
     result = WorldReadoutResultPacket(requestId=packet.requestId, kind=packet.kind)
-    if packet.kind == "worldIssues":
-        if not any(
-            row["id"] == "worldIssues"
-            for row in builder_menu(actor.permissions or set())
-        ):
-            result.text = "Viewing World issues requires permission to edit structures, platforms, or sounds."
-            return result
-        result.issues = _world_issues(server)
-        if not result.issues:
-            result.text = "No world issues found."
-        return result
     people = locatable_users(actor, server.clients.values())
     if packet.kind == "users":
         result.entries = [

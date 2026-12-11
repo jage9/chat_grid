@@ -3,7 +3,8 @@
     "id": "add",
     "label": "Add region",
     "tooltip": "Create a one-cell named region at your current position.",
-    "context": "list"
+    "context": "list",
+    "executor": { "kind": "client", "adapter": "builder.add" }
   },
   {
     "id": "name",
@@ -140,12 +141,14 @@
     "label": "Environmental effects",
     "tooltip": "Edit effects heard for sources and listeners in this environment. An empty chain leaves this space unconfigured.",
     "valueType": "effects",
-    "context": "existing"
+    "context": "existing",
+    "executor": { "kind": "client", "adapter": "builder.effects" }
   },
   {
     "id": "delete",
     "label": "Delete region",
     "tooltip": "Delete this named region after confirmation.",
-    "context": "existing"
+    "context": "existing",
+    "executor": { "kind": "client", "adapter": "builder.delete" }
   }
 ]

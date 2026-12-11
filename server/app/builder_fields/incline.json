@@ -3,7 +3,8 @@
     "id": "add",
     "label": "Add incline",
     "tooltip": "Build stairs, a ramp or a vertical ladder from your current position.",
-    "context": "list"
+    "context": "list",
+    "executor": { "kind": "client", "adapter": "builder.add" }
   },
   {
     "id": "name",
@@ -176,12 +177,14 @@
     "id": "create",
     "label": "Create incline",
     "tooltip": "Add this incline. Missing landing platforms appear in World issues and can be added later.",
-    "context": "draft"
+    "context": "draft",
+    "executor": { "kind": "client", "adapter": "builder.create" }
   },
   {
     "id": "delete",
     "label": "Delete incline",
     "tooltip": "Delete this incline after confirmation. The platforms it joins stay in place.",
-    "context": "existing"
+    "context": "existing",
+    "executor": { "kind": "client", "adapter": "builder.delete" }
   }
 ]

@@ -126,6 +126,7 @@
       "label": "Delete travelator",
       "tooltip": "Delete this travelator after confirmation. People keep their current positions.",
       "context": "existing",
+      "executor": { "kind": "client", "adapter": "builder.delete" },
       "confirmation": "Delete Belt?"
     }
   ]

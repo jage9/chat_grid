@@ -16,7 +16,7 @@ type AdminRoleActions = Extract<IncomingMessage, { type: 'admin_roles_list' }>['
 
 export type AdminUserSummary = Extract<IncomingMessage, { type: 'admin_users_list' }>['users'][number];
 
-type AdminMutation = Extract<OutgoingMessage, { type: 'admin_role_create' | 'admin_role_delete' | 'admin_role_update_permissions' }>;
+type RoleMutation = { mode: GameMode; roleId?: number; roleName?: boolean };
 
 type AdminPendingUserAction = 'set_role' | 'ban' | 'unban' | 'delete_account' | null;
 type PendingAdminList = { id: string; mode: GameMode } & (
@@ -67,8 +67,7 @@ export function createAdminController(deps: AdminControllerDeps): {
   let adminRoles: AdminRoleSummary[] = [];
   const roleNavigation = createMenuCursor();
   let adminRoleActions: AdminRoleActions | null = null;
-  let adminPermissionKeys: string[] = [];
-  let adminPermissionTooltips: Record<string, string> = {};
+  let replacementTooltip = '';
   const permissionNavigation = createMenuCursor();
   const replacementNavigation = createMenuCursor();
   let adminUsers: AdminUserSummary[] = [];
@@ -76,7 +75,7 @@ export function createAdminController(deps: AdminControllerDeps): {
   let adminPendingUserAction: AdminPendingUserAction = null;
   let adminSelectedRoleId: number | null = null;
   let adminSelectedUserId = '';
-  const mutations = new Map<string, { packet: AdminMutation; mode: GameMode }>();
+  const mutations = new Map<string, RoleMutation>();
   let selectedRoot = '';
   let roleNameRequestId: string | null = null;
   const confirmationNavigation = createMenuCursor();
@@ -90,11 +89,11 @@ export function createAdminController(deps: AdminControllerDeps): {
   const selectedRole = () => adminRoles.find(role => role.id === adminSelectedRoleId);
   const roleRows = () => [
     ...adminRoles.map(role => ({ id: `role:${role.id}`, label: `${role.name}, ${role.userCount}`, role, tooltip: '' })),
-    ...(adminRoleActions ? [{ id: 'add', label: adminRoleActions.add.label, role: undefined, tooltip: adminRoleActions.add.tooltip }] : []),
+    ...(adminRoleActions?.add ? [{ id: adminRoleActions.add.id, label: adminRoleActions.add.label, role: undefined, tooltip: adminRoleActions.add.tooltip }] : []),
   ];
-  const permissionRows = () => [...adminPermissionKeys, '__delete_role__'].map(id => ({ id }));
+  const permissionRows = () => selectedRole()?.editorActions ?? [];
   const roleChoices = () => adminRoles.map(role => ({ id: String(role.id), name: role.name }));
-  const replacements = () => (selectedRole()?.replacementRoles ?? []).map(name => ({ id: String(adminRoles.find(role => role.name === name)?.id ?? name), name }));
+  const replacements = () => selectedRole()?.replacementActions ?? [];
   const loading = createPendingAnnouncement(deps.updateStatus);
   const saving = createPendingAnnouncement(deps.updateStatus);
 
@@ -114,11 +113,12 @@ export function createAdminController(deps: AdminControllerDeps): {
     deps.signalingSend({ type: 'admin_users_list', action: action ?? undefined, requestId });
   }
 
-  function mutate(packet: AdminMutation, mode: GameMode = deps.state.mode, progress?: string): string {
+  function mutate(executor: InteractionExecutor, edit: RoleMutation, value?: string, progress?: string): string {
     const requestId = 'admin-edit-' + ++listRequestSequence;
-    mutations.set(requestId, { packet, mode });
-    deps.signalingSend({ ...packet, requestId });
-    if (progress) saving.start(progress, () => mutations.has(requestId) && deps.state.mode === mode);
+    mutations.set(requestId, edit);
+    deps.signalingSend({ type: 'admin_interaction', requestId, action: executor.action, ...(value === undefined ? {} : { value }) });
+    const message = executor.pendingMessage ?? progress;
+    if (message) saving.start(message, () => mutations.has(requestId) && deps.state.mode === edit.mode);
     return requestId;
   }
 
@@ -132,9 +132,10 @@ export function createAdminController(deps: AdminControllerDeps): {
   }
 
   function runOffered(executor: ContextActionExecutor | null | undefined,
-    client: (adapter: string) => boolean | void = () => false): void {
+    client: (adapter: string, data: Record<string, string>) => boolean | void = () => false,
+    interaction = submitInteraction): void {
     dispatchContextAction(executor, {
-      client, interaction: submitInteraction,
+      client, interaction,
       unsupported: () => { deps.updateStatus('This administration action needs a newer web app.'); deps.sfxUiCancel(); },
     });
   }
@@ -187,8 +188,6 @@ export function createAdminController(deps: AdminControllerDeps): {
     pendingList = null;
     adminRoles = message.roles;
     adminRoleActions = message.roleActions;
-    adminPermissionKeys = message.permissionKeys;
-    adminPermissionTooltips = { ...(message.permissionTooltips ?? {}) };
     if (message.userId) {
       deps.state.mode = 'adminUserRoleSelect';
       const selectedUser = adminUsers.find((entry) => entry.id === adminSelectedUserId);
@@ -250,12 +249,13 @@ export function createAdminController(deps: AdminControllerDeps): {
     if (edit.mode !== deps.state.mode) return;
     if (message.action === 'role_update_permissions' && message.permissionValue) {
       const accepted = message.permissionValue;
-      if (edit.packet.type !== 'admin_role_update_permissions') return;
-      const { roleId } = edit.packet;
+      const { roleId } = edit;
       const role = adminRoles.find(entry => entry.id === roleId && entry.name === accepted.role);
-      if (role && accepted) {
+      if (role) {
         role.permissions = role.permissions.filter(key => key !== accepted.permission);
         if (accepted.enabled) role.permissions.push(accepted.permission);
+        const position = role.editorActions.findIndex(row => row.id === accepted.permission);
+        if (position >= 0 && accepted.editorAction) role.editorActions[position] = accepted.editorAction;
         permissionNavigation.reconcile(permissionRows());
         if (deps.state.mode === 'adminRolePermissionList' && role.id === adminSelectedRoleId
           && permissionNavigation.selectedId === accepted.permission) {
@@ -265,7 +265,7 @@ export function createAdminController(deps: AdminControllerDeps): {
       }
       return;
     }
-    if (edit.packet.type === 'admin_role_create') {
+    if (edit.roleName) {
       if (message.requestId !== roleNameRequestId) return;
       roleNameRequestId = null;
       if (!message.ok && fieldEditor.reject(message.message)) return;
@@ -334,9 +334,18 @@ export function createAdminController(deps: AdminControllerDeps): {
       const selected = entries[roleNavigation.index];
       if (!selected) return;
       if (!selected.role) {
-        fieldEditor.open({ id: 'name', label: roleActions.add.fieldLabel, value: '', metadata: () => adminRoleActions?.add,
-          active: () => serverAdminMenuActions.some(row => row.id === selectedRoot),
-          submit: value => { roleNameRequestId = mutate({ type: 'admin_role_create', name: String(value) }, 'adminRoleList', `Creating role ${value}...`); return true; },
+        const field = roleActions.add;
+        if (!field) return;
+        fieldEditor.open({ id: 'name', label: field.fieldLabel, value: '', metadata: () => adminRoleActions?.add ?? undefined,
+          active: () => Boolean(adminRoleActions?.add) && serverAdminMenuActions.some(row => row.id === selectedRoot),
+          submit: value => {
+            let sent = false;
+            runOffered(field.executor, undefined, executor => {
+              roleNameRequestId = mutate(executor, { mode: 'adminRoleList', roleName: true }, String(value), `Creating role ${value}...`);
+              sent = true;
+            });
+            return sent;
+          },
           submitted: () => { deps.state.mode = 'adminRoleList'; },
           cancel: () => { deps.state.mode = 'adminRoleList'; deps.updateStatus('Cancelled.'); } });
         deps.sfxUiBlip();
@@ -364,12 +373,8 @@ export function createAdminController(deps: AdminControllerDeps): {
     }
     const entries = permissionRows();
     const control = permissionNavigation.handle(code, key, entries, {
-      label: (entry) => entry.id === '__delete_role__'
-        ? role.deleteAction.label
-        : formatPropertyRow(entry.id, role.permissions.includes(entry.id) ? 'on' : 'off'),
-      tooltip: (entry) => entry.id === '__delete_role__'
-        ? role.deleteAction.tooltip
-        : adminPermissionTooltips[entry.id],
+      label: entry => entry.enabled == null ? entry.label : formatPropertyRow(entry.label, entry.enabled ? 'on' : 'off'),
+      tooltip: entry => entry.tooltip,
       ...feedback,
     });
     if (control.type === 'move') {
@@ -377,34 +382,23 @@ export function createAdminController(deps: AdminControllerDeps): {
     }
     if (code === 'Space') return;
     if (control.type === 'select') {
-      const value = entries[permissionNavigation.index].id;
-      if (value === '__delete_role__') {
-        if (role.deleteAction.unavailableMessage) {
-          deps.updateStatus(role.deleteAction.unavailableMessage);
+      const selected = entries[permissionNavigation.index];
+      if (!selected) return;
+      runOffered(selected.executor, (adapter, data) => {
+        if (adapter === 'admin.denial' && data.message) {
+          deps.updateStatus(data.message);
           deps.sfxUiCancel();
           return;
         }
-        const replacementCandidates = role.replacementRoles;
-        if (replacementCandidates.length === 0) {
-          deps.updateStatus('No replacement role available.');
-          deps.sfxUiCancel();
-          return;
-        }
-        replacementNavigation.open(replacements());
+        if (adapter !== 'admin.role-replacements') return false;
+        const candidates = replacements();
+        if (!candidates.length) return false;
+        replacementNavigation.open(candidates);
+        replacementTooltip = data.tooltip ?? selected.tooltip;
         deps.state.mode = 'adminRoleDeleteReplacement';
-        deps.updateStatus(`${adminRoleActions.replacement.label}: ${replacementCandidates[0]}.`);
+        deps.updateStatus(`${data.title ?? selected.label}: ${candidates[0].label}.`);
         deps.sfxUiBlip();
-        return;
-      }
-      if (role.permissionEditDenial) {
-        deps.updateStatus(role.permissionEditDenial);
-        deps.sfxUiCancel();
-        return;
-      }
-      mutate({
-        type: 'admin_role_update_permissions', roleId: role.id,
-        permission: value, expectedEnabled: role.permissions.includes(value),
-      });
+      }, executor => { mutate(executor, { mode: deps.state.mode, roleId: role.id }); });
       return;
     }
     if (control.type === 'cancel') {
@@ -415,8 +409,6 @@ export function createAdminController(deps: AdminControllerDeps): {
   }
 
   function handleAdminRoleDeleteReplacementModeInput(code: string, key: string): void {
-    const roleActions = adminRoleActions;
-    if (!roleActions) return;
     const selected = adminRoles.find(role => role.id === adminSelectedRoleId);
     const candidates = replacements();
     if (candidates.length === 0) {
@@ -424,8 +416,8 @@ export function createAdminController(deps: AdminControllerDeps): {
       return;
     }
     const control = replacementNavigation.handle(code, key, candidates, {
-      label: row => row.name,
-      tooltip: () => roleActions.replacement.tooltip,
+      label: row => row.label,
+      tooltip: row => row.tooltip || replacementTooltip,
       ...feedback,
     });
     if (control.type === 'move') {
@@ -433,14 +425,12 @@ export function createAdminController(deps: AdminControllerDeps): {
     }
     if (code === 'Space') return;
     if (control.type === 'select') {
-      const replacement = adminRoles.find(role => role.name === candidates[replacementNavigation.index].name);
+      const replacement = candidates[replacementNavigation.index];
       if (!selected || !replacement) return;
-      mutate({
-        type: 'admin_role_delete',
-        roleId: selected.id,
-        replacementRoleId: replacement.id,
-      }, 'adminRoleList', `Deleting ${selected.name}...`);
-      deps.state.mode = 'adminRoleList';
+      runOffered(replacement.executor, undefined, executor => {
+        deps.state.mode = 'adminRoleList';
+        mutate(executor, { mode: 'adminRoleList' }, undefined, `Deleting ${selected.name}...`);
+      });
       return;
     }
     if (control.type === 'cancel') {

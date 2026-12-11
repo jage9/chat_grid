@@ -1,16 +1,117 @@
 {
   "platformOnly": [
-    {"id": "platform", "label": "Platforms", "tooltip": "Create or edit flat platforms, including disconnected islands."},
-    {"id":"worldIssues","label":"World issues","tooltip":"Find missing landing platforms and broken sound assignments in the authored world."}
+    {
+      "id": "platform",
+      "label": "Platforms",
+      "tooltip": "Create or edit flat platforms, including disconnected islands.",
+      "executor": {
+        "kind": "client",
+        "adapter": "builder.entity-list",
+        "data": {
+          "kind": "platform"
+        }
+      }
+    },
+    {
+      "id": "worldIssues",
+      "label": "World issues",
+      "tooltip": "Find missing landing platforms and broken sound assignments in the authored world.",
+      "executor": {
+        "kind": "interaction",
+        "action": {
+          "id": "builder.world-issues",
+          "data": {}
+        },
+        "pendingMessage": "Checking world issues."
+      }
+    }
   ],
   "structure": [
-    {"id": "wall", "label": "Walls", "tooltip": "Build barriers and doors, and control how sound passes through them."},
-    {"id": "ambiance", "label": "Ambiances", "tooltip": "Place recordings or streams in regions and shape their sound with effects."},
-    {"id": "region", "label": "Regions", "tooltip": "Name areas that players hear through navigation and location readouts."},
-    {"id": "travelator", "label": "Travelators", "tooltip": "Create or edit a moving sidewalk."},
-    {"id": "incline", "label": "Inclines", "tooltip": "Build stairs, ramps and vertical ladders, including one-way routes."},
-    {"id": "elevator", "label": "Elevators", "tooltip": "Build cars that carry people between the stops of a shaft."},
-    {"id":"worldIssues","label":"World issues","tooltip":"Find missing landing platforms and broken sound assignments in the authored world."}
+    {
+      "id": "wall",
+      "label": "Walls",
+      "tooltip": "Build barriers and doors, and control how sound passes through them.",
+      "executor": {
+        "kind": "client",
+        "adapter": "builder.entity-list",
+        "data": {
+          "kind": "wall"
+        }
+      }
+    },
+    {
+      "id": "ambiance",
+      "label": "Ambiances",
+      "tooltip": "Place recordings or streams in regions and shape their sound with effects.",
+      "executor": {
+        "kind": "client",
+        "adapter": "builder.entity-list",
+        "data": {
+          "kind": "ambiance"
+        }
+      }
+    },
+    {
+      "id": "region",
+      "label": "Regions",
+      "tooltip": "Name areas that players hear through navigation and location readouts.",
+      "executor": {
+        "kind": "client",
+        "adapter": "builder.entity-list",
+        "data": {
+          "kind": "region"
+        }
+      }
+    },
+    {
+      "id": "travelator",
+      "label": "Travelators",
+      "tooltip": "Create or edit a moving sidewalk.",
+      "executor": {
+        "kind": "client",
+        "adapter": "builder.entity-list",
+        "data": {
+          "kind": "travelator"
+        }
+      }
+    },
+    {
+      "id": "incline",
+      "label": "Inclines",
+      "tooltip": "Build stairs, ramps and vertical ladders, including one-way routes.",
+      "executor": {
+        "kind": "client",
+        "adapter": "builder.entity-list",
+        "data": {
+          "kind": "incline"
+        }
+      }
+    },
+    {
+      "id": "elevator",
+      "label": "Elevators",
+      "tooltip": "Build cars that carry people between the stops of a shaft.",
+      "executor": {
+        "kind": "client",
+        "adapter": "builder.entity-list",
+        "data": {
+          "kind": "elevator"
+        }
+      }
+    },
+    {
+      "id": "worldIssues",
+      "label": "World issues",
+      "tooltip": "Find missing landing platforms and broken sound assignments in the authored world.",
+      "executor": {
+        "kind": "interaction",
+        "action": {
+          "id": "builder.world-issues",
+          "data": {}
+        },
+        "pendingMessage": "Checking world issues."
+      }
+    }
   ],
   "revoked": []
 }

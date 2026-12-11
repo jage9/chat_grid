@@ -800,6 +800,8 @@ const worldBuilderController = createWorldBuilderController({
   editDoors: doorControls.edit,
   state,
   send: (message) => signaling.send(message),
+  runContextAction: (targetId, executor, onResult) =>
+    contextActionRequests.run({ targetKind: 'builder', targetId }, executor, onResult),
   updateStatus,
   announceMenuEntry,
   blip: () => audio.sfxUiBlip(),
@@ -827,7 +829,8 @@ const contextActionRequests = createContextActionRequests({
   send: packet => signaling.send(packet),
   context: () => JSON.stringify([state.player.id, state.session.running, ui.mode,
     ui.mode === 'commandPalette' ? commandPalettePeerId :
-      ui.mode === 'listLandmarks' ? landmarkList.selectedId : userListNavigation.selectedId,
+      ui.mode === 'listLandmarks' ? landmarkList.selectedId :
+      ui.mode === 'worldBuilder' ? worldBuilderController.selectedRootId : userListNavigation.selectedId,
     deviceSettings.isOpen()]),
   status: updateStatus,
   refused: refuseContextAction,

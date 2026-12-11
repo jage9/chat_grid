@@ -49,7 +49,8 @@ async def request(world, client, action, **values):
         "test",
     }:
         return await _packet(world, client, action, **values)
-    listing = await _packet(world, client, "list", purpose="manage")
+    purpose = values.get("purpose", "manage")
+    listing = await _packet(world, client, "list", purpose=purpose)
     sound_id = values.get("soundId")
     if action == "add_link":
         descriptor = next(
@@ -67,9 +68,25 @@ async def request(world, client, action, **values):
     if descriptor is None:
         return await _packet(world, client, action, **values)
     token = descriptor.executor.action
-    opened = await _packet(world, client, "context", interaction=token.model_dump())
+    opened = await _packet(
+        world, client, "context", purpose=purpose, interaction=token.model_dump()
+    )
     if not opened.ok or action == "test":
         return opened
+    if action == "add_link":
+        row = next(
+            row for row in opened.view.rows if row.id == values.get("kind", "recording")
+        )
+        return await _packet(
+            world,
+            client,
+            "context",
+            purpose=purpose,
+            interaction=row.action.model_dump(),
+            name=values.get("name"),
+            url=values.get("url"),
+            kind=values.get("kind"),
+        )
     if action in {"rename", "set_volume", "replace_link"}:
         return await _packet(
             world,
@@ -88,24 +105,15 @@ async def request(world, client, action, **values):
         return await _packet(
             world, client, "context", interaction=opened.view.submit.model_dump()
         )
-    if action == "replace_all":
-        choice = next(
-            (row for row in opened.view.rows if row.id == values.get("replacementId")),
-            None,
-        )
-        if choice is None:
-            return opened
-        return await _packet(
-            world, client, "context", interaction=choice.action.model_dump()
-        )
+    assert action == "replace_all"
+    choice = next(
+        (row for row in opened.view.rows if row.id == values.get("replacementId")),
+        None,
+    )
+    if choice is None:
+        return opened
     return await _packet(
-        world,
-        client,
-        "context",
-        interaction=opened.submit.model_dump(),
-        name=values.get("name"),
-        url=values.get("url"),
-        kind=values.get("kind"),
+        world, client, "context", interaction=choice.action.model_dump()
     )
 
 
@@ -303,6 +311,87 @@ async def test_link_failures_and_upload_playlist_source_kinds(
     assert {sound["kind"] for sound in one_shot.sounds} == {"recording"}
     ambiance = await request(world, editor, "list", purpose="ambiance")
     assert {sound["kind"] for sound in ambiance.sounds} == {"recording", "stream"}
+
+
+async def test_link_type_choices_are_server_authored_and_rechecked(world, monkeypatch):
+    editor = world.join("Editor", permissions={LINK_PERMISSION})
+    monkeypatch.setattr("app.sound_library.probe_sound", lambda url, kind: (url, []))
+
+    async def offered(purpose):
+        listing = await _packet(world, editor, "list", purpose=purpose)
+        add = next(row for row in listing.actions if row.id == "add_link")
+        started = await _packet(
+            world,
+            editor,
+            "context",
+            purpose=purpose,
+            interaction=add.executor.action.model_dump(),
+        )
+        return started
+
+    first_listing = await _packet(world, editor, "list", purpose="one-shot")
+    first_add = next(row for row in first_listing.actions if row.id == "add_link")
+    mismatched = await _packet(
+        world,
+        editor,
+        "context",
+        purpose="continuous",
+        interaction=first_add.executor.action.model_dump(),
+    )
+    assert not mismatched.ok and "no longer available" in mismatched.message
+
+    one_shot = await offered("one-shot")
+    assert [row.id for row in one_shot.view.rows] == ["recording"]
+    ambiance = await offered("ambiance")
+    assert [row.id for row in ambiance.view.rows] == ["recording", "stream"]
+    continuous = await offered("continuous")
+    assert [row.id for row in continuous.view.rows] == [
+        "recording",
+        "stream",
+        "playlist",
+    ]
+
+    recording = one_shot.view.rows[0]
+    rejected = await _packet(
+        world,
+        editor,
+        "context",
+        purpose="one-shot",
+        interaction=recording.action.model_dump(),
+        name="Unexpected stream",
+        url="https://example.com/live",
+        kind="stream",
+    )
+    assert not rejected.ok and "offered sound type" in rejected.message
+    assert not world.server.sound_library.resources
+
+    accepted = await _packet(
+        world,
+        editor,
+        "context",
+        purpose="one-shot",
+        interaction=recording.action.model_dump(),
+        name="Short tone",
+        url="https://example.com/tone",
+        kind="recording",
+    )
+    assert (
+        accepted.ok
+        and world.server.sound_library.find(accepted.soundId).kind == "recording"
+    )
+
+    stream = ambiance.view.rows[1]
+    editor.permissions.clear()
+    revoked = await _packet(
+        world,
+        editor,
+        "context",
+        purpose="ambiance",
+        interaction=stream.action.model_dump(),
+        name="Station",
+        url="https://example.com/live",
+    )
+    assert not revoked.ok and "permission" in revoked.message
 
 
 async def test_replacing_an_uploaded_file_keeps_its_name_id_and_assignments(

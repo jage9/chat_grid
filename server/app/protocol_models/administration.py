@@ -37,6 +37,7 @@ class AdminInteractionPacket(AdminRequest):
     type: Literal["admin_interaction"]
     requestId: str = Field(min_length=1, max_length=128)
     action: InteractionAction
+    value: str | None = None
 
 
 class AdminRolesListPacket(AdminRequest):
@@ -44,20 +45,26 @@ class AdminRolesListPacket(AdminRequest):
     userId: str | None = None
 
 
-class AdminRoleCreatePacket(AdminRequest):
-    type: Literal["admin_role_create"]
+class AdminRoleCreatePacket(BaseModel):
+    """Internal validated adapter for an offered role creation intent."""
+
+    requestId: str | None = None
     name: str = Field(min_length=ROLE_NAME_MIN_LENGTH, max_length=ROLE_NAME_MAX_LENGTH)
 
 
-class AdminRoleUpdatePermissionsPacket(AdminRequest):
-    type: Literal["admin_role_update_permissions"]
+class AdminRoleUpdatePermissionsPacket(BaseModel):
+    """Internal validated adapter for an offered permission toggle."""
+
+    requestId: str | None = None
     roleId: int = Field(gt=0, strict=True)
     permission: str = Field(min_length=1)
     expectedEnabled: bool
 
 
-class AdminRoleDeletePacket(AdminRequest):
-    type: Literal["admin_role_delete"]
+class AdminRoleDeletePacket(BaseModel):
+    """Internal validated adapter for an offered role replacement choice."""
+
+    requestId: str | None = None
     roleId: int = Field(gt=0, strict=True)
     replacementRoleId: int = Field(gt=0, strict=True)
 
@@ -96,22 +103,13 @@ class AdminUserDeletePacket(BaseModel):
     userId: str = Field(min_length=1, max_length=128)
 
 
-class AdminRoleDeleteAction(BaseModel):
-    """Visible Delete row with an optional reason this role is protected."""
+class AdminRoleEditorAction(ContextActionDescriptor):
+    """Role editor choice with the current permission value when applicable."""
 
-    label: str
-    tooltip: str
-    unavailableMessage: str | None = None
+    enabled: bool | None = None
 
 
-class AdminRoleMenuAction(BaseModel):
-    """Label and help for one role-list action."""
-
-    label: str
-    tooltip: str
-
-
-class AdminRoleNameField(AdminRoleMenuAction):
+class AdminRoleNameField(ContextActionDescriptor):
     """Role creation form label and grid-owned input limit."""
 
     fieldLabel: str
@@ -120,10 +118,9 @@ class AdminRoleNameField(AdminRoleMenuAction):
 
 
 class AdminRoleActions(BaseModel):
-    """Shared add and replacement actions for role menus."""
+    """Currently available role-level actions."""
 
-    add: AdminRoleNameField
-    replacement: AdminRoleMenuAction
+    add: AdminRoleNameField | None = None
 
 
 class AdminRoleSummary(BaseModel):
@@ -132,9 +129,8 @@ class AdminRoleSummary(BaseModel):
     isSystem: bool
     userCount: int
     permissions: list[str]
-    deleteAction: AdminRoleDeleteAction
-    replacementRoles: list[str] = Field(default_factory=list)
-    permissionEditDenial: str | None = None
+    editorActions: list[AdminRoleEditorAction] = Field(default_factory=list)
+    replacementActions: list[ContextActionDescriptor] = Field(default_factory=list)
     executor: ContextActionExecutor | None = None
 
 
@@ -186,6 +182,7 @@ class RolePermissionValue(BaseModel):
     role: str
     permission: str
     enabled: bool
+    editorAction: AdminRoleEditorAction | None = None
 
 
 class AdminActionResultPacket(BasePacket):

@@ -3,7 +3,8 @@
     "id": "add",
     "label": "Add wall",
     "tooltip": "Create a one-square wall beside your current position.",
-    "context": "list"
+    "context": "list",
+    "executor": { "kind": "client", "adapter": "builder.add" }
   },
   {
     "id": "type",
@@ -68,18 +69,21 @@
   {
     "id": "properties",
     "label": "Edit properties",
-    "tooltip": "Edit the wall's sound transmission, filtering, or contact sound."
+    "tooltip": "Edit the wall's sound transmission, filtering, or contact sound.",
+    "executor": { "kind": "client", "adapter": "builder.properties" }
   },
   {
     "id": "doors",
     "label": "Doors",
-    "tooltip": "Manage doors along this wall."
+    "tooltip": "Manage doors along this wall.",
+    "executor": { "kind": "client", "adapter": "builder.doors" }
   },
   {
     "id": "delete",
     "label": "Delete wall",
     "tooltip": "Delete this entire wall run.",
-    "context": "existing"
+    "context": "existing",
+    "executor": { "kind": "client", "adapter": "builder.delete" }
   },
   {
     "id": "direction",

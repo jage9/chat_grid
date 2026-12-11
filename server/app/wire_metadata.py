@@ -99,6 +99,7 @@ class BuilderField(Metadata):
     context: NotRequired[Literal["list", "draft", "existing"]]
     section: NotRequired[str]
     confirmation: NotRequired[str]
+    executor: NotRequired[ClientExecutor | InteractionExecutor]
 
 
 class PlacementField(Metadata):
@@ -123,9 +124,16 @@ class CheckpointLabel(Metadata):
 class CheckpointUi(Metadata):
     """Ordered checkpoint pages and their local text entry contract."""
 
-    pages: dict[str, list[ContextMenuAction]]
+    pages: dict[str, list["CheckpointMenuAction"]]
     titles: dict[str, str]
     labelField: CheckpointLabel
+
+
+class CheckpointMenuAction(ContextMenuAction):
+    """Checkpoint row presentation and live capability contract."""
+
+    presentation: NotRequired[Literal["input", "readout", "confirm", "empty"]]
+    capability: NotRequired[Literal["capture", "view", "restore"]]
 
 
 class AuthPolicy(Metadata):

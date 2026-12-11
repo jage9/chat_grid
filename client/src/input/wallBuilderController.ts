@@ -2,6 +2,7 @@ import { createAuthoringRequests } from './authoringRequests';
 import { createBuilderFieldSession } from './builderFieldSession';
 import { createFieldEditorSession } from './fieldEditorSession';
 import { createMenuCursor } from './menuCursor';
+import { dispatchBuilderAction } from './builderAction';
 import { compareBuilderEntities } from './builderSort';
 import { builderCategoryPresent, builderField, builderListEntry } from './builderDefinitions';
 import type { BuilderField } from '../state/builderCatalog';
@@ -10,7 +11,7 @@ import type { WallStructure } from '../state/gameState';
 import type { WorldBuilderDeps } from './worldBuilderController';
 import { announcePropertyValue, describePropertyHelp, formatPropertyRow, getPropertyOptions, type PropertyControlMetadata } from './propertyControls';
 
-type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: string };
+type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: string; context?: BuilderField['context']; valueType?: string; executor?: BuilderField['executor'] };
 type WallAction = 'type' | 'orientation' | 'setStart' | 'setEnd' | 'slide' | 'properties' | 'doors' | 'delete';
 type PropertyId = 'soundTransmission' | 'occlusionLowpassHz' | 'contactSound';
 
@@ -169,16 +170,24 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
     if (!ensureAccess()) return;
     refreshWallRows();
     handleList(code, key, wallRows, (id) => {
-      if (id === 'add') {
+      const row = wallRows.find((entry) => entry.id === id);
+      let action = '';
+      if (row?.executor) dispatchBuilderAction(row.executor, '', deps, {
+        'builder.add': () => { action = 'add'; },
+      });
+      else if (row?.id === 'add') dispatchBuilderAction(undefined, '', deps, {});
+      if (action === 'add') {
         if (!getPropertyOptions(typeMetadata()).length) { deps.updateStatus('No wall presets are configured.'); deps.cancel(); return; }
         navigation.reset();
         deps.state.ui.mode = 'worldBuilderPreset';
         deps.announceMenuEntry('Wall presets', getPropertyOptions(typeMetadata())[0].label);
         return;
       }
-      const wall = deps.state.world.structures.get(id);
-      if (wall) openWallActions(wall);
-      else openWallList(id);
+      if (!row?.executor) {
+        const wall = deps.state.world.structures.get(id);
+        if (wall) openWallActions(wall);
+        else openWallList(id);
+      }
     }, 'Walls', back);
   }
 
@@ -191,12 +200,27 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
     navigation.reconcile(entries);
     const currentAction = entries[navigation.index]?.id;
     if (wall && currentAction && fields.adjust(currentAction, code)) return;
-    handleList(code, key, entries, (action) => {
+    handleList(code, key, entries, (offeredAction) => {
       const wall = selectedWall();
       if (!wall) {
         deps.updateStatus('Wall no longer exists.');
         deps.state.ui.mode = 'normal';
         deps.cancel();
+        return;
+      }
+      const offeredRow = entries.find((entry) => entry.id === offeredAction);
+      let action = offeredAction;
+      if (offeredRow?.executor) {
+        let workflow = '';
+        dispatchBuilderAction(offeredRow.executor, wall.id, deps, {
+          'builder.properties': () => { workflow = 'properties'; },
+          'builder.doors': () => { workflow = 'doors'; },
+          'builder.delete': () => { workflow = 'delete'; },
+        });
+        if (!workflow) return;
+        action = workflow as WallAction;
+      } else if (offeredRow?.context === 'existing' && (!offeredRow.valueType || offeredRow.valueType === 'action')) {
+        dispatchBuilderAction(undefined, wall.id, deps, {});
         return;
       }
       if (action === 'doors') {

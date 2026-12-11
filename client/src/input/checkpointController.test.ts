@@ -54,6 +54,25 @@ it('preserves checkpoint home identity when the projected menu reorders in place
 });
 
 describe('manual checkpoint controls', () => {
+  it('echoes a server offered checkpoint intent without branching on its row id', () => {
+    const test = setup();
+    const ui = structuredClone(checkpointCatalog.all);
+    ui.pages.home[1].executor = action('archive', { opaque: 'kept' });
+    test.state.session.checkpointUi = ui;
+    test.controller.open(); test.key('ArrowDown'); test.key('Enter');
+    expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'checkpoint_action', intent: { id: 'archive', data: { opaque: 'kept' } } });
+  });
+
+  it('reports an unknown checkpoint client adapter', () => {
+    const test = setup();
+    const ui = structuredClone(checkpointCatalog.all);
+    ui.pages.home[0].presentation = undefined;
+    ui.pages.home[0].executor = { kind: 'client', adapter: 'checkpoint.future' };
+    test.state.session.checkpointUi = ui;
+    test.controller.open(); test.key('Enter');
+    expect(test.updateStatus).toHaveBeenLastCalledWith('This checkpoint action needs a newer web app.');
+    expect(test.send).not.toHaveBeenCalled();
+  });
   it('follows server order and copy and withdraws a pending restore confirmation', () => {
     const test = setup();
     test.state.session.checkpointUi = { ...checkpointCatalog.all, pages: { ...checkpointCatalog.all.pages, home: [{ ...checkpointCatalog.all.pages.home[1], label: 'Grid archives', tooltip: 'Grid browse help' }] } };
@@ -97,7 +116,8 @@ describe('manual checkpoint controls', () => {
     test.key('Enter');
     test.controller.result({ type: 'checkpoint_result', requestId: staleId, ok: true, action: 'list', message: '', checkpoints: [checkpoint] });
     expect(test.announceMenuEntry).not.toHaveBeenLastCalledWith('Checkpoints', expect.anything());
-    test.result({ type: 'checkpoint_result', ok: true, action: 'list', message: '', checkpoints: [], page: 0 });
+    test.result({ type: 'checkpoint_result', ok: true, action: 'list', message: '', checkpoints: [], page: 0,
+      checkpointUi: { ...checkpointCatalog.all, pages: { ...checkpointCatalog.all.pages, list: checkpointCatalog.all.pages.list.filter(row => row.id !== 'next') } } });
     expect(test.announceMenuEntry).toHaveBeenLastCalledWith('Checkpoints', 'No saved checkpoints.');
     test.key('Space', ' ');
     expect(test.updateStatus).toHaveBeenLastCalledWith('Save a checkpoint to preserve the current world for a later restore.');

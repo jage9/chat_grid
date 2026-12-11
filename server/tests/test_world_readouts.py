@@ -18,6 +18,7 @@ from app.models import (
     WorldReadoutResultPacket,
 )
 from app.builder_authoring import revision
+from app.protocol_models.context_actions import ContextActionResultPacket
 from app.world_readouts import project_arrival
 from .conftest import make_elevator
 
@@ -67,6 +68,22 @@ async def query(world, actor, kind):
     return world.transport.last_packet_of_type(actor, WorldReadoutResultPacket)
 
 
+async def query_issues(world, actor):
+    await world.server._handle_message(
+        actor,
+        json.dumps(
+            {
+                "type": "context_action",
+                "requestId": "issues",
+                "targetKind": "builder",
+                "targetId": "worldIssues",
+                "action": {"id": "builder.world-issues"},
+            }
+        ),
+    )
+    return world.transport.last_packet_of_type(actor, ContextActionResultPacket)
+
+
 async def test_location_and_lists_use_canonical_regions_identity_and_order(make_world):
     world, actor = setup_world(make_world)
     assert (await query(world, actor, "location")).text == FIXTURE["location"]
@@ -104,17 +121,17 @@ async def test_builder_issues_follow_current_platforms_and_permissions(world):
     )
     saved = world.transport.last_packet_of_type(builder, InclineAuthoringResultPacket)
     assert saved.ok and saved.message == "Landing platform missing. See World issues."
-    assert (await query(world, actor, "worldIssues")).issues == [
+    assert (await query_issues(world, actor)).readout.lines == [
         "West ramp, end at 1, 2, 38 needs a platform."
     ]
     world.server.platform_service.mutate(
         None, dict(name="Landing", startX=1, startY=2, endX=1, endY=2, z=38)
     )
-    report = await query(world, actor, "worldIssues")
-    assert report.issues == [] and report.text == "No world issues found."
+    report = await query_issues(world, actor)
+    assert report.ok and report.readout.lines == ["No world issues found."]
     actor.permissions = set()
-    report = await query(world, actor, "worldIssues")
-    assert report.issues is None and "permission" in report.text
+    report = await query_issues(world, actor)
+    assert not report.ok and report.readout is None
 
 
 async def test_unfinished_destinations_and_regions_survive_platform_deletion_and_restore(
@@ -150,19 +167,21 @@ async def test_unfinished_destinations_and_regions_survive_platform_deletion_and
         "Roof, named region: no platform at elevation 15.",
         "Lift, rule 1: teleport to 4, 4, 15. Teleport destination needs a platform.",
     ]
-    assert (await query(world, actor, "worldIssues")).issues == warnings
+    assert (await query_issues(world, actor)).readout.lines == warnings
     checkpoint = server.world_store.capture("Unfinished roof", actor.id)
     server.platform_service.mutate(
         None, dict(name="Other platform", startX=7, startY=4, endX=7, endY=4, z=15)
     )
-    assert (await query(world, actor, "worldIssues")).issues == [warnings[1]]
+    assert (await query_issues(world, actor)).readout.lines == [warnings[1]]
     server.platform_service.mutate(
         None, dict(name="Restored landing", startX=4, startY=4, endX=4, endY=4, z=15)
     )
-    assert (await query(world, actor, "worldIssues")).issues == []
+    assert (await query_issues(world, actor)).readout.lines == [
+        "No world issues found."
+    ]
     preview = server.world_store.preview(checkpoint["id"])
     server.world_store.restore(checkpoint["id"], preview["worldRevision"], actor.id)
-    assert (await query(world, actor, "worldIssues")).issues == warnings
+    assert (await query_issues(world, actor)).readout.lines == warnings
     assert server.ambiance_service.ambiances[ambiance.id].startZ == 15
 
 

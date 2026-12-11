@@ -74,7 +74,6 @@ class SoundLibraryResult(BasePacket):
     resourceActions: dict[str, list[SoundLibraryAction]] | None = None
     view: ItemInteractionView | None = None
     next: ClientActionExecutor | None = None
-    submit: InteractionAction | None = None
 
 
 class SoundLibraryUpdate(BasePacket):

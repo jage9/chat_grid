@@ -78,6 +78,13 @@ class ContextActionPacket(BasePacket):
     action: InteractionAction
 
 
+class ContextActionReadout(BaseModel):
+    """A titled, ordered read-only report supplied by an action."""
+
+    title: str
+    lines: list[str]
+
+
 class ContextActionResultPacket(BasePacket):
     """Correlated acceptance or refusal for one context action."""
 
@@ -88,3 +95,4 @@ class ContextActionResultPacket(BasePacket):
     ok: bool
     message: str = ""
     next: ClientActionExecutor | None = None
+    readout: ContextActionReadout | None = None

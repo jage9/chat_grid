@@ -16,6 +16,39 @@ from app.models import (
 from app.protocol_models.context_actions import ContextActionsResultPacket
 
 
+def role_permission_action(
+    role_id: int, permission: str, expected: bool, request_id="role-change"
+):
+    """Build the opaque permission intent offered by the role projection."""
+    return {
+        "type": "admin_interaction",
+        "requestId": request_id,
+        "action": {
+            "id": "admin.role.permission",
+            "data": {
+                "roleId": str(role_id),
+                "permission": permission,
+                "expectedEnabled": str(expected).lower(),
+            },
+        },
+    }
+
+
+def role_delete_action(role_id: int, replacement_id: int, request_id="role-change"):
+    """Build the opaque role replacement choice offered by the server."""
+    return {
+        "type": "admin_interaction",
+        "requestId": request_id,
+        "action": {
+            "id": "admin.role.delete",
+            "data": {
+                "roleId": str(role_id),
+                "replacementRoleId": str(replacement_id),
+            },
+        },
+    }
+
+
 @pytest.fixture
 def world(make_world, tmp_path):
     isolated = make_world(auth_db_path=tmp_path / "auth.db")
@@ -87,10 +120,8 @@ async def test_only_strict_role_promotions_notify_the_grid(world):
     waiting = auth.register("waiting", "password99", role="writer").user
     world.join("Waiting", user_id=waiting.id, world_ready=False)
     await check(
-        dict(
-            type="admin_role_delete",
-            roleId=auth.get_role_by_name("writer")["id"],
-            replacementRoleId=auth.get_role_by_name("user")["id"],
+        role_delete_action(
+            auth.get_role_by_name("writer")["id"], auth.get_role_by_name("user")["id"]
         ),
         "River was promoted to user.",
     )
@@ -162,22 +193,14 @@ async def test_two_role_editors_receive_only_their_accepted_field(world):
     for actor, permission in [(first, "chat.send"), (second, "voice.send")]:
         await world.server._handle_message(
             actor,
-            json.dumps(
-                {
-                    "type": "admin_role_update_permissions",
-                    "roleId": stage["id"],
-                    "permission": permission,
-                    "expectedEnabled": False,
-                }
-            ),
+            json.dumps(role_permission_action(stage["id"], permission, False)),
         )
         reply = world.transport.last_packet_of_type(actor, AdminActionResultPacket)
         assert reply.ok
-        assert reply.permissionValue.model_dump() == {
-            "role": "stage",
-            "permission": permission,
-            "enabled": True,
-        }
+        assert reply.permissionValue.role == "stage"
+        assert reply.permissionValue.permission == permission
+        assert reply.permissionValue.enabled is True
+        assert reply.permissionValue.editorAction.enabled is True
     current = world.server.auth_service.get_role_by_name("stage")
     assert {"chat.send", "voice.send"} <= set(current["permissions"])
 
@@ -238,32 +261,32 @@ async def test_delegation_choices_and_mutations_share_current_grants(world):
     assert choices.requestId == "roles-29"
     assert {role.name for role in choices.roles} == {"manager", "stage"}
     stage = next(role for role in choices.roles if role.name == "stage")
-    assert stage.replacementRoles == ["manager"]
-    assert set(choices.permissionKeys) == set(account.permissions)
-    assert choices.roleActions.model_dump() == {
-        "add": {
-            "label": "Add role",
-            "tooltip": "Create a new role.",
-            "fieldLabel": "Role name",
-            "minLength": 1,
-            "maxLength": 32,
-        },
-        "replacement": {
-            "label": "Replacement role",
-            "tooltip": "Reassign affected users to this role.",
-        },
+    assert [row.label for row in stage.replacementActions] == ["manager"]
+    chat_offer = next(row for row in stage.editorActions if row.id == "chat.send")
+    assert chat_offer.enabled is False
+    assert chat_offer.executor.action.id == "admin.role.permission"
+    assert chat_offer.executor.action.data == {
+        "roleId": str(stage.id),
+        "permission": "chat.send",
+        "expectedEnabled": "false",
     }
+    assert (
+        next(row for row in stage.editorActions if row.id == "delete").executor.adapter
+        == "admin.role-replacements"
+    )
+    assert set(choices.permissionKeys) == set(account.permissions)
+    assert choices.roleActions.add.label == "Add role"
+    assert choices.roleActions.add.fieldLabel == "Role name"
+    assert choices.roleActions.add.executor.action.id == "admin.role.create"
+    assert choices.roleActions.add.minLength == 1
+    assert choices.roleActions.add.maxLength == 32
+    assert choices.roleActions.add.executor.action.data == {}
     assignment = {
         "type": "admin_interaction",
         "action": {
             "id": "admin.user.assign_role",
             "data": {"userId": member.id},
         },
-    }
-    edit = {
-        "type": "admin_role_update_permissions",
-        "roleId": stage.id,
-        "expectedEnabled": False,
     }
     for packet, allowed in [
         (
@@ -279,7 +302,7 @@ async def test_delegation_choices_and_mutations_share_current_grants(world):
             },
             True,
         ),
-        ({**edit, "permission": "chat.send"}, True),
+        (role_permission_action(stage.id, "chat.send", False), True),
         (
             {
                 **assignment,
@@ -306,15 +329,8 @@ async def test_delegation_choices_and_mutations_share_current_grants(world):
             },
             False,
         ),
-        ({**edit, "permission": "voice.send"}, False),
-        (
-            {
-                "type": "admin_role_delete",
-                "roleId": stage.id,
-                "replacementRoleId": auth.get_role_by_name("admin")["id"],
-            },
-            False,
-        ),
+        (role_permission_action(stage.id, "voice.send", False), False),
+        (role_delete_action(stage.id, auth.get_role_by_name("admin")["id"]), False),
     ]:
         await send(packet)
         assert (
@@ -322,7 +338,7 @@ async def test_delegation_choices_and_mutations_share_current_grants(world):
             is allowed
         )
     auth.set_role_permission("manager", "chat.send", False)
-    await send({**edit, "permission": "chat.send"})
+    await send(role_permission_action(stage.id, "chat.send", True))
     assert not world.transport.last_packet_of_type(actor, AdminActionResultPacket).ok
     assert auth.get_role_by_name("stage") is not None
 
@@ -335,20 +351,17 @@ async def test_protected_role_delete_action_is_listed_and_denied_by_server(world
     await world.server._handle_message(actor, json.dumps({"type": "admin_roles_list"}))
     catalog = world.transport.last_packet_of_type(actor, AdminRolesListResultPacket)
     admin_role = next(role for role in catalog.roles if role.name == "admin")
-    assert admin_role.deleteAction.model_dump(exclude_none=True) == {
-        "label": "Delete role admin",
-        "tooltip": "Delete the current role and reassign affected users.",
-        "unavailableMessage": "Admin and user roles cannot be deleted.",
-    }
+    delete_offer = next(row for row in admin_role.editorActions if row.id == "delete")
+    assert delete_offer.executor.adapter == "admin.denial"
+    assert (
+        delete_offer.executor.data["message"]
+        == "Admin and user roles cannot be deleted."
+    )
 
     await world.server._handle_message(
         actor,
         json.dumps(
-            {
-                "type": "admin_role_delete",
-                "roleId": admin_role.id,
-                "replacementRoleId": auth.get_role_by_name("user")["id"],
-            }
+            role_delete_action(admin_role.id, auth.get_role_by_name("user")["id"])
         ),
     )
     denial = world.transport.last_packet_of_type(actor, AdminActionResultPacket)
@@ -361,24 +374,113 @@ async def test_role_toggle_rejects_a_replayed_editor_value(world):
     admin = auth.register("rootuser", "password99", role="admin").user
     actor = world.join("Admin", user_id=admin.id)
     stage = auth.create_role("stage")
-    request = dict(
-        type="admin_role_update_permissions",
-        roleId=stage["id"],
-        permission="chat.send",
-        expectedEnabled=False,
-    )
     for request_id, accepted in [("first", True), ("replay", False)]:
         await world.server._handle_message(
-            actor, json.dumps({**request, "requestId": request_id})
+            actor,
+            json.dumps(
+                role_permission_action(stage["id"], "chat.send", False, request_id)
+            ),
         )
         result = world.transport.last_packet_of_type(actor, AdminActionResultPacket)
         assert result.requestId == request_id
         assert result.ok is accepted
-        assert result.permissionValue.model_dump() == {
-            "role": "stage",
-            "permission": "chat.send",
-            "enabled": True,
-        }
+        assert result.permissionValue.role == "stage"
+        assert result.permissionValue.permission == "chat.send"
+        assert result.permissionValue.enabled is True
+        assert (
+            result.permissionValue.editorAction.executor.action.data["expectedEnabled"]
+            == "true"
+        )
+
+
+async def test_role_permission_offer_is_rechecked_after_role_manage_is_revoked(world):
+    auth = world.server.auth_service
+    auth.create_role("manager")
+    auth.set_role_permission("manager", "role.manage", True)
+    auth.set_role_permission("manager", "chat.send", True)
+    manager = auth.register("manager", "password99", role="manager").user
+    actor = world.join("Manager", user_id=manager.id)
+    auth.create_role("stage")
+    await world.server._handle_message(actor, json.dumps({"type": "admin_roles_list"}))
+    catalog = world.transport.last_packet_of_type(actor, AdminRolesListResultPacket)
+    offered = next(role for role in catalog.roles if role.name == "stage")
+    action = next(
+        row for row in offered.editorActions if row.id == "chat.send"
+    ).executor.action
+    auth.set_role_permission("manager", "role.manage", False)
+    await world.server._handle_message(
+        actor,
+        json.dumps(
+            {
+                "type": "admin_interaction",
+                "requestId": "revoked-role-grant",
+                "action": action.model_dump(),
+            }
+        ),
+    )
+    result = world.transport.last_packet_of_type(actor, AdminActionResultPacket)
+    assert not result.ok and result.requestId == "revoked-role-grant"
+    assert "chat.send" not in auth.get_role_by_name("stage")["permissions"]
+
+
+async def test_role_add_uses_offered_executor_and_validated_packet_value(world):
+    auth = world.server.auth_service
+    admin = auth.register("rootuser", "password99", role="admin").user
+    actor = world.join("Admin", user_id=admin.id)
+    await world.server._handle_message(actor, json.dumps({"type": "admin_roles_list"}))
+    catalog = world.transport.last_packet_of_type(actor, AdminRolesListResultPacket)
+    offered = catalog.roleActions.add.executor.action
+    assert offered.id == "admin.role.create" and offered.data == {}
+    await world.server._handle_message(
+        actor,
+        json.dumps(
+            {
+                "type": "admin_interaction",
+                "requestId": "create-role",
+                "action": offered.model_dump(),
+                "value": "builders",
+            }
+        ),
+    )
+    result = world.transport.last_packet_of_type(actor, AdminActionResultPacket)
+    assert result.ok and auth.get_role_by_name("builders") is not None
+
+
+async def test_malformed_role_interaction_values_return_correlated_denials(world):
+    auth = world.server.auth_service
+    admin = auth.register("rootuser", "password99", role="admin").user
+    actor = world.join("Admin", user_id=admin.id)
+    stage = auth.create_role("stage")
+    for request_id, action, value in [
+        ("empty-name", {"id": "admin.role.create", "data": {}}, ""),
+        (
+            "empty-permission",
+            {
+                "id": "admin.role.permission",
+                "data": {
+                    "roleId": str(stage["id"]),
+                    "permission": "",
+                    "expectedEnabled": "false",
+                },
+            },
+            None,
+        ),
+    ]:
+        await world.server._handle_message(
+            actor,
+            json.dumps(
+                {
+                    "type": "admin_interaction",
+                    "requestId": request_id,
+                    "action": action,
+                    "value": value,
+                }
+            ),
+        )
+        result = world.transport.last_packet_of_type(actor, AdminActionResultPacket)
+        assert not result.ok and result.requestId == request_id
+    assert auth.get_role_by_name("") is None
+    assert "" not in auth.get_role_by_name("stage")["permissions"]
 
 
 async def test_last_active_admin_and_delete_confirmation_follow_the_live_roster(world):
@@ -513,12 +615,7 @@ async def test_recreated_role_rejects_the_old_editor(world):
     await world.server._handle_message(
         actor,
         json.dumps(
-            dict(
-                type="admin_role_update_permissions",
-                roleId=old["id"],
-                permission="voice.send",
-                expectedEnabled=False,
-            )
+            role_permission_action(old["id"], "voice.send", False, "old-editor")
         ),
     )
     assert not world.transport.last_packet_of_type(actor, AdminActionResultPacket).ok

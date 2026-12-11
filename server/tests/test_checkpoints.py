@@ -48,6 +48,10 @@ def test_shared_checkpoint_catalog_owns_order_choices_and_label_constraints():
         "id": "capture",
         "data": {},
     }
+    final_page = checkpoint_ui({"world.checkpoint.view"}, page=2, has_next=False)[
+        "pages"
+    ]["list"]
+    assert [row["id"] for row in final_page] == ["previous", "empty"]
 
 
 async def test_restore_rechecks_permission_after_preview_and_returns_current_choices(

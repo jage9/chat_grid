@@ -4,7 +4,8 @@
     "label": "Add platform",
     "tooltip": "Enter the name, two corners and elevation for a new platform.",
     "valueType": "action",
-    "context": "list"
+    "context": "list",
+    "executor": { "kind": "client", "adapter": "builder.add" }
   },
   {
     "id": "name",
@@ -121,20 +122,23 @@
     "label": "Environmental effects",
     "tooltip": "Edit effects heard for sources and listeners in this environment. An empty chain leaves this space unconfigured.",
     "valueType": "effects",
-    "context": "existing"
+    "context": "existing",
+    "executor": { "kind": "client", "adapter": "builder.effects" }
   },
   {
     "id": "create",
     "label": "Create platform",
     "tooltip": "Validate these coordinates and add the platform.",
     "valueType": "action",
-    "context": "draft"
+    "context": "draft",
+    "executor": { "kind": "client", "adapter": "builder.create" }
   },
   {
     "id": "delete",
     "label": "Delete platform",
     "tooltip": "Delete this platform after confirmation. People move to 0, 0, 0, or the lowest corner of the first remaining platform. Required item support and a remaining platform are needed.",
     "valueType": "action",
-    "context": "existing"
+    "context": "existing",
+    "executor": { "kind": "client", "adapter": "builder.delete" }
   }
 ]

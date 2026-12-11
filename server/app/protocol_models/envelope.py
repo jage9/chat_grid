@@ -6,9 +6,6 @@ from pydantic import TypeAdapter
 from .audio import WorldSoundInterestPacket
 from .library import SoundLibraryRequest
 from .administration import (
-    AdminRoleCreatePacket,
-    AdminRoleDeletePacket,
-    AdminRoleUpdatePermissionsPacket,
     AdminRolesListPacket,
     AdminInteractionPacket,
     AdminUsersListPacket,
@@ -119,9 +116,6 @@ ClientPacket = (
     | WelcomeReadyPacket
     | LiveKitTokenRequestPacket
     | AdminRolesListPacket
-    | AdminRoleCreatePacket
-    | AdminRoleUpdatePermissionsPacket
-    | AdminRoleDeletePacket
     | AdminInteractionPacket
     | AdminUsersListPacket
     | LocatePacket

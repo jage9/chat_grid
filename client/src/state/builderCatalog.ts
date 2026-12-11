@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { pinPolicySchema } from './pinPolicy';
+import { contextActionExecutorSchema } from '../network/actionExecutors';
 
 export const builderFieldSchema = z.object({
   id: z.string().min(1),
@@ -17,6 +18,7 @@ export const builderFieldSchema = z.object({
   context: z.enum(['list', 'draft', 'existing']).optional(),
   section: z.string().optional(),
   confirmation: z.string().optional(),
+  executor: contextActionExecutorSchema.optional(),
 });
 
 export type BuilderField = z.infer<typeof builderFieldSchema>;

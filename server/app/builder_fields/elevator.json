@@ -3,7 +3,8 @@
     "id": "add",
     "label": "Add elevator",
     "tooltip": "Start a new elevator with one stop where you stand, named after the smallest named region here. Add more stops once it is created.",
-    "context": "list"
+    "context": "list",
+    "executor": { "kind": "client", "adapter": "builder.add" }
   },
   {
     "id": "name",
@@ -169,12 +170,14 @@
     "id": "create",
     "label": "Create elevator",
     "tooltip": "Add this elevator to the world at your square.",
-    "context": "draft"
+    "context": "draft",
+    "executor": { "kind": "client", "adapter": "builder.create" }
   },
   {
     "id": "delete",
     "label": "Delete elevator",
     "tooltip": "Delete this elevator after confirmation. It must be parked and empty.",
-    "context": "existing"
+    "context": "existing",
+    "executor": { "kind": "client", "adapter": "builder.delete" }
   }
 ]

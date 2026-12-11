@@ -6,7 +6,7 @@ import type { BuilderAuthoring, IncomingMessage, OutgoingMessage } from '../netw
 import { createWorldBuilderController } from './worldBuilderController';
 import { createOptionSelector } from './optionSelector';
 import type { ProjectedBuilderField } from './builderFieldSession';
-import access from './builderAccess.fixture.json';
+import access from './builderAccess.fixture';
 import presentation from './builderPresentation.fixture.json';
 
 const brick: StructurePreset = { id: 'brick', title: 'Brick', movementBlocked: true,
@@ -28,7 +28,8 @@ function setup() {
   const choose = vi.fn(selector.open);
   const confirm = vi.fn();
   const editDoors = vi.fn();
-  const controller = createWorldBuilderController({ state, send, editDoors,
+  const runContextAction = vi.fn();
+  const controller = createWorldBuilderController({ state, send, editDoors, runContextAction,
     updateStatus: status, announceMenuEntry: announce, blip: vi.fn(), confirm: vi.fn(), cancel: vi.fn(),
     applyTextInputEdit: vi.fn(), setReplaceTextOnNextType: vi.fn(), openOptionSelector: choose, closeOptionSelector: selector.close, openConfirmation: confirm });
   controller.setPresets([brick]);
@@ -56,8 +57,30 @@ function setup() {
     reply(); send.mockClear();
   }
   openWall();
-  return { controller, state, send, status, announce, choose, selector, confirm, reply, openWall, editDoors };
+  return { controller, state, send, status, announce, choose, selector, confirm, reply, openWall, editDoors, runContextAction };
 }
+
+it('shows an unfamiliar root row and echoes its server action', () => {
+  const t = setup();
+  const executor = { kind: 'interaction' as const, action: { id: 'report.pending', data: { region: 'north' } } };
+  const row = { id: 'new-report', label: 'New report', tooltip: 'Read the new report.', executor };
+  t.state.session.builderCatalog.root = [row];
+  t.controller.open();
+  expect(t.announce).toHaveBeenLastCalledWith('World Builder', 'New report');
+  t.controller.handleRoot('Enter', 'Enter');
+  expect(t.runContextAction).toHaveBeenCalledWith(row.id, executor, expect.any(Function));
+});
+
+it('gives feedback for an unfamiliar local root adapter', () => {
+  const t = setup();
+  const row = { id: 'new-editor', label: 'New editor', tooltip: '', executor: { kind: 'client' as const, adapter: 'builder.future' } };
+  t.state.session.builderCatalog.root = [row];
+  t.controller.open();
+  t.controller.handleRoot('Enter', 'Enter');
+  expect(t.status).toHaveBeenLastCalledWith('This World Builder action needs a newer web app.');
+  expect(t.state.ui.mode).toBe('worldBuilder');
+  expect(t.runContextAction).not.toHaveBeenCalled();
+});
 
 describe('wall field projections', () => {
   it('keeps direct contact-sound entry when a sound-library picker is unavailable', () => {

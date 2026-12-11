@@ -7,7 +7,7 @@ import { projectFixture } from './rectangleProjection.fixture';
 import { parseCoordinate } from './coordinateControls';
 
 import { builderFieldsSchema } from '../state/builderCatalog';
-import access from './builderAccess.fixture.json';
+import access from './builderAccess.fixture';
 
 function setup() {
   const state = createInitialState();
@@ -191,6 +191,20 @@ describe('platform coordinate editing', () => {
     }));
     openConfirmation.mock.calls[0][0].onConfirm();
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'platform_delete', platformId: 'ground' }));
+  });
+
+  it('refuses an unknown offered action without interpreting it as Delete', () => {
+    const { controller, state, send, updateStatus } = setup();
+    controller.openList();
+    controller.handleList('ArrowDown', 'ArrowDown');
+    controller.handleList('Enter', 'Enter');
+    const fields = state.world.platforms.get('ground')!.editor!.fields;
+    fields.push({ id: 'futureAction', label: 'Future action', tooltip: '', context: 'existing',
+      executor: { kind: 'client', adapter: 'future.action' } });
+    for (let i = 0; i < fields.length - 1; i++) controller.handleActions('ArrowDown', 'ArrowDown');
+    controller.handleActions('Enter', 'Enter');
+    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'platform_delete' }));
+    expect(updateStatus).toHaveBeenLastCalledWith('This action is unavailable.');
   });
 
   it('ignores an abandoned create response after Escape and a newer editor session', () => {

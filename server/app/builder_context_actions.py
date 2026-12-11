@@ -11,6 +11,7 @@ from .protocol_models.context_actions import (
     ClientActionExecutor,
     ContextActionDescriptor,
     ContextActionPacket,
+    ContextActionReadout,
     ContextActionResultPacket,
     InteractionAction,
     InteractionActionExecutor,
@@ -67,6 +68,7 @@ class BuilderContextActions:
         ok = False
         message = "This context action is no longer available."
         next_action = None
+        readout = None
         data = packet.action.data
         kind = data.get("kind", "")
         parent = data.get("parent", "")
@@ -82,6 +84,26 @@ class BuilderContextActions:
                 next_action = ClientActionExecutor(
                     adapter="builder.open", data={"kind": kind, "parent": parent}
                 )
+        elif packet.action.id == "builder.world-issues":
+            offer = next(
+                (
+                    row
+                    for row in builder_menu(actor.permissions or set())
+                    if row["id"] == packet.targetId
+                    and row["executor"]["kind"] == "interaction"
+                    and row["executor"]["action"] == packet.action.model_dump()
+                ),
+                None,
+            )
+            if offer is not None:
+                from .world_readouts import _world_issues
+
+                readout = ContextActionReadout(
+                    title=offer["label"],
+                    lines=_world_issues(self.server) or ["No world issues found."],
+                )
+                ok = True
+                message = ""
         await self.delivery.send(
             actor,
             ContextActionResultPacket(
@@ -91,6 +113,7 @@ class BuilderContextActions:
                 ok=ok,
                 message=message,
                 next=next_action,
+                readout=readout,
             ),
         )
 

@@ -3,7 +3,8 @@
     "id": "add",
     "label": "Add travelator",
     "tooltip": "Enter the name, ordered entrance and exit coordinates, and elevation for a new travelator.",
-    "context": "list"
+    "context": "list",
+    "executor": { "kind": "client", "adapter": "builder.add" }
   },
   {
     "id": "name",
@@ -112,12 +113,14 @@
     "id": "create",
     "label": "Create travelator",
     "tooltip": "Validate these coordinates and add the travelator.",
-    "context": "draft"
+    "context": "draft",
+    "executor": { "kind": "client", "adapter": "builder.create" }
   },
   {
     "id": "delete",
     "label": "Delete travelator",
     "tooltip": "Delete this travelator after confirmation. People keep their current positions.",
-    "context": "existing"
+    "context": "existing",
+    "executor": { "kind": "client", "adapter": "builder.delete" }
   }
 ]

@@ -6,6 +6,7 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from typing import Literal, Protocol
+from pydantic import ValidationError
 
 from ..auth_service import AuthError, AuthService
 from ..client import ClientConnection
@@ -13,6 +14,9 @@ from ..delivery import Delivery
 from ..packet_handlers import PacketHandlers
 from ..protocol_models.administration import (
     AdminActionResultPacket,
+    AdminRoleActions,
+    AdminRoleEditorAction,
+    AdminRoleNameField,
     AdminRoleSummary,
     RolePermissionValue,
     AdminRolesListPacket,
@@ -33,16 +37,17 @@ from ..protocol_models.administration import AdminActionName
 from ..protocol_models.chat import BroadcastChatMessagePacket
 from ..protocol_models.context_actions import (
     ClientActionExecutor,
+    ContextActionDescriptor,
     ContextActionExecutor,
     InteractionAction,
     InteractionActionExecutor,
 )
 from ..ui_metadata import (
     ADMIN_MENU_ACTION_DEFINITIONS,
-    ADMIN_ROLE_ACTIONS,
     presence_label,
     account_deletion,
 )
+from ..names import ROLE_NAME_MAX_LENGTH, ROLE_NAME_MIN_LENGTH
 
 LOGGER = logging.getLogger("chgrid.server")
 
@@ -83,17 +88,6 @@ class AdministrationDomain:
         handlers.register(
             AdminInteractionPacket, self._interaction, owner="administration"
         )
-        handlers.register(
-            AdminRoleCreatePacket, self._role_create, owner="administration"
-        )
-        handlers.register(
-            AdminRoleUpdatePermissionsPacket,
-            self._role_update_permissions,
-            owner="administration",
-        )
-        handlers.register(
-            AdminRoleDeletePacket, self._role_delete, owner="administration"
-        )
 
     def _role_choices(self, client: ClientConnection) -> dict[str, AdminRoleSummary]:
         choices = {}
@@ -105,6 +99,100 @@ class AdministrationDomain:
             ):
                 choices[summary.name] = summary
         return choices
+
+    def _project_role_actions(
+        self,
+        role: AdminRoleSummary,
+        choices: dict[str, AdminRoleSummary],
+        client: ClientConnection,
+    ) -> None:
+        """Attach permission, deletion, and replacement offers for this viewer."""
+        role.editorActions = [
+            self._permission_editor_action(role, permission)
+            for permission in self._permission_keys(client.permissions)
+        ]
+        delete = self.services.auth.role_delete_action(role.name)
+        if delete.get("unavailableMessage"):
+            delete_executor: ContextActionExecutor = ClientActionExecutor(
+                adapter="admin.denial", data={"message": delete["unavailableMessage"]}
+            )
+            replacements = []
+        else:
+            replacements = [
+                choice for choice in choices.values() if choice.id != role.id
+            ]
+            if not replacements:
+                delete_executor = ClientActionExecutor(
+                    adapter="admin.denial",
+                    data={"message": "No replacement role available."},
+                )
+            else:
+                delete_executor = ClientActionExecutor(
+                    adapter="admin.role-replacements",
+                    data={
+                        "roleId": str(role.id),
+                        "title": "Replacement role",
+                        "tooltip": "Reassign affected users to this role.",
+                    },
+                )
+        role.editorActions.append(
+            AdminRoleEditorAction(
+                id="delete",
+                label=delete["label"],
+                tooltip=delete["tooltip"],
+                executor=delete_executor,
+            )
+        )
+        role.replacementActions = [
+            ContextActionDescriptor(
+                id=str(choice.id),
+                label=choice.name,
+                tooltip=f"Reassign users from {role.name} to {choice.name} before deleting.",
+                executor=InteractionActionExecutor(
+                    action=InteractionAction(
+                        id="admin.role.delete",
+                        data={
+                            "roleId": str(role.id),
+                            "replacementRoleId": str(choice.id),
+                        },
+                    ),
+                    pendingMessage="Deleting role.",
+                ),
+            )
+            for choice in replacements
+        ]
+
+    def _permission_editor_action(
+        self, role: AdminRoleSummary, permission: str
+    ) -> AdminRoleEditorAction:
+        """Offer one currently authorized permission toggle or its denial feedback."""
+        enabled = permission in role.permissions
+        locked_message = self.services.auth.permission_edit_denial(role.name)
+        descriptions = self.services.auth.list_all_permission_descriptions()
+        executor: ContextActionExecutor
+        if locked_message:
+            executor = ClientActionExecutor(
+                adapter="admin.denial", data={"message": locked_message}
+            )
+        else:
+            executor = InteractionActionExecutor(
+                action=InteractionAction(
+                    id="admin.role.permission",
+                    data={
+                        "roleId": str(role.id),
+                        "permission": permission,
+                        "expectedEnabled": str(enabled).lower(),
+                    },
+                ),
+                pendingMessage="Updating role permission.",
+            )
+        return AdminRoleEditorAction(
+            id=permission,
+            label=permission,
+            tooltip=descriptions.get(permission, permission),
+            enabled=enabled,
+            executor=executor,
+        )
 
     @staticmethod
     def _permission_keys(values: set[str] | None) -> list[str]:
@@ -241,6 +329,71 @@ class AdministrationDomain:
                 ),
             )
             return
+        if action == "admin.role.create" and not data and packet.value is not None:
+            try:
+                creation = AdminRoleCreatePacket(
+                    requestId=request_id, name=packet.value
+                )
+            except ValidationError:
+                await deny("Enter a valid role name.")
+                return
+            await self._role_create(client, creation)
+            return
+        if action == "admin.role.permission" and set(data) == {
+            "roleId",
+            "permission",
+            "expectedEnabled",
+        }:
+            try:
+                role_id = int(data["roleId"])
+                expected = data["expectedEnabled"]
+                if (
+                    str(role_id) != data["roleId"]
+                    or role_id <= 0
+                    or expected not in {"true", "false"}
+                ):
+                    raise ValueError
+            except ValueError:
+                await deny("That role permission action is no longer available.")
+                return
+            try:
+                toggle = AdminRoleUpdatePermissionsPacket(
+                    requestId=request_id,
+                    roleId=role_id,
+                    permission=data["permission"],
+                    expectedEnabled=expected == "true",
+                )
+            except ValidationError:
+                await deny("That role permission action is no longer available.")
+                return
+            await self._role_update_permissions(client, toggle)
+            return
+        if action == "admin.role.delete" and set(data) == {
+            "roleId",
+            "replacementRoleId",
+        }:
+            try:
+                role_id = int(data["roleId"])
+                replacement_id = int(data["replacementRoleId"])
+                if (
+                    str(role_id) != data["roleId"]
+                    or role_id <= 0
+                    or str(replacement_id) != data["replacementRoleId"]
+                    or replacement_id <= 0
+                ):
+                    raise ValueError
+            except ValueError:
+                await deny("That role or replacement is no longer available.")
+                return
+            await self._role_delete(
+                client,
+                AdminRoleDeletePacket(
+                    requestId=request_id,
+                    roleId=role_id,
+                    replacementRoleId=replacement_id,
+                ),
+            )
+            return
         if action == "admin.user.assign_role" and set(data) == {"userId", "roleId"}:
             try:
                 role_id = int(data["roleId"])
@@ -318,16 +471,10 @@ class AdministrationDomain:
                     ),
                     pendingMessage="Assigning role.",
                 )
-        elif self.services.has_permission(client, "role.manage"):
+        role_manage = self.services.has_permission(client, "role.manage")
+        if role_manage and packet.userId is None:
             for choice in roles:
-                if not choice.deleteAction.unavailableMessage:
-                    choice.replacementRoles = [
-                        name for name in role_choices if name != choice.name
-                    ]
-                    if not choice.replacementRoles:
-                        choice.deleteAction.unavailableMessage = (
-                            "No replacement role available."
-                        )
+                self._project_role_actions(choice, role_choices, client)
         await self.services.delivery.send(
             client,
             AdminRolesListResultPacket(
@@ -336,7 +483,22 @@ class AdministrationDomain:
                 roles=roles,
                 permissionKeys=self._permission_keys(client.permissions or set()),
                 permissionTooltips=self.services.auth.list_all_permission_descriptions(),
-                roleActions=ADMIN_ROLE_ACTIONS,
+                roleActions=AdminRoleActions(
+                    add=AdminRoleNameField(
+                        id="add",
+                        label="Add role",
+                        tooltip="Create a new role.",
+                        executor=InteractionActionExecutor(
+                            action=InteractionAction(id="admin.role.create"),
+                            pendingMessage="Creating role.",
+                        ),
+                        fieldLabel="Role name",
+                        minLength=ROLE_NAME_MIN_LENGTH,
+                        maxLength=ROLE_NAME_MAX_LENGTH,
+                    )
+                    if role_manage
+                    else None,
+                ),
                 userId=packet.userId,
             ),
         )
@@ -491,7 +653,12 @@ class AdministrationDomain:
                 message="Permission changed. Review and retry.",
                 request_id=packet.requestId,
                 permission_value=RolePermissionValue(
-                    role=role.name, permission=packet.permission, enabled=enabled
+                    role=role.name,
+                    permission=packet.permission,
+                    enabled=enabled,
+                    editorAction=self._permission_editor_action(
+                        role, packet.permission
+                    ),
                 ),
             )
             return
@@ -514,6 +681,11 @@ class AdministrationDomain:
             enabled,
         )
         await self.services.sync_permissions(affected_user_ids)
+        role.permissions = sorted(
+            (set(role.permissions) - {packet.permission})
+            if not enabled
+            else (set(role.permissions) | {packet.permission})
+        )
         await self._send_result(
             client,
             ok=True,
@@ -524,6 +696,7 @@ class AdministrationDomain:
                 role=role.name,
                 permission=packet.permission,
                 enabled=enabled,
+                editorAction=self._permission_editor_action(role, packet.permission),
             ),
         )
         return
