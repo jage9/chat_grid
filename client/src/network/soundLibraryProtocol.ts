@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { builderFieldsSchema } from '../state/builderCatalog';
 import type { SoundLibraryRequest } from './generated/requests';
+import { clientActionExecutorSchema, contextActionDescriptorSchema, interactionActionSchema } from './domains/common';
+import { itemInteractionViewSchema } from './domains/items';
 
 export const soundKindSchema = z.enum(['recording', 'stream', 'playlist']);
 export type SoundKind = z.infer<typeof soundKindSchema>;
@@ -40,6 +42,11 @@ export const soundLibraryResultSchema = z.object({
   uploadId: z.string().nullish(),
   chunkBytes: z.number().int().positive().optional(),
   soundId: z.string().nullish(),
+  actions: z.array(contextActionDescriptorSchema.extend({ source: z.enum(['sound', 'link']).optional() })).optional(),
+  resourceActions: z.record(z.string(), z.array(contextActionDescriptorSchema)).optional(),
+  view: itemInteractionViewSchema.nullish(),
+  next: clientActionExecutorSchema.nullish(),
+  submit: interactionActionSchema.nullish(),
 });
 export type SoundLibraryResult = z.infer<typeof soundLibraryResultSchema>;
 

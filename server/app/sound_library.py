@@ -13,6 +13,7 @@ import logging
 import os
 from pathlib import Path, PurePath
 import re
+import secrets
 import time
 from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
@@ -122,6 +123,7 @@ class SoundLibrary:
         self.url_prefix = url_prefix
         self.max_upload_bytes = max_upload_bytes
         self.chunk_bytes = max(0, min(MAX_CHUNK_BYTES, chunk_bytes))
+        self.interaction_secret = secrets.token_bytes(32)
         self.builtins = {
             f"builtin-{key}": SoundResource(
                 id=f"builtin-{key}",

@@ -19,7 +19,7 @@ from app.sound_sources import SoundSourceError, SoundSourceUnavailable
 from app.world_readouts import _world_issues
 
 
-async def request(world, client, action, **values):
+async def _packet(world, client, action, **values):
     await world.server._handle_message(
         client,
         json.dumps(
@@ -27,6 +27,78 @@ async def request(world, client, action, **values):
         ),
     )
     return world.transport.last_packet_of_type(client, SoundLibraryResult)
+
+
+async def request(world, client, action, **values):
+    """Drive managed mutations through the server's currently offered actions."""
+    if action not in {
+        "add_link",
+        "rename",
+        "set_volume",
+        "replace_link",
+        "replace_all",
+        "remove",
+        "test",
+    }:
+        return await _packet(world, client, action, **values)
+    listing = await _packet(world, client, "list", purpose="manage")
+    sound_id = values.get("soundId")
+    if action == "add_link":
+        descriptor = next(
+            (entry for entry in listing.actions or [] if entry.id == "add_link"), None
+        )
+    else:
+        descriptor = next(
+            (
+                entry
+                for entry in (listing.resourceActions or {}).get(sound_id, [])
+                if entry.id == action
+            ),
+            None,
+        )
+    if descriptor is None:
+        return await _packet(world, client, action, **values)
+    token = descriptor.executor.action
+    opened = await _packet(world, client, "context", interaction=token.model_dump())
+    if not opened.ok or action == "test":
+        return opened
+    if action in {"rename", "set_volume", "replace_link"}:
+        return await _packet(
+            world,
+            client,
+            "context",
+            interaction=opened.view.submit.model_dump(),
+            value=(
+                str(values.get("volume"))
+                if action == "set_volume"
+                else values.get("name")
+                if action == "rename"
+                else values.get("url")
+            ),
+        )
+    if action == "remove":
+        return await _packet(
+            world, client, "context", interaction=opened.view.submit.model_dump()
+        )
+    if action == "replace_all":
+        choice = next(
+            (row for row in opened.view.rows if row.id == values.get("replacementId")),
+            None,
+        )
+        if choice is None:
+            return opened
+        return await _packet(
+            world, client, "context", interaction=choice.action.model_dump()
+        )
+    return await _packet(
+        world,
+        client,
+        "context",
+        interaction=opened.submit.model_dump(),
+        name=values.get("name"),
+        url=values.get("url"),
+        kind=values.get("kind"),
+    )
 
 
 def audio_bytes() -> bytes:
@@ -127,8 +199,10 @@ async def test_validation_preserves_usable_sound_and_missing_blob_becomes_issue(
         sound["id"] != valid.soundId and sound["kind"] == "recording"
         for sound in choices.sounds
     )
-    removed = await request(world, editor, "remove", soundId=valid.soundId)
-    assert not removed.ok and "used by 1" in removed.message
+    managed = await request(world, editor, "list", purpose="manage")
+    assert "remove" not in [
+        action.id for action in managed.resourceActions[valid.soundId]
+    ]
     checkpoint = world.server.world_store.capture("Recording", editor.id)
     replaced = await request(
         world,
@@ -380,21 +454,131 @@ async def test_library_fields_and_stale_rename_use_current_permissions(
     assert fields["url"]["maxLength"] == 2048
     resource = world.server.sound_library.find(completed.soundId)
     assert next(row for row in view.sounds if row["id"] == resource.id)["canEdit"]
+    rename_action = next(
+        action for action in view.resourceActions[resource.id] if action.id == "rename"
+    )
     editor.permissions.clear()
-    denied = await request(
-        world, editor, "rename", soundId=resource.id, name="Unsaved draft"
+    opened = await _packet(
+        world, editor, "context", interaction=rename_action.executor.action.model_dump()
     )
-    assert (
-        not denied.ok
-        and denied.message == "You do not have permission to change this sound."
+    denied = (
+        opened
+        if not opened.ok
+        else await _packet(
+            world,
+            editor,
+            "context",
+            interaction=opened.view.submit.model_dump(),
+            value="Unsaved draft",
+        )
     )
+    assert not denied.ok and "no longer available" in denied.message
     assert world.server.sound_library.find(resource.id).name == "Rattle"
     editor.permissions.add(UPLOAD_PERMISSION)
+    direct = await _packet(
+        world,
+        editor,
+        "rename",
+        purpose="one-shot",
+        soundId=resource.id,
+        name="Untrusted",
+    )
+    assert not direct.ok and "current sound library menu" in direct.message
+    assert world.server.sound_library.find(resource.id).name == "Rattle"
     renamed = await request(
         world, editor, "rename", soundId=resource.id, name="Accepted name"
     )
     assert renamed.ok and renamed.message == "Sound renamed."
     assert world.server.sound_library.find(resource.id).name == "Accepted name"
+
+
+async def test_context_actions_submit_and_delete_confirmation_rechecks_current_use(
+    make_world, tmp_path
+):
+    world = make_world(state_file=tmp_path / "items.json")
+    editor = world.join("Editor", permissions={UPLOAD_PERMISSION})
+    uploaded = await upload(world, editor, audio_bytes())
+    listing = await request(world, editor, "list", purpose="manage")
+    sound_id = uploaded.soundId
+    assert [action.id for action in listing.resourceActions[sound_id]][:3] == [
+        "test",
+        "rename",
+        "replace_file",
+    ]
+    rename = next(
+        action.executor.action
+        for action in listing.resourceActions[sound_id]
+        if action.id == "rename"
+    )
+    await world.server._handle_message(
+        editor,
+        json.dumps(
+            {
+                "type": "sound_library",
+                "requestId": "open",
+                "action": "context",
+                "interaction": rename.model_dump(),
+            }
+        ),
+    )
+    opened = world.transport.last_packet_of_type(editor, SoundLibraryResult)
+    assert opened.view and opened.view.kind == "text" and opened.view.submit
+    await world.server._handle_message(
+        editor,
+        json.dumps(
+            {
+                "type": "sound_library",
+                "requestId": "submit",
+                "action": "context",
+                "interaction": opened.view.submit.model_dump(),
+                "value": "New name",
+            }
+        ),
+    )
+    renamed = world.transport.last_packet_of_type(editor, SoundLibraryResult)
+    assert renamed.ok and world.server.sound_library.find(sound_id).name == "New name"
+    stale = await _packet(
+        world,
+        editor,
+        "context",
+        interaction=opened.view.submit.model_dump(),
+        value="Older draft",
+    )
+    assert not stale.ok and stale.message == "Sound changed. Review and retry."
+    assert world.server.sound_library.find(sound_id).name == "New name"
+
+    listing = await request(world, editor, "list", purpose="manage")
+    remove = listing.resourceActions[sound_id][-1].executor.action
+    await world.server._handle_message(
+        editor,
+        json.dumps(
+            {
+                "type": "sound_library",
+                "requestId": "delete-open",
+                "action": "context",
+                "interaction": remove.model_dump(),
+            }
+        ),
+    )
+    confirmation = world.transport.last_packet_of_type(editor, SoundLibraryResult)
+    assert confirmation.view and confirmation.view.kind == "confirm"
+    item = world.server.item_service.default_item(editor, "widget")
+    item.params["useSound"] = f"sound:{sound_id}"
+    world.server.item_service.add_item(item)
+    await world.server._handle_message(
+        editor,
+        json.dumps(
+            {
+                "type": "sound_library",
+                "requestId": "delete-yes",
+                "action": "context",
+                "interaction": confirmation.view.submit.model_dump(),
+            }
+        ),
+    )
+    refused = world.transport.last_packet_of_type(editor, SoundLibraryResult)
+    assert not refused.ok and "used by 1" in refused.message
+    assert world.server.sound_library.find(sound_id) is not None
 
 
 async def test_rule_sounds_count_as_uses_and_follow_replace_all(make_world, tmp_path):
@@ -418,8 +602,10 @@ async def test_rule_sounds_count_as_uses_and_follow_replace_all(make_world, tmp_
     world.server.item_service.add_item(item)
     version = item.version
 
-    removed = await request(world, editor, "remove", soundId=rattle.soundId)
-    assert not removed.ok and "used by 1" in removed.message
+    managed = await request(world, editor, "list", purpose="manage")
+    assert "remove" not in [
+        action.id for action in managed.resourceActions[rattle.soundId]
+    ]
     replaced = await request(
         world,
         editor,

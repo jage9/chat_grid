@@ -17,6 +17,29 @@ const sounds: NonNullable<SoundLibraryResult['sounds']> = [
   { id: 'station', name: 'Airport', source: 'link', kind: 'stream', url: 'https://example.com/airport', canEdit: true, canRemove: true },
 ];
 
+const intent = (id: string) => ({ id, data: {} });
+const client = (adapter: string) => ({ kind: 'client' as const, adapter });
+const interaction = (id: string, label: string, target?: string) => ({
+  id, label, tooltip: '', executor: { kind: 'interaction' as const, action: intent(target ? `${id}:${target}` : id) },
+});
+function offers(response: Partial<SoundLibraryResult>): Partial<SoundLibraryResult> {
+  if (!response.sounds) return {};
+  const actions = [];
+  if (response.canAddLink) actions.push({ ...interaction('add', 'Add link'), source: 'link' as const });
+  if (response.canUpload) actions.push({ id: 'upload', label: 'Upload file', tooltip: '', source: 'sound' as const, executor: client('sound-library-upload') });
+  const resourceActions = Object.fromEntries(response.sounds.map(sound => [sound.id, [
+    ...(sound.canEdit ? [
+      interaction('test', 'Test source', sound.id),
+      interaction('rename', 'Rename', sound.id),
+      sound.source === 'link' ? interaction('change_url', 'Change URL', sound.id)
+        : { id: 'replace_file', label: 'Replace file', tooltip: '', executor: client('sound-library-upload') },
+      interaction('volume', `Volume, ${sound.volume ?? 100} percent`, sound.id),
+    ] : []),
+    ...(sound.canRemove ? [interaction('remove', 'Delete sound', sound.id)] : []),
+  ]]));
+  return { actions, resourceActions };
+}
+
 class ProbeElement extends EventTarget {
   src = '';
   crossOrigin = '';
@@ -52,13 +75,29 @@ function setup() {
   const controller = createSoundLibraryController({ state, send, status, announce: (title, row) => status(`${title}, ${row}`), focus: () => grid.focus(),
     applyTextInputEdit, setReplaceTextOnNextType: value => { replace = value; }, confirm, closeConfirmation, url: url => url, createPreview, cue, blip: vi.fn() });
   function reply(patch: Partial<SoundLibraryResult>) {
-    const response = incomingMessageSchema.parse({ type: 'sound_library_result', requestId: send.mock.lastCall![0].requestId, ok: true, message: '', fields, ...patch });
+    const response = incomingMessageSchema.parse({ type: 'sound_library_result', requestId: send.mock.lastCall![0].requestId,
+      ok: true, message: '', fields, ...offers(patch), ...patch });
     if (response.type !== 'sound_library_result') throw new Error('Unexpected packet.');
     controller.result(response);
   }
   const key = (code: string, keyValue = '', shift = false, ctrl = false) => controller.key(code, keyValue, shift, ctrl);
   const enterText = (value: string) => { state.nicknameInput = value; key('Enter'); };
   const action = (id: string) => controller.getContextCommands().find(command => command.id === id)!;
+  async function replyView(id: 'name' | 'url' | 'volume' | 'delete', value = '') {
+    const view = id === 'delete' ? { id, kind: 'confirm', title: 'Delete sound', message: 'Delete Airport?',
+      submit: intent('confirm-remove') }
+      : { id, kind: 'text', title: fields.find(field => field.id === id)!.label,
+        label: fields.find(field => field.id === id)!.label, value, submit: intent(`submit-${id}`) };
+    const parsed = incomingMessageSchema.parse({ type: 'sound_library_result', requestId: send.mock.lastCall![0].requestId,
+      ok: true, message: '', view });
+    if (parsed.type !== 'sound_library_result') throw new Error('Wrong reply type');
+    controller.result(parsed);
+    await Promise.resolve();
+  }
+  async function replyLinkForm() {
+    reply({ next: client('sound-library-link-form'), submit: intent('publish-link') });
+    await Promise.resolve();
+  }
   async function open(purpose: 'manage' | 'one-shot' | 'continuous' = 'continuous', grants = true) {
     const onSelect = vi.fn(), onCancel = vi.fn();
     controller.open({ title: 'Select sound', purpose, allowNone: true, current: 'none', onSelect, onCancel });
@@ -66,7 +105,7 @@ function setup() {
     await Promise.resolve();
     return { onSelect, onCancel };
   }
-  return { controller, send, grid, reply, state, key, enterText, action, open, status, applyTextInputEdit, confirm, closeConfirmation, cue, adapter, createPreview };
+  return { controller, send, grid, reply, replyView, replyLinkForm, state, key, enterText, action, open, status, applyTextInputEdit, confirm, closeConfirmation, cue, adapter, createPreview };
 }
 
 describe('sound picker', () => {
@@ -138,7 +177,7 @@ describe('sound picker', () => {
     await open('manage');
     key('ArrowDown'); key('Enter'); key('ArrowDown');
     action('test').run();
-    reply({ message: 'Source is reachable.' });
+    reply({ message: 'Source is reachable.', next: client('sound-library-test-source') });
     await vi.waitFor(() => expect(probes).toHaveLength(1));
     const [probe] = probes;
     expect(probe.src).toBe('https://example.com/airport');
@@ -152,18 +191,20 @@ describe('sound picker', () => {
   });
 
   it('keeps link editing drafts through denied saves and uses standard text input', async () => {
-    const { open, key, status, controller, enterText, action, send, reply, applyTextInputEdit } = setup();
+    const { open, key, status, controller, enterText, action, send, reply, replyView, applyTextInputEdit } = setup();
     await open('manage');
     key('ArrowDown'); key('Enter');
     expect(status.mock.lastCall).toEqual(['Links, Add link']);
     key('ArrowDown');
     expect(status.mock.lastCall).toEqual(['Airport']);
     action('rename').run();
+    expect(send.mock.lastCall![0]).toMatchObject({ action: 'context', interaction: intent('rename:station') });
+    await replyView('name', 'Airport');
     expect(controller.getTextEntry()).toMatchObject({ label: 'Name', value: 'Airport', inputMode: 'text' });
     key('KeyA', 'a', false, true);
     expect(applyTextInputEdit).toHaveBeenCalledWith('KeyA', 'a', 120, true, true);
     enterText('Airport feed');
-    expect(send.mock.lastCall![0]).toMatchObject({ action: 'rename', soundId: 'station', name: 'Airport feed' });
+    expect(send.mock.lastCall![0]).toMatchObject({ action: 'context', interaction: intent('submit-name'), value: 'Airport feed' });
     reply({ ok: false, message: 'You do not have permission to change this sound.' });
     await Promise.resolve();
     expect(status.mock.lastCall).toEqual(['You do not have permission to change this sound.']);
@@ -193,13 +234,14 @@ describe('sound picker', () => {
   });
 
   it('changes only the URL of a linked sound, keeps a rejected draft and returns to its actions', async () => {
-    const { open, key, action, controller, enterText, send, reply, status } = setup();
+    const { open, key, action, controller, enterText, send, reply, replyView, status } = setup();
     await open('manage'); key('ArrowDown'); key('Enter'); key('ArrowDown');
     expect(controller.getContextCommands().map(command => command.label)).toContain('Change URL');
     action('change_url').run();
+    await replyView('url', 'https://example.com/airport');
     expect(controller.getTextEntry()).toMatchObject({ label: 'Public audio URL', value: 'https://example.com/airport', inputMode: 'url' });
     enterText('https://example.com/terminal');
-    expect(send.mock.lastCall![0]).toEqual({ type: 'sound_library', requestId: expect.any(String), action: 'replace_link', soundId: 'station', url: 'https://example.com/terminal' });
+    expect(send.mock.lastCall![0]).toMatchObject({ type: 'sound_library', action: 'context', interaction: intent('submit-url'), value: 'https://example.com/terminal' });
     reply({ ok: false, message: 'This link opens a web page.' }); await Promise.resolve();
     expect(controller.getTextEntry()?.value).toBe('https://example.com/terminal');
     key('Escape');
@@ -207,20 +249,21 @@ describe('sound picker', () => {
     expect(status.mock.lastCall).toEqual(['Airport, Preview or stop']);
     key('ArrowDown'); key('ArrowDown'); key('ArrowDown');
     expect(status.mock.lastCall).toEqual(['Change URL']);
-    key('Enter'); enterText('https://example.com/terminal');
+    key('Enter'); await replyView('url', 'https://example.com/airport'); enterText('https://example.com/terminal');
     reply({ message: 'Sound replaced.', soundId: 'station' }); await Promise.resolve();
     reply({ sounds: sounds.map(sound => sound.id === 'station' ? { ...sound, url: 'https://example.com/terminal' } : sound), canAddLink: true }); await Promise.resolve();
     expect(status.mock.calls.slice(-2)).toEqual([['Links, Airport'], ['Sound replaced.']]);
   });
 
   it('sets a library volume from its actions and shows the accepted value', async () => {
-    const { open, key, action, controller, enterText, send, reply, status, createPreview } = setup();
+    const { open, key, action, controller, enterText, send, reply, replyView, status, createPreview } = setup();
     await open('manage'); key('ArrowDown'); key('Enter'); key('ArrowDown');
     expect(controller.getContextCommands().map(command => command.label)).toContain('Volume, 100 percent');
     action('volume').run();
+    await replyView('volume', '100');
     expect(controller.getTextEntry()).toMatchObject({ label: 'Volume', value: '100' });
     enterText('40');
-    expect(send.mock.lastCall![0]).toEqual({ type: 'sound_library', requestId: expect.any(String), action: 'set_volume', soundId: 'station', volume: 40 });
+    expect(send.mock.lastCall![0]).toMatchObject({ type: 'sound_library', action: 'context', interaction: intent('submit-volume'), value: '40' });
     reply({ message: 'Volume set to 40 percent.', soundId: 'station' }); await Promise.resolve();
     reply({ sounds: sounds.map(sound => sound.id === 'station' ? { ...sound, volume: 40 } : sound), canAddLink: true }); await Promise.resolve();
     expect(status.mock.calls.slice(-2)).toEqual([['Links, Airport'], ['Volume set to 40 percent.']]);
@@ -231,6 +274,7 @@ describe('sound picker', () => {
     expect(createPreview.mock.lastCall![2]).toBe(0.4);
     action('preview').run();
     action('volume').run();
+    await replyView('volume', '40');
     enterText('0');
     reply({ message: 'Volume set to 0 percent.', soundId: 'station' }); await Promise.resolve();
     reply({ sounds: sounds.map(sound => sound.id === 'station' ? { ...sound, volume: 0 } : sound), canAddLink: true }); await Promise.resolve();
@@ -278,9 +322,10 @@ describe('sound picker', () => {
   });
 
   it('adds a linked stream through Name, URL and kind and returns it selected', async () => {
-    const { open, key, enterText, controller, send, reply } = setup();
+    const { open, key, enterText, controller, send, reply, replyLinkForm } = setup();
     const { onSelect } = await open();
     key('ArrowDown'); key('Enter'); key('ArrowDown'); key('Enter');
+    await replyLinkForm();
     expect(controller.getTextEntry()?.label).toBe('Name');
     enterText('River feed');
     expect(controller.getTextEntry()).toMatchObject({ label: 'Public audio URL', inputMode: 'url', maxLength: 2048 });
@@ -288,7 +333,7 @@ describe('sound picker', () => {
     expect(controller.getTextEntry()).toMatchObject({ label: 'Public audio URL', inputMode: 'url', maxLength: 2048 });
     enterText('http://example.com:8000/river');
     key('ArrowDown'); key('Enter');
-    expect(send.mock.lastCall![0]).toMatchObject({ action: 'add_link', name: 'River feed', url: 'http://example.com:8000/river', kind: 'stream' });
+    expect(send.mock.lastCall![0]).toMatchObject({ action: 'context', interaction: intent('publish-link'), name: 'River feed', url: 'http://example.com:8000/river', kind: 'stream' });
     reply({ soundId: 'river' }); await Promise.resolve();
     expect(onSelect).toHaveBeenCalledWith('sound:river');
     expect(controller.getTextEntry()).toBeNull();
@@ -342,7 +387,7 @@ describe('sound picker', () => {
   });
 
   it('does not reannounce source choices or replace a prompt when a list reply arrives late', async () => {
-    const { controller, key, reply, status, action, state } = setup();
+    const { controller, key, reply, replyView, status, action, state, send } = setup();
     controller.open({ title: 'Select sound', purpose: 'continuous', onCancel: vi.fn() });
     key('ArrowDown');
     const announcements = status.mock.calls.length;
@@ -351,21 +396,24 @@ describe('sound picker', () => {
     expect(status.mock.lastCall).toEqual(['Link']);
     key('Enter'); key('ArrowDown');
     controller.reconcileAccess();
+    const refreshId = send.mock.lastCall![0].requestId;
     action('rename').run();
+    await replyView('name', 'Airport');
     state.nicknameInput = 'New draft';
     const promptAnnouncements = status.mock.calls.length;
-    reply({ sounds }); await Promise.resolve();
+    controller.result({ type: 'sound_library_result', requestId: refreshId, ok: true, message: '', sounds, fields });
+    await Promise.resolve();
     expect(status).toHaveBeenCalledTimes(promptAnnouncements);
     expect(controller.getTextEntry()).toMatchObject({ label: 'Name', value: 'New draft' });
   });
 
   it('preserves a rejected link URL and ignores a held Enter across lists', async () => {
-    const { open, key, controller, enterText, reply, status } = setup();
+    const { open, key, controller, enterText, reply, replyLinkForm, status } = setup();
     await open();
     key('ArrowDown'); key('Enter'); key('ArrowDown');
     controller.key('Enter', '', false, false, true);
     expect(controller.getTextEntry()).toBeNull();
-    key('Enter'); enterText('River'); enterText('https://example.com/river'); key('Enter');
+    key('Enter'); await replyLinkForm(); enterText('River'); enterText('https://example.com/river'); key('Enter');
     reply({ ok: false, message: 'This link opens a web page.' }); await Promise.resolve();
     expect(status.mock.lastCall).toEqual(['This link opens a web page.']);
     key('Escape');
@@ -373,8 +421,9 @@ describe('sound picker', () => {
   });
 
   it('uses projected text limits for real typing and a changed constraint without replacing the draft', async () => {
-    const { open, key, action, controller, state, reply, send, status } = setup();
+    const { open, key, action, controller, state, reply, replyView, send, status } = setup();
     await open('manage'); key('ArrowDown'); key('Enter'); key('ArrowDown'); action('rename').run();
+    await replyView('name', 'Airport');
     for (const character of 'River') key('KeyR', character);
     expect(controller.getTextEntry()).toMatchObject({ value: 'River', maxLength: 120 });
     controller.reconcileAccess();
@@ -384,17 +433,19 @@ describe('sound picker', () => {
     const sent = send.mock.calls.length; key('Enter');
     expect(send).toHaveBeenCalledTimes(sent); expect(status.mock.lastCall![0]).toContain('3');
     key('Backspace'); key('Backspace'); key('Enter');
-    expect(send.mock.lastCall![0]).toMatchObject({ action: 'rename', name: 'Riv' });
+    expect(send.mock.lastCall![0]).toMatchObject({ action: 'context', interaction: intent('submit-name'), value: 'Riv' });
   });
 
   it('retires delete confirmation callbacks when the picker closes or is replaced', async () => {
-    const { open, key, action, controller, confirm, closeConfirmation, send, state } = setup();
+    const { open, key, action, controller, confirm, closeConfirmation, send, state, replyView } = setup();
     await open('manage'); key('ArrowDown'); key('Enter'); key('ArrowDown'); action('remove').run();
+    await replyView('delete');
     const old = confirm.mock.lastCall![0];
     controller.close(); const sent = send.mock.calls.length;
     expect(closeConfirmation).toHaveBeenCalledWith(old); expect(state.mode).toBe('itemProperties');
     old.onConfirm(); old.onCancel(); expect(send).toHaveBeenCalledTimes(sent);
     await open('manage'); key('ArrowDown'); key('Enter'); key('ArrowDown'); action('remove').run();
+    await replyView('delete');
     const next = confirm.mock.lastCall![0];
     controller.open({ title: 'Another field', purpose: 'one-shot', onCancel: vi.fn() });
     const opened = send.mock.calls.length; next.onConfirm(); next.onCancel();
@@ -402,9 +453,10 @@ describe('sound picker', () => {
   });
 
   it('does not apply an old context action after a prompt or refreshed grant replaces its offer', async () => {
-    const { open, key, action, controller, reply, send, confirm } = setup();
+    const { open, key, action, controller, reply, replyView, send, confirm } = setup();
     await open('manage'); key('ArrowDown'); key('Enter'); key('ArrowDown');
-    const oldRemove = action('remove'); action('rename').run(); oldRemove.run(); expect(confirm).not.toHaveBeenCalled();
+    const oldRemove = action('remove'); action('rename').run(); await replyView('name', 'Airport'); oldRemove.run();
+    expect(confirm).not.toHaveBeenCalled();
     key('Escape'); key('Escape'); const rename = action('rename');
     controller.reconcileAccess(); reply({ sounds: sounds.map(sound => ({ ...sound, canEdit: false, canRemove: false })) }); await Promise.resolve();
     rename.run(); expect(controller.getTextEntry()).toBeNull();
@@ -422,17 +474,19 @@ describe('sound picker', () => {
   });
 
   it('releases the active confirmation exactly once before submitting removal', async () => {
-    const { open, key, action, confirm, closeConfirmation, send } = setup();
+    const { open, key, action, confirm, closeConfirmation, send, replyView } = setup();
     await open('manage'); key('ArrowDown'); key('Enter'); key('ArrowDown'); action('remove').run();
+    await replyView('delete');
     const dialog = confirm.mock.lastCall![0]; dialog.onConfirm(); dialog.onConfirm();
     expect(closeConfirmation).toHaveBeenCalledOnce();
-    expect(send.mock.calls.filter(([packet]) => packet.action === 'remove')).toHaveLength(1);
+    expect(send.mock.calls.filter(([packet]) => packet.interaction?.id === 'confirm-remove')).toHaveLength(1);
   });
 
 
   it('accepts a retried rename once and preserves the rejected draft and return focus', async () => {
-    const { open, key, action, enterText, reply, controller, status, cue, grid } = setup();
+    const { open, key, action, enterText, reply, replyView, controller, status, cue, grid } = setup();
     await open('manage'); key('ArrowDown'); key('Enter'); key('ArrowDown'); action('rename').run();
+    await replyView('name', 'Airport');
     enterText('Unsaved draft'); reply({ ok: false, message: 'You do not have permission to change this sound.' }); await Promise.resolve();
     expect(controller.getTextEntry()?.value).toBe('Unsaved draft'); expect(cue.mock.calls).toEqual([[false]]);
     expect(document.activeElement).toBe(grid);
@@ -447,7 +501,7 @@ describe('sound picker', () => {
     await open('manage'); key('ArrowDown'); key('Enter'); key('ArrowDown');
     controller.reconcileAccess(); const older = send.mock.lastCall![0].requestId;
     controller.reconcileAccess(); const newer = send.mock.lastCall![0].requestId;
-    controller.result({ type: 'sound_library_result', requestId: newer, ok: true, message: '', sounds, fields, canAddLink: true }); await Promise.resolve();
+    controller.result({ type: 'sound_library_result', requestId: newer, ok: true, message: '', sounds, fields, ...offers({ sounds, canAddLink: true }) }); await Promise.resolve();
     const count = status.mock.calls.length;
     controller.result({ type: 'sound_library_result', requestId: older, ok: true, message: '', sounds: [], fields }); await Promise.resolve();
     expect(status).toHaveBeenCalledTimes(count); key('Enter');
@@ -455,8 +509,9 @@ describe('sound picker', () => {
   });
 
   it('rechecks removal after a grant refresh while confirmation is open', async () => {
-    const { open, key, action, controller, reply, send, confirm, status } = setup();
+    const { open, key, action, controller, reply, replyView, send, confirm, status } = setup();
     await open('manage'); key('ArrowDown'); key('Enter'); key('ArrowDown'); action('remove').run();
+    await replyView('delete');
     const dialog = confirm.mock.lastCall![0]; controller.reconcileAccess();
     reply({ sounds: sounds.map(sound => ({ ...sound, canRemove: false, canEdit: false })) }); await Promise.resolve();
     const sent = send.mock.calls.length; dialog.onConfirm(); expect(send).toHaveBeenCalledTimes(sent);
