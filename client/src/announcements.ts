@@ -6,6 +6,8 @@ import { createMessageHistoryView } from "./messageHistoryView";
 export type MessageCategory = "public" | "private" | "system";
 export type ReviewDirection = "previous" | "next" | "first" | "last";
 
+const BUFFERED_SPEECH_WINDOW_MS = 16;
+
 function cleanText(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
@@ -19,11 +21,33 @@ export function createAnnouncements(options: { status: HTMLElement; history: HTM
     idPrefix: "chgrid-speech",
   });
   backend.setMode(MODE_ARIA);
+  const pendingSpeech: string[] = [];
+  let speechTimer: number | undefined;
+
+  function clearBufferedSpeech(): void {
+    window.clearTimeout(speechTimer);
+    speechTimer = undefined;
+    pendingSpeech.length = 0;
+  }
+
+  function flushBufferedSpeech(): void {
+    const text = pendingSpeech.join(" ");
+    clearBufferedSpeech();
+    if (text) backend.speak(text, false);
+  }
+
   const speech = {
     ...backend,
     speak(text: string, interrupt = true) {
       status.textContent = text;
-      backend.speak(text, interrupt);
+      if (interrupt) {
+        flushBufferedSpeech();
+        backend.speak(text, true);
+        return;
+      }
+      // Start the window at the first line so a busy stream can't keep postponing it.
+      pendingSpeech.push(text);
+      speechTimer ??= window.setTimeout(flushBufferedSpeech, BUFFERED_SPEECH_WINDOW_MS);
     },
   };
   const manager = createBufferManager({ speech });
@@ -73,6 +97,7 @@ export function createAnnouncements(options: { status: HTMLElement; history: HTM
       historyView.renderCurrent();
     },
     reset() {
+      clearBufferedSpeech();
       speech.stop();
       for (const buffer of manager.buffers) manager.clearBuffer(buffer);
       manager.firstBuffer({ silent: true });

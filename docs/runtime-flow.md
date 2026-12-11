@@ -177,6 +177,7 @@ Core incoming message effects:
 - `update_nickname`: update peer display name.
 - Chat compose submits raw text through `chat_submit`; the server owns public/private syntax, nickname lookup, permission checks and delivery. After delivering an accepted public line (not a command or `/me`), the chat domain publishes one `public_chat` world event with the text. The rule engine subscribes to it and fires Heard rules on candidates from a chunk index of placed listeners, plus grid-wide and carried listeners; the step and Heard indexes are rebuilt only when an item update changes what they read: its footprint, carrier, audible radius or its step, range or Heard triggers. Updates such as a shown variable keep them. The client keeps its draft until the matching `chat_submit_result`, preserving edits if an older result arrives.
 - `chat_message`: append/readable status; optional system sound class.
+- `createAnnouncements` records each buffered line immediately and groups speech in a fixed 16 ms window starting at the first line. An immediate prompt or menu action flushes pending buffered speech before its own feedback. Session reset discards any pending batch.
 - `private_message` appends a private line to the sender's and recipient's own chat histories and plays `private.ogg` on delivery.
 - `item_upsert`: replace item snapshot and resync item runtimes.
 - `item_remove`: remove item and cleanup runtimes.
