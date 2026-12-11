@@ -204,6 +204,11 @@ def test_normal_commands_use_the_same_nearby_targets_as_their_shortcuts(world):
         "secondaryUseItem",
         "inspectItem",
     } <= ids(world, actor)
+    board.carrierId = actor.id
+    assert {"use", "secondary_use"} <= {
+        action.id for action in server.item_runtime.available_actions(actor, board)
+    }
+    assert not {"useItem", "secondaryUseItem"}.intersection(ids(world, actor))
     server.max_items_per_user = 0
     assert "addItem" not in ids(world, actor)
 

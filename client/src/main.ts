@@ -1213,9 +1213,10 @@ function openHelpViewer(lines: string[], returnMode: GameMode = 'normal'): void 
   audio.sfxUiBlip();
 }
 
-/** Returns held items and items occupying the current square for action selection. */
-function getCurrentInteractionItems(): WorldItem[] {
-  return itemActionRequests.order().map(id => state.world.items.get(id)).filter((item): item is WorldItem => Boolean(item));
+/** Return the grid's ordered item targets, including held items when requested. */
+function getCurrentInteractionItems(includeHeld = false): WorldItem[] {
+  return itemActionRequests.order().map(id => state.world.items.get(id))
+    .filter((item): item is WorldItem => item !== undefined && (includeHeld || item.carrierId == null));
 }
 
 /** Opens the shared item-selection flow for the provided context and items. */
@@ -1891,12 +1892,11 @@ function toggleMute(): void {
 }
 
 function getUsableInteractionItems(secondary = false): WorldItem[] {
+  const items = getCurrentInteractionItems();
   const defaultUseId = itemActionRequests.defaultUse();
-  if (defaultUseId) {
-    const item = state.world.items.get(defaultUseId);
-    return item ? [item] : [];
-  }
-  return getCurrentInteractionItems().filter(item => itemActionRequests.get(item.id).some(action =>
+  const preferred = items.find(item => item.id === defaultUseId);
+  if (preferred) return [preferred];
+  return items.filter(item => itemActionRequests.get(item.id).some(action =>
     hasClientAdapter(action, secondary ? 'secondary_use' : 'use')));
 }
 
@@ -2024,11 +2024,16 @@ function chooseDoorOrItem(secondary: boolean): boolean {
       if (elevator) { useElevator(elevator.elevatorId, secondary); return; }
       const target = doors.find(d => 'door/' + d.doorId === id);
       if (target) { doorControls.use(target, secondary); return; }
-      const item = items.find(candidate => 'item/' + candidate.id === id);
-      if (item) {
-        if (secondary) secondaryUseItem(item);
-        else useItem(item);
+      const offered = items.find(candidate => 'item/' + candidate.id === id);
+      if (!offered) return;
+      const item = state.world.items.get(offered.id);
+      if (!item || item.carrierId != null) {
+        updateStatus(item ? 'Use H for held items.' : 'Item no longer exists.');
+        audio.sfxUiCancel();
+        return;
       }
+      if (secondary) secondaryUseItem(item);
+      else useItem(item);
     }});
   return true;
 }
@@ -2128,12 +2133,9 @@ function hasClientAdapter(action: ItemAction, adapter: string): boolean {
 }
 
 /** Ask the grid for candidates before showing a keyboard item selector. */
-function selectActionItems(context: 'pickupDrop' | 'manage' | 'edit' | 'inspect', offered: (action: ItemAction) => boolean, empty: string, perform: (item: WorldItem) => void, includeHeld = true): void {
+function selectActionItems(context: 'pickupDrop' | 'manage' | 'edit' | 'inspect', offered: (action: ItemAction) => boolean, empty: string, perform: (item: WorldItem) => void): void {
   itemActionRequests.request(undefined, true, (projection) => {
-    const items = itemActionRequests.order()
-      .filter(id => projection[id]?.some(offered))
-      .map(id => state.world.items.get(id)).filter((item): item is WorldItem => Boolean(item))
-      .filter(item => includeHeld || !item.carrierId);
+    const items = getCurrentInteractionItems(context === 'pickupDrop').filter(item => projection[item.id]?.some(offered));
     if (!items.length) { updateStatus(empty); audio.sfxUiCancel(); return; }
     if (items.length === 1) perform(items[0]);
     else beginItemSelection(context, items);
@@ -2146,15 +2148,15 @@ function pickupDropItemCommand(): void {
 
 function openItemManagementCommand(): void {
   // Held items are managed from the inventory list, H.
-  selectActionItems('manage', action => action.management === true, 'No items.', beginItemManagement, false);
+  selectActionItems('manage', action => action.management === true, 'No items.', beginItemManagement);
 }
 
 function editItemCommand(): void {
-  selectActionItems('edit', action => hasClientAdapter(action, 'edit'), 'No editable item here.', beginItemProperties, false);
+  selectActionItems('edit', action => hasClientAdapter(action, 'edit'), 'No editable item here.', beginItemProperties);
 }
 
 function inspectItemCommand(): void {
-  selectActionItems('inspect', action => hasClientAdapter(action, 'inspect'), 'No item to inspect.', item => beginItemProperties(item, true), false);
+  selectActionItems('inspect', action => hasClientAdapter(action, 'inspect'), 'No item to inspect.', item => beginItemProperties(item, true));
 }
 
 function pingServerCommand(): void {

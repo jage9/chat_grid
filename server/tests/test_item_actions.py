@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from app.item_rules.model import validate_rules
 from app.models import ItemActionsResultPacket, ItemActionResultPacket
 from tests.conftest import World
 from app.item_targets import nearby_items
@@ -86,6 +87,35 @@ async def actions(world: World, client, item_id=None, *, nearby=False):
         ),
     )
     return world.transport.last_packet_of_type(client, ItemActionsResultPacket).items
+
+
+async def test_item_context_offers_use_then_named_actions_for_placed_or_held_items(
+    world: World,
+):
+    actor = world.join("owner")
+    board = world.server.item_service.default_item(actor, "whiteboard")
+    board.params["rules"] = validate_rules(
+        [
+            {
+                "id": f"action-{index}",
+                "when": {"kind": "named_action", "args": {"label": label}},
+                "actions": [{"kind": "say", "args": {"text": label}}],
+            }
+            for index, label in enumerate(("Zeta", "Alpha"))
+        ]
+    )
+    world.server.item_service.add_item(board)
+
+    for carrier in (None, actor.id):
+        board.carrierId = carrier
+        rows = (await actions(world, actor, board.id))[board.id]
+        assert [row.id for row in rows[:5]] == [
+            "use",
+            "secondary_use",
+            "rule:action-0",
+            "rule:action-1",
+            "read_messages",
+        ]
 
 
 @pytest.mark.asyncio

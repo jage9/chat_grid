@@ -131,8 +131,10 @@ def project(
         "landmarkCount": any(landmark_entities(server)),
         "hasCarriedItem": "drop" in near_actions,
         "squareItemCount": "pickup" in near_actions,
-        "usableItemCount": "use" in near_actions,
-        "secondaryItemCount": "secondary_use" in near_actions,
+        "usableItemCount": any(action.id == "use" for action in ground_actions),
+        "secondaryItemCount": any(
+            action.id == "secondary_use" for action in ground_actions
+        ),
         "namedActionCount": any(action.startswith("rule:") for action in near_actions),
         "nearbyDoorCount": bool(doors),
         "nearbyKeypad": any("secondaryLabel" in door for door in doors),
