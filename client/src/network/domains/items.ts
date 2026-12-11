@@ -176,7 +176,7 @@ export const itemInteractionResultSchema = z.object({
   sessionKind: itemSessionKindSchema,
   type:z.literal('item_interaction_result'),itemId:z.string(),requestId:z.string().nullish(),ok:z.boolean(),message:z.string().default(''),
   view:itemInteractionViewSchema.nullish(),close:z.boolean().default(false),sessionId:z.string().nullish(),
-  recordMessage:z.boolean().optional(),
+  recordMessage: z.boolean().optional(),
 });
 
 export const itemSessionClosedSchema = z.object({

@@ -148,7 +148,7 @@ class ItemManagement:
                 message=message,
                 view=view,
                 close=close,
-                recordMessage=record,
+                recordMessage=True if record else None,
                 sessionId=session_id or packet.sessionId,
             ),
         )

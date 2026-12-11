@@ -252,7 +252,7 @@ class ItemInteractionResultPacket(BasePacket):
     requestId: str | None = None
     ok: bool
     message: str = ""
-    recordMessage: bool = False
+    recordMessage: bool | None = None
     view: ItemInteractionView | None = None
     close: bool = False
     sessionId: str | None = None
