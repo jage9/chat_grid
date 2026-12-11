@@ -1,5 +1,5 @@
 [
-  {"model":"AdminInteractionPacket","direction":"request","variant":"minimal","packet":{"type":"admin_interaction","action":{"id":"x","data":{}}}},
+  {"model":"AdminInteractionPacket","direction":"request","variant":"minimal","packet":{"type":"admin_interaction","requestId":"x","action":{"id":"x","data":{}}}},
   {"model":"AdminInteractionPacket","direction":"request","variant":"populated","packet":{"type":"admin_interaction","requestId":"x","action":{"id":"x","data":{"example":"x"}}}},
   {"model":"AdminRoleCreatePacket","direction":"request","variant":"minimal","packet":{"type":"admin_role_create","name":"x"}},
   {"model":"AdminRoleCreatePacket","direction":"request","variant":"populated","packet":{"type":"admin_role_create","requestId":"x","name":"x"}},
