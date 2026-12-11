@@ -8,6 +8,7 @@ export function createInteractionBehavior(deps: ItemBehaviorDeps): ItemBehavior 
     confirm: deps.confirm,
     closeConfirmation: deps.closeConfirmation,
     status: deps.updateStatus,
+    recordMessage: deps.recordMessage,
     blip: () => deps.audio.sfxUiBlip(),
     cancel: () => deps.audio.sfxUiCancel(),
     applyTextInputEdit: deps.applyTextInputEdit,

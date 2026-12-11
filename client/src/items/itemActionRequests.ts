@@ -1,7 +1,7 @@
 import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
 import { createPendingAnnouncement } from '../input/pendingAnnouncement';
 
-export type ItemAction = { id: string; label: string; tooltip: string; expectedRevision?: number | null };
+export type ItemAction = Extract<IncomingMessage, { type: 'item_actions_result' }>['items'][string][number];
 type Actions = Record<string, ItemAction[]>;
 
 /** Correlate action queries and discard replies after navigation or disconnect. */

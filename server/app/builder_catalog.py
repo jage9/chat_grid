@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .protocol_models.spaces import FootstepSet
 from .door_policy import PIN_MAX_LENGTH, PIN_POLICY
+from .elevator_emitters import with_outside_emitter_fields
 
 _MENU = json.loads(Path(__file__).with_name("builder_menu.json").read_text("utf-8"))
 
@@ -23,6 +24,7 @@ _FIELDS = {
     path.stem: json.loads(path.read_text("utf-8"))
     for path in sorted(Path(__file__).with_name("builder_fields").glob("*.json"))
 }
+_FIELDS["elevator"] = with_outside_emitter_fields(_FIELDS["elevator"])
 
 
 def builder_catalog(

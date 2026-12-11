@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { itemActionsResultSchema } from '../network/domains/items';
 import { createItemActionRequests } from './itemActionRequests';
 import mapCase from './fixtures/map-items.json';
 
@@ -9,7 +10,7 @@ describe('item action requests', () => {
     const requests = createItemActionRequests({ send, context: () => 'normal' });
     requests.request(undefined, false, apply, mapCase.position as [number, number, number]);
     expect(send.mock.lastCall![0]).toMatchObject({ type: 'item_actions', position: mapCase.position });
-    requests.handle({ type: 'item_actions_result', requestId: 'item-actions-1', ...mapCase });
+    requests.handle(itemActionsResultSchema.parse({ type: 'item_actions_result', requestId: 'item-actions-1', ...mapCase }));
     expect(requests.order()).toEqual(mapCase.itemOrder);
     requests.request(undefined, false, apply, [2, 1, 0]);
     requests.handle({ type: 'item_actions_result', requestId: 'item-actions-2', itemOrder: [], items: {} });

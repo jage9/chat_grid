@@ -1,6 +1,6 @@
 import { createMenuCursor } from '../input/menuCursor';
 
-export type SelectionContext = 'pickupDrop' | 'delete' | 'edit' | 'use' | 'secondaryUse' | 'inspect' | 'manage' | null;
+export type SelectionContext = 'pickupDrop' | 'edit' | 'use' | 'secondaryUse' | 'inspect' | 'manage' | null;
 
 /** One item interaction's targets and property cursor, shared by its menu and editor. */
 export class ItemSelection {

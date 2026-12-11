@@ -15,7 +15,9 @@ Admin user and role list requests can carry a `requestId`. The grid echoes it on
 
 ## Item action availability
 
-`item_actions` accepts a correlated `requestId`, an optional `itemId`, and `nearby` to select held items and items on the caller's square. The grid replies with `item_actions_result`, containing an `items` map from item ID to ordered action rows with stable `id`, `label` and `tooltip` values. A missing item produces an empty map. A present item with no applicable actions has an empty list.
+`item_actions` accepts a correlated `requestId`, an optional `itemId`, and `nearby` to select held items and items on the caller's square. The grid replies with `item_actions_result`, containing an `items` map from item ID to ordered action rows with stable IDs, labels, help and executors. `management` marks rows offered by Z on an unheld item. The item-list and inventory context menus use the offered actions. An interaction executor carries an opaque action for `item_interaction`. A client executor names an explicit local adapter, such as an item property editor or a specialized gameplay shortcut.
+
+Duplicate, Delete, Hand and Transfer use server-authored interaction views from the item menu. Their sessions bind the action and the offered item's revision. On selection and submission, the grid rechecks current eligibility, possession, permissions and any chosen recipient. Successful mutations can mark their confirmation message with `recordMessage` for the System buffer. Use of the item itself retains its own permission check.
 
 Playlist item rows use `playback_next`, `playback_previous`, `playback_repeat`, and `playback_shuffle`. The client sends `item_playback_action` with the item ID, operation, and `expectedRevision` from the selected action row. The grid rechecks eligibility and the current action revision before applying it. The resulting item snapshot broadcasts `soundPlayback`. Its playback sequence changes when the source restarts. Repeat and shuffle change the action revision while playback continues. The grid advances finite tracks using a duration declared by the playlist or measured by a bounded source check.
 
@@ -455,6 +457,8 @@ World Builder categories are ordered by the server in `uiDefinitions.builderCata
 
 
 ### Elevator acoustic phases and passengers
+
+The optional `outsideEmitSound` setting supplies a second loop alongside the cabin's `emitSound` and defaults to an empty sound. Its independent settings are `outsideEmitVolume`, `outsideEmitRange`, `outsideEmitSoundSpeed`, `outsideEmitSoundTempo`, `outsideEmitInitialDelay`, `outsideEmitLoopDelay`, `outsideEmitEffects`, `outsideDirectional` and `outsideFacing`. They use the cabin emitter's constraints and neutral defaults. The shared effect editor uses target `elevator_outside` to edit and preview the exterior chain; `elevator` continues to address the cabin chain. The server anchors `elevator:<id>:outsideEmit` at the car's live coordinates in open world space. The cabin enclosure stays on its own zone and applies to the exterior sound for passengers. Both anchors remain stable as the car travels. The minimum client version is 0.3.131 so older builds cannot silently omit the exterior loop.
 
 An elevator's `live.acousticPhase` is present while its doors are
 opening, arriving or closing. Its `id` identifies the server phase, `state`
