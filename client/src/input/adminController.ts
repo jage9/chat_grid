@@ -5,12 +5,10 @@ import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
 import type { GameMode } from '../state/interfaceState';
 import { formatPropertyRow } from './propertyControls';
 import { createPendingAnnouncement } from './pendingAnnouncement';
+import type { ContextActionDescriptor, ContextActionExecutor } from '../network/domains/common';
+import { dispatchContextAction, type InteractionExecutor } from './contextActionDispatcher';
 
-export type AdminMenuAction = {
-  id: string;
-  label: string;
-  tooltip?: string;
-};
+type AdminMenuAction = ContextActionDescriptor;
 
 export type AdminRoleSummary = Extract<IncomingMessage, { type: 'admin_roles_list' }>['roles'][number];
 
@@ -18,10 +16,13 @@ type AdminRoleActions = Extract<IncomingMessage, { type: 'admin_roles_list' }>['
 
 export type AdminUserSummary = Extract<IncomingMessage, { type: 'admin_users_list' }>['users'][number];
 
-type AdminMutation = Extract<OutgoingMessage, { type: 'admin_role_create' | 'admin_role_delete' | 'admin_role_update_permissions' | 'admin_user_set_role' | 'admin_user_ban' | 'admin_user_unban' | 'admin_user_delete' }>;
+type AdminMutation = Extract<OutgoingMessage, { type: 'admin_role_create' | 'admin_role_delete' | 'admin_role_update_permissions' }>;
 
 type AdminPendingUserAction = 'set_role' | 'ban' | 'unban' | 'delete_account' | null;
-type PendingAdminList = { id: string; type: 'users'; action: AdminPendingUserAction; mode: GameMode } | { id: string; type: 'roles'; forUser: boolean; mode: GameMode } | null;
+type PendingAdminList = { id: string; mode: GameMode } & (
+  { type: 'users'; action: AdminPendingUserAction } | { type: 'roles' } |
+  { type: 'interaction'; action: InteractionExecutor['action'] }
+);
 
 type AdminControllerDeps = {
   state: {
@@ -43,7 +44,7 @@ type AdminControllerDeps = {
  * Creates the admin menu/runtime controller so `main.ts` can treat admin flows as one subsystem.
  */
 export function createAdminController(deps: AdminControllerDeps): {
-  setServerAdminMenuActions: (actions: Array<{ id: string; label: string; tooltip?: string }> | null | undefined) => void;
+  setServerAdminMenuActions: (actions: AdminMenuAction[] | null | undefined) => void;
   getAvailableAdminActions: () => AdminMenuAction[];
   openAdminMenu: (announce?: boolean) => void;
   handleAdminRolesList: (message: Extract<IncomingMessage, { type: 'admin_roles_list' }>) => void;
@@ -79,7 +80,7 @@ export function createAdminController(deps: AdminControllerDeps): {
   let selectedRoot = '';
   let roleNameRequestId: string | null = null;
   const confirmationNavigation = createMenuCursor();
-  let pendingList: PendingAdminList = null;
+  let pendingList: PendingAdminList | null = null;
   let listRequestSequence = 0;
   const roleChoiceNavigation = createMenuCursor();
   const fieldEditor = createFieldEditorSession({ state: deps.state, status: deps.updateStatus,
@@ -97,12 +98,11 @@ export function createAdminController(deps: AdminControllerDeps): {
   const loading = createPendingAnnouncement(deps.updateStatus);
   const saving = createPendingAnnouncement(deps.updateStatus);
 
-  function requestRoles(forUser: boolean, mode: GameMode): void {
-    if (!forUser && mode === 'adminMenu') roleNavigation.reset();
+  function requestRoles(mode: GameMode): void {
     const requestId = `admin-list-${++listRequestSequence}`;
-    pendingList = { id: requestId, type: 'roles', forUser, mode };
+    pendingList = { id: requestId, type: 'roles', mode };
     loading.start('Loading roles...', () => pendingList?.id === requestId && deps.state.mode === mode);
-    deps.signalingSend({ type: 'admin_roles_list', requestId, ...(forUser && { userId: adminSelectedUserId }) });
+    deps.signalingSend({ type: 'admin_roles_list', requestId });
   }
 
   function requestUsers(action: AdminPendingUserAction, refresh = false): void {
@@ -122,6 +122,23 @@ export function createAdminController(deps: AdminControllerDeps): {
     return requestId;
   }
 
+  function submitInteraction(executor: InteractionExecutor): void {
+    const mode = deps.state.mode;
+    if (pendingList?.type === 'interaction' && pendingList.mode === mode && pendingList.action === executor.action) return;
+    const requestId = `admin-action-${++listRequestSequence}`;
+    pendingList = { id: requestId, type: 'interaction', mode, action: executor.action };
+    loading.start(executor.pendingMessage ?? 'Working...', () => pendingList?.id === requestId && deps.state.mode === mode);
+    deps.signalingSend({ type: 'admin_interaction', requestId, action: executor.action });
+  }
+
+  function runOffered(executor: ContextActionExecutor | null | undefined,
+    client: (adapter: string) => boolean | void = () => false): void {
+    dispatchContextAction(executor, {
+      client, interaction: submitInteraction,
+      unsupported: () => { deps.updateStatus('This administration action needs a newer web app.'); deps.sfxUiCancel(); },
+    });
+  }
+
   function resetPendingLists(): void {
     loading.cancel();
     saving.cancel();
@@ -133,14 +150,8 @@ export function createAdminController(deps: AdminControllerDeps): {
     adminPendingUserAction = null;
   }
 
-  function setServerAdminMenuActions(actions: Array<{ id: string; label: string; tooltip?: string }> | null | undefined): void {
-    serverAdminMenuActions = (actions || [])
-      .map((entry) => ({
-        id: String(entry.id || '').trim(),
-        label: String(entry.label || '').trim(),
-        tooltip: typeof entry.tooltip === 'string' && entry.tooltip.trim().length > 0 ? entry.tooltip.trim() : undefined,
-      }))
-      .filter((entry) => entry.id.length > 0 && entry.label.length > 0);
+  function setServerAdminMenuActions(actions: AdminMenuAction[] | null | undefined): void {
+    serverAdminMenuActions = (actions ?? []).filter(entry => entry.id.trim() && entry.label.trim());
     if (deps.state.mode.startsWith('admin')) {
       adminMenuActions.splice(0, adminMenuActions.length, ...serverAdminMenuActions);
       menuNavigation.reconcile(adminMenuActions);
@@ -170,15 +181,15 @@ export function createAdminController(deps: AdminControllerDeps): {
   }
 
   function handleAdminRolesList(message: Extract<IncomingMessage, { type: 'admin_roles_list' }>): void {
-    if (!pendingList || pendingList.type !== 'roles' || message.requestId !== pendingList.id || deps.state.mode !== pendingList.mode) return;
-    const forUser = pendingList.forUser;
+    if (!pendingList || pendingList.type === 'users' || message.requestId !== pendingList.id || deps.state.mode !== pendingList.mode) return;
+    if (message.userId && message.userId !== adminSelectedUserId) return;
     loading.cancel();
     pendingList = null;
     adminRoles = message.roles;
     adminRoleActions = message.roleActions;
     adminPermissionKeys = message.permissionKeys;
     adminPermissionTooltips = { ...(message.permissionTooltips ?? {}) };
-    if (forUser && adminPendingUserAction === 'set_role' && adminSelectedUserId) {
+    if (message.userId) {
       deps.state.mode = 'adminUserRoleSelect';
       const selectedUser = adminUsers.find((entry) => entry.id === adminSelectedUserId);
       roleChoiceNavigation.open(roleChoices(), String(adminRoles.find(role => role.name === selectedUser?.role)?.id ?? ''));
@@ -206,8 +217,8 @@ export function createAdminController(deps: AdminControllerDeps): {
   }
 
   function handleAdminUsersList(message: Extract<IncomingMessage, { type: 'admin_users_list' }>): void {
-    if (!pendingList || pendingList.type !== 'users' || message.requestId !== pendingList.id || deps.state.mode !== pendingList.mode) return;
-    adminPendingUserAction = pendingList.action;
+    if (!pendingList || pendingList.type === 'roles' || message.requestId !== pendingList.id || deps.state.mode !== pendingList.mode) return;
+    adminPendingUserAction = message.operation ?? (pendingList.type === 'users' ? pendingList.action : null);
     userNavigation.reconcile(message.users);
     loading.cancel();
     pendingList = null;
@@ -228,9 +239,9 @@ export function createAdminController(deps: AdminControllerDeps): {
       if (!pendingList || pendingList.id !== message.requestId || deps.state.mode !== pendingList.mode) return;
       loading.cancel();
       pendingList = null;
-      adminPendingUserAction = null;
       deps.updateStatus(message.message);
-      deps.sfxUiCancel();
+      if (!message.ok) deps.sfxUiCancel();
+      else if (adminPendingUserAction) requestUsers(adminPendingUserAction, true);
       return;
     }
     const edit = message.requestId && mutations.get(message.requestId);
@@ -266,7 +277,7 @@ export function createAdminController(deps: AdminControllerDeps): {
       return;
     }
     if (message.action === 'role_create' || message.action === 'role_delete') {
-      requestRoles(false, deps.state.mode);
+      requestRoles(deps.state.mode);
     } else if (adminPendingUserAction) {
       requestUsers(adminPendingUserAction, true);
     }
@@ -290,39 +301,16 @@ export function createAdminController(deps: AdminControllerDeps): {
       const selected = adminMenuActions[menuNavigation.index];
       if (!selected) return;
       selectedRoot = selected.id;
-      if (selected.id === 'grid_settings') {
-        deps.openGridSettings?.();
-        return;
-      }
-      if (selected.id === 'list_users') {
-        requestUsers(null);
-        return;
-      }
-      if (selected.id === 'manage_roles') {
-        requestRoles(false, deps.state.mode);
-        return;
-      }
-      if (selected.id === 'change_user_role') {
-        requestUsers('set_role');
-        return;
-      }
-      if (selected.id === 'ban_user') {
-        requestUsers('ban');
-        return;
-      }
-      if (selected.id === 'unban_user') {
-        requestUsers('unban');
-        return;
-      }
-      if (selected.id === 'delete_account') {
-        requestUsers('delete_account');
-        return;
-      }
-      deps.updateStatus('This administration action needs a newer web app.');
-      deps.sfxUiCancel();
+      roleNavigation.reset();
+      userNavigation.reset();
+      runOffered(selected.executor, adapter => {
+        if (adapter !== 'admin.grid-settings' || !deps.openGridSettings) return false;
+        deps.openGridSettings();
+      });
       return;
     }
     if (control.type === 'cancel') {
+      resetPendingLists();
       deps.state.mode = 'normal';
       deps.updateStatus('Cancelled.');
       deps.sfxUiCancel();
@@ -347,7 +335,7 @@ export function createAdminController(deps: AdminControllerDeps): {
       if (!selected) return;
       if (!selected.role) {
         fieldEditor.open({ id: 'name', label: roleActions.add.fieldLabel, value: '', metadata: () => adminRoleActions?.add,
-          active: () => selectedRoot === 'manage_roles' && serverAdminMenuActions.some(row => row.id === selectedRoot),
+          active: () => serverAdminMenuActions.some(row => row.id === selectedRoot),
           submit: value => { roleNameRequestId = mutate({ type: 'admin_role_create', name: String(value) }, 'adminRoleList', `Creating role ${value}...`); return true; },
           submitted: () => { deps.state.mode = 'adminRoleList'; },
           cancel: () => { deps.state.mode = 'adminRoleList'; deps.updateStatus('Cancelled.'); } });
@@ -476,28 +464,14 @@ export function createAdminController(deps: AdminControllerDeps): {
       const selected = adminUsers[userNavigation.index];
       if (!selected) return;
       adminSelectedUserId = selected.id;
-      if (adminPendingUserAction === 'set_role') {
-        requestRoles(true, deps.state.mode);
-        deps.updateStatus(`Select new role for ${selected.username}.`);
-        return;
-      }
-      if (adminPendingUserAction === 'ban') {
-        mutate({ type: 'admin_user_ban', userId: selected.id });
-        adminPendingUserAction = 'ban';
-        return;
-      }
-      if (adminPendingUserAction === 'unban') {
-        mutate({ type: 'admin_user_unban', userId: selected.id });
-        adminPendingUserAction = 'unban';
-        return;
-      }
-      if (adminPendingUserAction === 'delete_account') {
-        if (!selected.deleteConfirmation?.choices.length) return;
-        confirmationNavigation.open(selected.deleteConfirmation.choices);
+      if (!selected.executor) return;
+      runOffered(selected.executor, adapter => {
+        const confirmation = selected.deleteConfirmation;
+        if (adapter !== 'admin.account-confirm' || !confirmation?.choices.length) return false;
+        confirmationNavigation.open(confirmation.choices);
         deps.state.mode = 'adminUserDeleteConfirm';
-        deps.announceMenuEntry(selected.deleteConfirmation.title, selected.deleteConfirmation.choices[0].label);
-        return;
-      }
+        deps.announceMenuEntry(confirmation.title, confirmation.choices[0].label);
+      });
       return;
     }
     if (control.type === 'cancel') {
@@ -520,7 +494,7 @@ export function createAdminController(deps: AdminControllerDeps): {
     }
     if (control.type === 'select') {
       const selectedRole = adminRoles[roleChoiceNavigation.index];
-      mutate({ type: 'admin_user_set_role', userId: adminSelectedUserId, roleId: selectedRole.id });
+      runOffered(selectedRole?.executor);
       return;
     }
     if (control.type === 'cancel') {
@@ -534,7 +508,7 @@ export function createAdminController(deps: AdminControllerDeps): {
     userNavigation.reconcile(adminUsers);
     const user = adminUsers[userNavigation.index];
     const choices = user?.deleteConfirmation?.choices;
-    if (user?.id !== adminSelectedUserId || adminPendingUserAction !== 'delete_account' || !choices?.length) {
+    if (user?.id !== adminSelectedUserId || !choices?.length) {
       deps.state.mode = 'adminUserList';
       return;
     }
@@ -543,12 +517,15 @@ export function createAdminController(deps: AdminControllerDeps): {
     });
     if (control.type === 'cancel' || control.type === 'select') {
       deps.state.mode = 'adminUserList';
-      if (control.type === 'select' && choices[confirmationNavigation.index]?.id === 'yes') {
-        mutate({ type: 'admin_user_delete', userId: user.id });
-      } else {
+      const cancel = () => {
         deps.updateStatus(user.label);
         deps.sfxUiCancel();
-      }
+      };
+      if (control.type === 'cancel') cancel();
+      else runOffered(choices[confirmationNavigation.index]?.executor, adapter => {
+        if (adapter !== 'admin.cancel') return false;
+        cancel();
+      });
     }
   }
 

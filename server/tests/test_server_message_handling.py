@@ -1986,7 +1986,14 @@ async def test_admin_user_delete_requires_permission(
     )
 
     await server._handle_message(
-        client, json.dumps({"type": "admin_user_delete", "userId": "2"})
+        client,
+        json.dumps(
+            {
+                "type": "admin_interaction",
+                "requestId": "delete-denied",
+                "action": {"id": "admin.user.delete", "data": {"userId": "2"}},
+            }
+        ),
     )
 
     assert transport.packets_to(client)
@@ -2088,7 +2095,14 @@ async def test_admin_user_delete_removes_the_account(world: World) -> None:
     )
 
     await server._handle_message(
-        client, json.dumps({"type": "admin_user_delete", "userId": target.id})
+        client,
+        json.dumps(
+            {
+                "type": "admin_interaction",
+                "requestId": "delete-account",
+                "action": {"id": "admin.user.delete", "data": {"userId": target.id}},
+            }
+        ),
     )
 
     packet = transport.last_packet_of_type(client, AdminActionResultPacket)

@@ -5,13 +5,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
+from typing import Literal, Protocol
 
 from ..auth_service import AuthError, AuthService
 from ..client import ClientConnection
 from ..delivery import Delivery
 from ..packet_handlers import PacketHandlers
 from ..protocol_models.administration import (
-    AdminRequest,
     AdminActionResultPacket,
     AdminRoleSummary,
     RolePermissionValue,
@@ -24,15 +24,33 @@ from ..protocol_models.administration import (
     AdminUserBanPacket,
     AdminUserUnbanPacket,
     AdminUserDeletePacket,
+    AdminInteractionPacket,
     AdminRolesListResultPacket,
     AdminUsersListResultPacket,
     AdminUserSummary,
 )
 from ..protocol_models.administration import AdminActionName
 from ..protocol_models.chat import BroadcastChatMessagePacket
-from ..ui_metadata import ADMIN_ROLE_ACTIONS, presence_label, account_deletion
+from ..protocol_models.context_actions import (
+    ClientActionExecutor,
+    ContextActionExecutor,
+    InteractionAction,
+    InteractionActionExecutor,
+)
+from ..ui_metadata import (
+    ADMIN_MENU_ACTION_DEFINITIONS,
+    ADMIN_ROLE_ACTIONS,
+    presence_label,
+    account_deletion,
+)
 
 LOGGER = logging.getLogger("chgrid.server")
+
+
+class CorrelatedRequest(Protocol):
+    """The request ID carried by wire and internal administration requests."""
+
+    requestId: str | None
 
 
 @dataclass(frozen=True)
@@ -63,6 +81,9 @@ class AdministrationDomain:
             AdminUsersListPacket, self._users_list, owner="administration"
         )
         handlers.register(
+            AdminInteractionPacket, self._interaction, owner="administration"
+        )
+        handlers.register(
             AdminRoleCreatePacket, self._role_create, owner="administration"
         )
         handlers.register(
@@ -72,16 +93,6 @@ class AdministrationDomain:
         )
         handlers.register(
             AdminRoleDeletePacket, self._role_delete, owner="administration"
-        )
-        handlers.register(
-            AdminUserSetRolePacket, self._user_set_role, owner="administration"
-        )
-        handlers.register(AdminUserBanPacket, self._user_ban, owner="administration")
-        handlers.register(
-            AdminUserUnbanPacket, self._user_unban, owner="administration"
-        )
-        handlers.register(
-            AdminUserDeletePacket, self._user_delete, owner="administration"
         )
 
     def _role_choices(self, client: ClientConnection) -> dict[str, AdminRoleSummary]:
@@ -157,7 +168,7 @@ class AdministrationDomain:
     async def _deny(
         self,
         client: ClientConnection,
-        packet: AdminRequest,
+        packet: CorrelatedRequest,
         action: AdminActionName,
         message: str,
     ) -> None:
@@ -168,6 +179,104 @@ class AdministrationDomain:
             message=message,
             request_id=packet.requestId,
         )
+
+    async def _interaction(
+        self, client: ClientConnection, packet: AdminInteractionPacket
+    ) -> None:
+        """Dispatch only current server-offered admin actions to rechecking handlers."""
+        self.services.refresh_permissions(client)
+        action, data = packet.action.id, packet.action.data
+        request_id = packet.requestId
+        root_actions = {row["id"]: row for row in ADMIN_MENU_ACTION_DEFINITIONS}
+
+        def deny(message: str = "This administration action is no longer available."):
+            return self._send_result(
+                client,
+                ok=False,
+                request_id=request_id,
+                action="user_list",
+                message=message,
+            )
+
+        if action == "admin.open" and set(data) == {"action"}:
+            root_id = data["action"]
+            offer = root_actions.get(root_id)
+            if offer is None or not self.services.has_permission(
+                client, offer["permission"]
+            ):
+                await deny("Not authorized.")
+                return
+            if root_id == "manage_roles":
+                await self._roles_list(
+                    client,
+                    AdminRolesListPacket(type="admin_roles_list", requestId=request_id),
+                )
+            else:
+                operation_by_id: dict[
+                    str, Literal["set_role", "ban", "unban", "delete_account"] | None
+                ] = {
+                    "list_users": None,
+                    "change_user_role": "set_role",
+                    "ban_user": "ban",
+                    "unban_user": "unban",
+                    "delete_account": "delete_account",
+                }
+                if root_id not in operation_by_id:
+                    await deny()
+                    return
+                operation = operation_by_id[root_id]
+                await self._users_list(
+                    client,
+                    AdminUsersListPacket(
+                        type="admin_users_list", requestId=request_id, action=operation
+                    ),
+                )
+            return
+
+        if action == "admin.user.roles" and set(data) == {"userId"}:
+            await self._roles_list(
+                client,
+                AdminRolesListPacket(
+                    type="admin_roles_list", requestId=request_id, userId=data["userId"]
+                ),
+            )
+            return
+        if action == "admin.user.assign_role" and set(data) == {"userId", "roleId"}:
+            try:
+                role_id = int(data["roleId"])
+                if str(role_id) != data["roleId"] or role_id <= 0:
+                    raise ValueError
+            except ValueError:
+                await deny("That role assignment is no longer available.")
+                return
+            await self._user_set_role(
+                client,
+                AdminUserSetRolePacket(
+                    requestId=request_id, userId=data["userId"], roleId=role_id
+                ),
+            )
+            return
+        if action in {"admin.user.ban", "admin.user.unban", "admin.user.delete"}:
+            if set(data) != {"userId"}:
+                await deny("That administration action is invalid.")
+                return
+            target_id = data["userId"]
+            if action == "admin.user.ban":
+                await self._user_ban(
+                    client, AdminUserBanPacket(requestId=request_id, userId=target_id)
+                )
+            elif action == "admin.user.unban":
+                await self._user_unban(
+                    client,
+                    AdminUserUnbanPacket(requestId=request_id, userId=target_id),
+                )
+            else:
+                await self._user_delete(
+                    client,
+                    AdminUserDeletePacket(requestId=request_id, userId=target_id),
+                )
+            return
+        await deny()
 
     async def _roles_list(
         self, client: ClientConnection, packet: AdminRolesListPacket
@@ -201,6 +310,14 @@ class AdministrationDomain:
                 return
             if self.services.auth.is_last_active_admin(target.role, target.status):
                 roles = [role for role in roles if role.name == "admin"]
+            for role in roles:
+                role.executor = InteractionActionExecutor(
+                    action=InteractionAction(
+                        id="admin.user.assign_role",
+                        data={"userId": packet.userId, "roleId": str(role.id)},
+                    ),
+                    pendingMessage="Assigning role.",
+                )
         elif self.services.has_permission(client, "role.manage"):
             for choice in roles:
                 if not choice.deleteAction.unavailableMessage:
@@ -220,6 +337,7 @@ class AdministrationDomain:
                 permissionKeys=self._permission_keys(client.permissions or set()),
                 permissionTooltips=self.services.auth.list_all_permission_descriptions(),
                 roleActions=ADMIN_ROLE_ACTIONS,
+                userId=packet.userId,
             ),
         )
         return
@@ -263,17 +381,47 @@ class AdministrationDomain:
         now_ms = self.services.auth.now_ms()
         user_summaries = []
         for entry in users:
+            target_id = str(entry["id"])
             presence = presence_label(
                 bool(entry["online"]), int(entry["lastSeenAt"]), now_ms
             )
+            executor: ContextActionExecutor | None = None
+            if packet.action == "set_role":
+                executor = InteractionActionExecutor(
+                    action=InteractionAction(
+                        id="admin.user.roles", data={"userId": target_id}
+                    ),
+                    pendingMessage="Loading roles.",
+                )
+            elif packet.action == "ban":
+                executor = InteractionActionExecutor(
+                    action=InteractionAction(
+                        id="admin.user.ban", data={"userId": target_id}
+                    ),
+                    pendingMessage="Banning account.",
+                )
+            elif packet.action == "unban":
+                executor = InteractionActionExecutor(
+                    action=InteractionAction(
+                        id="admin.user.unban", data={"userId": target_id}
+                    ),
+                    pendingMessage="Unbanning account.",
+                )
+            elif packet.action == "delete_account":
+                executor = ClientActionExecutor(
+                    adapter="admin.account-confirm", data={"userId": target_id}
+                )
             user_summaries.append(
                 AdminUserSummary.model_validate(
                     {
                         **entry,
                         "label": f"{entry['username']}, {entry['role']}, {entry['status']}, {presence}",
-                        "deleteConfirmation": account_deletion(str(entry["username"]))
+                        "deleteConfirmation": account_deletion(
+                            str(entry["username"]), target_id
+                        )
                         if packet.action == "delete_account"
                         else None,
+                        "executor": executor,
                     }
                 )
             )
@@ -283,6 +431,7 @@ class AdministrationDomain:
                 type="admin_users_list",
                 users=user_summaries,
                 requestId=packet.requestId,
+                operation=packet.action,
             ),
         )
         return
@@ -501,6 +650,14 @@ class AdministrationDomain:
                 client, packet, "user_ban", "This account is no longer available."
             )
             return
+        if self.services.auth.is_last_active_admin(target.role, target.status):
+            await self._deny(
+                client,
+                packet,
+                "user_ban",
+                "The last active administrator cannot be banned.",
+            )
+            return
         if target.status != "active":
             await self._deny(
                 client,
@@ -581,6 +738,14 @@ class AdministrationDomain:
         if target is None:
             await self._deny(
                 client, packet, "user_delete", "This account is no longer available."
+            )
+            return
+        if self.services.auth.is_last_active_admin(target.role, target.status):
+            await self._deny(
+                client,
+                packet,
+                "user_delete",
+                "The last active administrator cannot be deleted.",
             )
             return
         try:

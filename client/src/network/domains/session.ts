@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { doorActionTargetSchema } from '../../state/doorActions';
 import { soundResourceSchema } from '../soundLibraryProtocol';
 import { builderFieldsSchema } from '../../state/builderCatalog';
-import { actionMetadataSchema, checkpointUiSchema, commandAccessSchema, facingDegSchema } from './common';
+import { actionMetadataSchema, checkpointUiSchema, commandAccessSchema, contextActionDescriptorSchema, facingDegSchema } from './common';
 import { itemSchema } from './items';
 import { ambianceRegionSchema, ambianceTypeSchema, elevatorSchema, elevatorTargetSchema, inclineSchema, namedRegionSchema, platformSchema, structurePresetSchema, travelatorSchema, wallStructureSchema } from './spaces';
 import { chatDeliveryPolicySchema } from './chat';
@@ -95,7 +95,7 @@ export const welcomeMessageSchema = z.object({
       username: z.string().nullable().optional(),
       role: z.string().nullable().optional(),
       voiceSendAllowed: z.boolean().optional(),
-      adminMenuActions: z.array(actionMetadataSchema).optional(),
+      adminMenuActions: z.array(contextActionDescriptorSchema).optional(),
       policy: z
         .object({
           usernameMinLength: z.number().int().positive(),
@@ -154,7 +154,7 @@ export const welcomeMessageSchema = z.object({
       ),
       adminMenu: z
         .object({
-          actions: z.array(actionMetadataSchema),
+          actions: z.array(contextActionDescriptorSchema),
         })
         .optional(),
       commandMetadata: z
@@ -209,7 +209,7 @@ export const authResultSchema = z.object({
   username: z.string().optional(),
   role: z.string().optional(),
   voiceSendAllowed: z.boolean().optional(),
-  adminMenuActions: z.array(actionMetadataSchema).optional(),
+  adminMenuActions: z.array(contextActionDescriptorSchema).optional(),
   nickname: z.string().optional(),
   authPolicy: z
     .object({
@@ -244,7 +244,7 @@ export const authPermissionsSchema = z.object({
   commandAccess: commandAccessSchema.optional(),
   builderMenu: builderFieldsSchema.nullish(),
   checkpointUi: checkpointUiSchema.nullish(),
-  adminMenuActions: z.array(actionMetadataSchema).optional(),
+  adminMenuActions: z.array(contextActionDescriptorSchema).optional(),
 });
 
 export const worldRestoredSchema = z.object({

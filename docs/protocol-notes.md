@@ -89,11 +89,9 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `admin_role_update_permissions`: toggle one named permission on a role by ID when `expectedEnabled` matches its current value. The result identifies the accepted role, permission and value. Edits to other permissions are preserved.
 - The role list, assignment targets and deletion replacements respect the acting user's current grants. Only administrators may assign the admin role. Delegated managers can manage roles within their own permissions, and the grid rechecks those limits when applying a change.
 - `admin_role_delete`: delete role with replacement role reassignment.
-- `admin_users_list`: request the read-only registered-user list with no `action` (`user.list` permission), or request targets for an administration action (`action`: `set_role | ban | unban | delete_account`, gated by that action's permission).
-- `admin_user_set_role`: set target user role.
-- `admin_user_ban` / `admin_user_unban`: disable/enable user account. A ban closes every authenticated connection for that user.
+- `admin_interaction` carries the `requestId` and opaque action from an administration menu, account, role choice, or confirmation. The grid returns the eligible account or role rows, or sends `admin_action_result` with the same request ID. It rechecks permissions, which accounts are eligible, and whether the requested role is still assignable on submission.
+- `admin_users_list` can refresh an open account list after a change. With no operation it requires `user.list`. Eligible account actions and delete confirmations come from the grid. Banning or deleting a user also closes every authenticated connection for that account.
 - Disabling or deleting an account also discards its world actions still waiting for the world mutation gate.
-- `admin_user_delete`: permanently delete target account and close every authenticated connection for that user.
 - `move` sends a unit input and an optional facing-relative flag. The grid resolves the step from the confirmed pose.
 - `turn`: request a validated 45-degree relative turn in either audio mode with `{ "type": "turn", "direction": "left" | "right" }`; the server persists the resulting facing and republishes the canonical position.
 - `uiDefinitions.facingLabels` maps confirmed bearings to their spoken labels.

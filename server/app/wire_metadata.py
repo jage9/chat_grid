@@ -26,6 +26,31 @@ class Action(Metadata):
     tooltip: NotRequired[str]
 
 
+class ClientExecutor(TypedDict):
+    kind: Literal["client"]
+    adapter: str
+    data: NotRequired[dict[str, str]]
+
+
+class InteractionAction(Metadata):
+    id: str
+    data: NotRequired[dict[str, str]]
+
+
+class InteractionExecutor(TypedDict):
+    kind: Literal["interaction"]
+    action: InteractionAction
+    restoreMenuOnCancel: NotRequired[bool]
+    pendingMessage: NotRequired[str]
+
+
+class ContextMenuAction(Metadata):
+    id: str
+    label: str
+    tooltip: str
+    executor: ClientExecutor | InteractionExecutor
+
+
 class MenuAction(Action):
     """A command palette entry with its display grouping and shortcut."""
 
@@ -253,7 +278,7 @@ class SessionAuth(Metadata):
     username: NotRequired[str | None]
     role: NotRequired[str | None]
     voiceSendAllowed: NotRequired[bool]
-    adminMenuActions: NotRequired[list[Action]]
+    adminMenuActions: NotRequired[list[ContextMenuAction]]
     policy: NotRequired[AuthPolicy]
 
 

@@ -187,7 +187,7 @@ from .protocol_models.builder import (
 from .protocol_models.player import BroadcastTeleportCompletePacket
 from .protocol_models.spaces import WallDoor
 from .ui_metadata import (
-    ADMIN_MENU_ACTION_DEFINITIONS,
+    admin_menu_actions,
     ITEM_MANAGEMENT_ACTION_DEFINITIONS,
 )
 from .version import load_release_versions
@@ -1212,17 +1212,12 @@ class SignalingServer:
 
     def _build_admin_menu_actions_for_client(
         self, client: ClientConnection | None
-    ) -> list[dict[str, str]]:
+    ) -> list:
         """Build server-authored admin menu actions allowed for one client."""
 
         if client is None:
             return []
-        client_permissions = client.permissions or set()
-        return [
-            {"id": action["id"], "label": action["label"], "tooltip": action["tooltip"]}
-            for action in ADMIN_MENU_ACTION_DEFINITIONS
-            if action["permission"] in client_permissions
-        ]
+        return admin_menu_actions(client.permissions or set())
 
     @staticmethod
     def _sorted_permissions(values: set[str] | tuple[str, ...] | None) -> list[str]:

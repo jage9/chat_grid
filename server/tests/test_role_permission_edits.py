@@ -40,6 +40,7 @@ async def test_only_strict_role_promotions_notify_the_grid(world):
         auth.set_role_permission(name, permission, True)
 
     async def check(packet, message=None):
+        packet.setdefault("requestId", "role-change")
         world.transport.clear()
         await world.server._handle_message(actor, json.dumps(packet))
         for client in (actor, listener, observer):
@@ -57,18 +58,28 @@ async def test_only_strict_role_promotions_notify_the_grid(world):
     ):
         await check(
             dict(
-                type="admin_user_set_role",
-                userId=member.id,
-                roleId=auth.get_role_by_name(name)["id"],
+                type="admin_interaction",
+                action={
+                    "id": "admin.user.assign_role",
+                    "data": {
+                        "userId": member.id,
+                        "roleId": str(auth.get_role_by_name(name)["id"]),
+                    },
+                },
             ),
             message,
         )
     offline = auth.register("offline", "password99", role="writer").user
     await check(
         dict(
-            type="admin_user_set_role",
-            userId=offline.id,
-            roleId=auth.get_role_by_name("user")["id"],
+            type="admin_interaction",
+            action={
+                "id": "admin.user.assign_role",
+                "data": {
+                    "userId": offline.id,
+                    "roleId": str(auth.get_role_by_name("user")["id"]),
+                },
+            },
         )
     )
     promoted = auth.get_user_by_id(offline.id)
@@ -218,6 +229,8 @@ async def test_delegation_choices_and_mutations_share_current_grants(world):
     member = auth.register("member", "password99", role="stage").user
 
     async def send(packet):
+        if packet.get("type") == "admin_interaction":
+            packet.setdefault("requestId", "admin-change")
         await world.server._handle_message(actor, json.dumps(packet))
 
     await send({"type": "admin_roles_list", "requestId": "roles-29"})
@@ -240,17 +253,59 @@ async def test_delegation_choices_and_mutations_share_current_grants(world):
             "tooltip": "Reassign affected users to this role.",
         },
     }
-    assignment = {"type": "admin_user_set_role", "userId": member.id}
+    assignment = {
+        "type": "admin_interaction",
+        "action": {
+            "id": "admin.user.assign_role",
+            "data": {"userId": member.id},
+        },
+    }
     edit = {
         "type": "admin_role_update_permissions",
         "roleId": stage.id,
         "expectedEnabled": False,
     }
     for packet, allowed in [
-        ({**assignment, "roleId": stage.id}, True),
+        (
+            {
+                **assignment,
+                "action": {
+                    **assignment["action"],
+                    "data": {
+                        "userId": member.id,
+                        "roleId": str(stage.id),
+                    },
+                },
+            },
+            True,
+        ),
         ({**edit, "permission": "chat.send"}, True),
-        ({**assignment, "roleId": auth.get_role_by_name("admin")["id"]}, False),
-        ({**assignment, "roleId": auth.get_role_by_name("editor")["id"]}, False),
+        (
+            {
+                **assignment,
+                "action": {
+                    **assignment["action"],
+                    "data": {
+                        "userId": member.id,
+                        "roleId": str(auth.get_role_by_name("admin")["id"]),
+                    },
+                },
+            },
+            False,
+        ),
+        (
+            {
+                **assignment,
+                "action": {
+                    **assignment["action"],
+                    "data": {
+                        "userId": member.id,
+                        "roleId": str(auth.get_role_by_name("editor")["id"]),
+                    },
+                },
+            },
+            False,
+        ),
         ({**edit, "permission": "voice.send"}, False),
         (
             {
@@ -359,13 +414,25 @@ async def test_last_active_admin_and_delete_confirmation_follow_the_live_roster(
     roles = world.transport.last_packet_of_type(actor, AdminRolesListResultPacket)
     assert [role.name for role in roles.roles] == ["admin"]
     for intent in [
-        dict(type="admin_user_ban"),
-        dict(type="admin_user_delete"),
-        dict(type="admin_user_set_role", roleId=auth.get_role_by_name("user")["id"]),
+        dict(id="admin.user.ban", data={"userId": admin.id}),
+        dict(id="admin.user.delete", data={"userId": admin.id}),
+        dict(
+            id="admin.user.assign_role",
+            data={
+                "userId": admin.id,
+                "roleId": str(auth.get_role_by_name("user")["id"]),
+            },
+        ),
     ]:
         await world.server._handle_message(
             actor,
-            json.dumps({**intent, "userId": admin.id, "requestId": "stale-admin"}),
+            json.dumps(
+                {
+                    "type": "admin_interaction",
+                    "requestId": "stale-admin",
+                    "action": intent,
+                }
+            ),
         )
         result = world.transport.last_packet_of_type(actor, AdminActionResultPacket)
         assert not result.ok and result.requestId == "stale-admin"
@@ -425,9 +492,9 @@ async def test_deleted_account_confirmation_cannot_target_a_reused_username(worl
         actor,
         json.dumps(
             {
-                "type": "admin_user_delete",
-                "userId": first.id,
+                "type": "admin_interaction",
                 "requestId": "old-confirm",
+                "action": {"id": "admin.user.delete", "data": {"userId": first.id}},
             }
         ),
     )

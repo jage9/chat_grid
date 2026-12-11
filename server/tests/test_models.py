@@ -102,10 +102,18 @@ def test_item_hand_packets_validate() -> None:
     assert targets_packet.type == "item_hand_targets"
 
 
-def test_admin_user_delete_packet_validates() -> None:
+def test_direct_admin_user_mutation_packets_are_retired() -> None:
     adapter: TypeAdapter[ClientPacket] = TypeAdapter(ClientPacket)
-    packet = adapter.validate_python({"type": "admin_user_delete", "userId": "2"})
-    assert packet.type == "admin_user_delete"
+    with pytest.raises(ValidationError):
+        adapter.validate_python({"type": "admin_user_delete", "userId": "2"})
+    packet = adapter.validate_python(
+        {
+            "type": "admin_interaction",
+            "requestId": "r",
+            "action": {"id": "admin.user.delete", "data": {"userId": "2"}},
+        }
+    )
+    assert packet.type == "admin_interaction"
 
 
 @pytest.mark.parametrize(

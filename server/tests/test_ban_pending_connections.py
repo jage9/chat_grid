@@ -72,8 +72,8 @@ async def log_in_without_joining(world: World) -> tuple[ClientConnection, str]:
 @pytest.mark.parametrize(
     ("packet_type", "message"),
     [
-        ("admin_user_ban", "Account is disabled."),
-        ("admin_user_delete", "Account deleted."),
+        ("admin.user.ban", "Account is disabled."),
+        ("admin.user.delete", "Account deleted."),
     ],
 )
 async def test_ban_and_delete_close_connections_that_have_not_joined(
@@ -86,7 +86,13 @@ async def test_ban_and_delete_close_connections_that_have_not_joined(
     spare, username = await log_in_without_joining(world)
 
     await world.server._handle_message(
-        admin, json.dumps({"type": packet_type, "userId": spare.user_id})
+        admin,
+        json.dumps(
+            {
+                "type": "admin_interaction",
+                "action": {"id": packet_type, "data": {"userId": spare.user_id}},
+            }
+        ),
     )
 
     assert cast(ClosableSocket, spare.websocket).closed is True
@@ -173,10 +179,15 @@ async def test_ban_revokes_every_connection_before_waiting_on_any_close(
             admin,
             json.dumps(
                 {
-                    "type": "admin_user_ban",
-                    "userId": world.server.auth_service.get_user_id_by_username(
-                        username
-                    ),
+                    "type": "admin_interaction",
+                    "action": {
+                        "id": "admin.user.ban",
+                        "data": {
+                            "userId": world.server.auth_service.get_user_id_by_username(
+                                username
+                            )
+                        },
+                    },
                 }
             ),
         )

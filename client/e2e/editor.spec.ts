@@ -53,6 +53,9 @@ test('stale coordinate edit is refused, the retry is accepted once, and demotion
   await other.keyboard.press('c');
   await other.keyboard.press('Enter');
   await expect(status(other)).toContainText('Users.');
+  const usersRequest = otherApp.sent('admin_interaction').at(-1)!;
+  const targets = otherApp.received('admin_users_list').at(-1)!;
+  expect(targets).toMatchObject({ requestId: usersRequest.requestId, operation: 'set_role' });
   await other.keyboard.press('t');
   await expect(status(other)).toHaveText(/^tester, admin/);
   await other.keyboard.press('Enter');
@@ -61,6 +64,9 @@ test('stale coordinate edit is refused, the retry is accepted once, and demotion
   await expect(status(other)).toHaveText('user');
   await other.keyboard.press('Enter');
   await expect(status(editor)).toHaveText('Grid settings are no longer available.');
+  const roleAction = otherApp.sent('admin_interaction').at(-1)!;
+  await expect.poll(() => otherApp.received('admin_action_result').find(result => result.requestId === roleAction.requestId))
+    .toMatchObject({ action: 'user_set_role', ok: true });
   await expect(editor.locator('#gameCanvas')).toBeFocused();
   await editor.keyboard.press('Enter');
   await editor.waitForTimeout(300);

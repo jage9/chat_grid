@@ -20,8 +20,26 @@ function createDeps() {
   };
 }
 
+const interaction = (id: string, data: Record<string, string> = {}, pendingMessage?: string) => ({
+  kind: 'interaction' as const, action: { id, data }, pendingMessage,
+});
+const adapter = (name: string) => ({ kind: 'client' as const, adapter: name });
+const rootOffer = (id: string, label: string, pendingMessage?: string) =>
+  ({ id, label, tooltip: '', executor: interaction(`open:${id}`, {}, pendingMessage) });
+
+it('echoes an unfamiliar server-authored administration action without a client action ID', () => {
+  const deps = createDeps(), controller = createAdminController(deps);
+  const action = { id: 'opaque.list', data: { scope: 'chosen-by-grid' } };
+  const descriptor = { id: 'unfamiliar-row', label: 'Open a list', tooltip: 'Show the current choices.',
+    executor: { kind: 'interaction' as const, action } };
+  controller.setServerAdminMenuActions([descriptor]);
+  controller.openAdminMenu();
+  controller.handleAdminMenuModeInput('Enter', 'Enter');
+  expect(deps.signalingSend).toHaveBeenCalledWith(expect.objectContaining({ type: 'admin_interaction', action }));
+});
+
 function receiveRoles(controller: ReturnType<typeof createAdminController>, deps: ReturnType<typeof createDeps>, roles: Parameters<typeof controller.handleAdminRolesList>[0]): void {
-  controller.setServerAdminMenuActions([{ id: 'manage_roles', label: 'Manage roles' }]);
+  controller.setServerAdminMenuActions([rootOffer('manage_roles', 'Manage roles')]);
   controller.openAdminMenu();
   controller.handleAdminMenuModeInput('Enter', 'Enter');
   const request = deps.signalingSend.mock.calls.at(-1)?.[0] as { requestId?: string };
@@ -51,7 +69,7 @@ it('uses projected role-name limits, retains a denied draft, and announces accep
   expect(controller.getRoleNameTextEntry()).toMatchObject({ label: 'Role name', maxLength: 12 });
   catalog.roleActions.add.minLength = 3; deps.state.nicknameInput = 'ab'; controller.handleAdminRoleNameEditModeInput('Enter', 'Enter', false);
   expect(deps.updateStatus).toHaveBeenLastCalledWith('Role name must contain 3 to 12 characters.');
-  expect(deps.signalingSend.mock.lastCall![0].type).toBe('admin_roles_list');
+  expect(deps.signalingSend.mock.lastCall![0].type).toBe('admin_interaction');
   deps.state.nicknameInput = 'stage'; controller.handleAdminRoleNameEditModeInput('Enter', 'Enter', false);
   const requestId = deps.signalingSend.mock.lastCall![0].requestId;
   controller.handleAdminActionResult({ type: 'admin_action_result', action: 'role_create', requestId, ok: false, message: 'Role exists.' });
@@ -100,23 +118,27 @@ it('retires role-name editing and its late mutation when the root grant is revok
 
 it.each([false, true])('keeps the delete target stable on user reorder or removal (removed=%s)', removed => {
   const deps = createDeps(), controller = createAdminController(deps);
-  controller.setServerAdminMenuActions([{ id: 'delete_account', label: 'Delete account' }]); controller.openAdminMenu(); controller.handleAdminMenuModeInput('Enter', 'Enter');
+  controller.setServerAdminMenuActions([rootOffer('delete_account', 'Delete account')]); controller.openAdminMenu(); controller.handleAdminMenuModeInput('Enter', 'Enter');
   const users = ['first', 'second'].map(id => ({ id, username: id, role: 'builder', status: 'active' as const,
-    label: id, lastSeenAt: 0, online: false, deleteConfirmation: { title: 'Delete?', choices: [{ id: 'no', label: 'No' }, { id: 'yes', label: 'Yes' }] } }));
-  controller.handleAdminUsersList({ type: 'admin_users_list', requestId: deps.signalingSend.mock.lastCall![0].requestId, users });
+    label: id, lastSeenAt: 0, online: false, executor: adapter('admin.account-confirm'),
+    deleteConfirmation: { title: 'Delete?', choices: [
+      { id: 'no', label: 'No', tooltip: '', executor: adapter('admin.cancel') },
+      { id: 'yes', label: 'Yes', tooltip: '', executor: interaction('delete', { id }) },
+    ] } }));
+  controller.handleAdminUsersList({ type: 'admin_users_list', operation: 'delete_account', requestId: deps.signalingSend.mock.lastCall![0].requestId, users });
   controller.handleAdminUserListModeInput('Enter', 'Enter');
   if (removed) users.shift(); else users.reverse();
   controller.handleAdminUserDeleteConfirmModeInput('ArrowDown', 'ArrowDown'); controller.handleAdminUserDeleteConfirmModeInput('Enter', 'Enter');
-  if (removed) expect(deps.signalingSend.mock.calls.some(([packet]) => packet.type === 'admin_user_delete')).toBe(false);
-  else expect(deps.signalingSend.mock.lastCall![0]).toMatchObject({ type: 'admin_user_delete', userId: 'first' });
+  if (removed) expect(deps.signalingSend.mock.calls.some(([packet]) => packet.action?.id === 'delete')).toBe(false);
+  else expect(deps.signalingSend.mock.lastCall![0]).toMatchObject({ type: 'admin_interaction', action: { id: 'delete', data: { id: 'first' } } });
 });
 
 it('retains the current admin root offer through a reordered grant update', () => {
   const deps = createDeps(), controller = createAdminController(deps);
-  const actions = [{ id: 'list_users', label: 'Users' }, { id: 'manage_roles', label: 'Roles' }];
+  const actions = [rootOffer('list_users', 'Users'), rootOffer('manage_roles', 'Roles')];
   controller.setServerAdminMenuActions(actions); controller.openAdminMenu(); controller.handleAdminMenuModeInput('ArrowDown', 'ArrowDown');
   controller.setServerAdminMenuActions([...actions].reverse()); controller.handleAdminMenuModeInput('Enter', 'Enter');
-  expect(deps.signalingSend.mock.lastCall![0].type).toBe('admin_roles_list');
+  expect(deps.signalingSend.mock.lastCall![0]).toMatchObject({ type: 'admin_interaction', action: actions[1].executor.action });
 });
 
 it.each([true, false])('keeps the current permission after reordering and gives one result (accepted=%s)', ok => {
@@ -147,12 +169,14 @@ it('never restores an older role draft over a later field session', () => {
 
 it('preserves the role assignment choice by stable role ID through a reordered role list', () => {
   const deps = createDeps(), controller = createAdminController(deps), catalog = roleCatalog();
-  controller.setServerAdminMenuActions([{ id: 'change_user_role', label: 'Assign role' }]); controller.openAdminMenu(); controller.handleAdminMenuModeInput('Enter', 'Enter');
-  controller.handleAdminUsersList({ type: 'admin_users_list', requestId: deps.signalingSend.mock.lastCall![0].requestId,
-    users: [{ id: 'person', username: 'Person', role: 'builder', status: 'active', label: 'Person', lastSeenAt: 0, online: false }] });
-  controller.handleAdminUserListModeInput('Enter', 'Enter'); controller.handleAdminRolesList({ ...catalog, requestId: deps.signalingSend.mock.lastCall![0].requestId });
+  controller.setServerAdminMenuActions([rootOffer('change_user_role', 'Assign role')]); controller.openAdminMenu(); controller.handleAdminMenuModeInput('Enter', 'Enter');
+  controller.handleAdminUsersList({ type: 'admin_users_list', operation: 'set_role', requestId: deps.signalingSend.mock.lastCall![0].requestId,
+    users: [{ id: 'person', username: 'Person', role: 'builder', status: 'active', label: 'Person', lastSeenAt: 0, online: false,
+      executor: interaction('roles-for-target', { id: 'person' }) }] });
+  for (const role of catalog.roles) role.executor = interaction('assign', { target: 'person', role: String(role.id) });
+  controller.handleAdminUserListModeInput('Enter', 'Enter'); controller.handleAdminRolesList({ ...catalog, userId: 'person', requestId: deps.signalingSend.mock.lastCall![0].requestId });
   controller.handleAdminUserRoleSelectModeInput('ArrowDown', 'ArrowDown'); catalog.roles.reverse(); controller.handleAdminUserRoleSelectModeInput('Enter', 'Enter');
-  expect(deps.signalingSend.mock.lastCall![0]).toMatchObject({ type: 'admin_user_set_role', userId: 'person', roleId: 2 });
+  expect(deps.signalingSend.mock.lastCall![0]).toMatchObject({ type: 'admin_interaction', action: { id: 'assign', data: { target: 'person', role: '2' } } });
 });
 
 it('preserves the delete replacement role through an in-place candidate reorder', () => {
@@ -175,7 +199,7 @@ describe('admin controller registered-user list', () => {
     vi.useFakeTimers();
     const deps = createDeps();
     const controller = createAdminController(deps);
-    controller.setServerAdminMenuActions([{ id, label }]);
+    controller.setServerAdminMenuActions([rootOffer(id, label, loading)]);
     controller.openAdminMenu();
     controller.handleAdminMenuModeInput('Enter', 'Enter');
     expect(deps.updateStatus).not.toHaveBeenCalled();
@@ -197,8 +221,7 @@ describe('admin controller registered-user list', () => {
     const controller = createAdminController(deps);
     controller.setServerAdminMenuActions([
       {
-        id: 'list_users',
-        label: 'List users',
+        ...rootOffer('list_users', 'List users', 'Loading users...'),
         tooltip: 'List registered users.',
       },
     ]);
@@ -210,7 +233,7 @@ describe('admin controller registered-user list', () => {
     expect(deps.signalingSend).not.toHaveBeenCalled();
 
     controller.handleAdminMenuModeInput('Enter', 'Enter');
-    expect(deps.signalingSend).toHaveBeenCalledWith(expect.objectContaining({ type: 'admin_users_list', requestId: expect.any(String) }));
+    expect(deps.signalingSend).toHaveBeenCalledWith(expect.objectContaining({ type: 'admin_interaction', requestId: expect.any(String) }));
     const listRequest = deps.signalingSend.mock.calls.at(-1)?.[0] as { requestId?: string };
 
     controller.handleAdminUsersList({
@@ -240,7 +263,7 @@ describe('admin controller registered-user list', () => {
   it('ignores a cancelled late list response and only accepts the matching replacement request', () => {
     const deps = createDeps();
     const controller = createAdminController(deps);
-    controller.setServerAdminMenuActions([{ id: 'list_users', label: 'List users' }]);
+    controller.setServerAdminMenuActions([rootOffer('list_users', 'List users')]);
     controller.openAdminMenu();
     controller.handleAdminMenuModeInput('Enter', 'Enter');
     const oldRequest = deps.signalingSend.mock.calls.at(-1)?.[0] as { requestId?: string };

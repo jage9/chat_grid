@@ -10,10 +10,7 @@ from .administration import (
     AdminRoleDeletePacket,
     AdminRoleUpdatePermissionsPacket,
     AdminRolesListPacket,
-    AdminUserBanPacket,
-    AdminUserDeletePacket,
-    AdminUserSetRolePacket,
-    AdminUserUnbanPacket,
+    AdminInteractionPacket,
     AdminUsersListPacket,
 )
 from .spaces import ElevatorSelectStopPacket, ElevatorUsePacket
@@ -125,11 +122,8 @@ ClientPacket = (
     | AdminRoleCreatePacket
     | AdminRoleUpdatePermissionsPacket
     | AdminRoleDeletePacket
+    | AdminInteractionPacket
     | AdminUsersListPacket
-    | AdminUserSetRolePacket
-    | AdminUserBanPacket
-    | AdminUserUnbanPacket
-    | AdminUserDeletePacket
     | LocatePacket
     | WorldReadoutPacket
     | EffectEditorPacket

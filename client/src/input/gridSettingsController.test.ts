@@ -66,7 +66,8 @@ describe('grid settings', () => {
       openGridSettings: () => test.controller.open(),
     });
     test.controller.setAvailable(true);
-    admin.setServerAdminMenuActions([{ id: 'grid_settings', label: 'Grid settings' }]);
+    admin.setServerAdminMenuActions([{ id: 'grid_settings', label: 'Grid settings', tooltip: '',
+      executor: { kind: 'client', adapter: 'admin.grid-settings' } }]);
     admin.openAdminMenu();
     admin.handleAdminMenuModeInput('Enter', 'Enter');
     expect(test.send.mock.lastCall?.[0]).toMatchObject({ type: 'grid_settings', action: 'inspect' });
