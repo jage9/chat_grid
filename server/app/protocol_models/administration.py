@@ -6,6 +6,11 @@ from pydantic import BaseModel, Field
 from typing import Literal, TypeAlias
 from ..names import ROLE_NAME_MAX_LENGTH, ROLE_NAME_MIN_LENGTH
 from .common import BasePacket
+from .context_actions import (
+    ContextActionDescriptor,
+    ContextActionExecutor,
+    InteractionAction,
+)
 
 
 AdminActionName: TypeAlias = Literal[
@@ -24,6 +29,14 @@ class AdminRequest(BasePacket):
     """Correlate an administration reply with the control that submitted it."""
 
     requestId: str | None = None
+
+
+class AdminInteractionPacket(AdminRequest):
+    """Apply one server-offered administration interaction."""
+
+    type: Literal["admin_interaction"]
+    requestId: str = Field(min_length=1, max_length=128)
+    action: InteractionAction
 
 
 class AdminRolesListPacket(AdminRequest):
@@ -54,24 +67,32 @@ class AdminUsersListPacket(AdminRequest):
     action: Literal["set_role", "ban", "unban", "delete_account"] | None = None
 
 
-class AdminUserSetRolePacket(AdminRequest):
-    type: Literal["admin_user_set_role"]
+class AdminUserSetRolePacket(BaseModel):
+    """Internal adapter for the already validated role assignment action."""
+
+    requestId: str | None = None
     userId: str = Field(min_length=1, max_length=128)
     roleId: int = Field(gt=0, strict=True)
 
 
-class AdminUserBanPacket(AdminRequest):
-    type: Literal["admin_user_ban"]
+class AdminUserBanPacket(BaseModel):
+    """Internal adapter for a currently authorized ban action."""
+
+    requestId: str | None = None
     userId: str = Field(min_length=1, max_length=128)
 
 
-class AdminUserUnbanPacket(AdminRequest):
-    type: Literal["admin_user_unban"]
+class AdminUserUnbanPacket(BaseModel):
+    """Internal adapter for a currently authorized unban action."""
+
+    requestId: str | None = None
     userId: str = Field(min_length=1, max_length=128)
 
 
-class AdminUserDeletePacket(AdminRequest):
-    type: Literal["admin_user_delete"]
+class AdminUserDeletePacket(BaseModel):
+    """Internal adapter for a confirmed account deletion action."""
+
+    requestId: str | None = None
     userId: str = Field(min_length=1, max_length=128)
 
 
@@ -114,6 +135,7 @@ class AdminRoleSummary(BaseModel):
     deleteAction: AdminRoleDeleteAction
     replacementRoles: list[str] = Field(default_factory=list)
     permissionEditDenial: str | None = None
+    executor: ContextActionExecutor | None = None
 
 
 class AdminRolesListResultPacket(BasePacket):
@@ -123,9 +145,10 @@ class AdminRolesListResultPacket(BasePacket):
     permissionKeys: list[str]
     permissionTooltips: dict[str, str] | None = None
     roleActions: AdminRoleActions
+    userId: str | None = None
 
 
-class AccountDeletionChoice(AdminRoleMenuAction):
+class AccountDeletionChoice(ContextActionDescriptor):
     """An actionable choice for the named account."""
 
     id: Literal["no", "yes"]
@@ -147,12 +170,14 @@ class AdminUserSummary(BaseModel):
     online: bool = False
     label: str
     deleteConfirmation: AccountDeletionConfirmation | None = None
+    executor: ContextActionExecutor | None = None
 
 
 class AdminUsersListResultPacket(BasePacket):
     type: Literal["admin_users_list"]
     requestId: str | None = None
     users: list[AdminUserSummary]
+    operation: Literal["set_role", "ban", "unban", "delete_account"] | None = None
 
 
 class RolePermissionValue(BaseModel):

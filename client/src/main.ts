@@ -1862,10 +1862,7 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
     itemPropertyEditor.reset();
     commandCompose.setChatPolicy(message.worldConfig?.chatDeliveryPolicy ?? null);
     applyGridName(message.serverInfo?.gridName);
-    const uiAdminActions =
-      (message.uiDefinitions as { adminMenu?: { actions?: Array<{ id: string; label: string }> } } | undefined)?.adminMenu?.actions ??
-      message.auth?.adminMenuActions;
-    authController.applyWelcomeAuth(message.auth, uiAdminActions);
+    authController.applyWelcomeAuth(message.auth, message.uiDefinitions?.adminMenu?.actions ?? message.auth?.adminMenuActions);
     voiceMutes.setScope(signalingUrl, authController.getAuthUserId());
     const incomingInstanceId = String(message.serverInfo?.instanceId ?? '').trim() || null;
     const incomingServerVersion = String(message.serverInfo?.serverVersion ?? '').trim() || 'unknown';

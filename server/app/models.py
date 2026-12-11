@@ -5,6 +5,7 @@ from .protocol_models.administration import (
     AccountDeletionChoice as AccountDeletionChoice,
     AccountDeletionConfirmation as AccountDeletionConfirmation,
     AdminActionResultPacket as AdminActionResultPacket,
+    AdminInteractionPacket as AdminInteractionPacket,
     AdminRequest as AdminRequest,
     AdminRoleActions as AdminRoleActions,
     AdminRoleCreatePacket as AdminRoleCreatePacket,

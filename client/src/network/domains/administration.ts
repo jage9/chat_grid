@@ -1,6 +1,6 @@
 /** Administration wire schemas and decoder policies. */
 import { z } from 'zod';
-import { actionMetadataSchema } from './common';
+import { contextActionDescriptorSchema, contextActionExecutorSchema } from './common';
 
 export const adminRoleSummarySchema = z.object({
   id: z.number().int(),
@@ -10,6 +10,7 @@ export const adminRoleSummarySchema = z.object({
   permissions: z.array(z.string()),
   replacementRoles: z.array(z.string()),
   permissionEditDenial: z.string().nullish(),
+  executor: contextActionExecutorSchema.nullish(),
   deleteAction: z.object({
     label: z.string(),
     tooltip: z.string(),
@@ -20,6 +21,7 @@ export const adminRoleSummarySchema = z.object({
 export const adminRolesListSchema = z.object({
   type: z.literal('admin_roles_list'),
   requestId: z.string().optional(),
+  userId: z.string().nullish(),
   roles: z.array(adminRoleSummarySchema),
   permissionKeys: z.array(z.string()),
   permissionTooltips: z.record(z.string(), z.string()).optional(),
@@ -32,6 +34,7 @@ export const adminRolesListSchema = z.object({
 export const adminUsersListSchema = z.object({
   type: z.literal('admin_users_list'),
   requestId: z.string().optional(),
+  operation: z.enum(['set_role', 'ban', 'unban', 'delete_account']).nullish(),
   users: z.array(
     z.object({
       id: z.string(),
@@ -39,7 +42,8 @@ export const adminUsersListSchema = z.object({
       role: z.string(),
       status: z.enum(['active', 'disabled']),
       label: z.string(),
-      deleteConfirmation: z.object({ title: z.string(), choices: z.array(actionMetadataSchema) }).nullish(),
+      executor: contextActionExecutorSchema.nullish(),
+      deleteConfirmation: z.object({ title: z.string(), choices: z.array(contextActionDescriptorSchema) }).nullish(),
       lastSeenAt: z.number().int().nonnegative(),
       online: z.boolean(),
     }),

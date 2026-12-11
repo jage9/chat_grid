@@ -1,4 +1,5 @@
 import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
+import type { ContextActionDescriptor } from '../network/domains/common';
 
 export type AuthPolicy = {
   usernameMinLength: number;
@@ -46,7 +47,7 @@ type AuthControllerDeps = {
   updateStatus: (message: string) => void;
   pushChatMessage: (message: string) => void;
   clearChatHistory?: () => void;
-  onServerAdminMenuActions: (actions: Array<{ id: string; label: string; tooltip?: string }> | null | undefined) => void;
+  onServerAdminMenuActions: (actions: ContextActionDescriptor[] | null | undefined) => void;
 };
 
 type AuthUiDeps = {
@@ -73,7 +74,7 @@ export function createAuthController(deps: AuthControllerDeps): {
   handleAuthPermissions: (message: Extract<IncomingMessage, { type: 'auth_permissions' }>) => void;
   applyWelcomeAuth: (
     auth: WelcomeAuth,
-    adminMenuActions: Array<{ id: string; label: string; tooltip?: string }> | null | undefined,
+    adminMenuActions: ContextActionDescriptor[] | null | undefined,
   ) => void;
   logOutAccount: () => void;
 } {
@@ -399,7 +400,7 @@ export function createAuthController(deps: AuthControllerDeps): {
 
   function applyWelcomeAuth(
     auth: WelcomeAuth,
-    adminMenuActions: Array<{ id: string; label: string; tooltip?: string }> | null | undefined,
+    adminMenuActions: ContextActionDescriptor[] | null | undefined,
   ): void {
     authUserId = String(auth?.userId || '').trim();
     if (historyOwnerId !== authUserId) deps.clearChatHistory?.();

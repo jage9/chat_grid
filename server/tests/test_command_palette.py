@@ -137,9 +137,11 @@ def test_client_facts_cannot_invent_world_permissions_or_targets(world):
 def test_grid_settings_grant_offers_the_admin_menu_without_user_management(world):
     actor = world.join("settings editor", permissions={"server.manage_settings"})
     actions = world.server._build_admin_menu_actions_for_client(actor)
-    assert [action["id"] for action in actions] == ["grid_settings"]
-    assert actions[0]["label"] == "Grid settings"
-    assert actions[0]["tooltip"]
+    assert [action.id for action in actions] == ["grid_settings"]
+    assert actions[0].label == "Grid settings"
+    assert actions[0].tooltip
+    assert actions[0].executor.kind == "client"
+    assert actions[0].executor.adapter == "admin.grid-settings"
     assert command_access(world.server, actor)["openAdminMenu"] is True
     assert "openAdminMenu" in ids(world, actor)
 

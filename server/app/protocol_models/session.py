@@ -6,7 +6,6 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, BeforeValidator, Field
 from ..wire_validation import entity_rows
 from .common import (
-    Action,
     AuthPolicy,
     BasePacket,
     BuilderField,
@@ -21,6 +20,7 @@ from .common import (
     UiDefinitions,
     WorldConfig,
 )
+from .context_actions import ContextActionDescriptor
 from .items import WorldItem
 from .spaces import (
     Elevator,
@@ -210,7 +210,7 @@ class AuthResultPacket(BasePacket):
     username: str | None = None
     role: str | None = None
     voiceSendAllowed: bool | None = None
-    adminMenuActions: list[Action] | None = None
+    adminMenuActions: list[ContextActionDescriptor] | None = None
     nickname: str | None = None
     authPolicy: AuthPolicy | None = None
 
@@ -229,7 +229,7 @@ class AuthPermissionsPacket(BasePacket):
     commandAccess: CommandAccess | None = None
     builderMenu: list[BuilderField] | None = None
     checkpointUi: CheckpointUi | None = None
-    adminMenuActions: list[Action] | None = None
+    adminMenuActions: list[ContextActionDescriptor] | None = None
 
 
 class UserLeftPacket(BasePacket):

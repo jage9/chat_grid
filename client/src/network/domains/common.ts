@@ -43,6 +43,7 @@ export type ContextActionExecutor = z.infer<typeof contextActionExecutorSchema>;
 export const contextActionDescriptorSchema = actionMetadataSchema.extend({
   tooltip: z.string(), executor: contextActionExecutorSchema,
 });
+export type ContextActionDescriptor = z.infer<typeof contextActionDescriptorSchema>;
 
 export const checkpointUiSchema = z.object({
   pages: z.record(z.string(), z.array(actionMetadataSchema)),

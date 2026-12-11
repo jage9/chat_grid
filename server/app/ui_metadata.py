@@ -11,6 +11,13 @@ from .protocol_models.administration import (
     AdminRoleMenuAction,
     AdminRoleNameField,
 )
+from .protocol_models.context_actions import (
+    ClientActionExecutor,
+    ContextActionDescriptor,
+    ContextActionExecutor,
+    InteractionAction,
+    InteractionActionExecutor,
+)
 from .names import ROLE_NAME_MAX_LENGTH, ROLE_NAME_MIN_LENGTH
 
 
@@ -149,16 +156,60 @@ def presence_label(online: bool, last_seen_ms: int, now_ms: int) -> str:
     return f"last seen {value} {unit}{'s' if value != 1 else ''} ago"
 
 
-def account_deletion(username: str) -> AccountDeletionConfirmation:
+def admin_menu_actions(permissions: set[str]) -> list[ContextActionDescriptor]:
+    """Build current root actions with client or server-owned executors."""
+    result = []
+    for action in ADMIN_MENU_ACTION_DEFINITIONS:
+        if action["permission"] not in permissions:
+            continue
+        executor: ContextActionExecutor
+        if action["id"] == "grid_settings":
+            executor = ClientActionExecutor(adapter="admin.grid-settings", data={})
+        else:
+            executor = InteractionActionExecutor(
+                action=InteractionAction(
+                    id="admin.open", data={"action": action["id"]}
+                ),
+                pendingMessage=(
+                    "Loading roles."
+                    if action["id"] == "manage_roles"
+                    else "Loading users."
+                ),
+            )
+        result.append(
+            ContextActionDescriptor(
+                id=action["id"],
+                label=action["label"],
+                tooltip=action["tooltip"],
+                executor=executor,
+            )
+        )
+    return result
+
+
+def account_deletion(username: str, user_id: str) -> AccountDeletionConfirmation:
     """Return the ordered confirmation for the currently selected account."""
     return AccountDeletionConfirmation(
         title=f"Delete account {username}?",
         choices=[
-            AccountDeletionChoice(id="no", label="No", tooltip="Keep this account."),
+            AccountDeletionChoice(
+                id="no",
+                label="No",
+                tooltip="Keep this account.",
+                executor=ClientActionExecutor(
+                    adapter="admin.cancel", data={"userId": user_id}
+                ),
+            ),
             AccountDeletionChoice(
                 id="yes",
                 label=f"Yes, delete {username}",
                 tooltip="Permanently delete this account.",
+                executor=InteractionActionExecutor(
+                    action=InteractionAction(
+                        id="admin.user.delete", data={"userId": user_id}
+                    ),
+                    pendingMessage="Deleting account.",
+                ),
             ),
         ],
     )
