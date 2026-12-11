@@ -90,6 +90,7 @@ async def test_ban_and_delete_close_connections_that_have_not_joined(
         json.dumps(
             {
                 "type": "admin_interaction",
+                "requestId": "pending-action",
                 "action": {"id": packet_type, "data": {"userId": spare.user_id}},
             }
         ),
@@ -180,6 +181,7 @@ async def test_ban_revokes_every_connection_before_waiting_on_any_close(
             json.dumps(
                 {
                     "type": "admin_interaction",
+                    "requestId": "ban-pending",
                     "action": {
                         "id": "admin.user.ban",
                         "data": {
