@@ -463,6 +463,12 @@ async def test_random_number_fields_step_as_numbers_and_take_variables(
     assert count.adjust is not None and count.field.valueType == "number"
     assert (count.field.range.min, count.field.range.max) == (1, 100)
     assert (await editor.adjust("Count", "next")).message == "2"
+    for label in ("Minimum", "Maximum"):
+        field = editor.row(label).field
+        assert (field.range.min, field.range.max) == (-1_000_000, 1_000_000)
+    assert (await editor.type_into("Minimum", "0")).message == "0"
+    assert (await editor.adjust("Minimum", "previous")).message == "-1"
+    assert (await editor.type_into("Minimum", "1")).message == "1"
     assert (await editor.type_into("Maximum", "6")).message == "6"
     refused = await editor.type_into("Minimum", "lots")
     assert not refused.ok and refused.message == "Minimum needs a number or a variable."

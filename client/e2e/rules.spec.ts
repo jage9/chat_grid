@@ -101,6 +101,41 @@ async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone'
   await page.keyboard.press('Enter');
 }
 
+test('the Random number editor can step its minimum below zero', async ({ page }) => {
+  const app = await watch(page);
+  await login(page, 'helper');
+  await step(page, app, 'ArrowRight');
+  await step(page, app, 'ArrowRight');
+  await page.keyboard.press('Shift+A');
+  await pressUntil(page, 'w', 'widget.');
+  await page.keyboard.press('Enter');
+  await expect(chatLine(page)).toHaveText(/^You placed widget/);
+
+  await openRules(page);
+  await startRule(page);
+  await pressUntil(page, 'a', 'Add action');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Action. Kind, Say');
+  await page.keyboard.press('Enter');
+  await pressUntil(page, 'r', 'Random number');
+  await page.keyboard.press('Enter');
+  await pressUntil(page, 'm', 'Minimum, 1');
+  await page.keyboard.press('ArrowLeft');
+  await expect(status(page)).toHaveText('0');
+  await page.keyboard.press('ArrowLeft');
+  await expect(status(page)).toHaveText('-1');
+
+  await page.keyboard.press('Escape');
+  await pressUntil(page, 's', 'Save rule');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText('pick 1 from -1 to 100');
+  await page.keyboard.press('Escape');
+  await deleteItem(page, 'widget');
+  await step(page, app, 'ArrowLeft');
+  await step(page, app, 'ArrowLeft');
+  expect(app.errors).toEqual([]);
+});
+
 test('a preset gains a rule from the item menu, and a rule started before another save is refused before its retry', async ({ browser }) => {
   await restoreAdmin(browser);
   const builder = await browser.newPage();
