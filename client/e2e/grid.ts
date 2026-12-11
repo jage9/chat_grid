@@ -115,7 +115,7 @@ export type Watched = Awaited<ReturnType<typeof watch>>;
 /** The latest square confirmed by the grid for this page's current session. */
 export function position(app: Watched): { x: number; y: number; z: number } {
   const welcome = app.received('welcome').at(-1)!;
-  const current = app.received('update_position').findLast(packet => packet.id === welcome.id);
+  const current = app.received('update_position').filter(packet => packet.id === welcome.id).at(-1);
   const { x, y, z } = (current ?? welcome.player) as ReturnType<typeof position>;
   return { x, y, z };
 }
