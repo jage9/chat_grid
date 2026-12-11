@@ -375,13 +375,19 @@ def run_mount(mount, build):
                     item_id = result["itemId"]
                     upsert = receive(visitor, "item_upsert")
                     assert upsert["item"]["id"] == item_id
+                checkpoint_home = welcome["uiDefinitions"]["checkpointUi"]["pages"][
+                    "home"
+                ]
+                capture = next(row for row in checkpoint_home if row["id"] == "save")
                 send(
                     admin,
                     "checkpoint_action",
-                    action="capture",
-                    label="Compose persistence",
+                    requestId="compose-checkpoint-save",
+                    intent=capture["executor"]["action"],
+                    value="Compose persistence",
                 )
-                assert receive(admin, "checkpoint_result")["ok"]
+                result = receive(admin, "checkpoint_result")
+                assert result["requestId"] == "compose-checkpoint-save" and result["ok"]
 
             if mount == "/ttgrid/":
                 check_proxy_addresses(compose, environment, origin, mount)
@@ -393,8 +399,18 @@ def run_mount(mount, build):
                     sound["id"] for sound in welcome["worldConfig"]["soundLibrary"]
                 }
                 assert request(sound_url)[0] == sample_bytes
-                send(admin, "checkpoint_action", action="list")
+                checkpoint_home = welcome["uiDefinitions"]["checkpointUi"]["pages"][
+                    "home"
+                ]
+                browse = next(row for row in checkpoint_home if row["id"] == "browse")
+                send(
+                    admin,
+                    "checkpoint_action",
+                    requestId="compose-checkpoint-list",
+                    intent=browse["executor"]["action"],
+                )
                 result = receive(admin, "checkpoint_result")
+                assert result["requestId"] == "compose-checkpoint-list"
                 assert result["ok"] and any(
                     c["label"] == "Compose persistence" for c in result["checkpoints"]
                 )
