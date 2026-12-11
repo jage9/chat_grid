@@ -50,7 +50,7 @@ def test_list_entries_are_transient_in_service_dumps(tmp_path) -> None:
         id="platform", name="Floor", startX=0, startY=0, endX=4, endY=4, z=0
     )
     region = NamedRegion(
-        id="region", name="Hall", floorZ=0, startX=0, startY=0, endX=0, endY=0
+        id="region", name="Hall", startZ=0, endZ=0, startX=0, startY=0, endX=0, endY=0
     )
     wall = WallStructure(
         id="wall",
@@ -65,7 +65,8 @@ def test_list_entries_are_transient_in_service_dumps(tmp_path) -> None:
         id="ambiance",
         name="Rain",
         soundId="rain",
-        floorZ=0,
+        startZ=0,
+        endZ=0,
         startX=0,
         startY=0,
         endX=0,

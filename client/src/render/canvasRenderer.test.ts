@@ -12,6 +12,26 @@ describe('canvas item selection', () => {
   });
 });
 
+it.each([-3, -2, 0.5, 8, 9])('draws named and sounding volume slices only within inclusive Z bounds at %s', z => {
+  const painted: { color: string; box: number[] }[] = [];
+  const context = {
+    fillStyle: '', clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(),
+    beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), fillText: vi.fn(),
+    fillRect: (...box: number[]) => painted.push({ color: context.fillStyle, box }),
+  };
+  const canvas = { width: 410, height: 410, getContext: () => context } as unknown as HTMLCanvasElement;
+  const state = createInitialState();
+  state.player.applyPosition({ ...state.player.snapshot, z });
+  state.world.upsert('ambiances', { id: 'rain', name: 'Rain', soundId: 'rain', startX: 2, startY: 2, endX: 4, endY: 4,
+    startZ: -2, endZ: 8, volume: 50, fadeDistance: 5 });
+  state.world.upsert('regions', { id: 'room', name: 'Room', startX: 6, startY: 6, endX: 7, endY: 7, startZ: -2, endZ: 8 });
+  new CanvasRenderer(canvas).draw(state);
+  expect(painted.filter(entry => entry.color === 'rgba(45, 212, 191, 0.12)')).toEqual(z >= -2 && z <= 8
+    ? [{ color: 'rgba(45, 212, 191, 0.12)', box: [20, 360, 30, 30] }] : []);
+  expect(painted.filter(entry => entry.color === 'rgba(99, 102, 241, 0.1)')).toEqual(z >= -2 && z <= 8
+    ? [{ color: 'rgba(99, 102, 241, 0.1)', box: [60, 330, 20, 20] }] : []);
+});
+
 it('draws an item on every floor its height spans and nowhere else', () => {
   const context = {
     fillStyle: '', clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(),

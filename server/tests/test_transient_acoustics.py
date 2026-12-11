@@ -112,7 +112,8 @@ async def test_begin_supplies_changed_environment_plan_or_listener_context(
     region = NamedRegion(
         id="hall",
         name="Hall",
-        floorZ=0,
+        startZ=0,
+        endZ=0,
         startX=4,
         startY=0,
         endX=6,

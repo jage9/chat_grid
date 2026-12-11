@@ -44,7 +44,9 @@ export type VoiceAcousticSource = z.infer<typeof voiceAcousticsSchema>['sources'
 
 export const worldAcousticsSchema = z.object({
   type: z.literal('world_acoustics'), reset: z.boolean(),
-  listenerContext: z.object({ environmentId: z.string().nullish() }).optional(),
+  listenerContext: z.object({ environmentId: z.string().nullish(),
+    position: z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }).optional(),
+  }).optional(),
   upserts: z.array(voiceAcousticsSchema.shape.sources.element.extend({
     x: z.number().finite(), y: z.number().finite(), z: z.number().finite(), acousticZoneId: z.string(),
   })),

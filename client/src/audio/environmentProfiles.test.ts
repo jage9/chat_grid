@@ -25,5 +25,5 @@ it('decodes generic effects controls and profile fields for both world container
   const editor = builderProjectionSchema.parse({ revision: 'current', fields: [field] });
   const shared = { id: 'space', name: 'Space', startX: 0, startY: 0, endX: 4, endY: 4, effects, environmentPriority: 7, editor };
   expect(platformUpsertSchema.parse({ type: 'platform_upsert', platform: { ...shared, z: 0 } }).platform.effects).toEqual(effects);
-  expect(regionUpsertSchema.parse({ type: 'region_upsert', region: { ...shared, floorZ: 0 } }).region.environmentPriority).toBe(7);
+  expect(regionUpsertSchema.parse({ type: 'region_upsert', region: { ...shared, startZ: 0, endZ: 0 } }).region.environmentPriority).toBe(7);
 });

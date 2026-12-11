@@ -20,7 +20,7 @@ def test_index_tracks_each_geometry_mutation_and_bulk_restore(world):
     service.slide_region(region.id, axis="x", delta=1)
     assert not service.at_position(10, 10, 0)
     assert service.at_position(12, 10, 0)
-    service.update_properties(region.id, {"floorZ": -5})
+    service.update_properties(region.id, {"startZ": -5, "endZ": -5})
     assert not service.at_position(12, 10, 0)
     assert service.at_position(12, 10, -5)
     service.restore_state(service.dump_state())
@@ -43,7 +43,7 @@ def test_regions_overlap_and_survive_restart(world, tmp_path: Path) -> None:
     loaded = RegionService(state_file=service.state_file, grid_size=5)
     assert loaded.regions == service.regions
     assert loaded.regions[closet.id].startX == 1
-    assert loaded.regions[closet.id].floorZ == 15
+    assert loaded.regions[closet.id].startZ == 15
     before = loaded.regions[studio.id]
     with pytest.raises(RegionError, match="positive area"):
         loaded.resize_region(closet.id, edge="west", delta=1)
@@ -77,7 +77,7 @@ async def test_region_packets_enforce_permission_and_broadcast(world) -> None:
     builder = world.join("builder", z=15)
     await world.server._handle_message(builder, json.dumps({"type": "region_add"}))
     region = next(iter(world.server.region_service.regions.values()))
-    assert region.floorZ == 15
+    assert region.startZ == 15
     assert 15 not in world.server.platform_service.elevations
     assert any(
         isinstance(packet, RegionUpsertPacket)
@@ -103,16 +103,16 @@ async def test_region_packets_enforce_permission_and_broadcast(world) -> None:
             dict(
                 type="region_update",
                 regionId=region.id,
-                field="floorZ",
+                field="startZ",
                 value=-25,
                 expectedRevision=revision(renamed),
             )
         ),
     )
     changed = world.transport.last_packet_of_type(builder, RegionUpsertPacket).region
-    assert changed.floorZ == -25
+    assert changed.startZ == -25
     assert changed.editor is not None
-    elevation = next(row for row in changed.editor.fields if row["id"] == "floorZ")
+    elevation = next(row for row in changed.editor.fields if row["id"] == "startZ")
     assert elevation["value"] == -25
     accepted = world.transport.last_packet_of_type(builder, RegionActionResultPacket)
     assert accepted.ok and accepted.message == "-25"
@@ -122,14 +122,14 @@ async def test_region_packets_enforce_permission_and_broadcast(world) -> None:
             dict(
                 type="region_update",
                 regionId=region.id,
-                field="floorZ",
+                field="startZ",
                 operation="next",
                 expectedRevision=revision(renamed),
             )
         ),
     )
     assert not world.transport.last_packet_of_type(builder, RegionActionResultPacket).ok
-    assert world.server.region_service.regions[region.id].floorZ == -25
+    assert world.server.region_service.regions[region.id].startZ == -25
     await world.server._handle_message(
         builder,
         json.dumps(

@@ -18,10 +18,10 @@ import type { AmbianceRegion, AmbianceType } from '../state/gameState';
 import type { WorldBuilderDeps } from './worldBuilderController';
 
 type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: string };
-type AmbianceProperty = 'name' | 'volume' | 'fadeDistance' | 'floorZ';
+type AmbianceProperty = 'name' | 'volume' | 'fadeDistance';
 type AmbianceUpdateProperty = AmbianceProperty | 'soundId';
-type AmbianceEdgeAction = 'startX' | 'startY' | 'endX' | 'endY';
-type AmbianceSlideAction = 'slideX' | 'slideY';
+type AmbianceEdgeAction = 'startX' | 'startY' | 'startZ' | 'endX' | 'endY' | 'endZ';
+type AmbianceSlideAction = 'slideX' | 'slideY' | 'slideZ';
 type AmbianceAction =
   | 'effects'
   | 'type'
@@ -31,11 +31,11 @@ type AmbianceAction =
   | 'delete';
 
 function isAmbianceEdgeAction(action: AmbianceAction | undefined): action is AmbianceEdgeAction {
-  return action === 'startX' || action === 'startY' || action === 'endX' || action === 'endY';
+  return action === 'startX' || action === 'startY' || action === 'startZ' || action === 'endX' || action === 'endY' || action === 'endZ';
 }
 
 function isAmbianceSlideAction(action: AmbianceAction | undefined): action is AmbianceSlideAction {
-  return action === 'slideX' || action === 'slideY';
+  return action === 'slideX' || action === 'slideY' || action === 'slideZ';
 }
 
 /** Create the accessible World Builder controller for server-owned ambiance regions. */
@@ -330,7 +330,7 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
       if (entry.id === 'type') return describePropertyHelp(definition('type').label, typeMetadata(), true);
       if (isAmbianceEdgeAction(entry.id)) return describePropertyHelp(entry.label, definition(entry.id), true);
       if (isAmbianceSlideAction(entry.id)) return describePropertyHelp(entry.label, definition(entry.id), true);
-      if (entry.id === 'name' || entry.id === 'volume' || entry.id === 'fadeDistance' || entry.id === 'floorZ')
+      if (entry.id === 'name' || entry.id === 'volume' || entry.id === 'fadeDistance')
         return describePropertyHelp(editingPropertyLabel(entry.id), propertyMetadata(entry.id), true);
       return entry.tooltip;
     });

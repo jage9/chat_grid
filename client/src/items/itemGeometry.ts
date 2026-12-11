@@ -1,8 +1,9 @@
 import type { WorldItem } from '../state/gameState';
+import { isVolumeOnFloor } from '../state/volumeGeometry';
 
 /** Return whether the item's footprint includes the requested floor. */
 export function isItemOnFloor(item: WorldItem, z: number): boolean {
-  return item.z <= z && z <= (item.endZ ?? item.z);
+  return isVolumeOnFloor({ startZ: item.z, endZ: item.endZ ?? item.z }, z);
 }
 
 /** Resolve the closest height within the item's footprint. */

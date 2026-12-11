@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 from dataclasses import dataclass
+from math import floor
 
-from .acoustic_zones import client_acoustic_zone_id
+from .acoustic_zones import acoustic_point
 from .acoustics import AcousticPoint
 from .client import ClientConnection
 from .protocol_models.player import BroadcastPositionPacket
@@ -95,13 +96,10 @@ class WorldRuntimeEvents:
         """Refresh geometry at a canonical position; suppress unchanged updates.
 
         `movement` names a walk or travelator step; other moves have no direction.
-        Inside an enclosure such as an elevator car, only hearing follows the
-        rider: steps and region membership wait until they leave it, then run
-        from where they boarded.
+        Region membership and hearing follow the rider in an enclosure. Physical
+        step triggers wait until they leave and use the square they boarded from.
         """
-        point = AcousticPoint(
-            client.x, client.y, client.z, client_acoustic_zone_id(client)
-        )
+        point = acoustic_point(client, self.server.incline_service)
         previous = self._positions.get(client.id)
         if previous == point:
             return
@@ -115,31 +113,37 @@ class WorldRuntimeEvents:
             previous = self._boarded.pop(client.id, previous)
         if not baseline:
             await self.server.world_events.publish(WorldEvent("movement", client.id))
-            if (
-                not enclosed
-                and previous is not None
-                and (previous.x, previous.y, previous.z) != (point.x, point.y, point.z)
-            ):
-                self.server.item_runtime.rules.stepped(
-                    client,
-                    (int(previous.x), int(previous.y), int(previous.z)),
-                    (client.x, client.y, client.z),
-                    directional=movement is not None,
-                )
-        if not enclosed:
-            await self._membership(client, notify=not baseline)
+            if not enclosed and previous is not None:
+                origin = floor(previous.x), floor(previous.y), floor(previous.z)
+                target = client.x, client.y, client.z
+                if origin != target:
+                    self.server.item_runtime.rules.stepped(
+                        client, origin, target, directional=movement is not None
+                    )
+        await self._membership(client, point, notify=not baseline)
         await self.server.proximity.move(client.id, point, notify=not baseline)
 
     async def _membership(
-        self, client: ClientConnection, *, notify: bool = True
+        self, client: ClientConnection, point: AcousticPoint, *, notify: bool = True
     ) -> None:
+        enclosed = client.acoustic_enclosure_zone_id is not None
+        boarding = self._boarded.get(client.id) if enclosed else None
+        planar_position = (
+            (floor(boarding.x), floor(boarding.y), floor(boarding.z))
+            if boarding is not None
+            else (client.x, client.y, client.z)
+        )
         transitions = self.membership.update(
             client.id,
             (
                 region.id
                 for region in self.server.region_service.at_position(
-                    client.x, client.y, client.z
+                    point.x,
+                    point.y,
+                    point.z,
+                    planar_position=planar_position,
                 )
+                if not enclosed or boarding is not None or region.startZ != region.endZ
             ),
         )
         if notify and transitions:
@@ -230,7 +234,9 @@ class WorldRuntimeEvents:
             await events.publish(WorldEvent("item_removed", packet.itemId))
         elif isinstance(packet, (RegionUpsertPacket, RegionRemovePacket)):
             for client in tuple(self._clients.values()):
-                await self._membership(client)
+                await self._membership(
+                    client, acoustic_point(client, self.server.incline_service)
+                )
         elif isinstance(packet, (StructureUpsertPacket, StructureRemovePacket)):
             wall_id = (
                 packet.structure.id

@@ -2571,9 +2571,10 @@ class ItemRuntime:
             return
         recipients = self.host.world_acoustics.item_listeners(item)
         if scope == "region":
-            x, y, z, _zone = self.get_sound_source(item)
+            source = self.host.world_acoustics.item_source_point(item)
+            spatial_position = self.host.incline_service.spatial_position
             regions = self.host.region_service.at_position
-            shared = {region.id for region in regions(x, y, z)}
+            shared = {region.id for region in regions(source.x, source.y, source.z)}
             if shared:
                 recipients = [
                     client
@@ -2583,7 +2584,7 @@ class ItemRuntime:
                     and not client.revoked
                     and not client.session_replaced
                     and shared
-                    & {region.id for region in regions(client.x, client.y, client.z)}
+                    & {region.id for region in regions(*spatial_position(client))}
                 ]
         await asyncio.gather(
             *(

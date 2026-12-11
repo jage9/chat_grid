@@ -14,7 +14,7 @@ describe('signed platform world coordinates', () => {
 
   it('accepts grid-authored names and fade distances beyond the stock editor limits', () => {
     const name = 'a'.repeat(128);
-    const region = { id: 'large', name, floorZ: 0, startX: 0, startY: 0, endX: 1, endY: 1 };
+    const region = { id: 'large', name, startZ: 0, endZ: 0, startX: 0, startY: 0, endX: 1, endY: 1 };
     expect(namedRegionSchema.parse(region)).toEqual(region);
     const ambiance = { ...region, soundId: 'rain', volume: 50, fadeDistance: 200 };
     expect(ambianceRegionSchema.parse(ambiance)).toEqual(ambiance);
@@ -26,7 +26,7 @@ describe('signed platform world coordinates', () => {
   });
 
   it('accepts named and sounding regions on negative-coordinate platforms', () => {
-    const region = { id: 'region', name: 'Studio', floorZ: -40, startX: -10, startY: -9, endX: -1, endY: -2 };
+    const region = { id: 'region', name: 'Studio', startZ: -40, endZ: -40, startX: -10, startY: -9, endX: -1, endY: -2 };
     expect(namedRegionSchema.parse(region)).toEqual(region);
     const ambiance = { ...region, soundId: 'rain', volume: 50, fadeDistance: 5 };
     expect(ambianceRegionSchema.parse(ambiance)).toEqual(ambiance);

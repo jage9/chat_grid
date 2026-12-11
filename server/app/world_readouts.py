@@ -29,45 +29,48 @@ from .protocol_models.player import (
 )
 from .protocol_models.common import CARDINAL_VECTORS
 from .protocol_models.items import ItemRemovePacket, ItemUpsertPacket, WorldItem
-from .protocol_models.spaces import Incline, NamedRegion
+from .protocol_models.spaces import Incline
 from .protocol_models.session import WelcomePacket, WorldRestoredPacket
 
 if TYPE_CHECKING:
     from .server import SignalingServer
 
 
-def _regions_at(server: SignalingServer, x: int, y: int, z: int) -> list[NamedRegion]:
-    return server.region_service.at_position(x, y, z)
-
-
 def location(
     server: SignalingServer,
-    x: int,
-    y: int,
-    z: int,
+    x: float,
+    y: float,
+    z: float,
     riding: tuple[Incline, int] | None = None,
 ) -> str:
     """Name containing regions smallest first, then the platform after coordinates.
 
-    A traveler on an incline's interior belongs to its lower floor for regions,
-    and the incline name takes the place of the platform name.
+    A traveler on an incline uses their exact step and the incline name.
     """
     surface_name: str | None
+    planar_position = None
     if riding:
         incline, progress = riding
+        planar_position = x, y, incline.lowerZ
         place_x, place_y = incline.horizontal_tenths_at(progress)
-        coords = [
-            f"{value / 10:.1f}".removesuffix(".0")
-            for value in (place_x, place_y, incline.tenths_at(progress))
-        ]
-        floor = incline.lowerZ
+        x, y, z = place_x / 10, place_y / 10, incline.tenths_at(progress) / 10
         surface_name = incline.name
     else:
-        coords = [str(x), str(y), str(z)]
-        floor = z
-        platform = server.platform_service.platform_at(x, y, z)
+        cell = int(x), int(y), int(z)
+        platform = (
+            server.platform_service.platform_at(*cell) if cell == (x, y, z) else None
+        )
         surface_name = platform.name if platform else None
-    parts = [*coords, *(region.name for region in _regions_at(server, x, y, floor))]
+    coords = [f"{value:.1f}".removesuffix(".0") for value in (x, y, z)]
+    parts = [
+        *coords,
+        *(
+            region.name
+            for region in server.region_service.at_position(
+                x, y, z, planar_position=planar_position
+            )
+        ),
+    ]
     if surface_name:
         parts.append(surface_name)
     return ", ".join(parts)
@@ -234,10 +237,13 @@ def _world_issues(server: SignalingServer) -> list[str]:
     for region in sorted(
         server.region_service.regions.values(), key=lambda r: (r.name.casefold(), r.id)
     ):
-        if region.floorZ not in elevations:
-            issues.append(
-                f"{region.name}, named region: no platform at elevation {region.floorZ}."
+        if not any(region.startZ <= z <= region.endZ for z in elevations):
+            support = (
+                f"at elevation {region.startZ}"
+                if region.startZ == region.endZ
+                else f"between elevations {region.startZ} and {region.endZ}"
             )
+            issues.append(f"{region.name}, named region: no platform {support}.")
     return [
         *issues,
         *server.elevator_service.issues(server.item_service.legacy_elevators),
@@ -288,17 +294,21 @@ def landmark_list(
     """
     editable = {row["id"] for row in builder_menu(actor.permissions or set())}
     actor_place = server.incline_service.place(actor)
+    origin = actor_place.x, actor_place.y, actor_place.tenths / 10
     rows = []
-    for kind, entity, (x, y, z) in ordered(
-        landmark_entities(server), actor.x, actor.y, actor.z
-    ):
+    for kind, entity, (x, y, z) in ordered(landmark_entities(server), *origin):
         name = landmark_name(entity)
         noun = LANDMARK_NOUNS[kind]
         parent = ""
         if isinstance(entity, DoorLandmark):
             parent = entity.wall.id
             noun = f"door in {entity.wall.title}"
-        direction = relative(actor_place, Place.square(x, y, z))
+        target = (
+            actor_place
+            if (x, y, z) == origin
+            else Place(x, y, math.floor(z), None, round(z * 10))
+        )
+        direction = relative(actor_place, target)
         place = location(server, x, y, z)
         rows.append(
             WorldReadoutEntry(
@@ -502,14 +512,18 @@ def project_arrival(
     origin_incline = previous_position[4] if crossing and previous_position else None
     current_platform = server.platform_service.platform_at(actor.x, actor.y, actor.z)
     features: dict[str, LocationArrivalEntry] = {}
-    if actor.elevator_id is None:
-        floor = actor.z if incline is None else incline.lowerZ
-        features.update(
-            {
-                f"region/{region.id}": _navigation_entry(region.name)
-                for region in _regions_at(server, actor.x, actor.y, floor)
-            }
-        )
+    features.update(
+        {
+            f"region/{region.id}": _navigation_entry(region.name)
+            for region in server.region_service.at_position(
+                here.x,
+                here.y,
+                here.tenths / 10,
+                planar_position=(actor.x, actor.y, incline.lowerZ) if incline else None,
+            )
+            if actor.elevator_id is None or region.startZ != region.endZ
+        }
+    )
     features.update(
         {
             f"item/{item.id}": LocationArrivalEntry(label=item_label(item))

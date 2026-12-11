@@ -1060,7 +1060,8 @@ function applyConfiguredPeerListenGains(): void {
 /** Applies current layer toggles to peer voice, media streams, and item emitters. */
 async function applyAudioLayerState(layers: Readonly<AudioLayerState>, isCurrent: () => boolean): Promise<void> {
   if (!layers.world) worldAudio.cleanup();
-  ambianceRuntime.update(state.world.ambiances.values(), currentListener(), layers.world && state.session.running);
+  ambianceRuntime.update(state.world.ambiances.values(), currentListener(), layers.world && state.session.running,
+    null, activeTeleport || teleportTransition.isActive() ? null : worldAcousticStore.listenerPosition);
   audio.setVoiceLayerEnabled(layers.voice);
   if (layers.voice) {
     await peerManager.resumeRemoteAudio();
@@ -1352,7 +1353,8 @@ function gameLoop(): void {
   peerTravelatorAudio.update(state.world.peers.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
   peerManager.updateVoiceAcoustics();
   audio.setListenerFacing(state.player.facingDeg);
-  ambianceRuntime.update(state.world.ambiances.values(), listenerPosition, audioLayerPreferences.isEnabled('world'), teleportAudioPreparation());
+  ambianceRuntime.update(state.world.ambiances.values(), listenerPosition, audioLayerPreferences.isEnabled('world'), teleportAudioPreparation(),
+    activeTeleport || teleportTransition.isActive() ? null : worldAcousticStore.listenerPosition);
   audio.updateSpatialAudio(peerManager.getPeers(), listenerPosition);
   audio.updateSpatialSamples(listenerPosition);
   renderer.draw(state, activeTeleport ? { ...state.player.snapshot, ...listenerPosition } : state.player.snapshot);

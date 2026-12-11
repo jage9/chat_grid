@@ -9,6 +9,7 @@ import { normalizeAcousticMix, type AcousticMix } from './acoustics';
 import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime } from './effects';
 import { freshRadioPlaybackUrl } from './mediaUrl';
 import { AudioEngine, type SpatialAudioPosition } from './audioEngine';
+import { nearestVolumePoint } from '../state/volumeGeometry';
 import type { AudioPreparation } from './teleportTransition';
 import {
   resolveSpatialMix,
@@ -19,13 +20,6 @@ const DEFAULT_VOLUME_PERCENT = 25;
 const DEFAULT_FADE_DISTANCE = 5;
 const PLAY_RETRY_DELAY_MS = 5_000;
 const PLAY_MAX_FAILURES = 3;
-
-type AmbianceBounds = {
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
-};
 
 /** Geometry and custom attenuation for one ambience/listener pair. */
 export type AmbianceSpatialResolution = {
@@ -41,53 +35,26 @@ function clampNumber(value: unknown, minimum: number, maximum: number, fallback:
   return Math.max(minimum, Math.min(maximum, numeric));
 }
 
-function getBounds(region: AmbianceRegion): AmbianceBounds | null {
-  const coordinates = [region.startX, region.startY, region.endX, region.endY];
-  if (!coordinates.every((coordinate) => Number.isFinite(coordinate))) return null;
-  return {
-    minX: Math.min(region.startX, region.endX),
-    minY: Math.min(region.startY, region.endY),
-    maxX: Math.max(region.startX, region.endX),
-    maxY: Math.max(region.startY, region.endY),
-  };
-}
-
-function clampTo(value: number, minimum: number, maximum: number): number {
-  return Math.max(minimum, Math.min(maximum, value));
-}
-
-/** Returns the closest point in an inclusive ambience rectangle. */
+/** Return the closest precise point in an inclusive ambiance volume. */
 export function getAmbianceNearestPoint(
   region: AmbianceRegion,
-  listener: Pick<SpatialAudioPosition, 'x' | 'y'>,
-): { x: number; y: number } | null {
-  const bounds = getBounds(region);
-  if (!bounds || !Number.isFinite(listener.x) || !Number.isFinite(listener.y)) return null;
-  return {
-    x: clampTo(listener.x, bounds.minX, bounds.maxX),
-    y: clampTo(listener.y, bounds.minY, bounds.maxY),
-  };
+  listener: Pick<SpatialAudioPosition, 'x' | 'y' | 'z'>,
+): { x: number; y: number; z: number } | null {
+  return nearestVolumePoint(region, listener);
 }
 
 /**
- * Resolves source position and rectangle attenuation. Every point on the
- * inclusive rectangle has full configured volume and a centered source.
+ * Resolve source position and volume attenuation. Inside the inclusive volume,
+ * the source is centered and plays at its full configured volume.
  */
 export function resolveAmbianceSpatialResolution(
   region: AmbianceRegion,
   listener: SpatialAudioPosition,
 ): AmbianceSpatialResolution | null {
   const nearest = getAmbianceNearestPoint(region, listener);
-  if (!nearest || !Number.isFinite(region.floorZ)) return null;
-  const bounds = getBounds(region);
-  if (!bounds) return null;
-
-  const inside = listener.x >= bounds.minX
-    && listener.x <= bounds.maxX
-    && listener.y >= bounds.minY
-    && listener.y <= bounds.maxY
-    && listener.z === region.floorZ;
-  const distance = Math.hypot(nearest.x - listener.x, nearest.y - listener.y, region.floorZ - listener.z);
+  if (!nearest) return null;
+  const distance = Math.hypot(nearest.x - listener.x, nearest.y - listener.y, nearest.z - listener.z);
+  const inside = distance === 0;
   const fadeDistance = clampNumber(region.fadeDistance, 0, 100, DEFAULT_FADE_DISTANCE);
   const falloff = inside
     ? 1
@@ -100,8 +67,8 @@ export function resolveAmbianceSpatialResolution(
     source: {
       x: nearest.x,
       y: nearest.y,
-      z: region.floorZ,
-      acousticZoneId: `floor:${region.floorZ}`,
+      z: nearest.z,
+      acousticZoneId: `floor:${nearest.z}`,
       acousticAnchorId: ambianceAudioId(region.id),
     },
     distance,
@@ -111,14 +78,15 @@ export function resolveAmbianceSpatialResolution(
   };
 }
 
-/** Cabin listeners approach regions vertically; outdoor listeners stay on their floor. */
+/** Keep planar legacy floor gating; volumes and cabin approaches use XYZ distance. */
 export function isAmbianceOnListenerFloor(region: AmbianceRegion, listener: SpatialAudioPosition): boolean {
-  return Number.isFinite(region.floorZ) && (region.floorZ === listener.z || listener.acousticZoneId.startsWith('elevator:'));
+  return Number.isFinite(region.startZ) && Number.isFinite(region.endZ)
+    && (region.startZ !== region.endZ || region.startZ === listener.z || listener.acousticZoneId.startsWith('elevator:'));
 }
 
-function isAmbianceAudibleAt(region: AmbianceRegion, listener: SpatialAudioPosition): boolean {
+function isAmbianceAudibleAt(region: AmbianceRegion, listener: SpatialAudioPosition, floorListener = listener): boolean {
   const resolution = resolveAmbianceSpatialResolution(region, listener);
-  return Boolean(resolution && isAmbianceOnListenerFloor(region, listener) && (resolution.inside || resolution.falloff > 0));
+  return Boolean(resolution && isAmbianceOnListenerFloor(region, floorListener) && (resolution.inside || resolution.falloff > 0));
 }
 
 type SharedMediaSource = {
@@ -153,7 +121,7 @@ type PlayFailure = {
 };
 
 /**
- * Runs looping rectangle ambience through the shared spatial renderer.
+ * Run looping volume ambiance through the shared spatial renderer.
  * Browser media elements are used for catalog sounds: the shipped set is six
  * long Ogg files, so streaming avoids retaining their roughly 120 MB decoded
  * footprint. A shared element per URL still permits overlapping regions to
@@ -193,6 +161,7 @@ export class AmbianceRuntime {
     listener: SpatialAudioPosition,
     enabled: boolean,
     preparation: AudioPreparation | null = null,
+    position: Pick<SpatialAudioPosition, 'x' | 'y' | 'z'> | null = null,
   ): void {
     if (!enabled) {
       if (this.layerEnabled) this.generation += 1;
@@ -210,12 +179,13 @@ export class AmbianceRuntime {
       return;
     }
 
+    const spatialListener = position ? { ...listener, ...position } : listener;
     const activeIds = new Set<string>();
     for (const region of ambiances) {
       if (!region || typeof region.id !== 'string') continue;
       const type = this.soundType(region.soundId);
       const prepared = preparation?.ids.has(ambianceAudioId(region.id)) ?? false;
-      if (type && prepared && !isAmbianceAudibleAt(region, listener)) {
+      if (type && prepared && !isAmbianceAudibleAt(region, spatialListener, listener)) {
         // Start a prepared destination or route region silently; spatial mixing takes over on approach.
         const output = this.ensureOutput(region, type);
         if (!output) continue;
@@ -225,7 +195,7 @@ export class AmbianceRuntime {
         void this.tryStartMedia(output.media, this.generation);
         continue;
       }
-      const resolution = resolveAmbianceSpatialResolution(region, listener);
+      const resolution = resolveAmbianceSpatialResolution(region, spatialListener);
       if (!type || !resolution || !isAmbianceOnListenerFloor(region, listener)) {
         this.cleanupOutput(region.id);
         continue;
@@ -251,7 +221,7 @@ export class AmbianceRuntime {
       const output = this.ensureOutput(region, type);
       if (!output) continue;
       output.silentUntil = undefined;
-      this.applyOutputMix(output, region, listener);
+      this.applyOutputMix(output, region, spatialListener);
       void this.tryStartMedia(output.media, this.generation);
     }
 
@@ -404,7 +374,7 @@ export class AmbianceRuntime {
   ): void {
     const resolution = resolveAmbianceSpatialResolution(region, listener);
     const audioCtx = this.audio.context;
-    if (!audioCtx || !resolution || !isAmbianceOnListenerFloor(region, listener)) return;
+    if (!audioCtx || !resolution) return;
 
     const stages = resolveEffectChain(region.effects);
     updateSourceEffects(output, audioCtx, stages);
@@ -431,7 +401,7 @@ export class AmbianceRuntime {
         })
       : null;
     // Keep resolveSpatialMix's shared direction/pan, but replace its shaped
-    // distance gain with the rectangle's squared falloff.
+    // distance gain with the volume's squared falloff.
     const mix = baseMix
       ? { ...baseMix, gain: resolution.volume * resolution.falloff * (this.soundType(region.soundId)?.volume ?? 100) / 100 }
       : null;

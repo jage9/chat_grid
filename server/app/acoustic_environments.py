@@ -92,17 +92,10 @@ def platform_environment(platform: Platform) -> EnvironmentVolume:
 
 
 def region_environment(region: NamedRegion) -> EnvironmentVolume:
-    """Describe a named rectangle using the same generic volume contract."""
+    """Describe a named region using the same bounds as membership and landmarks."""
     return EnvironmentVolume(
         f"region:{region.id}",
-        Bounds(
-            region.startX,
-            region.startY,
-            region.floorZ,
-            region.endX,
-            region.endY,
-            region.floorZ,
-        ),
+        region.bounds(),
         region.environmentPriority,
         tuple(region.effects),
     )

@@ -57,7 +57,7 @@ function editFirstRegion(controller: ReturnType<typeof createWorldBuilderControl
 describe('named region builder', () => {
   it('reads the selected property help without changing the region', () => {
     const { controller, state, send, updateStatus } = setup();
-    const region: NamedRegion = { id: 'new', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
+    const region: NamedRegion = { id: 'new', name: 'Studio', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
     state.world.upsert('regions', region);
     editFirstRegion(controller);
     controller.handleRegionActions('Space', ' ');
@@ -78,7 +78,7 @@ describe('named region builder', () => {
 
   it('announces only the canonical name once after saving a rename', () => {
     const { acknowledge, controller, state, updateStatus } = setup();
-    const region: NamedRegion = { id: 'new', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
+    const region: NamedRegion = { id: 'new', name: 'Studio', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
     state.world.upsert('regions', region);
     editFirstRegion(controller);
     controller.handleRegionActions('Enter', '');
@@ -96,10 +96,10 @@ describe('named region builder', () => {
     openRegionList(controller);
     expect(announceMenuEntry).toHaveBeenLastCalledWith('Regions', 'Add region');
     controller.handleRegionList('Space', ' ');
-    expect(updateStatus).toHaveBeenLastCalledWith('Create a one-square named region at your current position.');
+    expect(updateStatus).toHaveBeenLastCalledWith('Create a one-cell named region at your current position.');
     controller.handleRegionList('Enter', 'Enter');
     expect(send).toHaveBeenLastCalledWith({ requestId: expect.any(String), type: 'region_add' });
-    const region: NamedRegion = { id: 'new', name: 'Region', floorZ: 0, startX: 1, startY: 1, endX: 1, endY: 1 };
+    const region: NamedRegion = { id: 'new', name: 'Region', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 1, endY: 1 };
     state.world.upsert('regions', region);
     acknowledge({ ok: true, action: 'add', regionId: region.id, message: 'Added Region.' });
     expect(state.ui.mode).toBe('worldBuilderRegionActions');
@@ -116,7 +116,7 @@ describe('named region builder', () => {
 
   it('uses the projected numeric controls for typed region coordinates', () => {
     const { controller, state, send } = setup();
-    state.world.upsert('regions', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+    state.world.upsert('regions', { id: 'region', name: 'Den', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
     editFirstRegion(controller);
     controller.handleRegionActions('ArrowDown', 'ArrowDown');
     controller.handleRegionActions('Enter', 'Enter');
@@ -125,30 +125,31 @@ describe('named region builder', () => {
     expect(send.mock.lastCall![0]).toMatchObject({ type: 'region_update', field: 'startX', value: 0, expectedRevision: expect.any(String) });
   });
 
-  it('edits elevation through the region property menu', () => {
+  it('edits the lower Z boundary through the region property menu', () => {
     const { acknowledge, controller, state, send, updateStatus } = setup();
-    const region = { id: 'region', name: 'Den', floorZ: 15, startX: 1, startY: 1, endX: 2, endY: 2 };
+    const region = { id: 'region', name: 'Den', startZ: 15, endZ: 15, startX: 1, startY: 1, endX: 2, endY: 2 };
     state.world.upsert('regions', region);
     editFirstRegion(controller);
-    for (let i = 0; i < 4; i++) controller.handleRegionActions('ArrowUp', 'ArrowUp');
-    expect(updateStatus).toHaveBeenLastCalledWith('Elevation: 15');
+    const index = state.world.regions.get(region.id)!.editor!.fields.findIndex(row => row.id === 'startZ');
+    for (let i = 0; i < index; i++) controller.handleRegionActions('ArrowDown', 'ArrowDown');
+    expect(updateStatus).toHaveBeenLastCalledWith('Start Z: 15');
     controller.handleRegionActions('Space', ' ');
-    expect(updateStatus).toHaveBeenLastCalledWith(expect.stringContaining('Set the elevation where this region is announced.'));
+    expect(updateStatus).toHaveBeenLastCalledWith(expect.stringContaining('Move the lower boundary while keeping the upper boundary fixed.'));
     controller.handleRegionActions('Enter', 'Enter');
     expect(state.ui.mode).toBe('worldBuilderRegionEdit');
     expect(state.ui.nicknameInput).toBe('15');
     state.ui.nicknameInput = '-25';
     updateStatus.mockClear();
     controller.handleRegionEdit('Enter', 'Enter');
-    expect(send.mock.lastCall![0]).toMatchObject({ type: 'region_update', field: 'floorZ', value: -25, expectedRevision: expect.any(String) });
+    expect(send.mock.lastCall![0]).toMatchObject({ type: 'region_update', field: 'startZ', value: -25, expectedRevision: expect.any(String) });
     expect(state.ui.mode).toBe('worldBuilderRegionActions');
-    state.world.upsert('regions', { ...region, floorZ: -25 });
+    state.world.upsert('regions', { ...region, startZ: -25, endZ: -25 });
     acknowledge({ ok: true, action: 'update', regionId: region.id, message: '-25' });
     expect(updateStatus.mock.calls).toEqual([['-25']]);
     controller.handleRegionActions('ArrowRight', 'ArrowRight');
-    expect(send.mock.lastCall![0]).toMatchObject({ type: 'region_update', field: 'floorZ', operation: 'next' });
+    expect(send.mock.lastCall![0]).toMatchObject({ type: 'region_update', field: 'startZ', operation: 'next' });
     const previousRevision = state.world.regions.get(region.id)!.editor!.revision;
-    state.world.upsert('regions', { ...region, floorZ: -20 });
+    state.world.upsert('regions', { ...region, startZ: -20, endZ: -20 });
     acknowledge({ ok: false, action: 'update', message: 'Region changed. Review and retry.' });
     expect(send.mock.lastCall![0]).toMatchObject({ expectedRevision: previousRevision });
     expect(updateStatus).toHaveBeenLastCalledWith('Region changed. Review and retry.');
@@ -158,7 +159,7 @@ describe('named region builder', () => {
 
   it('sends a relative operation at the live region edge bound', () => {
     const { controller, state, send } = setup();
-    state.world.upsert('regions', { id: 'region', name: 'Den', floorZ: 0, startX: 2, startY: 1, endX: 2, endY: 2 });
+    state.world.upsert('regions', { id: 'region', name: 'Den', startZ: 0, endZ: 0, startX: 2, startY: 1, endX: 2, endY: 2 });
     editFirstRegion(controller);
     controller.handleRegionActions('ArrowDown', 'ArrowDown');
     controller.handleRegionActions('ArrowRight', 'ArrowRight');
@@ -168,7 +169,7 @@ describe('named region builder', () => {
 
   it('uses confirmation for removal and detects a stale selected region', () => {
     const { controller, state, send, openConfirmation } = setup();
-    const region: NamedRegion = { id: 'new', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 1, endY: 1 };
+    const region: NamedRegion = { id: 'new', name: 'Studio', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 1, endY: 1 };
     state.world.upsert('regions', region);
     editFirstRegion(controller);
     controller.handleRegionActions('KeyD', 'd');
@@ -183,8 +184,8 @@ describe('named region builder', () => {
 
   it('lists every elevation and preserves focus across a rename and editor exit', () => {
     const { announceMenuEntry, controller, state, updateStatus } = setup();
-    const lower: NamedRegion = { id: 'lower', name: 'Studio', floorZ: -2, startX: 1, startY: 1, endX: 1, endY: 1 };
-    const upper: NamedRegion = { ...lower, id: 'upper', name: 'Gallery', floorZ: 7 };
+    const lower: NamedRegion = { id: 'lower', name: 'Studio', startZ: -2, endZ: -2, startX: 1, startY: 1, endX: 1, endY: 1 };
+    const upper: NamedRegion = { ...lower, id: 'upper', name: 'Gallery', startZ: 7, endZ: 7 };
     state.world.upsert('regions', upper);
     state.world.upsert('regions', lower);
     openRegionList(controller);
@@ -193,17 +194,17 @@ describe('named region builder', () => {
     controller.handleRegionList('ArrowDown', 'ArrowDown');
     expect(updateStatus).toHaveBeenLastCalledWith('Gallery, 1, 1 to 1, 1, elevation 7');
 
-    state.world.upsert('regions', { ...upper, name: 'Atrium', floorZ: lower.floorZ });
+    state.world.upsert('regions', { ...upper, name: 'Atrium', startZ: lower.startZ });
     controller.reconcileRegions();
     controller.handleRegionList('Enter', 'Enter');
     expect(announceMenuEntry).toHaveBeenLastCalledWith('Atrium', 'Name: Atrium');
     controller.handleRegionActions('Escape', 'Escape');
-    expect(announceMenuEntry).toHaveBeenLastCalledWith('Regions', 'Atrium, 1, 1 to 1, 1, elevation -2');
+    expect(announceMenuEntry).toHaveBeenLastCalledWith('Regions', 'Atrium, 1, 1 to 1, 1, elevation -2 to 7');
   });
 
   it('returns to Add region after deleting the only region', () => {
     const { acknowledge, announceMenuEntry, controller, state, send, openConfirmation } = setup();
-    const region: NamedRegion = { id: 'new', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 1, endY: 1 };
+    const region: NamedRegion = { id: 'new', name: 'Studio', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 1, endY: 1 };
     state.world.upsert('regions', region);
     editFirstRegion(controller);
     controller.handleRegionActions('KeyD', 'd');
@@ -224,7 +225,7 @@ describe('server region descriptors', () => {
     const { controller, state, announceMenuEntry, updateStatus, send } = setup();
     const name = state.session.builderCatalog.region.find((field) => field.id === 'name')!;
     Object.assign(name, { label: 'Area title', tooltip: 'Provided by the grid.', maxLength: 3 });
-    state.world.upsert('regions', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+    state.world.upsert('regions', { id: 'region', name: 'Den', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
     editFirstRegion(controller);
     expect(announceMenuEntry).toHaveBeenLastCalledWith('Den', 'Area title: Den');
     controller.handleRegionActions('Space', ' ');
@@ -241,7 +242,7 @@ describe('server region descriptors', () => {
     const fields = state.session.builderCatalog.region;
     const edge = fields.splice(fields.findIndex((field) => field.id === 'endY'), 1)[0];
     fields.unshift(edge);
-    state.world.upsert('regions', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+    state.world.upsert('regions', { id: 'region', name: 'Den', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
     editFirstRegion(controller);
     expect(announceMenuEntry).toHaveBeenLastCalledWith('Den', 'End Y: 2');
     controller.handleRegionActions('ArrowRight', 'ArrowRight');
@@ -269,7 +270,7 @@ describe('region authoring sessions', () => {
     controller.handleRegionActionResult({ ok: true, action: 'add', requestId: add.requestId, regionId: 'region', message: 'Added' });
     expect(state.ui.mode).toBe('worldBuilder');
     expect(updateStatus).not.toHaveBeenCalled();
-    state.world.upsert('regions', { id: 'region', name: 'Den', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+    state.world.upsert('regions', { id: 'region', name: 'Den', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
     editFirstRegion(controller);
     controller.handleRegionActions('Enter', '');
     state.ui.nicknameInput = 'Studio';
@@ -290,7 +291,7 @@ describe('region authoring sessions', () => {
 
 it('lists regions nearest first, in the order taken when World Builder opens', () => {
   const t = setup();
-  const region = { floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
+  const region = { startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
   t.state.world.upsert('regions', { id: 'far', name: 'Alpha', ...region });
   t.state.world.upsert('regions', { id: 'near', name: 'Zeta', ...region });
   t.controller.open();
@@ -307,7 +308,7 @@ it('lists regions nearest first, in the order taken when World Builder opens', (
 
 it('keeps region identity across an in-place sorted list change before Enter', () => {
   const test = setup();
-  test.state.world.upsert('regions', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  test.state.world.upsert('regions', { id: 'room', name: 'Room', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
   openRegionList(test.controller); test.controller.handleRegionList('ArrowDown', 'ArrowDown');
   setBuilderOrder(['other']);
   test.state.world.upsert('regions', { ...test.state.world.regions.get('room')!, id: 'other', name: 'Other' });
@@ -318,7 +319,7 @@ it('keeps region identity across an in-place sorted list change before Enter', (
 
 it('reconciles removed region properties before interpreting an adjustment', () => {
   const test = setup();
-  test.state.world.upsert('regions', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  test.state.world.upsert('regions', { id: 'room', name: 'Room', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
   editFirstRegion(test.controller);
   const fields = test.state.world.regions.get('room')!.editor!.fields;
   fields.splice(fields.findIndex(row => row.id === 'name'), 1);
@@ -327,7 +328,7 @@ it('reconciles removed region properties before interpreting an adjustment', () 
 });
 
 it('keeps a stale region draft for informed retry against the current revision', () => {
-  const t = setup(); t.state.world.upsert('regions', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  const t = setup(); t.state.world.upsert('regions', { id: 'room', name: 'Room', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
   editFirstRegion(t.controller); t.controller.handleRegionActions('Enter', 'Enter');
   t.state.ui.nicknameInput = 'My draft'; t.controller.handleRegionEdit('Enter', 'Enter');
   const requestId = t.send.mock.lastCall![0].requestId;
@@ -340,7 +341,7 @@ it('keeps a stale region draft for informed retry against the current revision',
 });
 
 it('uses projected mobile constraints and preserves region field focus on cancel', () => {
-  const t = setup(); t.state.world.upsert('regions', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  const t = setup(); t.state.world.upsert('regions', { id: 'room', name: 'Room', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
   editFirstRegion(t.controller); t.controller.handleRegionActions('ArrowDown', 'ArrowDown'); t.controller.handleRegionActions('Enter', 'Enter');
   expect(t.controller.getRegionTextEntry()).toMatchObject({ label: 'Start X', inputMode: 'text', maxLength: 64 });
   t.controller.handleRegionEdit('Escape', 'Escape'); expect(t.updateStatus).toHaveBeenLastCalledWith('Start X: 1');
@@ -353,7 +354,7 @@ it('uses projected mobile constraints and preserves region field focus on cancel
 });
 
 it('rechecks changed region field limits and permission through the open editor', () => {
-  const t = setup(); t.state.world.upsert('regions', { id: 'room', name: 'Room', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  const t = setup(); t.state.world.upsert('regions', { id: 'room', name: 'Room', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
   editFirstRegion(t.controller); t.controller.handleRegionActions('Enter', 'Enter'); t.state.ui.nicknameInput = 'Long draft';
   t.state.world.regions.get('room')!.editor!.fields.find(row => row.id === 'name')!.maxLength = 3;
   t.controller.handleRegionEdit('Enter', 'Enter');
@@ -364,7 +365,7 @@ it('rechecks changed region field limits and permission through the open editor'
 
 it('opens region environmental effects through the shared effect editor', () => {
   const test = setup();
-  const region: NamedRegion = { id: 'effects-region', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
+  const region: NamedRegion = { id: 'effects-region', name: 'Studio', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
   test.state.world.upsert('regions', region);
   editFirstRegion(test.controller);
   const fields = test.state.world.regions.get(region.id)!.editor!.fields;
@@ -381,7 +382,7 @@ it('opens region environmental effects through the shared effect editor', () => 
 
 it('closes only the owned region effects editor when builder access is revoked', () => {
   const t = setup();
-  t.state.world.upsert('regions', { id: 'region', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
+  t.state.world.upsert('regions', { id: 'region', name: 'Studio', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 });
   editFirstRegion(t.controller);
   const fields = t.state.world.regions.get('region')!.editor!.fields;
   for (let i = 0; i < fields.findIndex(field => field.valueType === 'effects'); i++) t.controller.handleRegionActions('ArrowDown', 'ArrowDown');
@@ -398,7 +399,7 @@ it('closes only the owned region effects editor when builder access is revoked',
 
 it('adjusts region environment priority using the accepted shared feedback', () => {
   const test = setup();
-  const region: NamedRegion = { id: 'priority-region', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
+  const region: NamedRegion = { id: 'priority-region', name: 'Studio', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 };
   test.state.world.upsert('regions', region);
   editFirstRegion(test.controller);
   const fields = test.state.world.regions.get(region.id)!.editor!.fields;

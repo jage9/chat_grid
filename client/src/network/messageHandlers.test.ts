@@ -167,7 +167,7 @@ it('updates environment profiles by committed identity and preserves actor-local
   const playLocalWorldSound = vi.fn();
   const { handler } = setupRemoteMovement({ environmentProfiles, playLocalWorldSound });
   const effects = [{ effect: 'reverb', value: 50, amount: 50, bypass: false }];
-  await handler(incomingMessageSchema.parse({ type: 'region_upsert', region: { id: 'room', name: 'Room', floorZ: 0, startX: 0, startY: 0, endX: 5, endY: 5, effects, environmentPriority: 3 } }));
+  await handler(incomingMessageSchema.parse({ type: 'region_upsert', region: { id: 'room', name: 'Room', startZ: 0, endZ: 0, startX: 0, startY: 0, endX: 5, endY: 5, effects, environmentPriority: 3 } }));
   expect(environmentProfiles.get('region:room')?.effects).toEqual(effects);
   const feedback = incomingMessageSchema.parse({ ...movementSounds.step, sourceEnvironmentId: 'region:room', listenerEnvironmentId: 'region:room' });
   await handler(feedback);
@@ -525,8 +525,8 @@ describe('item property update announcements', () => {
     state.selection.openProperties('gone', []);
     state.selection.setPropertyKeys(['title']);
     state.player.occupyElevator('gone');
-    state.world.upsert('regions', { id: 'gone', name: 'Removed', floorZ: 0, startX: 0, startY: 0, endX: 0, endY: 0 });
-    await handler(incomingMessageSchema.parse({ type: 'world_restored', items: [], structures: [], ambiances: [], regions: [{ id: 'new', name: 'Studio', floorZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 }] }));
+    state.world.upsert('regions', { id: 'gone', name: 'Removed', startZ: 0, endZ: 0, startX: 0, startY: 0, endX: 0, endY: 0 });
+    await handler(incomingMessageSchema.parse({ type: 'world_restored', items: [], structures: [], ambiances: [], regions: [{ id: 'new', name: 'Studio', startZ: 0, endZ: 0, startX: 1, startY: 1, endX: 2, endY: 2 }] }));
     expect([...state.world.regions.keys()]).toEqual(['new']);
     expect(state.selection.selectedItemId).toBeNull();
     expect(state.selection.itemPropertyKeys).toEqual([]);

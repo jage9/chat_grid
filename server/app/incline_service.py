@@ -261,6 +261,15 @@ class InclineService:
         x, y = incline.horizontal_tenths_at(progress)
         return Place(x / 10, y / 10, client.z, incline.id, incline.tenths_at(progress))
 
+    def spatial_position(self, client: ClientConnection) -> tuple[float, float, float]:
+        """Return world geometry coordinates, including fractions on a climb step."""
+        if client.incline_id is None:
+            return client.x, client.y, client.z
+        position = self.place(client)
+        if position.incline_id is None:
+            return client.x, client.y, client.z
+        return position.x, position.y, position.tenths / 10
+
     def endpoint_edges(self, client: ClientConnection) -> list[tuple[int, int, int]]:
         """Return (dx, dy, floor) for each walled edge the client's square touches.
 

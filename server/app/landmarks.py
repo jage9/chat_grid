@@ -53,23 +53,23 @@ Landmark = (
     | Incline
     | Elevator
 )
-Point = tuple[int, int, int]
+Point = tuple[float, float, float]
 
 
-def _clamp(value: int, low: int, high: int) -> int:
+def _clamp(value: float, low: int, high: int) -> float:
     return max(min(low, high), min(value, max(low, high)))
 
 
-def _squared(a: Point, b: Point) -> int:
+def _squared(a: Point, b: Point) -> float:
     return sum((p - q) ** 2 for p, q in zip(a, b))
 
 
-def nearest_point(entity: Landmark, x: int, y: int, z: int) -> Point:
+def nearest_point(entity: Landmark, x: float, y: float, z: float) -> Point:
     """Return the point of the entity's own geometry nearest to x, y, z.
 
     A door is the edge it sits on. An elevator counts by its served stops (all stops when every one is
     bypassed), an incline by its climb steps, a wall by its run of squares
-    and anything else by its rectangle.
+    and a region or ambiance by its full volume.
     """
     here = (x, y, z)
     if isinstance(entity, DoorLandmark):
@@ -85,6 +85,8 @@ def nearest_point(entity: Landmark, x: int, y: int, z: int) -> Point:
             (*entity.xy_at(p), entity.z_at(p)) for p in range(entity.travelSteps + 1)
         )
         return min(steps, key=lambda p: _squared(p, here))
+    if isinstance(entity, (NamedRegion, AmbianceRegion)):
+        return entity.bounds().nearest_point(x, y, z)
     if isinstance(entity, WallStructure):
         end = entity.length - 1
         if entity.orientation == "horizontal":
@@ -114,7 +116,7 @@ def landmark_name(entity: Landmark) -> str:
 
 
 def ordered(
-    entities: Iterable[tuple[LandmarkKind, Landmark]], x: int, y: int, z: int
+    entities: Iterable[tuple[LandmarkKind, Landmark]], x: float, y: float, z: float
 ) -> list[tuple[LandmarkKind, Landmark, Point]]:
     """Order landmarks nearest first, then by name, kind and id for ties."""
     rows = [(kind, e, nearest_point(e, x, y, z)) for kind, e in entities]

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .acoustic_zones import client_acoustic_zone_id
+from .acoustic_zones import acoustic_point
 from .acoustic_environments import ENVIRONMENT_EVENTS
 from .acoustics import AcousticEvaluator, AcousticPlan, AcousticPoint
 from .client import ClientConnection
@@ -29,11 +29,6 @@ from .protocol_models.audio import (
 
 if TYPE_CHECKING:
     from .server import SignalingServer
-
-
-def acoustic_point(client: ClientConnection) -> AcousticPoint:
-    """Resolve a connected microphone or listener to its canonical acoustic placement."""
-    return AcousticPoint(client.x, client.y, client.z, client_acoustic_zone_id(client))
 
 
 @dataclass
@@ -71,15 +66,16 @@ class VoiceAcoustics:
 
     def _index_peer(self, peer: ClientConnection) -> None:
         radius = self.server.hearing_radius
+        x, y, z = self.server.incline_service.spatial_position(peer)
         self._volumes.upsert(
             peer.id,
             Bounds(
-                peer.x - radius,
-                peer.y - radius,
-                peer.z - radius,
-                peer.x + radius,
-                peer.y + radius,
-                peer.z + radius,
+                x - radius,
+                y - radius,
+                z - radius,
+                x + radius,
+                y + radius,
+                z + radius,
             ),
         )
 
@@ -93,11 +89,13 @@ class VoiceAcoustics:
                 self._paths.pop(owner)
 
     def _prune_moved_peer(self, peer: ClientConnection) -> None:
-        point = acoustic_point(peer)
+        point = acoustic_point(peer, self.server.incline_service)
         for identity in tuple(self._paths.get(peer.id, ())):
             other = self._peers.get(identity)
             if other is None or not AcousticEvaluator.in_hearing_range(
-                point, acoustic_point(other), self.server.hearing_radius
+                point,
+                acoustic_point(other, self.server.incline_service),
+                self.server.hearing_radius,
             ):
                 self._remove_path(peer.id, identity)
 
@@ -164,7 +162,10 @@ class VoiceAcoustics:
         evaluator: AcousticEvaluator,
     ) -> _Path | None:
         left, right = sorted((first, second), key=lambda client: client.id)
-        points = (acoustic_point(left), acoustic_point(right))
+        points = (
+            acoustic_point(left, self.server.incline_service),
+            acoustic_point(right, self.server.incline_service),
+        )
         if not evaluator.in_hearing_range(
             points[0], points[1], self.server.hearing_radius
         ):
@@ -186,7 +187,9 @@ class VoiceAcoustics:
         allowed: list[str] = []
         can_publish = self.server._client_has_permission(listener, "voice.send")
         elapsed = max(0, self.server.item_service.now_ms() - self._sampled_at)
-        for identity in sorted(self._volumes.at(listener.x, listener.y, listener.z)):
+        for identity in sorted(
+            self._volumes.at(*self.server.incline_service.spatial_position(listener))
+        ):
             peer = self._peers[identity]
             if peer.id == listener.id or not self._active(peer):
                 continue
@@ -216,10 +219,10 @@ class VoiceAcoustics:
                 VoiceAcousticSource(
                     id=peer.id,
                     sourceEnvironmentId=self.server.world_acoustics.environment_id(
-                        acoustic_point(peer)
+                        acoustic_point(peer, self.server.incline_service)
                     ),
                     listenerEnvironmentId=self.server.world_acoustics.environment_id(
-                        acoustic_point(listener)
+                        acoustic_point(listener, self.server.incline_service)
                     ),
                     gain=path.plan.walls.gain,
                     lowpassHz=path.plan.walls.lowpass_hz,

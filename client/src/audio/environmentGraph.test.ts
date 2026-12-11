@@ -535,7 +535,7 @@ it('detaches only the failed ambiance effect route from its shared media', () =>
   const runtime = new AmbianceRuntime(audio, () => ({ gain: 1, lowpassHz: 20_000 }),
     () => ({ id: 'water', title: 'Water', url: '/water.ogg', kind: 'recording' }));
   const region: AmbianceRegion = { id: 'water', name: 'Water', soundId: 'water',
-    startX: 0, startY: 0, endX: 1, endY: 1, floorZ: 0, fadeDistance: 5, volume: 50 };
+    startX: 0, startY: 0, endX: 1, endY: 1, startZ: 0, endZ: 0, fadeDistance: 5, volume: 50 };
   runtime.update([region], listener, true);
   const input = sources[0];
   const edges = [...input.connections];

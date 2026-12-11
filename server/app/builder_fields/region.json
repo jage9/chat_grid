@@ -2,7 +2,7 @@
   {
     "id": "add",
     "label": "Add region",
-    "tooltip": "Create a one-square named region at your current position.",
+    "tooltip": "Create a one-cell named region at your current position.",
     "context": "list"
   },
   {
@@ -39,6 +39,18 @@
     }
   },
   {
+    "id": "startZ",
+    "label": "Start Z",
+    "tooltip": "Move the lower boundary while keeping the upper boundary fixed.",
+    "valueType": "number",
+    "range": {
+      "min": -1000000,
+      "max": 1000000,
+      "step": 1,
+      "anchor": 0
+    }
+  },
+  {
     "id": "endX",
     "label": "End X",
     "tooltip": "Move the east boundary while keeping the west boundary fixed.",
@@ -54,6 +66,18 @@
     "id": "endY",
     "label": "End Y",
     "tooltip": "Move the north boundary while keeping the south boundary fixed.",
+    "valueType": "number",
+    "range": {
+      "min": -1000000,
+      "max": 1000000,
+      "step": 1,
+      "anchor": 0
+    }
+  },
+  {
+    "id": "endZ",
+    "label": "End Z",
+    "tooltip": "Move the upper boundary while keeping the lower boundary fixed.",
     "valueType": "number",
     "range": {
       "min": -1000000,
@@ -87,9 +111,9 @@
     }
   },
   {
-    "id": "floorZ",
-    "label": "Elevation",
-    "tooltip": "Set the elevation where this region is announced.",
+    "id": "slideZ",
+    "label": "Slide Z",
+    "tooltip": "Move the whole region up or down while preserving its height.",
     "valueType": "number",
     "range": {
       "min": -1000000,

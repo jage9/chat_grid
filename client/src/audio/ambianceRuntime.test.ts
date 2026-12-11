@@ -113,7 +113,7 @@ function region(overrides: Partial<AmbianceRegion> = {}): AmbianceRegion {
     id: 'region-a',
     name: 'Water',
     soundId: 'water',
-    floorZ: 0,
+    startZ: 0, endZ: 0,
     startX: 2,
     startY: 2,
     endX: 4,
@@ -139,6 +139,17 @@ function makeAudio(context: FakeAudioContext): AudioEngine {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('ambiance rectangle geometry', () => {
+  it('clamps all three volume axes and fades above and below fractional heights', () => {
+    const volume = region({ startZ: -2, endZ: 8 });
+    const inside = listener({ z: 3.5 });
+    expect(resolveAmbianceSpatialResolution(volume, inside)).toMatchObject({ inside: true, distance: 0, falloff: 1, source: { x: 3, y: 3, z: 3.5 } });
+    for (const z of [-3.5, 9.5]) {
+      const outside = listener({ z });
+      expect(isAmbianceOnListenerFloor(volume, outside)).toBe(true);
+      expect(resolveAmbianceSpatialResolution(volume, outside)).toMatchObject({ inside: false, distance: 1.5, falloff: 0.390625 });
+    }
+    expect(getAmbianceNearestPoint(volume, listener({ x: 7, y: 1, z: 9.5 }))).toEqual({ x: 4, y: 2, z: 8 });
+  });
   it('lets cabin listeners approach a region vertically within its fade distance', () => {
     const water = region();
     for (const z of [-2, 2]) {
@@ -169,7 +180,7 @@ describe('ambiance rectangle geometry', () => {
     const item = region({ startX: 10, startY: 10, endX: 14, endY: 14, fadeDistance: 4 });
     const resolved = resolveAmbianceSpatialResolution(item, listener({ x: 8, y: 12 }))!;
 
-    expect(getAmbianceNearestPoint(item, listener({ x: 8, y: 12 }))).toEqual({ x: 10, y: 12 });
+    expect(getAmbianceNearestPoint(item, listener({ x: 8, y: 12 }))).toEqual({ x: 10, y: 12, z: 0 });
     expect(resolved.distance).toBe(2);
     expect(resolved.falloff).toBe(0.25);
     expect(resolved.source.x).toBe(10);
@@ -184,6 +195,38 @@ describe('ambiance rectangle geometry', () => {
 });
 
 describe('AmbianceRuntime', () => {
+  it('uses the authoritative fractional incline pose while planar gating keeps the player floor', () => {
+    const context = new FakeAudioContext();
+    installMedia();
+    const acoustic = vi.fn(() => ({ gain: 1, lowpassHz: 20_000 }));
+    const runtime = new AmbianceRuntime(makeAudio(context), acoustic);
+    runtime.setTypes([{ id: 'water', title: 'Water', url: '/sounds/water.ogg' }]);
+    runtime.update([region()], listener(), true, null, { x: 2.5, y: 3, z: 0.5 });
+    expect(acoustic).toHaveBeenLastCalledWith(expect.objectContaining({ x: 2.5, z: 0 }), expect.objectContaining({ x: 2.5, z: 0.5 }));
+    expect((context.gains[0] as unknown as { gain: FakeParam }).gain.value).toBeCloseTo(0.3828125);
+    runtime.cleanup();
+  });
+  it('keeps one source and playhead across vertical movement and volume edits while honoring the acoustic plan', async () => {
+    const context = new FakeAudioContext();
+    const media = installMedia().media;
+    const acoustic = vi.fn(() => ({ gain: 1, lowpassHz: 20_000 }));
+    const runtime = new AmbianceRuntime(makeAudio(context), acoustic);
+    runtime.setTypes([{ id: 'water', title: 'Water', url: '/sounds/water.ogg' }]);
+    const volume = region({ startZ: 0, endZ: 40 });
+    runtime.update([volume], listener(), true);
+    await Promise.resolve();
+    for (const z of [5.5, 20, 40]) runtime.update([volume], listener({ z }), true);
+    runtime.update([{ ...volume, endZ: 45 }], listener({ z: 44.5 }), true);
+    expect(media).toHaveLength(1);
+    expect(media[0].play).toHaveBeenCalledOnce();
+    expect(media[0].pause).not.toHaveBeenCalled();
+    expect(context.panners).toHaveLength(1);
+    expect(acoustic).toHaveBeenLastCalledWith(expect.objectContaining({ z: 44.5, acousticAnchorId: 'ambiance:region-a' }), expect.objectContaining({ z: 44.5 }));
+    acoustic.mockReturnValue({ gain: 0, lowpassHz: 20 });
+    runtime.update([volume], listener({ z: 20 }), true);
+    expect((context.gains[0] as unknown as { gain: FakeParam }).gain.value).toBe(0);
+    runtime.cleanup();
+  });
   it('smooths movement and fades to silence before releasing an out-of-range loop', () => {
     const context = new FakeAudioContext();
     const media = installMedia().media;

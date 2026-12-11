@@ -169,7 +169,8 @@ def test_regions_validate_geometry_and_persist_missing_assets(tmp_path: Path) ->
         name="Rainy",
         volume=0,
         fade_distance=100,
-        floor_z=-25,
+        start_z=-25,
+        end_z=-25,
     )
     service.save_state()
 
@@ -180,7 +181,7 @@ def test_regions_validate_geometry_and_persist_missing_assets(tmp_path: Path) ->
         sounds_dir=tmp_path / "ambiances",
     )
     assert reloaded.ambiances[region.id] == updated
-    assert reloaded.ambiances[region.id].floorZ == -25
+    assert reloaded.ambiances[region.id].startZ == -25
 
     with pytest.raises(AmbianceError, match="Unknown ambiance sound"):
         reloaded.update_ambiance(region.id, sound_id="missing")
@@ -244,7 +245,7 @@ async def test_packet_mutations_require_permission_and_publish_before_result(
     editor_packets = transport.packets_to(editor)
     assert editor_packets.index(upsert) < editor_packets.index(result)
     assert result.ok is True
-    assert upsert.ambiance.floorZ == 15
+    assert upsert.ambiance.startZ == 15
     assert 15 not in server.platform_service.elevations
     region_id = upsert.ambiance.id
 
@@ -259,7 +260,7 @@ async def test_packet_mutations_require_permission_and_publish_before_result(
         ("endX", 3),
         ("slideY", 3),
         ("volume", 50),
-        ("floorZ", -25),
+        ("startZ", -25),
     ]:
         transport.clear()
         entity = server.ambiance_service.ambiances[region_id]
@@ -285,7 +286,7 @@ async def test_packet_mutations_require_permission_and_publish_before_result(
         assert transport.packets_of_type(denied, AmbianceUpsertPacket)
     entity = server.ambiance_service.ambiances[region_id]
     assert (entity.startY, entity.endY) == (3, 3)
-    assert entity.floorZ == -25
+    assert entity.startZ == -25
 
     await server._handle_message(
         editor,
@@ -296,7 +297,7 @@ async def test_packet_mutations_require_permission_and_publish_before_result(
                 action="set",
                 targetId=region_id,
                 requestId="stale-elevation",
-                field="floorZ",
+                field="startZ",
                 operation="next",
                 expectedRevision=revision(upsert.ambiance),
             )
@@ -305,7 +306,7 @@ async def test_packet_mutations_require_permission_and_publish_before_result(
     stale = transport.last_packet_of_type(editor, BuilderAuthoringResultPacket)
     assert not stale.ok and stale.requestId == "stale-elevation"
     assert stale.fields is not None
-    assert next(row["value"] for row in stale.fields if row["id"] == "floorZ") == -25
+    assert next(row["value"] for row in stale.fields if row["id"] == "startZ") == -25
     assert server.ambiance_service.ambiances[region_id] == entity
 
     transport.clear()

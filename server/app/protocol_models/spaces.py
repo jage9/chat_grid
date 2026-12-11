@@ -14,6 +14,7 @@ from pydantic import (
     model_validator,
 )
 from .audio import EffectStage, ElevatorAcousticPhase
+from ..spatial_volumes import Bounds
 from .common import (
     Action,
     BuilderProjection,
@@ -108,33 +109,73 @@ class WallStructure(BaseModel):
     doorActions: list[Action] | None = None
 
 
-class AmbianceRegion(BaseModel):
-    """Server-owned inclusive rectangle carrying one looping sound source."""
+class RegionVolume(BaseModel):
+    """Canonical inclusive signed bounds shared by named and sounding volumes."""
+
+    startX: WorldCoordinate
+    startY: WorldCoordinate
+    startZ: WorldCoordinate
+    endX: WorldCoordinate
+    endY: WorldCoordinate
+    endZ: WorldCoordinate
+
+    @model_validator(mode="after")
+    def ordered_bounds(self) -> RegionVolume:
+        """Reject reversed bounds before authoring, indexing or publication."""
+        if (
+            self.startX > self.endX
+            or self.startY > self.endY
+            or self.startZ > self.endZ
+        ):
+            raise ValueError("Region must have a positive area and ordered elevations.")
+        return self
+
+    def bounds(self) -> Bounds:
+        """Return the exact inclusive volume used by membership and acoustic queries."""
+        return Bounds(
+            self.startX, self.startY, self.startZ, self.endX, self.endY, self.endZ
+        )
+
+
+def migrate_saved_region_bounds(entry: object) -> object:
+    """Translate legacy saved planes only at an explicit dataset restore boundary."""
+    if (
+        not isinstance(entry, dict)
+        or "floorZ" not in entry
+        or "startZ" in entry
+        or "endZ" in entry
+    ):
+        return entry
+    values = dict(entry)
+    elevation = values.pop("floorZ")
+    values.update(startZ=elevation, endZ=elevation)
+    for axis in ("X", "Y"):
+        start, end = "start" + axis, "end" + axis
+        if type(values.get(start)) is int and type(values.get(end)) is int:
+            values[start], values[end] = (
+                min(values[start], values[end]),
+                max(values[start], values[end]),
+            )
+    return values
+
+
+class AmbianceRegion(RegionVolume):
+    """Server-owned inclusive volume carrying one looping sound source."""
 
     id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=100)
     soundId: str = Field(min_length=1, max_length=128)
-    floorZ: WorldCoordinate
-    startX: WorldCoordinate
-    startY: WorldCoordinate
-    endX: WorldCoordinate
-    endY: WorldCoordinate
     volume: StrictInt = Field(default=25, ge=0, le=100)
     fadeDistance: FiniteFloat = Field(default=5.0, ge=0.0, le=100.0)
     effects: list[EffectStage] = Field(default_factory=list, max_length=12)
     listEntry: Action | None = None
 
 
-class NamedRegion(BaseModel):
-    """Server-owned inclusive rectangle describing a named place."""
+class NamedRegion(RegionVolume):
+    """Server-owned inclusive volume describing a named place."""
 
     id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=100)
-    floorZ: WorldCoordinate
-    startX: WorldCoordinate
-    startY: WorldCoordinate
-    endX: WorldCoordinate
-    endY: WorldCoordinate
     editor: BuilderProjection | None = None
     effects: list[EffectStage] = Field(default_factory=list, max_length=12)
     environmentPriority: StrictInt = Field(default=0, ge=-1000, le=1000)

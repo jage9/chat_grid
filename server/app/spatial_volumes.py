@@ -50,6 +50,14 @@ class Bounds:
             or self.min_z > other.max_z
         )
 
+    def nearest_point(self, x: float, y: float, z: float) -> tuple[float, float, float]:
+        """Clamp each coordinate to the nearest point in this inclusive volume."""
+        return (
+            max(self.min_x, min(self.max_x, x)),
+            max(self.min_y, min(self.max_y, y)),
+            max(self.min_z, min(self.max_z, z)),
+        )
+
 
 class SpatialVolumes(Generic[Key]):
     """Index each volume in at most eight cells, regardless of its world span.

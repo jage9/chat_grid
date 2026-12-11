@@ -70,13 +70,8 @@ class WorldAudioSource:
 
     def point(self, listener: AcousticPoint) -> AcousticPoint:
         """Match the browser's nearest point in the source's box."""
-        z = max(self.bounds.min_z, min(self.bounds.max_z, listener.z))
-        return AcousticPoint(
-            max(self.bounds.min_x, min(self.bounds.max_x, listener.x)),
-            max(self.bounds.min_y, min(self.bounds.max_y, listener.y)),
-            z,
-            self.zone_id or f"floor:{z:g}",
-        )
+        x, y, z = self.bounds.nearest_point(listener.x, listener.y, listener.z)
+        return AcousticPoint(x, y, z, self.zone_id or f"floor:{z:g}")
 
     def admission_point(self, listener: AcousticPoint) -> AcousticPoint | None:
         """Admit by spherical range, independently of current wall/cabin transmission."""
@@ -171,20 +166,12 @@ def elevator_sources(
 
 
 def ambiance_source(region: AmbianceRegion) -> WorldAudioSource:
-    """Represent a rectangle as one listener-relative anchor with fade reach."""
+    """Represent one volume as one listener-relative anchor with fade reach."""
     return WorldAudioSource(
         ambiance_source_id(region.id),
         region.id,
-        Bounds(
-            min(region.startX, region.endX),
-            min(region.startY, region.endY),
-            region.floorZ,
-            max(region.startX, region.endX),
-            max(region.startY, region.endY),
-            region.floorZ,
-        ),
+        region.bounds(),
         region.fadeDistance,
-        zone_id=f"floor:{region.floorZ}",
     )
 
 

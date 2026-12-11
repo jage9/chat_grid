@@ -13,7 +13,11 @@ from urllib.parse import quote
 from pydantic import ValidationError
 
 from .client import ClientConnection
-from .protocol_models.spaces import AmbianceRegion, AmbianceType
+from .protocol_models.spaces import (
+    AmbianceRegion,
+    AmbianceType,
+    migrate_saved_region_bounds,
+)
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
@@ -106,7 +110,7 @@ def discover_ambiance_types(sounds_dir: Path) -> list[AmbianceType]:
 
 
 class AmbianceService:
-    """Own inclusive ambiance rectangles and their discovered sound catalog."""
+    """Own inclusive ambiance volumes and their discovered sound catalog."""
 
     def __init__(
         self,
@@ -149,7 +153,8 @@ class AmbianceService:
             id=str(uuid.uuid4()),
             name="Ambiance",
             soundId=first_type.id,
-            floorZ=client.z,
+            startZ=client.z,
+            endZ=client.z,
             startX=client.x,
             startY=client.y,
             endX=client.x,
@@ -167,13 +172,15 @@ class AmbianceService:
         sound_id: str | None = None,
         volume: int | None = None,
         fade_distance: float | None = None,
-        floor_z: int | None = None,
+        start_z: int | None = None,
+        end_z: int | None = None,
     ) -> AmbianceRegion:
         """Replace supplied editable properties while preserving horizontal bounds."""
 
         current = self._get(ambiance_id)
         if all(
-            value is None for value in (name, sound_id, volume, fade_distance, floor_z)
+            value is None
+            for value in (name, sound_id, volume, fade_distance, start_z, end_z)
         ):
             raise AmbianceError("No ambiance property was supplied.")
         values = current.model_dump()
@@ -185,8 +192,10 @@ class AmbianceService:
             values["volume"] = volume
         if fade_distance is not None:
             values["fadeDistance"] = fade_distance
-        if floor_z is not None:
-            values["floorZ"] = floor_z
+        if start_z is not None:
+            values["startZ"] = start_z
+        if end_z is not None:
+            values["endZ"] = end_z
         updated = self._validated_replacement(
             values,
             require_known_sound=sound_id is not None,
@@ -204,7 +213,7 @@ class AmbianceService:
         """Move one rectangle edge by one cell and validate the result."""
 
         current = self._get(ambiance_id)
-        if edge not in {"west", "east", "south", "north"}:
+        if edge not in {"west", "east", "south", "north", "bottom", "top"}:
             raise AmbianceError("Unknown ambiance edge.")
         if delta not in {-1, 1}:
             raise AmbianceError("Ambiance resize delta must be -1 or 1.")
@@ -213,6 +222,8 @@ class AmbianceService:
             "east": "endX",
             "south": "startY",
             "north": "endY",
+            "bottom": "startZ",
+            "top": "endZ",
         }[edge]
         return self.set_ambiance_edge(
             ambiance_id, edge=edge, coordinate=getattr(current, coordinate) + delta
@@ -228,6 +239,8 @@ class AmbianceService:
             "east": "endX",
             "south": "startY",
             "north": "endY",
+            "bottom": "startZ",
+            "top": "endZ",
         }.get(edge)
         if key is None:
             raise AmbianceError("Unknown ambiance edge.")
@@ -244,7 +257,9 @@ class AmbianceService:
         if delta not in {-1, 1}:
             raise AmbianceError("Ambiance slide delta must be -1 or 1.")
         current = self._get(ambiance_id)
-        coordinate = current.startX if axis == "x" else current.startY
+        if axis not in {"x", "y", "z"}:
+            raise AmbianceError("Unknown ambiance slide axis.")
+        coordinate = getattr(current, "start" + axis.upper())
         return self.slide_ambiance_to(
             ambiance_id, axis=axis, coordinate=coordinate + delta
         )
@@ -254,10 +269,10 @@ class AmbianceService:
     ) -> AmbianceRegion:
         """Translate a rectangle to an absolute origin without partial intermediate edits."""
         current = self._get(ambiance_id)
-        if axis not in {"x", "y"}:
+        if axis not in {"x", "y", "z"}:
             raise AmbianceError("Unknown ambiance slide axis.")
-        start = "startX" if axis == "x" else "startY"
-        end = "endX" if axis == "x" else "endY"
+        start = "start" + axis.upper()
+        end = "end" + axis.upper()
         values = current.model_dump()
         delta = coordinate - values[start]
         values[start] += delta
@@ -288,7 +303,7 @@ class AmbianceService:
             raise AmbianceError("Ambiance state must be a list.")
         loaded: dict[str, AmbianceRegion] = {}
         for entry in raw:
-            region = AmbianceRegion.model_validate(entry)
+            region = AmbianceRegion.model_validate(migrate_saved_region_bounds(entry))
             self._validate_region(region)
             if region.id in loaded:
                 raise AmbianceError(f"Duplicate ambiance id: {region.id}")

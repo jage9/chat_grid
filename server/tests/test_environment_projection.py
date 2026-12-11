@@ -22,7 +22,8 @@ def region(identity="room", start=0, end=5, priority=1):
     return NamedRegion(
         id=identity,
         name=identity,
-        floorZ=0,
+        startZ=0,
+        endZ=0,
         startX=start,
         startY=0,
         endX=end,

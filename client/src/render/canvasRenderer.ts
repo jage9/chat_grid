@@ -3,6 +3,7 @@ import markers from './itemMarkers.json';
 import { GRID_SIZE, type GameState, type PeerState, type WorldItem } from '../state/gameState';
 import { hasItemBounds, itemBounds, isItemOnFloor } from '../items/itemGeometry';
 import type { Player } from '../state/playerState';
+import { isVolumeOnFloor } from '../state/volumeGeometry';
 
 const itemMarkers = new Map(Object.entries(markers));
 const inclineVectors = { north: [0, 1], east: [1, 0], south: [0, -1], west: [-1, 0] } as const;
@@ -96,9 +97,17 @@ export class CanvasRenderer {
         (span.endX - span.startX + 1) * this.squarePixelSize,
         (span.endY - span.startY + 1) * this.squarePixelSize);
     }
+    ctx.fillStyle = 'rgba(99, 102, 241, 0.1)';
+    for (const region of state.world.regions.values()) {
+      if (!isVolumeOnFloor(region, player.z)) continue;
+      ctx.fillRect(region.startX * this.squarePixelSize,
+        this.canvas.height - (region.endY + 1) * this.squarePixelSize,
+        (region.endX - region.startX + 1) * this.squarePixelSize,
+        (region.endY - region.startY + 1) * this.squarePixelSize);
+    }
     ctx.fillStyle = 'rgba(45, 212, 191, 0.12)';
     for (const ambiance of state.world.ambiances.values()) {
-      if (ambiance.floorZ !== player.z) continue;
+      if (!isVolumeOnFloor(ambiance, player.z)) continue;
       ctx.fillRect(
         ambiance.startX * this.squarePixelSize,
         this.canvas.height - (ambiance.endY + 1) * this.squarePixelSize,
