@@ -5,6 +5,13 @@ from pathlib import Path
 from app.version import ReleaseVersions, describe_release, load_release_versions
 
 
+def test_shipped_client_floor_includes_contents():
+    release = load_release_versions()
+    minimum = tuple(map(int, release.min_client.split(".")))
+    published = tuple(map(int, release.client.split(".")))
+    assert (0, 3, 125) <= minimum <= published
+
+
 def test_version_file_values_and_fallbacks(tmp_path: Path):
     source = tmp_path / "version.js"
     source.write_text(
