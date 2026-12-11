@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { login, status, watch, test } from './grid';
+import { login, pressUntil, status, watch, test } from './grid';
 
 test('R reads the nearest landmark, Shift+R lists them and Edit opens World Builder on one', async ({ page }) => {
   const app = await watch(page);
@@ -35,4 +35,21 @@ test('R reads the nearest landmark, Shift+R lists them and Edit opens World Buil
   await expect(status(page)).toContainText(`Platforms. ${first.label}`);
   for (let i = 0; i < 2; i++) await page.keyboard.press('Escape');
   await expect(page.locator('#gameCanvas')).toBeFocused();
+});
+
+test('opens the grid-authored World issues report and returns to its row', async ({ page }) => {
+  const app = await watch(page);
+  await login(page, 'helper');
+  await page.keyboard.press('Shift+W');
+  await pressUntil(page, 'w', 'World issues');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => app.sent('context_action').at(-1)).toMatchObject({
+    targetKind: 'builder', targetId: 'worldIssues', action: { id: 'builder.world-issues' },
+  });
+  const request = app.sent('context_action').at(-1);
+  await expect.poll(() => app.received('context_action_result').find(packet => packet.requestId === request?.requestId))
+    .toMatchObject({ ok: true, readout: { title: 'World issues' } });
+  await expect(status(page)).toContainText('World issues.');
+  await page.keyboard.press('Escape');
+  await expect(status(page)).toHaveText('World Builder. World issues.');
 });

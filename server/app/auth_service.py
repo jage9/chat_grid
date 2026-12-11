@@ -350,8 +350,6 @@ class AuthService:
                 "id": int(row["id"]),
                 "name": str(row["name"]),
                 "isSystem": bool(int(row["is_system"])),
-                "deleteAction": self.role_delete_action(str(row["name"])),
-                "permissionEditDenial": self.permission_edit_denial(str(row["name"])),
                 "userCount": int(row["user_count"]),
                 "permissions": sorted(
                     list(permissions_by_role.get(int(row["id"]), set()))

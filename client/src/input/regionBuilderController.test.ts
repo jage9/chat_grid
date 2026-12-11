@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createInitialState, type NamedRegion } from '../state/gameState';
 import { projectFixture } from './rectangleProjection.fixture';
 import { createWorldBuilderController } from './worldBuilderController';
-import access from './builderAccess.fixture.json';
+import access from './builderAccess.fixture';
 
 function setup() {
   const state = createInitialState();

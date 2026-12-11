@@ -1,4 +1,5 @@
 import { createMenuCursor } from './menuCursor';
+import { dispatchBuilderAction } from './builderAction';
 import { createFieldEditorSession } from './fieldEditorSession';
 import type { EffectEditorLease } from './effectEditor';
 import { createAuthoringRequests } from './authoringRequests';
@@ -146,11 +147,17 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     else if (control.type === 'cancel') { reset(); back(); deps.cancel(); }
     else if (control.type === 'select') {
       if (requests.pending) return;
-      if (rows[navigation.index].id === 'add') {
+      const selected = rows[navigation.index] as BuilderField;
+      if (selected.id === 'add') {
+        let workflow = '';
+        dispatchBuilderAction(selected.executor, '', deps, {
+          'builder.add': () => { workflow = 'add'; },
+        });
+        if (workflow !== 'add') return;
         deps.send({ type: 'platform_new', requestId: beginRequest('add') });
         return;
       } else {
-        selectedId = rows[navigation.index].id;
+        selectedId = selected.id;
         if (!editRows().length) { deps.updateStatus('Platform editor unavailable. Reconnect to update this grid.'); return; }
       }
       navigation.reset();
@@ -236,7 +243,19 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     else if (control.type === 'select') {
       if (requests.pending) return;
       const selectedRow = editRows()[navigation.index];
-      if (selectedRow?.valueType === 'effects') {
+      let workflow = '';
+      if (selectedRow?.executor) {
+        dispatchBuilderAction(selectedRow.executor, selectedId ?? '', deps, {
+          'builder.effects': () => { workflow = 'effects'; },
+          'builder.create': () => { workflow = 'create'; },
+          'builder.delete': () => { workflow = 'delete'; },
+        });
+        if (!workflow) return;
+      } else if (selectedRow?.context === 'existing' || selectedRow?.valueType === 'action') {
+        dispatchBuilderAction(undefined, selectedId ?? '', deps, {});
+        return;
+      }
+      if (workflow === 'effects' || selectedRow?.valueType === 'effects') {
         const id = selectedId;
         const openEffects = deps.openEnvironmentEffects;
         if (id && openEffects) {
@@ -294,11 +313,13 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
           submitted: () => { deps.state.ui.mode = 'worldBuilderPlatformActions'; if (draft) fieldEditor.accepted(); },
           cancel: () => { deps.state.ui.mode = 'worldBuilderPlatformActions'; navigation.reconcile(entries()); deps.updateStatus(entries()[navigation.index]?.label ?? 'No properties available.'); },
         });
-      } else if (draft) {
+      } else if (workflow === 'create' || (draft && !selectedRow?.executor)) {
+        if (!draft) return;
         const requestId = beginRequest('add');
         deps.send({ type: 'platform_add', ...draft, requestId });
-      } else if (selectedId) {
+      } else if (workflow === 'delete') {
         const id = selectedId;
+        if (!id) return;
         const revision = deps.state.world.platforms.get(id)?.editor?.revision;
         if (!revision) return;
         const confirmationSession = requests.session;

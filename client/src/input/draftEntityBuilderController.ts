@@ -1,4 +1,5 @@
 import { fieldRegistry } from './fieldRegistry';
+import { dispatchBuilderAction } from './builderAction';
 import { createFieldEditorSession } from './fieldEditorSession';
 import { createAuthoringRequests } from './authoringRequests';
 import { compareBuilderEntities } from './builderSort';
@@ -133,7 +134,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     const rows = entries(); navigation.reconcile(rows);
     const entry = rows[navigation.index];
     // Create and Delete are actions; a saved-only field such as Stops is still a property.
-    return entry && (!entry.context || entry.valueType) ? entry.id : undefined;
+    return entry && entry.valueType !== 'action' && (!entry.context || entry.valueType) ? entry.id : undefined;
   }
 
   function textLimit(): number { return fieldEditor.maxLength(); }
@@ -265,7 +266,15 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
     else if (control.type === 'cancel') { reset(); back(); deps.cancel(); }
     else if (control.type === 'select') {
       if (requests.pending) return;
-      selectedId = rows[navigation.index].id === 'add' ? null : rows[navigation.index].id;
+      const selected = rows[navigation.index] as BuilderField;
+      if (selected.id === 'add') {
+        let workflow = '';
+        dispatchBuilderAction(selected.executor, '', deps, {
+          'builder.add': () => { workflow = 'add'; },
+        });
+        if (workflow !== 'add') return;
+      }
+      selectedId = selected.id === 'add' ? null : selected.id;
       navigation.reset();
       requestProjection(selectedId ? 'inspect' : 'new');
     }
@@ -425,9 +434,13 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
         else if (editor === 'effects') openEffects(property === 'outsideEmitEffects' ? 'elevator_outside' : 'elevator');
         else if (editor === 'stops') openEffects('elevator_stops');
         else openTextEditor(property);
-      } else if (draft) {
-        sendAuthoring({ action: 'create', draft }, 'add');
-      } else confirmDelete();
+      } else {
+        const row = rows[navigation.index];
+        dispatchBuilderAction(row?.executor, selectedId ?? '', deps, {
+          'builder.create': () => { if (draft) sendAuthoring({ action: 'create', draft }, 'add'); },
+          'builder.delete': confirmDelete,
+        });
+      }
     }
   }
 

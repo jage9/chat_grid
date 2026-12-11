@@ -32,7 +32,7 @@ The [editor browser test](../client/e2e/editor.spec.ts) runs this pattern end to
 
 Use this pattern when reviewing a shared feature. Change what the server offers while keeping the client input the same. Check what the player can select, what intent the client sends, and what the player hears or sees if the world changes before submission. Include each shortcut, menu or touch control that can reach the action. A client may skip controls it cannot render. An empty server offer stays empty.
 
-World Builder follows the same rule at the submenu level. The grid sends available categories in `welcome.uiDefinitions.builderCatalog.root` and replaces that list in `auth_permissions.builderMenu`. A client uses the latest list for category access. The server checks permission again when it receives an edit.
+World Builder follows the same rule at the submenu level. The grid sends available rows and their executors in `welcome.uiDefinitions.builderCatalog.root` and replaces that list in `auth_permissions.builderMenu`. The browser presents the offered rows and runs the corresponding local editor or grid interaction. The server checks permission again when it receives an edit.
 
 ### Tracing a shared decision
 
@@ -42,10 +42,10 @@ World Builder follows the same rule at the submenu level. The grid sends availab
 | Select an item on the map | An item action query resolves the square against live footprints, elevation, order and the player's grants. Item snapshots carry ordered inspection and editor rows. | A grid cell or target ID, then the offered action or field edit. |
 | Open a user's Actions or press Enter in the user list | The grid projects the selected connection's actions in order and supplies the Enter action or reason travel is unavailable. It checks the same connection and current landing when applying travel. | The selected connection ID, then the offered opaque action for travel. Voice preferences and the message composer open on the device. |
 | Edit a landmark from its context menu | The landmark readout supplies the offered actions. The grid checks the current permission and entity before handing the client the editor target. | The selected landmark ID and the offered opaque action. Drafts and editor focus stay on the device. |
-| Build a wall, door, region, ambiance, platform, travelator or incline | The builder catalog and entity inspections name the available rows, sections, labels, values and delete prompt. The mutation checks current grants and geometry. | A selected row, a typed value or adjustment, and the revision for a saved edit. |
+| Build a wall, door, region, ambiance, platform, travelator or incline | The builder catalog and entity inspections supply the action executors, fields, values and delete prompt. The mutation checks current grants and geometry. | The selected executor, a typed value or adjustment, and the revision for a saved edit. |
 | Save, browse or restore a checkpoint | The grid supplies the actions for each page, the label field and confirmation choices. The restore intent carries the previewed checkpoint and revision. The grid checks current grants and compares that revision with the live world. | A request ID, the offered intent and, when saving, the draft label. |
-| Assign a role, toggle a permission or delete an account | The account service offers eligible account and role actions, including confirmation choices, and rechecks permissions and protection at submission. A permission toggle checks the value shown to the administrator. | A request ID and the offered account or role action, or the permission value observed before a toggle. |
-| Publish, edit or delete a library sound | The Sound Library offers source actions, field prompts, replacement choices and delete confirmation. The grid checks the current grant, reviewed resource and assignments before writing. | An offered action and the user's draft. Audition, picker navigation and file selection stay on the device. |
+| Create, edit, assign or delete a role, or delete an account | The account service offers eligible actions and selection rows, including permission toggles and replacement roles, and rechecks eligibility and the displayed permission value on submission. | A request ID, the offered account or role action, and the drafted name for creation. |
+| Publish, edit or delete a library sound | The Sound Library offers source actions, Link types, field prompts, replacement choices and delete confirmation. The grid checks the current grant, reviewed resource and assignments before writing. | An offered action and the user's draft. Audition, picker navigation and file selection stay on the device. |
 | Capture voice | Session packets carry the effective capture grant. The server also enforces publishing rights when issuing media credentials. | Device choice and local mute. |
 
 Regression cases for these boundaries live in the [movement protocol tests](../server/tests/test_models.py), [item action tests](../server/tests/test_item_actions.py), [checkpoint tests](../server/tests/test_checkpoints.py) and [role editor tests](../server/tests/test_role_permission_edits.py). Browser tests also consume the same [checkpoint](../client/src/input/checkpointUi.fixture.json), [builder](../client/src/input/builderPresentation.fixture.json) and [map](../client/src/items/fixtures/map-items.json) examples.
@@ -174,7 +174,7 @@ Core incoming message effects:
 - `auth_required`: prompt client to authenticate before gameplay messages.
 - `auth_result`: auth success/failure with optional session token + account metadata + `authPolicy`.
 - `auth_permissions`: replaces the session's effective grants and available action rows after administrative changes.
-- `admin_roles_list`: role metadata + user counts + permission keys for role management UI.
+- `admin_roles_list`: role metadata, user counts and the available role editor and replacement actions.
 - `admin_users_list`: registered-user metadata for the read-only Shift+Z list and role/ban administration flows.
 - `admin_action_result`: success/error for role/user admin mutations.
 - `update_position`: update peer position and authoritative `facingDeg`; movement may route a footstep through the shared world-audio path.

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import access from './builderAccess.fixture.json';
+import access from './builderAccess.fixture';
 import { createInitialState } from '../state/gameState';
 import { createWorldBuilderController } from './worldBuilderController';
 
@@ -12,10 +12,12 @@ function setup() {
   ];
   state.ui.mode = 'normal';
   const send = vi.fn();
+  const runContextAction = vi.fn();
   const announceMenuEntry = vi.fn();
   const controller = createWorldBuilderController({
     state,
     send,
+    runContextAction,
     updateStatus: vi.fn(),
     announceMenuEntry,
     blip: vi.fn(),
@@ -26,26 +28,25 @@ function setup() {
     openOptionSelector: vi.fn(),
     openConfirmation: vi.fn(),
   });
-  return { state, controller, send, announceMenuEntry };
+  return { state, controller, runContextAction, announceMenuEntry };
 }
 
 describe('projected builder access', () => {
   it('opens the current issues report and restores focus on Escape', () => {
-    const { controller, state, send, announceMenuEntry } = setup();
+    const { controller, state, runContextAction, announceMenuEntry } = setup();
     controller.open();
     controller.handleRoot('ArrowDown', 'ArrowDown');
     controller.handleRoot('Enter', 'Enter');
-    const request = send.mock.lastCall![0];
-    expect(request).toMatchObject({ type: 'world_readout', kind: 'worldIssues' });
-    const report = { ...request, type: 'world_readout_result', issues: ['West ramp, end at 1, 2, 38 needs a platform.'], entries: [], text: '', hasStructures: false };
-    controller.handleReadoutResult(report);
-    expect(announceMenuEntry).toHaveBeenLastCalledWith('World issues', report.issues[0]);
+    expect(runContextAction.mock.lastCall?.slice(0, 2)).toEqual(['worldIssues', access.platformOnly[1].executor]);
+    const report = { ok: true, readout: { title: 'World issues', lines: ['West ramp, end at 1, 2, 38 needs a platform.'] } };
+    runContextAction.mock.lastCall![2](report);
+    expect(announceMenuEntry).toHaveBeenLastCalledWith('World issues', report.readout.lines[0]);
     controller.handleIssues('Escape', 'Escape');
     expect(announceMenuEntry).toHaveBeenLastCalledWith('World Builder', 'World issues');
     controller.handleRoot('Enter', 'Enter');
     state.session.builderCatalog.root = access.revoked;
     controller.reconcileAccess();
-    controller.handleReadoutResult({ ...report, requestId: send.mock.lastCall![0].requestId });
+    runContextAction.mock.lastCall![2](report);
     expect(state.ui.mode).toBe('normal');
     expect(announceMenuEntry).toHaveBeenLastCalledWith('World Builder', 'World issues');
   });

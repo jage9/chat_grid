@@ -2,7 +2,7 @@
 import { createAudioElement, type MediaAdapter } from '../audio/mediaAdapter';
 import type { CommandDescriptor } from './commandTypes';
 import type { ConfirmationRequest } from './confirmationController';
-import type { SoundKind, SoundLibraryRequest, SoundLibraryResult, SoundPurpose, SoundResource } from '../network/soundLibraryProtocol';
+import type { SoundLibraryRequest, SoundLibraryResult, SoundPurpose, SoundResource } from '../network/soundLibraryProtocol';
 import { createMenuCursor } from './menuCursor';
 import { createFieldEditorSession } from './fieldEditorSession';
 import { createOwnedInteraction } from './ownedInteraction';
@@ -303,13 +303,13 @@ export function createSoundLibraryController(deps: Dependencies) {
       denied(response.message);
       return;
     }
-    if (response.view) { presentActionView(response.view, resource, returnToOffers, offerAvailable); return; }
     if (response.next) {
-      if (response.next.adapter === 'sound-library-link-form' && response.submit) addLink(response.submit);
+      if (response.next.adapter === 'sound-library-link-form' && response.view?.kind === 'list') { addLink(response.view); return; }
       else if (response.next.adapter === 'sound-library-test-source' && resource) await testSource(resource, response.message);
       else { returnToOffers(); status('This sound action needs a newer web app.'); }
       return;
     }
+    if (response.view) { presentActionView(response.view, resource, returnToOffers, offerAvailable); return; }
     fields.reset(); deps.cue(true);
     if (publishing && active.purpose !== 'manage' && response.soundId) {
       select(`sound:${response.soundId}`);
@@ -350,16 +350,14 @@ export function createSoundLibraryController(deps: Dependencies) {
     });
   }
 
-  function addLink(submit: Action): void {
+  function addLink(offered: SoundView): void {
     let name = '';
     let link = '';
     const urlPrompt = () => prompt('url', link, url => {
       link = url.trim();
-      const allowed: SoundKind[] = picker?.purpose === 'one-shot' ? ['recording'] : picker?.purpose === 'ambiance' ? ['recording', 'stream'] : ['recording', 'stream', 'playlist'];
       view = 'actions';
-      show('Sound type', allowed.map(kind => ({ id: kind, label: ({ recording: 'Recording', stream: 'Live stream', playlist: 'Playlist' })[kind],
-        tooltip: ({ recording: 'An audio file that ends.', stream: 'A continuous live audio feed.', playlist: 'An M3U or PLS list of public audio URLs.' })[kind],
-        run: () => void applyIntent(submit, undefined, { name, url: link, kind }, 'Checking source.', true) })), urlPrompt);
+      show(offered.title, offered.rows.map(row => ({ id: row.id, label: row.label, tooltip: row.tooltip,
+        run: () => void applyIntent(row.action, undefined, { name, url: link }, 'Checking source.', true) })), urlPrompt);
     }, () => namePrompt());
     const namePrompt = () => prompt('name', name, value => {
       name = value.trim(); urlPrompt();

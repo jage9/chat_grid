@@ -50,8 +50,7 @@ export const worldReadoutEntrySchema = z.object({
 
 export const worldReadoutResultSchema = z.object({
   type: z.literal('world_readout_result'), requestId: z.string(),
-  kind: z.enum(['location', 'users', 'items', 'people', 'held', 'worldIssues', 'landmarks']), entries: z.array(worldReadoutEntrySchema),
-  issues: z.array(z.string()).nullish(),
+  kind: z.enum(['location', 'users', 'items', 'people', 'held', 'landmarks']), entries: z.array(worldReadoutEntrySchema),
   text: z.string(), hasStructures: z.boolean(),
 });
 

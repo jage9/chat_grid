@@ -1414,14 +1414,16 @@ async def test_fractional_endpoint_saves_as_wip_without_using_the_floor_below(
     grid.server.incline_service.restore_state(grid.server.incline_service.dump_state())
     issues = await grid.reply(
         grid.builder,
-        WorldReadoutResultPacket,
-        type="world_readout",
+        ContextActionResultPacket,
+        type="context_action",
         requestId="issues",
-        kind="worldIssues",
+        targetKind="builder",
+        targetId="worldIssues",
+        action={"id": "builder.world-issues"},
     )
     assert any(
         f"8, 10, {end_height} has a fractional elevation" in issue
-        for issue in issues.issues
+        for issue in issues.readout.lines
     )
 
     walker = grid.join("Walker", 5, 10)

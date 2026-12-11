@@ -77,9 +77,7 @@ class WorldReadoutPacket(BasePacket):
 
     type: Literal["world_readout"]
     requestId: str = Field(min_length=1, max_length=128)
-    kind: Literal[
-        "location", "users", "items", "people", "held", "worldIssues", "landmarks"
-    ]
+    kind: Literal["location", "users", "items", "people", "held", "landmarks"]
 
 
 class WorldReadoutEntry(BaseModel):
@@ -108,10 +106,7 @@ class WorldReadoutResultPacket(BasePacket):
 
     type: Literal["world_readout_result"] = "world_readout_result"
     requestId: str
-    kind: Literal[
-        "location", "users", "items", "people", "held", "worldIssues", "landmarks"
-    ]
-    issues: list[str] | None = None
+    kind: Literal["location", "users", "items", "people", "held", "landmarks"]
     entries: list[WorldReadoutEntry] = Field(default_factory=list)
     text: str = ""
     hasStructures: bool = False

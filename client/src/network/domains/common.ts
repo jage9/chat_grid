@@ -1,6 +1,9 @@
 /** Common wire schemas and decoder policies. */
 import { z } from 'zod';
 import { builderFieldSchema } from '../../state/builderCatalog';
+import { contextActionExecutorSchema } from '../actionExecutors';
+export { clientActionExecutorSchema, contextActionExecutorSchema, interactionActionSchema } from '../actionExecutors';
+export type { ContextActionExecutor } from '../actionExecutors';
 
 export const facingDegSchema = z.union([
   z.literal(0),
@@ -23,30 +26,18 @@ export const actionMetadataSchema = z.object({
   tooltip: z.string().optional(),
 });
 
-export const interactionActionSchema = z.object({
-  id: z.string(),
-  data: z.record(z.string(), z.string()).default({}),
-});
-
-export const clientActionExecutorSchema = z.object({
-  kind: z.literal('client'), adapter: z.string(), data: z.record(z.string(), z.string()).optional(),
-});
-
-export const contextActionExecutorSchema = z.discriminatedUnion('kind', [
-  clientActionExecutorSchema,
-  z.object({ kind: z.literal('interaction'), action: interactionActionSchema,
-    restoreMenuOnCancel: z.boolean().optional(), pendingMessage: z.string().nullish() }),
-]);
-
-export type ContextActionExecutor = z.infer<typeof contextActionExecutorSchema>;
-
 export const contextActionDescriptorSchema = actionMetadataSchema.extend({
   tooltip: z.string(), executor: contextActionExecutorSchema,
 });
 export type ContextActionDescriptor = z.infer<typeof contextActionDescriptorSchema>;
 
+export const checkpointActionSchema = contextActionDescriptorSchema.extend({
+  presentation: z.enum(['input', 'readout', 'confirm', 'empty']).optional(),
+  capability: z.enum(['capture', 'view', 'restore']).optional(),
+});
+
 export const checkpointUiSchema = z.object({
-  pages: z.record(z.string(), z.array(contextActionDescriptorSchema)),
+  pages: z.record(z.string(), z.array(checkpointActionSchema)),
   titles: z.record(z.string(), z.string()),
   labelField: builderFieldSchema.extend({ maxLength: z.number().int().positive() }),
 });

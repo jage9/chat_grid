@@ -16,8 +16,12 @@ import { createPlatformBuilderController } from './platformBuilderController';
 import { createAmbianceBuilderController } from './ambianceBuilderController';
 import type { AmbianceType } from '../state/gameState';
 import type { EffectEditorLease } from './effectEditor';
+import { dispatchContextAction, type InteractionExecutor } from './contextActionDispatcher';
+import type { BuilderField } from '../state/builderCatalog';
 
-type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: string };
+type ActionResult = Extract<IncomingMessage, { type: 'context_action_result' }>;
+type EditorOwner = { reset(): void; reconcile?: () => void };
+type StructureEditor = EditorOwner & { openList(id?: string): void; enter(): void };
 
 export type WorldBuilderDeps = {
   openEffects?: (id: string, back: () => void) => void | (() => void);
@@ -25,6 +29,7 @@ export type WorldBuilderDeps = {
   editDoors?: (wall: WallStructure, back: () => void, doorId?: string) => void | (() => void);
   state: GameState;
   send: (message: OutgoingMessage) => void;
+  runContextAction?: (targetId: string, executor: InteractionExecutor, onResult?: (result: ActionResult) => void) => void;
   updateStatus: (message: string) => void;
   announceMenuEntry: (menu: string, option: string) => void;
   blip: () => void;
@@ -41,13 +46,11 @@ export type WorldBuilderDeps = {
   closeSoundPicker?: (request: SoundPickerRequest) => boolean;
 };
 
-const supportedRoots = new Set(['wall', 'ambiance', 'region', 'checkpoints', 'travelator', 'incline', 'elevator', 'platform', 'sounds', 'worldIssues']);
 /** Route World Builder categories to their owning authoring controllers. */
 export function createWorldBuilderController(deps: WorldBuilderDeps) {
   const navigation = createMenuCursor();
   const issueNavigation = createMenuCursor();
   let issueLines: string[] = [];
-  const issueReadout = createWorldReadouts({ send: deps.send, context: () => `${deps.state.ui.mode}:${deps.state.player.id}` });
   // The nearest-first order for every builder list. It is refreshed when World Builder or a
   // category opens and after builder edits, never on movement; the newest request wins.
   const orderReadout = createWorldReadouts({ send: deps.send, context: () => deps.state.player.id ?? '' });
@@ -57,6 +60,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     orderReadout.request('landmarks', result => setBuilderOrder(result.entries.map(entry => entry.id)));
   }
   let activeCategory: string | null = null;
+  let activeEditor: EditorOwner | undefined;
   let closeOwnedPrompt: (() => boolean) | undefined;
   function openOptionSelector(request: OptionSelectorRequest): void {
     deps.openOptionSelector(request);
@@ -102,37 +106,46 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     onBackToRoot: () => open(),
   });
 
+  const structures = new Map<string, StructureEditor>();
+  structures.set('wall', {
+    openList: walls.openList, enter: () => walls.handleWallList('Enter', 'Enter'),
+    reset: () => { walls.reset(); deps.closeBuilderDoorSettings?.(); },
+  });
+  structures.set('ambiance', {
+    openList: id => ambianceBuilderController.openList(id ?? null),
+    enter: () => ambianceBuilderController.handleList('Enter', 'Enter'), reset: ambianceBuilderController.reset,
+  });
+  structures.set('region', {
+    openList: id => regionBuilderController.openList(id ?? null),
+    enter: () => regionBuilderController.handleList('Enter', 'Enter'),
+    reset: regionBuilderController.reset, reconcile: regionBuilderController.reconcileWorld,
+  });
+  structures.set('platform', {
+    openList: platformBuilderController.openList, enter: () => platformBuilderController.handleList('Enter', 'Enter'),
+    reset: platformBuilderController.reset, reconcile: platformBuilderController.reconcileWorld,
+  });
+  for (const [kind, editor] of [['travelator', travelators], ['incline', inclines], ['elevator', elevators]] as const) {
+    structures.set(kind, { openList: editor.openList, enter: () => editor.handleList('Enter', 'Enter'), reset: editor.reset });
+  }
+
   function issueEntries() { return issueLines.map((label, index) => ({ id: `${index}:${label}`, label })); }
 
   function rootActions() {
-    return (deps.state.session.builderCatalog.root ?? []).filter(entry => supportedRoots.has(entry.id));
+    return deps.state.session.builderCatalog.root ?? [];
   }
 
   /** Close an editor immediately when a pushed builder projection revokes its category. */
   function reconcileAccess(): void {
     const mode = deps.state.ui.mode;
     if (activeCategory && builderCategoryPresent(deps.state.session.builderCatalog, activeCategory)) {
-      if (activeCategory === 'checkpoints') checkpointController.reconcileAccess();
-      if (activeCategory === 'platform') platformBuilderController.reconcileWorld();
-      if (activeCategory === 'region') regionBuilderController.reconcileWorld();
+      activeEditor?.reconcile?.();
       return;
     }
     if (!activeCategory && (mode !== 'worldBuilder' || rootActions().length)) return;
     const closedPrompt = closeOwnedPrompt?.();
     closeOwnedPrompt = undefined;
-    switch (activeCategory) {
-      case 'wall':
-        walls.reset();
-        deps.closeBuilderDoorSettings?.();
-        break;
-      case 'ambiance': ambianceBuilderController.reset(); break;
-      case 'region': regionBuilderController.reset(); break;
-      case 'travelator': travelators.reset(); break;
-      case 'incline': inclines.reset(); break;
-      case 'elevator': elevators.reset(); break;
-      case 'platform': platformBuilderController.reset(); break;
-      case 'checkpoints': checkpointController.reset(); break;
-    }
+    activeEditor?.reset();
+    activeEditor = undefined;
     activeCategory = null;
     if (!closedPrompt && !mode.startsWith('worldBuilder') && !mode.startsWith('checkpoint')
       && mode !== 'doorSettings' && mode !== 'doorSettingsEdit') return;
@@ -143,6 +156,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
 
   function open(): void {
     activeCategory = null;
+    activeEditor = undefined;
     closeOwnedPrompt = undefined;
     walls.reset();
     ambianceBuilderController.reset();
@@ -157,66 +171,74 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     deps.announceMenuEntry('World Builder', rootActions()[navigation.index].label);
   }
 
-  function handleList<T extends string>(
-    code: string,
-    key: string,
-    entries: readonly MenuEntry<T>[],
-    onSelect: (entry: T) => void,
-    menu: string,
-    onCancel: () => void,
-    tooltip: (entry: MenuEntry<T>) => string | undefined = (entry) => entry.tooltip,
-  ): void {
-    const control = navigation.handle(code, key, entries, {
-      label: (entry) => entry.label, tooltip, updateStatus: deps.updateStatus, blip: deps.blip,
-    });
-    if (control.type === 'move') {
-      return;
-    } else if (control.type === 'select') {
-      onSelect(entries[navigation.index].id);
-    } else if (control.type === 'cancel') {
-      onCancel();
-      deps.cancel();
+  function unsupportedAction(): void {
+    deps.updateStatus('This World Builder action needs a newer web app.');
+    deps.cancel();
+  }
+
+  function runRootAdapter(row: BuilderField, adapter: string, data: Record<string, string>): boolean {
+    if (adapter === 'builder.entity-list') {
+      const editor = structures.get(data.kind);
+      if (!editor) return false;
+      activeCategory = row.id;
+      activeEditor = editor;
+      refreshOrder();
+      editor.openList();
+      return true;
     }
+    if (adapter === 'builder.checkpoints') {
+      activeCategory = row.id;
+      activeEditor = { reset: checkpointController.reset, reconcile: checkpointController.reconcileAccess };
+      checkpointController.open();
+      return true;
+    }
+    if (adapter !== 'builder.sounds') return false;
+    const opened = openSoundPicker({ title: 'Sound library', purpose: 'manage', onCancel: () => {
+      activeCategory = null;
+      closeOwnedPrompt = undefined;
+      const selected = rootActions()[navigation.index];
+      if (selected) deps.announceMenuEntry('World Builder', selected.label);
+    } });
+    if (opened) activeCategory = row.id;
+    return opened;
+  }
+
+  function presentRootResult(row: BuilderField, result: ActionResult): void {
+    if (!rootActions().some(action => action.id === row.id)) return;
+    if (result.next && !runRootAdapter(row, result.next.adapter, result.next.data ?? {})) {
+      unsupportedAction();
+      return;
+    }
+    if (!result.readout) return;
+    activeCategory = row.id;
+    issueLines = result.readout.lines;
+    issueNavigation.open(issueEntries());
+    deps.state.ui.mode = 'worldBuilderIssues';
+    deps.announceMenuEntry(result.readout.title, issueLines[0] ?? '');
   }
 
   function handleRoot(code: string, key: string): void {
-    navigation.reconcile(rootActions());
-    handleList(code, key, rootActions(), (entry) => {
-      activeCategory = entry;
-      if (entry === 'worldIssues') {
-        issueLines = [];
-        issueNavigation.reset();
-        deps.state.ui.mode = 'worldBuilderIssues';
-        issueReadout.request('worldIssues', result => {
-          issueLines = result.issues?.length ? result.issues : [result.text];
-          issueNavigation.open(issueEntries());
-          deps.announceMenuEntry(rootActions().find(row => row.id === entry)!.label, issueLines[0]);
-        });
-        return;
-      }
-      if (entry === 'checkpoints') { checkpointController.open(); return; }
-      if (entry === 'sounds') {
-        openSoundPicker({ title: 'Sound library', purpose: 'manage', onCancel: () => {
-          activeCategory = null;
-          closeOwnedPrompt = undefined;
-          deps.announceMenuEntry('World Builder', rootActions()[navigation.index].label);
-        } });
-        return;
-      }
-      refreshOrder();
-      openStructureList(entry);
-    }, 'World Builder', () => { deps.state.ui.mode = 'normal'; });
-  }
-
-  /** Open one structure kind's list, optionally on one of its entities. */
-  function openStructureList(kind: string, focusId?: string): void {
-    if (kind === 'travelator') travelators.openList(focusId);
-    else if (kind === 'incline') inclines.openList(focusId);
-    else if (kind === 'elevator') elevators.openList(focusId);
-    else if (kind === 'platform') platformBuilderController.openList(focusId);
-    else if (kind === 'region') regionBuilderController.openList(focusId ?? null);
-    else if (kind === 'ambiance') ambianceBuilderController.openList(focusId ?? null);
-    else if (kind === 'wall') walls.openList(focusId);
+    const rows = rootActions();
+    const control = navigation.handle(code, key, rows, {
+      label: row => row.label, tooltip: row => row.tooltip,
+      updateStatus: deps.updateStatus, blip: deps.blip,
+    });
+    if (control.type === 'cancel') {
+      deps.state.ui.mode = 'normal';
+      deps.cancel();
+      return;
+    }
+    if (control.type !== 'select') return;
+    const row = rows[navigation.index];
+    if (!row) return;
+    dispatchContextAction(row.executor, {
+      client: (adapter, data) => runRootAdapter(row, adapter, data),
+      interaction: executor => {
+        if (deps.runContextAction) deps.runContextAction(row.id, executor, result => presentRootResult(row, result));
+        else unsupportedAction();
+      },
+      unsupported: unsupportedAction,
+    });
   }
 
   /** Whether a landmark is still in the world; a door is checked on its wall. */
@@ -238,8 +260,10 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
   function editLandmark(kind: string, id: string, parent = ''): 'opened' | 'denied' | 'missing' {
     const category = kind === 'door' ? 'wall' : kind;
     if (!rootActions().some(row => row.id === category)) return 'denied';
-    if (!landmarkExists(kind, id, parent)) return 'missing';
+    const editor = structures.get(category);
+    if (!editor || !landmarkExists(kind, id, parent)) return 'missing';
     activeCategory = category;
+    activeEditor = editor;
     closeOwnedPrompt = undefined;
     walls.reset();
     ambianceBuilderController.reset();
@@ -252,20 +276,15 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
       deps.editDoors?.(deps.state.world.structures.get(parent)!, () => walls.openList(parent), id);
       return 'opened';
     }
-    openStructureList(kind, id);
-    // Choose it in its list: the same inspect and screens as pressing Enter there.
-    const lists: Record<string, (code: string, key: string) => void> = {
-      wall: walls.handleWallList, region: regionBuilderController.handleList, ambiance: ambianceBuilderController.handleList,
-      platform: platformBuilderController.handleList, travelator: travelators.handleList, incline: inclines.handleList,
-      elevator: elevators.handleList,
-    };
-    lists[kind]?.('Enter', 'Enter');
+    editor.openList(id);
+    editor.enter();
     return 'opened';
   }
 
   return {
     setPresets(_next: StructurePreset[]) {
       activeCategory = null;
+      activeEditor = undefined;
       closeOwnedPrompt = undefined;
       platformBuilderController.reset();
       checkpointController.reset();
@@ -283,6 +302,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     openConfirmation,
     reconcileAccess,
     hasActions: () => rootActions().length > 0,
+    get selectedRootId() { return navigation.selectedId; },
     handleRoot,
     /**
      * Refresh the order after a builder entity changes while World Builder is open. An
@@ -297,18 +317,15 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
       }
       if (deps.state.ui.mode.startsWith('worldBuilder')) refreshOrder();
     },
-    handleReadoutResult: (result: Parameters<typeof issueReadout.handle>[0]) => {
-      issueReadout.handle(result);
-      orderReadout.handle(result);
-    },
+    handleReadoutResult: orderReadout.handle,
     handleIssues(code: string, key: string) {
       if (code === 'Escape') {
-        issueReadout.reset();
-        orderReadout.reset();
+        const category = activeCategory;
         activeCategory = null;
         deps.state.ui.mode = 'worldBuilder';
-        navigation.reconcile(rootActions(), 'worldIssues');
-        deps.announceMenuEntry('World Builder', rootActions()[navigation.index].label);
+        navigation.reconcile(rootActions(), category ?? undefined);
+        const row = rootActions()[navigation.index];
+        if (row) deps.announceMenuEntry('World Builder', row.label);
         deps.cancel();
         return;
       }

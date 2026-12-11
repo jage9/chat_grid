@@ -3,7 +3,8 @@
     "id": "add",
     "label": "Add ambiance",
     "tooltip": "Create a one-cell ambiance at your current position.",
-    "context": "list"
+    "context": "list",
+    "executor": { "kind": "client", "adapter": "builder.add" }
   },
   {
     "id": "type",
@@ -138,12 +139,14 @@
     "id": "effects",
     "label": "Effects",
     "tooltip": "Shape this ambiance sound with an ordered chain of effects.",
-    "context": "existing"
+    "context": "existing",
+    "executor": { "kind": "client", "adapter": "builder.effects" }
   },
   {
     "id": "delete",
     "label": "Delete ambiance",
     "tooltip": "Delete this entire ambiance region.",
-    "context": "existing"
+    "context": "existing",
+    "executor": { "kind": "client", "adapter": "builder.delete" }
   }
 ]

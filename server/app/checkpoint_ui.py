@@ -9,7 +9,7 @@ from .protocol_models.context_actions import (
     InteractionAction,
     InteractionActionExecutor,
 )
-from .wire_metadata import ContextMenuAction
+from .wire_metadata import CheckpointMenuAction
 
 DATASET_LABELS = {
     "structures": "walls",
@@ -24,26 +24,27 @@ def _row(
     *,
     action: str | None = None,
     data: dict[str, str] | None = None,
-) -> ContextMenuAction:
+    presentation: str | None = None,
+    capability: str | None = None,
+) -> CheckpointMenuAction:
+    row: dict = {"id": identifier, "label": label, "tooltip": tooltip}
     if action:
-        return {
-            "id": identifier,
-            "label": label,
-            "tooltip": tooltip,
-            "executor": {
-                "kind": "interaction",
-                "action": {"id": action, "data": data or {}},
-            },
+        row["executor"] = {
+            "kind": "interaction",
+            "action": {"id": action, "data": data or {}},
         }
-    return {
-        "id": identifier,
-        "label": label,
-        "tooltip": tooltip,
-        "executor": {"kind": "client", "adapter": f"checkpoint.{identifier}"},
-    }
+    else:
+        row["executor"] = {"kind": "client", "adapter": f"checkpoint.{identifier}"}
+    if presentation:
+        row["presentation"] = presentation
+    if capability:
+        row["capability"] = capability
+    return row  # type: ignore[return-value]
 
 
-def checkpoint_ui(permissions: set[str], page: int = 0) -> dict:
+def checkpoint_ui(
+    permissions: set[str], page: int = 0, has_next: bool | None = None
+) -> dict:
     """Return current choices and input constraints, including an explicit empty offer."""
     view = "world.checkpoint.view" in permissions
     restore = view and "world.checkpoint.restore" in permissions
@@ -55,6 +56,8 @@ def checkpoint_ui(permissions: set[str], page: int = 0) -> dict:
                 "Save checkpoint",
                 "Save the current world layout, items and recorded songs together.",
                 action="capture",
+                presentation="input",
+                capability="capture",
             )
         )
     if view:
@@ -65,10 +68,19 @@ def checkpoint_ui(permissions: set[str], page: int = 0) -> dict:
                 "Browse saved checkpoints and preview their changes before restoring.",
                 action="list",
                 data={"page": "0"},
+                capability="view",
             )
         )
     preview = (
-        [_row("summary", "Preview changes", "Read the reviewed world changes.")]
+        [
+            _row(
+                "summary",
+                "Preview changes",
+                "Read the reviewed world changes.",
+                presentation="readout",
+                capability="view",
+            )
+        ]
         if view
         else []
     )
@@ -78,6 +90,8 @@ def checkpoint_ui(permissions: set[str], page: int = 0) -> dict:
                 "restore",
                 "Restore this checkpoint",
                 "Replace the authored world for everyone. A recovery checkpoint is saved before restore.",
+                presentation="confirm",
+                capability="restore",
             )
         )
     return {
@@ -92,6 +106,7 @@ def checkpoint_ui(permissions: set[str], page: int = 0) -> dict:
                         f"Show the previous {PAGE_SIZE} checkpoints.",
                         action="list",
                         data={"page": str(page - 1)},
+                        capability="view",
                     )
                     if page > 0
                     else None,
@@ -101,11 +116,16 @@ def checkpoint_ui(permissions: set[str], page: int = 0) -> dict:
                         f"Show the next {PAGE_SIZE} checkpoints.",
                         action="list",
                         data={"page": str(page + 1)},
-                    ),
+                        capability="view",
+                    )
+                    if has_next is not False
+                    else None,
                     _row(
                         "empty",
                         "No saved checkpoints.",
                         "Save a checkpoint to preserve the current world for a later restore.",
+                        presentation="empty",
+                        capability="view",
                     ),
                 )
                 if row is not None

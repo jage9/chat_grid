@@ -9,6 +9,7 @@ from app.protocol_models.context_actions import (
 )
 from app.protocol_models.player import WorldReadoutResultPacket
 from app.protocol_models.spaces import NamedRegion, WallDoor, WallStructure
+from app.builder_catalog import builder_menu
 
 
 async def project(world, actor, target_id):
@@ -41,6 +42,32 @@ async def apply(world, actor, target_id, data, request_id="apply"):
         ),
     )
     return world.transport.last_packet_of_type(actor, ContextActionResultPacket)
+
+
+async def test_world_issues_root_action_uses_current_builder_grant(world):
+    actor = world.join("Builder", permissions={"world.platform.edit"})
+    offer = next(
+        row for row in builder_menu(actor.permissions) if row["id"] == "worldIssues"
+    )
+    executor = offer["executor"]
+    assert executor["kind"] == "interaction"
+    packet = {
+        "type": "context_action",
+        "requestId": "issues",
+        "targetKind": "builder",
+        "targetId": offer["id"],
+        "action": executor["action"],
+    }
+    await world.server._handle_message(actor, json.dumps(packet))
+    result = world.transport.last_packet_of_type(actor, ContextActionResultPacket)
+    assert result.ok and result.requestId == "issues"
+    assert result.readout.title == offer["label"]
+    assert result.readout.lines == ["No world issues found."]
+
+    actor.permissions.clear()
+    await world.server._handle_message(actor, json.dumps(packet))
+    denied = world.transport.last_packet_of_type(actor, ContextActionResultPacket)
+    assert not denied.ok and denied.readout is None
 
 
 @pytest.mark.asyncio

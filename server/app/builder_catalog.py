@@ -4,17 +4,17 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from .protocol_models.spaces import FootstepSet
 from .door_policy import PIN_MAX_LENGTH, PIN_POLICY
 from .elevator_emitters import with_outside_emitter_fields
+from .protocol_models.spaces import FootstepSet
 
 _MENU = json.loads(Path(__file__).with_name("builder_menu.json").read_text("utf-8"))
 
 
-def builder_menu(permissions: set[str]) -> list[dict[str, str]]:
+def builder_menu(permissions: set[str]) -> list[dict]:
     """Return the ordered top-level actions available to this builder."""
     return [
-        {key: row[key] for key in ("id", "label", "tooltip")}
+        {key: row[key] for key in ("id", "label", "tooltip", "executor")}
         for row in _MENU
         if permissions.intersection(row["permissions"])
     ]

@@ -7,17 +7,15 @@ import { dispatchContextAction } from './contextActionDispatcher';
 import type { ContextActionExecutor } from '../network/domains/common';
 import { createPendingAnnouncement } from './pendingAnnouncement';
 
-type Row = { id: string; label: string; tooltip?: string; executor?: ContextActionExecutor };
+type Row = { id: string; label: string; tooltip?: string; executor?: ContextActionExecutor; presentation?: 'input' | 'readout' | 'confirm' | 'empty'; capability?: Permission };
 type Permission = 'capture' | 'view' | 'restore';
 
 /** Manual checkpoint capture, browsing, comparison and confirmed restore. */
 export function createCheckpointController(deps: WorldBuilderDeps, back: () => void) {
   const homeNavigation = createMenuCursor(), listNavigation = createMenuCursor(), previewNavigation = createMenuCursor();
   const navigation = () => deps.state.ui.mode === 'checkpointList' ? listNavigation : deps.state.ui.mode === 'checkpointPreview' ? previewNavigation : homeNavigation;
-  let page = 0;
   let checkpoints: CheckpointSummary[] = [];
   let pageOptions: Row[] = [];
-  let hasNext = false;
   let preview: CheckpointPreview | null = null;
   let waiting = false;
   let sequence = 0;
@@ -31,9 +29,7 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
   const rowsFor = (page: string): Row[] => deps.state.session.checkpointUi?.pages[page] ?? [];
   const title = (page: string): string => deps.state.session.checkpointUi?.titles[page] ?? '';
   function allowed(action: Permission): boolean {
-    if (action === 'capture') return rowsFor('home').some(row => row.id === 'save');
-    if (action === 'restore') return rowsFor('preview').some(row => row.id === 'restore');
-    return rowsFor('preview').some(row => row.id === 'summary');
+    return Object.values(deps.state.session.checkpointUi?.pages ?? {}).some(rows => rows.some(row => row.capability === action));
   }
 
   function reset(worldRestored = false) {
@@ -45,10 +41,8 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
     progress.cancel();
     waiting = false;
     preview = null;
-    page = 0;
     checkpoints = [];
     pageOptions = [];
-    hasNext = false;
   }
   function request(executor: Row['executor'], permission: Permission, value?: string): boolean {
     if (!allowed(permission)) { reconcileAccess(); return false; }
@@ -83,10 +77,8 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
   }
   function listRows(): Row[] {
     if (!allowed('view')) return [];
-    const rows: Row[] = checkpoints.map((checkpoint) => ({ id: checkpoint.id, label: label(checkpoint), tooltip: checkpoint.tooltip, executor: checkpoint.previewAction?.executor }));
-    for (const row of pageOptions) {
-      if ((row.id === 'previous' && page > 0) || (row.id === 'next' && hasNext) || (row.id === 'empty' && rows.length === 0)) rows.push(row);
-    }
+    const rows: Row[] = checkpoints.map((checkpoint) => ({ id: checkpoint.id, label: label(checkpoint), tooltip: checkpoint.tooltip, executor: checkpoint.previewAction?.executor, capability: 'view' }));
+    rows.push(...pageOptions.filter(row => row.presentation !== 'empty' || rows.length === 0));
     return rows;
   }
   function showList() {
@@ -95,21 +87,14 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
     navigation().reconcile(rows);
     deps.announceMenuEntry(title('list'), rows[navigation().index]?.label ?? '');
   }
-  function requestList(executor: Row['executor']) {
-    listNavigation.reset();
-    if (request(executor, 'view')) deps.state.ui.mode = 'checkpointList';
-  }
-  function summary(value: CheckpointPreview): string {
-    return value.summary;
-  }
   function previewRows(): Row[] {
-    return rowsFor('preview').map(row => row.id === 'summary' ? { ...row, tooltip: preview?.summary ?? row.tooltip }
-      : row.id === 'restore' && preview?.restoreAction ? { ...preview.restoreAction, id: row.id } : row);
+    return rowsFor('preview').map(row => row.presentation === 'readout' ? { ...row, tooltip: preview?.summary ?? row.tooltip }
+      : row.presentation === 'confirm' && preview?.restoreAction ? { ...row, ...preview.restoreAction, presentation: row.presentation, capability: row.capability } : row);
   }
   function showPreview(announce = true) {
     deps.state.ui.mode = 'checkpointPreview';
     previewNavigation.reconcile(previewRows());
-    if (preview && announce) deps.updateStatus(summary(preview));
+    if (preview && announce) deps.updateStatus(preview.summary);
   }
   function handleInput(code: string, key: string, ctrlKey = false) {
     if (deps.state.ui.mode === 'checkpointLabel') {
@@ -139,24 +124,21 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
     if (control.type !== 'select') return;
     const row = rows[navigation().index];
     if (mode === 'checkpointMenu') {
-      if (row.id === 'save') {
+      if (row.presentation === 'input') {
         const metadata = deps.state.session.checkpointUi?.labelField;
         if (!metadata || !allowed('capture')) { reconcileAccess(); return; }
         fieldEditor.open({ id: metadata.id, label: metadata.label, value: '', metadata: () => deps.state.session.checkpointUi?.labelField,
-          active: () => allowed('capture'), submit: value => request(menuRows().find(row => row.id === 'save')?.executor, 'capture', String(value)),
+          active: () => allowed('capture'), submit: value => request(row.executor, 'capture', String(value)),
           submitted: () => { deps.state.ui.mode = 'checkpointMenu'; },
           cancel: () => { deps.state.ui.mode = 'checkpointMenu'; homeNavigation.reconcile(menuRows()); deps.announceMenuEntry(title('home'), menuRows()[homeNavigation.index]?.label ?? ''); return false; } });
-      } else requestList(row.executor);
+      } else if (row.executor?.kind === 'interaction') request(row.executor, row.capability ?? 'view');
+      else if (row.presentation !== 'empty') unsupported();
     } else if (mode === 'checkpointList') {
-      if (row.id === 'previous' || row.id === 'next') requestList(row.executor);
-      else if (row.id === 'empty') return;
-      else {
-        previewNavigation.reset();
-        request(row.executor, 'view');
-      }
-    } else if (row.id === 'summary') {
-      if (preview) deps.updateStatus(summary(preview));
-    } else if (row.id === 'restore' && preview && allowed('restore')) {
+      if (row.executor?.kind === 'interaction') request(row.executor, row.capability ?? 'view');
+      else if (row.presentation !== 'empty') unsupported();
+    } else if (row.presentation === 'readout') {
+      if (preview) deps.updateStatus(preview.summary);
+    } else if (row.presentation === 'confirm' && preview && allowed('restore')) {
       const selected = preview;
       fieldEditor.delegate<void>({ active: () => allowed('restore') && preview === selected,
         open: (onConfirm, onCancel) => {
@@ -166,10 +148,11 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
         }, cancel: () => { restoreDialog = null; showPreview(); },
         select: () => {
           restoreDialog = null; deps.state.ui.mode = 'checkpointPreview';
-          request(selected.restoreAction?.executor, 'restore');
+          request(row.executor, 'restore');
         } });
-    }
+    } else unsupported();
   }
+  function unsupported(): void { deps.updateStatus('This checkpoint action needs a newer web app.'); deps.cancel(); }
   function result(message: Extract<IncomingMessage, { type: 'checkpoint_result' }>) {
     if (restoreCompletion && message.requestId === restoreCompletion && message.action === 'restore') {
       restoreCompletion = null;
@@ -194,12 +177,12 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
       return;
     }
     if (message.action === 'list') {
-      page = message.page ?? 0;
+      listNavigation.reset();
       checkpoints = message.checkpoints ?? [];
       pageOptions = rowsFor('list');
-      hasNext = message.hasNext ?? false;
       showList();
     } else if (message.action === 'preview' && message.preview) {
+      previewNavigation.reset();
       preview = message.preview;
       showPreview();
     } else {

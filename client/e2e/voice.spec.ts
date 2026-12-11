@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { login, register, status, watch, test } from './grid';
 import { startReceiver, type Packet } from './voice';
+import { adminRolesListSchema } from '../src/network/protocol';
 
 // Needs a LiveKit server; see client/README.md. Skipped when none is configured.
 test.skip(!process.env.LIVEKIT_URL, 'LIVEKIT_URL is not set');
@@ -62,9 +63,11 @@ async function removeWall(receiver: Receiver, id: string) {
 }
 
 async function setVoiceSend(receiver: Receiver, role: string, enabled: boolean) {
-  const roles = await receiver.send({ type: 'admin_roles_list' }, 'admin_roles_list');
-  const { id } = (roles.roles as { id: number; name: string }[]).find(entry => entry.name === role)!;
-  const result = await receiver.send({ type: 'admin_role_update_permissions', roleId: id, permission: 'voice.send', expectedEnabled: !enabled }, 'admin_action_result');
+  const catalog = adminRolesListSchema.parse(await receiver.send({ type: 'admin_roles_list' }, 'admin_roles_list'));
+  const offer = catalog.roles.find(entry => entry.name === role)?.editorActions.find(row => row.id === 'voice.send');
+  if (offer?.executor.kind !== 'interaction') throw new Error(`No voice permission offer for ${role}.`);
+  expect(offer.enabled).toBe(!enabled);
+  const result = await receiver.send({ type: 'admin_interaction', requestId: `voice-permission-${enabled}`, action: offer.executor.action }, 'admin_action_result');
   expect(result.ok, String(result.message)).toBe(true);
 }
 

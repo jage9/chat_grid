@@ -4,7 +4,7 @@ import { createInitialState, type AmbianceRegion } from '../state/gameState';
 import type { BuilderAuthoring, IncomingMessage, OutgoingMessage } from '../network/protocol';
 import { createWorldBuilderController } from './worldBuilderController';
 import type { ProjectedBuilderField } from './builderFieldSession';
-import access from './builderAccess.fixture.json';
+import access from './builderAccess.fixture';
 import presentation from './builderPresentation.fixture.json';
 
 function setup(openSoundPicker?: Parameters<typeof createWorldBuilderController>[0]['openSoundPicker']) {

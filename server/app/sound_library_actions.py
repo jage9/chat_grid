@@ -38,6 +38,25 @@ from .sound_library import (
 from .sound_sources import MAX_URL_LENGTH, SoundSourceError
 
 
+def _link_kind_rows(purpose: str) -> list[tuple[str, str, str]]:
+    """Return the linked source types permitted for this picker purpose."""
+    rows = [
+        ("recording", "Recording", "An audio file that ends."),
+        ("stream", "Live stream", "A continuous live audio feed."),
+        ("playlist", "Playlist", "An M3U or PLS list of public audio URLs."),
+    ]
+    if purpose == "one-shot":
+        return rows[:1]
+    if purpose == "ambiance":
+        return rows[:2]
+    return rows
+
+
+def _link_kinds(purpose: str) -> set[str]:
+    """Return allowed linked source kinds for a picker purpose."""
+    return {kind for kind, _label, _tooltip in _link_kind_rows(purpose)}
+
+
 def _offer(
     server: SignalingServer,
     client: ClientConnection,
@@ -46,6 +65,8 @@ def _offer(
     replacement_id: str | None = None,
     *,
     revision: str | None = None,
+    purpose: str | None = None,
+    kind: str | None = None,
 ) -> InteractionAction:
     """Bind an offered operation to the viewer and, for edits, the reviewed sound."""
     secret = server.sound_library.interaction_secret
@@ -56,6 +77,8 @@ def _offer(
             "sound": sound_id,
             "replacement": replacement_id,
             "revision": revision,
+            "purpose": purpose,
+            "kind": kind,
         },
         sort_keys=True,
         separators=(",", ":"),
@@ -71,7 +94,7 @@ def _resolve_offer(
     server: SignalingServer,
     client: ClientConnection,
     action: InteractionAction | None,
-) -> tuple[str, str | None, str | None, str | None] | None:
+) -> tuple[str, str | None, str | None, str | None, str | None, str | None] | None:
     """Validate and decode the client-bound opaque action token."""
     if not action or action.id != "sound-library":
         return None
@@ -104,7 +127,14 @@ def _resolve_offer(
             "remove:submit",
         }:
             return None
-        return operation, payload["sound"], payload["replacement"], payload["revision"]
+        return (
+            operation,
+            payload["sound"],
+            payload["replacement"],
+            payload["revision"],
+            payload.get("purpose"),
+            payload.get("kind"),
+        )
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -122,6 +152,7 @@ def _descriptor(
     sound_id: str | None = None,
     replacement_id: str | None = None,
     source: Literal["sound", "link"] | None = None,
+    purpose: str | None = None,
 ) -> SoundLibraryAction:
     """Build one ordered user-facing library action backed by an opaque handle."""
     return SoundLibraryAction(
@@ -129,7 +160,9 @@ def _descriptor(
         label=label,
         tooltip=tooltip,
         executor=InteractionActionExecutor(
-            action=_offer(server, client, operation, sound_id, replacement_id)
+            action=_offer(
+                server, client, operation, sound_id, replacement_id, purpose=purpose
+            )
         ),
         source=source,
     )
@@ -141,6 +174,7 @@ def _project_actions(
     sounds: list[dict],
     permissions: tuple[bool, bool],
     uses: dict[str, list[str]],
+    purpose: str,
 ) -> tuple[list[SoundLibraryAction], dict[str, list[SoundLibraryAction]]]:
     """Return ordered current root and per-resource actions."""
     root = []
@@ -153,6 +187,7 @@ def _project_actions(
                 "Add link",
                 "Publish a public audio link.",
                 source="link",
+                purpose=purpose,
             )
         )
     library = server.sound_library
@@ -370,7 +405,7 @@ def _interaction(
         raise SoundSourceError(
             "This sound action is no longer available. Refresh the sound library."
         )
-    operation, sound_id, replacement_id, revision = offer
+    operation, sound_id, replacement_id, revision, offered_purpose, offered_kind = offer
     resource = server.sound_library.find(sound_id) if sound_id else None
     if (
         resource is not None
@@ -381,6 +416,28 @@ def _interaction(
 
     if operation.endswith(":submit"):
         action = operation.removesuffix(":submit")
+        if action == "add_link":
+            if packet.purpose != offered_purpose or packet.purpose not in {
+                "one-shot",
+                "continuous",
+                "ambiance",
+                "manage",
+            }:
+                raise SoundSourceError(
+                    "This sound type choice is no longer available. Choose it again."
+                )
+            allowed = _link_kinds(packet.purpose)
+            if offered_kind not in allowed:
+                raise SoundSourceError(
+                    "This sound type is not allowed for this sound field."
+                )
+            if packet.kind is not None and packet.kind != offered_kind:
+                raise SoundSourceError("Choose the offered sound type.")
+            if not permissions[0]:
+                raise SoundSourceError(
+                    "You do not have permission to add a sound link."
+                )
+            return packet.model_copy(update={"action": action, "kind": offered_kind})
         updates: dict[str, object] = {"action": action, "soundId": sound_id}
         if action == "rename":
             updates["name"] = packet.value
@@ -399,8 +456,31 @@ def _interaction(
     if operation == "add_link":
         if not permissions[0]:
             raise SoundSourceError("You do not have permission to add a sound link.")
+        if packet.purpose != offered_purpose:
+            raise SoundSourceError(
+                "This sound action is no longer available. Refresh the sound library."
+            )
         result.next = ClientActionExecutor(adapter="sound-library-link-form")
-        result.submit = _offer(server, client, "add_link:submit")
+        result.view = ItemInteractionView(
+            id="sound-library-link-type",
+            kind="list",
+            title="Sound type",
+            rows=[
+                ItemInteractionRow(
+                    id=kind,
+                    label=label,
+                    tooltip=tooltip,
+                    action=_offer(
+                        server,
+                        client,
+                        "add_link:submit",
+                        purpose=packet.purpose,
+                        kind=kind,
+                    ),
+                )
+                for kind, label, tooltip in _link_kind_rows(packet.purpose)
+            ],
+        )
         return result
 
     if resource is None or not server.sound_library.can_modify(
@@ -565,6 +645,7 @@ async def handle(
             result.sounds or [],
             capabilities,
             uses,
+            packet.purpose,
         )
     if packet.action == "test" and result.ok:
         result.next = ClientActionExecutor(adapter="sound-library-test-source")

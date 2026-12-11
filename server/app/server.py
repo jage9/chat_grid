@@ -1939,7 +1939,7 @@ class SignalingServer:
             result.ok = True
             if action == "list" and result.page is not None:
                 result.checkpointUi = checkpoint_ui(
-                    client.permissions or set(), result.page
+                    client.permissions or set(), result.page, result.hasNext
                 )
         except CheckpointError as exc:
             result.message = str(exc)

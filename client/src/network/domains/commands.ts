@@ -24,6 +24,7 @@ export const contextActionsResultSchema = contextResponseSchema.extend({
 export const contextActionResultSchema = contextResponseSchema.extend({
   type: z.literal('context_action_result'), targetKind: z.enum(['user', 'builder']),
   ok: z.boolean(), message: z.string(), next: clientActionExecutorSchema.nullish(),
+  readout: z.object({ title: z.string(), lines: z.array(z.string()) }).nullish(),
 });
 
 export const textCommandSchema = z.enum(['editNickname', 'openChat', 'openPrivateChat']);

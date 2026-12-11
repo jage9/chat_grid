@@ -7,9 +7,6 @@ from typing import TypedDict
 from .protocol_models.administration import (
     AccountDeletionChoice,
     AccountDeletionConfirmation,
-    AdminRoleActions,
-    AdminRoleMenuAction,
-    AdminRoleNameField,
 )
 from .protocol_models.context_actions import (
     ClientActionExecutor,
@@ -18,7 +15,6 @@ from .protocol_models.context_actions import (
     InteractionAction,
     InteractionActionExecutor,
 )
-from .names import ROLE_NAME_MAX_LENGTH, ROLE_NAME_MIN_LENGTH
 
 
 class AdminMenuActionDefinition(TypedDict):
@@ -38,20 +34,6 @@ class ItemManagementActionDefinition(TypedDict):
     tooltip: str
     anyPermission: str
     ownPermission: str
-
-
-ADMIN_ROLE_ACTIONS = AdminRoleActions(
-    add=AdminRoleNameField(
-        label="Add role",
-        tooltip="Create a new role.",
-        fieldLabel="Role name",
-        minLength=ROLE_NAME_MIN_LENGTH,
-        maxLength=ROLE_NAME_MAX_LENGTH,
-    ),
-    replacement=AdminRoleMenuAction(
-        label="Replacement role", tooltip="Reassign affected users to this role."
-    ),
-)
 
 
 ADMIN_MENU_ACTION_DEFINITIONS: tuple[AdminMenuActionDefinition, ...] = (

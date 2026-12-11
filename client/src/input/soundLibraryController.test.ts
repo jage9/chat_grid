@@ -95,7 +95,11 @@ function setup() {
     await Promise.resolve();
   }
   async function replyLinkForm() {
-    reply({ next: client('sound-library-link-form'), submit: intent('publish-link') });
+    reply({ next: client('sound-library-link-form'), view: { id: 'sound-library-link-type', kind: 'list', title: 'Sound type', message: '', focus: '', commands: [], label: 'Text', value: '', maxLength: 1000, submitLabel: 'Save', inserts: [], rows: [
+      { id: 'recording', label: 'Recording', tooltip: 'An audio file that ends.', action: intent('type-recording'), shortcut: '', menu: [] },
+      { id: 'stream', label: 'Live stream', tooltip: 'A continuous live audio feed.', action: intent('type-stream'), shortcut: '', menu: [] },
+      { id: 'playlist', label: 'Playlist', tooltip: 'An M3U or PLS list of public audio URLs.', action: intent('type-playlist'), shortcut: '', menu: [] },
+    ] } });
     await Promise.resolve();
   }
   async function open(purpose: 'manage' | 'one-shot' | 'continuous' = 'continuous', grants = true) {
@@ -322,7 +326,7 @@ describe('sound picker', () => {
   });
 
   it('adds a linked stream through Name, URL and kind and returns it selected', async () => {
-    const { open, key, enterText, controller, send, reply, replyLinkForm } = setup();
+    const { open, key, enterText, controller, send, reply, replyLinkForm, status } = setup();
     const { onSelect } = await open();
     key('ArrowDown'); key('Enter'); key('ArrowDown'); key('Enter');
     await replyLinkForm();
@@ -332,8 +336,9 @@ describe('sound picker', () => {
     controller.key('Enter', '', false, false, true);
     expect(controller.getTextEntry()).toMatchObject({ label: 'Public audio URL', inputMode: 'url', maxLength: 2048 });
     enterText('http://example.com:8000/river');
+    expect(status.mock.lastCall).toEqual(['Sound type, Recording']);
     key('ArrowDown'); key('Enter');
-    expect(send.mock.lastCall![0]).toMatchObject({ action: 'context', interaction: intent('publish-link'), name: 'River feed', url: 'http://example.com:8000/river', kind: 'stream' });
+    expect(send.mock.lastCall![0]).toMatchObject({ action: 'context', interaction: intent('type-stream'), name: 'River feed', url: 'http://example.com:8000/river' });
     reply({ soundId: 'river' }); await Promise.resolve();
     expect(onSelect).toHaveBeenCalledWith('sound:river');
     expect(controller.getTextEntry()).toBeNull();
@@ -413,7 +418,7 @@ describe('sound picker', () => {
     key('ArrowDown'); key('Enter'); key('ArrowDown');
     controller.key('Enter', '', false, false, true);
     expect(controller.getTextEntry()).toBeNull();
-    key('Enter'); await replyLinkForm(); enterText('River'); enterText('https://example.com/river'); key('Enter');
+    key('Enter'); await replyLinkForm(); enterText('River'); enterText('https://example.com/river'); key('Enter'); key('Enter');
     reply({ ok: false, message: 'This link opens a web page.' }); await Promise.resolve();
     expect(status.mock.lastCall).toEqual(['This link opens a web page.']);
     key('Escape');

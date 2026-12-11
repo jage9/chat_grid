@@ -10,7 +10,7 @@ import type { BuilderField } from '../state/builderCatalog';
 import { createOptionSelector } from './optionSelector';
 import { createConfirmationController } from './confirmationController';
 import { applyTextInput, mapTextInputKey, shouldReplaceCurrentText } from './textInput';
-import access from './builderAccess.fixture.json';
+import access from './builderAccess.fixture';
 
 type Kind = 'travelator' | 'incline';
 type Field = BuilderField & { value?: string | number | boolean; displayValue?: string };
@@ -61,12 +61,12 @@ function setup(kind: Kind, extraEntities = 0) {
   const createRow = catalog.find((row) => row.id === 'create')!;
 
   /** Answer the last request with the fixture projection, changing only the named fields and draft values. */
-  const reply = ({ fields = {}, draft = {}, ...changes }: {
-    fields?: Record<string, Partial<Field>>; draft?: Record<string, unknown>; ok?: boolean; message?: string; revision?: string;
+  const reply = ({ fields = {}, draft = {}, extraFields = [], ...changes }: {
+    fields?: Record<string, Partial<Field>>; extraFields?: Field[]; draft?: Record<string, unknown>; ok?: boolean; message?: string; revision?: string;
   } = {}) => {
     const packet = send.mock.lastCall![0] as Record<string, string>;
     const existing = Boolean(packet[idKey]) || packet.action === 'create';
-    const projected = (structuredClone(fixture.fields) as Field[]).map((field) => ({ ...field, ...fields[field.id] }));
+    const projected = [...(structuredClone(fixture.fields) as Field[]).map((field) => ({ ...field, ...fields[field.id] })), ...extraFields];
     controller.handleAuthoringResult({ type: `${kind}_authoring_result`, action: packet.action, requestId: packet.requestId,
       ok: true, message: '', draft: { ...fixture.draft, ...draft },
       fields: existing ? projected : projected.map((field) => field.id === 'delete' ? createRow : field),
@@ -76,11 +76,11 @@ function setup(kind: Kind, extraEntities = 0) {
   const down = (count: number) => { for (let i = 0; i < count; i++) key('ArrowDown'); };
   const forget = () => { send.mockClear(); cancel.mockClear(); confirm.mockClear(); updateStatus.mockClear(); announceMenuEntry.mockClear(); };
   /** Open the saved entity (or a new draft) at the given row, then forget the setup traffic and cues. */
-  const open = (row: number, saved = true) => {
+  const open = (row: number, saved = true, extraFields: Field[] = []) => {
     controller.openList();
     if (saved) controller.handleList('ArrowDown', 'ArrowDown');
     controller.handleList('Enter', 'Enter');
-    reply(); down(row); forget();
+    reply({ extraFields }); down(row); forget();
   };
   const edit = (changes: Record<string, unknown>) => world.set(id, { ...world.get(id)!, ...changes });
   const packets = () => send.mock.calls.map(([packet]) => packet);
@@ -97,6 +97,16 @@ const inclineRow = (id: string) => inclineFixture.fields.findIndex((field) => fi
 const inspect = (requestId: string) => ({ type: 'incline_authoring', action: 'inspect', requestId, inclineId: 'stairs' });
 
 describe('shared draft entity builder', () => {
+  it('does not treat an unfamiliar context-only action row as Delete', () => {
+    const t = setup('travelator');
+    const row = { id: 'futureAction', label: 'Future action', tooltip: 'Not Delete.', context: 'existing' as const };
+    t.open(8, true, [row]);
+    t.key('Enter');
+    expect(t.packets()).toEqual([]);
+    expect(t.updateStatus).toHaveBeenLastCalledWith('This action is unavailable.');
+    expect(t.state.ui.mode).toBe('worldBuilderTravelatorActions');
+  });
+
   it.each([
     ['travelator', 6, 'secondsPerSquare', 0.05, 1, '0.125'],
     ['incline', inclineRow('heightChange'), 'heightChange', -1, 1, '-0.125'],

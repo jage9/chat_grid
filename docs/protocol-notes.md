@@ -42,11 +42,11 @@ Wall and ambiance creation start with their create packets. A saved delete sends
 
 Builder list rows carry the server's `listEntry` summary and help. An inspection supplies the field sections and delete prompt. The browser client presents those rows directly.
 
-Admin list and mutation requests carry a `requestId`, echoed on success and denial. Role assignment requests the catalog for the selected account's `userId`. Role changes target `roleId` and deletion also names `replacementRoleId`. Roster mutations use that stable ID so a reopened username cannot inherit an old confirmation. Each manageable role carries its permitted replacements and any edit restriction. Permission toggles send `expectedEnabled` and receive the current value if another editor changed it. A user row includes its display label. Eligible account deletion rows include their named confirmation and ordered choices.
+Admin list and mutation requests carry a `requestId`, echoed on success and denial. Role assignment requests the catalog for the selected account's `userId`. Role editor actions and eligible replacement choices carry their own executors. The grid binds mutations to stable role and account IDs, including the replacement role ID for deletions. Permission offers carry the value seen in the editor. The result returns the current value and a refreshed permission row so the next edit uses a current offer. A user row includes its display label. Eligible account deletion rows include their named confirmation and ordered choices.
 
-`admin_roles_list.roleActions.add` projects the role-name field label, `minLength`
-and `maxLength`. The browser uses these constraints through the shared field session;
-the grid rechecks the same name constraints and current grants when creating a role.
+`admin_roles_list.roleActions.add` projects the role-name field label, `minLength`,
+`maxLength` and the creation executor. The shared field session submits the drafted
+name as `value`. The grid rechecks the same name constraints and current grants.
 
 ## Replaced login sessions
 
@@ -85,11 +85,8 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `welcome_ready`: client confirms it accepted the lightweight `welcome` version preflight (`preflight: true`). The server rechecks the account and sends the complete current `welcome` snapshot (`preflight: false`) atomically with roster admission. It includes current world collections, users, permissions, branding and MOTD. The browser starts gameplay and announces connection only from that final snapshot. Repeated acknowledgments do nothing. If the account was deleted or disabled, the server sends a failed `auth_result` and closes the connection.
 - `livekit_token_request`: request fresh voice credentials with `{ "type": "livekit_token_request" }`. Requires an authenticated, world-ready client. When LiveKit is configured, the server replies only to the requester with `livekit_token`; when it is not configured, it replies with `livekit_unavailable`. Unauthenticated requests receive the normal authentication error, and pre-ready requests are ignored.
 - `admin_roles_list`: request server role list (with user counts + permission sets).
-- `admin_role_create`: create role.
-- `admin_role_update_permissions`: toggle one named permission on a role by ID when `expectedEnabled` matches its current value. The result identifies the accepted role, permission and value. Edits to other permissions are preserved.
 - The role list, assignment targets and deletion replacements respect the acting user's current grants. Only administrators may assign the admin role. Delegated managers can manage roles within their own permissions, and the grid rechecks those limits when applying a change.
-- `admin_role_delete`: delete role with replacement role reassignment.
-- `admin_interaction` carries the `requestId` and opaque action from an administration menu, account, role choice, or confirmation. The grid returns the eligible account or role rows, or sends `admin_action_result` with the same request ID. It rechecks permissions, which accounts are eligible, and whether the requested role is still assignable on submission.
+- `admin_interaction` carries the `requestId` and opaque action from an administration menu, account, role editor, or confirmation. Role creation includes the drafted name as `value`. The grid returns the eligible account or role rows, or sends `admin_action_result` with the same request ID. It checks current grants, role eligibility and the observed permission value when applying changes.
 - `admin_users_list` can refresh an open account list after a change. With no operation it requires `user.list`. Eligible account actions and delete confirmations come from the grid. Banning or deleting a user also closes every authenticated connection for that account.
 - Disabling or deleting an account also discards its world actions still waiting for the world mutation gate.
 - `move` sends a unit input and an optional facing-relative flag. The grid resolves the step from the confirmed pose.
@@ -126,7 +123,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
   - includes `gridName`, `welcomeMessage`, and the shared `serverVersion`.
 - `auth_result` supplies the login outcome and its user-facing message. On a failed resume, `clearResumeHint: true` tells the client to forget that credential locally. Other denials preserve the resume hint. Browser tabs leave the shared login cookie intact on a failed resume.
 - `auth_permissions`: server-pushed live role/permission refresh for current session.
-- `admin_roles_list` supplies the labels and help for Add role and replacement-role selection in `roleActions`. Each role includes its Delete action label, tooltip, and an `unavailableMessage` when protected. Both menus keep the row visible and read that reason on activation.
+- `admin_roles_list` supplies the Add role prompt in `roleActions.add`. Each role's `editorActions` contains ordered permission and deletion rows. Delete opens the offered `replacementActions` for that role, or presents the grid's denial when the role is protected.
 - `context_actions` sends a `requestId`, `targetKind: "user"` and the selected connection's `targetId`. The grid echoes all three in `context_actions_result` with ordered actions, labels, help and executors. The browser selects the mute or unmute row from the listener's device preference. The grid offers the private-message composer when the actor has chat permission and the recipient is reachable. Enter in the user list uses `defaultActionId` or announces `defaultDenial`.
 - For a user action with an interaction executor, `context_action` sends a new `requestId`, the same target, and the opaque `action` from the row. The grid rechecks the selected connection and its current destination before traveling, including across elevations. `context_action_result` echoes the request and target with `ok` and feedback.
 - Landmark readouts carry ordered `actions`. The browser sends their interaction actions in `context_action` with `targetKind: "builder"` and the landmark ID. The grid checks the current entity and World Builder permission. An accepted Edit returns a `next` client executor with the authorized editor target, including the owning wall for doors.
@@ -186,6 +183,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `item_piano_status` carries machine-readable piano events (`use_mode_entered`, record/playback transitions).
 - `item_use_sound` contains absolute item world coordinates (`x`, `y`, `z`), source `acousticZoneId`, and sound path. Like `world_sound`, it may carry `gain`: the library sound's volume times a rule's **Volume**, left out at full volume. An item's `soundPlayback.gain` carries the library volume for its emitted sound, and ambiances apply the library `volume` from the sound catalog.
 - Sound Library volume is set through a grid-offered interaction with a value from 0 to 100. Catalog rows report each sound's `volume`.
+- The Sound Library offers Link types for the current picker after the name and URL are entered. Each type row carries an interaction scoped to its picker purpose and sound kind. The grid validates those choices when reviewing the link.
   - For carried items, source coordinates and acoustic zone resolve to the carrier's current placement.
 - `item_clock_announce` contains:
   - `itemId`
@@ -334,7 +332,7 @@ Live piano note and recording requests identify the active `sessionId`. A key or
 
 ### Manual world checkpoints
 
-The grid sends `checkpointUi` at welcome, on permission changes and in checkpoint results. Its ordered rows carry shared context-action descriptors and opaque interaction executors. The client echoes the offered `intent` unchanged in one correlated `checkpoint_action` request, with an optional text `value` for capture labels; list rows and restore previews carry their page or checkpoint identity in the executor data. The server checks the caller's permissions and returns a private `checkpoint_result`. Listings and previews expose summary counts and warnings. Restore requires both view and restore permissions, the checkpoint ID, and the world revision from preview. The server rejects a stale comparison and returns a refreshed preview.
+The grid sends `checkpointUi` at welcome, on permission changes and in checkpoint results. It supplies the ordered actions, the appropriate presentation for prompts and previews, and the available paging rows. The client echoes the offered `intent` unchanged in a correlated `checkpoint_action` request, with an optional text `value` for capture labels. Paging and restore actions carry their page or checkpoint identity in the executor data. The server checks the caller's permissions and returns a private `checkpoint_result`. Listings and previews expose summary counts and warnings. Restore requires both view and restore permissions, the checkpoint ID, and the world revision from preview. The server rejects a stale comparison and returns a refreshed preview.
 
 After durable publication, `world_restored` replaces each connected client's items, structures (including doors), ambiances, and regions using the public welcome representation. Position updates reconcile affected players. Door PIN verification data and recorded song data stay server-side.
 
@@ -456,7 +454,7 @@ piano rate budget; cleanup actions remain available. The browser client
 release held notes on focus loss and exit and preserve the MIDI captured at key
 press even if the octave subsequently changes.
 An installed client skips editable item fields whose optional control type it does not recognize. Known controls and required world state retain their normal validation.
-World Builder categories are ordered by the server in `uiDefinitions.builderCatalog.root`. Each row has a stable ID, label and tooltip. A live role change replaces the rows using `auth_permissions.builderMenu`. Each client opens supported categories through its browser controls. The server rechecks permissions for every builder mutation.
+World Builder categories are ordered by the server in `uiDefinitions.builderCatalog.root`. Each row has a stable ID, label, tooltip and executor. A live role change replaces the rows using `auth_permissions.builderMenu`. Interaction executors use `context_action` with the selected row ID. World Issues returns a readout with a title and ordered lines. Local adapters open structure editors, whose action rows name the applicable draft, property, door and deletion workflows. The server rechecks permissions for every builder mutation.
 
 
 ### Elevator acoustic phases and passengers
@@ -584,7 +582,7 @@ lock/unlock action. Clients use those choices for their action menus and command
 availability. Actual door operations still recheck adjacency, state and revision.
 Read-only world descriptions are requested when their UI opens using
 `world_readout` with a correlated request ID and kind `location`, `users`, `items`,
-`people`, `held`, `worldIssues` or `landmarks`. The grid checks Builder access when the issues report opens and returns current incline landing, teleporter destination and named-region elevation warnings in `issues`, or an empty-state or permission message in `text`. Other results contain canonical text or ordered identity/position
+`people`, `held` or `landmarks`. Results contain canonical text or ordered identity/position
 entries with location and relative direction. The `held` readout supplies the requesting player's inventory. Region
 names are ordered by inclusive volume, then case-folded name and stable ID, before the
 platform name. `locate_result.target.description` uses the same formatter.

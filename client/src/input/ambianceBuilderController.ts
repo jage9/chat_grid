@@ -5,6 +5,7 @@ import { createAuthoringRequests } from './authoringRequests';
 import { createBuilderFieldSession } from './builderFieldSession';
 import { compareBuilderEntities } from './builderSort';
 import { createMenuCursor } from './menuCursor';
+import { dispatchBuilderAction } from './builderAction';
 import { builderCategoryPresent, builderField, builderListEntry } from './builderDefinitions';
 import type { BuilderField } from '../state/builderCatalog';
 import {
@@ -17,7 +18,7 @@ import {
 import type { AmbianceRegion, AmbianceType } from '../state/gameState';
 import type { WorldBuilderDeps } from './worldBuilderController';
 
-type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: string };
+type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: string; context?: BuilderField['context']; valueType?: string; executor?: BuilderField['executor'] };
 type AmbianceProperty = 'name' | 'volume' | 'fadeDistance';
 type AmbianceUpdateProperty = AmbianceProperty | 'soundId';
 type AmbianceEdgeAction = 'startX' | 'startY' | 'startZ' | 'endX' | 'endY' | 'endZ';
@@ -222,7 +223,16 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
     if (control.type === 'move') return;
     else if (control.type === 'cancel') { returnToRoot(); deps.cancel(); }
     else if (control.type === 'select' && !adding) {
-      const ambiance = ambiances[listNavigation.index - 1];
+      const selected = entries[listNavigation.index] as BuilderField | undefined;
+      let workflow = '';
+      if (selected?.executor) dispatchBuilderAction(selected.executor, '', deps, {
+        'builder.add': () => { workflow = 'add'; },
+      });
+      if (selected?.id === 'add' && workflow !== 'add') {
+        if (!selected.executor) dispatchBuilderAction(undefined, '', deps, {});
+        return;
+      }
+      const ambiance = workflow === 'add' ? undefined : ambiances[listNavigation.index - 1];
       if (ambiance) openActions(ambiance);
       else {
         adding = true;
@@ -255,7 +265,19 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
         handleStaleSelection();
         return;
       }
-      if (action === 'effects') {
+      let workflow = '';
+      const selectedAction = entries.find((entry) => entry.id === action);
+      if (selectedAction?.executor) {
+        dispatchBuilderAction(selectedAction.executor, current.id, deps, {
+          'builder.effects': () => { workflow = 'effects'; },
+          'builder.delete': () => { workflow = 'delete'; },
+        });
+        if (!workflow) return;
+      } else if (selectedAction?.context === 'existing' && (!selectedAction.valueType || selectedAction.valueType === 'action')) {
+        dispatchBuilderAction(undefined, current.id, deps, {});
+        return;
+      }
+      if (workflow === 'effects') {
         fieldEditor.delegate<void>({ active: () => hasPermission(),
           open: (_select, onCancel) => deps.openEffects?.(current.id, onCancel), select: () => {},
           cancel: () => { if (!selectedAmbiance()) { handleStaleSelection(); return; } deps.state.ui.mode = 'worldBuilderAmbianceActions'; fields.refresh(); announceCurrentAction(); } });
@@ -297,7 +319,7 @@ export function createAmbianceBuilderController(deps: WorldBuilderDeps & { onBac
         });
         return;
       }
-      if (action === 'delete') {
+      if (workflow === 'delete') {
         const expectedRevision = fields.revision();
         if (!expectedRevision) return;
         deps.openConfirmation({

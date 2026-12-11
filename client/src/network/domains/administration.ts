@@ -2,20 +2,17 @@
 import { z } from 'zod';
 import { contextActionDescriptorSchema, contextActionExecutorSchema } from './common';
 
+const roleEditorActionSchema = contextActionDescriptorSchema.extend({ enabled: z.boolean().nullish() });
+
 export const adminRoleSummarySchema = z.object({
   id: z.number().int(),
   name: z.string(),
   isSystem: z.boolean(),
   userCount: z.number().int().nonnegative(),
   permissions: z.array(z.string()),
-  replacementRoles: z.array(z.string()),
-  permissionEditDenial: z.string().nullish(),
   executor: contextActionExecutorSchema.nullish(),
-  deleteAction: z.object({
-    label: z.string(),
-    tooltip: z.string(),
-    unavailableMessage: z.string().optional(),
-  }),
+  editorActions: z.array(roleEditorActionSchema).default([]),
+  replacementActions: z.array(contextActionDescriptorSchema).default([]),
 });
 
 export const adminRolesListSchema = z.object({
@@ -26,8 +23,8 @@ export const adminRolesListSchema = z.object({
   permissionKeys: z.array(z.string()),
   permissionTooltips: z.record(z.string(), z.string()).optional(),
   roleActions: z.object({
-    add: z.object({ label: z.string(), tooltip: z.string(), fieldLabel: z.string(), minLength: z.number().int().nonnegative(), maxLength: z.number().int().positive() }),
-    replacement: z.object({ label: z.string(), tooltip: z.string() }),
+    add: contextActionDescriptorSchema.extend({ fieldLabel: z.string(), minLength: z.number().int().nonnegative(),
+      maxLength: z.number().int().positive(), executor: contextActionExecutorSchema }).nullish(),
   }),
 });
 
@@ -65,7 +62,7 @@ export const adminActionResultSchema = z.object({
     'user_delete',
   ]),
   message: z.string(),
-  permissionValue: z.object({ role: z.string(), permission: z.string(), enabled: z.boolean() }).nullish(),
+  permissionValue: z.object({ role: z.string(), permission: z.string(), enabled: z.boolean(), editorAction: roleEditorActionSchema.nullish() }).nullish(),
 });
 
 export const administrationMessages = [adminRolesListSchema, adminUsersListSchema, adminActionResultSchema] as const;

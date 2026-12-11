@@ -12,7 +12,9 @@
               "id": "capture",
               "data": {}
             }
-          }
+          },
+          "presentation": "input",
+          "capability": "capture"
         },
         {
           "id": "browse",
@@ -26,7 +28,8 @@
                 "page": "0"
               }
             }
-          }
+          },
+          "capability": "view"
         }
       ],
       "list": [
@@ -42,7 +45,8 @@
                 "page": "1"
               }
             }
-          }
+          },
+          "capability": "view"
         },
         {
           "id": "empty",
@@ -51,7 +55,9 @@
           "executor": {
             "kind": "client",
             "adapter": "checkpoint.empty"
-          }
+          },
+          "presentation": "empty",
+          "capability": "view"
         }
       ],
       "preview": [
@@ -62,7 +68,9 @@
           "executor": {
             "kind": "client",
             "adapter": "checkpoint.summary"
-          }
+          },
+          "presentation": "readout",
+          "capability": "view"
         },
         {
           "id": "restore",
@@ -71,7 +79,9 @@
           "executor": {
             "kind": "client",
             "adapter": "checkpoint.restore"
-          }
+          },
+          "presentation": "confirm",
+          "capability": "restore"
         }
       ],
       "confirm": [
@@ -124,7 +134,8 @@
                 "page": "0"
               }
             }
-          }
+          },
+          "capability": "view"
         }
       ],
       "list": [
@@ -140,7 +151,8 @@
                 "page": "1"
               }
             }
-          }
+          },
+          "capability": "view"
         },
         {
           "id": "empty",
@@ -149,7 +161,9 @@
           "executor": {
             "kind": "client",
             "adapter": "checkpoint.empty"
-          }
+          },
+          "presentation": "empty",
+          "capability": "view"
         }
       ],
       "preview": [
@@ -160,7 +174,9 @@
           "executor": {
             "kind": "client",
             "adapter": "checkpoint.summary"
-          }
+          },
+          "presentation": "readout",
+          "capability": "view"
         }
       ],
       "confirm": []
@@ -192,7 +208,9 @@
               "id": "capture",
               "data": {}
             }
-          }
+          },
+          "presentation": "input",
+          "capability": "capture"
         }
       ],
       "list": [],
