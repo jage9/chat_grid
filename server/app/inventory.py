@@ -28,11 +28,7 @@ from .client import ClientConnection
 from .item_geometry import END_COORDINATES, move_item
 from .item_protection import REFUSALS, locked
 from .item_definitions import ItemDefinition, bind, instance_params, local_params
-from .item_rules.model import (
-    PRESET_AUTHOR,
-    active_item_references,
-    remap_item_references,
-)
+from .item_rules.model import PRESET_AUTHOR, remap_item_references
 from .item_rules.holdings import MAX_BATCH, matches
 import uuid
 
@@ -848,19 +844,22 @@ class Inventory:
         )
         if (
             stack is not None
-            and item.definitionId is not None
-            and self.quantity(item, plan) <= count
-            and self._has_active_reference_to(item)
+            and self._retires_linked_identity(item, count, plan)
+            and (self.runtime.item_service.has_active_reference_to(item.id))
         ):
             # Keep this exact identity alive while an authored rule names it.
             return None
         return stack
 
-    def _has_active_reference_to(self, item: WorldItem) -> bool:
-        """Whether any current authored rule names `item` as an exact target."""
-        return any(
-            item.id in active_item_references(candidate)
-            for candidate in self.runtime.item_service.all_items()
+    def _retires_linked_identity(
+        self, item: WorldItem, count: int, plan: InventoryPlan
+    ) -> bool:
+        return (
+            item.definitionId is not None
+            and self.quantity(item, plan) <= count
+            and (
+                item.id in self.items or item.id in self.runtime.item_service.contained
+            )
         )
 
     def plan_merge(
@@ -871,12 +870,16 @@ class Inventory:
             item.id
         ) or self.runtime.item_service.children(stack.id):
             raise ValueError("Empty the item's contents before merging it.")
-        if (
-            item.definitionId is not None
-            and self.quantity(item, plan) <= count
-            and self._has_active_reference_to(item)
-        ):
-            raise ValueError("An item used by an active rule cannot be merged away.")
+        if self._retires_linked_identity(item, count, plan):
+
+            def reference_error() -> str | None:
+                if self.runtime.item_service.has_active_reference_to(item.id):
+                    return "An item used by an active rule cannot be merged away."
+                return None
+
+            if error := reference_error():
+                raise ValueError(error)
+            plan.checks.append(reference_error)
         self._grow(plan, item, -count)
         self._grow(plan, stack, count)
 

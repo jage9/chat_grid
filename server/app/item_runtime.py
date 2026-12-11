@@ -2628,6 +2628,7 @@ class ItemRuntime:
             old_rules = item.params.get("rules", [])
             item.params = candidate.params
             if "rules" in params:
+                self.item_service.refresh_rule_references(item)
                 self.rules_editor.reconcile_rules(item, old_rules)
             commit_item_mutation(
                 item,
@@ -2682,6 +2683,7 @@ class ItemRuntime:
                 self.playback.remove(member.id)
                 self.clear_playing_metadata(member)
             if old_rules != member.params.get("rules", []):
+                service.refresh_rule_references(member)
                 self.rules_editor.reconcile_rules(member, old_rules)
             if old_declarations != member.params.get("ruleVariables", []):
                 self.rules.reconcile_variables(member)

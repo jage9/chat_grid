@@ -1,5 +1,5 @@
 import { expect, type Browser, type Page } from '@playwright/test';
-import { deleteItem, login, pressUntil, register, status, chatLine, step, watch, test } from './grid';
+import { deleteItem, login, position, pressUntil, register, status, chatLine, step, walkTo, watch, test } from './grid';
 
 async function openRules(page: Page) {
   await page.keyboard.press('z');
@@ -144,6 +144,8 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   const otherApp = await watch(other);
   await login(builder);
   await login(other, 'helper');
+  const builderStart = position(app), otherStart = position(otherApp);
+  await Promise.all([walkTo(builder, app, { x: 5, y: 2 }), walkTo(other, otherApp, { x: 5, y: 2 })]);
 
   await builder.keyboard.press('Shift+A');
   await expect(status(builder)).toContainText('Add item.');
@@ -208,6 +210,7 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   expect(app.sent('item_update').at(-1)).toMatchObject({ fieldEdit: { field: 'lockDuplicate' } });
   await builder.keyboard.press('Escape');
   await deleteItem(builder, 'widget');
+  await Promise.all([walkTo(builder, app, builderStart), walkTo(other, otherApp, otherStart)]);
   expect(app.errors).toEqual([]);
   expect(otherApp.errors).toEqual([]);
 });
@@ -220,9 +223,8 @@ test('U runs a named action, and one edited after the menu opened is refused unt
   const otherApp = await watch(other);
   await login(builder);
   await login(other, 'helper');
-  // Use a square of its own so only this item answers.
-  await step(builder, app, 'ArrowRight');
-  await step(other, otherApp, 'ArrowRight');
+  const builderStart = position(app), otherStart = position(otherApp);
+  await Promise.all([walkTo(builder, app, { x: 6, y: 2 }), walkTo(other, otherApp, { x: 6, y: 2 })]);
   await builder.keyboard.press('Shift+A');
   await builder.keyboard.press('m');
   await expect(status(builder)).toHaveText('Magic 8-ball, preset.');
@@ -259,8 +261,7 @@ test('U runs a named action, and one edited after the menu opened is refused unt
     await expect.poll(() => otherApp.received('item_actions_result').length).toBeGreaterThan(before);
     await expect(status(other)).toHaveText(/^Item actions\. Shake/);
   };
-  await other.keyboard.press('u');
-  await expect(status(other)).toHaveText(/^Item actions\. Shake/);
+  await reopenActions();
   await other.keyboard.press('Enter');
   await expect.poll(otherApp.spoken).toContain('It rattles.');
 
@@ -299,8 +300,7 @@ test('U runs a named action, and one edited after the menu opened is refused unt
   await builder.keyboard.press('Escape');
   await expect(builder.locator('#gameCanvas')).toBeFocused();
   await deleteItem(builder, 'widget');
-  await step(builder, app, 'ArrowLeft');
-  await step(other, otherApp, 'ArrowLeft');
+  await Promise.all([walkTo(builder, app, builderStart), walkTo(other, otherApp, otherStart)]);
   expect(app.errors).toEqual([]);
   expect(otherApp.errors).toEqual([]);
 });

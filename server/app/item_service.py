@@ -31,7 +31,7 @@ from .item_geometry import (
 )
 from .protocol_models.items import PersistedWorldItem, WorldItem
 from .item_type_handlers import get_item_type_handler
-from .item_rules.model import validate_rules, validate_variables
+from .item_rules.model import active_item_references, validate_rules, validate_variables
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
@@ -135,6 +135,43 @@ def parse_item_records(raw: object) -> list[PersistedWorldItem]:
     return _parse_entries(*_unpack_item_state(raw))
 
 
+class _RuleReferenceIndex:
+    """Count items with an authored reference to each exact target identity."""
+
+    def __init__(self) -> None:
+        self._targets: dict[str, set[str]] = {}
+        self._incoming: dict[str, int] = {}
+
+    def update(self, item: WorldItem, definition: ItemDefinition | None) -> None:
+        if definition is None:
+            targets = active_item_references(item)
+        else:
+            targets = {
+                item.definitionRefs.get(target, target)
+                for target in definition.item_references
+            }
+        self._replace(item.id, targets)
+
+    def remove(self, item_id: str) -> None:
+        self._replace(item_id, set())
+
+    def has_target(self, item_id: str) -> bool:
+        return item_id in self._incoming
+
+    def _replace(self, item_id: str, targets: set[str]) -> None:
+        previous = self._targets.pop(item_id, set())
+        for target in previous - targets:
+            remaining = self._incoming[target] - 1
+            if remaining:
+                self._incoming[target] = remaining
+            else:
+                del self._incoming[target]
+        for target in targets - previous:
+            self._incoming[target] = self._incoming.get(target, 0) + 1
+        if targets:
+            self._targets[item_id] = targets
+
+
 class ItemService:
     """Owns world-item storage, lifecycle, and persistence to disk."""
 
@@ -157,6 +194,7 @@ class ItemService:
         self.contained: dict[str, WorldItem] = {}
         self.definitions: dict[str, ItemDefinition] = {}
         self.definition_members: dict[str, dict[str, WorldItem]] = {}
+        self._rule_references = _RuleReferenceIndex()
         self.resting_positions: dict[str, tuple[int, int, int]] = {}
         # Items held by accounts that are not connected, out of the live world.
         self.stowed: dict[str, list[WorldItem]] = {}
@@ -243,6 +281,7 @@ class ItemService:
             self.resting_positions[item.id] = resting
         if item.definitionId:
             self.definition_members.setdefault(item.definitionId, {})[item.id] = item
+        self.refresh_rule_references(item)
 
     def remove_item(self, item_id: str, *, prune: bool = True) -> None:
         """Remove an item from any location, refusing to orphan its contents."""
@@ -250,6 +289,7 @@ class ItemService:
         if self.children(item_id):
             raise ValueError("Empty the item's contents before deleting it.")
         self._discard_item(item_id, prune=prune)
+        self._rule_references.remove(item_id)
 
     def _discard_item(
         self, item_id: str, *, include_stowed: bool = True, prune: bool = True
@@ -298,6 +338,7 @@ class ItemService:
         self.definitions[definition.id] = definition
         if self.find_item(item.id) is item:
             self.definition_members.setdefault(definition.id, {})[item.id] = item
+            self.refresh_rule_references(item)
         if previous and previous != definition.id:
             self.prune_definition(previous)
 
@@ -328,6 +369,16 @@ class ItemService:
         if not self.definition_members.get(definition_id):
             self.definitions.pop(definition_id, None)
             self.definition_members.pop(definition_id, None)
+
+    def refresh_rule_references(self, item: WorldItem) -> None:
+        """Update the index after authoring or binding an existing item's rules."""
+        self._rule_references.update(
+            item, self.definitions.get(item.definitionId or "")
+        )
+
+    def has_active_reference_to(self, item_id: str) -> bool:
+        """Whether a rule on any live, contained or offline item names this identity."""
+        return self._rule_references.has_target(item_id)
 
     def children(self, parent_id: str) -> list[WorldItem]:
         """Return direct contents, preserving their insertion order."""
@@ -446,6 +497,7 @@ class ItemService:
 
         entries, definitions = _unpack_item_state(raw)
         members_by_definition: dict[str, dict[str, WorldItem]] = {}
+        rule_references = _RuleReferenceIndex()
         loaded: dict[str, WorldItem] = {}
         contained: dict[str, WorldItem] = {}
         stowed: dict[str, list[WorldItem]] = {}
@@ -530,6 +582,7 @@ class ItemService:
                 handler.hydrate(
                     item, MappingProxyType(deepcopy(persisted.params)), self.geometry
                 )
+            rule_references.update(item, definitions.get(item.definitionId or ""))
             if item.parentItemId is not None:
                 contained[item.id] = item
                 continue
@@ -569,6 +622,7 @@ class ItemService:
             for definition_id in members_by_definition
         }
         self.definition_members = members_by_definition
+        self._rule_references = rule_references
         self.resting_positions = {
             item.id: (item.x, item.y, item.z) for item in loaded.values()
         }
