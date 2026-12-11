@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pydantic import BaseModel, Field, FiniteFloat, StrictInt
-from typing import Literal
+from typing import Literal, cast
 from ..door_policy import PIN_MAX_LENGTH
 from .common import (
     BasePacket,
@@ -33,6 +33,7 @@ from .spaces import (
     Travelator,
     WallStructure,
 )
+from .context_actions import ContextActionDescriptor, InteractionAction
 
 
 class StructureAddWallPacket(BasePacket):
@@ -387,16 +388,23 @@ class PlatformDeletePacket(BasePacket):
     expectedRevision: str | None = Field(default=None, min_length=1, max_length=128)
 
 
+CheckpointOperation = Literal["capture", "list", "preview", "restore"]
+
+
 class CheckpointActionPacket(BasePacket):
-    """Request durable capture, paged browsing, preview, or confirmed restore."""
+    """Apply an opaque offered checkpoint action with an optional text value."""
 
     type: Literal["checkpoint_action"]
-    action: Literal["capture", "list", "preview", "restore"]
-    requestId: str | None = Field(default=None, min_length=1, max_length=100)
-    label: str = Field(default="", max_length=CHECKPOINT_LABEL_MAX_LENGTH)
-    checkpointId: str | None = Field(default=None, min_length=1, max_length=100)
-    page: int = Field(default=0, ge=0, le=100000)
-    worldRevision: str | None = Field(default=None, min_length=1, max_length=128)
+    requestId: str = Field(min_length=1, max_length=100)
+    intent: InteractionAction
+    value: str | None = Field(default=None, max_length=CHECKPOINT_LABEL_MAX_LENGTH)
+
+    @property
+    def operation(self) -> CheckpointOperation | None:
+        """Recognize only the server's checkpoint interaction commands."""
+        if self.intent.id not in {"capture", "list", "preview", "restore"}:
+            return None
+        return cast(CheckpointOperation, self.intent.id)
 
 
 class BuilderAuthoringPacket(BasePacket):
@@ -699,6 +707,7 @@ class CheckpointSummary(BaseModel):
     counts: dict[str, int]
     displayLabel: str = ""
     tooltip: str = ""
+    previewAction: ContextActionDescriptor | None = None
 
 
 class CheckpointChangeCounts(BaseModel):
@@ -718,13 +727,14 @@ class CheckpointPreview(BaseModel):
     warnings: list[str]
     summary: str = ""
     confirmationPrompt: str = ""
+    restoreAction: ContextActionDescriptor | None = None
 
 
 class CheckpointResultPacket(BasePacket):
     """Report a checkpoint operation without exposing checkpoint payloads."""
 
     type: Literal["checkpoint_result"]
-    action: Literal["capture", "list", "preview", "restore"]
+    action: CheckpointOperation
     requestId: str | None = None
     ok: bool
     message: str

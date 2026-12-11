@@ -37,6 +37,17 @@ def test_shared_checkpoint_catalog_owns_order_choices_and_label_constraints():
             checkpoint_ui({f"world.checkpoint.{grant}" for grant in grants})
             == cases[name]
         )
+    all_actions = checkpoint_ui(
+        {
+            "world.checkpoint.capture",
+            "world.checkpoint.view",
+            "world.checkpoint.restore",
+        }
+    )["pages"]
+    assert all_actions["home"][0]["executor"]["action"] == {
+        "id": "capture",
+        "data": {},
+    }
 
 
 async def test_restore_rechecks_permission_after_preview_and_returns_current_choices(
@@ -53,6 +64,11 @@ async def test_restore_rechecks_permission_after_preview_and_returns_current_cho
     assert preview.preview.confirmationPrompt.startswith(
         "Restore Safe point for everyone?"
     )
+    assert preview.preview.restoreAction is not None
+    assert preview.preview.restoreAction.executor.action.data == {
+        "checkpointId": checkpoint.id,
+        "worldRevision": preview.preview.worldRevision,
+    }
     actor.permissions.discard("world.checkpoint.restore")
     denied = await request(
         world,
@@ -72,14 +88,22 @@ async def request(
     world: World, client, action: str, **fields
 ) -> CheckpointResultPacket:
     """Send one client request and return its typed private response."""
-
+    request_id = fields.pop("requestId", "test-checkpoint-request")
     await world.server._handle_message(
         client,
         json.dumps(
             {
                 "type": "checkpoint_action",
-                "action": action,
-                **fields,
+                "requestId": request_id,
+                "intent": {
+                    "id": action,
+                    "data": {
+                        key: str(value)
+                        for key, value in fields.items()
+                        if key != "label"
+                    },
+                },
+                **({"value": fields["label"]} if "label" in fields else {}),
             }
         ),
     )
@@ -99,7 +123,12 @@ async def test_revoked_client_cannot_publish_a_queued_checkpoint(
         await world.server._handle_message(
             client,
             json.dumps(
-                {"type": "checkpoint_action", "action": "capture", "label": "Queued"}
+                {
+                    "type": "checkpoint_action",
+                    "requestId": "queued",
+                    "intent": {"id": "capture", "data": {}},
+                    "value": "Queued",
+                }
             ),
         )
 

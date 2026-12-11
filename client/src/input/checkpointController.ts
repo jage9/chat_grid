@@ -3,8 +3,12 @@ import type { WorldBuilderDeps } from './worldBuilderController';
 import { createMenuCursor } from './menuCursor';
 import { createFieldEditorSession } from './fieldEditorSession';
 import type { ConfirmationRequest } from './confirmationController';
+import { dispatchContextAction } from './contextActionDispatcher';
+import type { ContextActionExecutor } from '../network/domains/common';
+import { createPendingAnnouncement } from './pendingAnnouncement';
 
-type Row = { id: string; label: string; tooltip?: string };
+type Row = { id: string; label: string; tooltip?: string; executor?: ContextActionExecutor };
+type Permission = 'capture' | 'view' | 'restore';
 
 /** Manual checkpoint capture, browsing, comparison and confirmed restore. */
 export function createCheckpointController(deps: WorldBuilderDeps, back: () => void) {
@@ -12,11 +16,13 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
   const navigation = () => deps.state.ui.mode === 'checkpointList' ? listNavigation : deps.state.ui.mode === 'checkpointPreview' ? previewNavigation : homeNavigation;
   let page = 0;
   let checkpoints: CheckpointSummary[] = [];
+  let pageOptions: Row[] = [];
   let hasNext = false;
   let preview: CheckpointPreview | null = null;
   let waiting = false;
   let sequence = 0;
-  let pending: { action: 'capture' | 'list' | 'preview' | 'restore'; requestId: string } | null = null;
+  let pending: { permission: Permission; requestId: string } | null = null;
+  const progress = createPendingAnnouncement(deps.updateStatus);
   let restoreCompletion: string | null = null;
   let restoreDialog: ConfirmationRequest | null = null;
   const fieldEditor = createFieldEditorSession({ state: deps.state.ui, status: deps.updateStatus,
@@ -24,7 +30,7 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
     enter: () => { deps.state.ui.mode = 'checkpointLabel'; } });
   const rowsFor = (page: string): Row[] => deps.state.session.checkpointUi?.pages[page] ?? [];
   const title = (page: string): string => deps.state.session.checkpointUi?.titles[page] ?? '';
-  function allowed(action: 'capture' | 'list' | 'preview' | 'restore'): boolean {
+  function allowed(action: Permission): boolean {
     if (action === 'capture') return rowsFor('home').some(row => row.id === 'save');
     if (action === 'restore') return rowsFor('preview').some(row => row.id === 'restore');
     return rowsFor('preview').some(row => row.id === 'summary');
@@ -34,17 +40,32 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
     fieldEditor.reset();
     homeNavigation.reset(); listNavigation.reset(); previewNavigation.reset();
     restoreDialog = null;
-    restoreCompletion = worldRestored && pending?.action === 'restore' ? pending.requestId : null;
+    restoreCompletion = worldRestored && pending?.permission === 'restore' ? pending.requestId : null;
     pending = null;
+    progress.cancel();
     waiting = false;
     preview = null;
+    page = 0;
+    checkpoints = [];
+    pageOptions = [];
+    hasNext = false;
   }
-  function request(packet: { action: 'capture' | 'list' | 'preview' | 'restore'; label?: string; page?: number; checkpointId?: string; worldRevision?: string }) {
-    if (!allowed(packet.action)) { reconcileAccess(); return false; }
-    pending = { action: packet.action, requestId: `checkpoint-${++sequence}` };
-    waiting = true;
-    deps.send({ type: 'checkpoint_action', ...packet, requestId: pending.requestId });
-    return true;
+  function request(executor: Row['executor'], permission: Permission, value?: string): boolean {
+    if (!allowed(permission)) { reconcileAccess(); return false; }
+    let sent = false;
+    dispatchContextAction(executor, {
+      client: () => false,
+      interaction: offered => {
+        const requestId = `checkpoint-${++sequence}`;
+        pending = { permission, requestId };
+        waiting = true;
+        progress.start(offered.pendingMessage ?? 'Working...', () => pending?.requestId === requestId);
+        deps.send({ type: 'checkpoint_action', intent: offered.action, value, requestId });
+        sent = true;
+      },
+      unsupported: () => { deps.updateStatus('This checkpoint action needs a newer web app.'); deps.cancel(); },
+    });
+    return sent;
   }
 
   const menuRows = () => rowsFor('home');
@@ -61,9 +82,9 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
     return `${checkpoint.displayLabel}, ${time}`;
   }
   function listRows(): Row[] {
-    if (!allowed('list')) return [];
-    const rows: Row[] = checkpoints.map((checkpoint) => ({ id: checkpoint.id, label: label(checkpoint), tooltip: checkpoint.tooltip }));
-    for (const row of rowsFor('list')) {
+    if (!allowed('view')) return [];
+    const rows: Row[] = checkpoints.map((checkpoint) => ({ id: checkpoint.id, label: label(checkpoint), tooltip: checkpoint.tooltip, executor: checkpoint.previewAction?.executor }));
+    for (const row of pageOptions) {
       if ((row.id === 'previous' && page > 0) || (row.id === 'next' && hasNext) || (row.id === 'empty' && rows.length === 0)) rows.push(row);
     }
     return rows;
@@ -74,16 +95,16 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
     navigation().reconcile(rows);
     deps.announceMenuEntry(title('list'), rows[navigation().index]?.label ?? '');
   }
-  function requestList(nextPage: number) {
+  function requestList(executor: Row['executor']) {
     listNavigation.reset();
-    deps.state.ui.mode = 'checkpointList';
-    request({ action: 'list', page: nextPage });
+    if (request(executor, 'view')) deps.state.ui.mode = 'checkpointList';
   }
   function summary(value: CheckpointPreview): string {
     return value.summary;
   }
   function previewRows(): Row[] {
-    return rowsFor('preview').map(row => row.id === 'summary' ? { ...row, tooltip: preview?.summary ?? row.tooltip } : row);
+    return rowsFor('preview').map(row => row.id === 'summary' ? { ...row, tooltip: preview?.summary ?? row.tooltip }
+      : row.id === 'restore' && preview?.restoreAction ? { ...preview.restoreAction, id: row.id } : row);
   }
   function showPreview(announce = true) {
     deps.state.ui.mode = 'checkpointPreview';
@@ -122,16 +143,16 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
         const metadata = deps.state.session.checkpointUi?.labelField;
         if (!metadata || !allowed('capture')) { reconcileAccess(); return; }
         fieldEditor.open({ id: metadata.id, label: metadata.label, value: '', metadata: () => deps.state.session.checkpointUi?.labelField,
-          active: () => allowed('capture'), submit: value => request({ action: 'capture', label: String(value) }),
+          active: () => allowed('capture'), submit: value => request(menuRows().find(row => row.id === 'save')?.executor, 'capture', String(value)),
           submitted: () => { deps.state.ui.mode = 'checkpointMenu'; },
           cancel: () => { deps.state.ui.mode = 'checkpointMenu'; homeNavigation.reconcile(menuRows()); deps.announceMenuEntry(title('home'), menuRows()[homeNavigation.index]?.label ?? ''); return false; } });
-      } else if (row.id === 'browse') requestList(0);
+      } else requestList(row.executor);
     } else if (mode === 'checkpointList') {
-      if (row.id === 'previous' || row.id === 'next') { requestList(page + (row.id === 'next' ? 1 : -1)); }
+      if (row.id === 'previous' || row.id === 'next') requestList(row.executor);
       else if (row.id === 'empty') return;
       else {
         previewNavigation.reset();
-        request({ action: 'preview', checkpointId: row.id });
+        request(row.executor, 'view');
       }
     } else if (row.id === 'summary') {
       if (preview) deps.updateStatus(summary(preview));
@@ -145,7 +166,7 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
         }, cancel: () => { restoreDialog = null; showPreview(); },
         select: () => {
           restoreDialog = null; deps.state.ui.mode = 'checkpointPreview';
-          request({ action: 'restore', checkpointId: selected.checkpoint.id, worldRevision: selected.worldRevision });
+          request(selected.restoreAction?.executor, 'restore');
         } });
     }
   }
@@ -155,9 +176,10 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
       if (message.ok) { deps.updateStatus(message.message); deps.confirm(); }
       return;
     }
-    if (!pending || message.requestId !== pending.requestId || message.action !== pending.action) return;
+    if (!pending || message.requestId !== pending.requestId) return;
+    progress.cancel();
     if (message.checkpointUi) deps.state.session.checkpointUi = message.checkpointUi;
-    if (!allowed(pending.action)) {
+    if (!allowed(pending.permission)) {
       reset(); reconcileAccess();
       if (!message.ok) { deps.updateStatus(message.message); deps.cancel(); }
       return;
@@ -174,6 +196,7 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
     if (message.action === 'list') {
       page = message.page ?? 0;
       checkpoints = message.checkpoints ?? [];
+      pageOptions = rowsFor('list');
       hasNext = message.hasNext ?? false;
       showList();
     } else if (message.action === 'preview' && message.preview) {
@@ -191,12 +214,12 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
     if (restoreDialog && !allowed('restore')) {
       fieldEditor.reset();
       restoreDialog = null;
-      if (allowed('preview')) showPreview(false);
+      if (allowed('view')) showPreview(false);
     }
-    if (pending && !allowed(pending.action)) reset();
+    if (pending && !allowed(pending.permission)) reset();
     const mode = deps.state.ui.mode;
     if ((mode === 'checkpointLabel' && !allowed('capture'))
-      || ((mode === 'checkpointList' || mode === 'checkpointPreview') && !allowed('preview'))) open(false);
+      || ((mode === 'checkpointList' || mode === 'checkpointPreview') && !allowed('view'))) open(false);
     else if (mode === 'checkpointMenu' && !menuRows().length) { reset(); back(); }
     if (deps.state.ui.mode === 'checkpointMenu') homeNavigation.reconcile(menuRows());
   }

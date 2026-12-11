@@ -4,7 +4,7 @@ import { pinPolicySchema } from '../../state/pinPolicy';
 import { doorActionTargetSchema } from '../../state/doorActions';
 import { builderFieldSchema, builderFieldsSchema } from '../../state/builderCatalog';
 import { ambianceRegionSchema, elevatorDraftSchema, elevatorSchema, elevatorTargetSchema, inclineDraftSchema, inclineSchema, namedRegionSchema, platformSchema, travelatorDraftSchema, travelatorSchema, wallStructureSchema } from './spaces';
-import { type RelativePropertyOperation, checkpointUiSchema } from './common';
+import { type RelativePropertyOperation, checkpointUiSchema, contextActionDescriptorSchema } from './common';
 
 export const doorOperation = z.enum(['add','update','remove','interact','open','close','lock','unlock','keypad_begin','keypad_digit','keypad_submit','keypad_cancel']);
 
@@ -135,6 +135,7 @@ export const checkpointSummarySchema = z.object({
   id: z.string(), label: z.string(), createdAt: z.number().int(), createdBy: z.string(),
   counts: z.record(z.string(), z.number().int().nonnegative()),
   displayLabel: z.string().default(''), tooltip: z.string().default(''),
+  previewAction: contextActionDescriptorSchema.nullish(),
 });
 
 export const checkpointPreviewSchema = z.object({
@@ -142,6 +143,7 @@ export const checkpointPreviewSchema = z.object({
   changes: z.record(z.string(), z.object({ added: z.number().int(), removed: z.number().int(), modified: z.number().int() })),
   warnings: z.array(z.string()),
   summary: z.string().default(''), confirmationPrompt: z.string().default(''),
+  restoreAction: contextActionDescriptorSchema.nullish(),
 });
 
 export const checkpointResultSchema = z.object({

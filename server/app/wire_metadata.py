@@ -123,7 +123,7 @@ class CheckpointLabel(Metadata):
 class CheckpointUi(Metadata):
     """Ordered checkpoint pages and their local text entry contract."""
 
-    pages: dict[str, list[Action]]
+    pages: dict[str, list[ContextMenuAction]]
     titles: dict[str, str]
     labelField: CheckpointLabel
 

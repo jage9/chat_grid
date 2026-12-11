@@ -46,7 +46,7 @@ export const contextActionDescriptorSchema = actionMetadataSchema.extend({
 export type ContextActionDescriptor = z.infer<typeof contextActionDescriptorSchema>;
 
 export const checkpointUiSchema = z.object({
-  pages: z.record(z.string(), z.array(actionMetadataSchema)),
+  pages: z.record(z.string(), z.array(contextActionDescriptorSchema)),
   titles: z.record(z.string(), z.string()),
   labelField: builderFieldSchema.extend({ maxLength: z.number().int().positive() }),
 });
