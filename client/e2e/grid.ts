@@ -112,6 +112,27 @@ export async function pressUntil(page: Page, letter: string, text: string | RegE
 
 export type Watched = Awaited<ReturnType<typeof watch>>;
 
+/** The latest square confirmed by the grid for this page's current session. */
+export function position(app: Watched): { x: number; y: number; z: number } {
+  const welcome = app.received('welcome').at(-1)!;
+  const current = app.received('update_position').findLast(packet => packet.id === welcome.id);
+  const { x, y, z } = (current ?? welcome.player) as ReturnType<typeof position>;
+  return { x, y, z };
+}
+
+/** Meet on an explicit square when the test accounts have saved positions. */
+export async function walkTo(page: Page, app: Watched, target: { x: number; y: number }) {
+  for (const [axis, forward, backward] of [['x', 'ArrowRight', 'ArrowLeft'], ['y', 'ArrowUp', 'ArrowDown']] as const) {
+    let remaining = target[axis] - position(app)[axis];
+    while (remaining !== 0) {
+      await step(page, app, remaining > 0 ? forward : backward);
+      const next = target[axis] - position(app)[axis];
+      expect(Math.abs(next)).toBeLessThan(Math.abs(remaining));
+      remaining = next;
+    }
+  }
+}
+
 /**
  * Walking follows held keys: hold the arrow until one move is sent, then wait for the grid to place us.
  * The grid may refuse a move that arrives early after the last one and resend our old square, so retry until we land.
