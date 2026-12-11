@@ -2,7 +2,7 @@
   "position": [2, 1, 40],
   "itemOrder": ["sparse", "broad"],
   "items": {
-    "sparse": [{"id": "inspect", "label": "Inspect", "tooltip": "Read all item properties."}],
-    "broad": [{"id": "inspect", "label": "Inspect", "tooltip": "Read all item properties."}]
+    "sparse": [{"id": "inspect", "label": "Inspect", "tooltip": "Read all item properties.", "management": false, "executor": {"kind": "client", "adapter": "inspect"}}],
+    "broad": [{"id": "inspect", "label": "Inspect", "tooltip": "Read all item properties.", "management": false, "executor": {"kind": "client", "adapter": "inspect"}}]
   }
 }

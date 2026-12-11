@@ -17,7 +17,7 @@ export function getUserActions(peerId: string, deps: UserActionsDeps): Array<Com
   const peer = deps.getPeer(peerId);
   if (!peer) return [];
   const muteAction = deps.isMuted(peer) ? 'unmute' : 'mute';
-  return deps.actions.filter(({ id }) => id === muteAction || id === 'message' || id === 'teleport')
+  return deps.actions.filter(({ id }) => (id !== 'mute' && id !== 'unmute') || id === muteAction)
     .map(({ id, label, tooltip }) => ({
       id, label, tooltip: tooltip ?? '', section: 'User actions', shortcut: '',
       run: () => {
@@ -32,11 +32,11 @@ export function getUserActions(peerId: string, deps: UserActionsDeps): Array<Com
         }
         if (id === 'teleport') deps.teleport(current);
         else if (id === 'message') deps.sendPrivateMessage(current);
-        else {
+        else if (id === 'mute' || id === 'unmute') {
           const shouldMute = id === 'mute';
           if (deps.isMuted(current) !== shouldMute) deps.toggleMute(current);
           deps.announce(`${current.nickname} ${shouldMute ? 'muted' : 'unmuted'} for you.`);
-        }
+        } else deps.announce('This user action needs a newer web app.');
       },
     }));
 }

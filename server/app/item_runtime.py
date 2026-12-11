@@ -33,6 +33,7 @@ from .item_sessions import ItemSessions
 from .item_contents import ItemContents
 from .item_rules.model import set_shown_variable
 from .inventory import Inventory, InventoryPlan
+from .item_management import ItemManagement
 from .item_stacks import requested_quantity, set_stackable
 from .item_protection import (
     LOCK_BY_FIELD,
@@ -85,6 +86,8 @@ from .protocol_models.items import (
     ItemActionsPacket,
     ItemActionsResultPacket,
     ItemActionDescriptor,
+    ItemClientExecutor,
+    ItemInteractionExecutor,
     ItemAddPacket,
     ItemDeletePacket,
     ItemDropPacket,
@@ -761,6 +764,7 @@ class ItemRuntime:
             id="inspect",
             label=_ACTION_TEXT["inspect"][0],
             tooltip=_ACTION_TEXT["inspect"][1],
+            executor=ItemClientExecutor(adapter="inspect"),
         )
         if item.carrierId not in (None, client.id):
             return [inspect]
@@ -771,8 +775,23 @@ class ItemRuntime:
 
         def add(action: str) -> None:
             label, tooltip = _ACTION_TEXT[action]
+            openings = {
+                "rules": ItemInteractionAction(id="rules.list", data={"fresh": "1"}),
+                "variables": ItemInteractionAction(
+                    id="rules.variables", data={"fresh": "1"}
+                ),
+                "contents": ItemInteractionAction(id="contents.list"),
+            }
             actions.append(
-                ItemActionDescriptor(id=action, label=label, tooltip=tooltip)
+                ItemActionDescriptor(
+                    id=action,
+                    label=label,
+                    tooltip=tooltip,
+                    management=action in openings,
+                    executor=ItemInteractionExecutor(action=openings[action])
+                    if action in openings
+                    else ItemClientExecutor(adapter=action),
+                )
             )
 
         if (
@@ -784,6 +803,18 @@ class ItemRuntime:
                 add("use")
             if self.has_secondary_action(item):
                 add("secondary_use")
+            if item.type == "whiteboard":
+                actions.append(
+                    ItemActionDescriptor(
+                        id="read_messages",
+                        label="Read messages",
+                        tooltip="Read the messages on this whiteboard.",
+                        management=True,
+                        executor=ItemInteractionExecutor(
+                            action=ItemInteractionAction(id="read")
+                        ),
+                    )
+                )
             playback = self.sound_playback(item)
             if playback is not None and playback.kind == "playlist":
                 actions.extend(
@@ -792,6 +823,7 @@ class ItemRuntime:
                         label=label,
                         tooltip=tooltip,
                         expectedRevision=playback.actionRevision,
+                        executor=ItemClientExecutor(adapter="playback"),
                     )
                     for identifier, label, tooltip in (
                         (
@@ -824,6 +856,7 @@ class ItemRuntime:
                     label=label,
                     tooltip=tooltip,
                     expectedRevision=revision,
+                    executor=ItemClientExecutor(adapter="named_action"),
                 )
                 for rule_id, label, tooltip, revision in self.rules.named_actions(item)
             )
@@ -878,6 +911,22 @@ class ItemRuntime:
                         id=action,
                         label=definition["label"],
                         tooltip=definition["tooltip"],
+                        management=True,
+                        executor=ItemInteractionExecutor(
+                            action=ItemInteractionAction(
+                                id="management.open",
+                                data={
+                                    "action": action,
+                                    "version": str(item.version),
+                                    "quantity": str(item.quantity),
+                                },
+                            ),
+                            restoreMenuOnCancel=action
+                            in {"delete", "transfer", "hand"},
+                            pendingMessage="Loading users..."
+                            if action in {"transfer", "hand"}
+                            else None,
+                        ),
                     )
                 )
         return [*actions, inspect]
@@ -1009,19 +1058,24 @@ class ItemRuntime:
         return
 
     async def _handle_duplicate(
-        self, client: ClientConnection, packet: ItemDuplicatePacket
+        self,
+        client: ClientConnection,
+        packet: ItemDuplicatePacket,
+        *,
+        reply: Callable[..., Awaitable[None]] | None = None,
     ) -> None:
         """Copy a ground or locally held item to the caller's position with fresh runtime state."""
+        send_result = reply or self.send_result
 
         source = self.items.get(packet.itemId)
         if source is None:
-            await self.send_result(client, False, "duplicate", "Item not found.")
+            await send_result(client, False, "duplicate", "Item not found.")
             return
         if error := self.creation_error(client) or self._placement_error(client):
-            await self.send_result(client, False, "duplicate", error)
+            await send_result(client, False, "duplicate", error)
             return
         if source.carrierId not in (None, client.id):
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "duplicate",
@@ -1031,7 +1085,7 @@ class ItemRuntime:
             return
         author = client.user_id or client.id
         if error := self.inventory.copy_error(source, author):
-            await self.send_result(client, False, "duplicate", error, source.id)
+            await send_result(client, False, "duplicate", error, source.id)
             return
         plan = InventoryPlan()
         try:
@@ -1046,12 +1100,12 @@ class ItemRuntime:
                 author_id=author,
             )
         except ValueError as exc:
-            await self.send_result(client, False, "duplicate", str(exc))
+            await send_result(client, False, "duplicate", str(exc))
             return
         if error := await self.inventory.apply(plan):
-            await self.send_result(client, False, "duplicate", error)
+            await send_result(client, False, "duplicate", error)
             return
-        await self.send_result(
+        await send_result(
             client,
             True,
             "duplicate",
@@ -1418,16 +1472,21 @@ class ItemRuntime:
         return
 
     async def _handle_delete(
-        self, client: ClientConnection, packet: ItemDeletePacket
+        self,
+        client: ClientConnection,
+        packet: ItemDeletePacket,
+        *,
+        reply: Callable[..., Awaitable[None]] | None = None,
     ) -> None:
         """Handle one delete item packet."""
+        send_result = reply or self.send_result
 
         delete_item = self.items.get(packet.itemId)
         if not delete_item:
-            await self.send_result(client, False, "delete", "Item not found.")
+            await send_result(client, False, "delete", "Item not found.")
             return
         if delete_item.carrierId and delete_item.carrierId != client.id:
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "delete",
@@ -1437,7 +1496,7 @@ class ItemRuntime:
             return
         delete_error = self._delete_error(delete_item)
         if delete_error is not None:
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "delete",
@@ -1448,7 +1507,7 @@ class ItemRuntime:
         if delete_item.carrierId is None and (
             not self.item_is_on_client_square(delete_item, client)
         ):
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "delete",
@@ -1457,7 +1516,7 @@ class ItemRuntime:
             )
             return
         if not self._item_permission(client, delete_item, "delete"):
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "delete",
@@ -1475,7 +1534,7 @@ class ItemRuntime:
         plan = InventoryPlan()
         self.inventory.plan_remove(plan, delete_item)
         if error := await self.inventory.apply(plan):
-            await self.send_result(client, False, "delete", error, delete_item.id)
+            await send_result(client, False, "delete", error, delete_item.id)
             return
         item_text = (
             f"{self.quantity_title(delete_item)} ({self._item_type_label(delete_item)})"
@@ -1488,21 +1547,26 @@ class ItemRuntime:
             ),
             exclude=client,
         )
-        await self.send_result(
+        await send_result(
             client, True, "delete", f"You deleted {item_text}.", delete_item.id
         )
         return
 
     async def _get_transfer_source(
-        self, client: ClientConnection, item_id: str
+        self,
+        client: ClientConnection,
+        item_id: str,
+        *,
+        reply: Callable[..., Awaitable[None]] | None = None,
     ) -> WorldItem | None:
         """Validate the selected item for both transfer stages."""
+        send_result = reply or self.send_result
         item = self.items.get(item_id)
         if item is None:
-            await self.send_result(client, False, "transfer", "Item not found.")
+            await send_result(client, False, "transfer", "Item not found.")
             return None
         if item.carrierId not in (None, client.id):
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "transfer",
@@ -1511,12 +1575,10 @@ class ItemRuntime:
             )
             return None
         if self._locked(client, item, "transfer"):
-            await self.send_result(
-                client, False, "transfer", REFUSALS["transfer"], item.id
-            )
+            await send_result(client, False, "transfer", REFUSALS["transfer"], item.id)
             return None
         if not self._item_permission(client, item, "transfer"):
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "transfer",
@@ -1526,13 +1588,8 @@ class ItemRuntime:
             return None
         return item
 
-    async def _handle_transfer_targets(
-        self, client: ClientConnection, packet: ItemTransferTargetsPacket
-    ) -> None:
-        """Handle one transfer targets item packet."""
-        transfer_targets_item = await self._get_transfer_source(client, packet.itemId)
-        if transfer_targets_item is None:
-            return
+    def transfer_targets(self, item: WorldItem) -> list[ItemTransferTargetSummary]:
+        """Project active transfer recipients for both typed and generic menus."""
         users = self.auth_service.list_users_for_admin()
         connected_user_ids = {
             other.user_id
@@ -1547,8 +1604,18 @@ class ItemRuntime:
             )
             for entry in users
             if str(entry.get("status")) == "active"
-            and str(entry["id"]) != transfer_targets_item.createdBy
+            and str(entry["id"]) != item.createdBy
         ]
+        return targets
+
+    async def _handle_transfer_targets(
+        self, client: ClientConnection, packet: ItemTransferTargetsPacket
+    ) -> None:
+        """Handle one transfer targets item packet."""
+        transfer_targets_item = await self._get_transfer_source(client, packet.itemId)
+        if transfer_targets_item is None:
+            return
+        targets = self.transfer_targets(transfer_targets_item)
         await self.delivery.send(
             client,
             ItemTransferTargetsResultPacket(
@@ -1560,16 +1627,23 @@ class ItemRuntime:
         return
 
     async def _handle_transfer(
-        self, client: ClientConnection, packet: ItemTransferPacket
+        self,
+        client: ClientConnection,
+        packet: ItemTransferPacket,
+        *,
+        reply: Callable[..., Awaitable[None]] | None = None,
     ) -> None:
         """Handle one transfer item packet."""
+        send_result = reply or self.send_result
 
-        transfer_item = await self._get_transfer_source(client, packet.itemId)
+        transfer_item = await self._get_transfer_source(
+            client, packet.itemId, reply=send_result
+        )
         if transfer_item is None:
             return
         target_user_id = str(packet.targetUserId).strip()
         if not target_user_id:
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "transfer",
@@ -1582,7 +1656,7 @@ class ItemRuntime:
             None if target else self.auth_service.get_username_by_id(target_user_id)
         )
         if target is None and stored_username is None:
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "transfer",
@@ -1594,7 +1668,7 @@ class ItemRuntime:
         # canonical one so ownership checks and the item cap see one owner.
         target_user_id = str(int(target_user_id)) if target is None else target_user_id
         if transfer_item.createdBy == target_user_id:
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "transfer",
@@ -1604,7 +1678,7 @@ class ItemRuntime:
             return
         max_items = self.host.max_items_per_user
         if self._owned_item_count(target_user_id) >= max_items:
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "transfer",
@@ -1640,7 +1714,7 @@ class ItemRuntime:
             ),
             exclude=client,
         )
-        await self.send_result(
+        await send_result(
             client,
             True,
             "transfer",
@@ -1649,20 +1723,10 @@ class ItemRuntime:
         )
         return
 
-    async def _handle_hand_targets(
-        self, client: ClientConnection, packet: ItemHandTargetsPacket
-    ) -> None:
-        """Return nearby authenticated users who can receive a carried item."""
-
-        hand_item = self.items.get(packet.itemId)
-        if not hand_item:
-            await self.send_result(client, False, "hand", "Item not found.")
-            return
-        source_error = self._hand_source_error(client, hand_item)
-        if source_error:
-            await self.send_result(client, False, "hand", source_error, hand_item.id)
-            return
-
+    def hand_targets(
+        self, client: ClientConnection, item: WorldItem
+    ) -> list[ItemTransferTargetSummary]:
+        """Project current handoff recipients using the canonical receiving policy."""
         active_user_names = {
             str(entry["id"]): str(entry["username"])
             for entry in self.auth_service.list_users_for_admin()
@@ -1672,7 +1736,7 @@ class ItemRuntime:
         for target in self.clients.values():
             if target.user_id not in active_user_names:
                 continue
-            if not self._can_hand_to_target(client, target, hand_item):
+            if not self._can_hand_to_target(client, target, item):
                 continue
             target_user_id = target.user_id
             if target_user_id is None:
@@ -1688,17 +1752,12 @@ class ItemRuntime:
             )
             for user_id, target in target_clients.items()
         ]
-        await self.delivery.send(
-            client,
-            ItemHandTargetsResultPacket(
-                type="item_hand_targets", itemId=hand_item.id, targets=targets
-            ),
-        )
+        return targets
 
-    async def _handle_hand(
-        self, client: ClientConnection, packet: ItemHandPacket
+    async def _handle_hand_targets(
+        self, client: ClientConnection, packet: ItemHandTargetsPacket
     ) -> None:
-        """Hand one carried item to a nearby user without changing ownership."""
+        """Return nearby authenticated users who can receive a carried item."""
 
         hand_item = self.items.get(packet.itemId)
         if not hand_item:
@@ -1708,9 +1767,36 @@ class ItemRuntime:
         if source_error:
             await self.send_result(client, False, "hand", source_error, hand_item.id)
             return
+
+        targets = self.hand_targets(client, hand_item)
+        await self.delivery.send(
+            client,
+            ItemHandTargetsResultPacket(
+                type="item_hand_targets", itemId=hand_item.id, targets=targets
+            ),
+        )
+
+    async def _handle_hand(
+        self,
+        client: ClientConnection,
+        packet: ItemHandPacket,
+        *,
+        reply: Callable[..., Awaitable[None]] | None = None,
+    ) -> None:
+        """Hand one carried item to a nearby user without changing ownership."""
+        send_result = reply or self.send_result
+
+        hand_item = self.items.get(packet.itemId)
+        if not hand_item:
+            await send_result(client, False, "hand", "Item not found.")
+            return
+        source_error = self._hand_source_error(client, hand_item)
+        if source_error:
+            await send_result(client, False, "hand", source_error, hand_item.id)
+            return
         target_user_id = str(packet.targetUserId).strip()
         if not target_user_id:
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "hand",
@@ -1720,7 +1806,7 @@ class ItemRuntime:
             return
         target = self._hand_target_for_user(client, hand_item, target_user_id)
         if target is None:
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "hand",
@@ -1730,7 +1816,7 @@ class ItemRuntime:
             return
         count = packet.quantity or hand_item.quantity
         if count > hand_item.quantity:
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "hand",
@@ -1742,7 +1828,7 @@ class ItemRuntime:
             await self._ask_quantity(client, hand_item, "hand", target_user_id)
             return
         if not self._can_receive_carried_item(target, hand_item, count):
-            await self.send_result(
+            await send_result(
                 client,
                 False,
                 "hand",
@@ -1768,14 +1854,14 @@ class ItemRuntime:
                     position=(target.x, target.y, target.z),
                 )
             except ValueError as exc:
-                await self.send_result(client, False, "hand", str(exc), hand_item.id)
+                await send_result(client, False, "hand", str(exc), hand_item.id)
                 return
             received.updatedBy, received.updatedByName = self._item_updated_actor(
                 client
             )
         if received is not None:
             if error := await self.inventory.apply(plan):
-                await self.send_result(client, False, "hand", error, hand_item.id)
+                await send_result(client, False, "hand", error, hand_item.id)
                 return
             hand_item = received
         else:
@@ -1800,7 +1886,7 @@ class ItemRuntime:
             ),
             exclude=client,
         )
-        await self.send_result(
+        await send_result(
             client,
             True,
             "hand",
@@ -2102,6 +2188,9 @@ class ItemRuntime:
 
         if self.rules.prompts.owns(packet.action):
             await self.rules.prompts.respond(client, packet)
+            return
+        if ItemManagement.owns(packet.action):
+            await ItemManagement(self).handle(client, packet)
             return
         item = self.items.get(packet.itemId)
         session = client.item_session

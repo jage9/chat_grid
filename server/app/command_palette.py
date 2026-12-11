@@ -111,11 +111,16 @@ def project(
     """Trust only local help availability, and filter to the client's supported actions."""
     items = tuple(server.items.values())
     near = nearby_items(items, actor, on_incline=server.item_runtime.on_incline(actor))
-    near_actions = {
-        action.id
-        for item in near
-        for action in server.item_runtime.available_actions(actor, item)
-    }
+    offers = [
+        (item, server.item_runtime.available_actions(actor, item)) for item in near
+    ]
+    near_actions = {action.id for _, actions in offers for action in actions}
+    ground_actions = [
+        action
+        for item, actions in offers
+        if item.carrierId is None
+        for action in actions
+    ]
     doors = door_actions(server.structure_service, actor)
     has_other_users = any(locatable_users(actor, server.clients.values()))
     access = command_access(server, actor)
@@ -132,13 +137,9 @@ def project(
         "nearbyDoorCount": bool(doors),
         "nearbyKeypad": any("secondaryLabel" in door for door in doors),
         "nearbyElevator": bool(server.elevator_runtime.available_actions(actor)),
-        "manageableItemCount": bool(
-            near_actions.intersection(
-                {"delete", "duplicate", "transfer", "hand", "contents"}
-            )
-        ),
-        "hasEditableItemTarget": "edit" in near_actions,
-        "hasInspectableItemTarget": bool(near),
+        "manageableItemCount": any(action.management for action in ground_actions),
+        "hasEditableItemTarget": any(action.id == "edit" for action in ground_actions),
+        "hasInspectableItemTarget": any(item.carrierId is None for item in near),
         "inElevator": bool(
             actor.elevator_id and actor.elevator_id in server.elevator_service.elevators
         ),

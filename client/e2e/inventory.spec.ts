@@ -55,6 +55,10 @@ test('H lists held items, opens their actions, and Z leaves them out', async ({ 
 
   // Z manages only the clock on the ground, not the held widget: deleting through it deletes the clock.
   await deleteItem(page, 'clock');
+  await page.keyboard.press('o');
+  await expect(status(page)).toHaveText('No editable item here.');
+  await page.keyboard.press('Shift+O');
+  await expect(status(page)).toHaveText('No item to inspect.');
   await page.keyboard.press('h');
   await expect.poll(last).toBe('Holding 1 item. widget.');
   await page.keyboard.press('Enter');
@@ -66,6 +70,40 @@ test('H lists held items, opens their actions, and Z leaves them out', async ({ 
   await expect.poll(last).toBe('Yes');
   await page.keyboard.press('Enter');
   await expect(chatLine(page)).toHaveText(/^You deleted widget/);
+  await step(page, app, 'ArrowLeft');
+  await step(page, app, 'ArrowLeft');
+  expect(app.errors).toEqual([]);
+});
+
+test('an unfamiliar server action works from Z and the item list context', async ({ page }) => {
+  const app = await watch(page);
+  await login(page, 'helper');
+  await step(page, app, 'ArrowRight');
+  await step(page, app, 'ArrowRight');
+  await addItem(page, 'w', 'whiteboard');
+
+  await page.keyboard.press('z');
+  await expect(status(page)).toContainText('Items.');
+  await pressUntil(page, 'r', 'Read messages');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText('Add message');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText('Whiteboard message');
+  await page.keyboard.type('Message from the server menu');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Message added.');
+  expect(app.sent('item_interaction').at(-1)).toMatchObject({ action: { id: 'add' }, value: 'Message from the server menu' });
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press('Shift+I');
+  await expect(status(page)).toContainText('whiteboard');
+  await page.keyboard.press('Shift+F10');
+  await expect(status(page)).toContainText('Item actions');
+  await pressUntil(page, 'r', 'Read messages');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText('Message from the server menu');
+  await page.keyboard.press('Escape');
+  await deleteItem(page, 'whiteboard');
   await step(page, app, 'ArrowLeft');
   await step(page, app, 'ArrowLeft');
   expect(app.errors).toEqual([]);
