@@ -5,6 +5,7 @@ import pytest
 from app.item_rules.registry import RuleContext, RuleSelection
 from app.item_service import ItemService
 from app.items.types.piano.songs import PIANO_SONGS
+from app.protocol_models.audio import WorldSoundPacket
 from app.protocol_models.items import ItemProtection
 from .test_item_rules import chat, place, rule, say
 
@@ -74,6 +75,7 @@ async def test_deposit_withdrawal_and_parent_moves_retain_whole_identity_and_sto
     assert source.parentItemId == machine.id
     assert source.carrierId is None
     assert service.root_item(child.id) is machine
+    assert not world.transport.packets_of_type(actor, WorldSoundPacket)
     assert await move(ctx, source, "actor_inventory") is None
     assert source.carrierId == actor.id and source.parentItemId is None
     assert service.root_item(child.id) is source
@@ -82,6 +84,10 @@ async def test_deposit_withdrawal_and_parent_moves_retain_whole_identity_and_sto
     assert source.createdBy == actor.user_id
     assert service.find_item(child.id) is child
     assert service.dataset(PIANO_SONGS).songs["item:retained"] == {"notes": []}
+    assert [
+        (cue.sound, cue.actorId, cue.localFeedback)
+        for cue in world.transport.packets_of_type(actor, WorldSoundPacket)
+    ] == [("/sounds/item_pickup.ogg", actor.id, True)]
     restored = ItemService()
     restored.restore_state(service.dump_state())
     assert restored.root_item(child.id).id == source.id

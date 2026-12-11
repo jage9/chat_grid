@@ -23,6 +23,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from .acoustic_zones import client_acoustic_zone_id
 from .client import ClientConnection
 from .item_geometry import END_COORDINATES, move_item
 from .item_protection import REFUSALS, locked
@@ -32,6 +33,7 @@ import uuid
 
 from .item_stacks import stack_for, type_stacks
 from .item_type_handlers import get_item_type_handler
+from .protocol_models.audio import WorldSoundPacket
 from .protocol_models.items import ItemCopyAuthority, ItemRemovePacket, WorldItem
 
 if TYPE_CHECKING:
@@ -62,6 +64,8 @@ class InventoryPlan:
     checks: list[Callable[[], str | None]] = field(default_factory=list)
     # What to tell the person once the plan is committed.
     notes: list[str] = field(default_factory=list)
+    # One cue per committed acquisition, including batches.
+    acquisition_recipient: ClientConnection | None = None
 
     def touch(self, item: WorldItem) -> None:
         """Remember an existing item's state before the plan changes it."""
@@ -441,11 +445,16 @@ class Inventory:
         plan.checks.append(
             lambda: STALE if (client.x, client.y, client.z) != position else None
         )
+        carrier_id = (
+            client.id if parent is None and destination == "inventory" else None
+        )
         plan.moves[item.id] = (
             parent.id if parent is not None else None,
-            client.id if parent is None and destination == "inventory" else None,
+            carrier_id,
             position,
         )
+        if carrier_id is not None and item.carrierId != carrier_id:
+            plan.acquisition_recipient = client
         return None
 
     async def move(
@@ -577,6 +586,7 @@ class Inventory:
                 if stack is not None:
                     self._grow(plan, stack, quantity)
                     self._reserve_stock(plan, source, quantity)
+                    plan.acquisition_recipient = recipient
                     plan.notes.append(
                         f"You received {received}. "
                         f"You now have {self.quantity(stack, plan)}."
@@ -624,6 +634,8 @@ class Inventory:
             copy.sourceId = source.id
             copy.quantity = quantity if stacked else 1
         self._reserve_stock(plan, source, quantity)
+        if held:
+            plan.acquisition_recipient = recipient
         message = f"You received {received}."
         set_down = (quantity if held == 0 else 0) if stacked else objects - held
         if destination == "inventory" and set_down:
@@ -806,13 +818,28 @@ class Inventory:
 
     # Commit.
 
+    async def play_acquisition_sound(self, recipient: ClientConnection) -> None:
+        """Emit the pickup cue from the recipient through the world sound pipeline."""
+        await self.runtime.delivery.broadcast(
+            WorldSoundPacket(
+                type="world_sound",
+                sound="/sounds/item_pickup.ogg",
+                x=recipient.x,
+                y=recipient.y,
+                z=recipient.z,
+                acousticZoneId=client_acoustic_zone_id(recipient),
+                actorId=recipient.id,
+                localFeedback=True,
+            ),
+        )
+
     async def apply(
         self, plan: InventoryPlan, notify: ClientConnection | None = None
     ) -> str | None:
         """Commit a plan whole, then clean up, save and publish; or change nothing.
 
-        `notify` hears the plan's notes once it is committed. Returns why the
-        plan could not be committed.
+        `notify` hears the plan's notes once it is committed. Any acquisition
+        cue originates at the recipient. Returns why the plan could not be committed.
         """
         try:
             added, changed, removed, moved = self._commit(plan)
@@ -826,7 +853,14 @@ class Inventory:
         # Once committed, the change is finished even if the caller is canceled,
         # such as a rule whose own item this plan removed.
         task = asyncio.ensure_future(
-            self._finish(removed, (*changed, *added), moved, plan.notes, notify)
+            self._finish(
+                removed,
+                (*changed, *added),
+                moved,
+                plan.notes,
+                notify,
+                plan.acquisition_recipient,
+            )
         )
         self._finishing.add(task)
         task.add_done_callback(self._finished)
@@ -840,6 +874,7 @@ class Inventory:
         moved: list[tuple[WorldItem, bool]],
         notes: list[str],
         notify: ClientConnection | None,
+        acquisition_recipient: ClientConnection | None,
     ) -> None:
         """Clean up and publish a committed plan.
 
@@ -857,6 +892,8 @@ class Inventory:
             )
         for item in updated:
             await runtime.broadcast_item(item)
+        if acquisition_recipient is not None:
+            await self.play_acquisition_sound(acquisition_recipient)
         if notify is not None:
             for note in notes:
                 await runtime.send_text_to(notify, note)

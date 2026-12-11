@@ -170,7 +170,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `structure_upsert`: full wall-run replacement after a live create, resize, slide, rotation, or property update.
 - `structure_remove`: removal of one wall run.
 - `structure_action_result`: success/error and user-facing status for add, resize, slide, rotate, update, or delete. Successful edit results contain only the authoritative new coordinate/property value so shared controls do not receive a second narrative announcement.
-- `world_sound`: server-validated positional structure contact sound (`sound`, `x`, `y`, `z`, `acousticZoneId`, optional `range`) sent to users other than the mover.
+- `world_sound`: server-validated one-shot sound (`sound`, `x`, `y`, `z`, `acousticZoneId`, optional `range`). It also carries local feedback for a player identified by `actorId`.
 
 ## Item Packet Behavior
 
@@ -180,6 +180,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
   - `action` includes: `add`, `pickup`, `drop`, `delete`, `transfer`, `hand`, `use`, `secondary_use`, `update`
 - A use result with a managed interaction sends `item_interaction_result` directly instead of a redundant generic use announcement. Subsequent results are correlated by item/request ID; stale replies cannot overwrite another interaction or a newer draft.
 - Successful `item_pickup` and `item_drop` also emit system chat lines to other users in the room.
+- An operation that adds to inventory emits one `world_sound` with `localFeedback` and the acquiring player's `actorId`, after commit. As with footsteps, the sound originates at that player's position and the grid computes an acoustic plan for nearby listeners. An acquisition that merges into a stack or fits only part of a batch also emits one cue. Ground-only changes and restored inventories are silent.
 - Ownership transfer is account-based and permits ground items on the sender’s square or items held by the sender; recipients may be offline, distant, or at carrying capacity. Handing an item changes only possession, requires the sender to hold it, and validates recipient eligibility again on execution. Failed handoffs leave ownership, carrier, position, and audit fields unchanged.
 - Piano runtime control no longer depends on parsing `item_action_result.message` text.
 - `item_piano_status` carries machine-readable piano events (`use_mode_entered`, record/playback transitions).

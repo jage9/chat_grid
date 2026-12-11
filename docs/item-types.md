@@ -26,6 +26,8 @@ Duplicate here is available to users with item creation permission for every gro
 
 ## Stacks
 
+A pickup sound plays from the receiving player's position when an operation adds items to their inventory. The player and nearby listeners hear it through the same acoustics as footsteps. It applies to pickups, handoffs, rewards, exchanges, and moves into inventory, including stack merges. A batch that fills inventory and places the remaining items on the ground still plays once.
+
 Carryable items have a **Stackable** setting, off by default. Pianos don't, because each one owns its own recording, which units of a stack couldn't share. A stackable item holds a quantity of identical units, such as tickets, and counts as one carrying slot and one owned item however many units it holds. Lists, held-item readouts, chat and the delete confirmation name a stack of several as its title and quantity, such as "Ticket, 5", and Inspect has a **Quantity** row.
 
 Two stacks merge only when nothing about them differs: type, owner, source, title, properties, protection, rule variables and footprint. Picking up a stack joins one you already hold. So does being handed one, or receiving one from **Create item**, which issues a stackable source as a single stack. A merge needs no free carrying slot, so a player with full hands can still pick up more of what they hold. A stack holds at most 9,007,199,254,740,991, the largest whole number stored exactly; units that would pass that join another compatible stack with room or take a free slot instead, and are refused when neither is available.

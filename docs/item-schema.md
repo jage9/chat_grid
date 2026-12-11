@@ -37,6 +37,7 @@ The optional integer fields `endX`, `endY` and `endZ` give compact inclusive per
 ```
 
 - `useSound`: optional one-shot sound defined by the item type. Ordinary items play it on successful use. Whiteboards play it when someone adds or replaces a message.
+- Inventory acquisitions use the shared `/sounds/item_pickup.ogg` cue after the grid commits the acquisition.
 - Top-level `emitSound` is the type default. An editable `params.emitSound` stores the assigned `sound:<id>` from the grid's library. An empty value disables playback. Existing stored paths and URLs resolve directly.
 - `soundPlayback` is a server projection of the current resolved sound. For a playlist it carries the selected URL, entry type and name, elapsed milliseconds, sequence, repeat, and shuffle. Playlist playheads are runtime state.
 - `version` advances for explicit authoring/content edits and accepted actions that change currently editable authored values. Full effect chains are compared by value, including in-place changes. Runtime-only radio metadata and elevator motion do not invalidate an open property draft. An absolute edit made against an older version is denied; the browser preserves the draft for review and resubmission.

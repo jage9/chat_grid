@@ -3,7 +3,13 @@
 import pytest
 
 from app.inventory import InventoryPlan, STALE
-from app.models import ItemRemovePacket, ItemUpsertPacket
+from app.models import (
+    EffectStage,
+    ItemRemovePacket,
+    ItemUpsertPacket,
+    NamedRegion,
+    WorldSoundPacket,
+)
 from app.items.types.piano.songs import PIANO_SONGS
 
 
@@ -23,6 +29,18 @@ def items(world):
 async def test_containment_moves_one_identity_and_releases_it_to_inventory(world):
     client, parent, child = items(world)
     runtime = world.server.item_runtime
+    observer = world.join("Listener", x=4, y=3)
+    world.server.region_service.regions["hall"] = NamedRegion(
+        id="hall",
+        name="Hall",
+        startX=3,
+        endX=4,
+        startY=3,
+        endY=3,
+        startZ=0,
+        endZ=0,
+        effects=[EffectStage(effect="low_pass")],
+    )
     original = child.model_dump()
     assert await runtime.inventory.move(client, child, parent) is None
     assert child.id not in runtime.items
@@ -30,11 +48,22 @@ async def test_containment_moves_one_identity_and_releases_it_to_inventory(world
     assert child.parentItemId == parent.id
     assert child.createdBy == original["createdBy"]
     assert child.params == original["params"]
+    assert not world.transport.packets_of_type(client, WorldSoundPacket)
     assert await runtime.inventory.move(client, child, destination="inventory") is None
     assert runtime.items[child.id] is child
     assert child.parentItemId is None
     assert child.carrierId == client.id
     assert runtime.item_service.children(parent.id) == []
+    sounds = world.transport.packets_of_type(client, WorldSoundPacket)
+    assert [(cue.sound, cue.actorId, cue.localFeedback) for cue in sounds] == [
+        ("/sounds/item_pickup.ogg", client.id, True)
+    ]
+    heard = world.transport.packets_of_type(observer, WorldSoundPacket)
+    assert [cue.playbackId for cue in heard] == [sounds[0].playbackId]
+    assert heard[0].acousticAdmission == "accepted"
+    assert heard[0].acousticPlan is not None
+    assert heard[0].acousticPlan.sourceEnvironmentId == "region:hall"
+    assert heard[0].acousticPlan.listenerEnvironmentId == "region:hall"
 
 
 async def test_move_rechecks_permissions_and_location_before_commit(world):

@@ -33,6 +33,8 @@ test('H lists held items, opens their actions, and Z leaves them out', async ({ 
 
   await addItem(page, 'w', 'widget');
   await pickUp(page, app, 'widget');
+  expect(app.received('world_sound').filter(packet => packet.sound === '/sounds/item_pickup.ogg'))
+    .toEqual([expect.objectContaining({ actorId: app.received('welcome').at(-1)?.id, localFeedback: true })]);
   await addItem(page, 'c', 'clock');
   await pickUp(page, app, 'clock');
 

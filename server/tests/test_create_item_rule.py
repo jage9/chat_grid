@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.auth_service import DEFAULT_ROLE_PERMISSIONS
 from app.item_protection import set_lock
+from app.protocol_models.audio import WorldSoundPacket
 from app.world_readouts import _world_issues
 
 from .conftest import World
@@ -40,6 +41,23 @@ def held(world: World, client):
     return world.server.item_service.find_carried_items(client.id)
 
 
+def assert_acquisitions(world: World, recipient, count: int) -> None:
+    """Check one world pickup cue per committed inventory acquisition."""
+    cues = [
+        packet
+        for packet in world.transport.packets_of_type(recipient, WorldSoundPacket)
+        if packet.sound == "/sounds/item_pickup.ogg"
+    ]
+    assert len(cues) == count
+    for cue in cues:
+        assert cue.actorId == recipient.id and cue.localFeedback is True
+        assert (cue.x, cue.y, cue.z) == (
+            recipient.x,
+            recipient.y,
+            recipient.z,
+        )
+
+
 async def test_issued_copies_belong_to_the_player_and_overflow_to_their_feet(
     make_world, tmp_path
 ):
@@ -48,10 +66,19 @@ async def test_issued_copies_belong_to_the_player_and_overflow_to_their_feet(
     world.server.max_carried_items = 3
     issuer, ticket, dispenser = setup(world, quantity=2, after=[say("Enjoy.", "actor")])
     player = world.join("Player", permissions=USER, x=10, y=10)
+    listener = world.join("Listener", x=11, y=10)
 
     await use(world, player, dispenser)
     copies = held(world, player)
     assert len(copies) == 2 and "You received 2 Ticket." in chat(world, player)
+    assert_acquisitions(world, player, 1)
+    nearby_cues = [
+        packet
+        for packet in world.transport.packets_of_type(listener, WorldSoundPacket)
+        if packet.sound == "/sounds/item_pickup.ogg"
+    ]
+    assert len(nearby_cues) == 1
+    assert nearby_cues[0].actorId == player.id
     for copy in copies:
         assert copy.id != ticket.id and copy.createdBy == player.user_id
         assert copy.sourceId == ticket.id and copy.title == "Ticket"
@@ -76,6 +103,12 @@ async def test_issued_copies_belong_to_the_player_and_overflow_to_their_feet(
         "Ticket",
         "Ticket",
     ]
+    assert_acquisitions(world, player, 2)
+
+    # A successful operation that only sets items down has no inventory cue.
+    await use(world, player, dispenser)
+    assert len(held(world, player)) == 3
+    assert_acquisitions(world, player, 2)
 
     # Provenance survives a restart; a missing source is a World issue and issues
     # nothing, while existing copies stay.
@@ -92,6 +125,7 @@ async def test_issued_copies_belong_to_the_player_and_overflow_to_their_feet(
         "Nothing was created: the source item no longer exists."
     )
     assert len(world.server.item_service.items) == before
+    assert_acquisitions(world, player, 2)
 
 
 async def test_refusals_create_nothing_and_stop_the_rule(make_world):
@@ -136,6 +170,7 @@ async def test_refusals_create_nothing_and_stop_the_rule(make_world):
         "the source item is protected from duplication."
     )
     assert len(items) == count and "Enjoy." not in chat(world, player)
+    assert_acquisitions(world, player, 0)
 
 
 async def test_held_sources_squares_and_nested_issuers(world: World):
@@ -148,6 +183,7 @@ async def test_held_sources_squares_and_nested_issuers(world: World):
         i for i in world.server.item_service.items.values() if i.sourceId == ticket.id
     ]
     assert [(i.x, i.y, i.carrierId) for i in made] == [(10, 10, None)]
+    assert_acquisitions(world, player, 0)
 
     # An issued dispenser keeps its rule's author, so the copy issues tickets too.
     machine = place(
