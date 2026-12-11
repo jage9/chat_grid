@@ -7,6 +7,8 @@ import { createMenuCursor } from './menuCursor';
 import { createFieldEditorSession } from './fieldEditorSession';
 import { createOwnedInteraction } from './ownedInteraction';
 import { createPendingAnnouncement } from './pendingAnnouncement';
+import type { ContextActionDescriptor } from '../network/domains/common';
+import { dispatchContextAction, type InteractionExecutor } from './contextActionDispatcher';
 
 export type SoundPickerRequest = {
   title: string;
@@ -21,6 +23,8 @@ type RequestValues = Omit<SoundLibraryRequest, 'type' | 'requestId'>;
 type Row = { id: string; label: string; tooltip: string; resource?: SoundResource; run: () => void };
 type Source = 'sound' | 'link';
 type TextSubmit = (value: string) => void;
+type Action = InteractionExecutor['action'];
+type SoundView = NonNullable<SoundLibraryResult['view']>;
 type Preview = { id: string; controller: AbortController; timeout: number; dispose?: () => void };
 type Dependencies = {
   state: { mode: GameMode; nicknameInput: string; cursorPos: number };
@@ -251,11 +255,10 @@ export function createSoundLibraryController(deps: Dependencies) {
   function renderList(selected?: string): void {
     if (!picker || !source) return;
     view = 'list';
-    const canAdd = source === 'link' ? catalog?.canAddLink : catalog?.canUpload;
     const options: Row[] = picker.allowNone && picker.purpose !== 'manage' ? [{ id: '@none', label: 'None', tooltip: 'Clear this sound.', run: () => select('none') }] : [];
-    if (canAdd) options.push(source === 'link'
-      ? { id: '@add', label: 'Add link', tooltip: 'Add a public audio link.', run: () => addLink() }
-      : { id: '@add', label: 'Upload file', tooltip: `Upload a recording or playlist. Maximum ${Number(catalog?.maxUploadBytes ?? 25_000_000) / 1_000_000} MB.`, run: () => chooseFile() });
+    for (const offer of catalog?.actions ?? []) {
+      if (!offer.source || offer.source === source) options.push(offeredAction(offer));
+    }
     for (const resource of catalog?.sounds ?? []) {
       if ((source === 'link') !== (resource.source === 'link') || !resource.name.toLowerCase().includes(filter.toLowerCase())) continue;
       options.push({ id: resource.id, label: resource.source === 'builtin' ? `${resource.name}, Built-in` : resource.name,
@@ -266,12 +269,14 @@ export function createSoundLibraryController(deps: Dependencies) {
     show(source === 'link' ? 'Links' : 'Sounds', options, sources, selected);
   }
 
-  function prompt(id: string, initial: string, submit: TextSubmit, onBack: () => void): void {
+  function prompt(id: string, initial: string, submit: TextSubmit, onBack: () => void, offered?: SoundView): void {
     const active = picker;
     const field = id === 'filter' ? { id, label: 'Filter sounds', tooltip: 'Filter this list by name.', valueType: 'text', maxLength: 120 }
-      : catalog?.fields?.find(candidate => candidate.id === id);
+      : catalog?.fields?.find(candidate => candidate.id === id) ??
+        (offered && { id, label: offered.label, tooltip: '', valueType: 'text', maxLength: offered.maxLength });
     if (!field) { status('The grid has not provided this sound field. Reopen the sound library.'); return; }
-    fields.open({ id, label: field.label, value: initial, inputMode: id === 'url' ? 'url' : 'text', metadata: () => id === 'filter' ? field : catalog?.fields?.find(candidate => candidate.id === id),
+    fields.open({ id, label: offered?.label ?? field.label, value: initial, inputMode: id === 'url' ? 'url' : 'text',
+      metadata: () => id === 'filter' ? field : catalog?.fields?.find(candidate => candidate.id === id) ?? field,
       active: () => picker === active,
       submit: () => true,
       submitted: () => submit(deps.state.nicknameInput.trim()),
@@ -284,22 +289,68 @@ export function createSoundLibraryController(deps: Dependencies) {
     if (!fields.reject(message)) status(message);
   }
 
-  async function apply(values: RequestValues, resource?: SoundResource): Promise<void> {
+  async function applyIntent(action: Action, resource?: SoundResource, values?: Pick<RequestValues, 'name' | 'url' | 'kind' | 'value'>,
+    pendingMessage = 'Working...', publishing = false, offerAvailable?: () => boolean): Promise<void> {
     const active = picker;
-    wait(values.action === 'rename' || values.action === 'set_volume' ? 'Saving.' : 'Checking source.');
+    if (!active) return;
+    const returnToOffers = () => { if (resource) showActions(resource); else renderList(); };
+    wait(pendingMessage);
     deps.state.mode = 'soundLibrary';
-    const response = await request(values);
+    const response = await request({ action: 'context', purpose: active.purpose, interaction: action, ...values });
     if (!response || picker !== active) return;
-    if (!response.ok) { denied(response.message); return; }
+    if (!response.ok) {
+      if (!publishing && !fields.getTextEntry()) returnToOffers();
+      denied(response.message);
+      return;
+    }
+    if (response.view) { presentActionView(response.view, resource, returnToOffers, offerAvailable); return; }
+    if (response.next) {
+      if (response.next.adapter === 'sound-library-link-form' && response.submit) addLink(response.submit);
+      else if (response.next.adapter === 'sound-library-test-source' && resource) await testSource(resource, response.message);
+      else { returnToOffers(); status('This sound action needs a newer web app.'); }
+      return;
+    }
     fields.reset(); deps.cue(true);
-    if (values.action === 'add_link' && picker?.purpose !== 'manage' && response.soundId) {
+    if (publishing && active.purpose !== 'manage' && response.soundId) {
       select(`sound:${response.soundId}`);
       return;
     }
     await refresh(response.soundId ?? resource?.id, response.message, true);
   }
 
-  function addLink(): void {
+  function presentActionView(offered: SoundView, resource: SoundResource | undefined, onBack: () => void,
+    offerAvailable?: () => boolean): void {
+    if (offered.kind === 'list') {
+      view = 'actions';
+      show(offered.title, offered.rows.map(({ id, label, tooltip, action }) => ({
+        id, label, tooltip, run: () => void applyIntent(action, resource),
+      })), onBack, offered.focus || undefined);
+      return;
+    }
+    const action = offered.submit;
+    if (!action) { onBack(); status('This sound action is no longer available.'); return; }
+    if (offered.kind === 'text') {
+      prompt(offered.id, offered.value, value => void applyIntent(action, resource, { value }, 'Saving.'), onBack, offered);
+      return;
+    }
+    const active = picker;
+    view = 'actions';
+    progress.cancel();
+    dialogs.delegate<void>({ active: () => picker === active,
+      open: (onConfirm, onCancel) => {
+        const request = { prompt: offered.message || offered.title, onConfirm, onCancel };
+        deps.confirm(request);
+        return () => { if (deps.closeConfirmation(request) && picker === active) deps.state.mode = 'soundLibrary'; };
+      },
+      select: () => {
+        if (offerAvailable && !offerAvailable()) { onBack(); status('This sound action is no longer available.'); return; }
+        void applyIntent(action, resource);
+      },
+      cancel: onBack,
+    });
+  }
+
+  function addLink(submit: Action): void {
     let name = '';
     let link = '';
     const urlPrompt = () => prompt('url', link, url => {
@@ -308,7 +359,7 @@ export function createSoundLibraryController(deps: Dependencies) {
       view = 'actions';
       show('Sound type', allowed.map(kind => ({ id: kind, label: ({ recording: 'Recording', stream: 'Live stream', playlist: 'Playlist' })[kind],
         tooltip: ({ recording: 'An audio file that ends.', stream: 'A continuous live audio feed.', playlist: 'An M3U or PLS list of public audio URLs.' })[kind],
-        run: () => void apply({ action: 'add_link', name, url: link, kind }) })), urlPrompt);
+        run: () => void applyIntent(submit, undefined, { name, url: link, kind }, 'Checking source.', true) })), urlPrompt);
     }, () => namePrompt());
     const namePrompt = () => prompt('name', name, value => {
       name = value.trim(); urlPrompt();
@@ -368,44 +419,30 @@ export function createSoundLibraryController(deps: Dependencies) {
   function resourceActions(resource: SoundResource): Row[] {
     const actions: Row[] = [{ id: 'preview', label: 'Preview or stop', tooltip: 'Start or stop a private preview.', run: () => void togglePreview(resource) }];
     if (picker?.purpose !== 'manage') actions.push({ id: 'choose', label: 'Choose sound', tooltip: 'Use this sound for the current field.', run: () => select(`sound:${resource.id}`) });
-    if (resource.canEdit) {
-      actions.push({ id: 'test', label: 'Test source', tooltip: 'Check whether the source and browser can load the audio.', run: () => void testSource(resource) });
-      actions.push({ id: 'rename', label: 'Rename', tooltip: 'Change the library name while keeping assignments.', run: () => prompt('name', resource.name, name => void apply({ action: 'rename', soundId: resource.id, name: name.trim() }, resource), () => showActions(resource)) });
-      if (resource.source === 'link') actions.push({ id: 'change_url', label: 'Change URL', tooltip: `Change the link used by ${resource.useCount ?? 0} sound fields, keeping its name and type.`,
-        run: () => prompt('url', resource.sourceUrl ?? resource.url ?? '', url => void apply({ action: 'replace_link', soundId: resource.id, url }, resource), () => showActions(resource)) });
-      else actions.push({ id: 'replace_file', label: 'Replace file', tooltip: `Upload a new file for ${resource.useCount ?? 0} sound fields, keeping its name.`, run: () => chooseFile(resource) });
-      actions.push({ id: 'volume', label: `Volume, ${resource.volume ?? 100} percent`, tooltip: 'Set how loud this sound plays everywhere it is used.',
-        run: () => prompt('volume', String(resource.volume ?? 100), volume => void apply({ action: 'set_volume', soundId: resource.id, volume: Number(volume) }, resource), () => showActions(resource)) });
-      if (resource.useCount) actions.push({ id: 'replace_all', label: 'Replace all uses', tooltip: `Assign a different library sound to ${resource.useCount} sound fields.`, run: () => void showReplacements(resource) });
-    }
-    if (resource.canRemove) actions.push({ id: 'remove', label: 'Delete sound', tooltip: 'Delete this unused library sound.', run: () => confirmRemoval(resource) });
+    actions.push(...(catalog?.resourceActions?.[resource.id] ?? []).map(offer => offeredAction(offer, resource)));
     const active = picker;
     return actions.map(action => ({ ...action, run: () => {
       if (picker !== active) return;
       const current = catalog?.sounds?.find(candidate => candidate.id === resource.id);
-      const permitted = current && (action.id === 'preview' || action.id === 'choose'
-        || (action.id === 'remove' ? current.canRemove : current.canEdit));
-      if (!permitted) { status('This sound action is no longer available.'); return; }
+      if (!current) { status('This sound action is no longer available.'); return; }
       action.run();
     } }));
   }
 
-  function confirmRemoval(resource: SoundResource): void {
-    const active = picker;
-    view = 'actions';
-    dialogs.delegate<boolean>({ active: () => picker === active,
-      open: (select, cancel) => {
-        const dialog = { prompt: `Delete ${resource.name}?`, onConfirm: () => select(true), onCancel: cancel };
-        deps.confirm(dialog);
-        return () => { if (deps.closeConfirmation(dialog) && picker === active) deps.state.mode = 'soundLibrary'; };
-      },
-      select: () => {
-        const current = catalog?.sounds?.find(candidate => candidate.id === resource.id);
-        if (!current?.canRemove) { showActions(resource); status('This sound action is no longer available.'); return; }
-        void apply({ action: 'remove', soundId: resource.id });
-      },
-      cancel: () => showActions(resource),
-    });
+  function offeredAction(offer: ContextActionDescriptor, resource?: SoundResource): Row {
+    const { id, label, tooltip, executor } = offer;
+    const available = () => (resource ? catalog?.resourceActions?.[resource.id] : catalog?.actions)?.some(row => row.id === id) ?? false;
+    return { id, label, tooltip, run: () => {
+      if (!available()) { status('This sound action is no longer available.'); return; }
+      dispatchContextAction(executor, {
+        client: adapter => {
+          if (adapter !== 'sound-library-upload') return false;
+          chooseFile(resource);
+        },
+        interaction: offered => void applyIntent(offered.action, resource, undefined, offered.pendingMessage ?? undefined, false, available),
+        unsupported: () => status('This sound action needs a newer web app.'),
+      });
+    } };
   }
 
   function showActions(resource: SoundResource): void {
@@ -414,28 +451,14 @@ export function createSoundLibraryController(deps: Dependencies) {
     view = 'actions'; show(current.name, resourceActions(current), () => renderList(current.id));
   }
 
-  async function testSource(resource: SoundResource): Promise<void> {
+  async function testSource(resource: SoundResource, message: string): Promise<void> {
     const active = picker;
     wait('Testing source.');
-    const response = await request({ action: 'test', soundId: resource.id });
-    if (!response || picker !== active) return;
     const url = resource.url || resource.entries?.[0]?.url;
-    const playable = !response.ok || !url || await testPlayback(url);
+    const playable = !url || await testPlayback(url);
     if (picker !== active) return;
     view = 'actions';
-    status(playable ? response.message : 'The grid reached this source, but the browser could not play it.');
-  }
-
-  async function showReplacements(resource: SoundResource): Promise<void> {
-    const active = picker;
-    wait('Finding replacement sounds.');
-    const choices = await request({ action: 'list', purpose: 'manage', soundId: resource.id });
-    if (!choices || picker !== active) return;
-    if (!choices.ok) { showActions(resource); status(choices.message); return; }
-    view = 'actions';
-    const alternatives = (choices.sounds ?? []).filter(sound => sound.id !== resource.id);
-    show('Replace all uses', alternatives.map(sound => ({ id: sound.id, label: sound.name, tooltip: `Replace uses of ${resource.name}.`,
-      run: () => void apply({ action: 'replace_all', soundId: resource.id, replacementId: sound.id }, resource) })), () => showActions(resource));
+    status(playable ? message : 'The grid reached this source, but the browser could not play it.');
   }
 
   function key(code: string, keyValue: string, shiftKey = false, ctrlKey = false, repeat = false): void {

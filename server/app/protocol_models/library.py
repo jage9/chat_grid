@@ -3,6 +3,12 @@
 from typing import Literal
 from pydantic import Field
 from .common import BasePacket, BuilderField, PublicSound
+from .context_actions import (
+    ContextActionDescriptor,
+    ClientActionExecutor,
+    InteractionAction,
+)
+from .items import ItemInteractionView
 from ..sound_sources import MAX_URL_LENGTH, SoundKind
 
 MAX_SOUND_NAME_LENGTH = 120
@@ -16,6 +22,7 @@ class SoundLibraryRequest(BasePacket):
     requestId: str = Field(min_length=1, max_length=100)
     action: Literal[
         "list",
+        "context",
         "add_link",
         "rename",
         "set_volume",
@@ -38,6 +45,14 @@ class SoundLibraryRequest(BasePacket):
     filename: str | None = Field(default=None, max_length=255)
     uploadId: str | None = Field(default=None, max_length=64)
     data: str | None = Field(default=None, max_length=MAX_CHUNK_BYTES * 4 // 3)
+    interaction: InteractionAction | None = None
+    value: str | None = Field(default=None, max_length=10000)
+
+
+class SoundLibraryAction(ContextActionDescriptor):
+    """A context action grouped into the local Sound or Link picker list."""
+
+    source: Literal["sound", "link"] | None = None
 
 
 class SoundLibraryResult(BasePacket):
@@ -55,6 +70,11 @@ class SoundLibraryResult(BasePacket):
     soundId: str | None = None
     uploadId: str | None = None
     chunkBytes: int | None = None
+    actions: list[SoundLibraryAction] | None = None
+    resourceActions: dict[str, list[SoundLibraryAction]] | None = None
+    view: ItemInteractionView | None = None
+    next: ClientActionExecutor | None = None
+    submit: InteractionAction | None = None
 
 
 class SoundLibraryUpdate(BasePacket):
