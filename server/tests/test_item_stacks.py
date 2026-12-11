@@ -6,6 +6,7 @@ import json
 
 from app.auth_service import DEFAULT_ROLE_PERMISSIONS
 from app.models import ItemActionResultPacket, ItemInteractionResultPacket
+from app.protocol_models.audio import WorldSoundPacket
 
 from .conftest import World
 from .test_create_item_rule import create
@@ -39,15 +40,31 @@ def units(world: World) -> int:
     )
 
 
+def acquisition_sounds(world: World, client) -> list[WorldSoundPacket]:
+    return [
+        packet
+        for packet in world.transport.packets_of_type(client, WorldSoundPacket)
+        if packet.sound == "/sounds/item_pickup.ogg"
+    ]
+
+
 async def test_compatible_stacks_merge_on_pickup_even_with_full_hands(world: World):
     world.server.max_carried_items = 1
     owner = world.join("Owner", permissions=USER, x=4, y=4)
+    observer = world.join("Observer", x=4, y=5)
     first, second = ticket(world, owner, 3), ticket(world, owner, 2)
     assert (await send(world, owner, {"type": "item_pickup", "itemId": first.id})).ok
+    sound = acquisition_sounds(world, owner)
+    assert len(sound) == 1
+    assert sound[0].actorId == owner.id and sound[0].localFeedback
+    assert acquisition_sounds(world, observer) == []
+    assert (await send(world, owner, {"type": "item_pickup", "itemId": first.id})).ok
+    assert len(acquisition_sounds(world, owner)) == 1
     picked = await send(world, owner, {"type": "item_pickup", "itemId": second.id})
     assert picked.message == "Picked up Ticket, 2. You now have 5."
     assert [i.quantity for i in held(world, owner)] == [5]
     assert second.id not in world.server.item_service.items
+    assert len(acquisition_sounds(world, owner)) == 2
 
     # Different title, rule variables or no stacking keep items apart, and need a slot.
     for odd in (
@@ -57,6 +74,8 @@ async def test_compatible_stacks_merge_on_pickup_even_with_full_hands(world: Wor
     ):
         refused = await send(world, owner, {"type": "item_pickup", "itemId": odd.id})
         assert not refused.ok and "carry at most 1" in refused.message
+    assert len(acquisition_sounds(world, owner)) == 2
+    assert acquisition_sounds(world, observer) == []
     assert units(world) == 7  # 5 held, 2 loose; the raffle ticket is another item
 
 
@@ -111,9 +130,14 @@ async def test_partial_drop_and_hand_split_and_merge_conserving_units(
         return world.transport.packets_of_type(owner, ItemInteractionResultPacket)[-1]
 
     assert (await answer("9")).message == "Enter a whole number from 1 to 3."
+    assert acquisition_sounds(world, friend) == []
     assert (await answer("1")).ok
     handed = held(world, friend)
     assert [(i.quantity, i.createdBy) for i in handed] == [(1, owner.user_id)]
+    assert len(acquisition_sounds(world, friend)) == 1
+    cue = acquisition_sounds(world, friend)[0]
+    assert cue.actorId == friend.id and cue.localFeedback
+    assert len(acquisition_sounds(world, owner)) == 1
     # Handing more of the same stack joins the friend's.
     await send(
         world,
@@ -126,9 +150,12 @@ async def test_partial_drop_and_hand_split_and_merge_conserving_units(
         },
     )
     assert [i.quantity for i in held(world, friend)] == [2] and stack.quantity == 1
+    assert len(acquisition_sounds(world, friend)) == 2
     # A single item drops without asking.
     assert (await send(world, owner, {"type": "item_drop", "itemId": stack.id})).ok
     assert units(world) == 5
+    assert len(acquisition_sounds(world, owner)) == 1
+    assert len(acquisition_sounds(world, friend)) == 2
 
     # Quantities survive a restart, the friend's stack still held by their account.
     world.server.item_service.save_state()
@@ -138,6 +165,30 @@ async def test_partial_drop_and_hand_split_and_merge_conserving_units(
         2,
         2,
     ]
+
+
+async def test_whole_item_hand_only_cues_the_receiver_after_success(world: World):
+    owner = world.join("Owner", permissions=USER, x=4, y=4)
+    friend = world.join(
+        "Friend", permissions=USER | {"item.pickup_drop.any"}, x=20, y=20
+    )
+    observer = world.join("Observer", x=4, y=5)
+    item = ticket(world, owner, stackable=False, carrierId=owner.id)
+    request = {
+        "type": "item_hand",
+        "itemId": item.id,
+        "targetUserId": friend.user_id,
+    }
+
+    assert not (await send(world, owner, request)).ok
+    assert acquisition_sounds(world, friend) == []
+    friend.x, friend.y = 5, 4
+    assert (await send(world, owner, request)).ok
+    assert item.carrierId == friend.id
+    cues = acquisition_sounds(world, friend)
+    assert len(cues) == 1
+    assert cues[0].actorId == friend.id and cues[0].localFeedback
+    assert acquisition_sounds(world, owner) == acquisition_sounds(world, observer) == []
 
 
 async def test_create_item_issues_one_stack_and_tops_it_up(world: World):

@@ -514,7 +514,8 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
             if (text) {
               deps.pushChatMessage(text);
             }
-            deps.audioUiConfirm();
+            // Committed pickups have their own recipient-local sound.
+            if (message.action !== 'pickup') deps.audioUiConfirm();
           }
         } else {
           if (text) {

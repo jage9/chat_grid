@@ -1304,6 +1304,7 @@ class ItemRuntime:
         if stack is not None:
             # Picked-up units join the stack already held: no new slot.
             self.inventory.plan_merge(plan, pickup_item, stack, pickup_item.quantity)
+            plan.acquisition_recipient = client
             if error := await self.inventory.apply(plan):
                 await self.send_result(client, False, "pickup", error, pickup_item.id)
                 return
@@ -1317,6 +1318,8 @@ class ItemRuntime:
             pickup_item.updatedByName = actor_name
             await self.broadcast_item(pickup_item)
         self.request_state_save()
+        if from_ground and stack is None:
+            await self.inventory.play_acquisition_sound(client)
         item_text = f"{picked_text} ({self._item_type_label(pickup_item)})"
         await self.delivery.broadcast(
             BroadcastChatMessagePacket(
@@ -1859,6 +1862,7 @@ class ItemRuntime:
                 client
             )
         if received is not None:
+            plan.acquisition_recipient = target
             if error := await self.inventory.apply(plan):
                 await send_result(client, False, "hand", error, hand_item.id)
                 return
@@ -1876,6 +1880,8 @@ class ItemRuntime:
             )
             await self.broadcast_item(hand_item)
         self.request_state_save()
+        if received is None:
+            await self.inventory.play_acquisition_sound(target)
         item_text = f"{handed_text} ({self._item_type_label(hand_item)})"
         await self.delivery.broadcast(
             BroadcastChatMessagePacket(

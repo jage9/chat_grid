@@ -6,7 +6,7 @@ from app.world_readouts import _world_issues
 
 from .conftest import World
 from .test_consume_item_rule import setup
-from .test_create_item_rule import held
+from .test_create_item_rule import assert_acquisitions, held
 from .test_item_rules import chat, place, rule, say, use
 
 
@@ -64,6 +64,7 @@ async def test_a_purchase_takes_the_price_and_gives_the_product(world: World):
         "You received Soda.",
         "Enjoy.",
     ]
+    assert_acquisitions(world, player, 1)
 
 
 async def test_existing_exchange_reference_survives_containment(world: World):
@@ -108,6 +109,7 @@ async def test_refusals_change_nothing_and_stop_the_rule(world: World):
 
     assert tickets(world, stacks) == 5 and sodas(world, soda) == []
     assert "Enjoy." not in chat(world, player)
+    assert_acquisitions(world, player, 0)
 
 
 async def test_payment_frees_a_slot_and_the_owner_limit_counts_after_it(make_world):
@@ -128,6 +130,7 @@ async def test_payment_frees_a_slot_and_the_owner_limit_counts_after_it(make_wor
     await use(world, player, machine)
     assert tickets(world, stacks) == 3
     assert [i.title for i in held(world, player) if i.title == "Soda"] == ["Soda"]
+    assert_acquisitions(world, player, 1)
 
 
 async def test_full_hands_overflow_to_the_ground_and_bad_squares_refuse(make_world):
@@ -154,6 +157,7 @@ async def test_full_hands_overflow_to_the_ground_and_bad_squares_refuse(make_wor
         "Nothing was exchanged: the item footprint does not fit at this position."
     )
     assert tickets(world, stacks) == before
+    assert_acquisitions(world, player, 0)
 
 
 async def test_overlapping_purchases_each_pay_for_what_they_get(world: World):

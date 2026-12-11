@@ -215,6 +215,7 @@ async def move_rule_item(ctx: RuleContext, args: dict[str, Any]) -> str | None:
                 plan, source, move.count, carrier=move.receiver, position=move.position
             )
             result.parentItemId = move.parent.id if move.parent else None
+        plan.acquisition_recipient = move.receiver
         if error := await runtime.inventory.apply(plan):
             raise ValueError(error)
         if before[0] is None and move.parent is None:

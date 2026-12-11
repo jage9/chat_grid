@@ -3,7 +3,7 @@
 import pytest
 
 from app.inventory import InventoryPlan, STALE
-from app.models import ItemRemovePacket, ItemUpsertPacket
+from app.models import ItemRemovePacket, ItemUpsertPacket, WorldSoundPacket
 from app.items.types.piano.songs import PIANO_SONGS
 
 
@@ -30,11 +30,16 @@ async def test_containment_moves_one_identity_and_releases_it_to_inventory(world
     assert child.parentItemId == parent.id
     assert child.createdBy == original["createdBy"]
     assert child.params == original["params"]
+    assert not world.transport.packets_of_type(client, WorldSoundPacket)
     assert await runtime.inventory.move(client, child, destination="inventory") is None
     assert runtime.items[child.id] is child
     assert child.parentItemId is None
     assert child.carrierId == client.id
     assert runtime.item_service.children(parent.id) == []
+    assert [
+        (cue.sound, cue.actorId, cue.localFeedback)
+        for cue in world.transport.packets_of_type(client, WorldSoundPacket)
+    ] == [("/sounds/item_pickup.ogg", client.id, True)]
 
 
 async def test_move_rechecks_permissions_and_location_before_commit(world):

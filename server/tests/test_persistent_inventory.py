@@ -9,6 +9,7 @@ import pytest
 from websockets.asyncio.server import ServerConnection
 
 from app.models import CheckpointResultPacket, WelcomePacket
+from app.protocol_models.audio import WorldSoundPacket
 from app.protocol_models.items import ItemRemovePacket, ItemUpsertPacket
 from .conftest import World
 
@@ -113,6 +114,11 @@ async def test_carried_items_leave_with_the_player_and_return_at_login(
         ticket.id,
         widget.id,
     }
+    assert not any(
+        packet.sound == "/sounds/item_pickup.ogg"
+        for recipient in (again, observer)
+        for packet in world.transport.packets_of_type(recipient, WorldSoundPacket)
+    )
     await retire(world)
 
 
@@ -149,6 +155,10 @@ async def test_inventory_survives_a_restart_while_held(
     again = await enter(restarted, "keeper")
     back = restarted.server.items[item.id]
     assert (back.carrierId, back.quantity) == (again.id, 4)
+    assert not any(
+        packet.sound == "/sounds/item_pickup.ogg"
+        for packet in restarted.transport.packets_of_type(again, WorldSoundPacket)
+    )
     await retire(restarted)
 
 

@@ -576,7 +576,7 @@ describe('item property update announcements', () => {
   });
 });
 
-describe('item duplication results', () => {
+describe('item action results', () => {
   it('silently retires an open choice on connection reset without duplicate denial feedback', () => {
     const { state, updateStatus, audioUiCancel } = setupRemoteMovement();
     state.session.setCommandAccess({ addItem: true }); state.ui.mode = 'addItem';
@@ -625,6 +625,20 @@ describe('item duplication results', () => {
     expect(audioUiCancel).toHaveBeenCalledOnce();
     expect(audioUiConfirm).not.toHaveBeenCalled();
     expect(state.ui.mode).toBe('normal');
+  });
+
+  it('plays the private pickup sound and records the pickup result without a second cue', async () => {
+    const { handler, playSample, pushChatMessage, audioUiConfirm, audioUiCancel } = setupRemoteMovement();
+    const sound = '/sounds/item_pickup.ogg';
+    await handler(incomingMessageSchema.parse({
+      type: 'world_sound', sound, x: 0, y: 0, z: 0, acousticZoneId: 'floor:0', actorId: 'self', localFeedback: true,
+    }));
+    await handler({ type: 'item_action_result', action: 'pickup', ok: true, itemId: 'widget', message: 'Picked up widget.' });
+
+    expect(playSample).toHaveBeenCalledExactlyOnceWith(sound, 1);
+    expect(pushChatMessage).toHaveBeenCalledExactlyOnceWith('Picked up widget.');
+    expect(audioUiConfirm).not.toHaveBeenCalled();
+    expect(audioUiCancel).not.toHaveBeenCalled();
   });
 });
 
