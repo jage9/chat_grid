@@ -609,12 +609,14 @@ async def test_elevator_sound_is_a_playable_library_sound_and_follows_replace_al
     from app.builder_authoring import revision
 
     from .test_item_playback import playlist
-    from .test_sound_library import audio_bytes, request, upload
+    from .test_sound_library import audio_bytes, open_sound_action, request, upload
 
     world = make_world(state_file=tmp_path / "items.json")
     builder = world.join("Builder", x=10, y=10, z=0)
     elevator = make_elevator(world.server)
     hum = (await upload(world, builder, audio_bytes())).soundId
+    removal = await open_sound_action(world, builder, hum, "remove")
+    assert removal.view.kind == "confirm"
 
     async def choose_sound(value):
         return await author(
@@ -648,7 +650,9 @@ async def test_elevator_sound_is_a_playable_library_sound_and_follows_replace_al
     assert row["displayValue"] == world.server.sound_library.find(hum).name
 
     # The library counts the elevator as a use and Replace all reaches it.
-    removed = await request(world, builder, "remove", soundId=hum)
+    removed = await request(
+        world, builder, "context", interaction=removal.view.submit.model_dump()
+    )
     assert not removed.ok and "used by 1" in removed.message
     replaced = await request(
         world, builder, "replace_all", soundId=hum, replacementId="builtin-roll"

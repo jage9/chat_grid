@@ -29,6 +29,14 @@ async def _packet(world, client, action, **values):
     return world.transport.last_packet_of_type(client, SoundLibraryResult)
 
 
+async def open_sound_action(world, client, sound_id, action):
+    listing = await _packet(world, client, "list", purpose="manage")
+    row = next(row for row in listing.resourceActions[sound_id] if row.id == action)
+    return await _packet(
+        world, client, "context", interaction=row.executor.action.model_dump()
+    )
+
+
 async def request(world, client, action, **values):
     """Drive managed mutations through the server's currently offered actions."""
     if action not in {

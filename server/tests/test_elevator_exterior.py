@@ -16,7 +16,7 @@ from .conftest import make_elevator
 from .test_elevator import author, current
 from .test_effect_editor import edit as edit_effects
 from .test_item_playback import playlist
-from .test_sound_library import audio_bytes, request, upload
+from .test_sound_library import audio_bytes, open_sound_action, request, upload
 
 
 async def set_field(world, actor, elevator, field, value=None, **operation):
@@ -102,6 +102,8 @@ async def test_sound_usage_replace_and_removal_cover_both_elevator_assignments(
     world = make_world(state_file=tmp_path / "items.json")
     builder = world.join("Builder")
     sound_id = (await upload(world, builder, audio_bytes())).soundId
+    removal = await open_sound_action(world, builder, sound_id, "remove")
+    assert removal.view.kind == "confirm"
     elevator = make_elevator(
         world.server,
         emitSound=f"sound:{sound_id}",
@@ -111,7 +113,9 @@ async def test_sound_usage_replace_and_removal_cover_both_elevator_assignments(
         f"{elevator.name}, Emitted sound",
         f"{elevator.name}, Outside emitted sound",
     ]
-    removed = await request(world, builder, "remove", soundId=sound_id)
+    removed = await request(
+        world, builder, "context", interaction=removal.view.submit.model_dump()
+    )
     assert not removed.ok and "used by 2" in removed.message
     replaced = await request(
         world, builder, "replace_all", soundId=sound_id, replacementId="builtin-roll"
