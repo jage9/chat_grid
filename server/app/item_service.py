@@ -24,7 +24,7 @@ from .item_geometry import (
 )
 from .protocol_models.items import PersistedWorldItem, WorldItem
 from .item_type_handlers import get_item_type_handler
-from .legacy_items import upgrade_legacy_item
+from .item_rules.model import validate_rules, validate_variables
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
@@ -56,9 +56,17 @@ def parse_item_records(raw: object) -> list[PersistedWorldItem]:
     """Decode saved records and require their definitions before hydration."""
     if not isinstance(raw, list):
         raise ValueError("Item state must be a list.")
-    records = [
-        upgrade_legacy_item(PersistedWorldItem.model_validate(entry)) for entry in raw
-    ]
+    records = []
+    for entry in raw:
+        record = PersistedWorldItem.model_validate(entry)
+        params = deepcopy(record.params)
+        if "rules" in params or "ruleVariables" in params:
+            params["rules"] = validate_rules(params.get("rules", []))
+            params["ruleVariables"] = validate_variables(
+                params.get("ruleVariables", []), legacy=True
+            )
+            record = record.model_copy(update={"params": params})
+        records.append(record)
     for record in records:
         if not is_known_item_type(record.type):
             raise MissingItemTypeError(
@@ -92,9 +100,6 @@ class ItemService:
         self.stowed: dict[str, list[WorldItem]] = {}
         # The account behind a live carrier id, while that carrier is connected.
         self.carrier_account: Callable[[str], str | None] | None = None
-        # Elevators saved as items, set aside for World Builder to convert.
-        # Any that cannot convert yet are saved back unchanged.
-        self.legacy_elevators: list[dict] = []
         self.load_state()
 
     def dataset(self, spec: ItemDataset[Store]) -> Store:
@@ -309,16 +314,6 @@ class ItemService:
     def restore_state(self, raw: object) -> None:
         """Validate and hydrate a complete item dataset before replacing it."""
 
-        legacy_elevators = []
-        if isinstance(raw, list):
-            legacy_elevators = [
-                r for r in raw if isinstance(r, dict) and r.get("type") == "elevator"
-            ]
-            raw = [
-                r
-                for r in raw
-                if not (isinstance(r, dict) and r.get("type") == "elevator")
-            ]
         loaded: dict[str, WorldItem] = {}
         contained: dict[str, WorldItem] = {}
         stowed: dict[str, list[WorldItem]] = {}
@@ -419,7 +414,6 @@ class ItemService:
         self.items = loaded
         self.contained = contained
         self.stowed = stowed
-        self.legacy_elevators = legacy_elevators
         self.resting_positions = {
             item.id: (item.x, item.y, item.z) for item in loaded.values()
         }
@@ -463,7 +457,7 @@ class ItemService:
                 stackable=item.stackable or None,
             ).model_dump(exclude_none=True)
             for item, holder in (*live, *contained, *offline)
-        ] + [dict(record) for record in self.legacy_elevators]
+        ]
 
     def _holder(self, item: WorldItem) -> str | None:
         """The account a carried item is saved under; None for an item in the world."""

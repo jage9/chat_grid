@@ -81,6 +81,9 @@ async def test_names_differing_only_by_capitals_are_refused_and_reported(
         + [{"name": "player", "valueType": "text", "initial": "Scissors"}],
         rules=[rule([say("{var:player} {var:Player}")])],
     )
+    items = world.server.item_service
+    items.restore_state(items.dump_state())
+    older = items.items[older.id]
     issues = [i for i in _world_issues(world.server) if "capitals" in i]
     assert issues == [
         "widget: variables Player and player differ only by capitals. Rename one in Variables."
