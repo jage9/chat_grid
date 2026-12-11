@@ -64,6 +64,9 @@ export function elevatorEmitter(elevator: Elevator, soundUrl: string, role: Emit
     emitSound: soundUrl,
     params: role === 'outsideEmit' ? {
       emitSound: soundUrl, emitVolume: elevator.outsideEmitVolume ?? 100, emitRange: elevator.outsideEmitRange ?? 15,
+      emitSoundSpeed: elevator.outsideEmitSoundSpeed ?? 50, emitSoundTempo: elevator.outsideEmitSoundTempo ?? 50,
+      emitInitialDelay: elevator.outsideEmitInitialDelay ?? 0, emitLoopDelay: elevator.outsideEmitLoopDelay ?? 0,
+      emitEffects: elevator.outsideEmitEffects ?? [], directional: elevator.outsideDirectional ?? false, facing: elevator.outsideFacing ?? 0,
     } : {
       emitSound: soundUrl, emitVolume: elevator.emitVolume, emitRange: elevator.emitRange,
       emitSoundSpeed: elevator.emitSoundSpeed, emitSoundTempo: elevator.emitSoundTempo,

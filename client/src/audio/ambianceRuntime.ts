@@ -78,15 +78,9 @@ export function resolveAmbianceSpatialResolution(
   };
 }
 
-/** Keep planar legacy floor gating; volumes and cabin approaches use XYZ distance. */
-export function isAmbianceOnListenerFloor(region: AmbianceRegion, listener: SpatialAudioPosition): boolean {
-  return Number.isFinite(region.startZ) && Number.isFinite(region.endZ)
-    && (region.startZ !== region.endZ || region.startZ === listener.z || listener.acousticZoneId.startsWith('elevator:'));
-}
-
-function isAmbianceAudibleAt(region: AmbianceRegion, listener: SpatialAudioPosition, floorListener = listener): boolean {
+function isAmbianceAudibleAt(region: AmbianceRegion, listener: SpatialAudioPosition): boolean {
   const resolution = resolveAmbianceSpatialResolution(region, listener);
-  return Boolean(resolution && isAmbianceOnListenerFloor(region, floorListener) && (resolution.inside || resolution.falloff > 0));
+  return Boolean(resolution && (resolution.inside || resolution.falloff > 0));
 }
 
 type SharedMediaSource = {
@@ -185,7 +179,7 @@ export class AmbianceRuntime {
       if (!region || typeof region.id !== 'string') continue;
       const type = this.soundType(region.soundId);
       const prepared = preparation?.ids.has(ambianceAudioId(region.id)) ?? false;
-      if (type && prepared && !isAmbianceAudibleAt(region, spatialListener, listener)) {
+      if (type && prepared && !isAmbianceAudibleAt(region, spatialListener)) {
         // Start a prepared destination or route region silently; spatial mixing takes over on approach.
         const output = this.ensureOutput(region, type);
         if (!output) continue;
@@ -196,7 +190,7 @@ export class AmbianceRuntime {
         continue;
       }
       const resolution = resolveAmbianceSpatialResolution(region, spatialListener);
-      if (!type || !resolution || !isAmbianceOnListenerFloor(region, listener)) {
+      if (!type || !resolution) {
         this.cleanupOutput(region.id);
         continue;
       }

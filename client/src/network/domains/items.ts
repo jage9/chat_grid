@@ -53,7 +53,10 @@ export const itemRemoveSchema = z.object({
   itemId: z.string(),
 });
 
-export const itemInteractionActionSchema = z.object({id:z.string(),data:z.record(z.string(),z.string()).default({})});
+export const itemInteractionActionSchema = z.object({
+  id: z.string(),
+  data: z.record(z.string(), z.string()).default({}),
+});
 
 export const itemActionsResultSchema = z.object({
   type: z.literal('item_actions_result'),
@@ -66,7 +69,12 @@ export const itemActionsResultSchema = z.object({
     management: z.boolean().optional(),
     executor: z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('client'), adapter: z.string() }),
-      z.object({ kind: z.literal('interaction'), action: itemInteractionActionSchema, restoreMenuOnCancel: z.boolean().optional(), pendingMessage: z.string().nullish() }),
+      z.object({
+        kind: z.literal('interaction'),
+        action: itemInteractionActionSchema,
+        restoreMenuOnCancel: z.boolean().optional(),
+        pendingMessage: z.string().nullish(),
+      }),
     ]).nullish(),
   }))),
 });

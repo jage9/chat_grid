@@ -736,7 +736,8 @@ const effectEditor = createEffectEditor({
     const item = state.world.items.get(id);
     const ambiance = state.world.ambiances.get(id);
     const elevator = state.world.elevators.get(id);
-    const url = target === 'elevator' ? resolveIncomingSoundUrl(soundCatalog.url(elevator?.emitSound ?? ''))
+    const url = target === 'elevator' || target === 'elevator_outside'
+      ? resolveIncomingSoundUrl(soundCatalog.url((target === 'elevator_outside' ? elevator?.outsideEmitSound : elevator?.emitSound) ?? ''))
       : target === 'platform' || target === 'region' ? resolveIncomingSoundUrl('/sounds/roll.ogg') : target === 'item'
       ? resolveIncomingSoundUrl(String(item?.soundPlayback?.url ?? item?.params.emitSound ?? item?.emitSound ?? ''))
       : ambianceRuntime.soundType(ambiance?.soundId ?? '')?.url;

@@ -353,7 +353,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
   }
 
   /** Edit a saved elevator's effect chain or stop list in the shared ordered-list editor. */
-  function openEffects(target: 'elevator' | 'elevator_stops' = 'elevator'): void {
+  function openEffects(target: 'elevator' | 'elevator_outside' | 'elevator_stops' = 'elevator'): void {
     const objectId = selectedId;
     const openEnvironment = deps.openEnvironmentEffects;
     if (!objectId || !openEnvironment || (spec.kind !== 'elevator')) { deps.updateStatus('Effects are unavailable here.'); deps.cancel(); return; }
@@ -422,7 +422,7 @@ export function createDraftEntityBuilderController<Draft extends { name: string 
         if (metadata(property).valueType === 'boolean') setOperation(property, 'ArrowRight');
         else if (editor === 'options') openOptions(property);
         else if (editor === 'sound') { if (!openSound(property)) { deps.updateStatus('The sound library is unavailable.'); deps.cancel(); } }
-        else if (editor === 'effects') openEffects();
+        else if (editor === 'effects') openEffects(property === 'outsideEmitEffects' ? 'elevator_outside' : 'elevator');
         else if (editor === 'stops') openEffects('elevator_stops');
         else openTextEditor(property);
       } else if (draft) {

@@ -303,6 +303,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - Client emits `Connected to server. Version <version>.` on initial `welcome` and
   `Reconnected to server. Version <version>.` after reconnect. On initial login, the connection notice and any message of the day appear on separate lines before the grid takes keyboard focus. Each is announced through the shared speech backend and retained in All and System. Players can read the current message again with `/motd`.
 - The browser compares its own build, compiled into the bundle, numerically with `minClientVersion` (so 0.3.10 is newer than 0.3.9). Only a build below the minimum reloads, once and cache-busted, to `clientVersion`. If that reload still loads an old build, the browser stops joining and asks the player to reload or clear the cache instead of looping. A newer server release or a newer published web app doesn't force a reload. The grid also sends `expectedClientRevision` set to `clientVersion` so cached 0.1.x pages can pick up the upgrade.
+- Login and reconnect preflight both enforce the minimum before installing the world snapshot. Raise it with the client build that supports a required new action or control, including changes where an older client can decode the packet but would omit the action from its menu.
 
 ## Ambiance regions
 
@@ -457,7 +458,7 @@ World Builder categories are ordered by the server in `uiDefinitions.builderCata
 
 ### Elevator acoustic phases and passengers
 
-The optional `outsideEmitSound` setting supplies a second loop alongside the cabin's `emitSound`. `outsideEmitVolume` and `outsideEmitRange` set its own level and range. The server anchors `elevator:<id>:outsideEmit` at the car's live coordinates in open world space. The cabin enclosure stays on its own zone and applies to the exterior sound for passengers. Both anchors remain stable as the car travels.
+The optional `outsideEmitSound` setting supplies a second loop alongside the cabin's `emitSound` and defaults to an empty sound. Its independent settings are `outsideEmitVolume`, `outsideEmitRange`, `outsideEmitSoundSpeed`, `outsideEmitSoundTempo`, `outsideEmitInitialDelay`, `outsideEmitLoopDelay`, `outsideEmitEffects`, `outsideDirectional` and `outsideFacing`. They use the cabin emitter's constraints and neutral defaults. The shared effect editor uses target `elevator_outside` to edit and preview the exterior chain; `elevator` continues to address the cabin chain. The server anchors `elevator:<id>:outsideEmit` at the car's live coordinates in open world space. The cabin enclosure stays on its own zone and applies to the exterior sound for passengers. Both anchors remain stable as the car travels. The minimum client version is 0.3.131 so older builds cannot silently omit the exterior loop.
 
 An elevator's `live.acousticPhase` is present while its doors are
 opening, arriving or closing. Its `id` identifies the server phase, `state`

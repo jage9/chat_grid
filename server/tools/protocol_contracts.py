@@ -68,6 +68,8 @@ def specimen(
         return schema["const"]
     if "enum" in schema:
         return schema["enum"][0]
+    if "oneOf" in schema:
+        return specimen(schema["oneOf"][0], definitions, populated, path, boundary)
     if "anyOf" in schema:
         branch = next(
             (part for part in schema["anyOf"] if part.get("type") != "null"),

@@ -128,8 +128,7 @@ def _resolve(ctx: RuleContext, args: dict[str, Any]) -> _Move:
             raise ValueError("The recipient cannot carry this item.")
         held = runtime.item_service.find_carried_items(receiver.id)
         can_merge = (
-            count < source.quantity
-            and runtime.inventory.joinable(receiver, source, count, InventoryPlan())
+            runtime.inventory.joinable(receiver, source, count, InventoryPlan())
             is not None
         )
         if (
@@ -162,8 +161,9 @@ def _resolve(ctx: RuleContext, args: dict[str, Any]) -> _Move:
 async def move_rule_item(ctx: RuleContext, args: dict[str, Any]) -> str | None:
     """Move existing units atomically, reporting a refusal to the triggering person.
 
-    Whole moves retain their identity and resources. Partial inventory moves may
-    merge into an existing compatible stack. Physical transition rules run once
+    Whole moves retain their identity and resources unless they join an existing
+    compatible inventory stack, which retains its receiving identity. Physical
+    transition rules run once
     after success, and containment transitions have no pickup/drop/hand event.
     """
     runtime = ctx.engine.runtime
@@ -197,9 +197,7 @@ async def move_rule_item(ctx: RuleContext, args: dict[str, Any]) -> str | None:
 
         plan.checks.append(recheck)
         result = source
-        if move.count == source.quantity:
-            plan.moves[source.id] = move.destination()
-        elif (
+        if (
             move.receiver is not None
             and (
                 stack := runtime.inventory.joinable(
@@ -210,6 +208,8 @@ async def move_rule_item(ctx: RuleContext, args: dict[str, Any]) -> str | None:
         ):
             runtime.inventory.plan_merge(plan, source, stack, move.count)
             result = stack
+        elif move.count == source.quantity:
+            plan.moves[source.id] = move.destination()
         else:
             result = runtime.inventory.plan_split(
                 plan, source, move.count, carrier=move.receiver, position=move.position
