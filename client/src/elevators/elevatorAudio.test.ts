@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Elevator } from '../state/gameState';
-import { elevatorEmitter, resolveElevatorAmbienceStart, shouldPlayElevatorAmbience } from './elevatorAudio';
+import type { EffectStage } from '../audio/effects';
+import { elevatorSchema } from '../network/domains/spaces';
+import { elevatorAudioId, elevatorEmitter, resolveElevatorAmbienceStart, shouldPlayElevatorAmbience } from './elevatorAudio';
 
 function elevator(landing: 0 | 80, live: Partial<NonNullable<Elevator['live']>> = {}): Elevator {
   return {
@@ -41,6 +43,22 @@ describe('shouldPlayElevatorAmbience', () => {
 });
 
 describe('elevatorEmitter', () => {
+  it('gives the exterior loop its own complete emitter settings', () => {
+    const cabinEffects: EffectStage[] = [{ effect: 'low_pass', value: 25, amount: 100, bypass: false }];
+    const outsideEffects: EffectStage[] = [{ effect: 'reverb', value: 75, amount: 50, bypass: false }];
+    const car = elevatorSchema.parse({ ...elevator(0, { state: 'moving', travelX: 12, travelY: 14, travelZ: 30 }),
+      emitVolume: 40, emitRange: 15, emitLoopDelay: 2, directional: true, emitEffects: cabinEffects,
+      outsideEmitSound: 'sound:motor', outsideEmitVolume: 27, outsideEmitRange: 9,
+      outsideEmitSoundSpeed: 70, outsideEmitSoundTempo: 80, outsideEmitInitialDelay: 3, outsideEmitLoopDelay: 4,
+      outsideEmitEffects: outsideEffects, outsideDirectional: false, outsideFacing: 225 });
+    const emitter = elevatorEmitter(car, '/motor.ogg', 'outsideEmit');
+    expect([emitter.x, emitter.y, emitter.z]).toEqual([12, 14, 30]);
+    expect(emitter.params).toEqual({ emitSound: '/motor.ogg', emitVolume: 27, emitRange: 9,
+      emitSoundSpeed: 70, emitSoundTempo: 80, emitInitialDelay: 3, emitLoopDelay: 4,
+      emitEffects: outsideEffects, directional: false, facing: 225 });
+    expect(elevatorAudioId(car.id, 'outsideEmit')).toBe('elevator:elevator-1:outsideEmit');
+    expect(elevatorEmitter(car, '/cabin.ogg').params).toMatchObject({ emitVolume: 40, emitRange: 15, emitLoopDelay: 2, directional: true, emitEffects: cabinEffects });
+  });
   it('places the car sound at its travel height with its own settings', () => {
     const car = { ...elevator(0, { state: 'moving', travelZ: 12 }), emitVolume: 40, emitLoopDelay: 2 };
     const emitter = elevatorEmitter(car, 'https://example.test/hum.ogg');
