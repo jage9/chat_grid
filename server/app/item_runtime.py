@@ -794,15 +794,26 @@ class ItemRuntime:
                 )
             )
 
-        if (
-            nearby
-            and "usable" in item.capabilities
-            and self.client_has_permission(client, "item.use")
-        ):
+        can_use = nearby and self.client_has_permission(client, "item.use")
+        usable_here = can_use and "usable" in item.capabilities
+        if usable_here:
             if self.has_use_action(item):
                 add("use")
             if self.has_secondary_action(item):
                 add("secondary_use")
+        if can_use:
+            # Named actions need no use of the item's own.
+            actions.extend(
+                ItemActionDescriptor(
+                    id=f"rule:{rule_id}",
+                    label=label,
+                    tooltip=tooltip,
+                    expectedRevision=revision,
+                    executor=ItemClientExecutor(adapter="named_action"),
+                )
+                for rule_id, label, tooltip, revision in self.rules.named_actions(item)
+            )
+        if usable_here:
             if item.type == "whiteboard":
                 actions.append(
                     ItemActionDescriptor(
@@ -848,18 +859,6 @@ class ItemRuntime:
                         ),
                     )
                 )
-        if nearby and self.client_has_permission(client, "item.use"):
-            # Named actions need no use of the item's own.
-            actions.extend(
-                ItemActionDescriptor(
-                    id=f"rule:{rule_id}",
-                    label=label,
-                    tooltip=tooltip,
-                    expectedRevision=revision,
-                    executor=ItemClientExecutor(adapter="named_action"),
-                )
-                for rule_id, label, tooltip, revision in self.rules.named_actions(item)
-            )
         if "editable" in item.capabilities and self._item_permission(
             client, item, "edit"
         ):

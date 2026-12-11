@@ -72,6 +72,7 @@ For saved platforms and items, you can press adjustment keys again or move to an
 - `H`: Inventory: list the items you hold, with stack sizes, or hear that you hold nothing. Arrows and first letters move through the list, and `Enter` or the context menu opens the selected item's actions, such as Use, Inspect, Edit, Rules, Drop, Hand and Delete. A dropped, handed or used-up item leaves the list while it is open. `Escape` closes it.
 - `I`: Locate the nearest unheld item by 3-D distance across all elevations, including on platforms that disable teleporting
 - `Shift+I`: List unheld items on all elevations, nearest occupied point first by three-dimensional distance. Each entry gives its direction and relative height. Teleport to the selected item with `Enter`. The grid chooses the closest occupied square on a platform with **Teleportable** turned on
+- Item context menus in `H`, `Shift+I`, and on the map list **Use** and **Secondary action** when available, followed by named actions and the other item actions.
 - `Shift+A`: Add item. Browse item types alphabetically or type the first letter of a name. Presets, such as **Magic 8-ball, preset**, follow the base types. If your role or ownership quota prevents creation, the shortcut announces the grid's reason.
 - `O`: Edit properties of an unheld item on your current square. Use its actions in `H` to edit something you hold.
 - `Shift+O`: Inspect properties of an unheld item on your current square. The first row is the item's type. Use its actions in `H` to inspect something you hold.

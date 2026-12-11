@@ -92,6 +92,15 @@ test('Enter and Shift+Enter use items on the square while H can use held items',
   const itemId = app.received('item_action_result').at(-1)?.itemId;
   expect(itemId).toBeTruthy();
 
+  await page.keyboard.press('Shift+I');
+  await expect(status(page)).toContainText('whiteboard');
+  await page.keyboard.press('Shift+F10');
+  await expect(status(page)).toHaveText('Item actions. Use.');
+  await page.keyboard.press('ArrowDown');
+  await expect(status(page)).toHaveText('Secondary action');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+
   await page.keyboard.press('Enter');
   await expect(status(page)).toContainText('Add message');
   expect(app.sent('item_use').at(-1)?.itemId).toBe(itemId);
@@ -114,8 +123,20 @@ test('Enter and Shift+Enter use items on the square while H can use held items',
   await page.keyboard.press('h');
   await expect(status(page)).toHaveText('Holding 1 item. whiteboard.');
   await page.keyboard.press('Enter');
-  await expect(status(page)).toContainText('Item actions');
-  await pressUntil(page, 'u', 'Use');
+  await expect(status(page)).toHaveText('Item actions. Use.');
+  await page.keyboard.press('ArrowDown');
+  await expect(status(page)).toHaveText('Secondary action');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText('Whiteboard message');
+  expect(app.sent('item_secondary_use')).toHaveLength(2);
+  expect(app.sent('item_secondary_use').at(-1)?.itemId).toBe(itemId);
+  await page.keyboard.press('Escape');
+  await expect(status(page)).toContainText('Add message');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('h');
+  await expect(status(page)).toHaveText('Holding 1 item. whiteboard.');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Item actions. Use.');
   await page.keyboard.press('Enter');
   await expect(status(page)).toContainText('Add message');
   expect(app.sent('item_use')).toHaveLength(2);
