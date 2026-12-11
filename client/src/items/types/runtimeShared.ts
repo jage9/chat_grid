@@ -34,6 +34,7 @@ export type ItemBehaviorDeps = {
   signalingSend: (message: OutgoingMessage) => boolean;
   requestPropertyChange: (change: ItemPropertyChange) => void;
   updateStatus: (message: string) => void;
+  recordMessage?: (message: string) => void;
   openHelpViewer: (lines: string[], returnMode: GameMode) => void;
   withBase: (path: string) => string;
   confirm: (request: ConfirmationRequest) => void;

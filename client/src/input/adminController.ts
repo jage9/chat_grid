@@ -316,7 +316,10 @@ export function createAdminController(deps: AdminControllerDeps): {
       }
       if (selected.id === 'delete_account') {
         requestUsers('delete_account');
+        return;
       }
+      deps.updateStatus('This administration action needs a newer web app.');
+      deps.sfxUiCancel();
       return;
     }
     if (control.type === 'cancel') {

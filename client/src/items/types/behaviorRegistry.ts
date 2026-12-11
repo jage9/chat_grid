@@ -1,4 +1,4 @@
-import { type IncomingMessage, type ItemInteractionAction } from '../../network/protocol';
+import type { IncomingMessage } from '../../network/protocol';
 import { itemSessionKindSchema } from '../../network/domains/items';
 import { type WorldItem } from '../../state/gameState';
 import type { WorldChange } from '../../state/worldState';
@@ -111,7 +111,7 @@ export class ItemBehaviorRegistry {
   }
 
   /** Open a server-authored interaction view on an item, such as its rules. */
-  openInteraction: (itemId: string, action: ItemInteractionAction) => void = () => {};
+  openInteraction: ReturnType<typeof createInteractionBehavior>['open'] = () => {};
 
   /** Include a package-specific detail in a property announcement when one applies. */
   formatPropertyEcho(previous: WorldItem, item: WorldItem, field: string, value: string): string {

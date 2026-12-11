@@ -88,8 +88,6 @@ type MessageHandlerDeps = {
   handleGridSettingsResult?: (message: Extract<IncomingMessage, { type: 'grid_settings_result' }>) => void;
   handleSoundLibraryResult?: (message: Extract<IncomingMessage, { type: 'sound_library_result' }>) => void;
   setSoundLibrary?: (sounds: Extract<IncomingMessage, { type: 'sound_library_update' }>['sounds']) => void;
-  handleItemTransferTargets: (message: Extract<IncomingMessage, { type: 'item_transfer_targets' }>) => void;
-  handleItemHandTargets: (message: Extract<IncomingMessage, { type: 'item_hand_targets' }>) => void;
   handleItemActions?: (message: Extract<IncomingMessage, { type: 'item_actions_result' }>) => void;
   handleCommandMenu?: (message: Extract<IncomingMessage, { type: 'command_menu_result' }>) => void;
   handleCommandText?: (message: Extract<IncomingMessage, { type: 'command_text_result' }>) => void;
@@ -192,12 +190,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         break;
       case 'grid_settings_result':
         deps.handleGridSettingsResult?.(message);
-        break;
-      case 'item_transfer_targets':
-        deps.handleItemTransferTargets(message);
-        break;
-      case 'item_hand_targets':
-        deps.handleItemHandTargets(message);
         break;
       case 'checkpoint_result':
         deps.handleCheckpointResult?.(message);

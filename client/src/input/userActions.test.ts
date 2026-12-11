@@ -14,7 +14,7 @@ describe('personal voice action', () => {
     const announce = vi.fn();
     const deps = { ...menu, getPeer, isMuted, toggleMute, announce };
     const rows = getUserActions(alex.id, deps);
-    expect(rows.map((row) => row.id)).toEqual(['message', 'mute', 'teleport']);
+    expect(rows.map((row) => row.id)).toEqual(['message', 'mute', 'unknown', 'teleport']);
     const action = rows[1];
     expect(formatCommandMenuLabel(action)).toBe('Mute voice for me');
     getPeer.mockReturnValue({ ...alex, nickname: 'Alexandra' });
@@ -23,7 +23,7 @@ describe('personal voice action', () => {
     isMuted.mockReturnValue(true);
     action.run();
     expect(toggleMute).toHaveBeenCalledTimes(1);
-    expect(getUserActions(alex.id, deps)[1].label).toBe('Unmute voice for me');
+    expect(getUserActions(alex.id, deps).find(row => row.id === 'unmute')?.label).toBe('Unmute voice for me');
   });
 
   it('does not mute another person if the selected connection has left', () => {
@@ -57,7 +57,7 @@ describe('personal voice action', () => {
     const getPeer = vi.fn().mockReturnValue(alex);
     const teleport = vi.fn();
     const deps = { ...menu, getPeer, isMuted: () => false, toggleMute: vi.fn(), announce: vi.fn(), teleport };
-    const visit = getUserActions(alex.id, deps)[2];
+    const visit = getUserActions(alex.id, deps).find(row => row.id === 'teleport')!;
     expect([visit.label, visit.tooltip]).toEqual(['Visit', 'Go to this person.']);
     visit.run();
     expect(teleport).toHaveBeenCalledWith(alex);
@@ -73,6 +73,15 @@ describe('personal voice action', () => {
     deps.actions = actions.filter(row => row.id !== 'message');
     message.run();
     expect(deps.sendPrivateMessage).not.toHaveBeenCalled();
-    expect(getUserActions(alex.id, deps).map(row => row.id)).toEqual(['mute', 'teleport']);
+    expect(getUserActions(alex.id, deps).map(row => row.id)).toEqual(['mute', 'unknown', 'teleport']);
+  });
+
+  it('gives feedback for a user action with no installed adapter', () => {
+    const deps = { ...menu,
+      getPeer: () => alex, isMuted: () => false, toggleMute: vi.fn(), announce: vi.fn(), teleport: vi.fn() };
+    getUserActions(alex.id, deps).find(row => row.id === 'unknown')!.run();
+    expect(deps.announce).toHaveBeenCalledWith('This user action needs a newer web app.');
+    expect(deps.toggleMute).not.toHaveBeenCalled();
+    expect(deps.teleport).not.toHaveBeenCalled();
   });
 });

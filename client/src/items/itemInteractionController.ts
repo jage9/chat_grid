@@ -2,38 +2,9 @@ import type { SelectionContext } from './itemSelection';
 import { ItemSelection } from './itemSelection';
 import { createMenuCursor } from '../input/menuCursor';
 import { createOwnedInteraction } from '../input/ownedInteraction';
-import { createPendingAnnouncement } from '../input/pendingAnnouncement';
-import type { ConfirmationRequest } from '../input/confirmationController';
-import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
 import type { WorldItem } from '../state/gameState';
-import type { GameMode, InterfaceState } from '../state/interfaceState';
+import type { InterfaceState } from '../state/interfaceState';
 import type { ItemAction } from './itemActionRequests';
-
-type ItemManagementAction = 'delete' | 'transfer' | 'hand' | 'duplicate' | 'rules' | 'variables' | 'contents';
-type ItemManagementTargetAction = 'transfer' | 'hand';
-
-export type ItemManagementOption = {
-  action: ItemManagementAction;
-  label: string;
-  tooltip?: string;
-};
-
-type ItemManagementConfirmContext = {
-  itemId: string;
-  action: 'delete' | 'transfer';
-  prompt: string;
-  targetUserId?: string;
-};
-
-export type ItemTransferTarget = {
-  userId: string;
-  username: string;
-  online: boolean;
-};
-
-type ItemTargetResponse =
-  | Extract<IncomingMessage, { type: 'item_transfer_targets' }>
-  | Extract<IncomingMessage, { type: 'item_hand_targets' }>;
 
 type ItemControllerDeps = {
   onBeginProperties?: () => void;
@@ -43,7 +14,6 @@ type ItemControllerDeps = {
       peers: ReadonlyMap<string, unknown> };
     player: { id: string | null };
   };
-  signalingSend: (message: OutgoingMessage) => void;
   announceMenuEntry: (title: string, firstOption: string) => void;
   updateStatus: (message: string) => void;
   sfxUiBlip: () => void;
@@ -58,11 +28,7 @@ type ItemControllerDeps = {
   useItem: (item: WorldItem) => void;
   secondaryUseItem: (item: WorldItem) => void;
   pickupDropItem: (item: WorldItem) => void;
-  openRules?: (item: WorldItem) => void;
-  openVariables?: (item: WorldItem) => void;
-  openContents: (item: WorldItem) => void;
-  openConfirmation: (request: ConfirmationRequest) => void;
-  closeConfirmation: (request: ConfirmationRequest) => boolean;
+  dispatchAction: (itemId: string, action: ItemAction, onCancel?: () => void) => void;
 };
 
 /**
@@ -76,40 +42,24 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   beginItemProperties: (item: WorldItem, showAll?: boolean) => void;
   recomputeActiveItemPropertyKeys: (itemId: string) => void;
   reconcileAccess: () => void;
-  getManagementOptions: (item: WorldItem) => ItemManagementOption[];
-  runManagementAction: (itemId: string, action: ItemManagementAction) => void;
-  handleItemTransferTargets: (message: Extract<IncomingMessage, { type: 'item_transfer_targets' }>) => void;
-  handleItemHandTargets: (message: Extract<IncomingMessage, { type: 'item_hand_targets' }>) => void;
+  getManagementOptions: (item: WorldItem) => ItemAction[];
   handleSelectItemModeInput: (code: string, key: string) => void;
   handleItemManageOptionsModeInput: (code: string, key: string) => void;
-  handleItemManageTransferUserModeInput: (code: string, key: string) => void;
 } {
   let itemManagementSelectedItemId: string | null = null;
-  let itemManagementOptions: ItemManagementOption[] = [];
-  const managementNavigation = createMenuCursor(), targetNavigation = createMenuCursor(), selectionNavigation = createMenuCursor();
+  let itemManagementOptions: ItemAction[] = [];
+  const managementNavigation = createMenuCursor(), selectionNavigation = createMenuCursor();
   const selection = new ItemSelection();
   const ownership = createOwnedInteraction();
-  let itemManagementTransferTargets: ItemTransferTarget[] = [];
-  let itemManagementTargetAction: ItemManagementTargetAction | null = null;
-  let itemManagementReturnMode: GameMode | null = null;
   let itemPropertiesShowAll = false;
-  const loadingTargets = createPendingAnnouncement(deps.updateStatus);
 
-  const managementRows = () => itemManagementOptions.map(option => ({ ...option, id: option.action }));
-  const targetRows = () => itemManagementTransferTargets.map(target => ({ ...target, id: target.userId, label: transferTargetLabel(target) }));
+  const managementRows = () => itemManagementOptions;
   const selectionRows = () => selection.selectedItemIds.flatMap(id => {
     const item = deps.state.world.items.get(id);
     return item ? [{ id, label: selection.selectionContext ? selectionItemLabel(item, selection.selectionContext) : deps.itemLabel(item) }] : [];
   });
-  function getManagementOptions(item: WorldItem): ItemManagementOption[] {
-    return deps.getActions(item.id)
-      .filter((action): action is ItemAction & { id: ItemManagementAction } =>
-        ['rules', 'variables', 'contents', 'delete', 'transfer', 'hand', 'duplicate'].includes(action.id))
-      .map(({ id, label, tooltip }) => ({ action: id, label, tooltip }));
-  }
-
-  function transferTargetLabel(target: ItemTransferTarget): string {
-    return target.online ? `${target.username}, online` : `${target.username}, offline`;
+  function getManagementOptions(item: WorldItem): ItemAction[] {
+    return deps.getActions(item.id).filter(action => action.management);
   }
 
   function resetItemManagementState(): void {
@@ -117,52 +67,6 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     itemManagementSelectedItemId = null;
     itemManagementOptions = [];
     managementNavigation.reset();
-    itemManagementReturnMode = null;
-    resetItemManagementTargetSelection();
-  }
-
-  function resetItemManagementTargetSelection(): void {
-    loadingTargets.cancel();
-    itemManagementTransferTargets = [];
-    targetNavigation.reset();
-    itemManagementTargetAction = null;
-  }
-
-  function getManagementActionItem(itemId: string, action: ItemManagementAction): WorldItem | undefined {
-    const item = deps.state.world.items.get(itemId);
-    if (item && getManagementOptions(item).some((option) => option.action === action)) return item;
-    deps.updateStatus(item ? 'This item action is no longer available.' : 'Item no longer exists.');
-    deps.sfxUiCancel();
-    return undefined;
-  }
-
-  function closeItemManagement(returnMode: GameMode = 'normal'): void {
-    deps.state.ui.mode = returnMode;
-    resetItemManagementState();
-  }
-
-  function returnFromManagementAction(message?: string): void {
-    if (itemManagementReturnMode !== null) {
-      closeItemManagement(itemManagementReturnMode);
-    } else {
-      resetItemManagementTargetSelection();
-      deps.state.ui.mode = 'itemManageOptions';
-    }
-    deps.updateStatus(message ?? managementRows()[managementNavigation.index]?.label ?? 'Cancelled.');
-  }
-
-  function openItemManagementConfirm(context: ItemManagementConfirmContext): void {
-    ownership.delegate<void>({ active: () => itemManagementSelectedItemId === context.itemId,
-      open: (onConfirm, onCancel) => {
-        const request = { prompt: context.prompt, onConfirm, onCancel };
-        deps.openConfirmation(request); return () => { deps.closeConfirmation(request); };
-      }, select: () => {
-        const item = getManagementActionItem(context.itemId, context.action);
-        closeItemManagement(item ? 'normal' : itemManagementReturnMode ?? 'normal');
-        if (!item) return;
-        if (context.action === 'delete') deps.signalingSend({ type: 'item_delete', itemId: context.itemId });
-        else if (context.targetUserId) deps.signalingSend({ type: 'item_transfer', itemId: context.itemId, targetUserId: context.targetUserId });
-      }, cancel: () => returnFromManagementAction() });
   }
 
   function selectionItemLabel(item: WorldItem, context: Exclude<SelectionContext, null>): string {
@@ -191,10 +95,24 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   function beginItemManagement(item: WorldItem): void {
     resetItemManagementState();
     const generation = ownership.generation;
-    deps.requestActions(item.id, () => { if (generation === ownership.generation) openItemManagement(item); });
+    deps.requestActions(item.id, () => {
+      if (generation !== ownership.generation) return;
+      const current = deps.state.world.items.get(item.id);
+      if (!current) {
+        deps.updateStatus('Item no longer exists.');
+        deps.sfxUiCancel();
+        return;
+      }
+      openItemManagement(current);
+    });
   }
 
   function openItemManagement(item: WorldItem): void {
+    if (item.carrierId) {
+      deps.updateStatus('Manage held items from Inventory.');
+      deps.sfxUiCancel();
+      return;
+    }
     const options = getManagementOptions(item);
     if (options.length === 0) {
       deps.updateStatus('No item management actions available.');
@@ -209,59 +127,13 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     deps.announceMenuEntry('Items', itemManagementOptions[0].label);
   }
 
-  function startManagementAction(item: WorldItem, action: ItemManagementAction): void {
-    resetItemManagementTargetSelection();
-    if (action === 'contents') {
-      closeItemManagement();
-      deps.openContents(item);
-      return;
-    }
-    if (action === 'rules' || action === 'variables') {
-      closeItemManagement();
-      (action === 'rules' ? deps.openRules : deps.openVariables)?.(item);
-      return;
-    }
-    if (action === 'duplicate') {
-      closeItemManagement();
-      deps.signalingSend({ type: 'item_duplicate', itemId: item.id });
-      return;
-    }
-    if (action === 'delete') {
-      openItemManagementConfirm({ itemId: item.id, action, prompt: `Delete ${deps.itemLabel(item)}?` });
-      return;
-    }
-    itemManagementTargetAction = action;
-    deps.state.ui.mode = 'itemManageOptions';
-    deps.signalingSend(action === 'hand'
-      ? { type: 'item_hand_targets', itemId: item.id }
-      : { type: 'item_transfer_targets', itemId: item.id });
-    loadingTargets.start('Loading users...', () => deps.state.ui.mode === 'itemManageOptions'
-      && itemManagementSelectedItemId === item.id && itemManagementTargetAction === action);
-    deps.sfxUiBlip();
-  }
-
-  function runManagementAction(itemId: string, action: ItemManagementAction): void {
-    resetItemManagementState();
-    const generation = ownership.generation;
-    deps.requestActions(itemId, () => { if (generation === ownership.generation) runCurrentManagementAction(itemId, action); });
-  }
-
-  function runCurrentManagementAction(itemId: string, action: ItemManagementAction): void {
-    const item = getManagementActionItem(itemId, action);
-    if (!item) return;
-    resetItemManagementState();
-    itemManagementReturnMode = deps.state.ui.mode;
-    itemManagementSelectedItemId = item.id;
-    startManagementAction(item, action);
-  }
-
   function beginItemProperties(item: WorldItem, showAll = false): void {
     resetItemManagementState();
     if (showAll) { openItemProperties(item, true); return; }
     const generation = ownership.generation;
     deps.requestActions(item.id, () => {
       if (generation !== ownership.generation) return;
-      if (!deps.getActions(item.id).some((action) => action.id === 'edit')) {
+      if (!deps.getActions(item.id).some(action => action.executor?.kind === 'client' && action.executor.adapter === 'edit')) {
         deps.updateStatus('This item action is no longer available.');
         deps.sfxUiCancel();
         return;
@@ -305,45 +177,13 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     if (!itemId || !['itemProperties', 'itemPropertyEdit', 'optionSelect', 'coordinateEditor', 'coordinateAxisEdit'].includes(deps.state.ui.mode)) return;
     const action = itemPropertiesShowAll ? 'inspect' : 'edit';
     deps.requestActions(itemId, () => {
-      if (selection.selectedItemId !== itemId || deps.getActions(itemId).some(row => row.id === action)) return;
+      if (selection.selectedItemId !== itemId || deps.getActions(itemId).some(row => row.executor?.kind === 'client' && row.executor.adapter === action)) return;
       deps.onBeginProperties?.();
       selection.clearProperties();
       deps.state.ui.mode = 'normal';
       deps.updateStatus('This item action is no longer available.');
       deps.sfxUiCancel();
     });
-  }
-
-  function handleItemTargets(action: ItemManagementTargetAction, message: ItemTargetResponse): void {
-    if (
-      deps.state.ui.mode !== 'itemManageOptions' ||
-      itemManagementSelectedItemId !== message.itemId ||
-      itemManagementTargetAction !== action
-    ) {
-      return;
-    }
-    loadingTargets.cancel();
-    if (!getManagementActionItem(message.itemId, action)) {
-      closeItemManagement(itemManagementReturnMode ?? 'normal');
-      return;
-    }
-    itemManagementTransferTargets = [...message.targets];
-    if (itemManagementTransferTargets.length === 0) {
-      returnFromManagementAction(action === 'hand' ? 'No nearby users available to hand item to.' : 'No users available to transfer ownership to.');
-      deps.sfxUiCancel();
-      return;
-    }
-    targetNavigation.open(targetRows());
-    deps.state.ui.mode = 'itemManageTransferUser';
-    deps.announceMenuEntry('Users', transferTargetLabel(itemManagementTransferTargets[0]));
-  }
-
-  function handleItemTransferTargets(message: Extract<IncomingMessage, { type: 'item_transfer_targets' }>): void {
-    handleItemTargets('transfer', message);
-  }
-
-  function handleItemHandTargets(message: Extract<IncomingMessage, { type: 'item_hand_targets' }>): void {
-    handleItemTargets('hand', message);
   }
 
   function handleSelectItemModeInput(code: string, key: string): void {
@@ -369,12 +209,13 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
       const context = selection.selectionContext;
       deps.state.ui.mode = 'normal';
       selection.clearCandidates();
-      if (context === 'pickupDrop') {
-        deps.pickupDropItem(selected);
+      if (selected.carrierId && (context === 'manage' || context === 'edit' || context === 'inspect')) {
+        deps.updateStatus('Manage held items from Inventory.');
+        deps.sfxUiCancel();
         return;
       }
-      if (context === 'delete') {
-        deps.signalingSend({ type: 'item_delete', itemId: selected.id });
+      if (context === 'pickupDrop') {
+        deps.pickupDropItem(selected);
         return;
       }
       if (context === 'edit') {
@@ -407,35 +248,21 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
   }
 
   function handleItemManageOptionsModeInput(code: string, key: string): void {
-    if (itemManagementReturnMode !== null) {
-      if (code === 'Escape') {
-        returnFromManagementAction();
-        deps.sfxUiCancel();
-      }
-      return;
-    }
+    if (deps.state.ui.mode !== 'itemManageOptions') return;
     if (!itemManagementSelectedItemId) {
       deps.state.ui.mode = 'normal';
       resetItemManagementState();
       return;
     }
     const item = deps.state.world.items.get(itemManagementSelectedItemId);
-    if (!item) {
+    if (!item || item.carrierId) {
       deps.state.ui.mode = 'normal';
       resetItemManagementState();
-      deps.updateStatus('Item no longer exists.');
+      deps.updateStatus(item ? 'Manage held items from Inventory.' : 'Item no longer exists.');
       deps.sfxUiCancel();
       return;
     }
-    const previousAction = managementNavigation.selectedId;
-    itemManagementOptions = getManagementOptions(item);
-    if (!itemManagementOptions.length) { closeItemManagement(); deps.updateStatus('No item management actions available.'); deps.sfxUiCancel(); return; }
-    const rows = managementRows(); managementNavigation.reconcile(rows);
-    if (code === 'Enter' && previousAction && !rows.some(row => row.id === previousAction)) {
-      deps.updateStatus(`This item action is no longer available. ${managementRows()[managementNavigation.index].label}.`);
-      deps.sfxUiCancel();
-      return;
-    }
+    const rows = managementRows();
     const control = managementNavigation.handle(code, key, rows, {
       label: (entry) => entry.label,
       tooltip: (entry) => entry.tooltip,
@@ -448,12 +275,14 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     }
     if (code === 'Space') return;
     if (control.type === 'select') {
-      const action = managementRows()[managementNavigation.index].action;
+      const action = rows[managementNavigation.index];
+      resetItemManagementState();
+      deps.state.ui.mode = 'normal';
       const generation = ownership.generation;
-      deps.requestActions(item.id, () => {
+      deps.dispatchAction(item.id, action, () => {
         if (generation !== ownership.generation) return;
-        const current = getManagementActionItem(item.id, action);
-        if (current) startManagementAction(current, action);
+        const current = deps.state.world.items.get(item.id);
+        if (current) beginItemManagement(current);
       });
       return;
     }
@@ -465,66 +294,16 @@ export function createItemInteractionController(deps: ItemControllerDeps): {
     }
   }
 
-  function handleItemManageTransferUserModeInput(code: string, key: string): void {
-    if (
-      deps.state.ui.mode !== 'itemManageTransferUser' ||
-      !itemManagementSelectedItemId ||
-      !itemManagementTargetAction ||
-      itemManagementTransferTargets.length === 0
-    ) {
-      returnFromManagementAction();
-      return;
-    }
-    const rows = targetRows();
-    const control = targetNavigation.handle(code, key, rows, { label: row => row.label, tooltip: () => undefined, updateStatus: deps.updateStatus, blip: deps.sfxUiBlip });
-    if (control.type === 'move') return;
-    if (control.type === 'select') {
-      const item = getManagementActionItem(itemManagementSelectedItemId, itemManagementTargetAction);
-      const target = itemManagementTransferTargets[targetNavigation.index];
-      if (!item || !target) {
-        closeItemManagement(itemManagementReturnMode ?? 'normal');
-        return;
-      }
-      const targetAction = itemManagementTargetAction;
-      if (targetAction === 'hand') {
-        deps.state.ui.mode = 'normal';
-        deps.signalingSend({
-          type: 'item_hand',
-          itemId: item.id,
-          targetUserId: target.userId,
-        });
-        resetItemManagementState();
-        return;
-      }
-      resetItemManagementTargetSelection();
-      openItemManagementConfirm({
-        itemId: item.id,
-        action: 'transfer',
-        prompt: `Transfer ${deps.itemLabel(item)} to ${target.username}?`,
-        targetUserId: target.userId,
-      });
-      return;
-    }
-    if (control.type === 'cancel') {
-      returnFromManagementAction();
-      deps.sfxUiCancel();
-    }
-  }
-
   return {
     selection,
-    reset: () => { selection.reset(); ownership.reset(); selectionNavigation.reset(); resetItemManagementState(); },
+    reset: () => { selection.reset(); selectionNavigation.reset(); resetItemManagementState(); },
     beginItemSelection,
     beginItemManagement,
     beginItemProperties,
     recomputeActiveItemPropertyKeys,
     reconcileAccess,
     getManagementOptions,
-    runManagementAction,
-    handleItemTransferTargets,
-    handleItemHandTargets,
     handleSelectItemModeInput,
     handleItemManageOptionsModeInput,
-    handleItemManageTransferUserModeInput,
   };
 }

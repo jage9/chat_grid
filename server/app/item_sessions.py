@@ -35,11 +35,17 @@ class ItemSessions:
         self.runtime = runtime
 
     def error(
-        self, client: ClientConnection, item_id: str, requires_proximity: bool = True
+        self,
+        client: ClientConnection,
+        item_id: str,
+        requires_proximity: bool = True,
+        action_id: str | None = None,
     ) -> str | None:
         """Apply canonical availability to a view and its subsequent actions."""
         item = self.runtime.items.get(item_id)
-        if not self.runtime.client_has_permission(client, "item.use"):
+        if action_id is None and not self.runtime.client_has_permission(
+            client, "item.use"
+        ):
             return "You are no longer allowed to use items."
         if item is None or item.carrierId not in (None, client.id):
             return "The item is no longer available."
@@ -49,6 +55,11 @@ class ItemSessions:
             return "The item is no longer available here."
         if self.runtime.is_teleporting(client):
             return "The item is unavailable during teleport travel."
+        if action_id is not None and not any(
+            offer.id == action_id
+            for offer in self.runtime.available_actions(client, item)
+        ):
+            return "This item action is no longer available."
         return None
 
     async def open(
@@ -60,6 +71,7 @@ class ItemSessions:
         requires_proximity: bool = True,
         renew: bool = False,
         accepts_interaction: bool = False,
+        action_id: str | None = None,
     ) -> str | None:
         """Issue an identity only while available, rechecking after awaited cleanup."""
         _SESSION_KIND.validate_python(kind, strict=True)
@@ -70,19 +82,30 @@ class ItemSessions:
             and current
             and current.item_id == item_id
             and current.kind == kind
-            and self.error(client, item_id, requires_proximity) is None
+            and current.action_id == action_id
+            and self.error(client, item_id, requires_proximity, action_id) is None
         ):
             client.item_session = ItemSession(
-                current.id, item_id, kind, requires_proximity, accepts_interaction
+                current.id,
+                item_id,
+                kind,
+                requires_proximity,
+                accepts_interaction,
+                action_id,
             )
             return current.id
         closed = await self.close(client)
         if closed is not None:
             await self.runtime.delivery.send(client, closed)
-        if self.error(client, item_id, requires_proximity) is not None:
+        if self.error(client, item_id, requires_proximity, action_id) is not None:
             return None
         session = ItemSession(
-            uuid.uuid4().hex, item_id, kind, requires_proximity, accepts_interaction
+            uuid.uuid4().hex,
+            item_id,
+            kind,
+            requires_proximity,
+            accepts_interaction,
+            action_id,
         )
         client.item_session = session
         return session.id
@@ -100,6 +123,7 @@ class ItemSessions:
         if session is None or (expected_id is not None and session.id != expected_id):
             return None
         client.item_session = None
+        client.item_management = None
         await self.runtime.release_item_session(client, session)
         if not notify:
             return None
@@ -134,7 +158,9 @@ class ItemSessions:
                 return None
         elif not isinstance(event, AuthPermissionsPacket):
             return None
-        error = self.error(client, session.item_id, session.requires_proximity)
+        error = self.error(
+            client, session.item_id, session.requires_proximity, session.action_id
+        )
         if error is None:
             return None
         return await self.close(client, expected_id=session.id, reason=error)
