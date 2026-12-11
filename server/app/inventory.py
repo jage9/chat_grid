@@ -751,8 +751,8 @@ class Inventory:
     ) -> WorldItem:
         """Take `count` units off a stack as a fresh item, held by `carrier` or on the ground.
 
-        The piece keeps the owner, source and protection, and counts as one more
-        owned item, so the owner's limit applies; raises ValueError past it.
+        The piece keeps the owner, provenance and protection, and counts as one
+        more owned item. Issuance stock and copy authority stay with the original.
         """
         if self.runtime.item_service.children(item.id):
             raise ValueError("Empty the item's contents before splitting it.")
@@ -769,6 +769,8 @@ class Inventory:
                 "quantity": count,
                 "carrierId": carrier.id if carrier is not None else None,
                 "parentItemId": None,
+                "stock": None,
+                "copyAuthority": None,
                 "version": 1,
                 "createdAt": now,
                 "updatedAt": now,

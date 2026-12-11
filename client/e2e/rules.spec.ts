@@ -421,6 +421,78 @@ test('Choose offers online people through the ordinary rule editor and prompt', 
   expect(peerApp.errors).toEqual([]);
 });
 
+test('Choose then Move puts the selected ground item in inventory with its original ID', async ({ browser }) => {
+  await restoreAdmin(browser);
+  const page = await browser.newPage();
+  const app = await watch(page);
+  await login(page);
+  await step(page, app, 'ArrowRight');
+  await step(page, app, 'ArrowRight');
+  await page.keyboard.press('Shift+A');
+  await pressUntil(page, 'm', 'Magic 8-ball, preset.');
+  await page.keyboard.press('Enter');
+  await expect(chatLine(page)).toHaveText(/^You placed Magic 8-ball/);
+
+  await openRules(page);
+  await startRule(page);
+  const addAction = async (key: string, name: string) => {
+    await pressUntil(page, 'a', 'Add action');
+    await page.keyboard.press('Enter');
+    await expect(status(page)).toHaveText('Action. Kind, Say');
+    await page.keyboard.press('Enter');
+    await pressUntil(page, key, name);
+    await page.keyboard.press('Enter');
+  };
+  const setOption = async (key: string, row: RegExp, optionKey: string, option: string) => {
+    await pressUntil(page, key, row);
+    await page.keyboard.press('Enter');
+    await pressUntil(page, optionKey, option);
+    const before = app.received('item_interaction_result').length;
+    await page.keyboard.press('Enter');
+    await expect.poll(() => app.received('item_interaction_result').length).toBeGreaterThan(before);
+  };
+  await addAction('c', 'Choose');
+  await setOption('c', /^Choices from/, 'i', 'Items on current square');
+  await page.keyboard.press('Escape');
+  await expect(status(page)).toHaveText('Edit rule. Add action.');
+  await addAction('m', 'Move item');
+  await setOption('s', /^Source from/, 's', 'selected');
+  await pressUntil(page, 'd', "Destination, The actor's inventory");
+  await page.keyboard.press('Escape');
+  await pressUntil(page, 's', 'Save rule');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await app.spoken()).some(line => line.startsWith('Saved.')
+    && line.includes("move the selected item to the actor's inventory"))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#gameCanvas')).toBeFocused();
+
+  await page.keyboard.press('Shift+A');
+  await pressUntil(page, 'c', 'clock.');
+  await page.keyboard.press('Enter');
+  await expect(chatLine(page)).toHaveText(/^You placed clock/);
+  const clockId = app.received('item_action_result').at(-1)!.itemId;
+  const actorId = app.received('welcome').at(-1)!.id;
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText('Select item.');
+  await pressUntil(page, 'm', /^Magic 8-ball/);
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText('Choose one.');
+  await pressUntil(page, 'c', /^clock,/);
+  const beforeMove = app.received('item_upsert').length;
+  await page.keyboard.press('Enter');
+  await expect.poll(() => app.received('item_upsert').slice(beforeMove).map(packet => packet.item))
+    .toContainEqual(expect.objectContaining({ id: clockId, carrierId: actorId }));
+  await expect.poll(async () => (await app.spoken()).some(line => line.startsWith('The 8-ball says'))).toBe(true);
+
+  await deleteItem(page, 'widget');
+  await page.keyboard.press('Shift+D');
+  await expect(chatLine(page)).toContainText('Dropped clock');
+  await deleteItem(page, 'clock');
+  await step(page, app, 'ArrowLeft');
+  await step(page, app, 'ArrowLeft');
+  expect(app.errors).toEqual([]);
+});
+
 test('a labelled action and a Go to moved ahead of it skip the actions between, and Duplicate copies an action', async ({ browser }) => {
   await restoreAdmin(browser);
   const builder = await browser.newPage();
