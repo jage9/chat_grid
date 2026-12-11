@@ -63,6 +63,19 @@ describe('manual checkpoint controls', () => {
     expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'checkpoint_action', intent: { id: 'archive', data: { opaque: 'kept' } } });
   });
 
+  it('dispatches an ordinary server interaction offered in the checkpoint preview', () => {
+    const test = setup();
+    const ui = structuredClone(checkpointCatalog.all);
+    const executor = action('compare-inventory', { checkpoint: 'opaque' });
+    ui.pages.preview.push({ id: 'compare', label: 'Compare inventory', tooltip: '', executor });
+    test.state.session.checkpointUi = ui;
+    browse(test);
+    test.key('ArrowDown'); test.key('ArrowDown');
+    expect(test.updateStatus).toHaveBeenLastCalledWith('Compare inventory');
+    test.key('Enter');
+    expect(test.send.mock.lastCall![0]).toMatchObject({ type: 'checkpoint_action', intent: executor.action });
+  });
+
   it('reports an unknown checkpoint client adapter', () => {
     const test = setup();
     const ui = structuredClone(checkpointCatalog.all);

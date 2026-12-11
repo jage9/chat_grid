@@ -3,7 +3,7 @@ import { dispatchBuilderAction } from './builderAction';
 import { createFieldEditorSession } from './fieldEditorSession';
 import type { EffectEditorLease } from './effectEditor';
 import { createAuthoringRequests } from './authoringRequests';
-import { builderCategoryPresent, builderField, builderRows, builderListEntry } from './builderDefinitions';
+import { builderCategoryPresent, builderRows, builderListActions, builderListEntry, type BuilderListRow } from './builderDefinitions';
 import type { Platform } from '../state/platformGeometry';
 import type { RelativePropertyOperation } from '../network/protocol';
 import type { WorldBuilderDeps } from './worldBuilderController';
@@ -91,22 +91,16 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
   function openList(focusId?: string): void {
     if (!allowed()) return;
     reset();
-    if (!builderField(deps.state.session.builderCatalog, 'platform', 'add') || !editRows().length) {
-      deps.updateStatus('Platform controls unavailable.');
-      deps.cancel();
-      return;
-    }
     platforms = [...deps.state.world.platforms.values()].sort((a, b) => compareBuilderEntities(a, b));
-    navigation.reset();
-    navigation.open(listEntries());
-    if (focusId) navigation.reconcile(listEntries(), focusId);
+    const rows = listEntries();
+    navigation.open(rows, focusId);
     deps.state.ui.mode = 'worldBuilderPlatformList';
-    deps.announceMenuEntry('Platforms', listEntries()[navigation.index].label);
+    deps.announceMenuEntry('Platforms', rows[navigation.index]?.label ?? 'No platforms available.');
   }
 
-  function listEntries() {
+  function listEntries(): BuilderListRow[] {
     return [
-      ...builderRows(deps.state.session.builderCatalog, 'platform', 'list'),
+      ...builderListActions(deps.state.session.builderCatalog, 'platform'),
       ...platforms.map(builderListEntry),
     ];
   }
@@ -144,22 +138,18 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
     const rows = listEntries();
     const control = navigation.handle(code, key, rows, { label: (row) => row.label, tooltip: (row) => row.tooltip, updateStatus: deps.updateStatus, blip: deps.blip });
     if (control.type === 'move') return;
-    else if (control.type === 'cancel') { reset(); back(); deps.cancel(); }
+    else if (code === 'Escape') { reset(); back(); deps.cancel(); }
     else if (control.type === 'select') {
       if (requests.pending) return;
-      const selected = rows[navigation.index] as BuilderField;
-      if (selected.id === 'add') {
-        let workflow = '';
-        dispatchBuilderAction(selected.executor, '', deps, {
-          'builder.add': () => { workflow = 'add'; },
+      const selected = rows[navigation.index];
+      if ('action' in selected) {
+        dispatchBuilderAction(selected.action.executor, selected.action.id, deps, {
+          'builder.add': () => deps.send({ type: 'platform_new', requestId: beginRequest('add') }),
         });
-        if (workflow !== 'add') return;
-        deps.send({ type: 'platform_new', requestId: beginRequest('add') });
         return;
-      } else {
-        selectedId = selected.id;
-        if (!editRows().length) { deps.updateStatus('Platform editor unavailable. Reconnect to update this grid.'); return; }
       }
+      selectedId = selected.id;
+      if (!editRows().length) { deps.updateStatus('Platform editor unavailable. Reconnect to update this grid.'); return; }
       navigation.reset();
       openActions();
     }
@@ -251,7 +241,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
           'builder.delete': () => { workflow = 'delete'; },
         });
         if (!workflow) return;
-      } else if (selectedRow?.context === 'existing' || selectedRow?.valueType === 'action') {
+      } else if (selectedRow?.context || selectedRow?.valueType === 'action') {
         dispatchBuilderAction(undefined, selectedId ?? '', deps, {});
         return;
       }
@@ -313,7 +303,7 @@ export function createPlatformBuilderController(deps: WorldBuilderDeps, back: ()
           submitted: () => { deps.state.ui.mode = 'worldBuilderPlatformActions'; if (draft) fieldEditor.accepted(); },
           cancel: () => { deps.state.ui.mode = 'worldBuilderPlatformActions'; navigation.reconcile(entries()); deps.updateStatus(entries()[navigation.index]?.label ?? 'No properties available.'); },
         });
-      } else if (workflow === 'create' || (draft && !selectedRow?.executor)) {
+      } else if (workflow === 'create') {
         if (!draft) return;
         const requestId = beginRequest('add');
         deps.send({ type: 'platform_add', ...draft, requestId });

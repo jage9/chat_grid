@@ -83,6 +83,21 @@ it('gives feedback for an unfamiliar local root adapter', () => {
 });
 
 describe('wall field projections', () => {
+  it('opens existing walls and leaves an empty wall list when the grid withdraws Add', () => {
+    const t = setup();
+    t.state.session.builderCatalog.wall = t.state.session.builderCatalog.wall.filter(row => row.context !== 'list');
+    t.controller.open();
+    t.controller.handleRoot('Enter', 'Enter');
+    t.controller.handleWallList('Enter', 'Enter');
+    expect(t.send.mock.lastCall![0]).toMatchObject({ action: 'inspect', targetId: 'wall' });
+
+    t.state.world.remove('structures', 'wall');
+    t.controller.handleWallActions('Escape', 'Escape');
+    expect(t.announce).toHaveBeenLastCalledWith('Walls', 'No walls available.');
+    t.controller.handleWallList('Escape', 'Escape');
+    expect(t.state.ui.mode).toBe('worldBuilder');
+  });
+
   it('keeps direct contact-sound entry when a sound-library picker is unavailable', () => {
     const t = setup(); for (let i = 0; i < 5; i++) t.controller.handleWallActions('ArrowDown', 'ArrowDown');
     t.controller.handleWallActions('Enter', 'Enter'); t.controller.handlePropertyList('ArrowDown', 'ArrowDown'); t.controller.handlePropertyList('ArrowDown', 'ArrowDown');

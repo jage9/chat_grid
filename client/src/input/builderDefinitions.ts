@@ -16,6 +16,13 @@ export function builderRows(catalog: BuilderCatalog, kind: string, context: 'lis
     || (context !== 'list' && field.context === undefined));
 }
 
+/** Give every server-offered list action a namespace distinct from entity IDs. */
+export function builderListActions(catalog: BuilderCatalog, kind: string): (BuilderField & { id: `action:${string}`; action: BuilderField })[] {
+  return builderRows(catalog, kind, 'list').map((row) => ({ ...row, id: `action:${row.id}`, action: row }));
+}
+export type BuilderListAction = ReturnType<typeof builderListActions>[number];
+export type BuilderListRow = BuilderListAction | BuilderListEntry;
+
 /** Look up canonical metadata without supplying a second set of client defaults. */
 export function builderField(catalog: BuilderCatalog, kind: string, id: string): BuilderField | undefined {
   return catalog[kind]?.find((field) => field.id === id);

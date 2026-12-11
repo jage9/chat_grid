@@ -123,22 +123,17 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
     }
     if (control.type !== 'select') return;
     const row = rows[navigation().index];
-    if (mode === 'checkpointMenu') {
-      if (row.presentation === 'input') {
-        const metadata = deps.state.session.checkpointUi?.labelField;
-        if (!metadata || !allowed('capture')) { reconcileAccess(); return; }
-        fieldEditor.open({ id: metadata.id, label: metadata.label, value: '', metadata: () => deps.state.session.checkpointUi?.labelField,
-          active: () => allowed('capture'), submit: value => request(row.executor, 'capture', String(value)),
-          submitted: () => { deps.state.ui.mode = 'checkpointMenu'; },
-          cancel: () => { deps.state.ui.mode = 'checkpointMenu'; homeNavigation.reconcile(menuRows()); deps.announceMenuEntry(title('home'), menuRows()[homeNavigation.index]?.label ?? ''); return false; } });
-      } else if (row.executor?.kind === 'interaction') request(row.executor, row.capability ?? 'view');
-      else if (row.presentation !== 'empty') unsupported();
-    } else if (mode === 'checkpointList') {
-      if (row.executor?.kind === 'interaction') request(row.executor, row.capability ?? 'view');
-      else if (row.presentation !== 'empty') unsupported();
-    } else if (row.presentation === 'readout') {
+    if (mode === 'checkpointMenu' && row.presentation === 'input') {
+      const metadata = deps.state.session.checkpointUi?.labelField;
+      if (!metadata || !allowed('capture')) { reconcileAccess(); return; }
+      fieldEditor.open({ id: metadata.id, label: metadata.label, value: '', metadata: () => deps.state.session.checkpointUi?.labelField,
+        active: () => allowed('capture'), submit: value => request(row.executor, 'capture', String(value)),
+        submitted: () => { deps.state.ui.mode = 'checkpointMenu'; },
+        cancel: () => { deps.state.ui.mode = 'checkpointMenu'; homeNavigation.reconcile(menuRows()); deps.announceMenuEntry(title('home'), menuRows()[homeNavigation.index]?.label ?? ''); return false; } });
+    } else if (mode === 'checkpointPreview' && row.presentation === 'readout') {
       if (preview) deps.updateStatus(preview.summary);
-    } else if (row.presentation === 'confirm' && preview && allowed('restore')) {
+    } else if (mode === 'checkpointPreview' && row.presentation === 'confirm') {
+      if (!preview || !allowed('restore')) { unsupported(); return; }
       const selected = preview;
       fieldEditor.delegate<void>({ active: () => allowed('restore') && preview === selected,
         open: (onConfirm, onCancel) => {
@@ -150,7 +145,8 @@ export function createCheckpointController(deps: WorldBuilderDeps, back: () => v
           restoreDialog = null; deps.state.ui.mode = 'checkpointPreview';
           request(row.executor, 'restore');
         } });
-    } else unsupported();
+    } else if (row.executor?.kind === 'interaction') request(row.executor, row.capability ?? 'view');
+    else if (row.presentation !== 'empty') unsupported();
   }
   function unsupported(): void { deps.updateStatus('This checkpoint action needs a newer web app.'); deps.cancel(); }
   function result(message: Extract<IncomingMessage, { type: 'checkpoint_result' }>) {

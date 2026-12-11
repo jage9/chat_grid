@@ -4,7 +4,7 @@ import { createFieldEditorSession } from './fieldEditorSession';
 import { createMenuCursor } from './menuCursor';
 import { dispatchBuilderAction } from './builderAction';
 import { compareBuilderEntities } from './builderSort';
-import { builderCategoryPresent, builderField, builderListEntry } from './builderDefinitions';
+import { builderCategoryPresent, builderField, builderListActions, builderListEntry, type BuilderListRow } from './builderDefinitions';
 import type { BuilderField } from '../state/builderCatalog';
 import type { IncomingMessage, OutgoingMessage } from '../network/protocol';
 import type { WallStructure } from '../state/gameState';
@@ -29,7 +29,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
 
   const navigation = createMenuCursor();
   let selectedPreset: { id: string; label: string } | null = null;
-  let wallRows: MenuEntry[] = [];
+  let wallRows: BuilderListRow[] = [];
   let selectedWallId: string | null = null;
   const wallRequests = createAuthoringRequests('wall', { concurrent: true });
   function sendWall(packet: Extract<OutgoingMessage, { type: 'structure_add_wall' | 'structure_delete' }>): void {
@@ -83,7 +83,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
     const walls = [...deps.state.world.structures.values()].sort((a, b) =>
       compareBuilderEntities(a, b));
     wallRows = [
-      definition('add'),
+      ...builderListActions(deps.state.session.builderCatalog, 'wall'),
       ...walls.map(builderListEntry),
     ];
     navigation.reconcile(wallRows, selectedId);
@@ -99,16 +99,10 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
       deps.cancel();
       return;
     }
-    if (!builderField(deps.state.session.builderCatalog, 'wall', 'add')) {
-      deps.updateStatus('Wall builder definitions are unavailable. Reconnect to update them.');
-      deps.state.ui.mode = 'normal';
-      deps.cancel();
-      return;
-    }
     navigation.reset();
     refreshWallRows(focusId);
     deps.state.ui.mode = 'worldBuilderWallList';
-    deps.announceMenuEntry('Walls', wallRows[navigation.index].label);
+    deps.announceMenuEntry('Walls', wallRows[navigation.index]?.label ?? 'No walls available.');
   }
 
   function reconcileWalls(): void {
@@ -134,7 +128,7 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
       return;
     } else if (control.type === 'select') {
       onSelect(entries[navigation.index].id);
-    } else if (control.type === 'cancel') {
+    } else if (code === 'Escape') {
       onCancel();
       deps.cancel();
     }
@@ -171,23 +165,21 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
     refreshWallRows();
     handleList(code, key, wallRows, (id) => {
       const row = wallRows.find((entry) => entry.id === id);
-      let action = '';
-      if (row?.executor) dispatchBuilderAction(row.executor, '', deps, {
-        'builder.add': () => { action = 'add'; },
-      });
-      else if (row?.id === 'add') dispatchBuilderAction(undefined, '', deps, {});
-      if (action === 'add') {
-        if (!getPropertyOptions(typeMetadata()).length) { deps.updateStatus('No wall presets are configured.'); deps.cancel(); return; }
-        navigation.reset();
-        deps.state.ui.mode = 'worldBuilderPreset';
-        deps.announceMenuEntry('Wall presets', getPropertyOptions(typeMetadata())[0].label);
+      if (row && 'action' in row) {
+        dispatchBuilderAction(row.action.executor, row.action.id, deps, {
+          'builder.add': () => {
+            const presets = getPropertyOptions(typeMetadata());
+            if (!presets.length) { deps.updateStatus('No wall presets are configured.'); deps.cancel(); return; }
+            navigation.reset();
+            deps.state.ui.mode = 'worldBuilderPreset';
+            deps.announceMenuEntry('Wall presets', presets[0].label);
+          },
+        });
         return;
       }
-      if (!row?.executor) {
-        const wall = deps.state.world.structures.get(id);
-        if (wall) openWallActions(wall);
-        else openWallList(id);
-      }
+      const wall = deps.state.world.structures.get(id);
+      if (wall) openWallActions(wall);
+      else openWallList(id);
     }, 'Walls', back);
   }
 

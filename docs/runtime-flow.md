@@ -32,7 +32,7 @@ The [editor browser test](../client/e2e/editor.spec.ts) runs this pattern end to
 
 Use this pattern when reviewing a shared feature. Change what the server offers while keeping the client input the same. Check what the player can select, what intent the client sends, and what the player hears or sees if the world changes before submission. Include each shortcut, menu or touch control that can reach the action. A client may skip controls it cannot render. An empty server offer stays empty.
 
-World Builder follows the same rule at the submenu level. The grid sends available rows and their executors in `welcome.uiDefinitions.builderCatalog.root` and replaces that list in `auth_permissions.builderMenu`. The browser presents the offered rows and runs the corresponding local editor or grid interaction. The server checks permission again when it receives an edit.
+World Builder follows the same rule at the submenu level. The grid sends available rows and their executors in `welcome.uiDefinitions.builderCatalog.root` and replaces that list in `auth_permissions.builderMenu`. The browser presents the offered rows and runs the corresponding local editor or grid interaction. Structure lists preserve entity selection as the offered actions change. Checkpoint previews can offer server interactions alongside their readout and restore confirmation. The server checks permission again when it receives an edit.
 
 ### Tracing a shared decision
 
