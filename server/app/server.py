@@ -30,6 +30,7 @@ from . import builder_list, command_palette
 from .auth_service import AuthError, AuthService
 from .teleport_targets import TeleportTargetRuntime, TeleportTargetCallbacks
 from .user_context_actions import UserContextActions
+from .builder_context_actions import BuilderContextActions
 from .media_authorization import MediaAuthorization, TOKEN_TTL_SECONDS
 from .names import (
     TEXT_POLICY,
@@ -546,6 +547,10 @@ class SignalingServer:
             chat=self.chat,
             has_permission=self._client_has_permission,
         )
+        self.builder_context_actions = BuilderContextActions(
+            delivery=self.delivery,
+            server=self,
+        )
         self._world_handlers.register(
             ContextActionsRequest,
             self.user_context_actions.project,
@@ -553,7 +558,7 @@ class SignalingServer:
         )
         self._world_handlers.register(
             ContextActionPacket,
-            self.user_context_actions.apply,
+            self._apply_context_action,
             owner="context_actions",
         )
         self.chat.register(self._world_handlers)
@@ -834,6 +839,15 @@ class SignalingServer:
         await self.elevator_runtime.handle_use(
             client, packet.elevatorId, packet.secondary
         )
+
+    async def _apply_context_action(
+        self, actor: ClientConnection, packet: ContextActionPacket
+    ) -> None:
+        """Route user and World Builder actions to their authoritative handlers."""
+        if packet.targetKind == "builder":
+            await self.builder_context_actions.apply(actor, packet)
+        else:
+            await self.user_context_actions.apply(actor, packet)
 
     async def _elevator_select_stop(
         self, client: ClientConnection, packet: ElevatorSelectStopPacket

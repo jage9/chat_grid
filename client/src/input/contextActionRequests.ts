@@ -4,12 +4,14 @@ import type { InteractionExecutor } from './contextActionDispatcher';
 
 type Menu = Extract<IncomingMessage, { type: 'context_actions_result' }>;
 type Result = Extract<IncomingMessage, { type: 'context_action_result' }>;
-type Pending = { id: string; targetId: string; context: string } & (
-  { type: Menu['type']; apply: (menu: Menu) => void } | { type: Result['type'] }
+type Target = Pick<Result, 'targetId' | 'targetKind'>;
+type Pending = Target & { id: string; context: string } & (
+  { type: Menu['type']; apply: (menu: Menu) => void } |
+  { type: Result['type']; apply?: (result: Result) => void }
 );
 
-/** Bind user offers and action feedback to their request and navigation context. */
-export function createUserActionRequests(deps: {
+/** Bind offers and submitted actions to their target and navigation context. */
+export function createContextActionRequests(deps: {
   send: (packet: OutgoingMessage) => boolean;
   context: () => string;
   status: (message: string) => void;
@@ -36,20 +38,22 @@ export function createUserActionRequests(deps: {
     reset() { waiting.cancel(); pending = menu = null; },
     request(targetId: string, apply: (menu: Menu) => void, announceProgress = true) {
       const id = `user-actions-${++sequence}`;
-      send({ type: 'context_actions_result', id, targetId, context: deps.context(), apply },
+      send({ type: 'context_actions_result', id, targetId, targetKind: 'user', context: deps.context(), apply },
         { type: 'context_actions', targetKind: 'user', targetId, requestId: id },
         announceProgress ? 'Loading user actions.' : undefined);
     },
-    run(targetId: string, executor: InteractionExecutor) {
+    run(target: Target, executor: InteractionExecutor, apply?: (result: Result) => void) {
       const context = deps.context();
-      if (pending?.type === 'context_action_result' && pending.context === context && pending.targetId === targetId) return;
-      const id = `user-action-${++sequence}`;
-      send({ type: 'context_action_result', id, targetId, context },
-        { type: 'context_action', targetKind: 'user', targetId, requestId: id, action: executor.action },
+      if (pending?.type === 'context_action_result' && pending.context === context &&
+        pending.targetId === target.targetId && pending.targetKind === target.targetKind) return;
+      const id = `context-action-${++sequence}`;
+      send({ type: 'context_action_result', id, ...target, context, apply },
+        { type: 'context_action', ...target, requestId: id, action: executor.action },
         executor.pendingMessage ?? 'Working...');
     },
     handle(result: Menu | Result) {
-      if (!pending || pending.id !== result.requestId || pending.targetId !== result.targetId || pending.type !== result.type) return;
+      if (!pending || pending.id !== result.requestId || pending.targetId !== result.targetId ||
+        pending.targetKind !== result.targetKind || pending.type !== result.type) return;
       const request = pending;
       pending = null;
       waiting.cancel();
@@ -57,9 +61,12 @@ export function createUserActionRequests(deps: {
       if (result.type === 'context_actions_result' && request.type === 'context_actions_result') {
         menu = result;
         request.apply(result);
-      } else if (result.type === 'context_action_result') {
+      } else if (result.type === 'context_action_result' && request.type === 'context_action_result') {
         if (!result.ok) deps.refused(result.message);
-        else if (result.message) deps.status(result.message);
+        else {
+          if (result.message) deps.status(result.message);
+          request.apply?.(result);
+        }
       }
     },
   };

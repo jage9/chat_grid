@@ -1,6 +1,6 @@
 /** Player wire schemas and decoder policies. */
 import { z } from 'zod';
-import { facingDegSchema } from './common';
+import { contextActionDescriptorSchema, facingDegSchema } from './common';
 
 export const movementPolicySchema = z.object({
   walkMs: z.number().int().min(100).max(1000),
@@ -44,7 +44,8 @@ export const teleportTargetResultSchema = z.object({
 
 export const worldReadoutEntrySchema = z.object({
   id: z.string(), label: z.string(), x: z.number().finite(), y: z.number().finite(), z: z.number().finite(),
-  location: z.string(), direction: z.string(), carrying: z.string(), presence: z.string().optional(), landmark: z.string().optional(), editable: z.boolean().optional(), parent: z.string().optional(), description: z.string(),
+  location: z.string(), direction: z.string(), carrying: z.string(), presence: z.string().optional(), landmark: z.string().optional(), parent: z.string().optional(), description: z.string(),
+  actions: z.array(contextActionDescriptorSchema).optional(),
 });
 
 export const worldReadoutResultSchema = z.object({

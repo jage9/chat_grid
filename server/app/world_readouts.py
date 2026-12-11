@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from .acoustic_zones import client_acoustic_zone_id
 from .builder_catalog import builder_menu
+from .builder_context_actions import edit_action
 from .movement import COMPASS_NAMES, COMPASS_STEPS
 from .client import ClientConnection
 from .door_actions import available_actions
@@ -284,7 +285,7 @@ def landmark_list(
 ) -> list[WorldReadoutEntry]:
     """Every World Builder structure, nearest first from where the actor stands.
 
-    `editable` marks the kinds the actor's World Builder can edit.
+    `actions` contains current server-offered edits for the actor.
     """
     editable = {row["id"] for row in builder_menu(actor.permissions or set())}
     actor_place = server.incline_service.place(actor)
@@ -314,7 +315,9 @@ def landmark_list(
                 location=place,
                 direction=direction,
                 landmark=kind,
-                editable=(kind == "door" and "wall" in editable) or kind in editable,
+                actions=[edit_action(kind, parent)]
+                if (kind == "door" and "wall" in editable) or kind in editable
+                else [],
                 parent=parent,
                 description=f"{name}, {noun}, {direction}, {place}",
             )

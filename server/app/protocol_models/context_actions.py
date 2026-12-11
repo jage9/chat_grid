@@ -9,36 +9,37 @@ from pydantic import BaseModel, Field
 from .common import BasePacket
 
 
-class ItemInteractionAction(BaseModel):
+class InteractionAction(BaseModel):
     """Opaque action data echoed unchanged by presentation clients."""
 
     id: str = Field(min_length=1, max_length=128)
     data: dict[str, str] = Field(default_factory=dict, max_length=16)
 
 
-class ItemClientExecutor(BaseModel):
+class ClientActionExecutor(BaseModel):
     """An explicitly supported device or specialized action adapter."""
 
     kind: Literal["client"] = "client"
     adapter: str = Field(min_length=1, max_length=96)
+    data: dict[str, str] | None = Field(default=None, max_length=16)
 
 
-class ItemInteractionExecutor(BaseModel):
+class InteractionActionExecutor(BaseModel):
     """A server-authored opaque action for the shared interaction renderer."""
 
     kind: Literal["interaction"] = "interaction"
-    action: ItemInteractionAction
+    action: InteractionAction
     restoreMenuOnCancel: bool = False
     pendingMessage: str | None = Field(default=None, max_length=160)
 
 
 ContextActionExecutor = Annotated[
-    ItemClientExecutor | ItemInteractionExecutor, Field(discriminator="kind")
+    ClientActionExecutor | InteractionActionExecutor, Field(discriminator="kind")
 ]
 
 
 class ContextActionDescriptor(BaseModel):
-    """One currently offered action in a user's context menu."""
+    """One currently offered action in a context menu."""
 
     id: str
     label: str
@@ -72,9 +73,9 @@ class ContextActionPacket(BasePacket):
 
     type: Literal["context_action"]
     requestId: str = Field(min_length=1, max_length=128)
-    targetKind: Literal["user"]
+    targetKind: Literal["user", "builder"]
     targetId: str = Field(min_length=1, max_length=128)
-    action: ItemInteractionAction
+    action: InteractionAction
 
 
 class ContextActionResultPacket(BasePacket):
@@ -82,7 +83,8 @@ class ContextActionResultPacket(BasePacket):
 
     type: Literal["context_action_result"] = "context_action_result"
     requestId: str
-    targetKind: Literal["user"]
+    targetKind: Literal["user", "builder"]
     targetId: str
     ok: bool
     message: str = ""
+    next: ClientActionExecutor | None = None

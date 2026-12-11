@@ -3,14 +3,16 @@ import { createLandmarkList } from './landmarkList';
 import { createWorldReadouts, type ReadoutEntry } from './worldReadouts';
 
 const entry = (id: string, description: string, landmark: string, editable: boolean): ReadoutEntry =>
-  ({ id, label: id, x: 0, y: 0, z: 0, location: '', direction: '', carrying: '', description, landmark, editable });
+  ({ id, label: id, x: 0, y: 0, z: 0, location: '', direction: '', carrying: '', description, landmark,
+    actions: editable ? [{ id: 'unexpected-action-id', label: 'Edit', tooltip: 'Open in World Builder.',
+      executor: { kind: 'interaction', action: { id: 'unfamiliar', data: { kind: landmark } } } }] : [] });
 
 function setup() {
   const send = vi.fn();
   const readouts = createWorldReadouts({ send, context: () => 'ctx' });
   const deps = {
     readouts, updateStatus: vi.fn(), announceMenuEntry: vi.fn(), blip: vi.fn(), cancelSound: vi.fn(),
-    setMode: vi.fn(), editLandmark: vi.fn((): 'opened' | 'denied' | 'missing' => 'opened'),
+    setMode: vi.fn(), runInteraction: vi.fn(), runClientAction: vi.fn(), cancelAction: vi.fn(),
   };
   const list = createLandmarkList(deps);
   const answer = (entries: ReadoutEntry[], text = '') => readouts.handle({
@@ -46,12 +48,9 @@ describe('landmark readouts', () => {
     const [edit] = t.list.contextActions();
     expect(edit.label).toBe('Edit');
     edit.run();
-    expect(t.deps.editLandmark).toHaveBeenCalledWith('region', 'desk', '');
-    // Deleted since the list was read: say so instead of opening anything.
-    t.deps.editLandmark.mockReturnValueOnce('missing');
-    edit.run();
-    expect(t.deps.updateStatus).toHaveBeenLastCalledWith('desk no longer exists.');
-    expect(t.deps.cancelSound).toHaveBeenCalledOnce();
+    expect(t.deps.runInteraction).toHaveBeenCalledWith('desk', {
+      kind: 'interaction', action: { id: 'unfamiliar', data: { kind: 'region' } },
+    });
     t.list.handleInput('ArrowDown', 'ArrowDown');
     expect(t.deps.updateStatus).toHaveBeenLastCalledWith('Deck, platform, 3 squares north');
     expect(t.list.contextActions()).toEqual([]);

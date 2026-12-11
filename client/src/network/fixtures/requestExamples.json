@@ -77,6 +77,7 @@
   {"model":"CommandTextRequestPacket","direction":"request","variant":"enum:commandId=openPrivateChat","packet":{"type":"command_text_request","requestId":"x","commandId":"openPrivateChat","targetId":"x"}},
   {"model":"ContextActionPacket","direction":"request","variant":"minimal","packet":{"type":"context_action","requestId":"x","targetKind":"user","targetId":"x","action":{"id":"x","data":{}}}},
   {"model":"ContextActionPacket","direction":"request","variant":"populated","packet":{"type":"context_action","requestId":"x","targetKind":"user","targetId":"x","action":{"id":"x","data":{"example":"x"}}}},
+  {"model":"ContextActionPacket","direction":"request","variant":"enum:targetKind=builder","packet":{"type":"context_action","requestId":"x","targetKind":"builder","targetId":"x","action":{"id":"x","data":{"example":"x"}}}},
   {"model":"ContextActionsRequest","direction":"request","variant":"minimal","packet":{"type":"context_actions","requestId":"x","targetKind":"user","targetId":"x"}},
   {"model":"ContextActionsRequest","direction":"request","variant":"populated","packet":{"type":"context_actions","requestId":"x","targetKind":"user","targetId":"x"}},
   {"model":"DoorActionPacket","direction":"request","variant":"minimal","packet":{"type":"door_action","structureId":"x","action":"add","manualLock":false}},

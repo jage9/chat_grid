@@ -20,7 +20,7 @@ import uuid
 from ..client import ClientConnection, ItemSession
 from .choices import ChoiceCandidate, resolve_selection
 from ..models import (
-    ItemInteractionAction,
+    InteractionAction,
     ItemInteractionPacket,
     ItemInteractionResultPacket,
     ItemInteractionRow,
@@ -67,7 +67,7 @@ class RulePrompts:
         self._open: dict[str, _Question] = {}
 
     @staticmethod
-    def owns(action: ItemInteractionAction) -> bool:
+    def owns(action: InteractionAction) -> bool:
         """Whether a view action answers or cancels a rule question."""
         return action.id.startswith(PREFIX)
 
@@ -93,7 +93,7 @@ class RulePrompts:
                 id=identifier,
                 label=label,
                 tooltip="",
-                action=ItemInteractionAction(
+                action=InteractionAction(
                     id=PREFIX + "answer", data={"token": token, "value": value}
                 ),
             )
@@ -143,14 +143,14 @@ class RulePrompts:
             label=prompt,
             maxLength=max_length,
             submitLabel="Answer",
-            submit=ItemInteractionAction(id=PREFIX + "answer", data={"token": token}),
+            submit=InteractionAction(id=PREFIX + "answer", data={"token": token}),
             back=self._cancel(token),
         )
         return await self._ask(ctx, token, view, accept)
 
     @staticmethod
-    def _cancel(token: str) -> ItemInteractionAction:
-        return ItemInteractionAction(id=PREFIX + "cancel", data={"token": token})
+    def _cancel(token: str) -> InteractionAction:
+        return InteractionAction(id=PREFIX + "cancel", data={"token": token})
 
     async def _ask(
         self,

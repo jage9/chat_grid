@@ -1,7 +1,7 @@
 /** Commands wire schemas and decoder policies. */
 import { z } from 'zod';
 import { builderFieldSchema } from '../../state/builderCatalog';
-import { actionMetadataSchema, commandAccessSchema, contextActionDescriptorSchema } from './common';
+import { actionMetadataSchema, clientActionExecutorSchema, commandAccessSchema, contextActionDescriptorSchema } from './common';
 
 export const commandAccessUpdateSchema = z.object({
   type: z.literal('command_access'), commandAccess: commandAccessSchema,
@@ -13,16 +13,17 @@ export const commandMenuResultSchema = z.object({
 });
 
 const contextResponseSchema = z.object({
-  requestId: z.string(), targetKind: z.literal('user'), targetId: z.string(),
+  requestId: z.string(), targetId: z.string(),
 });
 
 export const contextActionsResultSchema = contextResponseSchema.extend({
-  type: z.literal('context_actions_result'), actions: z.array(contextActionDescriptorSchema),
+  type: z.literal('context_actions_result'), targetKind: z.literal('user'), actions: z.array(contextActionDescriptorSchema),
   defaultActionId: z.string().nullish(), defaultDenial: z.string().nullish(),
 });
 
 export const contextActionResultSchema = contextResponseSchema.extend({
-  type: z.literal('context_action_result'), ok: z.boolean(), message: z.string(),
+  type: z.literal('context_action_result'), targetKind: z.enum(['user', 'builder']),
+  ok: z.boolean(), message: z.string(), next: clientActionExecutorSchema.nullish(),
 });
 
 export const textCommandSchema = z.enum(['editNickname', 'openChat', 'openPrivateChat']);

@@ -1,6 +1,7 @@
 import type { CommandDescriptor } from './commandTypes';
 import { createMenuCursor } from './menuCursor';
 import type { createWorldReadouts, ReadoutEntry } from './worldReadouts';
+import { dispatchContextAction, type InteractionExecutor } from './contextActionDispatcher';
 
 /** What the landmark commands need from the page. */
 type LandmarkDeps = {
@@ -10,8 +11,9 @@ type LandmarkDeps = {
   blip: () => void;
   cancelSound: () => void;
   setMode: (mode: 'normal' | 'listLandmarks') => void;
-  /** Open the landmark's World Builder editor, after rechecking access and that it still exists. */
-  editLandmark: (kind: string, id: string, parent: string) => 'opened' | 'denied' | 'missing';
+  runInteraction: (id: string, executor: InteractionExecutor) => void;
+  runClientAction: (id: string, adapter: string, data: Record<string, string>) => void;
+  cancelAction: () => void;
 };
 
 /**
@@ -34,6 +36,7 @@ export function createLandmarkList(deps: LandmarkDeps) {
     open(): void {
       deps.readouts.request('landmarks', result => {
         if (!result.entries.length) return;
+        deps.cancelAction();
         navigation.open(result.entries);
         deps.setMode('listLandmarks');
         const count = result.entries.length;
@@ -41,6 +44,7 @@ export function createLandmarkList(deps: LandmarkDeps) {
       });
     },
     handleInput(code: string, key: string): void {
+      const previous = navigation.selectedId;
       const control = navigation.handle(code, key, rows(), {
         label: row => row.description,
         searchLabel: row => row.label,
@@ -48,29 +52,30 @@ export function createLandmarkList(deps: LandmarkDeps) {
         updateStatus: deps.updateStatus,
         blip: reason => { if (reason === 'initial') deps.blip(); },
       });
+      if (previous !== navigation.selectedId) deps.cancelAction();
       if (control.type === 'select') {
         const row = selected();
         if (row) deps.updateStatus(row.description);
       } else if (control.type === 'cancel') {
+        deps.cancelAction();
         deps.setMode('normal');
         deps.updateStatus('Exit landmark list.');
         deps.cancelSound();
       }
     },
-    /** The selected landmark's context actions: Edit when it can be edited. */
+    get selectedId() { return selected()?.id; },
+    /** Render the selected landmark's action descriptors in the grid's order. */
     contextActions(): Array<CommandDescriptor & { run: () => void }> {
       const row = selected();
-      if (!row?.editable || !row.landmark) return [];
-      const kind = row.landmark;
-      return [{
-        id: 'edit', label: 'Edit', shortcut: '', section: 'Landmark', tooltip: `Open ${row.label} in World Builder.`,
-        run: () => {
-          const outcome = deps.editLandmark(kind, row.id, row.parent ?? '');
-          if (outcome === 'opened') return;
-          deps.updateStatus(outcome === 'missing' ? `${row.label} no longer exists.` : 'World Builder permission required.');
-          deps.cancelSound();
-        },
-      }];
+      if (!row) return [];
+      return (row.actions ?? []).map(({ id, label, tooltip, executor }) => ({
+        id, label, tooltip, shortcut: '', section: 'Landmark',
+        run: () => dispatchContextAction(executor, {
+          client: (adapter, data) => deps.runClientAction(row.id, adapter, data),
+          interaction: action => deps.runInteraction(row.id, action),
+          unsupported: () => { deps.updateStatus('This landmark action needs a newer web app.'); deps.cancelSound(); },
+        }),
+      }));
     },
     reset(): void { navigation.reset(); },
   };

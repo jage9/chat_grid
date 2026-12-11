@@ -86,14 +86,16 @@ from .teleport_runtime import (
     TeleportRuntimeCallbacks,
 )
 from .protocol_models.chat import BroadcastChatMessagePacket
+from .protocol_models.context_actions import (
+    ClientActionExecutor,
+    InteractionActionExecutor,
+)
 from .protocol_models.envelope import ClientPacket
 from .protocol_models.items import (
     ItemActionResultPacket,
     ItemActionsPacket,
     ItemActionsResultPacket,
     ItemActionDescriptor,
-    ItemClientExecutor,
-    ItemInteractionExecutor,
     ItemAddPacket,
     ItemDeletePacket,
     ItemDropPacket,
@@ -114,7 +116,7 @@ from .protocol_models.items import (
     ItemUpsertPacket,
     ItemUsePacket,
     WorldItem,
-    ItemInteractionAction,
+    InteractionAction,
     ItemInteractionView,
     ItemInteractionPacket,
     ItemInteractionResultPacket,
@@ -770,7 +772,7 @@ class ItemRuntime:
             id="inspect",
             label=_ACTION_TEXT["inspect"][0],
             tooltip=_ACTION_TEXT["inspect"][1],
-            executor=ItemClientExecutor(adapter="inspect"),
+            executor=ClientActionExecutor(adapter="inspect"),
         )
         if item.carrierId not in (None, client.id):
             return [inspect]
@@ -788,11 +790,11 @@ class ItemRuntime:
                 elif action in ("rules", "variables"):
                     label = f"Shared {label.lower()}"
             openings = {
-                "rules": ItemInteractionAction(id="rules.list", data={"fresh": "1"}),
-                "variables": ItemInteractionAction(
+                "rules": InteractionAction(id="rules.list", data={"fresh": "1"}),
+                "variables": InteractionAction(
                     id="rules.variables", data={"fresh": "1"}
                 ),
-                "contents": ItemInteractionAction(id="contents.list"),
+                "contents": InteractionAction(id="contents.list"),
             }
             actions.append(
                 ItemActionDescriptor(
@@ -800,9 +802,9 @@ class ItemRuntime:
                     label=label,
                     tooltip=tooltip,
                     management=action in openings,
-                    executor=ItemInteractionExecutor(action=openings[action])
+                    executor=InteractionActionExecutor(action=openings[action])
                     if action in openings
-                    else ItemClientExecutor(adapter=action),
+                    else ClientActionExecutor(adapter=action),
                 )
             )
 
@@ -821,7 +823,7 @@ class ItemRuntime:
                     label=label,
                     tooltip=tooltip,
                     expectedRevision=revision,
-                    executor=ItemClientExecutor(adapter="named_action"),
+                    executor=ClientActionExecutor(adapter="named_action"),
                 )
                 for rule_id, label, tooltip, revision in self.rules.named_actions(item)
             )
@@ -833,8 +835,8 @@ class ItemRuntime:
                         label="Read messages",
                         tooltip="Read the messages on this whiteboard.",
                         management=True,
-                        executor=ItemInteractionExecutor(
-                            action=ItemInteractionAction(id="read")
+                        executor=InteractionActionExecutor(
+                            action=InteractionAction(id="read")
                         ),
                     )
                 )
@@ -846,7 +848,7 @@ class ItemRuntime:
                         label=label,
                         tooltip=tooltip,
                         expectedRevision=playback.actionRevision,
-                        executor=ItemClientExecutor(adapter="playback"),
+                        executor=ClientActionExecutor(adapter="playback"),
                     )
                     for identifier, label, tooltip in (
                         (
@@ -927,8 +929,8 @@ class ItemRuntime:
                         label=definition["label"],
                         tooltip=definition["tooltip"],
                         management=True,
-                        executor=ItemInteractionExecutor(
-                            action=ItemInteractionAction(
+                        executor=InteractionActionExecutor(
+                            action=InteractionAction(
                                 id="management.open",
                                 data={
                                     "action": action,
@@ -1214,7 +1216,7 @@ class ItemRuntime:
                     value=str(item.quantity),
                     maxLength=16,
                     submitLabel=verb.capitalize(),
-                    submit=ItemInteractionAction(
+                    submit=InteractionAction(
                         id=QUANTITY_PREFIX + verb, data={"target": target}
                     ),
                 ),

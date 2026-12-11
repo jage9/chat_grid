@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from collections.abc import Callable, Mapping
 from typing import Any, TYPE_CHECKING
 
-from .protocol_models.items import ItemInteractionAction, ItemInteractionView, WorldItem
+from .protocol_models.items import InteractionAction, ItemInteractionView, WorldItem
 
 if TYPE_CHECKING:
     from .platform_service import PlatformService
@@ -37,7 +37,7 @@ class ItemTypeHandler:
     use: Callable[[WorldItem, str], ItemUseResult]
     project_display: Callable[[WorldItem], dict[str, str]] | None = None
     interact: (
-        Callable[[WorldItem, ItemInteractionAction, str | None], ItemInteractionResult]
+        Callable[[WorldItem, InteractionAction, str | None], ItemInteractionResult]
         | None
     ) = None
     secondary_use: Callable[[WorldItem, str], ItemUseResult] | None = None

@@ -2,13 +2,13 @@
 
 from collections.abc import Callable
 
-from .capabilities import CapabilityActions, InteractionAction, ItemCapability
+from .capabilities import CapabilityActions, InteractionHandler, ItemCapability
 from ..item_types import ItemUseResult
-from ..protocol_models.items import ItemInteractionAction, WorldItem
+from ..protocol_models.items import InteractionAction, WorldItem
 
 
 def interaction_capability(
-    interact: InteractionAction,
+    interact: InteractionHandler,
     *,
     primary: str | None = None,
     secondary: str | None = None,
@@ -33,9 +33,7 @@ def interaction_capability(
                 "",
                 "",
                 play_use_sound=False,
-                interaction=interact(
-                    item, ItemInteractionAction(id=action_id), None
-                ).view,
+                interaction=interact(item, InteractionAction(id=action_id), None).view,
             )
 
         return open_interaction
