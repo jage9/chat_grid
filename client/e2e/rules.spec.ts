@@ -171,7 +171,7 @@ test('a preset gains a rule from the item menu, and a rule started before anothe
   await expect(builder.locator('#gameCanvas')).toBeFocused();
   // The rule list's back closes the view without an extra step.
   await builder.keyboard.press('Enter');
-  await expect.poll(app.spoken).toEqual(expect.arrayContaining(['The ball glows for tester', 'Ask again.']));
+  await expect.poll(async () => (await app.spoken()).join(' ')).toMatch(/The ball glows for tester .*Ask again\./);
 
   // A variable shown in properties is listed with the item's own settings.
   // Let the 8-ball's delayed answer arrive first so it cannot cover a later reading.
@@ -331,7 +331,7 @@ test('an action with its own condition runs only when it holds', async ({ browse
 
   // Only speech after Use counts; the editor read both lines back while authoring.
   const before = (await app.spoken()).length;
-  const heard = async () => (await app.spoken()).slice(before);
+  const heard = async () => (await app.spoken()).slice(before).join(' ');
   await builder.keyboard.press('Enter');
   await expect.poll(heard).toContain('Welcome back, boss.');
   // Rules run in order, so the stranger's line would follow straight after.
@@ -603,8 +603,8 @@ test('a labelled action and a Go to moved ahead of it skip the actions between, 
   const before = (await app.spoken()).length;
   const said = async () => (await app.spoken()).slice(before);
   await builder.keyboard.press('Enter');
-  await expect.poll(async () => (await said()).filter(line => line === 'reached').length).toBe(2);
-  expect(await said()).not.toContain('skipped');
+  await expect.poll(async () => (await said()).join(' ').match(/\breached\b/g)?.length ?? 0).toBe(2);
+  expect((await said()).join(' ')).not.toContain('skipped');
   await deleteItem(builder, 'widget');
   await step(builder, app, 'ArrowLeft');
   await step(builder, app, 'ArrowLeft');

@@ -144,7 +144,7 @@ test('public, private, system and item messages share visible history and librar
   await chat('/msg helper buffer private');
   await expect(chatLine(player)).toHaveText(`Private from ${senderName}: buffer private`);
   for (const text of [`${senderName}: buffer public`, `${senderName} waves for buffers`, `Private from ${senderName}: buffer private`]) {
-    expect((await app.spoken()).filter(message => message === text)).toHaveLength(1);
+    await expect.poll(async () => (await app.spoken()).join(' ').split(text).length - 1).toBe(1);
   }
 
   await player.keyboard.press(']');
@@ -172,7 +172,7 @@ test('public, private, system and item messages share visible history and librar
   await player.keyboard.press('Enter');
   await expect(chatLine(player)).toHaveText(/^You placed .+ [(]clock[)]/);
   const placed = await chatLine(player).innerText();
-  expect((await app.spoken()).filter(message => message === placed)).toHaveLength(1);
+  await expect.poll(async () => (await app.spoken()).join(' ').split(placed).length - 1).toBe(1);
   await player.keyboard.press('Shift+[');
   await expect(player.locator('.message-history-category')).toHaveText('All');
   await player.keyboard.press('Shift+Period');

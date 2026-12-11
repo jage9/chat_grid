@@ -62,6 +62,57 @@ describe("player announcements", () => {
     expect(app.history.getAttribute("aria-live")).toBe("off");
   });
 
+  it("groups a burst for speech on a fixed deadline while recording each message immediately", () => {
+    const app = setup();
+    const polite = () => document.querySelector("#chgrid-speech-polite")?.textContent ?? "";
+
+    app.announce("Fine, you win.");
+    vi.advanceTimersByTime(10);
+    app.announce("You received Ticket.");
+    expect(app.status.textContent).toBe("You received Ticket.");
+    expect(app.manager.getBuffer("System")!.items.map(item => item.text))
+      .toEqual(["Fine, you win.", "You received Ticket."]);
+    vi.advanceTimersByTime(5);
+    expect(polite()).toBe("");
+    vi.advanceTimersByTime(1);
+    expect(polite()).toBe("Fine, you win. You received Ticket.");
+
+    app.announce("A later line.");
+    vi.advanceTimersByTime(16);
+    expect(polite()).toBe("A later line.");
+  });
+
+  it("speaks pending text before immediate feedback without delaying the prompt", () => {
+    const app = setup();
+    const observer = new MutationObserver(() => {});
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    app.announce("Welcome to Rock, Paper, Scissors.");
+    app.feedback("OK, Shoot. Rock.");
+    const writes = observer.takeRecords().flatMap(record => {
+      const id = (record.target as HTMLElement).id;
+      if (!id?.startsWith("chgrid-speech-")) return [];
+      return Array.from(record.addedNodes, node => [id, node.textContent]);
+    });
+    observer.disconnect();
+
+    expect(writes).toEqual([
+      ["chgrid-speech-polite", "Welcome to Rock, Paper, Scissors."],
+      ["chgrid-speech-assertive", "OK, Shoot. Rock."],
+    ]);
+    expect(app.status.textContent).toBe("OK, Shoot. Rock.");
+  });
+
+  it("discards pending speech when the session resets", () => {
+    const app = setup();
+    app.announce("An old receipt.");
+    app.reset();
+    app.announce("Welcome back.");
+    vi.advanceTimersByTime(16);
+    expect(document.querySelector("#chgrid-speech-polite")?.textContent).toBe("Welcome back.");
+    expect(app.manager.getBuffer("System")!.items.map(item => item.text)).toEqual(["Welcome back."]);
+  });
+
   it("uses library review without recording it, preserving a cursor as new messages arrive", () => {
     const app = setup();
     app.announce("first");
