@@ -129,7 +129,7 @@ describe('item interaction controller', () => {
     expect(deps.onBeginProperties).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps held items distinguishable while selecting use, secondary use, edit, inspect, and manage actions', () => {
+  it('uses held items and directs held item management to Inventory', () => {
     const contexts: Array<{
       context: Exclude<SelectionContext, null>;
       expectedMode: GameMode;
@@ -137,9 +137,13 @@ describe('item interaction controller', () => {
     }> = [
       { context: 'use', expectedMode: 'normal', onSelect: ({ deps }) => expect(deps.useItem).toHaveBeenCalledWith(expect.objectContaining({ id: 'held' })) },
       { context: 'secondaryUse', expectedMode: 'normal', onSelect: ({ deps }) => expect(deps.secondaryUseItem).toHaveBeenCalledWith(expect.objectContaining({ id: 'held' })) },
-      { context: 'edit', expectedMode: 'itemProperties' },
-      { context: 'inspect', expectedMode: 'itemProperties' },
-      { context: 'manage', expectedMode: 'itemManageOptions' },
+      ...(['edit', 'inspect', 'manage'] as const).map(context => ({
+        context, expectedMode: 'normal' as const,
+        onSelect: ({ deps }: ReturnType<typeof createFixture>) => {
+          expect(deps.updateStatus).toHaveBeenLastCalledWith('Manage held items from Inventory.');
+          expect(deps.state.selection.selectedItemId).toBeNull();
+        },
+      })),
     ];
 
     for (const { context, expectedMode, onSelect } of contexts) {
@@ -186,11 +190,6 @@ describe('item interaction controller', () => {
     expect(fixture.deps.updateStatus).toHaveBeenLastCalledWith(`Drop ${ITEM_TITLE}, held`);
     fixture.controller.handleSelectItemModeInput('Enter', 'Enter');
     expect(fixture.deps.pickupDropItem).toHaveBeenCalledWith(secondHeld);
-
-    fixture.controller.beginItemSelection('inspect', candidates);
-    fixture.controller.handleSelectItemModeInput('ArrowDown', 'ArrowDown');
-    fixture.controller.handleSelectItemModeInput('Enter', 'Enter');
-    expect(fixture.deps.state.selection.selectedItemId).toBe(secondHeld.id);
   });
 
   it('renders only management offers in server order and dispatches an unfamiliar original descriptor', () => {
