@@ -10,7 +10,7 @@ from typing import Any, TYPE_CHECKING
 
 from ..item_types import Hydrate, ItemUseResult, ItemInteractionResult
 from ..field_metadata import merge_property_metadata
-from ..protocol_models.items import WorldItem, ItemInteractionAction
+from ..protocol_models.items import WorldItem, InteractionAction
 
 if TYPE_CHECKING:
     from ..platform_service import PlatformService
@@ -19,8 +19,8 @@ if TYPE_CHECKING:
 
 Validator = Callable[[WorldItem, dict], dict]
 UseAction = Callable[[WorldItem, str], ItemUseResult]
-InteractionAction = Callable[
-    [WorldItem, ItemInteractionAction, str | None], ItemInteractionResult
+InteractionHandler = Callable[
+    [WorldItem, InteractionAction, str | None], ItemInteractionResult
 ]
 Metadata = dict[str, dict[str, object]]
 
@@ -31,7 +31,7 @@ class CapabilityActions:
 
     use_item: UseAction | None = None
     secondary_use_item: UseAction | None = None
-    interact: InteractionAction | None = None
+    interact: InteractionHandler | None = None
 
 
 @dataclass(frozen=True)

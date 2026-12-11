@@ -8,7 +8,7 @@ import pytest
 from app.item_type_handlers import ITEM_TYPE_HANDLERS
 from app.item_types import ItemInteractionResult, ItemTypeHandler, ItemUseResult
 from app.models import (
-    ItemInteractionAction,
+    InteractionAction,
     ItemInteractionResultPacket,
     ItemInteractionView,
 )
@@ -37,8 +37,8 @@ def note_plugin(monkeypatch):
                     title="Review note",
                     label="Note",
                     maxLength=24,
-                    submit=ItemInteractionAction(id="review"),
-                    back=ItemInteractionAction(id="read"),
+                    submit=InteractionAction(id="review"),
+                    back=InteractionAction(id="read"),
                 )
             )
         if action.id == "review":
@@ -50,8 +50,8 @@ def note_plugin(monkeypatch):
                     kind="confirm",
                     title="Save note?",
                     message=value,
-                    submit=ItemInteractionAction(id="commit", data={"note": value}),
-                    back=ItemInteractionAction(id="read"),
+                    submit=InteractionAction(id="commit", data={"note": value}),
+                    back=InteractionAction(id="read"),
                 )
             )
         if action.id == "commit":

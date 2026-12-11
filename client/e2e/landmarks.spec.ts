@@ -19,13 +19,16 @@ test('R reads the nearest landmark, Shift+R lists them and Edit opens World Buil
 
   await page.keyboard.press('Shift+R');
   await expect(status(page)).toHaveText(/^\d+ landmarks?\. .*, platform, here, /);
-  const [first] = app.received('world_readout_result').at(-1)!.entries as { id: string; label: string; editable: boolean }[];
-  expect(first.editable).toBe(true);
+  const [first] = app.received('world_readout_result').at(-1)!.entries as { id: string; label: string; actions: Array<{ label: string }> }[];
+  expect(first.actions).toEqual([expect.objectContaining({ label: 'Edit' })]);
 
   // The context menu offers Edit, which opens that platform's own editor; Escape returns to its list.
   await page.keyboard.press('Shift+F10');
   await expect(status(page)).toContainText('Edit');
   await page.keyboard.press('Enter');
+  await expect.poll(() => app.sent('context_action').at(-1)).toMatchObject({
+    targetKind: 'builder', targetId: first.id, action: { id: 'builder.open' },
+  });
   await expect(status(page)).toContainText(`${first.label}. `);
   expect(app.sent('world_readout').at(-1)).toMatchObject({ kind: 'landmarks' });
   await page.keyboard.press('Escape');

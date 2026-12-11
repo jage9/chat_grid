@@ -107,6 +107,7 @@ from .protocol_models.context_actions import (
     ContextActionResultPacket as ContextActionResultPacket,
     ContextActionsRequest as ContextActionsRequest,
     ContextActionsResultPacket as ContextActionsResultPacket,
+    InteractionAction as InteractionAction,
 )
 from .protocol_models.commands import (
     CommandAccessPacket as CommandAccessPacket,
@@ -176,7 +177,6 @@ from .protocol_models.items import (
     ItemHandPacket as ItemHandPacket,
     ItemHandTargetsPacket as ItemHandTargetsPacket,
     ItemHandTargetsResultPacket as ItemHandTargetsResultPacket,
-    ItemInteractionAction as ItemInteractionAction,
     ItemInteractionPacket as ItemInteractionPacket,
     ItemInteractionResultPacket as ItemInteractionResultPacket,
     ItemInteractionMenuEntry as ItemInteractionMenuEntry,

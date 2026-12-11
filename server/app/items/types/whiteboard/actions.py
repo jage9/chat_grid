@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from ....item_types import ItemInteractionResult
 from ....protocol_models.items import (
-    ItemInteractionAction as Action,
+    InteractionAction as Action,
     ItemInteractionRow as Row,
     ItemInteractionView as View,
     WorldItem,

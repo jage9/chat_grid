@@ -28,7 +28,7 @@ from ..property_controls import (
     validate_field_value,
 )
 from ..protocol_models.items import (
-    ItemInteractionAction,
+    InteractionAction,
     ItemInteractionInsert,
     ItemInteractionMenuEntry,
     ItemInteractionRow,
@@ -140,9 +140,9 @@ VARIABLE_FIELDS: dict[str, dict[str, Any]] = {
 }
 
 
-def act(name: str, **data: object) -> ItemInteractionAction:
+def act(name: str, **data: object) -> InteractionAction:
     """Build a rules action; data values travel as text."""
-    return ItemInteractionAction(
+    return InteractionAction(
         id=PREFIX + name, data={key: str(value) for key, value in data.items()}
     )
 
@@ -151,8 +151,8 @@ def row(
     row_id: str,
     label: str,
     tooltip: str,
-    action: ItemInteractionAction,
-    adjust: ItemInteractionAction | None = None,
+    action: InteractionAction,
+    adjust: InteractionAction | None = None,
 ) -> ItemInteractionRow:
     """One list row."""
     return ItemInteractionRow(
@@ -312,7 +312,7 @@ class RulesEditor:
         return None
 
     @staticmethod
-    def owns(action: ItemInteractionAction) -> bool:
+    def owns(action: InteractionAction) -> bool:
         """Whether an interaction action belongs to the rules editor."""
         return action.id.startswith(PREFIX)
 
@@ -365,7 +365,7 @@ class RulesEditor:
         self,
         client: ClientConnection,
         item: WorldItem,
-        action: ItemInteractionAction,
+        action: InteractionAction,
         value: str | None,
     ) -> ItemInteractionResult:
         """Apply one rules action and return the screen to show next."""
@@ -1271,8 +1271,8 @@ class RulesEditor:
             label=meta.get("label", "Value"),
             value="" if current is None else str(current),
             maxLength=int(meta.get("maxLength", 64)),
-            submit=ItemInteractionAction(id=PREFIX + "set", data=location),
-            back=ItemInteractionAction(id=PREFIX + "back_to", data=location),
+            submit=InteractionAction(id=PREFIX + "set", data=location),
+            back=InteractionAction(id=PREFIX + "back_to", data=location),
             inserts=self._variables(item) if meta.get("variables") else [],
             requiresProximity=False,
         )
@@ -1300,7 +1300,7 @@ class RulesEditor:
                 str(option["id"]),
                 str(option.get("label", option["id"])),
                 str(option.get("tooltip", "")),
-                ItemInteractionAction(
+                InteractionAction(
                     id=PREFIX + "set", data={**location, "value": str(option["id"])}
                 ),
             )
@@ -1312,7 +1312,7 @@ class RulesEditor:
             f"rules.options.{data.get('field')}",
             meta.get("label", "Choose"),
             rows,
-            back=ItemInteractionAction(id=PREFIX + "back_to", data=location),
+            back=InteractionAction(id=PREFIX + "back_to", data=location),
         )
         view.focus = str(current) if any(r.id == str(current) for r in rows) else ""
         selected = next((r.label for r in rows if r.id == str(current)), rows[0].label)
@@ -1336,7 +1336,7 @@ class RulesEditor:
         row_id: str,
         meta: dict[str, Any],
         current: Any,
-        action: ItemInteractionAction,
+        action: InteractionAction,
     ) -> ItemInteractionRow:
         shown = display_value(current, meta) if current is not None else ""
         if meta.get("valueType") == "sound":
@@ -1351,7 +1351,7 @@ class RulesEditor:
         )
         adjust = None
         if meta.get("valueType") in {"boolean", "number", "decimal", "list"}:
-            adjust = ItemInteractionAction(
+            adjust = InteractionAction(
                 id=action.id, data={**action.data, "mode": "adjust"}
             )
         built = row(row_id, label, meta.get("tooltip", ""), action, adjust)
@@ -1379,7 +1379,7 @@ class RulesEditor:
         title: str,
         rows: list[ItemInteractionRow],
         *,
-        back: ItemInteractionAction | None,
+        back: InteractionAction | None,
     ) -> ItemInteractionView:
         return ItemInteractionView(
             id=view_id,

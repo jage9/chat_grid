@@ -13,9 +13,9 @@ from .protocol_models.context_actions import (
     ContextActionResultPacket,
     ContextActionsRequest,
     ContextActionsResultPacket,
-    ItemClientExecutor,
-    ItemInteractionAction,
-    ItemInteractionExecutor,
+    ClientActionExecutor,
+    InteractionAction,
+    InteractionActionExecutor,
 )
 from .teleport_targets import TeleportTargetRuntime
 
@@ -53,13 +53,13 @@ class UserContextActions:
                         id="mute",
                         label="Mute voice for me",
                         tooltip="Turn off this person's voice for you.",
-                        executor=ItemClientExecutor(adapter="mute"),
+                        executor=ClientActionExecutor(adapter="mute"),
                     ),
                     ContextActionDescriptor(
                         id="unmute",
                         label="Unmute voice for me",
                         tooltip="Turn on this person's voice for you.",
-                        executor=ItemClientExecutor(adapter="unmute"),
+                        executor=ClientActionExecutor(adapter="unmute"),
                     ),
                 ]
             )
@@ -71,8 +71,8 @@ class UserContextActions:
                         id=default_action,
                         label="Teleport",
                         tooltip="Travel to this user's location.",
-                        executor=ItemInteractionExecutor(
-                            action=ItemInteractionAction(id=default_action)
+                        executor=InteractionActionExecutor(
+                            action=InteractionAction(id=default_action)
                         ),
                     )
                 )
@@ -84,7 +84,7 @@ class UserContextActions:
                             id="message",
                             label="Send private message",
                             tooltip="Send a message only to this person.",
-                            executor=ItemClientExecutor(adapter="message"),
+                            executor=ClientActionExecutor(adapter="message"),
                         )
                     )
         await self.delivery.send(

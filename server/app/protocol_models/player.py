@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, FiniteFloat, StrictInt
 from ..names import CHAT_COMPOSE_MAX_LENGTH
 from typing import Literal
 from .common import BasePacket, FacingDeg, Position, TravelTimeMs
+from .context_actions import ContextActionDescriptor
 
 
 class MovePacket(BasePacket):
@@ -95,8 +96,8 @@ class WorldReadoutEntry(BaseModel):
     presence: str = ""
     # For a landmark, its kind, such as platform or elevator.
     landmark: str = ""
-    # Whether the requester can open this landmark in World Builder.
-    editable: bool = False
+    # Current server-offered actions for this landmark.
+    actions: list[ContextActionDescriptor] = Field(default_factory=list)
     # A door's wall id; empty for every other landmark.
     parent: str = ""
     description: str

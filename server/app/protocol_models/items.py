@@ -6,9 +6,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from .audio import ItemSoundPlayback
 from .context_actions import (
-    ItemClientExecutor,
-    ItemInteractionAction,
-    ItemInteractionExecutor,
+    ContextActionExecutor,
+    InteractionAction,
 )
 from .common import (
     BasePacket,
@@ -48,9 +47,7 @@ class ItemActionDescriptor(BaseModel):
     label: str
     tooltip: str
     management: bool = False
-    executor: Annotated[
-        ItemClientExecutor | ItemInteractionExecutor, Field(discriminator="kind")
-    ]
+    executor: ContextActionExecutor
     expectedRevision: int | None = None
 
 
@@ -166,7 +163,7 @@ class ItemInteractionMenuEntry(BaseModel):
     id: str
     label: str
     tooltip: str
-    action: ItemInteractionAction
+    action: InteractionAction
 
 
 class ItemInteractionRow(BaseModel):
@@ -175,10 +172,10 @@ class ItemInteractionRow(BaseModel):
     id: str
     label: str
     tooltip: str
-    action: ItemInteractionAction
+    action: InteractionAction
     shortcut: str = ""
     # Left/Right and Page keys send this with the operation as the value.
-    adjust: ItemInteractionAction | None = None
+    adjust: InteractionAction | None = None
     # Enter opens the shared sound chooser; the choice is sent with `action`.
     sound: ItemInteractionSound | None = None
     # Type, range and options for the shared Space help of a field row.
@@ -202,9 +199,9 @@ class ItemInteractionView(BaseModel):
     focus: str = ""
     rows: list[ItemInteractionRow] = Field(default_factory=list)
     commands: list[ItemInteractionRow] = Field(default_factory=list)
-    back: ItemInteractionAction | None = None
-    refresh: ItemInteractionAction | None = None
-    submit: ItemInteractionAction | None = None
+    back: InteractionAction | None = None
+    refresh: InteractionAction | None = None
+    submit: InteractionAction | None = None
     value: str = ""
     maxLength: int = Field(default=1000, ge=1, le=10000)
     submitLabel: str = "Save"
@@ -222,7 +219,7 @@ class ItemInteractionPacket(BasePacket):
     itemId: str
     sessionId: str | None = None
     requestId: str = Field(min_length=1, max_length=128)
-    action: ItemInteractionAction
+    action: InteractionAction
     value: str | None = Field(default=None, max_length=10000)
 
 

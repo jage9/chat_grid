@@ -21,7 +21,7 @@ from .item_protection import LOCK_BY_FIELD, manages
 from .item_types import ItemInteractionResult
 from .protocol_models.items import (
     ItemFieldEdit,
-    ItemInteractionAction,
+    InteractionAction,
     ItemInteractionField,
     ItemInteractionMenuEntry,
     ItemInteractionRow,
@@ -38,14 +38,14 @@ PREFIX = "contents."
 STALE = "Item changed. Review and retry."
 
 
-def _action(name: str, **data: object) -> ItemInteractionAction:
-    return ItemInteractionAction(
+def _action(name: str, **data: object) -> InteractionAction:
+    return InteractionAction(
         id=PREFIX + name, data={key: str(value) for key, value in data.items()}
     )
 
 
 def _row(
-    identifier: str, label: str, tooltip: str, action: ItemInteractionAction
+    identifier: str, label: str, tooltip: str, action: InteractionAction
 ) -> ItemInteractionRow:
     return ItemInteractionRow(
         id=identifier, label=label, tooltip=tooltip, action=action
@@ -64,7 +64,7 @@ class ItemContents:
         return self.runtime.contents_permission_error(client, item)
 
     @staticmethod
-    def owns(action: ItemInteractionAction) -> bool:
+    def owns(action: InteractionAction) -> bool:
         """Whether an opaque interaction action belongs to Contents authoring."""
         return action.id.startswith(PREFIX)
 
@@ -572,7 +572,7 @@ class ItemContents:
         self,
         client: ClientConnection,
         root: WorldItem,
-        action: ItemInteractionAction,
+        action: InteractionAction,
         value: str | None,
     ) -> ItemInteractionResult:
         """Resolve a current authoring target and apply one offered Contents action."""
@@ -649,9 +649,9 @@ class ItemContents:
             )
         elif name in ("rules", "variables", "delegate"):
             original = (
-                ItemInteractionAction.model_validate_json(data.get("action", "{}"))
+                InteractionAction.model_validate_json(data.get("action", "{}"))
                 if name == "delegate"
-                else ItemInteractionAction(
+                else InteractionAction(
                     id="rules.list" if name == "rules" else "rules.variables",
                     data={"fresh": "1"},
                 )

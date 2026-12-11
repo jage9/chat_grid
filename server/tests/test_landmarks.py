@@ -159,7 +159,7 @@ async def test_locate_skips_containing_platforms_but_preserves_the_complete_list
     assert result.text == ""
 
 
-async def test_landmarks_say_which_the_requester_can_edit(world):
+async def test_landmarks_offer_server_owned_edit_actions_by_current_permission(world):
     from app.protocol_models.player import WorldReadoutResultPacket
 
     from app.protocol_models.spaces import WallDoor
@@ -190,12 +190,19 @@ async def test_landmarks_say_which_the_requester_can_edit(world):
     builder = world.join("Builder", permissions={"world.structure.edit"})
     visitor = world.join("Visitor", permissions=set())
     built = await rows(builder)
-    assert built["desk"].editable
+    assert [action.id for action in built["desk"].actions] == ["edit"]
+    descriptor = built["desk"].actions[0]
+    assert descriptor.executor.action.id == "builder.open"
+    assert descriptor.executor.action.data == {"kind": "region", "parent": ""}
     # A door is edited through its wall, so wall access covers it.
-    assert built["front"].editable and built["front"].parent == "lobby"
+    assert [action.id for action in built["front"].actions] == ["edit"]
+    assert built["front"].actions[0].executor.action.data == {
+        "kind": "door",
+        "parent": "lobby",
+    }
     # Platforms need a different permission.
-    assert not any(r.editable for r in built.values() if r.landmark == "platform")
-    assert not any(r.editable for r in (await rows(visitor)).values())
+    assert not any(r.actions for r in built.values() if r.landmark == "platform")
+    assert not any(r.actions for r in (await rows(visitor)).values())
 
 
 async def test_a_door_is_its_own_landmark_at_its_wall_edge_with_its_wall_as_parent(

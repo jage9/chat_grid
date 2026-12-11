@@ -101,7 +101,7 @@ import { createItemActionRequests, type ItemAction } from './items/itemActionReq
 import { createWorldReadouts, presentArrival } from './input/worldReadouts';
 import { itemListRows } from './input/itemListRows';
 import { getUserActions } from './input/userActions';
-import { createUserActionRequests } from './input/userActionRequests';
+import { createContextActionRequests } from './input/contextActionRequests';
 import { dispatchContextAction } from './input/contextActionDispatcher';
 import { loadGridBranding } from './session/gridBranding';
 import { clientUpdateTarget, type ReleaseInfo } from './session/releaseVersion';
@@ -823,12 +823,14 @@ const itemActionRequests = createItemActionRequests({
   context: () => `${ui.mode}:${state.player.id}`,
   status: updateStatus,
 });
-const userActionRequests = createUserActionRequests({
+const contextActionRequests = createContextActionRequests({
   send: packet => signaling.send(packet),
   context: () => JSON.stringify([state.player.id, state.session.running, ui.mode,
-    ui.mode === 'commandPalette' ? commandPalettePeerId : selectedReadoutId('users'), deviceSettings.isOpen()]),
+    ui.mode === 'commandPalette' ? commandPalettePeerId :
+      ui.mode === 'listLandmarks' ? landmarkList.selectedId : userListNavigation.selectedId,
+    deviceSettings.isOpen()]),
   status: updateStatus,
-  refused: refuseUserAction,
+  refused: refuseContextAction,
 });
 const worldReadouts = createWorldReadouts({
   send: (packet) => signaling.send(packet),
@@ -841,7 +843,11 @@ const landmarkList = createLandmarkList({
   blip: () => audio.sfxUiBlip(),
   cancelSound: () => audio.sfxUiCancel(),
   setMode: mode => { ui.mode = mode; },
-  editLandmark: (kind, id, parent) => worldBuilderController.editLandmark(kind, id, parent),
+  runInteraction: (targetId, executor) => contextActionRequests.run({ targetKind: 'builder', targetId }, executor, result => {
+    if (result.next) runBuilderClientAction(targetId, result.next.adapter, result.next.data ?? {});
+  }),
+  runClientAction: runBuilderClientAction,
+  cancelAction: contextActionRequests.reset,
 });
 const itemInteractionController = createItemInteractionController({
   onBeginProperties: () => itemPropertyEditor.reset(),
@@ -1525,7 +1531,7 @@ function handleAuthPermissions(message: Extract<IncomingMessage, { type: 'auth_p
     audio.setLoopbackEnabled(false);
   }
   if (ui.mode === 'commandPalette' && commandPaletteReturnMode === 'listUsers' && commandPalettePeerId) {
-    userActionRequests.request(commandPalettePeerId, refreshCommandPalette, false);
+    contextActionRequests.request(commandPalettePeerId, refreshCommandPalette, false);
   }
 }
 
@@ -1631,7 +1637,7 @@ function disconnect(terminalReason?: string): void {
   commandCompose.reset();
   mainCommandRows = [];
   itemActionRequests.reset();
-  userActionRequests.reset();
+  contextActionRequests.reset();
   effectEditor.reset();
   worldReadouts.reset();
   userListNavigation.reset();
@@ -1775,7 +1781,7 @@ const onAppMessage = createOnMessageHandler({
   handleAdminActionResult,
   handleGridSettingsResult: message => gridSettingsController.result(message),
   handleItemActions: itemActionRequests.handle,
-  handleContextAction: userActionRequests.handle,
+  handleContextAction: contextActionRequests.handle,
   handleCommandMenu: mainCommandMenu.result,
   handleCommandText: commandText.result,
   handleDoorResult: doorControls.result,
@@ -1792,7 +1798,7 @@ const onAppMessage = createOnMessageHandler({
     microphoneGain.reset();
     mainCommandMenu.cancel();
     worldReadouts.reset();
-    userActionRequests.reset();
+    contextActionRequests.reset();
     travelatorPresentation.cleanup();
     peerTravelatorAudio.cleanup();
     coordinateEditor.reset();
@@ -2211,7 +2217,7 @@ function describeUserListRow(peer: PeerState): string {
 function listUsersCommand(): void {
   worldReadouts.request('users', result => {
     if (!result.entries.length) { updateStatus('No users to list.'); audio.sfxUiCancel(); return; }
-    userActionRequests.reset();
+    contextActionRequests.reset();
     userListNavigation.open(result.entries);
     ui.mode = 'listUsers';
     const first = selectedUser();
@@ -2404,8 +2410,8 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = selec
   if (mode === 'listLandmarks') return landmarkList.contextActions();
   if (mode === 'listUsers' && peerId) {
     return getUserActions(peerId, {
-      get actions() { return userActionRequests.get(peerId); },
-      runInteraction: userActionRequests.run,
+      get actions() { return contextActionRequests.get(peerId); },
+      runInteraction: (targetId, executor) => contextActionRequests.run({ targetKind: 'user', targetId }, executor),
       getPeer: (id) => state.world.peers.get(id),
       isMuted: (peer) => voiceMutes.isMuted(peer),
       toggleMute: (peer) => {
@@ -2433,17 +2439,27 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = selec
   return [];
 }
 
-function refuseUserAction(message: string): void {
+function refuseContextAction(message: string): void {
   updateStatus(message);
   audio.sfxUiCancel();
 }
 
-function requestUserActions(peerId: string, apply: Parameters<typeof userActionRequests.request>[1]): boolean {
+function runBuilderClientAction(id: string, adapter: string, data: Record<string, string>): void {
+  if (adapter !== 'builder.open' || !data.kind) {
+    refuseContextAction('This landmark action needs a newer web app.');
+    return;
+  }
+  const result = worldBuilderController.editLandmark(data.kind, id, data.parent);
+  if (result === 'missing') refuseContextAction('That landmark no longer exists.');
+  if (result === 'denied') refuseContextAction('World Builder permission required.');
+}
+
+function requestUserActions(peerId: string, apply: Parameters<typeof contextActionRequests.request>[1]): boolean {
   if (!state.session.serverCapabilities.includes('context_actions')) {
-    refuseUserAction('This grid needs an update to support user actions.');
+    refuseContextAction('This grid needs an update to support user actions.');
     return false;
   }
-  userActionRequests.request(peerId, apply);
+  contextActionRequests.request(peerId, apply);
   return true;
 }
 
@@ -2511,7 +2527,7 @@ function openCommandPalette(): void {
   if (sourceMode === 'listUsers') {
     const peerId = selectedReadoutId('users');
     if (peerId) requestUserActions(peerId, menu => {
-      if (!menu.actions.length && menu.defaultDenial) refuseUserAction(menu.defaultDenial);
+      if (!menu.actions.length && menu.defaultDenial) refuseContextAction(menu.defaultDenial);
       else presentModeCommands(sourceMode, peerId);
     });
     return;
@@ -2640,7 +2656,7 @@ function handleCommandPaletteModeInput(code: string, key: string): void {
     return;
   }
   if (control.type === 'cancel') {
-    if (commandPaletteReturnMode === 'listUsers') userActionRequests.reset();
+    if (commandPaletteReturnMode === 'listUsers') contextActionRequests.reset();
     ui.mode = commandPaletteReturnMode;
     updateStatus('Closed commands.');
     audio.sfxUiCancel();
@@ -2658,7 +2674,7 @@ function handleListModeInput(code: string, key: string): void {
   const rows = readoutRows('users');
   userListNavigation.reconcile(rows);
   if (!rows.length) {
-    userActionRequests.reset();
+    contextActionRequests.reset();
     ui.mode = 'normal';
     return;
   }
@@ -2686,20 +2702,20 @@ function handleListModeInput(code: string, key: string): void {
     label: describe, searchLabel: row => state.world.peers.get(row.id)?.nickname ?? row.label, tooltip: describe,
     updateStatus, blip: reason => { if (reason === 'initial') audio.sfxUiBlip(); },
   });
-  if (previousUser !== userListNavigation.selectedId) userActionRequests.reset();
+  if (previousUser !== userListNavigation.selectedId) contextActionRequests.reset();
 
   if (control.type === 'select') {
     const peerId = userListNavigation.selectedId;
     if (peerId) requestUserActions(peerId, menu => {
       const action = getAvailableCommandPaletteEntriesForMode('listUsers', peerId).find(row => row.id === menu.defaultActionId);
       if (action) void action.run();
-      else refuseUserAction(menu.defaultDenial ?? 'This user has no default action.');
+      else refuseContextAction(menu.defaultDenial ?? 'This user has no default action.');
     });
     return;
   }
 
   if (control.type === 'cancel') {
-    userActionRequests.reset();
+    contextActionRequests.reset();
     ui.mode = 'normal';
     updateStatus('Exit list mode.');
     audio.sfxUiCancel();

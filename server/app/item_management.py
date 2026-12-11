@@ -11,7 +11,7 @@ from .protocol_models.items import (
     ItemDuplicatePacket,
     ItemHandPacket,
     ItemTransferPacket,
-    ItemInteractionAction as Action,
+    InteractionAction as Action,
     ItemInteractionPacket,
     ItemInteractionResultPacket,
     ItemInteractionRow as Row,

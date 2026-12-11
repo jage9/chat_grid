@@ -28,8 +28,12 @@ export const interactionActionSchema = z.object({
   data: z.record(z.string(), z.string()).default({}),
 });
 
+export const clientActionExecutorSchema = z.object({
+  kind: z.literal('client'), adapter: z.string(), data: z.record(z.string(), z.string()).optional(),
+});
+
 export const contextActionExecutorSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('client'), adapter: z.string() }),
+  clientActionExecutorSchema,
   z.object({ kind: z.literal('interaction'), action: interactionActionSchema,
     restoreMenuOnCancel: z.boolean().optional(), pendingMessage: z.string().nullish() }),
 ]);
