@@ -72,9 +72,9 @@ export function createAnnouncements(options: { status: HTMLElement; history: HTM
       if (manager.current !== all && manager.current !== categories[category]) return;
       historyView.render();
     },
-    feedback(text: string) {
+    feedback(text: string, interrupt = true) {
       text = cleanText(text);
-      if (text) speech.speak(text, true);
+      if (text) speech.speak(text, interrupt);
     },
     review(direction: ReviewDirection) {
       const actions = {

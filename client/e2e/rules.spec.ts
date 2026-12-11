@@ -375,7 +375,8 @@ test('Choose asks the person using the item, reads the answer, and Escape stops 
   await expect(builder.locator('#gameCanvas')).toBeFocused();
 
   await builder.keyboard.press('Enter');
-  await expect.poll(async () => (await app.spoken()).filter(line => line === 'OK, Shoot. yes.').length).toBe(1);
+  const heardPromptCount = async () => (await app.spoken()).filter(line => line.includes('OK, Shoot. yes.')).length;
+  await expect.poll(heardPromptCount).toBe(1);
   await expect(builder.locator('#chatLog li > span').filter({ hasText: 'OK, Shoot. yes.' })).toHaveCount(0);
   await builder.keyboard.press('ArrowDown');
   await expect(status(builder)).toHaveText('no');
@@ -388,7 +389,7 @@ test('Choose asks the person using the item, reads the answer, and Escape stops 
   // Let the 8-ball's 0.1 s use cooldown pass, or this use is refused.
   await builder.waitForTimeout(300);
   await builder.keyboard.press('Enter');
-  await expect.poll(async () => (await app.spoken()).filter(line => line === 'OK, Shoot. yes.').length).toBe(2);
+  await expect.poll(heardPromptCount).toBe(2);
   await builder.keyboard.press('Escape');
   await expect(builder.locator('#gameCanvas')).toBeFocused();
   await builder.waitForTimeout(500);

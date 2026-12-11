@@ -33,7 +33,7 @@ export type ItemBehaviorDeps = {
   /** Validate against the installed server packet registry before sending. */
   signalingSend: (message: OutgoingMessage) => boolean;
   requestPropertyChange: (change: ItemPropertyChange) => void;
-  updateStatus: (message: string) => void;
+  updateStatus: (message: string, interrupt?: boolean) => void;
   recordMessage?: (message: string) => void;
   openHelpViewer: (lines: string[], returnMode: GameMode) => void;
   withBase: (path: string) => string;

@@ -17,7 +17,7 @@ type Deps = {
   send: (message: OutgoingMessage) => void;
   confirm: (request: ConfirmationRequest) => void;
   closeConfirmation: (request: ConfirmationRequest) => boolean;
-  status: (text: string) => void;
+  status: (text: string, interrupt?: boolean) => void;
   recordMessage?: (text: string) => void;
   blip: () => void;
   cancel: () => void;
@@ -103,7 +103,8 @@ export function createInteractionController(deps: Deps) {
     if (view?.back) send(view.back, undefined, 'back');
     else cancelView();
   }
-  function present(next: ItemInteractionView, announce = true, opensView = false): void {
+  function present(next: ItemInteractionView, { announce = true, opensView = false, polite = false } = {}): void {
+    const announceStatus = polite ? (text: string) => deps.status(text, false) : deps.status;
     if (view) navigation().reconcile(view.rows);
     view = next;
     navigation(next).reconcile(next.rows, next.focus || undefined);
@@ -112,7 +113,7 @@ export function createInteractionController(deps: Deps) {
         metadata: () => view === next ? { valueType: 'text', maxLength: next.maxLength, inserts: next.inserts } : undefined,
         active: () => view === next && deps.state.ui.mode === 'itemInteractionText',
         submit: value => next.submit ? send(next.submit, String(value), 'text') : false,
-        submitted: () => {}, cancel: () => { if (pending) return false; back(); } });
+        submitted: () => {}, cancel: () => { if (pending) return false; back(); } }, announceStatus);
     } else if (next.kind === 'confirm') {
       fieldEditor.delegate<void>({ active: () => view === next,
         open: (onConfirm, onCancel) => {
@@ -129,7 +130,7 @@ export function createInteractionController(deps: Deps) {
       fieldEditor.reset(); deps.state.ui.mode = 'itemInteraction';
       if (announce) {
         const selected = next.rows[navigation().index]?.label;
-        deps.status(opensView && selected !== undefined
+        announceStatus(opensView && selected !== undefined
           ? formatMenuOpening(next.title, selected)
           : selected ?? next.message ?? next.title);
       }
@@ -181,7 +182,10 @@ export function createInteractionController(deps: Deps) {
     version = deps.state.world.items.get(itemId)?.version;
     opening = false;
     if (message.view) {
-      if (mayPresent) present(message.view, !message.message, opensView);
+      // A view pushed by the grid can follow rule dialogue in the same speech stream.
+      if (mayPresent) present(message.view, {
+        announce: !message.message, opensView, polite: opensView && !message.requestId,
+      });
       else view = message.view;
     }
     if (submitted?.adjust && message.message)

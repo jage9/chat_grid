@@ -93,7 +93,7 @@ describe('server-authored ordinary interactions', () => {
     const t = setup();
     const second = { ...row, id: 'second', label: 'Read notes' };
     t.show({ ...list, rows: [row, second], focus: 'second' });
-    expect(t.status.mock.calls).toEqual([['Notes. Read notes.']]);
+    expect(t.status.mock.calls).toEqual([['Notes. Read notes.', false]]);
     t.status.mockClear();
     t.show({ ...list, rows: [row, second] });
     expect(t.status.mock.calls).toEqual([['Read notes']]);
@@ -108,13 +108,20 @@ describe('server-authored ordinary interactions', () => {
     }));
     const question = { id: 'rules.prompt.choose', kind: 'list', title: 'OK, Shoot.', rows: choices, focus: '1' };
     t.show(question);
-    expect(t.status.mock.calls).toEqual([['OK, Shoot. Paper.']]);
+    expect(t.status.mock.calls).toEqual([['OK, Shoot. Paper.', false]]);
     t.input('ArrowDown');
     expect(t.status).toHaveBeenLastCalledWith('Scissors');
     t.status.mockClear();
     t.show({ ...question, focus: '', rows: choices.map(row => ({ ...row, action: { ...row.action, data: { ...row.action.data, token: 'round-two' } } })) },
       undefined, true, '', 'next-session');
-    expect(t.status.mock.calls).toEqual([['OK, Shoot. Rock.']]);
+    expect(t.status.mock.calls).toEqual([['OK, Shoot. Rock.', false]]);
+  });
+
+  it('announces an Ask question politely and opens text entry immediately', () => {
+    const t = setup('widget');
+    t.show({ ...editor, id: 'rules.prompt.ask', title: 'What is your name?', value: '', submitLabel: 'Answer' });
+    expect(t.status.mock.calls).toEqual([['Edit What is your name?: ', false]]);
+    expect(t.controller.textEntry()?.submitLabel).toBe('Answer');
   });
 
   it('speaks a complete server opening message once and announces a newly opened nested menu', () => {
@@ -123,7 +130,7 @@ describe('server-authored ordinary interactions', () => {
     expect(t.status.mock.calls).toEqual([['Notes. Add message.']]);
     t.status.mockClear();
     t.show({ ...list, id: 'nested', title: 'Note actions' });
-    expect(t.status.mock.calls).toEqual([['Note actions. Add message.']]);
+    expect(t.status.mock.calls).toEqual([['Note actions. Add message.', false]]);
   });
 
   it('offers a selected entry its actions menu and moves it with Alt+Up and Alt+Down', () => {

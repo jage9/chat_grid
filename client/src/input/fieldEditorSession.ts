@@ -60,7 +60,7 @@ export function createFieldEditorSession(deps: TextEditorDependencies & {
     get generation() { return ownership.generation; },
     reset,
     reconcile,
-    open(next: FieldEdit): void {
+    open(next: FieldEdit, announceOpening = deps.status): void {
       ownership.reset(); edit = next; submitted = false; pendingField = null;
       const value = next.initialText ?? String(next.value);
       textEditor.open({
@@ -73,7 +73,7 @@ export function createFieldEditorSession(deps: TextEditorDependencies & {
         cancel: () => { deps.setReplace(false); if (next.cancel() !== false) deps.cue(false); },
       });
       deps.enter();
-      deps.status(next.announcement?.(value) ?? `Edit ${next.label}: ${value}`);
+      announceOpening(next.announcement?.(value) ?? `Edit ${next.label}: ${value}`);
     },
     /** Retire callbacks when the owning editor or another delegated interaction replaces them. */
     delegate<Value>(request: { active: () => boolean; open: (select: (value: Value) => void, cancel: () => void) => void | (() => void);
