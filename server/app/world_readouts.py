@@ -117,7 +117,7 @@ def item_label(item: WorldItem) -> str:
 
 
 def format_titles(titles: list[str]) -> str:
-    """Preserve the shared English carrying announcement."""
+    """Join titles for the player's held-item readout."""
     if len(titles) < 2:
         return "".join(titles)
     if len(titles) == 2:
@@ -134,8 +134,7 @@ def entry(
     y: int,
     z: int,
 ) -> WorldReadoutEntry:
-    """Resolve identity, naming and carried titles against the current world."""
-    carrying = ""
+    """Resolve identity and location against the current world."""
     riding = None
     target = Place.square(x, y, z)
     if kind == "item":
@@ -145,9 +144,6 @@ def entry(
         label = person.nickname
         target = server.incline_service.place(person)
         riding = server.incline_service.position(person)
-        titles = [item.title for item in server.item_service.find_carried_items(key)]
-        if titles:
-            carrying = ", carrying " + format_titles(titles)
     place = location(server, x, y, z, riding)
     direction = relative(server.incline_service.place(actor), target)
     return WorldReadoutEntry(
@@ -158,9 +154,8 @@ def entry(
         z=z,
         location=place,
         direction=direction,
-        carrying=carrying,
         presence="last seen now" if kind == "user" else "",
-        description=f"{label}, {direction}, {place}{carrying}",
+        description=f"{label}, {direction}, {place}",
     )
 
 

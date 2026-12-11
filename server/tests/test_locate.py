@@ -5,6 +5,7 @@ import json
 import pytest
 
 from app.models import LocateResultPacket
+from app.protocol_models.player import WorldReadoutResultPacket
 
 
 async def request(world, actor, kind):
@@ -23,8 +24,25 @@ async def test_locate_user_ranks_connected_people_by_3d_distance(world):
     assert (await request(world, actor, "user")).id == above.id
     world.join("Far", x=8, y=8)
     target = world.join("Near", x=6, y=5)
+    service = world.server.item_service
+    for title in ("Lantern", "Map"):
+        item = service.default_item(target, "widget")
+        item.title = title
+        item.carrierId = target.id
+        service.add_item(item)
+
     found = await request(world, actor, "user")
     assert (found.id, found.x, found.y, found.z) == (target.id, 6, 5, 0)
+    await world.server._handle_message(
+        actor,
+        json.dumps({"type": "world_readout", "kind": "users", "requestId": "users"}),
+    )
+    readout = world.transport.last_packet_of_type(actor, WorldReadoutResultPacket)
+    row = next(entry for entry in readout.entries if entry.id == target.id)
+    assert (
+        found.description == row.description == f"Near, {row.direction}, {row.location}"
+    )
+    assert row.carrying == ""
 
 
 @pytest.mark.asyncio
