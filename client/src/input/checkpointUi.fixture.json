@@ -5,53 +5,93 @@
         {
           "id": "save",
           "label": "Save checkpoint",
-          "tooltip": "Save the current world layout, items and recorded songs together."
+          "tooltip": "Save the current world layout, items and recorded songs together.",
+          "executor": {
+            "kind": "interaction",
+            "action": {
+              "id": "capture",
+              "data": {}
+            }
+          }
         },
         {
           "id": "browse",
           "label": "Browse checkpoints",
-          "tooltip": "Browse saved checkpoints and preview their changes before restoring."
+          "tooltip": "Browse saved checkpoints and preview their changes before restoring.",
+          "executor": {
+            "kind": "interaction",
+            "action": {
+              "id": "list",
+              "data": {
+                "page": "0"
+              }
+            }
+          }
         }
       ],
       "list": [
         {
-          "id": "previous",
-          "label": "Previous page",
-          "tooltip": "Show the previous 25 checkpoints."
-        },
-        {
           "id": "next",
           "label": "Next page",
-          "tooltip": "Show the next 25 checkpoints."
+          "tooltip": "Show the next 25 checkpoints.",
+          "executor": {
+            "kind": "interaction",
+            "action": {
+              "id": "list",
+              "data": {
+                "page": "1"
+              }
+            }
+          }
         },
         {
           "id": "empty",
           "label": "No saved checkpoints.",
-          "tooltip": "Save a checkpoint to preserve the current world for a later restore."
+          "tooltip": "Save a checkpoint to preserve the current world for a later restore.",
+          "executor": {
+            "kind": "client",
+            "adapter": "checkpoint.empty"
+          }
         }
       ],
       "preview": [
         {
           "id": "summary",
           "label": "Preview changes",
-          "tooltip": "Read the reviewed world changes."
+          "tooltip": "Read the reviewed world changes.",
+          "executor": {
+            "kind": "client",
+            "adapter": "checkpoint.summary"
+          }
         },
         {
           "id": "restore",
           "label": "Restore this checkpoint",
-          "tooltip": "Replace the authored world for everyone. A recovery checkpoint is saved before restore."
+          "tooltip": "Replace the authored world for everyone. A recovery checkpoint is saved before restore.",
+          "executor": {
+            "kind": "client",
+            "adapter": "checkpoint.restore"
+          }
         }
       ],
       "confirm": [
         {
           "id": "no",
           "label": "No",
-          "tooltip": "Keep the current world."
+          "tooltip": "Keep the current world.",
+          "executor": {
+            "kind": "client",
+            "adapter": "checkpoint.no"
+          }
         },
         {
           "id": "yes",
           "label": "Yes, restore for everyone",
-          "tooltip": "Restore the reviewed checkpoint."
+          "tooltip": "Restore the reviewed checkpoint.",
+          "executor": {
+            "kind": "client",
+            "adapter": "checkpoint.yes"
+          }
         }
       ]
     },
@@ -75,31 +115,52 @@
         {
           "id": "browse",
           "label": "Browse checkpoints",
-          "tooltip": "Browse saved checkpoints and preview their changes before restoring."
+          "tooltip": "Browse saved checkpoints and preview their changes before restoring.",
+          "executor": {
+            "kind": "interaction",
+            "action": {
+              "id": "list",
+              "data": {
+                "page": "0"
+              }
+            }
+          }
         }
       ],
       "list": [
         {
-          "id": "previous",
-          "label": "Previous page",
-          "tooltip": "Show the previous 25 checkpoints."
-        },
-        {
           "id": "next",
           "label": "Next page",
-          "tooltip": "Show the next 25 checkpoints."
+          "tooltip": "Show the next 25 checkpoints.",
+          "executor": {
+            "kind": "interaction",
+            "action": {
+              "id": "list",
+              "data": {
+                "page": "1"
+              }
+            }
+          }
         },
         {
           "id": "empty",
           "label": "No saved checkpoints.",
-          "tooltip": "Save a checkpoint to preserve the current world for a later restore."
+          "tooltip": "Save a checkpoint to preserve the current world for a later restore.",
+          "executor": {
+            "kind": "client",
+            "adapter": "checkpoint.empty"
+          }
         }
       ],
       "preview": [
         {
           "id": "summary",
           "label": "Preview changes",
-          "tooltip": "Read the reviewed world changes."
+          "tooltip": "Read the reviewed world changes.",
+          "executor": {
+            "kind": "client",
+            "adapter": "checkpoint.summary"
+          }
         }
       ],
       "confirm": []
@@ -124,7 +185,14 @@
         {
           "id": "save",
           "label": "Save checkpoint",
-          "tooltip": "Save the current world layout, items and recorded songs together."
+          "tooltip": "Save the current world layout, items and recorded songs together.",
+          "executor": {
+            "kind": "interaction",
+            "action": {
+              "id": "capture",
+              "data": {}
+            }
+          }
         }
       ],
       "list": [],

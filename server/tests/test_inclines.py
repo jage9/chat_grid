@@ -276,12 +276,14 @@ class Grid:
         return self.labels(client)
 
     async def checkpoint(self, action, **fields):
+        value = fields.pop("label", None)
         return await self.reply(
             self.builder,
             CheckpointResultPacket,
             type="checkpoint_action",
-            action=action,
-            **fields,
+            requestId="incline-checkpoint",
+            intent={"id": action, "data": fields},
+            value=value,
         )
 
     async def restore(self, checkpoint_id):

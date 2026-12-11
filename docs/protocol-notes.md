@@ -334,7 +334,7 @@ Live piano note and recording requests identify the active `sessionId`. A key or
 
 ### Manual world checkpoints
 
-The grid sends `checkpointUi` at welcome, on permission changes and in checkpoint results. The browser client renders its ordered operations, field metadata, confirmation choices and help. A client sends `checkpoint_action` with `capture`, `list`, `preview`, or `restore`. The server checks the caller's permissions and returns a private `checkpoint_result`. Listings and previews expose summary counts and warnings. Restore requires both view and restore permissions, the checkpoint ID, and the world revision from preview. The server rejects a stale comparison and returns a refreshed preview.
+The grid sends `checkpointUi` at welcome, on permission changes and in checkpoint results. Its ordered rows carry shared context-action descriptors and opaque interaction executors. The client echoes the offered `intent` unchanged in one correlated `checkpoint_action` request, with an optional text `value` for capture labels; list rows and restore previews carry their page or checkpoint identity in the executor data. The server checks the caller's permissions and returns a private `checkpoint_result`. Listings and previews expose summary counts and warnings. Restore requires both view and restore permissions, the checkpoint ID, and the world revision from preview. The server rejects a stale comparison and returns a refreshed preview.
 
 After durable publication, `world_restored` replaces each connected client's items, structures (including doors), ambiances, and regions using the public welcome representation. Position updates reconcile affected players. Door PIN verification data and recorded song data stay server-side.
 

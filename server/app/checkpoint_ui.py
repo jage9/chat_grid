@@ -4,6 +4,12 @@ from .protocol_models.builder import CheckpointPreview, CheckpointSummary
 from .protocol_models.common import CHECKPOINT_LABEL_MAX_LENGTH
 from .world_state import PAGE_SIZE
 from .items.registry import item_datasets
+from .protocol_models.context_actions import (
+    ContextActionDescriptor,
+    InteractionAction,
+    InteractionActionExecutor,
+)
+from .wire_metadata import ContextMenuAction
 
 DATASET_LABELS = {
     "structures": "walls",
@@ -11,11 +17,33 @@ DATASET_LABELS = {
 }
 
 
-def _row(identifier: str, label: str, tooltip: str) -> dict[str, str]:
-    return {"id": identifier, "label": label, "tooltip": tooltip}
+def _row(
+    identifier: str,
+    label: str,
+    tooltip: str,
+    *,
+    action: str | None = None,
+    data: dict[str, str] | None = None,
+) -> ContextMenuAction:
+    if action:
+        return {
+            "id": identifier,
+            "label": label,
+            "tooltip": tooltip,
+            "executor": {
+                "kind": "interaction",
+                "action": {"id": action, "data": data or {}},
+            },
+        }
+    return {
+        "id": identifier,
+        "label": label,
+        "tooltip": tooltip,
+        "executor": {"kind": "client", "adapter": f"checkpoint.{identifier}"},
+    }
 
 
-def checkpoint_ui(permissions: set[str]) -> dict:
+def checkpoint_ui(permissions: set[str], page: int = 0) -> dict:
     """Return current choices and input constraints, including an explicit empty offer."""
     view = "world.checkpoint.view" in permissions
     restore = view and "world.checkpoint.restore" in permissions
@@ -26,6 +54,7 @@ def checkpoint_ui(permissions: set[str]) -> dict:
                 "save",
                 "Save checkpoint",
                 "Save the current world layout, items and recorded songs together.",
+                action="capture",
             )
         )
     if view:
@@ -34,6 +63,8 @@ def checkpoint_ui(permissions: set[str]) -> dict:
                 "browse",
                 "Browse checkpoints",
                 "Browse saved checkpoints and preview their changes before restoring.",
+                action="list",
+                data={"page": "0"},
             )
         )
     preview = (
@@ -53,17 +84,31 @@ def checkpoint_ui(permissions: set[str]) -> dict:
         "pages": {
             "home": home,
             "list": [
-                _row(
-                    "previous",
-                    "Previous page",
-                    f"Show the previous {PAGE_SIZE} checkpoints.",
-                ),
-                _row("next", "Next page", f"Show the next {PAGE_SIZE} checkpoints."),
-                _row(
-                    "empty",
-                    "No saved checkpoints.",
-                    "Save a checkpoint to preserve the current world for a later restore.",
-                ),
+                row
+                for row in (
+                    _row(
+                        "previous",
+                        "Previous page",
+                        f"Show the previous {PAGE_SIZE} checkpoints.",
+                        action="list",
+                        data={"page": str(page - 1)},
+                    )
+                    if page > 0
+                    else None,
+                    _row(
+                        "next",
+                        "Next page",
+                        f"Show the next {PAGE_SIZE} checkpoints.",
+                        action="list",
+                        data={"page": str(page + 1)},
+                    ),
+                    _row(
+                        "empty",
+                        "No saved checkpoints.",
+                        "Save a checkpoint to preserve the current world for a later restore.",
+                    ),
+                )
+                if row is not None
             ]
             if view
             else [],
@@ -104,6 +149,14 @@ def project_summary(value: CheckpointSummary) -> CheckpointSummary:
         ]
     )
     value.tooltip = f"Saved by {value.createdBy}. Preview the changes restoring this checkpoint would make."
+    value.previewAction = ContextActionDescriptor(
+        id="preview",
+        label=value.displayLabel,
+        tooltip=value.tooltip,
+        executor=InteractionActionExecutor(
+            action=InteractionAction(id="preview", data={"checkpointId": value.id})
+        ),
+    )
     return value
 
 
@@ -111,7 +164,9 @@ def _dataset(key: str) -> str:
     return DATASET_LABELS.get(key, key)
 
 
-def project_preview(value: CheckpointPreview) -> CheckpointPreview:
+def project_preview(
+    value: CheckpointPreview, can_restore: bool = True
+) -> CheckpointPreview:
     """Attach canonical comparison text and the exact confirmation question."""
     project_summary(value.checkpoint)
     changes = [
@@ -122,4 +177,22 @@ def project_preview(value: CheckpointPreview) -> CheckpointPreview:
         [value.checkpoint.displayLabel, *(changes or ["No changes"]), *value.warnings]
     )
     value.confirmationPrompt = f"Restore {value.checkpoint.label or 'this checkpoint'} for everyone? {value.summary}"
+    value.restoreAction = (
+        ContextActionDescriptor(
+            id="restore",
+            label="Restore this checkpoint",
+            tooltip="Replace the authored world for everyone. A recovery checkpoint is saved before restore.",
+            executor=InteractionActionExecutor(
+                action=InteractionAction(
+                    id="restore",
+                    data={
+                        "checkpointId": value.checkpoint.id,
+                        "worldRevision": value.worldRevision,
+                    },
+                )
+            ),
+        )
+        if can_restore
+        else None
+    )
     return value

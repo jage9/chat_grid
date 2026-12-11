@@ -162,9 +162,16 @@ async def test_inventory_survives_a_restart_while_held(
     await retire(restarted)
 
 
-async def checkpoint(world: World, admin, **body):
+async def checkpoint(world: World, admin, action, label=None, **body):
     world.transport.clear()
-    await packet(world, admin, type="checkpoint_action", **body)
+    await packet(
+        world,
+        admin,
+        type="checkpoint_action",
+        requestId="inventory-checkpoint",
+        intent={"id": action, "data": body},
+        value=label,
+    )
     return world.transport.last_packet_of_type(admin, CheckpointResultPacket)
 
 

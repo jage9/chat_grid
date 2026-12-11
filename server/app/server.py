@@ -1842,60 +1842,75 @@ class SignalingServer:
     ) -> None:
         """Perform one authorized checkpoint operation under the world mutation gate."""
 
+        action = packet.operation
+        data = packet.intent.data
+        checkpoint_id = data.get("checkpointId")
+        world_revision = data.get("worldRevision")
+
         result = CheckpointResultPacket(
             type="checkpoint_result",
             requestId=packet.requestId,
-            action=packet.action,
+            action=action or "list",
             ok=False,
             message="Not authorized to manage world checkpoints.",
             checkpointUi=checkpoint_ui(client.permissions or set()),
         )
-        if not self._can_manage_checkpoint(client, packet.action):
+        if action is None or not self._can_manage_checkpoint(client, action):
             await self.delivery.send(client, result)
             return
         creator = client.username or client.nickname
         try:
-            if packet.action == "capture":
-                captured = self.world_store.capture(packet.label.strip(), creator)
+            if action == "capture":
+                captured = self.world_store.capture(
+                    (packet.value or "").strip(), creator
+                )
                 result.checkpoints = [
                     project_summary(CheckpointSummary.model_validate(captured))
                 ]
                 result.message = "Checkpoint saved."
-            elif packet.action == "list":
-                page = self.world_store.list_checkpoints(packet.page)
+            elif action == "list":
+                try:
+                    page_index = max(0, int(data.get("page", "0")))
+                except ValueError as exc:
+                    raise CheckpointError(
+                        "Choose an available checkpoint page."
+                    ) from exc
+                page = self.world_store.list_checkpoints(page_index)
                 result.checkpoints = [
                     project_summary(CheckpointSummary.model_validate(entry))
                     for entry in page["checkpoints"]
                 ]
-                result.page = packet.page
-                result.hasNext = (packet.page + 1) * PAGE_SIZE < page["total"]
+                result.page = page_index
+                result.hasNext = (result.page + 1) * PAGE_SIZE < page["total"]
                 result.message = "World checkpoints."
-            elif packet.action == "preview":
-                if packet.checkpointId is None:
+            elif action == "preview":
+                if checkpoint_id is None:
                     raise CheckpointError("Choose a checkpoint to preview.")
                 result.preview = project_preview(
                     CheckpointPreview.model_validate(
-                        self.world_store.preview(packet.checkpointId)
-                    )
+                        self.world_store.preview(checkpoint_id)
+                    ),
+                    "world.checkpoint.restore" in (client.permissions or set()),
                 )
                 result.message = "Checkpoint preview ready."
             else:
-                if packet.checkpointId is None or packet.worldRevision is None:
+                if checkpoint_id is None or world_revision is None:
                     raise CheckpointError(
                         "Preview this checkpoint before restoring it."
                     )
                 current_preview = project_preview(
                     CheckpointPreview.model_validate(
-                        self.world_store.preview(packet.checkpointId)
-                    )
+                        self.world_store.preview(checkpoint_id)
+                    ),
+                    "world.checkpoint.restore" in (client.permissions or set()),
                 )
-                if current_preview.worldRevision != packet.worldRevision:
+                if current_preview.worldRevision != world_revision:
                     result.preview = current_preview
                     raise CheckpointError("World changed. Review and retry.")
                 landings = incline_landings(self)
                 restored = self.world_store.restore(
-                    packet.checkpointId,
-                    packet.worldRevision,
+                    checkpoint_id,
+                    world_revision,
                     creator,
                 )
                 if self._pending_state_save_handle is not None:
@@ -1922,12 +1937,16 @@ class SignalingServer:
                     "world restored actor=%s checkpoint=%s", client.user_id, summary.id
                 )
             result.ok = True
+            if action == "list" and result.page is not None:
+                result.checkpointUi = checkpoint_ui(
+                    client.permissions or set(), result.page
+                )
         except CheckpointError as exc:
             result.message = str(exc)
         except OSError:
             LOGGER.exception(
                 "checkpoint operation failed action=%s actor=%s",
-                packet.action,
+                action,
                 client.user_id,
             )
             result.message = "Checkpoint storage failed. Please check the server log."
@@ -2160,8 +2179,9 @@ class SignalingServer:
             ),
         )
         if isinstance(packet, CheckpointActionPacket):
+            action = packet.operation
             rejection = None
-            if not self._can_manage_checkpoint(client, packet.action):
+            if action is None or not self._can_manage_checkpoint(client, action):
                 rejection = "Not authorized to manage world checkpoints."
             elif not self._consume_rate_limit(client, "item_changes"):
                 rejection = "You are requesting checkpoints too quickly. Please wait."
@@ -2171,7 +2191,7 @@ class SignalingServer:
                     CheckpointResultPacket(
                         type="checkpoint_result",
                         requestId=packet.requestId,
-                        action=packet.action,
+                        action=action or "list",
                         ok=False,
                         message=rejection,
                         checkpointUi=checkpoint_ui(client.permissions or set()),
