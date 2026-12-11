@@ -25,6 +25,20 @@ class ItemSession:
     kind: ItemSessionKind
     requires_proximity: bool = True
     accepts_interaction: bool = False
+    action_id: str | None = None
+
+
+@dataclass
+class ItemManagementSession:
+    """One operation and immutable source context bound to an item session."""
+
+    session_id: str
+    operation: str
+    version: int
+    quantity: int
+    carrier_id: str | None
+    stage: str
+    target_user_id: str | None = None
 
 
 @dataclass
@@ -45,6 +59,7 @@ class ClientConnection:
     session_token: str | None = None
     media_token_expires_at: float = 0
     media_publish_allowed: bool | None = None
+    item_management: ItemManagementSession | None = None
     nickname: str = UNNAMED_NICKNAME
     saved_x: int | None = None
     saved_y: int | None = None

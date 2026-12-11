@@ -12,10 +12,10 @@ function setup(kind = 'whiteboard') {
   state.player.identify('self');
   const item = { id: 'item', type: kind, title: 'Example', x: state.player.x, y: state.player.y, z: state.player.z, params: {}, version: 1, occupiedOffsets: [{ x: 0, y: 0 }] } as WorldItem;
   state.world.upsert('items', item);
-  const status = vi.fn(), send = vi.fn(), applyTextInputEdit = vi.fn();
+  const status = vi.fn(), recordMessage = vi.fn(), send = vi.fn(), applyTextInputEdit = vi.fn();
   const confirmation = createConfirmationController({ state: state.ui, announceMenuEntry: status, updateStatus: status, blip: vi.fn(), cancel: vi.fn() });
   const pickers: SoundPickerRequest[] = [];
-  const controller = createInteractionController({ state, send, status, confirm: confirmation.open, closeConfirmation: confirmation.close, blip: vi.fn(), cancel: vi.fn(), applyTextInputEdit, setReplaceTextOnNextType: vi.fn(),
+  const controller = createInteractionController({ state, send, status, recordMessage, confirm: confirmation.open, closeConfirmation: confirmation.close, blip: vi.fn(), cancel: vi.fn(), applyTextInputEdit, setReplaceTextOnNextType: vi.fn(),
     openSoundPicker: request => { pickers.push(request); state.ui.mode = 'soundLibrary'; return true; }, closeSoundPicker: () => true });
   const show = (view: unknown, requestId?: string, ok = true, message = '', sessionId = 'session') => {
     const projected = view ? itemInteractionViewSchema.parse(view) : null;
@@ -23,13 +23,72 @@ function setup(kind = 'whiteboard') {
     return projected;
   };
   const input = (code: string, key = '', shiftKey = false) => controller.handleInput(state.ui.mode, { code, key, shiftKey, ctrlKey: false });
-  return { state, item, status, send, controller, show, input, confirmation, applyTextInputEdit, pickers };
+  return { state, item, status, recordMessage, send, controller, show, input, confirmation, applyTextInputEdit, pickers };
 }
 const action = { id: 'write', data: {} };
 const row = { id: 'add', label: 'Add message', tooltip: 'Write a message.', action, shortcut: 'Shift+Enter' };
 const list = { id: 'messages', kind: 'list', title: 'Notes', rows: [row], commands: [row] };
 const editor = { id: 'draft', kind: 'text', title: 'Message', maxLength: 17, submit: { id: 'save', data: { expected: 'original' } }, back: { id: 'read' }, value: 'Original', submitLabel: 'Write' };
 describe('server-authored ordinary interactions', () => {
+  it('uses the opening pending message only while that generic request is waiting', () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      t.controller.open('item', { id: 'opaque.open', data: { token: 'offer' } }, { pendingMessage: 'Loading users...' });
+      expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ action: { id: 'opaque.open', data: { token: 'offer' } } }));
+      vi.advanceTimersByTime(499);
+      expect(t.status).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(t.status.mock.calls).toEqual([['Loading users...']]);
+      t.show(list, t.send.mock.lastCall![0].requestId);
+      t.status.mockClear();
+      vi.advanceTimersByTime(1000);
+      expect(t.status).not.toHaveBeenCalled();
+      t.input('Enter');
+      vi.advanceTimersByTime(500);
+      expect(t.status.mock.calls).toEqual([['Working...']]);
+      t.controller.reset();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each(['opening', 'menu', 'back'] as const)('restores the invoking menu once when cancelling the %s', phase => {
+    const t = setup();
+    const onCancel = vi.fn(() => { t.state.ui.mode = 'itemManageOptions'; });
+    t.controller.open('item', { id: 'opaque.open', data: {} }, { onCancel });
+    if (phase !== 'opening') t.show({ ...list, ...(phase === 'back' ? { back: { id: 'opaque.back', data: { token: 'original' } } } : {}) }, t.send.mock.lastCall![0].requestId);
+    t.input('Escape');
+    if (phase === 'back') {
+      expect(onCancel).not.toHaveBeenCalled();
+      const request = t.send.mock.lastCall![0];
+      expect(request.action).toEqual({ id: 'opaque.back', data: { token: 'original' } });
+      t.controller.result({ type: 'item_interaction_result', sessionKind: 'interaction', itemId: 'item', sessionId: 'session', requestId: request.requestId, ok: true, message: '', view: null, close: true });
+    }
+    expect(onCancel).toHaveBeenCalledOnce();
+    expect(t.state.ui.mode).toBe('itemManageOptions');
+    t.input('Escape');
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it('records a correlated successful close once without status speech or cancellation restoration', () => {
+    const t = setup();
+    const onCancel = vi.fn();
+    t.controller.open('item', { id: 'opaque.open', data: {} }, { onCancel });
+    t.show(list, t.send.mock.lastCall![0].requestId);
+    t.input('Enter');
+    const requestId = t.send.mock.lastCall![0].requestId;
+    const result = { type: 'item_interaction_result' as const, sessionKind: 'interaction' as const, itemId: 'item', sessionId: 'session', requestId, ok: true, message: 'Action complete.', recordMessage: true, view: null, close: true };
+    t.status.mockClear();
+    t.controller.result({ ...result, requestId: 'stale' });
+    expect(t.recordMessage).not.toHaveBeenCalled();
+    expect(t.state.ui.mode).toBe('itemInteraction');
+    t.controller.result(result);
+    t.controller.result(result);
+    expect(t.recordMessage.mock.calls).toEqual([['Action complete.']]);
+    expect(t.status).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(t.state.ui.mode).toBe('normal');
+  });
+
   it('announces an ordinary menu title on entry and only the selected row on refresh and navigation', () => {
     const t = setup();
     const second = { ...row, id: 'second', label: 'Read notes' };

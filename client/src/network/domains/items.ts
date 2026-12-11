@@ -53,6 +53,11 @@ export const itemRemoveSchema = z.object({
   itemId: z.string(),
 });
 
+export const itemInteractionActionSchema = z.object({
+  id: z.string(),
+  data: z.record(z.string(), z.string()).default({}),
+});
+
 export const itemActionsResultSchema = z.object({
   type: z.literal('item_actions_result'),
   requestId: z.string(),
@@ -61,6 +66,16 @@ export const itemActionsResultSchema = z.object({
   items: z.record(z.string(), z.array(z.object({
     id: z.string(), label: z.string(), tooltip: z.string(),
     expectedRevision: z.number().int().positive().nullish(),
+    management: z.boolean().optional(),
+    executor: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('client'), adapter: z.string() }),
+      z.object({
+        kind: z.literal('interaction'),
+        action: itemInteractionActionSchema,
+        restoreMenuOnCancel: z.boolean().optional(),
+        pendingMessage: z.string().nullish(),
+      }),
+    ]).nullish(),
   }))),
 });
 
@@ -139,8 +154,6 @@ export const elevatorResultSchema = z.object({
   type: z.literal('elevator_result'), ok: z.boolean(), message: z.string(), elevatorId: z.string().nullish(),
 });
 
-export const itemInteractionActionSchema = z.object({id:z.string(),data:z.record(z.string(),z.string()).default({})});
-
 export const itemInteractionRowSchema = z.object({id:z.string(),label:z.string(),tooltip:z.string(),action:itemInteractionActionSchema,shortcut:z.string().default(''),adjust:itemInteractionActionSchema.nullish(),sound:z.object({purpose:z.enum(['one-shot','continuous']).default('one-shot'),value:z.string().default('')}).nullish(),
   field:z.object({valueType:z.string(),value:z.string().default(''),range:z.object({min:z.number(),max:z.number(),step:z.number().nullish()}).nullish(),options:z.array(z.object({id:z.string(),label:z.string(),tooltip:z.string().default('')})).default([])}).nullish(),
   // The entry's actions menu; Alt+Up and Alt+Down send its "up" and "down" entries.
@@ -163,6 +176,7 @@ export const itemInteractionResultSchema = z.object({
   sessionKind: itemSessionKindSchema,
   type:z.literal('item_interaction_result'),itemId:z.string(),requestId:z.string().nullish(),ok:z.boolean(),message:z.string().default(''),
   view:itemInteractionViewSchema.nullish(),close:z.boolean().default(false),sessionId:z.string().nullish(),
+  recordMessage: z.boolean().optional(),
 });
 
 export const itemSessionClosedSchema = z.object({

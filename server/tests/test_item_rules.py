@@ -1058,6 +1058,68 @@ async def test_named_actions_are_offered_nearby_and_fire_only_their_rule(world: 
     assert chat(world, owner) == []
 
 
+@pytest.mark.parametrize(
+    "low, high", [(-8, -2), (-3, 4), (0, 0), (-1_000_000, 1_000_000)]
+)
+@pytest.mark.parametrize("variables", [False, True])
+async def test_random_number_signed_bounds(
+    world: World, monkeypatch, low, high, variables
+):
+    owner = world.join("Owner")
+    ends = iter([0, 1])
+    monkeypatch.setattr(
+        "app.item_rules.kinds.actions.random.randint",
+        lambda low, high: (low, high)[next(ends)],
+    )
+    item = place(
+        world,
+        owner,
+        ruleVariables=[
+            {"name": "low", "valueType": "number", "initial": low},
+            {"name": "high", "valueType": "number", "initial": high},
+        ],
+        rules=[
+            rule(
+                [
+                    {
+                        "kind": "roll",
+                        "args": {
+                            "count": 2,
+                            "minimum": "{var:low}" if variables else low,
+                            "sides": "{var:high}" if variables else high,
+                        },
+                    },
+                    say("{result}", "actor"),
+                ]
+            )
+        ],
+    )
+    await use(world, owner, item)
+    assert chat(world, owner) == [f"{low}, {high} (total {low + high})"]
+    args = item.params["rules"][0]["actions"][0]["args"]
+    assert args["minimum"] == ("{var:low}" if variables else low)
+    assert args["sides"] == ("{var:high}" if variables else high)
+
+
+async def test_random_number_refuses_reversed_negative_bounds(world: World):
+    owner = world.join("Owner")
+    item = place(
+        world,
+        owner,
+        rules=[
+            rule(
+                [
+                    {"kind": "roll", "args": {"minimum": -2, "sides": -8}},
+                ]
+            )
+        ],
+    )
+    trace = await world.server.item_runtime.rules.run_rule(
+        item, item.params["rules"][0], owner
+    )
+    assert trace[0].endswith("skipped, the minimum -2 is above the maximum -8.")
+
+
 async def test_random_number_honors_bounds_and_old_dice_actions(world: World):
     owner = world.join("Owner", x=20, y=20)
 

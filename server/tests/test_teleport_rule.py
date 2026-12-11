@@ -7,11 +7,45 @@ from pathlib import Path
 
 from app.item_rules.model import set_shown_variable, validate_rules
 from app.item_service import ItemService
-from app.models import BroadcastChatMessagePacket, TeleportTransitionPacket
+from app.models import BroadcastChatMessagePacket, Platform, TeleportTransitionPacket
 from app.world_readouts import _world_issues
 
 from .conftest import World, make_teleporter
 from .test_item_presets import add, use
+from .test_item_rules import place, rule, say, use as use_rule_item
+
+
+async def test_random_coordinate_teleport_uses_a_signed_result(
+    world: World, monkeypatch
+):
+    builder = world.join("Builder")
+    world.server.platform_service.platforms["west"] = Platform(
+        id="west", name="West", startX=-10, endX=-1, startY=0, endY=10, z=0
+    )
+    monkeypatch.setattr(
+        "app.item_rules.kinds.actions.random.randint", lambda low, high: low
+    )
+    item = place(
+        world,
+        builder,
+        rules=[
+            rule(
+                [
+                    {"kind": "roll", "args": {"minimum": -10, "sides": -1}},
+                    {"kind": "teleport", "args": {"destination": "{result}, 5, 0"}},
+                    say("You teleport to {result}.", "actor"),
+                ]
+            )
+        ],
+    )
+
+    await use_rule_item(world, builder, item)
+
+    started = world.transport.packets_of_type(builder, TeleportTransitionPacket)[0]
+    assert (started.x, started.y, started.z) == (-10, 5, 0)
+    assert world.server.item_runtime.is_teleporting(builder)
+    messages = world.transport.packets_of_type(builder, BroadcastChatMessagePacket)
+    assert messages[-1].message == "You teleport to -10, 5, 0."
 
 
 async def test_teleporter_preset_sends_the_user_and_tells_the_grid(world: World):

@@ -36,12 +36,39 @@ class ItemActionsPacket(BasePacket):
     position: tuple[WorldCoordinate, WorldCoordinate, WorldCoordinate] | None = None
 
 
+class ItemInteractionAction(BaseModel):
+    """Opaque plugin action, echoed unchanged by presentation clients."""
+
+    id: str = Field(min_length=1, max_length=128)
+    data: dict[str, str] = Field(default_factory=dict, max_length=16)
+
+
+class ItemClientExecutor(BaseModel):
+    """An explicitly supported device or specialized item action adapter."""
+
+    kind: Literal["client"] = "client"
+    adapter: str = Field(min_length=1, max_length=96)
+
+
+class ItemInteractionExecutor(BaseModel):
+    """A server-authored opaque action presented by the common interaction renderer."""
+
+    kind: Literal["interaction"] = "interaction"
+    action: ItemInteractionAction
+    restoreMenuOnCancel: bool = False
+    pendingMessage: str | None = Field(default=None, max_length=160)
+
+
 class ItemActionDescriptor(BaseModel):
     """One stable action and an optional optimistic concurrency revision."""
 
     id: str
     label: str
     tooltip: str
+    management: bool = False
+    executor: Annotated[
+        ItemClientExecutor | ItemInteractionExecutor, Field(discriminator="kind")
+    ]
     expectedRevision: int | None = None
 
 
@@ -109,13 +136,6 @@ class ItemHandTargetsPacket(BasePacket):
 class ItemUsePacket(BasePacket):
     type: Literal["item_use"]
     itemId: str
-
-
-class ItemInteractionAction(BaseModel):
-    """Opaque plugin action, echoed unchanged by presentation clients."""
-
-    id: str = Field(min_length=1, max_length=128)
-    data: dict[str, str] = Field(default_factory=dict, max_length=16)
 
 
 class ItemInteractionSound(BaseModel):
@@ -232,6 +252,7 @@ class ItemInteractionResultPacket(BasePacket):
     requestId: str | None = None
     ok: bool
     message: str = ""
+    recordMessage: bool | None = None
     view: ItemInteractionView | None = None
     close: bool = False
     sessionId: str | None = None

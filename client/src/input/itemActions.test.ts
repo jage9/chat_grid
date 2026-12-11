@@ -13,14 +13,14 @@ describe('item context actions', () => {
       { id: 'edit', label: 'Edit item', tooltip: 'Server editor help.' },
     ]);
     actions[1].run();
-    expect(run).toHaveBeenCalledWith('edit');
+    expect(run).toHaveBeenCalledWith({ id: 'edit', label: 'Edit item', tooltip: 'Server editor help.' });
     expect(getItemActions([], run)).toEqual([]);
   });
 
   it('sends the operator action for the selection shown when the menu opened', () => {
     const send = vi.fn();
     const rows = [{ id: 'playback_next', label: 'Next station or track', tooltip: 'Select the next entry for everyone.' }];
-    const result = getItemActions(rows, (action) => send(playlistAction(action, 'radio', 7)));
+    const result = getItemActions(rows, (action) => send(playlistAction(action.id, 'radio', 7)));
     result[0].run();
     expect(send).toHaveBeenCalledWith({ type: 'item_playback_action', itemId: 'radio', action: 'next', expectedRevision: 7 });
     expect(playlistAction('playback_previous', 'radio')).toBeUndefined();

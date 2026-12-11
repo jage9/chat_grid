@@ -97,7 +97,7 @@ import { ItemBehaviorRegistry } from './items/types/behaviorRegistry';
 import { SettingsStore } from './settings/settingsStore';
 import { VoiceMutePreferences } from './settings/voiceMutePreferences';
 import { getItemActions, playlistAction } from './input/itemActions';
-import { createItemActionRequests } from './items/itemActionRequests';
+import { createItemActionRequests, type ItemAction } from './items/itemActionRequests';
 import { createWorldReadouts, presentArrival } from './input/worldReadouts';
 import { itemListRows } from './input/itemListRows';
 import { getUserActions } from './input/userActions';
@@ -577,6 +577,7 @@ const itemBehaviorRegistry = new ItemBehaviorRegistry({
   signalingSend: (message) => signaling.sendRegistered(message),
   requestPropertyChange: (change) => itemPropertyEditor.requestPropertyChange(change),
   updateStatus,
+  recordMessage: (message) => { pushChatMessage(message); audio.sfxUiConfirm(); },
   openHelpViewer: (lines, returnMode) => openHelpViewer(lines, returnMode),
   withBase,
   confirm: (request) => confirmationController.open(request),
@@ -713,17 +714,6 @@ const gridSettingsController = createGridSettingsController({
   focusGrid: () => dom.canvas.focus({ preventScroll: true }),
   setReplaceTextOnNextType,
 });
-/** The grid presents an item's rules as an ordinary item interaction. */
-function openItemRules(itemId: string): void {
-  itemBehaviorRegistry.openInteraction(itemId, { id: 'rules.list', data: { fresh: '1' } });
-}
-/** Variables is the same editor's own screen, opened directly from the item's actions. */
-function openItemVariables(itemId: string): void {
-  itemBehaviorRegistry.openInteraction(itemId, { id: 'rules.variables', data: { fresh: '1' } });
-}
-function openItemContents(itemId: string): void {
-  itemBehaviorRegistry.openInteraction(itemId, { id: 'contents.list', data: {} });
-}
 const effectPreview = new EffectPreview(audio, updateStatus);
 let previewingMicrophone = false;
 const effectEditor = createEffectEditor({
@@ -746,7 +736,8 @@ const effectEditor = createEffectEditor({
     const item = state.world.items.get(id);
     const ambiance = state.world.ambiances.get(id);
     const elevator = state.world.elevators.get(id);
-    const url = target === 'elevator' ? resolveIncomingSoundUrl(soundCatalog.url(elevator?.emitSound ?? ''))
+    const url = target === 'elevator' || target === 'elevator_outside'
+      ? resolveIncomingSoundUrl(soundCatalog.url((target === 'elevator_outside' ? elevator?.outsideEmitSound : elevator?.emitSound) ?? ''))
       : target === 'platform' || target === 'region' ? resolveIncomingSoundUrl('/sounds/roll.ogg') : target === 'item'
       ? resolveIncomingSoundUrl(String(item?.soundPlayback?.url ?? item?.params.emitSound ?? item?.emitSound ?? ''))
       : ambianceRuntime.soundType(ambiance?.soundId ?? '')?.url;
@@ -845,7 +836,6 @@ const landmarkList = createLandmarkList({
 const itemInteractionController = createItemInteractionController({
   onBeginProperties: () => itemPropertyEditor.reset(),
   state,
-  signalingSend: (message) => signaling.send(message),
   announceMenuEntry,
   updateStatus,
   sfxUiBlip: () => audio.sfxUiBlip(),
@@ -859,12 +849,8 @@ const itemInteractionController = createItemInteractionController({
   itemPropertyLabel,
   useItem: (item) => useItem(item),
   pickupDropItem,
-  openRules: item => openItemRules(item.id),
-  openVariables: item => openItemVariables(item.id),
-  openContents: item => openItemContents(item.id),
+  dispatchAction: dispatchItemAction,
   secondaryUseItem: (item) => secondaryUseItem(item),
-  openConfirmation: (request) => confirmationController.open(request),
-  closeConfirmation: request => confirmationController.close(request),
 });
 
 /** Toggles updates panel visibility and syncs associated ARIA state. */
@@ -1226,7 +1212,7 @@ function getCurrentInteractionItems(): WorldItem[] {
 
 /** Opens the shared item-selection flow for the provided context and items. */
 function beginItemSelection(
-  context: 'pickupDrop' | 'delete' | 'edit' | 'use' | 'secondaryUse' | 'inspect' | 'manage',
+  context: 'pickupDrop' | 'edit' | 'use' | 'secondaryUse' | 'inspect' | 'manage',
   items: WorldItem[],
 ): void {
   itemInteractionController.beginItemSelection(context, items);
@@ -1532,16 +1518,6 @@ function handleAdminUsersList(message: Extract<IncomingMessage, { type: 'admin_u
   adminController.handleAdminUsersList(message);
 }
 
-/** Handles server transfer-target list response for item-management transfer flow. */
-function handleItemTransferTargets(message: Extract<IncomingMessage, { type: 'item_transfer_targets' }>): void {
-  itemInteractionController.handleItemTransferTargets(message);
-}
-
-/** Handles server hand-target list response for item-management handoff flow. */
-function handleItemHandTargets(message: Extract<IncomingMessage, { type: 'item_hand_targets' }>): void {
-  itemInteractionController.handleItemHandTargets(message);
-}
-
 /** Handles structured admin action result packets. */
 function handleAdminActionResult(message: Extract<IncomingMessage, { type: 'admin_action_result' }>): void {
   adminController.handleAdminActionResult(message);
@@ -1776,8 +1752,6 @@ const onAppMessage = createOnMessageHandler({
   handleAdminUsersList,
   handleAdminActionResult,
   handleGridSettingsResult: message => gridSettingsController.result(message),
-  handleItemTransferTargets,
-  handleItemHandTargets,
   handleItemActions: itemActionRequests.handle,
   handleCommandMenu: mainCommandMenu.result,
   handleCommandText: commandText.result,
@@ -1915,7 +1889,7 @@ function getUsableInteractionItems(secondary = false): WorldItem[] {
     return item ? [item] : [];
   }
   return getCurrentInteractionItems().filter(item => itemActionRequests.get(item.id).some(action =>
-    action.id === (secondary ? 'secondary_use' : 'use')));
+    hasClientAdapter(action, secondary ? 'secondary_use' : 'use')));
 }
 
 function toggleOutputModeCommand(): void {
@@ -2137,21 +2111,21 @@ function itemListLabel(row: { id: string; description: string }): string {
 
 /** Sends pickup or drop intent for the selected item using its current server state. */
 function pickupDropItem(item: WorldItem): void {
-  const action = itemActionRequests.get(item.id).find(row => row.id === 'pickup' || row.id === 'drop')?.id;
-  if (action === 'drop') {
-    signaling.send({ type: 'item_drop', itemId: item.id });
-  } else if (action === 'pickup') {
-    signaling.send({ type: 'item_pickup', itemId: item.id });
-  }
+  const action = itemActionRequests.get(item.id).find(row => hasClientAdapter(row, 'pickup') || hasClientAdapter(row, 'drop'));
+  if (action) dispatchItemAction(item.id, action);
+}
+
+function hasClientAdapter(action: ItemAction, adapter: string): boolean {
+  return action.executor?.kind === 'client' && action.executor.adapter === adapter;
 }
 
 /** Ask the grid for candidates before showing a keyboard item selector. */
-function selectActionItems(context: 'pickupDrop' | 'manage' | 'edit', ids: string[], empty: string, perform: (item: WorldItem) => void, includeHeld = true): void {
+function selectActionItems(context: 'pickupDrop' | 'manage' | 'edit' | 'inspect', offered: (action: ItemAction) => boolean, empty: string, perform: (item: WorldItem) => void, includeHeld = true): void {
   itemActionRequests.request(undefined, true, (projection) => {
     const items = itemActionRequests.order()
-      .filter(id => projection[id]?.some(action => ids.includes(action.id)))
+      .filter(id => projection[id]?.some(offered))
       .map(id => state.world.items.get(id)).filter((item): item is WorldItem => Boolean(item))
-      .filter(item => includeHeld || item.carrierId !== state.player.id);
+      .filter(item => includeHeld || !item.carrierId);
     if (!items.length) { updateStatus(empty); audio.sfxUiCancel(); return; }
     if (items.length === 1) perform(items[0]);
     else beginItemSelection(context, items);
@@ -2159,32 +2133,20 @@ function selectActionItems(context: 'pickupDrop' | 'manage' | 'edit', ids: strin
 }
 
 function pickupDropItemCommand(): void {
-  selectActionItems('pickupDrop', ['pickup', 'drop'], 'No items to pick up or drop.', pickupDropItem);
+  selectActionItems('pickupDrop', action => hasClientAdapter(action, 'pickup') || hasClientAdapter(action, 'drop'), 'No items to pick up or drop.', pickupDropItem);
 }
 
 function openItemManagementCommand(): void {
   // Held items are managed from the inventory list, H.
-  selectActionItems('manage', ['delete', 'transfer', 'hand', 'duplicate', 'contents'], 'No items.', beginItemManagement, false);
+  selectActionItems('manage', action => action.management === true, 'No items.', beginItemManagement, false);
 }
 
 function editItemCommand(): void {
-  selectActionItems('edit', ['edit'], 'No editable item here.', beginItemProperties);
+  selectActionItems('edit', action => hasClientAdapter(action, 'edit'), 'No editable item here.', beginItemProperties, false);
 }
 
 function inspectItemCommand(): void {
-  itemActionRequests.request(undefined, true, () => {
-    const items = getCurrentInteractionItems();
-    if (items.length === 0) {
-      updateStatus('No item to inspect.');
-      audio.sfxUiCancel();
-      return;
-    }
-    if (items.length === 1) {
-      beginItemProperties(items[0], true);
-      return;
-    }
-    beginItemSelection('inspect', items);
-  });
+  selectActionItems('inspect', action => hasClientAdapter(action, 'inspect'), 'No item to inspect.', item => beginItemProperties(item, true), false);
 }
 
 function pingServerCommand(): void {
@@ -2317,38 +2279,46 @@ const mainModeCommandHandlers: Record<MainModeCommand, () => void> & Partial<Rec
   escape: escapeCommand,
 };
 
+const itemClientAdapters = new Map<string, (item: WorldItem, action: ItemAction) => void | boolean>([
+  ['inspect', item => beginItemProperties(item, true)],
+  ['edit', item => beginItemProperties(item)],
+  ['use', item => useItem(item)],
+  ['secondary_use', item => secondaryUseItem(item)],
+  ['pickup', item => { signaling.send({ type: 'item_pickup', itemId: item.id }); }],
+  ['drop', item => { signaling.send({ type: 'item_drop', itemId: item.id }); }],
+  ['named_action', (item, action) => runNamedAction(item.id, action.id, action.expectedRevision)],
+  ['playback', (item, action) => {
+    const packet = playlistAction(action.id, item.id, action.expectedRevision);
+    if (!packet) return false;
+    signaling.send(packet);
+  }],
+]);
+
+/** Dispatch the originally offered action without replacing its opaque context. */
+function dispatchItemAction(itemId: string, action: ItemAction, onCancel?: () => void): void {
+  const item = state.world.items.get(itemId);
+  if (!item) { updateStatus('Item no longer exists.'); audio.sfxUiCancel(); return; }
+  const executor = action.executor;
+  if (executor?.kind === 'interaction') {
+    const returnMode = ui.mode;
+    itemBehaviorRegistry.openInteraction(itemId, executor.action, {
+      onCancel: executor.restoreMenuOnCancel ? onCancel ?? (() => { ui.mode = returnMode; }) : undefined,
+      pendingMessage: executor.pendingMessage ?? undefined,
+    });
+    return;
+  }
+  const adapter = executor?.kind === 'client' ? itemClientAdapters.get(executor.adapter) : undefined;
+  if (!adapter || adapter(item, action) === false) {
+    updateStatus('This item action needs a newer web app.');
+    audio.sfxUiCancel();
+  }
+}
+
 function itemContextActions(itemId: string | undefined) {
   if (!itemId) return [];
   const item = state.world.items.get(itemId);
   if (!item) return [];
-  const offered = itemActionRequests.get(itemId);
-  const actions = getItemActions(offered, (action) => {
-    const revision = offered.find(entry => entry.id === action)?.expectedRevision;
-    if (runNamedAction(itemId, action, revision)) return;
-    const packet = playlistAction(action, itemId, revision);
-    if (packet) {
-      signaling.send(packet);
-      return;
-    }
-    itemActionRequests.request(itemId, false, () => {
-      if (!itemActionRequests.get(itemId).some((entry) => entry.id === action)) {
-        updateStatus('This item action is no longer available.'); audio.sfxUiCancel(); return;
-      }
-      const item = state.world.items.get(itemId);
-      if (!item) return;
-      if (action === 'inspect') beginItemProperties(item, true);
-      else if (action === 'edit') beginItemProperties(item);
-      else if (action === 'rules') openItemRules(item.id);
-      else if (action === 'variables') openItemVariables(item.id);
-      else if (action === 'contents') openItemContents(item.id);
-      else if (action === 'pickup' || action === 'drop') pickupDropItem(item);
-      else if (action === 'use') useItem(item);
-      else if (action === 'secondary_use') secondaryUseItem(item);
-      else if (['delete', 'transfer', 'hand', 'duplicate'].includes(action)) {
-        itemInteractionController.runManagementAction(itemId, action as 'delete' | 'transfer' | 'hand' | 'duplicate');
-      }
-    });
-  });
+  const actions = getItemActions(itemActionRequests.get(itemId), action => dispatchItemAction(itemId, action));
   actions.push(...itemBehaviorRegistry.getLocalItemActions(item));
   return actions;
 }
@@ -2378,7 +2348,7 @@ function openItemContext(itemId: string | undefined, fromList = false): void {
     if (fromList && selectedReadoutId('items') !== itemId) return;
     const commands = itemContextActions(itemId);
     if (!commands.length) { updateStatus('No item actions available.'); audio.sfxUiCancel(); return; }
-    presentItemActions(commands, itemId);
+    presentItemActions(commands, itemId, true);
   }, undefined, 'Loading item actions.');
 }
 
@@ -2388,13 +2358,13 @@ function openNamedActionsCommand(): void {
   mainCommandMenu.cancel();
   itemActionRequests.request(undefined, true, () => {
     const targets = itemActionRequests.order().flatMap(itemId =>
-      itemActionRequests.get(itemId).filter(action => action.id.startsWith('rule:')).map(action => ({ itemId, action })));
+      itemActionRequests.get(itemId).filter(action => hasClientAdapter(action, 'named_action')).map(action => ({ itemId, action })));
     if (!targets.length) { updateStatus('No item actions here.'); audio.sfxUiCancel(); return; }
     const several = new Set(targets.map(target => target.itemId)).size > 1;
     const commands = targets.map(({ itemId, action }) => ({
       ...action, id: `${itemId}/${action.id}`, shortcut: '', section: 'Item actions',
       label: several ? `${action.label}, ${state.world.items.get(itemId)?.title ?? 'item'}` : action.label,
-      run: () => { runNamedAction(itemId, action.id, action.expectedRevision); },
+      run: () => dispatchItemAction(itemId, action),
     }));
     // U's rows are named actions across items, not one item's context menu, so keep them as offered.
     presentItemActions(commands, several ? undefined : targets[0].itemId, true);
@@ -2735,7 +2705,7 @@ function handleAddItemModeInput(code: string, key: string): void {
 }
 
 
-/** Handles generic selected-item list flow used by pickup/delete/edit/use/inspect contexts. */
+/** Handles item selection for the current command. */
 function handleSelectItemModeInput(code: string, key: string): void {
   itemInteractionController.handleSelectItemModeInput(code, key);
 }
@@ -2743,11 +2713,6 @@ function handleSelectItemModeInput(code: string, key: string): void {
 /** Handles item-management action menu (`z`) for the selected square item. */
 function handleItemManageOptionsModeInput(code: string, key: string): void {
   itemInteractionController.handleItemManageOptionsModeInput(code, key);
-}
-
-/** Handles target-user selection for item transfer action. */
-function handleItemManageTransferUserModeInput(code: string, key: string): void {
-  itemInteractionController.handleItemManageTransferUserModeInput(code, key);
 }
 
 /** Handles top-level Shift+Z admin menu action selection. */
@@ -2866,8 +2831,6 @@ function handleModeInput(input: ModeInput): void {
       addItem: ({ code: currentCode, key: currentKey }) => handleAddItemModeInput(currentCode, currentKey),
       selectItem: ({ code: currentCode, key: currentKey }) => handleSelectItemModeInput(currentCode, currentKey),
       itemManageOptions: ({ code: currentCode, key: currentKey }) => handleItemManageOptionsModeInput(currentCode, currentKey),
-      itemManageTransferUser: ({ code: currentCode, key: currentKey }) =>
-        handleItemManageTransferUserModeInput(currentCode, currentKey),
       confirmYesNo: ({ code: currentCode, key: currentKey }) => confirmationController.handleInput(currentCode, currentKey),
       coordinateEditor: ({ code, key, ctrlKey }) => coordinateEditor.handleInput(code, key, ctrlKey),
       coordinateAxisEdit: ({ code, key, ctrlKey }) => coordinateEditor.handleInput(code, key, ctrlKey),

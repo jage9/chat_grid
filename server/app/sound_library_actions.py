@@ -27,6 +27,7 @@ from .sound_sources import SoundSourceError
 
 if TYPE_CHECKING:
     from .client import ClientConnection
+    from .protocol_models.spaces import Elevator
     from .server import SignalingServer
 
 
@@ -47,9 +48,17 @@ def used_resources(server: SignalingServer) -> dict[str, list[str]]:
         if wall.contactSound.startswith("sound:"):
             uses[wall.contactSound[6:]].append(f"{wall.title}, Contact sound")
     for elevator in server.elevator_service.elevators.values():
-        if elevator.emitSound.startswith("sound:"):
-            uses[elevator.emitSound[6:]].append(f"{elevator.name}, Emitted sound")
+        for _, label, reference in _elevator_sounds(elevator):
+            if reference.startswith("sound:"):
+                uses[reference[6:]].append(f"{elevator.name}, {label}")
     return uses
+
+
+def _elevator_sounds(elevator: Elevator) -> tuple[tuple[str, str, str], ...]:
+    return (
+        ("emitSound", "Emitted sound", elevator.emitSound),
+        ("outsideEmitSound", "Outside emitted sound", elevator.outsideEmitSound),
+    )
 
 
 def _rule_sounds(item: WorldItem) -> list[tuple[dict, str, int, str]]:
@@ -97,7 +106,7 @@ def _replacement_rows(
         region.soundId == reference
         for region in server.ambiance_service.ambiances.values()
     ) or any(
-        elevator.emitSound == reference
+        any(value == reference for _, _, value in _elevator_sounds(elevator))
         for elevator in server.elevator_service.elevators.values()
     )
     purpose = "one-shot" if one_shot else "ambiance" if has_ambiance else "continuous"
@@ -221,9 +230,12 @@ async def _replace_all(
         if wall.contactSound == old
     ]
     elevators = [
-        elevator
+        (
+            elevator,
+            [field for field, _, value in _elevator_sounds(elevator) if value == old],
+        )
         for elevator in server.elevator_service.elevators.values()
-        if elevator.emitSound == old
+        if any(value == old for _, _, value in _elevator_sounds(elevator))
     ]
     try:
         server.sound_library.validate_reference(
@@ -255,8 +267,8 @@ async def _replace_all(
     for wall in walls:
         wall.contactSound = new
     changed_elevators = [
-        server.elevator_service.update(elevator.id, {"emitSound": new})
-        for elevator in elevators
+        server.elevator_service.update(elevator.id, dict.fromkeys(fields, new))
+        for elevator, fields in elevators
     ]
     server._request_state_save()
     for item, _ in items:
@@ -278,7 +290,7 @@ async def _replace_all(
         + len(rule_uses)
         + len(regions)
         + len(walls)
-        + len(elevators)
+        + sum(len(fields) for _, fields in elevators)
     )
     result.ok = True
     result.message = (

@@ -21,7 +21,6 @@ export type GameMode =
   | 'itemPropertyEdit'
   | 'optionSelect'
   | 'itemManageOptions'
-  | 'itemManageTransferUser'
   | 'confirmYesNo'
   | 'adminMenu'
   | 'adminGridSettings'
