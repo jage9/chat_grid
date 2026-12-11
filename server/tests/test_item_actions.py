@@ -139,6 +139,7 @@ async def test_remote_owner_actions_and_pickup_proximity(world: World):
     assert {action.id for action in projection[item.id]} == {
         "edit",
         "duplicate",
+        "duplicate_linked",
         "transfer",
         "inspect",
     }

@@ -303,6 +303,7 @@ async def handle(
                 not item
                 or item.carrierId not in (None, actor.id)
                 or not server.item_runtime._item_permission(actor, item, "edit")
+                or not server.item_runtime.can_edit_definition(actor, item)
                 or not any(row["id"] == "emitEffects" for row in editor_fields(item))
             ):
                 raise ValueError("This item's effects are no longer editable.")
@@ -377,15 +378,10 @@ async def handle(
                 edits = False
             if edits:
                 if item:
-                    item.params["emitEffects"] = [s.model_dump() for s in chain]
-                    item.updatedAt = server.item_service.now_ms()
-                    item.updatedBy, item.updatedByName = (
-                        server.item_runtime._item_updated_actor(actor)
+                    await server.item_runtime.edit_authored_params(
+                        actor, item, {"emitEffects": [s.model_dump() for s in chain]}
                     )
-                    item.version += 1
                     token = str(item.version)
-                    server._request_state_save()
-                    await server.item_runtime.broadcast_item(item)
                 elif environment is not None:
                     environment.effects = chain
                     token = revision(environment)

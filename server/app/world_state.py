@@ -16,7 +16,6 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import cast
 from .world_dataset import DatasetWarnings, DurableService, ItemDataset
 import re
 import uuid
@@ -77,7 +76,13 @@ def _digest(value: object) -> str:
 
 def _counts(data: dict[str, object]) -> dict[str, int]:
     return {
-        name: len(value) if isinstance(value, (list, dict)) else 1
+        name: (
+            len(value.get("items", []))
+            if name == "items" and isinstance(value, dict)
+            else len(value)
+            if isinstance(value, (list, dict))
+            else 1
+        )
         for name, value in data.items()
     }
 
@@ -468,19 +473,18 @@ class WorldStateStore:
             if "platforms" in normalized:
                 geometry = PlatformService(state_file=None)
                 geometry.restore_state(normalized["platforms"])
-                for item in cast(list[dict], normalized.get("items", [])):
-                    if item.get("parentItemId") is not None:
+                staged_items = ItemService(geometry=geometry)
+                staged_items.restore_state(normalized.get("items", []))
+                for item in staged_items.all_items():
+                    if item.parentItemId is not None:
                         continue  # Contained items have no physical placement.
-                    if (
-                        get_item_type_handler(item["type"]).hydrate_placement
-                        is not None
-                    ):
+                    if get_item_type_handler(item.type).hydrate_placement is not None:
                         # The package validated its placement against the staged platforms.
                         continue
-                    end_x = item.get("endX", item["x"])
-                    end_y = item.get("endY", item["y"])
+                    end_x = item.endX if item.endX is not None else item.x
+                    end_y = item.endY if item.endY is not None else item.y
                     if not geometry.covers_rectangle(
-                        item["x"], item["y"], end_x, end_y, item["z"]
+                        item.x, item.y, end_x, end_y, item.z
                     ):
                         raise ValueError("Checkpoint item has no platform support.")
             return normalized
@@ -709,6 +713,22 @@ class WorldStateStore:
     @staticmethod
     def _entries(value: object) -> dict:
         if isinstance(value, dict):
+            if set(value) == {"items", "definitions"}:
+                items = value.get("items", [])
+                definitions = value.get("definitions", [])
+                result = {
+                    str(entry["id"]): entry
+                    for entry in items
+                    if isinstance(entry, dict) and "id" in entry
+                }
+                result.update(
+                    {
+                        f"definition:{entry['id']}": entry
+                        for entry in definitions
+                        if isinstance(entry, dict) and "id" in entry
+                    }
+                )
+                return result
             return value
         if isinstance(value, list):
             return {str(entry["id"]): entry for entry in value}

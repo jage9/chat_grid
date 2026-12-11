@@ -161,11 +161,16 @@ class ItemContents:
 
     def _child_view(self, client, container, child):
         context = {"container": container.id, "child": child.id}
+        shared = child.definitionId is not None and self.runtime.can_edit_definition(
+            client, child
+        )
         rows = [
             _row(
                 "edit",
-                "Edit item",
-                "Edit this contained item's properties.",
+                "Edit shared definition" if shared else "Edit item",
+                "Change authored properties for all items linked to this definition."
+                if shared
+                else "Edit this contained item's properties.",
                 _action("properties", **context),
             )
         ]
@@ -174,13 +179,13 @@ class ItemContents:
                 [
                     _row(
                         "rules",
-                        "Rules",
+                        "Shared rules" if shared else "Rules",
                         "Edit this item's rules.",
                         _action("rules", **context),
                     ),
                     _row(
                         "variables",
-                        "Variables",
+                        "Shared variables" if shared else "Variables",
                         "Edit this item's variables.",
                         _action("variables", **context),
                     ),
@@ -517,8 +522,13 @@ class ItemContents:
             accepted,
             self.runtime._item_updated_actor(client),
             protection=True,
+            editor=client,
         )
-        self.runtime.request_state_save()
+        await self.runtime.publish_authoring(
+            child,
+            shared=child.definitionId is not None
+            and self.runtime.is_definition_field(key),
+        )
         return ItemInteractionResult(
             self._properties(container, child),
             message=feedback or display_value(accepted),

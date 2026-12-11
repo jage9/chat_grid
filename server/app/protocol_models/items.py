@@ -365,7 +365,12 @@ class ItemCopyAuthority(BaseModel):
     authorId: str = Field(min_length=1)
 
 
+ItemCopyMode = Literal["default", "linked", "independent"]
+
+
 class WorldItem(BaseModel):
+    """One live item with effective authored values and server-only instance state."""
+
     id: str
     type: str = Field(min_length=1)
     title: str
@@ -399,6 +404,10 @@ class WorldItem(BaseModel):
     # Server-only: the item a Create item rule copied this one from.
     sourceId: str | None = Field(default=None, exclude=True)
     copyAuthority: ItemCopyAuthority | None = Field(default=None, exclude=True)
+    definitionId: str | None = Field(default=None, exclude=True)
+    definitionRevision: int = Field(default=0, exclude=True)
+    definitionRefs: dict[str, str] = Field(default_factory=dict, exclude=True)
+    copyMode: ItemCopyMode = Field(default="default", exclude=True)
     # Units in this stack (see item_stacks); 1 for an ordinary item.
     quantity: int = Field(default=1, ge=1, le=MAX_QUANTITY)
     stackable: bool = Field(default=False, exclude=True)
@@ -412,6 +421,8 @@ class WorldItem(BaseModel):
 
 
 class PersistedWorldItem(BaseModel):
+    """The decoded item record after resolving its optional authored definition."""
+
     model_config = ConfigDict(extra="ignore")
     id: str
     type: str = Field(min_length=1)
@@ -439,6 +450,9 @@ class PersistedWorldItem(BaseModel):
     protection: ItemProtection | None = None
     sourceId: str | None = None
     copyAuthority: ItemCopyAuthority | None = None
+    definitionId: str | None = Field(default=None, min_length=1)
+    definitionRefs: dict[str, str] | None = None
+    copyMode: ItemCopyMode | None = None
     # Saved only for stacks, so ordinary items keep their saved shape.
     quantity: int | None = Field(default=None, ge=1, le=MAX_QUANTITY)
     stackable: bool | None = None

@@ -10,6 +10,7 @@ from .item_catalog import (
     get_item_global_properties,
 )
 from .item_geometry import ITEM_DIMENSIONS, item_bounds
+from .item_definitions import COPY_MODE_LABELS, editor_rows as definition_rows
 from .protocol_models.items import ItemFieldEdit, WorldItem
 from .property_controls import (
     field_visible as _visible,
@@ -54,6 +55,7 @@ def editor_fields(item: WorldItem) -> list[dict]:
         + _variable_fields(item)
         + rows[at:]
         + stack_rows(item)
+        + definition_rows(item)
         + protection_rows(item)
     )
 
@@ -113,7 +115,15 @@ def display_value(value: Any) -> str:
 def projected_editor_fields(item: WorldItem, display: dict[str, str]) -> list[dict]:
     """Attach canonical display values to the editable field order."""
     return [
-        {**row, "displayValue": display.get(row["id"], display_value(row["value"]))}
+        {
+            **row,
+            "displayValue": display.get(
+                row["id"],
+                COPY_MODE_LABELS[row["value"]]
+                if row["id"] == "copyMode"
+                else display_value(row["value"]),
+            ),
+        }
         for row in editor_fields(item)
     ]
 

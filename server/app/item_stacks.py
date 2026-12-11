@@ -60,6 +60,23 @@ def _footprint(item: WorldItem) -> tuple[int | None, ...]:
 
 def compatible(a: WorldItem, b: WorldItem) -> bool:
     """Whether two different items are interchangeable units of one stack."""
+
+    def authority(item: WorldItem) -> tuple[str, str] | None:
+        grant = item.copyAuthority
+        if grant is None:
+            return None
+        # A root's authority follows that root identity. Fresh stack roots can
+        # merge when both grants have the same issuer; scoped child authority
+        # must continue to point at the same enclosing copied tree.
+        return (
+            ("self", grant.authorId)
+            if grant.rootId == item.id
+            else (
+                grant.rootId,
+                grant.authorId,
+            )
+        )
+
     return (
         a.id != b.id
         and a.stackable
@@ -67,6 +84,8 @@ def compatible(a: WorldItem, b: WorldItem) -> bool:
         and type_stacks(a)
         and (a.type, a.createdBy, a.sourceId, a.title, a.capabilities)
         == (b.type, b.createdBy, b.sourceId, b.title, b.capabilities)
+        and a.definitionId == b.definitionId
+        and authority(a) == authority(b)
         and a.params == b.params
         and a.protection == b.protection
         and a.ruleState == b.ruleState

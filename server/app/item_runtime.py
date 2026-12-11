@@ -27,6 +27,7 @@ from .item_catalog import (
 from .packet_handlers import PacketHandlers
 from .protocol_models import items as item_contracts
 from .item_service import ItemService
+from .item_definitions import ItemDefinition, bind, local_params
 from .item_playback import emit_reference
 from .item_playback_runtime import ItemPlaybackRuntime, PlaybackCallbacks
 from .item_sessions import ItemSessions
@@ -44,7 +45,12 @@ from .item_protection import (
     manages,
     set_lock,
 )
-from .item_editor import inspect_fields, projected_editor_fields, resolve_edit
+from .item_editor import (
+    inspect_fields,
+    projected_editor_fields,
+    resolve_edit,
+    switch_fields,
+)
 from .item_rules.editor import RulesEditor
 from .item_rules.engine import RuleEngine
 
@@ -775,6 +781,12 @@ class ItemRuntime:
 
         def add(action: str) -> None:
             label, tooltip = _ACTION_TEXT[action]
+            if item.definitionId is not None and self.can_edit_definition(client, item):
+                if action == "edit":
+                    label = "Edit shared definition"
+                    tooltip = "Change authored properties for all items linked to this definition."
+                elif action in ("rules", "variables"):
+                    label = f"Shared {label.lower()}"
             openings = {
                 "rules": ItemInteractionAction(id="rules.list", data={"fresh": "1"}),
                 "variables": ItemInteractionAction(
@@ -895,12 +907,16 @@ class ItemRuntime:
                     and "carryable" in item.capabilities
                     and not self._locked(client, item, "handDrop")
                 )
-            elif action == "duplicate":
+            elif action in ("duplicate", "duplicate_linked"):
+                author = client.user_id or client.id
                 allowed = (
                     self.creation_error(client) is None
                     and self._placement_error(client) is None
-                    and self.inventory.copy_error(item, client.user_id or client.id)
-                    is None
+                    and self.inventory.copy_error(item, author) is None
+                    and (
+                        action == "duplicate"
+                        or self.inventory.linked_duplicate_error(item, author) is None
+                    )
                 )
             elif action == "transfer":
                 allowed = allowed and not self._locked(client, item, "transfer")
@@ -949,6 +965,23 @@ class ItemRuntime:
             self._owns_item(client, item)
             and self.client_has_permission(client, f"item.{action}.own")
         )
+
+    def can_edit_definition(self, client: ClientConnection, item: WorldItem) -> bool:
+        """Apply shared authority separately from permission to edit this instance."""
+        if item.definitionId is None:
+            return True
+        definition = self.item_service.definitions[item.definitionId]
+        return self.client_has_permission(client, "item.edit.any") or (
+            definition.ownerId == client.user_id
+            and self.client_has_permission(client, "item.edit.own")
+        )
+
+    def require_definition_editor(
+        self, client: ClientConnection, item: WorldItem
+    ) -> None:
+        """Refuse a definition edit from an account with only instance authority."""
+        if not self.can_edit_definition(client, item):
+            raise ValueError("Detach this item before editing its shared properties.")
 
     def _locked(self, client: ClientConnection, item: WorldItem, lock: Lock) -> bool:
         """Whether the item's protection refuses this client the operation."""
@@ -1062,6 +1095,7 @@ class ItemRuntime:
         packet: ItemDuplicatePacket,
         *,
         reply: Callable[..., Awaitable[None]] | None = None,
+        linked: bool = False,
     ) -> None:
         """Copy a ground or locally held item to the caller's position with fresh runtime state."""
         send_result = reply or self.send_result
@@ -1097,6 +1131,7 @@ class ItemRuntime:
                 if self.client_has_permission(client, "item.rules")
                 else None,
                 author_id=author,
+                linked=linked,
             )
         except ValueError as exc:
             await send_result(client, False, "duplicate", str(exc))
@@ -1108,7 +1143,11 @@ class ItemRuntime:
             client,
             True,
             "duplicate",
-            f"You duplicated {item.title} ({self._item_type_label(item)}) here."
+            (
+                f"You placed a linked copy of {item.title} here."
+                if linked
+                else f"You duplicated {item.title} ({self._item_type_label(item)}) here."
+            )
             + (" Its rules were not copied." if rules_dropped else ""),
             item.id,
         )
@@ -1140,9 +1179,9 @@ class ItemRuntime:
                     ItemRemovePacket(type="item_remove", itemId=item.id)
                 )
 
-    def forget_item(self, item: WorldItem) -> None:
+    def forget_item(self, item: WorldItem, *, prune: bool = True) -> None:
         """Take an item out of world state, without cleanup or publication."""
-        self.item_service.remove_item(item.id)
+        self.item_service.remove_item(item.id, prune=prune)
         self.item_last_use_ms.pop(item.id, None)
 
     @staticmethod
@@ -2427,6 +2466,7 @@ class ItemRuntime:
         actor: tuple[str, str],
         *,
         protection: bool = False,
+        editor: ClientConnection | None = None,
     ) -> tuple[bool, str | None]:
         """Validate and commit one field edit through the item type's own rules.
 
@@ -2436,12 +2476,21 @@ class ItemRuntime:
         Protection locks and Stackable change only when `protection` says the
         caller is a player's own checked edit; rules never may.
         """
-        if key in LOCK_BY_FIELD or key == "stackable":
+        if key in LOCK_BY_FIELD or key in ("stackable", "copyMode"):
             if not protection:
                 raise ValueError("This setting can't be changed here.")
             before = AuthoredSnapshot.capture(current_item)
             if key == "stackable":
                 set_stackable(current_item, value)
+            elif key == "copyMode":
+                if value == "linked":
+                    if current_item.definitionId is None:
+                        self.item_service.attach_definition(
+                            current_item, ItemDefinition.from_item(current_item)
+                        )
+                elif value == "independent":
+                    self.item_service.detach_definition(current_item)
+                current_item.copyMode = value
             else:
                 set_lock(current_item, key, value, actor)
             commit_item_mutation(
@@ -2454,7 +2503,12 @@ class ItemRuntime:
             return False, None
         if key.startswith("var:"):
             before = AuthoredSnapshot.capture(current_item)
-            set_shown_variable(current_item, key.removeprefix("var:"), value)
+            set_shown_variable(
+                current_item,
+                key.removeprefix("var:"),
+                value,
+                starting_value=current_item.definitionId is None,
+            )
             commit_item_mutation(
                 current_item,
                 before,
@@ -2463,6 +2517,13 @@ class ItemRuntime:
                 force_revision=True,
             )
             return False, None
+        if editor is not None:
+            self.require_definition_editor(editor, current_item)
+        elif current_item.definitionId is not None and (
+            type(value) is not bool
+            or key not in {row["id"] for row in switch_fields(current_item)}
+        ):
+            raise ValueError("Only an instance switch can be changed here.")
         update_item = current_item.model_copy(deep=True)
         if key == "title":
             title = str(value).strip()
@@ -2516,6 +2577,9 @@ class ItemRuntime:
                     next_params,
                 )
             update_item.params = next_params
+        if current_item.definitionId is not None and editor is not None:
+            self.commit_definition(current_item, update_item, {key}, actor)
+            return edits_bounds, None
         before = AuthoredSnapshot.capture(current_item)
         current_item.title = update_item.title
         if emit_reference(current_item) != emit_reference(update_item):
@@ -2525,7 +2589,11 @@ class ItemRuntime:
         feedback = (
             committed(current_item, update_item) if committed is not None else None
         )
-        current_item.params = update_item.params
+        if current_item.definitionId is not None:
+            # Rules update this instance's switches without rewriting a definition.
+            current_item.params[key] = update_item.params[key]
+        else:
+            current_item.params = update_item.params
         for field in END_COORDINATES:
             setattr(current_item, field, getattr(update_item, field))
         if current_item.carrierId and edits_bounds:
@@ -2543,6 +2611,102 @@ class ItemRuntime:
             force_revision=True,
         )
         return edits_bounds, feedback
+
+    async def edit_authored_params(
+        self, client: ClientConnection, item: WorldItem, params: dict
+    ) -> None:
+        """Apply Rules, Variables and Effects editor edits through ordinary validators."""
+        self.require_definition_editor(client, item)
+        handler = get_item_type_handler(item.type)
+        candidate = item.model_copy(update={"params": {**item.params, **params}})
+        candidate.params = handler.validate_update(candidate, candidate.params)
+        actor = self._item_updated_actor(client)
+        if item.definitionId is not None:
+            self.commit_definition(item, candidate, set(params), actor)
+        else:
+            before = AuthoredSnapshot.capture(item)
+            old_rules = item.params.get("rules", [])
+            item.params = candidate.params
+            if "rules" in params:
+                self.item_service.refresh_rule_references(item)
+                self.rules_editor.reconcile_rules(item, old_rules)
+            commit_item_mutation(
+                item,
+                before,
+                now_ms=self.item_service.now_ms(),
+                actor=actor,
+                force_revision=True,
+            )
+        await self.publish_authoring(item, shared=item.definitionId is not None)
+
+    def commit_definition(
+        self,
+        item: WorldItem,
+        candidate: WorldItem,
+        fields: set[str],
+        actor: tuple[str, str],
+    ) -> None:
+        """Validate every linked placement before publishing a new shared revision."""
+        service = self.item_service
+        assert item.definitionId is not None
+        previous = service.definitions[item.definitionId]
+        draft = candidate.model_copy(update={"params": dict(candidate.params)})
+        for key in local_params(item, previous).keys() - fields:
+            if key in previous.params:
+                draft.params[key] = previous.params[key]
+        revised = previous.revised(draft, fields)
+        members = service.definition_members[previous.id].values()
+        if revised.offsets != previous.offsets:
+            for member in members:
+                probe = member.model_copy()
+                bind(probe, revised, local=local_params(member, previous))
+                if member.id in self.items and member.carrierId is None:
+                    if not self._item_footprint_in_bounds(probe):
+                        raise ValueError(
+                            "The shared footprint does not fit at every linked item's position."
+                        )
+                else:
+                    validate_item_bounds(probe)
+        service.definitions[previous.id] = revised
+        now = service.now_ms()
+        for member in members:
+            local = local_params(member, previous)
+            if member is item:
+                for key in fields:
+                    if key in previous.params:
+                        local.pop(key, None)
+            old_sound = emit_reference(member)
+            old_rules = member.params.get("rules", [])
+            old_declarations = member.params.get("ruleVariables", [])
+            bind(member, revised, local=local)
+            if old_sound != emit_reference(member):
+                self.playback.remove(member.id)
+                self.clear_playing_metadata(member)
+            if old_rules != member.params.get("rules", []):
+                service.refresh_rule_references(member)
+                self.rules_editor.reconcile_rules(member, old_rules)
+            if old_declarations != member.params.get("ruleVariables", []):
+                self.rules.reconcile_variables(member)
+            member.updatedAt = now
+            member.updatedBy, member.updatedByName = actor
+            member.version += 1
+
+    async def publish_authoring(self, item: WorldItem, *, shared: bool = False) -> None:
+        """Save authoring and publish just the affected live item projections."""
+        self.request_state_save()
+        members = self.item_service.definition_members.get(item.definitionId or "", {})
+        for member in tuple(members.values()) if shared else (item,):
+            if member.id in self.items:
+                await self.broadcast_item(member)
+
+    @staticmethod
+    def is_definition_field(key: str) -> bool:
+        """Whether a properties edit changes authored data shared by linked items."""
+        return (
+            key not in LOCK_BY_FIELD
+            and key not in ("stackable", "copyMode")
+            and not key.startswith("var:")
+        )
 
     async def _handle_update(
         self, client: ClientConnection, packet: ItemUpdatePacket
@@ -2602,6 +2766,7 @@ class ItemRuntime:
                 value,
                 self._item_updated_actor(client),
                 protection=True,
+                editor=client,
             )
         except ValueError as exc:
             await send_result(client, False, "update", str(exc), current_item.id)
@@ -2622,8 +2787,11 @@ class ItemRuntime:
             result_message += f" {feedback}"
             if accepted_field:
                 accepted_field["displayValue"] += f". {feedback}"
-        await self.broadcast_item(update_item)
-        self.request_state_save()
+        await self.publish_authoring(
+            update_item,
+            shared=update_item.definitionId is not None
+            and self.is_definition_field(key),
+        )
         await send_result(
             client,
             True,

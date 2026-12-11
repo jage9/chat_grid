@@ -161,6 +161,33 @@
         "displayValue": "off"
       },
       {
+        "id": "copyMode",
+        "value": "default",
+        "metadata": {
+          "label": "Issued copy mode",
+          "tooltip": "Choose how new copies issued by rules get their authored properties.",
+          "valueType": "list",
+          "options": [
+            {
+              "id": "default",
+              "label": "Default",
+              "tooltip": "Link stackable rewards. Issue other items independently."
+            },
+            {
+              "id": "linked",
+              "label": "Linked",
+              "tooltip": "Use the same authored definition for this source and its new issued copies."
+            },
+            {
+              "id": "independent",
+              "label": "Independent",
+              "tooltip": "Keep this item's own authored properties and make independent issued copies."
+            }
+          ]
+        },
+        "displayValue": "Default"
+      },
+      {
         "id": "lockEdit",
         "value": false,
         "metadata": {
@@ -329,6 +356,33 @@
           "tooltip": "Hold identical copies of this item, such as tickets, as one item with a quantity. Copies merge when picked up, handed or created."
         },
         "displayValue": "off"
+      },
+      {
+        "id": "copyMode",
+        "value": "default",
+        "metadata": {
+          "label": "Issued copy mode",
+          "tooltip": "Choose how new copies issued by rules get their authored properties.",
+          "valueType": "list",
+          "options": [
+            {
+              "id": "default",
+              "label": "Default",
+              "tooltip": "Link stackable rewards. Issue other items independently."
+            },
+            {
+              "id": "linked",
+              "label": "Linked",
+              "tooltip": "Use the same authored definition for this source and its new issued copies."
+            },
+            {
+              "id": "independent",
+              "label": "Independent",
+              "tooltip": "Keep this item's own authored properties and make independent issued copies."
+            }
+          ]
+        },
+        "displayValue": "Default"
       },
       {
         "id": "lockEdit",
@@ -526,6 +580,33 @@
           "tooltip": "Hold identical copies of this item, such as tickets, as one item with a quantity. Copies merge when picked up, handed or created."
         },
         "displayValue": "off"
+      },
+      {
+        "id": "copyMode",
+        "value": "default",
+        "metadata": {
+          "label": "Issued copy mode",
+          "tooltip": "Choose how new copies issued by rules get their authored properties.",
+          "valueType": "list",
+          "options": [
+            {
+              "id": "default",
+              "label": "Default",
+              "tooltip": "Link stackable rewards. Issue other items independently."
+            },
+            {
+              "id": "linked",
+              "label": "Linked",
+              "tooltip": "Use the same authored definition for this source and its new issued copies."
+            },
+            {
+              "id": "independent",
+              "label": "Independent",
+              "tooltip": "Keep this item's own authored properties and make independent issued copies."
+            }
+          ]
+        },
+        "displayValue": "Default"
       },
       {
         "id": "lockEdit",

@@ -27,6 +27,7 @@ from .acoustic_zones import client_acoustic_zone_id
 from .client import ClientConnection
 from .item_geometry import END_COORDINATES, move_item
 from .item_protection import REFUSALS, locked
+from .item_definitions import ItemDefinition, bind, instance_params, local_params
 from .item_rules.model import PRESET_AUTHOR, remap_item_references
 from .item_rules.holdings import MAX_BATCH, matches
 import uuid
@@ -66,6 +67,14 @@ class InventoryPlan:
     notes: list[str] = field(default_factory=list)
     # One cue per committed acquisition, including batches.
     acquisition_recipient: ClientConnection | None = None
+    # Definitions first created by linked copies are installed only at commit.
+    staged_definitions: dict[str, ItemDefinition] = field(default_factory=dict)
+    # Reuse one staged definition for repeated issuance from the same source.
+    source_definitions: dict[str, ItemDefinition] = field(default_factory=dict)
+    # A default-mode source joins the shared definition with its first linked copy.
+    source_bindings: dict[str, tuple[WorldItem, ItemDefinition, dict]] = field(
+        default_factory=dict
+    )
 
     def touch(self, item: WorldItem) -> None:
         """Remember an existing item's state before the plan changes it."""
@@ -86,6 +95,8 @@ class InventoryPlan:
             (item.copyAuthority.rootId, item.copyAuthority.authorId)
             if item.copyAuthority
             else None,
+            item.definitionId,
+            item.definitionRevision,
         )
 
 
@@ -160,6 +171,7 @@ class Inventory:
         item.title = source.title
         item.params = deepcopy(source.params)
         item.protection = deepcopy(source.protection)
+        item.copyMode = source.copyMode
         item.stackable = source.stackable
         item.stock = source.stock
         if contained:
@@ -192,6 +204,56 @@ class Inventory:
         elif not contained and not runtime._item_footprint_in_bounds(item):
             raise ValueError("The item footprint does not fit at this position.")
         return item, rules_dropped
+
+    def linked_duplicate_error(self, source: WorldItem, author_id: str) -> str | None:
+        """Whether `author_id` may create an instance sharing this definition."""
+        administrator = self.runtime.account_may(author_id, "item.edit.any")
+        may_author = self.runtime.account_may(author_id, "item.rules")
+        for node in self._copy_sources(source):
+            if not administrator and self._definition_owner(node) != author_id:
+                return "Only the definition's owner may make linked copies."
+            for rule in node.params.get("rules", []):
+                rule_author = rule.get("authorId")
+                if rule_author == PRESET_AUTHOR:
+                    continue
+                if not may_author:
+                    return "Not authorized to share authored item rules."
+                if not administrator and rule_author != author_id:
+                    return "Only a rule's author or an item administrator may share it."
+        return None
+
+    def _definition_owner(self, source: WorldItem) -> str:
+        if source.definitionId is not None:
+            return self.runtime.item_service.definitions[source.definitionId].ownerId
+        grant = source.copyAuthority
+        if grant is not None and self.issued_copy_allows_source(
+            source, source, grant.authorId
+        ):
+            return grant.authorId
+        return source.createdBy
+
+    def _definition_for(self, plan: InventoryPlan, source: WorldItem) -> ItemDefinition:
+        """Return a live or lazily staged definition for one copy source."""
+        if source.id in plan.source_definitions:
+            return plan.source_definitions[source.id]
+        service = self.runtime.item_service
+        definition = (
+            service.definitions.get(source.definitionId)
+            if source.definitionId is not None
+            else None
+        )
+        if definition is None:
+            definition = ItemDefinition.from_item(source).model_copy(
+                update={"ownerId": self._definition_owner(source)}
+            )
+            plan.staged_definitions[definition.id] = definition
+            plan.source_bindings[source.id] = (
+                source,
+                definition,
+                local_params(source, definition),
+            )
+        plan.source_definitions[source.id] = definition
+        return definition
 
     def _copy_sources(self, source: WorldItem) -> list[WorldItem]:
         """Read a contained subtree in parent-first order, rejecting broken cycles."""
@@ -291,18 +353,25 @@ class Inventory:
         require_ownership: bool = False,
         issued: bool = False,
         origin: WorldItem | None = None,
+        linked: bool = False,
     ) -> tuple[WorldItem, bool]:
-        """Plan one independent subtree with fresh identities and internal references.
+        """Plan a copied subtree with fresh identities and internal references.
 
         Descendants keep authored quantities and stock. Ordinary Duplicate gives
         copies no issuance provenance. Genuine issued copies record each node's
         original identity, while the issued root starts with unlimited stock.
+        `linked` binds copied nodes to shared definitions instead of snapshotting
+        their authored properties independently.
         """
         author = author_id or owner.user_id or owner.id
         if error := self.copy_error(
             source, author, require_ownership=require_ownership, origin=origin
         ):
             raise ValueError(error)
+        if linked and not issued:
+            if error := self.linked_duplicate_error(source, author):
+                raise ValueError(error)
+            plan.checks.append(lambda: self.linked_duplicate_error(source, author))
         sources = self._copy_sources(source)
         limit = self.runtime.host.max_items_per_user
         if self.owned(owner.user_id or owner.id, plan) + len(sources) > limit:
@@ -328,6 +397,11 @@ class Inventory:
             copied.append(item)
             rules_dropped = rules_dropped or dropped
         identifiers = {old.id: new.id for old, new in zip(sources, copied)}
+        canonical_refs: dict[str, str] = dict(identifiers)
+        for original in sources:
+            for reference_id, target_id in original.definitionRefs.items():
+                if target_id in identifiers:
+                    canonical_refs[reference_id] = identifiers[target_id]
         for original, item in zip(sources, copied):
             if issued:
                 authority = original.createdBy
@@ -344,7 +418,12 @@ class Inventory:
                 if parent_id is None:
                     raise ValueError(STALE)
                 item.parentItemId = identifiers[parent_id]
-            remap_item_references(item, identifiers)
+            if linked:
+                definition = self._definition_for(plan, original)
+                item.definitionRefs = canonical_refs
+                bind(item, definition, local=instance_params(item))
+            else:
+                remap_item_references(item, identifiers)
             plan.touch(original)
         expected = tuple(item.id for item in sources)
         plan.checks.append(
@@ -574,10 +653,32 @@ class Inventory:
         # A stackable source issues one stack, joining one the person holds if it can.
         tree_size = len(self._copy_sources(source))
         stacked = tree_size == 1 and source.stackable and type_stacks(source)
+        linked = source.copyMode == "linked" or (
+            source.copyMode == "default" and stacked
+        )
         try:
             probe = self._prepare_copy(
                 source, recipient, here, rule_author=KEEP_RULE_AUTHORS, carried=True
             )[0]
+            if linked:
+                definition = self._definition_for(plan, source)
+                probe.definitionRefs = {source.id: probe.id}
+                probe.definitionRefs.update(
+                    {
+                        reference_id: (
+                            probe.id if target_id == source.id else target_id
+                        )
+                        for reference_id, target_id in source.definitionRefs.items()
+                    }
+                )
+                bind(probe, definition, local=instance_params(probe))
+            previous = source.copyAuthority
+            authority = source.createdBy
+            if previous is not None and self.issued_copy_allows_source(
+                source, source, previous.authorId
+            ):
+                authority = previous.authorId
+            probe.copyAuthority = ItemCopyAuthority(rootId=probe.id, authorId=authority)
             # The same capability pickup checks decides whether copies go to hands.
             to_hands = destination == "inventory" and "carryable" in probe.capabilities
             if stacked and to_hands:
@@ -625,6 +726,7 @@ class Inventory:
                     require_ownership=True,
                     issued=True,
                     origin=origin,
+                    linked=linked,
                 )[0]
                 for index in range(objects)
             ]
@@ -730,7 +832,7 @@ class Inventory:
         """A stack `client` would hold after the plan that `count` of `item` can join."""
         if self.runtime.item_service.children(item.id):
             return None
-        return stack_for(
+        stack = stack_for(
             item,
             [
                 held
@@ -739,6 +841,25 @@ class Inventory:
             ],
             count,
             lambda stack: self.quantity(stack, plan),
+        )
+        if (
+            stack is not None
+            and self._retires_linked_identity(item, count, plan)
+            and (self.runtime.item_service.has_active_reference_to(item.id))
+        ):
+            # Keep this exact identity alive while an authored rule names it.
+            return None
+        return stack
+
+    def _retires_linked_identity(
+        self, item: WorldItem, count: int, plan: InventoryPlan
+    ) -> bool:
+        return (
+            item.definitionId is not None
+            and self.quantity(item, plan) <= count
+            and (
+                item.id in self.items or item.id in self.runtime.item_service.contained
+            )
         )
 
     def plan_merge(
@@ -749,6 +870,16 @@ class Inventory:
             item.id
         ) or self.runtime.item_service.children(stack.id):
             raise ValueError("Empty the item's contents before merging it.")
+        if self._retires_linked_identity(item, count, plan):
+
+            def reference_error() -> str | None:
+                if self.runtime.item_service.has_active_reference_to(item.id):
+                    return "An item used by an active rule cannot be merged away."
+                return None
+
+            if error := reference_error():
+                raise ValueError(error)
+            plan.checks.append(reference_error)
         self._grow(plan, item, -count)
         self._grow(plan, stack, count)
 
@@ -763,8 +894,8 @@ class Inventory:
     ) -> WorldItem:
         """Take `count` units off a stack as a fresh item, held by `carrier` or on the ground.
 
-        The piece keeps the owner, provenance and protection, and counts as one
-        more owned item. Issuance stock and copy authority stay with the original.
+        The piece keeps owner, provenance, protection and definition membership.
+        Issuance stock stays with the original; copy authority follows its root scope.
         """
         if self.runtime.item_service.children(item.id):
             raise ValueError("Empty the item's contents before splitting it.")
@@ -782,12 +913,18 @@ class Inventory:
                 "carrierId": carrier.id if carrier is not None else None,
                 "parentItemId": None,
                 "stock": None,
-                "copyAuthority": None,
                 "version": 1,
                 "createdAt": now,
                 "updatedAt": now,
             },
         )
+        if item.definitionRefs:
+            piece.definitionRefs = {
+                reference_id: piece.id if target_id == item.id else target_id
+                for reference_id, target_id in item.definitionRefs.items()
+            }
+        if piece.copyAuthority is not None and piece.copyAuthority.rootId == item.id:
+            piece.copyAuthority.rootId = piece.id
         move_item(piece, *position)
         self._grow(plan, item, -count)
         plan.added.append(piece)
@@ -1020,8 +1157,23 @@ class Inventory:
             item.updatedAt = now
             changed.append(item)
         removed = [originals[item_id] for item_id in plan.removed]
+        removed_definition_ids = {
+            item.definitionId for item in removed if item.definitionId is not None
+        }
         for item in removed:
-            self.runtime.forget_item(item)
+            self.runtime.forget_item(item, prune=False)
+        service.definitions.update(plan.staged_definitions)
+        for source, definition, local in plan.source_bindings.values():
+            service.attach_definition(source, definition, local=local)
         for item in plan.added:
             self.runtime.item_service.add_item(item)
+        for definition_id in removed_definition_ids:
+            service.prune_definition(definition_id)
+        versioned_ids = {source.id for source, _ in stocked} | set(plan.moves)
+        for source, _, _ in plan.source_bindings.values():
+            if source.id not in versioned_ids:
+                source.updatedAt = now
+                source.version += 1
+                if all(item.id != source.id for item in changed):
+                    changed.append(source)
         return plan.added, changed, removed, moved

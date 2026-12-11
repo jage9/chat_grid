@@ -128,3 +128,4 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "range": {"min": 5, "max": 20, "step": 1},
     },
 }
+INSTANCE_PARAMS = ("stationName", "nowPlaying")

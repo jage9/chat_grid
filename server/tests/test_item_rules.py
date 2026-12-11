@@ -290,11 +290,9 @@ async def test_rule_state_is_saved_but_never_sent(world: World):
     world.transport.clear()
     await use(world, actor, item)
 
-    saved = next(
-        entry
-        for entry in world.server.item_service.dump_state()
-        if entry["id"] == item.id
-    )
+    records = world.server.item_service.dump_state()
+    assert isinstance(records, list)
+    saved = next(entry for entry in records if entry["id"] == item.id)
     assert saved["ruleState"]["vars"] == {"count": 1}
     for packet in world.transport.packets_of_type(actor, ItemUpsertPacket):
         assert "ruleState" not in packet.model_dump_json()

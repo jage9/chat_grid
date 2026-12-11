@@ -23,7 +23,8 @@ if TYPE_CHECKING:
     from .item_runtime import ItemRuntime
 
 PREFIX = "management."
-OPERATIONS = {"delete", "duplicate", "transfer", "hand"}
+DUPLICATE_OPERATIONS = {"duplicate", "duplicate_linked"}
+OPERATIONS = {"delete", "transfer", "hand", *DUPLICATE_OPERATIONS}
 
 
 class ItemManagement:
@@ -183,11 +184,12 @@ class ItemManagement:
                 session_id=state.session_id,
             )
 
-        if state.operation == "duplicate":
+        if state.operation in DUPLICATE_OPERATIONS:
             await self.runtime._handle_duplicate(
                 client,
                 ItemDuplicatePacket(type="item_duplicate", itemId=item.id),
                 reply=reply,
+                linked=state.operation == "duplicate_linked",
             )
         elif state.operation == "delete":
             await self.runtime._handle_delete(
@@ -274,7 +276,7 @@ class ItemManagement:
                     stage="confirm" if operation == "delete" else "targets",
                 )
                 client.item_management = state
-                if operation == "duplicate":
+                if operation in DUPLICATE_OPERATIONS:
                     await self._execute(client, packet, state)
                     return
                 view = (

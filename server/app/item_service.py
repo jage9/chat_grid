@@ -16,6 +16,13 @@ from typing import cast
 from .items.registry import item_datasets
 from .world_dataset import DurableService, ItemDataset, Store
 from .item_catalog import get_item_definition, is_known_item_type
+from .item_definitions import (
+    ItemDefinition,
+    bind,
+    local_params,
+    normalize_definition,
+    validate_local_params,
+)
 from .item_geometry import (
     item_bounds,
     item_occupies_cell,
@@ -24,7 +31,7 @@ from .item_geometry import (
 )
 from .protocol_models.items import PersistedWorldItem, WorldItem
 from .item_type_handlers import get_item_type_handler
-from .item_rules.model import validate_rules, validate_variables
+from .item_rules.model import active_item_references, validate_rules, validate_variables
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
@@ -52,27 +59,117 @@ class MissingItemTypeError(ValueError):
     """A saved item requires a package that is unavailable on this grid."""
 
 
-def parse_item_records(raw: object) -> list[PersistedWorldItem]:
-    """Decode saved records and require their definitions before hydration."""
-    if not isinstance(raw, list):
-        raise ValueError("Item state must be a list.")
-    records = []
-    for entry in raw:
-        record = PersistedWorldItem.model_validate(entry)
-        params = deepcopy(record.params)
-        if "rules" in params or "ruleVariables" in params:
-            params["rules"] = validate_rules(params.get("rules", []))
-            params["ruleVariables"] = validate_variables(
-                params.get("ruleVariables", []), legacy=True
+def _unpack_item_state(raw: object) -> tuple[list, dict[str, ItemDefinition]]:
+    if isinstance(raw, list):
+        return raw, {}
+    if (
+        not isinstance(raw, dict)
+        or set(raw) != {"items", "definitions"}
+        or not isinstance(raw["items"], list)
+        or not isinstance(raw["definitions"], list)
+    ):
+        raise ValueError(
+            "Item state must contain an item list and optional definitions."
+        )
+    definitions: dict[str, ItemDefinition] = {}
+    for entry in raw["definitions"]:
+        definition = ItemDefinition.model_validate(entry)
+        if definition.id in definitions:
+            raise ValueError("Duplicate item definition id.")
+        if not is_known_item_type(definition.type):
+            raise MissingItemTypeError(
+                f"Saved items require the missing item type '{definition.type}'."
             )
-            record = record.model_copy(update={"params": params})
-        records.append(record)
-    for record in records:
+        definitions[definition.id] = definition
+    return raw["items"], definitions
+
+
+def _parse_entries(
+    entries: list, definitions: dict[str, ItemDefinition]
+) -> list[PersistedWorldItem]:
+    records = []
+    for entry in entries:
+        definition_id = entry.get("definitionId") if isinstance(entry, dict) else None
+        if definition_id is not None:
+            definition = (
+                definitions.get(definition_id)
+                if isinstance(definition_id, str)
+                else None
+            )
+            if definition is None:
+                raise ValueError("Linked item refers to a missing definition.")
+            record = PersistedWorldItem.model_validate(
+                {
+                    **entry,
+                    "type": definition.type,
+                    "title": definition.title,
+                    "endX": None,
+                    "endY": None,
+                    "endZ": None,
+                }
+            )
+            if any(
+                not key or not target
+                for key, target in (record.definitionRefs or {}).items()
+            ):
+                raise ValueError("Item definition references are invalid.")
+        else:
+            record = PersistedWorldItem.model_validate(entry)
+            if "rules" in record.params or "ruleVariables" in record.params:
+                params = deepcopy(record.params)
+                params["rules"] = validate_rules(params.get("rules", []))
+                params["ruleVariables"] = validate_variables(
+                    params.get("ruleVariables", []), legacy=True
+                )
+                record = record.model_copy(update={"params": params})
         if not is_known_item_type(record.type):
             raise MissingItemTypeError(
                 f"Saved items require the missing item type '{record.type}'."
             )
+        records.append(record)
     return records
+
+
+def parse_item_records(raw: object) -> list[PersistedWorldItem]:
+    """Decode saved identities and check that their required item types are installed."""
+    return _parse_entries(*_unpack_item_state(raw))
+
+
+class _RuleReferenceIndex:
+    """Count items with an authored reference to each exact target identity."""
+
+    def __init__(self) -> None:
+        self._targets: dict[str, set[str]] = {}
+        self._incoming: dict[str, int] = {}
+
+    def update(self, item: WorldItem, definition: ItemDefinition | None) -> None:
+        if definition is None:
+            targets = active_item_references(item)
+        else:
+            targets = {
+                item.definitionRefs.get(target, target)
+                for target in definition.item_references
+            }
+        self._replace(item.id, targets)
+
+    def remove(self, item_id: str) -> None:
+        self._replace(item_id, set())
+
+    def has_target(self, item_id: str) -> bool:
+        return item_id in self._incoming
+
+    def _replace(self, item_id: str, targets: set[str]) -> None:
+        previous = self._targets.pop(item_id, set())
+        for target in previous - targets:
+            remaining = self._incoming[target] - 1
+            if remaining:
+                self._incoming[target] = remaining
+            else:
+                del self._incoming[target]
+        for target in targets - previous:
+            self._incoming[target] = self._incoming.get(target, 0) + 1
+        if targets:
+            self._targets[item_id] = targets
 
 
 class ItemService:
@@ -95,6 +192,9 @@ class ItemService:
         self._package_data: dict[ItemDataset, DurableService] = {}
         self.items: dict[str, WorldItem] = {}
         self.contained: dict[str, WorldItem] = {}
+        self.definitions: dict[str, ItemDefinition] = {}
+        self.definition_members: dict[str, dict[str, WorldItem]] = {}
+        self._rule_references = _RuleReferenceIndex()
         self.resting_positions: dict[str, tuple[int, int, int]] = {}
         # Items held by accounts that are not connected, out of the live world.
         self.stowed: dict[str, list[WorldItem]] = {}
@@ -172,22 +272,40 @@ class ItemService:
         resting = self.resting_positions.get(item.id)
         # Account-held items return through unstow_items. New live identities and
         # live/contained relocations need no scan of every offline inventory.
-        self._discard_item(item.id, include_stowed=False)
+        self._discard_item(item.id, include_stowed=False, prune=False)
         target = self.contained if item.parentItemId is not None else self.items
         target[item.id] = item
         if item.parentItemId is None and not item.carrierId:
             self.resting_positions[item.id] = (item.x, item.y, item.z)
         elif item.parentItemId is None and resting is not None:
             self.resting_positions[item.id] = resting
+        if item.definitionId:
+            self.definition_members.setdefault(item.definitionId, {})[item.id] = item
+        self.refresh_rule_references(item)
 
-    def remove_item(self, item_id: str) -> None:
+    def remove_item(self, item_id: str, *, prune: bool = True) -> None:
         """Remove an item from any location, refusing to orphan its contents."""
 
         if self.children(item_id):
             raise ValueError("Empty the item's contents before deleting it.")
-        self._discard_item(item_id)
+        self._discard_item(item_id, prune=prune)
+        self._rule_references.remove(item_id)
 
-    def _discard_item(self, item_id: str, *, include_stowed: bool = True) -> None:
+    def _discard_item(
+        self, item_id: str, *, include_stowed: bool = True, prune: bool = True
+    ) -> None:
+        item = (
+            self.find_item(item_id)
+            if include_stowed
+            else self.items.get(item_id) or self.contained.get(item_id)
+        )
+        definition_id = item.definitionId if item is not None else None
+        if definition_id:
+            members = self.definition_members.get(definition_id)
+            if members is not None:
+                members.pop(item_id, None)
+                if not members:
+                    self.definition_members.pop(definition_id, None)
         self.items.pop(item_id, None)
         self.contained.pop(item_id, None)
         if include_stowed:
@@ -198,6 +316,69 @@ class ItemService:
                 else:
                     del self.stowed[holder]
         self.resting_positions.pop(item_id, None)
+        if prune and definition_id:
+            self.prune_definition(definition_id)
+
+    def attach_definition(
+        self,
+        item: WorldItem,
+        definition: ItemDefinition,
+        *,
+        local: dict | None = None,
+    ) -> None:
+        """Bind an item to an authored definition and index its live identity."""
+        previous = item.definitionId
+        bind(item, definition, local=local)
+        if previous and previous != definition.id:
+            members = self.definition_members.get(previous)
+            if members is not None:
+                members.pop(item.id, None)
+                if not members:
+                    self.definition_members.pop(previous, None)
+        self.definitions[definition.id] = definition
+        if self.find_item(item.id) is item:
+            self.definition_members.setdefault(definition.id, {})[item.id] = item
+            self.refresh_rule_references(item)
+        if previous and previous != definition.id:
+            self.prune_definition(previous)
+
+    def detach_definition(self, item: WorldItem) -> None:
+        """Materialize a linked item as an independent snapshot."""
+        definition_id = item.definitionId
+        if not definition_id:
+            return
+        members = self.definition_members.get(definition_id)
+        if members is not None:
+            members.pop(item.id, None)
+            if not members:
+                self.definition_members.pop(definition_id, None)
+        item.params = deepcopy(item.params)
+        item.definitionId = None
+        item.definitionRevision = 0
+        item.copyMode = "independent"
+        item.definitionRefs = {}
+        self.prune_definition(definition_id)
+
+    def prune_definitions(self) -> None:
+        """Discard authored definitions with no current item references."""
+        for definition_id in tuple(self.definitions):
+            self.prune_definition(definition_id)
+
+    def prune_definition(self, definition_id: str) -> None:
+        """Discard one unreferenced authored definition in constant time."""
+        if not self.definition_members.get(definition_id):
+            self.definitions.pop(definition_id, None)
+            self.definition_members.pop(definition_id, None)
+
+    def refresh_rule_references(self, item: WorldItem) -> None:
+        """Update the index after authoring or binding an existing item's rules."""
+        self._rule_references.update(
+            item, self.definitions.get(item.definitionId or "")
+        )
+
+    def has_active_reference_to(self, item_id: str) -> bool:
+        """Whether a rule on any live, contained or offline item names this identity."""
+        return self._rule_references.has_target(item_id)
 
     def children(self, parent_id: str) -> list[WorldItem]:
         """Return direct contents, preserving their insertion order."""
@@ -314,10 +495,13 @@ class ItemService:
     def restore_state(self, raw: object) -> None:
         """Validate and hydrate a complete item dataset before replacing it."""
 
+        entries, definitions = _unpack_item_state(raw)
+        members_by_definition: dict[str, dict[str, WorldItem]] = {}
+        rule_references = _RuleReferenceIndex()
         loaded: dict[str, WorldItem] = {}
         contained: dict[str, WorldItem] = {}
         stowed: dict[str, list[WorldItem]] = {}
-        records = parse_item_records(raw)
+        records = _parse_entries(entries, definitions)
         by_id = {record.id: record for record in records}
         if len(by_id) != len(records):
             raise ValueError("Duplicate item id.")
@@ -360,7 +544,11 @@ class ItemService:
                 capabilities=list(item_def.capabilities),
                 useSound=item_def.use_sound,
                 emitSound=item_def.emit_sound,
-                params=deepcopy({**item_def.default_params, **persisted.params}),
+                params=(
+                    {}
+                    if persisted.definitionId
+                    else deepcopy({**item_def.default_params, **persisted.params})
+                ),
                 carrierId=persisted.carrierId,
                 parentItemId=persisted.parentItemId,
                 stock=persisted.stock,
@@ -368,6 +556,8 @@ class ItemService:
                 protection=persisted.protection,
                 sourceId=persisted.sourceId,
                 copyAuthority=persisted.copyAuthority,
+                copyMode=persisted.copyMode or "default",
+                definitionRefs=persisted.definitionRefs or {},
                 quantity=persisted.quantity or 1,
                 stackable=bool(persisted.stackable),
                 occupiedOffsets=[
@@ -376,10 +566,23 @@ class ItemService:
                 ],
             )
             handler = get_item_type_handler(item.type)
-            if handler.hydrate is not None:
+            if definition_id := persisted.definitionId:
+                definition = definitions[definition_id]
+                if definition_id not in members_by_definition:
+                    definition = normalize_definition(item, definition)
+                    definitions[definition_id] = definition
+                bind(
+                    item,
+                    definition,
+                    local=validate_local_params(item, definition, persisted.params),
+                )
+                members_by_definition.setdefault(definition_id, {})[item.id] = item
+                validate_item_bounds(item)
+            elif handler.hydrate is not None:
                 handler.hydrate(
                     item, MappingProxyType(deepcopy(persisted.params)), self.geometry
                 )
+            rule_references.update(item, definitions.get(item.definitionId or ""))
             if item.parentItemId is not None:
                 contained[item.id] = item
                 continue
@@ -414,50 +617,76 @@ class ItemService:
         self.items = loaded
         self.contained = contained
         self.stowed = stowed
+        self.definitions = {
+            definition_id: definitions[definition_id]
+            for definition_id in members_by_definition
+        }
+        self.definition_members = members_by_definition
+        self._rule_references = rule_references
         self.resting_positions = {
             item.id: (item.x, item.y, item.z) for item in loaded.values()
         }
 
-    def dump_state(self) -> list[dict]:
+    def dump_state(self) -> list[dict] | dict[str, list[dict]]:
         """Encode the durable item dataset shared by live saves and checkpoints."""
 
-        live = [(item, self._holder(item)) for item in self.items.values()]
-        contained = [(item, None) for item in self.contained.values()]
-        offline = [
-            (item, holder) for holder, held in self.stowed.items() for item in held
+        records = [
+            self._saved_record(item, self._holder(item)) for item in self.items.values()
         ]
-        return [
-            PersistedWorldItem(
-                id=item.id,
-                type=item.type,
-                title=item.title,
-                x=item.x,
-                y=item.y,
-                z=item.z,
-                endX=item.endX,
-                endY=item.endY,
-                endZ=item.endZ,
-                createdBy=item.createdBy,
-                createdByName=item.createdByName,
-                updatedBy=item.updatedBy,
-                updatedByName=item.updatedByName,
-                createdAt=item.createdAt,
-                updatedAt=item.updatedAt,
-                version=item.version,
-                params=item.params,
-                carrierId=None if holder else item.carrierId,
-                holderId=holder,
-                parentItemId=item.parentItemId,
-                stock=item.stock,
-                ruleState=item.ruleState or None,
-                protection=item.protection,
-                sourceId=item.sourceId,
-                copyAuthority=item.copyAuthority,
-                quantity=item.quantity if item.quantity > 1 else None,
-                stackable=item.stackable or None,
-            ).model_dump(exclude_none=True)
-            for item, holder in (*live, *contained, *offline)
-        ]
+        records.extend(
+            self._saved_record(item, None) for item in self.contained.values()
+        )
+        records.extend(
+            self._saved_record(item, holder)
+            for holder, held in self.stowed.items()
+            for item in held
+        )
+        if not self.definitions:
+            return records
+        return {
+            "items": records,
+            "definitions": [
+                entry.model_dump(mode="json") for entry in self.definitions.values()
+            ],
+        }
+
+    def _saved_record(self, item: WorldItem, holder: str | None) -> dict:
+        definition = self.definitions[item.definitionId] if item.definitionId else None
+        record = PersistedWorldItem(
+            id=item.id,
+            type=item.type,
+            title=item.title,
+            x=item.x,
+            y=item.y,
+            z=item.z,
+            endX=item.endX if definition is None else None,
+            endY=item.endY if definition is None else None,
+            endZ=item.endZ if definition is None else None,
+            createdBy=item.createdBy,
+            createdByName=item.createdByName,
+            updatedBy=item.updatedBy,
+            updatedByName=item.updatedByName,
+            createdAt=item.createdAt,
+            updatedAt=item.updatedAt,
+            version=item.version,
+            params=local_params(item, definition) if definition else item.params,
+            carrierId=None if holder else item.carrierId,
+            holderId=holder,
+            parentItemId=item.parentItemId,
+            stock=item.stock,
+            ruleState=item.ruleState or None,
+            protection=item.protection,
+            sourceId=item.sourceId,
+            copyAuthority=item.copyAuthority,
+            definitionId=item.definitionId,
+            copyMode=item.copyMode if item.copyMode != "default" else None,
+            definitionRefs=item.definitionRefs or None,
+            quantity=item.quantity if item.quantity > 1 else None,
+            stackable=item.stackable or None,
+        ).model_dump(exclude_none=True)
+        if definition is not None:
+            del record["type"], record["title"]
+        return record
 
     def _holder(self, item: WorldItem) -> str | None:
         """The account a carried item is saved under; None for an item in the world."""
