@@ -928,7 +928,15 @@ function renderChangelog(changelog: ChangelogData): void {
     for (const item of section.items) {
       const li = document.createElement('li');
       if (typeof item === 'string') {
-        li.textContent = item;
+        const match = /\[(.+?)\]\((https:\/\/[^)\s]+)\)/.exec(item);
+        if (match) {
+          const link = document.createElement('a');
+          link.href = match[2];
+          link.textContent = match[1];
+          li.append(item.slice(0, match.index), link, item.slice(match.index + match[0].length));
+        } else {
+          li.textContent = item;
+        }
       } else {
         const profile = document.createElement('a');
         profile.href = `https://github.com/${encodeURIComponent(item.thanks)}`;
