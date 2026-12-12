@@ -10,6 +10,7 @@ import { configureSourceOutputLayers, refreshSourceOutputLayers } from './source
 import { SharedSourceRoutes } from './sharedSourceRoutes';
 import { sourceRegistry } from './sourceRegistry';
 import { AmbianceRuntime } from './ambianceRuntime';
+import { createSpatialUpdates } from './spatialUpdates';
 import { ItemEmitRuntime } from './itemEmitRuntime';
 import { PianoSynth } from './pianoSynth';
 import { RadioStationRuntime } from '../items/types/radio_station/runtime';
@@ -161,6 +162,97 @@ it('releases and restores real package audio with its layer, item and world life
   expect(owners()).toEqual(['station', 'twin']);
   registry.resetWorld();
   expect(owners()).toEqual([]);
+});
+
+it('mixes each newly connected radio once when several share a station', async () => {
+  const { audio, elements } = installMedia();
+  const radios = new Map(Array.from({ length: 16 }, (_, index) => {
+    const radio = item(String(index), 'radio_station', { emitSound: 'https://grid.example/live' });
+    return [radio.id, radio] as const;
+  }));
+  const mixed: string[] = [];
+  const updates = createSpatialUpdates(() => runtime.updateSpatialAudio(radios, listener));
+  Object.assign(audio, { requestSpatialUpdate: updates.request });
+  const runtime = new RadioStationRuntime(audio, spatialConfig, radio => {
+    mixed.push(radio.id);
+    return { gain: 1, lowpassHz: 20000 };
+  });
+  await runtime.sync(radios.values(), listener);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(elements).toHaveLength(1);
+  expect(mixed).toEqual([...radios.keys()]);
+  runtime.cleanupAll();
+});
+
+it.each(['stream', 'recording'] as const)('handles an ended playlist %s while idle', async entryKind => {
+  const { audio, elements } = installMedia();
+  const speaker = item('speaker', 'widget', { emitSound: 'sound:playlist' });
+  speaker.soundPlayback = { kind: 'playlist', entryKind, url: 'https://grid.example/play', sequence: 1, elapsedMs: 0 };
+  const items = new Map([[speaker.id, speaker]]);
+  const updates = createSpatialUpdates(() => runtime.updateSpatialAudio(items, listener));
+  Object.assign(audio, { requestSpatialUpdate: updates.request });
+  const runtime = new ItemEmitRuntime(audio, url => url, spatialConfig);
+  await runtime.sync(items.values(), listener);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(elements[0].play).toHaveBeenCalledOnce();
+  Object.assign(elements[0], { paused: true, ended: true });
+  elements[0].dispatchEvent(new Event('ended'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(elements[0].play).toHaveBeenCalledTimes(entryKind === 'stream' ? 2 : 1);
+  runtime.cleanupAll();
+});
+
+it('keeps paused media paused when a different emitter starts on its timer', async () => {
+  const { audio, elements } = installMedia();
+  const speaker = item('speaker', 'widget', { emitSound: '/music.ogg' });
+  const delayed = item('delayed', 'widget', { emitSound: '/chime.ogg', emitInitialDelay: 1 });
+  const radio = item('radio', 'radio_station', { emitSound: 'https://grid.example/live' });
+  const items = new Map([speaker, delayed, radio].map(entry => [entry.id, entry]));
+  const emitters = new ItemEmitRuntime(audio, url => url, spatialConfig);
+  const radios = new RadioStationRuntime(audio, spatialConfig);
+  const updates = createSpatialUpdates(() => {
+    emitters.updateSpatialAudio(items, listener);
+    radios.updateSpatialAudio(items, listener);
+  });
+  Object.assign(audio, { requestSpatialUpdate: updates.request });
+  await emitters.sync([speaker, delayed], listener);
+  await radios.sync([radio], listener);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(elements.map(media => media.paused)).toEqual([false, true, false]);
+  elements[0].pause();
+  elements[2].pause();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(elements.map(media => media.paused)).toEqual([true, false, true]);
+  emitters.cleanupAll();
+  radios.cleanupAll();
+});
+
+it.each(['widget', 'radio_station'])('retries a failed %s even when movement coincides with failure', async type => {
+  let reject!: (error: Error) => void;
+  const { audio, elements } = installMedia(element => element.play.mockImplementationOnce(
+    () => new Promise<void>((_, fail) => { reject = fail; }),
+  ));
+  const speaker = item('speaker', type, { emitSound: 'https://grid.example/play' });
+  const items = new Map([[speaker.id, speaker]]);
+  const updates = createSpatialUpdates(() => runtime.updateSpatialAudio(items, listener));
+  let moved = false;
+  Object.assign(audio, { requestSpatialUpdate: (delay?: number) => {
+    if (delay && !moved) {
+      moved = true;
+      updates.request();
+    }
+    updates.request(delay);
+  } });
+  const runtime = type === 'radio_station' ? new RadioStationRuntime(audio, spatialConfig)
+    : new ItemEmitRuntime(audio, url => url, spatialConfig);
+  await runtime.sync(items.values(), listener);
+  await vi.advanceTimersByTimeAsync(0);
+  reject(new Error('Playback interrupted'));
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(elements[0].play).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(elements[0].play).toHaveBeenCalledTimes(2);
+  runtime.cleanupAll();
 });
 
 it('retries failed playback locally and ignores an action captured before layer teardown', async () => {
@@ -354,8 +446,9 @@ it('reindexes carried and moved sources and replaces their old admission entries
     await registry.refreshAudio(true);
     expect(Array.from(emitter.mock.lastCall![0], candidate => candidate.id)).toEqual(['carried']);
     expect(owners()).toEqual([]);
+    // A carrier can cross the admission boundary while the listener stays put.
     state.world.upsert('items', { ...carried, x: 1 });
-    await registry.refreshAudio(true);
+    await registry.refreshAudio();
     expect(owners()).toEqual(['carried']);
     state.world.upsert('items', { ...carried, carrierId: null });
     await registry.refreshAudio(true);

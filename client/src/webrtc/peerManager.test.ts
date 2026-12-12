@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConnectionState, RoomEvent, Track, type LocalAudioTrack } from 'livekit-client';
+import { createSpatialUpdates } from '../audio/spatialUpdates';
 import type { AudioEngine } from '../audio/audioEngine';
 import { PeerManager } from './peerManager';
 import { SPATIAL_RAMP_SECONDS } from '../audio/spatial';
@@ -135,6 +136,22 @@ describe('LiveKit voice recovery', () => {
     expect(manager.ensurePeer('speaker', {}).acousticGain).toBe(0.25);
     manager.cleanupAll();
     expect(manager.ensurePeer('speaker', {}).acousticGain).toBe(0);
+  });
+
+  it('finishes closing a voice path between grid packets', async () => {
+    const { manager } = setup();
+    const updates = createSpatialUpdates(() => manager.updateVoiceAcoustics(updates.interpolate));
+    const speaker = manager.ensurePeer('speaker', { userId: 'account' });
+    manager.setVoiceAcoustics([{ id: speaker.id, gain: 1, lowpassHz: 20_000, barriers: [{
+      strength: 0, soundTransmission: .25, occlusionLowpassHz: 800,
+      phase: { id: 1, state: 'closing', elapsedMs: 500, durationMs: 1000 },
+    }] }], []);
+    updates.request();
+    expect(speaker.acousticGain).toBe(.625);
+    await vi.advanceTimersByTimeAsync(550);
+    expect(speaker.acousticGain).toBe(.25);
+    expect(speaker.occlusionLowpassHz).toBeCloseTo(800);
+    manager.cleanupAll();
   });
 
   it('keeps the stream through its spatial fade after the server removes the source', async () => {

@@ -13,7 +13,7 @@ function setup() {
     return handle;
   });
   const canHear = vi.fn(() => true);
-  const runtime = new PeerTravelatorAudio({ startLoop, canHear });
+  const runtime = new PeerTravelatorAudio({ startLoop, canHear, requestSpatialUpdate: vi.fn() });
   return { runtime, startLoop, canHear, handles };
 }
 
@@ -92,6 +92,7 @@ describe('peer travelator audio', () => {
     let finish: (handle: SpatialSampleLoop) => void = () => {};
     const handle = { updateSource: vi.fn(), stop: vi.fn() };
     const runtime = new PeerTravelatorAudio({
+      requestSpatialUpdate: vi.fn(),
       canHear: () => true,
       startLoop: () => new Promise((resolve) => { finish = resolve; }),
     });

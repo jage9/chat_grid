@@ -1,6 +1,7 @@
 import { sourceRegistry } from './sourceRegistry';
 import { describe, expect, it, vi } from 'vitest';
 import { configureSpatialAudio } from './spatial';
+import { createSpatialUpdates } from './spatialUpdates';
 import { travelPosition } from './teleportTransition';
 import type { WorldItem } from '../state/gameState';
 import { isItemEmitPlaybackEligible, ItemEmitRuntime, resolveItemEmitSound } from './itemEmitRuntime';
@@ -123,6 +124,31 @@ describe('generic item emit playback eligibility', () => {
       expect(media.media[0].pause).toHaveBeenCalledOnce();
     } finally {
       media.restore();
+    }
+  });
+
+  it('starts delayed media on time after a listener change without polling', async () => {
+    vi.useFakeTimers();
+    const { media, restore } = installMedia();
+    try {
+      const beacon = item('widget', { emitSound: '/sounds/beacon.ogg', emitInitialDelay: 1 });
+      const items = new Map([[beacon.id, beacon]]);
+      const listener = { x: 1, y: 1, z: 0 };
+      const updates = createSpatialUpdates(() => runtime.updateSpatialAudio(items, listener));
+      const audio = Object.assign(makeAudio(new FakeAudioContext()), { requestSpatialUpdate: updates.request });
+      const runtime = new ItemEmitRuntime(audio, path => path, () => ({ range: 5, directional: false, facingDeg: 0 }));
+      await runtime.sync([beacon], listener);
+      await vi.advanceTimersByTimeAsync(800);
+      listener.x++;
+      updates.request();
+      await vi.advanceTimersByTimeAsync(199);
+      expect(media[0]).toHaveProperty('paused', true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(media[0]).toHaveProperty('paused', false);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      restore();
     }
   });
 

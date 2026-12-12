@@ -141,7 +141,7 @@ export class RadioStationRuntime {
   private generation = 0;
 
   constructor(
-    private readonly audio: Pick<AudioEngine, 'context' | 'ensureContext' | 'getOutputDestinationNode'>,
+    private readonly audio: Pick<AudioEngine, 'context' | 'ensureContext' | 'getOutputDestinationNode' | 'requestSpatialUpdate'>,
     private readonly getSpatialConfig: (item: WorldItem) => RadioSpatialConfig,
     private readonly getAcousticMix: (item: WorldItem) => AcousticMix = () => ({ gain: 1, lowpassHz: 20_000 }),
     private readonly resolveSoundUrl: (sound: string) => string = (sound) => sound,
@@ -220,6 +220,7 @@ export class RadioStationRuntime {
     if (!this.layerEnabled) return;
     const generation = this.generation;
     const validIds = new Set<string>();
+    let added = false;
     for (const item of items) {
       if (item.type !== 'radio_station') continue;
       validIds.add(item.id);
@@ -227,7 +228,10 @@ export class RadioStationRuntime {
         this.cleanup(item.id);
         continue;
       }
+      const previous = this.itemRadioOutputs.get(item.id);
       await this.ensureRuntime(item, generation, isCurrentItem);
+      const current = this.itemRadioOutputs.get(item.id);
+      if (current && current !== previous) added = true;
       if (generation !== this.generation) return;
     }
     for (const id of Array.from(this.itemRadioOutputs.keys())) {
@@ -235,6 +239,7 @@ export class RadioStationRuntime {
         this.cleanup(id);
       }
     }
+    if (added) this.audio.requestSpatialUpdate?.();
   }
 
   updateSpatialAudio(items: ReadonlyMap<string, WorldItem>, playerPosition: { x: number; y: number; z: number }): void {
@@ -282,15 +287,14 @@ export class RadioStationRuntime {
       }) : null;
       const transmittedMix = renderSource(output, audioCtx, mix, acoustic, undefined, sourcePosition);
       const isAudible = transmittedMix !== null && transmittedMix.gain > 0;
+      const retry = this.nextSharedStartAtMs.has(output.sourceKey);
       if (isAudible && !output.wasAudible) {
         this.nextSharedStartAtMs.delete(output.sourceKey);
         this.sharedStartFailureCount.delete(output.sourceKey);
       }
       output.wasAudible = isAudible;
       const shared = this.sharedRadioSources.get(output.sourceKey);
-      if (shared) {
-        this.tryStartSharedPlayback(shared);
-      }
+      if (shared && retry) this.tryStartSharedPlayback(shared);
 
     }
   }
@@ -377,6 +381,7 @@ export class RadioStationRuntime {
     const now = Date.now();
     const retryAt = this.nextSharedStartAtMs.get(shared.sourceKey) ?? 0;
     if (now < retryAt) {
+      this.audio.requestSpatialUpdate?.(retryAt - now);
       return;
     }
     this.pendingSharedStarts.add(shared.sourceKey);
@@ -405,16 +410,14 @@ export class RadioStationRuntime {
       .play()
       .then(() => {
         if (this.sharedStartAttemptIds.get(shared.sourceKey) !== attemptId) return;
+        this.clearSharedStartAttempt(shared.sourceKey);
         this.nextSharedStartAtMs.delete(shared.sourceKey);
         this.sharedStartFailureCount.delete(shared.sourceKey);
       })
       .catch(() => {
         if (this.sharedStartAttemptIds.get(shared.sourceKey) !== attemptId) return;
-        this.recordSharedStartFailure(shared.sourceKey);
-      })
-      .finally(() => {
-        if (this.sharedStartAttemptIds.get(shared.sourceKey) !== attemptId) return;
         this.clearSharedStartAttempt(shared.sourceKey);
+        this.recordSharedStartFailure(shared.sourceKey);
       });
   }
 
@@ -438,13 +441,11 @@ export class RadioStationRuntime {
         }
       }
     }
-    if (failures >= STREAM_PLAY_MAX_RETRIES) {
-      this.sharedStartFailureCount.set(sourceKey, 0);
-      this.nextSharedStartAtMs.set(sourceKey, Date.now() + STREAM_PLAY_RESET_COOLDOWN_MS);
-      return;
-    }
-    this.sharedStartFailureCount.set(sourceKey, failures);
-    this.nextSharedStartAtMs.set(sourceKey, Date.now() + STREAM_PLAY_RETRY_MS);
+    const cooldown = failures >= STREAM_PLAY_MAX_RETRIES;
+    const delay = cooldown ? STREAM_PLAY_RESET_COOLDOWN_MS : STREAM_PLAY_RETRY_MS;
+    this.sharedStartFailureCount.set(sourceKey, cooldown ? 0 : failures);
+    this.nextSharedStartAtMs.set(sourceKey, Date.now() + delay);
+    this.audio.requestSpatialUpdate?.(delay);
   }
 
   private async ensureRuntime(item: WorldItem, generation: number, isCurrentItem: (item: WorldItem) => boolean): Promise<void> {

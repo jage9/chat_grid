@@ -166,8 +166,7 @@ export class AmbianceRuntime {
     this.layerEnabled = true;
 
     // The normal app creates its AudioContext from a user gesture before the
-    // game loop starts. If a reconnect races that setup, wait for the next
-    // frame rather than constructing a graph against a missing context.
+    // session starts. A reconnect can race that setup.
     if (!this.audio.context) {
       this.ensureContext();
       return;
@@ -203,8 +202,10 @@ export class AmbianceRuntime {
             renderSource(output, this.audio.context, null, { gain: 1, lowpassHz: 20_000 }, SPATIAL_TIME_CONSTANT_SECONDS);
             output.silentUntil = now + SPATIAL_TIME_CONSTANT_SECONDS * 6;
           }
-          if (now < output.silentUntil) activeIds.add(region.id);
-          else this.cleanupOutput(region.id);
+          if (this.audio.context.state === 'running' && now < output.silentUntil) {
+            activeIds.add(region.id);
+            this.audio.requestSpatialUpdate?.(Math.max(50, (output.silentUntil - now) * 1000));
+          } else this.cleanupOutput(region.id);
         }
         continue;
       }
@@ -250,6 +251,7 @@ export class AmbianceRuntime {
   private ensureContext(): void {
     if (this.contextSetup) return;
     this.contextSetup = this.audio.ensureContext()
+      .then(() => { if (this.audio.context && this.layerEnabled) this.audio.requestSpatialUpdate?.(); })
       .catch(() => undefined)
       .finally(() => {
         this.contextSetup = null;
@@ -287,13 +289,18 @@ export class AmbianceRuntime {
 
   private canAttemptPlay(url: string): boolean {
     const failure = this.playFailures.get(url);
-    return !failure || (failure.failures < PLAY_MAX_FAILURES && Date.now() >= failure.nextRetryAtMs);
+    if (!failure) return true;
+    if (failure.failures >= PLAY_MAX_FAILURES) return false;
+    const delay = failure.nextRetryAtMs - Date.now();
+    if (delay > 0) this.audio.requestSpatialUpdate?.(delay);
+    return delay <= 0;
   }
 
   private notePlayFailure(url: string): void {
-    const previous = this.playFailures.get(url);
+    const failures = (this.playFailures.get(url)?.failures ?? 0) + 1;
+    if (failures < PLAY_MAX_FAILURES) this.audio.requestSpatialUpdate?.(PLAY_RETRY_DELAY_MS);
     this.playFailures.set(url, {
-      failures: (previous?.failures ?? 0) + 1,
+      failures,
       nextRetryAtMs: Date.now() + PLAY_RETRY_DELAY_MS,
     });
   }

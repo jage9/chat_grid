@@ -7,6 +7,7 @@ import {
 } from './ambianceRuntime';
 import type { AmbianceRegion } from '../state/gameState';
 import { SPATIAL_TIME_CONSTANT_SECONDS } from './spatial';
+import { createSpatialUpdates } from './spatialUpdates';
 
 type FakeParam = {
   value: number;
@@ -32,6 +33,7 @@ function node<T extends object>(extra: T): T & { connect: ReturnType<typeof vi.f
 }
 
 class FakeAudioContext {
+  state = 'running';
   currentTime = 0;
   destination = {};
   readonly gains: Array<ReturnType<typeof node>> = [];
@@ -273,6 +275,31 @@ describe('AmbianceRuntime', () => {
     runtime.update([region()], listener({ x: 8 }), true);
     expect(media[0].pause).toHaveBeenCalledOnce();
     runtime.cleanup();
+  });
+
+  it('retires a distant loop without another wake-up if the audio clock stops mid-fade', async () => {
+    vi.useFakeTimers();
+    const context = new FakeAudioContext();
+    const media = installMedia().media;
+    const audio = makeAudio(context);
+    const runtime = new AmbianceRuntime(audio, () => ({ gain: 1, lowpassHz: 20_000 }));
+    const updates = createSpatialUpdates(() => runtime.update([region()], listener({ x: 8 }), true));
+    Object.assign(audio, { requestSpatialUpdate: updates.request });
+    try {
+      runtime.setTypes([{ id: 'water', title: 'Water', url: '/sounds/water.ogg' }]);
+      runtime.update([region()], listener(), true);
+      updates.request();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(media[0].paused).toBe(false);
+      context.state = 'suspended';
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(media[0].paused).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      updates.cancel();
+      runtime.cleanup();
+      vi.useRealTimers();
+    }
   });
 
   it('allows overlapping regions, applies acoustic gain, and does not restart loops per frame', async () => {

@@ -77,7 +77,7 @@ export function elevatorEmitter(elevator: Elevator, soundUrl: string, role: Emit
 }
 
 type Dependencies = {
-  audio: Pick<AudioEngine, 'context' | 'ensureContext' | 'getOutputDestinationNode'>;
+  audio: Pick<AudioEngine, 'context' | 'ensureContext' | 'getOutputDestinationNode' | 'requestSpatialUpdate'>;
   resolveSoundUrl: (soundPath: string) => string;
   /** The playable URL for a library reference such as `sound:<id>`. */
   librarySoundUrl: (reference: string) => string;
@@ -224,6 +224,7 @@ export class ElevatorAudio {
         scope.defer(() => element.removeEventListener('loadedmetadata', onLoadedMetadata));
         scope.defer(() => element.removeEventListener('canplay', onCanPlay));
         this.cabins.set(id, output);
+        this.deps.audio.requestSpatialUpdate?.();
         scope.defer(() => this.cabins.delete(id));
         ownSourceRenderer(output, () => this.cleanupCabin(id));
         element.load();

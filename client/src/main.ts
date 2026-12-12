@@ -6,6 +6,7 @@ import { createAudioLayerPreferences } from './audio/audioLayerPreferences';
 import { configureSourceEnvironments, type EnvironmentSelection } from './audio/environmentGraph';
 import { EnvironmentProfiles } from './audio/environmentProfiles';
 import { voiceAudioId } from './audio/worldAudioIdentity';
+import { createSpatialUpdates } from './audio/spatialUpdates';
 import { WorldAcousticStore } from './audio/worldAcoustics';
 import './styles.css';
 import { closeItemSessionUi } from './input/itemSessionLifecycle';
@@ -332,7 +333,9 @@ const state = createInitialState();
 const ui = state.ui;
 const setReplaceTextOnNextType = (value: boolean) => { ui.replaceTextOnNextType = value; };
 const renderer = new CanvasRenderer(dom.canvas);
-const audio = new AudioEngine();
+const spatialUpdates = createSpatialUpdates(updateSpatialAudio);
+state.world.subscribe(() => { if (state.session.running) spatialUpdates.request(); });
+const audio = new AudioEngine(spatialUpdates.request);
 const settings = new SettingsStore();
 const voiceMutes = new VoiceMutePreferences(settings);
 let worldGridSize = GRID_SIZE;
@@ -340,7 +343,7 @@ let movementTickMs = MOVE_COOLDOWN_MS;
 let movementPolicy: MovementPolicy | null = null;
 let activeGridName = DEFAULT_GRID_NAME;
 let receivedGridBranding = false;
-const worldAcousticStore = new WorldAcousticStore();
+const worldAcousticStore = new WorldAcousticStore(undefined, spatialUpdates.interpolate);
 const environmentProfiles = new EnvironmentProfiles();
 const voiceEnvironmentIds = new Map<string, EnvironmentSelection>();
 configureSourceEnvironments((source, position) => {
@@ -382,6 +385,7 @@ const worldAudio = new WorldAudioRouter(
   },
 );
 const peerTravelatorAudio = new PeerTravelatorAudio({
+  requestSpatialUpdate: spatialUpdates.request,
   startLoop: (source, listener) => audio.startLoopingSpatialSample(TRAVELATOR_SOUNDS.slide, source, listener, WORLD_FOOTSTEP_GAIN),
   canHear: (source, listener) => resolveWorldAcousticMix(source, listener).gain > 0,
 });
@@ -1086,6 +1090,7 @@ async function applyAudioLayerState(layers: Readonly<AudioLayerState>, isCurrent
 }
 
 function refreshAudioSubscriptions(force = false): Promise<void> {
+  spatialUpdates.request();
   const elevators = state.session.running ? elevatorAudio.sync(currentListener()) : Promise.resolve();
   return Promise.all([itemBehaviorRegistry.refreshAudio(force), elevators]).then(() => {});
 }
@@ -1095,6 +1100,7 @@ function toggleAudioLayer(layer: keyof AudioLayerState): void {
   const enabled = audioLayerPreferences.toggle(layer);
   if (layer === 'world' && !enabled) { worldAudio.cleanup(); audio.cleanupLocalWorldSamples(); }
   if (layer !== 'navigation') {
+    spatialUpdates.request();
     refreshSourceOutputLayers();
     void audioLayerPreferences.apply().catch(error => console.error('Could not apply audio layers.', error));
   }
@@ -1348,30 +1354,30 @@ function currentListener(): SpatialAudioPosition {
     : state.player.snapshot;
 }
 
-
-/** Main animation/update loop for movement, spatial audio, and rendering. */
-function gameLoop(): void {
-  mobileControls?.sync();
-  if (!state.session.running) {
-    travelatorPresentation.cleanup();
-    peerTravelatorAudio.cleanup();
-    return;
-  }
-
+/** Resolve one listener pose for all playback, even when drawing is suspended. */
+function updateSpatialAudio(): void {
+  if (!state.session.running) return;
   const canRideTravelator = !activeTeleport && !teleportTransition.isActive() && !state.player.elevatorId;
   if (!canRideTravelator) travelatorPresentation.cleanup();
   if (canRideTravelator) travelatorPresentation.observe(audioLayerPreferences.isEnabled('world'));
-  handleMovement();
+  if (activeTeleport && performance.now() < activeTeleport.startedAtMs + activeTeleport.durationMs) spatialUpdates.interpolate();
   const listenerPosition = currentListener();
   void itemBehaviorRegistry.refreshAudio(false, listenerPosition);
   peerTravelatorAudio.update(state.world.peers.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
-  peerManager.updateVoiceAcoustics();
+  peerManager.updateVoiceAcoustics(spatialUpdates.interpolate);
   audio.setListenerFacing(state.player.facingDeg);
   ambianceRuntime.update(state.world.ambiances.values(), listenerPosition, audioLayerPreferences.isEnabled('world'), teleportAudioPreparation(),
     activeTeleport || teleportTransition.isActive() ? null : worldAcousticStore.listenerPosition);
   audio.updateSpatialAudio(peerManager.getPeers(), listenerPosition);
   audio.updateSpatialSamples(listenerPosition);
-  renderer.draw(state, activeTeleport ? { ...state.player.snapshot, ...listenerPosition } : state.player.snapshot);
+}
+
+/** Only input and drawing run on visual frames. */
+function gameLoop(): void {
+  mobileControls?.sync();
+  if (!state.session.running) return;
+  handleMovement();
+  renderer.draw(state, activeTeleport ? { ...state.player.snapshot, ...currentListener() } : state.player.snapshot);
   requestAnimationFrame(gameLoop);
 }
 
@@ -1586,6 +1592,7 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
       voiceMutes.clearSession();
     },
     cleanupWorldAudio: () => {
+      spatialUpdates.cancel();
       itemBehaviorRegistry.resetWorld();
       worldAudio.cleanup();
       travelatorPresentation.cleanup();
@@ -1697,6 +1704,7 @@ const onAppMessage = createOnMessageHandler({
     if (text) updateStatus(text);
   },
   handleLocalPosition: (position) => {
+    spatialUpdates.request();
     if (!activeTeleport || (position.x === activeTeleport.origin.x && position.y === activeTeleport.origin.y && position.z === activeTeleport.origin.z)) return;
     activeTeleport = null;
     stopTeleportLoopAudio();
@@ -1720,11 +1728,15 @@ const onAppMessage = createOnMessageHandler({
   },
   setMovementPolicy: value => { movementPolicy = value; },
   handleWorldSoundInterest: message => worldAudio.interestResult(message.playbackId, message.accepted),
-  setWorldAcoustics: message => worldAcousticStore.apply(message),
+  setWorldAcoustics: message => {
+    worldAcousticStore.apply(message);
+    spatialUpdates.request();
+  },
   setVoiceAcoustics: message => {
     voiceEnvironmentIds.clear();
     for (const source of message.sources) voiceEnvironmentIds.set(voiceAudioId(source.id), source);
     peerManager.setVoiceAcoustics(message.sources, message.allowedListenerIds);
+    spatialUpdates.request();
   },
   setConnecting: (value) => {
     mediaSession.setConnecting(value);
@@ -1791,6 +1803,7 @@ const onAppMessage = createOnMessageHandler({
   handleCheckpointResult: (message) => worldBuilderController.handleCheckpointResult(message),
   handlePeerTeleport: () => {},
   handleWorldRestored: () => {
+    spatialUpdates.cancel();
     audio.cleanupLocalWorldAudio();
     worldAudio.cleanup();
     worldAcousticStore.clear();
@@ -2417,6 +2430,7 @@ function getAvailableCommandPaletteEntriesForMode(mode: GameMode, peerId = selec
       toggleMute: (peer) => {
         voiceMutes.toggleMute(peer);
         peerManager.refreshVoiceMutes();
+        spatialUpdates.request();
       },
       announce: updateStatus,
       sendPrivateMessage: openPrivateChat,

@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { login, register, status, watch, test } from './grid';
+import { login, position, register, status, walkTo, watch, test } from './grid';
 import { startReceiver, type Packet } from './voice';
 import { adminRolesListSchema } from '../src/network/protocol';
 
@@ -72,6 +72,57 @@ async function setVoiceSend(receiver: Receiver, role: string, enabled: boolean) 
 }
 
 const latest = (packets: Packet[]) => packets.at(-1) as { allowedListenerIds: string[]; sources: { id: string; gain: number; lowpassHz: number }[] } | undefined;
+
+test('a new voice starts and follows the speaker without animation frames', async ({ browser }) => {
+  const listener = await browser.newPage();
+  const speaker = await browser.newPage();
+  const receiving = await watch(listener);
+  const sending = await watch(speaker);
+  await listener.addInitScript(() => {
+    // Exclude the speaker's footsteps. Measure the fake microphone tone at the speakers.
+    localStorage.setItem('chatGridAudioLayers', JSON.stringify({ world: false }));
+    AudioNode.prototype.connect = new Proxy(AudioNode.prototype.connect, {
+      apply(connect, node, args) {
+        if (args[0] instanceof AudioDestinationNode && node instanceof GainNode) {
+          const split = node.context.createChannelSplitter(2);
+          node.connect(split);
+          const channels = [0, 1].map(index => {
+            const meter = node.context.createAnalyser();
+            meter.smoothingTimeConstant = 0;
+            split.connect(meter, index);
+            const bins = new Float32Array(meter.frequencyBinCount);
+            return () => {
+              meter.getFloatFrequencyData(bins);
+              return bins[Math.round(440 * meter.fftSize / node.context.sampleRate)];
+            };
+          });
+          Object.assign(window, { tone: () => channels.map(read => read()) });
+        }
+        return Reflect.apply(connect, node, args);
+      },
+    });
+  });
+  await register(listener, 'stilllistener');
+  await listener.evaluate(() => new Promise<void>(resolve => {
+    requestAnimationFrame(() => resolve());
+    window.requestAnimationFrame = () => 0;
+  }));
+  await register(speaker, 'walkingspeaker');
+  await expect.poll(() => listener.evaluate(() => Array.from(document.querySelectorAll('audio'))
+    .some(element => element.srcObject instanceof MediaStream)), { timeout: 10_000 }).toBe(true);
+  const tone = () => listener.evaluate(() => (window as unknown as { tone(): number[] }).tone());
+  await expect.poll(async () => Math.min(...await tone()), { timeout: 10_000 }).toBeGreaterThan(-40);
+  const { x, y } = position(receiving);
+  await walkTo(speaker, sending, { x: x + 3, y });
+  const id = sending.received('welcome').at(-1)!.id;
+  await expect.poll(() => receiving.received('update_position').filter(p => p.id === id).at(-1)?.x).toBe(x + 3);
+  await expect.poll(async () => {
+    const [left, right] = await tone();
+    return right > -50 ? right - left : 0;
+  }).toBeGreaterThan(6);
+  expect(receiving.errors).toEqual([]);
+  expect(sending.errors).toEqual([]);
+});
 
 test('grid range, walls, permissions and sessions decide what LiveKit forwards', async ({ browser }) => {
   const speaker = `speaker${Date.now() % 1_000_000}`;
