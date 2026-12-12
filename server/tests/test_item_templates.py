@@ -2186,6 +2186,18 @@ async def test_playlists_follow_each_sound_field_in_the_cases_a_library_can_hold
         empty=SoundResource(
             id="empty", name="Empty link", kind="playlist", source="link", url=list_url
         ),
+        radio=SoundResource(
+            id="radio",
+            name="Radio list",
+            kind="playlist",
+            source="link",
+            url=list_url,
+            entries=[
+                PlaylistEntry(
+                    title="Live", url="https://example.org/live", kind="stream"
+                )
+            ],
+        ),
         twin=SoundResource(
             id="twin",
             name="Twin",
@@ -2205,11 +2217,19 @@ async def test_playlists_follow_each_sound_field_in_the_cases_a_library_can_hold
     library.save_playlist(None, "Mixed", ["song", "station"])
     library.save_playlist(None, "Twin", ["song"])
 
-    async def described(name: str) -> str:
+    def template(name: str) -> str:
         sound = {"name": name, "kind": "playlist"}
         params = {"emitSound": sound, "useSound": sound}
-        text = json.dumps({**EXPECTED_SCORE_GAME, "params": params})
-        return (await preview(world, user, text))["message"]
+        return json.dumps({**EXPECTED_SCORE_GAME, "params": params})
+
+    async def described(name: str) -> str:
+        return (await preview(world, user, template(name)))["message"]
+
+    async def placed_sounds(name: str) -> list[str]:
+        placed = await place(world, user, template(name))
+        assert placed["ok"], placed
+        item = world.server.items[placed["itemId"]]
+        return [item.params["emitSound"], item.params["useSound"]]
 
     def left_out(field: str, name: str) -> str:
         return (
@@ -2225,6 +2245,12 @@ async def test_playlists_follow_each_sound_field_in_the_cases_a_library_can_hold
     empty = await described("Empty link")
     assert left_out("Emitted sound", "Empty link") in empty
     assert left_out("Use sound", "Empty link") in empty
+    assert await placed_sounds("Empty link") == ["", ""]
+    # A station can be emitted, but a use sound needs a finite recording.
+    radio = await described("Radio list")
+    assert "Emitted sound will use the local playlist Radio list." in radio
+    assert left_out("Use sound", "Radio list") in radio
+    assert await placed_sounds("Radio list") == ["sound:radio", ""]
     # Two playlists share the name Twin, one built here and one linked.
     twin = await described("Twin")
     assert left_out("Emitted sound", "Twin") in twin

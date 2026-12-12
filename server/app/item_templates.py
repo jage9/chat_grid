@@ -786,22 +786,17 @@ def _map_sounds(
         reference = matches.get((name, kind))
         if reference:
             try:
-                # The check the item and rule editors make when a builder
-                # picks this sound: a one-shot field takes a recording or a
-                # playlist with a usable recording.
-                library.validate_reference(
-                    reference, continuous=continuous, allow_playlist=True
-                )
+                # The library's own checks: a one-shot field takes a recording or
+                # a playlist with a usable recording, and a continuous field any
+                # source that has playable entries.
+                if continuous:
+                    library.validate_ambiance(reference)
+                else:
+                    library.validate_reference(
+                        reference, continuous=False, allow_playlist=True
+                    )
             except ValueError:
                 reference = None
-        if (
-            reference
-            and (local := library.find(reference[6:]))
-            and local.kind == "playlist"
-            and not library.playlist_entries(local)
-        ):
-            # A playlist, built here or linked, plays nothing with no entries left.
-            reference = None
         values[key] = reference or ""
         spoken_name = _excerpt(name)
         if len(notices) >= MAX_PREVIEW_SOUNDS:
