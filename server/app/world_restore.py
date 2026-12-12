@@ -44,9 +44,9 @@ def public_world(server: SignalingServer) -> PublicWorld:
             for value in server.incline_service.inclines.values()
         ],
         elevators=[
-            with_list_entry(server.elevator_runtime.public(value)).model_dump(
-                exclude_none=True
-            )
+            with_list_entry(
+                server.world_playlists.elevator(server.elevator_runtime.public(value))
+            ).model_dump(exclude_none=True)
             for value in server.elevator_service.elevators.values()
         ],
         items=[
@@ -62,7 +62,9 @@ def public_world(server: SignalingServer) -> PublicWorld:
             for region in server.region_service.regions.values()
         ],
         ambiances=[
-            with_list_entry(entry).model_dump(exclude_none=True)
+            with_list_entry(server.world_playlists.ambiance(entry)).model_dump(
+                exclude_none=True
+            )
             for entry in server.ambiance_service.ambiances.values()
         ],
     )
@@ -86,6 +88,7 @@ async def reconcile_world_restore(
     with `incline_landings`, so a rider never stays mid-flight on a replaced incline.
     """
     server.runtime_events.begin_restore()
+    server.world_playlists.clear()
     items_running = server.item_runtime.running
     doors_running = server.door_runtime.running
     previous_riders = {

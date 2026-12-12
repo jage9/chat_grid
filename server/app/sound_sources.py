@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from http.client import HTTPException
+from http.client import HTTPException, HTTPResponse
+from io import BytesIO
+from time import monotonic
 from ipaddress import ip_address
 import math
 from pathlib import Path
@@ -31,6 +33,57 @@ UPLOAD_AUDIO_TYPES = {
     "OggVorbis": "audio/ogg",
     "WAVE": "audio/wav",
 }
+
+
+RECORDING_INSPECTION_MAX_BYTES = 25_000_000
+RECORDING_INSPECTION_TIMEOUT_S = 8.0
+
+
+def read_until(response: HTTPResponse, count: int, deadline: float) -> bytes:
+    """Bound both byte count and elapsed time for upstream audio reads."""
+
+    result = bytearray()
+    while len(result) < count:
+        if monotonic() >= deadline:
+            raise TimeoutError("Audio source read timed out.")
+        chunk = response.read1(min(65_536, count - len(result)))
+        if not chunk:
+            break
+        result.extend(chunk)
+    return bytes(result)
+
+
+def recording_duration(url: str) -> float | None:
+    """Measure a bounded recording without retaining its bytes or trusting a listener."""
+
+    deadline = monotonic() + RECORDING_INSPECTION_TIMEOUT_S
+    try:
+        with open_validated_public_url(url, timeout=3) as (
+            _,
+            response,
+        ):
+            if response.status != 200:
+                return None
+            advertised_length = response.headers.get("Content-Length", "")
+            if (
+                advertised_length.isdecimal()
+                and int(advertised_length) > RECORDING_INSPECTION_MAX_BYTES
+            ):
+                return None
+            data = read_until(response, RECORDING_INSPECTION_MAX_BYTES + 1, deadline)
+            if len(data) > RECORDING_INSPECTION_MAX_BYTES:
+                return None
+            if advertised_length.isdecimal() and len(data) != int(advertised_length):
+                return None
+        recording = audio_file(BytesIO(data))
+        duration = (
+            float(getattr(recording.info, "length", 0))
+            if recording is not None
+            else 0.0
+        )
+        return duration if math.isfinite(duration) and 0 < duration <= 86400 else None
+    except (OSError, ValueError, MutagenError, EOFError, HTTPException):
+        return None
 
 
 class SoundSourceError(ValueError):

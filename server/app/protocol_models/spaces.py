@@ -13,7 +13,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from .audio import EffectStage, ElevatorAcousticPhase
+from .audio import EffectStage, ElevatorAcousticPhase, ItemSoundPlayback
 from ..spatial_volumes import Bounds
 from .common import (
     Action,
@@ -165,6 +165,7 @@ class AmbianceRegion(RegionVolume):
     id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=100)
     soundId: str = Field(min_length=1, max_length=128)
+    soundPlayback: ItemSoundPlayback | None = None
     volume: StrictInt = Field(default=25, ge=0, le=100)
     fadeDistance: FiniteFloat = Field(default=5.0, ge=0.0, le=100.0)
     effects: list[EffectStage] = Field(default_factory=list, max_length=12)
@@ -276,6 +277,8 @@ class Elevator(BaseModel):
     landingStopId: str
     doorOpenSeconds: FiniteFloat = Field(default=5, ge=0, le=300)
     speed: FiniteFloat = Field(default=10, ge=0.1, le=1000)
+    soundPlayback: ItemSoundPlayback | None = None
+    outsideSoundPlayback: ItemSoundPlayback | None = None
     emitSound: str = Field(default="", max_length=2048)
     emitVolume: StrictInt = Field(default=100, ge=0, le=100)
     emitRange: StrictInt = Field(default=15, ge=1, le=20)

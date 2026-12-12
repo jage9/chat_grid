@@ -7,6 +7,7 @@ import { ambianceAudioId } from './worldAudioIdentity';
 import { hearingRadius, type AmbianceRegion, type AmbianceType } from '../state/gameState';
 import { normalizeAcousticMix, type AcousticMix } from './acoustics';
 import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime } from './effects';
+import { playbackSourceKey, seekToPlaylistPlayhead } from './itemSoundSource';
 import { freshRadioPlaybackUrl } from './mediaUrl';
 import { AudioEngine, type SpatialAudioPosition } from './audioEngine';
 import { nearestVolumePoint } from '../state/volumeGeometry';
@@ -84,6 +85,7 @@ function isAmbianceAudibleAt(region: AmbianceRegion, listener: SpatialAudioPosit
 }
 
 type SharedMediaSource = {
+  releasePlayhead: () => void;
   adapter: MediaAdapter;
   url: string;
   element: HTMLAudioElement;
@@ -134,6 +136,7 @@ export class AmbianceRuntime {
     private readonly audio: AudioEngine,
     private readonly getAcousticMix: (source: SpatialAudioPosition, listener: SpatialAudioPosition) => AcousticMix,
     private readonly resolveType: (reference: string) => PlayableAmbiance | undefined = () => undefined,
+    private readonly resolveUrl: (url: string) => string = url => url,
   ) {}
 
   soundType(reference: string): PlayableAmbiance | undefined {
@@ -174,7 +177,10 @@ export class AmbianceRuntime {
     const activeIds = new Set<string>();
     for (const region of ambiances) {
       if (!region || typeof region.id !== 'string') continue;
-      const type = this.soundType(region.soundId);
+      const track = region.soundPlayback;
+      const type: PlayableAmbiance | undefined = track
+        ? (track.url ? { id: region.soundId, title: track.entryName ?? region.name, url: this.resolveUrl(track.url), kind: track.entryKind ?? 'recording' } : undefined)
+        : this.soundType(region.soundId);
       const prepared = preparation?.ids.has(ambianceAudioId(region.id)) ?? false;
       if (type && prepared && !isAmbianceAudibleAt(region, listener)) {
         // Start a prepared destination or route region silently; spatial mixing takes over on approach.
@@ -225,7 +231,7 @@ export class AmbianceRuntime {
 
   private ensureOutput(region: AmbianceRegion, type: PlayableAmbiance): AmbianceOutput | undefined {
     let output = this.outputs.get(region.id);
-    if (output && (output.soundId !== region.soundId || output.url !== type.url)) {
+    if (output && (output.soundId !== region.soundId || output.url !== playbackSourceKey(region, type.url))) {
       this.cleanupOutput(region.id);
       output = undefined;
     }
@@ -282,6 +288,7 @@ export class AmbianceRuntime {
     this.mediaSources.delete(url);
     media.playPending = false;
     media.started = false;
+    media.releasePlayhead();
     media.adapter.dispose();
   }
 
@@ -316,13 +323,15 @@ export class AmbianceRuntime {
           id: sourceId, ownerId: region.id, assetId: type.url, timelineId: type.url, acousticAnchorId: ambianceAudioId(region.id), layer: 'world',
         });
         scope.defer(() => disconnectSourceRenderer(renderer));
-        let media = this.mediaSources.get(type.url);
+        const key = playbackSourceKey(region, type.url);
+        let media = this.mediaSources.get(key);
         if (!media) {
-          const adapter = createMediaAdapter(context, type.kind === 'stream' ? freshRadioPlaybackUrl(type.url) : type.url, { loop: type.kind !== 'stream', reset: true });
+          const adapter = createMediaAdapter(context, type.kind === 'stream' ? freshRadioPlaybackUrl(type.url) : type.url, { loop: !region.soundPlayback && type.kind !== 'stream', reset: true });
           const { element, source } = adapter;
-          media = { adapter, url: type.url, element, source, references: 0, playPending: false, started: false };
-          this.mediaSources.set(type.url, media);
-          scope.defer(() => this.releaseMediaSource(type.url));
+          const releasePlayhead = seekToPlaylistPlayhead(element, region);
+          media = { adapter, releasePlayhead, url: key, element, source, references: 0, playPending: false, started: false };
+          this.mediaSources.set(key, media);
+          scope.defer(() => this.releaseMediaSource(key));
         }
         const effectInput = scope.node(context.createGain());
         scope.connect(media.source, effectInput);
@@ -332,7 +341,7 @@ export class AmbianceRuntime {
         const effectKey = JSON.stringify(stages);
         media.references += 1;
         scope.commit();
-        return { ...renderer, soundId: region.soundId, url: type.url, media, effectInput, effectRuntime, effectKey };
+        return { ...renderer, soundId: region.soundId, url: key, media, effectInput, effectRuntime, effectKey };
       });
     } catch (error) {
       audioDiagnostics.report({ sourceId, resource: type.url, kind: 'playback', detail: String(error) });
@@ -402,7 +411,7 @@ export class AmbianceRuntime {
     // Keep resolveSpatialMix's shared direction/pan, but replace its shaped
     // distance gain with the volume's squared falloff.
     const mix = baseMix
-      ? { ...baseMix, gain: resolution.volume * resolution.falloff * (this.soundType(region.soundId)?.volume ?? 100) / 100 }
+      ? { ...baseMix, gain: resolution.volume * resolution.falloff * (region.soundPlayback?.gain ?? (this.soundType(region.soundId)?.volume ?? 100) / 100) }
       : null;
     renderSource(output, audioCtx, mix, acoustic, undefined, resolution.source);
   }

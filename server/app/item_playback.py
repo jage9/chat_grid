@@ -91,29 +91,48 @@ class ItemPlayback:
                 return ItemSoundPlayback(kind="recording")
             return None
 
-        enabled = item.params.get("enabled") is not False
-        state = self._states.get(item.id)
+        return self.playlist_source(
+            item.id,
+            resource.id,
+            entries,
+            now,
+            enabled=item.params.get("enabled") is not False,
+            repeat="off" if item.type == "radio_station" else "all",
+        )
+
+    def playlist_source(
+        self,
+        key: str,
+        resource_id: str,
+        entries: list[PlaylistEntry],
+        now: int,
+        *,
+        enabled: bool = True,
+        repeat: RepeatMode = "all",
+    ) -> ItemSoundPlayback:
+        """Project an independent ordered selection for an item or world sound field."""
+        state = self._states.get(key)
         if (
             state is None
-            or state.resource_id != resource.id
+            or state.resource_id != resource_id
             or state.entries != entries
         ):
             state = Playlist(
-                resource_id=resource.id,
+                resource_id=resource_id,
                 entries=entries,
                 order=list(range(len(entries))),
-                repeat="off" if item.type == "radio_station" else "all",
+                repeat=repeat,
                 started_at=now,
                 sequence=next(self._sequences),
                 action_revision=next(self._sequences),
                 active=enabled,
             )
-            self._states[item.id] = state
+            self._states[key] = state
         elif state.active != enabled:
             state.active = enabled
             self._restart(state, now)
         entry = entries[state.index]
-        gain = self.library.gain(reference)
+        gain = self.library.gain(f"sound:{resource_id}")
         if entry.gain is not None:
             gain = (1 if gain is None else gain) * entry.gain
         return ItemSoundPlayback(
@@ -173,17 +192,23 @@ class ItemPlayback:
     def advance_if_due(self, item: WorldItem, now: int) -> bool:
         """Advance an authored finite track when its server clock expires."""
 
-        source = self.source(item, now)
+        self.source(item, now)
+        state = self._states.get(item.id)
+        return state is not None and self.advance_playlist(state, now)
+
+    def advance_playlist(self, state: Playlist, now: int) -> bool:
+        """Advance an active finite selection at the end of the recording."""
+        entry = state.entries[state.index]
+        duration = state.verified_durations.get(state.index, entry.duration)
         if (
-            source is None
-            or source.kind != "playlist"
-            or not source.url
-            or source.entryKind != "recording"
-            or not source.duration
-            or source.elapsedMs < source.duration * 1000
+            not state.active
+            or state.finished
+            or entry.kind != "recording"
+            or not duration
+            or now - state.started_at < duration * 1000
         ):
             return False
-        self._advance(self._states[item.id], now)
+        self._advance(state, now)
         return True
 
     def verify_duration(

@@ -629,9 +629,8 @@ async def test_elevator_sound_is_a_playable_library_sound_and_follows_replace_al
             expectedRevision=revision(current(world, elevator)),
         )
 
-    refused = await choose_sound(playlist(world))
-    assert not refused.ok
-    assert refused.message == "Choose a recording or live stream for this elevator."
+    refused = await choose_sound("sound:gone")
+    assert not refused.ok and "no longer available" in refused.message
     link = await choose_sound("https://audio.example/hum.ogg")
     assert not link.ok and "sound library" in link.message
     assert current(world, elevator).emitSound == ""
@@ -643,6 +642,8 @@ async def test_elevator_sound_is_a_playable_library_sound_and_follows_replace_al
         return next(row for row in fields or [] if row["id"] == "emitSound")
 
     assert "displayValue" not in await shown()
+    assert (await choose_sound(playlist(world))).ok
+    assert (await shown())["displayValue"] == "Station list"
     assert (await choose_sound(f"sound:{hum}")).ok
     # The builder reads a chosen sound by its library name, keeping the reference.
     row = await shown()

@@ -51,6 +51,8 @@ export type WorldItem = {
 
 /** Server-owned inclusive volume carrying one looping world sound. */
 export type AmbianceRegion = {
+  soundPlayback?: WorldItem['soundPlayback'];
+  soundPlaybackReceivedAt?: number;
   effects?: import('../audio/effects').EffectStage[];
   id: string;
   name: string;
@@ -88,7 +90,7 @@ export type Travelator = Omit<NamedRegion, 'startZ' | 'endZ'> & { floorZ: number
 export type Incline = import('zod').infer<typeof import('../network/protocol').inclineSchema>;
 
 /** A World Builder car with ordered stops and its current state. */
-export type Elevator = import('zod').infer<typeof import('../network/protocol').elevatorSchema>;
+export type Elevator = import('zod').infer<typeof import('../network/protocol').elevatorSchema> & { soundPlaybackReceivedAt?: number };
 
 export type AmbianceType = { id: string; title: string; url: string };
 

@@ -45,10 +45,13 @@ async def test_outside_sound_uses_the_library_and_independent_confirmed_controls
     assert fields["outsideEmitSound"]["value"] == ""
     assert "outsideEmitVolume" not in fields
     hum = (await upload(world, builder, audio_bytes())).soundId
-    refused = await set_field(
+    selected = await set_field(
         world, builder, elevator, "outsideEmitSound", playlist(world)
     )
-    assert not refused.ok and "recording or live stream" in refused.message
+    assert selected.ok
+    projected = world.transport.last_packet_of_type(builder, ElevatorUpsertPacket)
+    assert projected.elevator.outsideSoundPlayback.entryName == "Entry 1"
+    assert projected.elevator.soundPlayback is None
     refused = await set_field(
         world, builder, elevator, "outsideEmitSound", "https://example.com/motor.ogg"
     )

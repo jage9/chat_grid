@@ -310,7 +310,11 @@ async def test_link_failures_and_upload_playlist_source_kinds(
     one_shot = await request(world, editor, "list", purpose="one-shot")
     assert {sound["kind"] for sound in one_shot.sounds} == {"recording"}
     ambiance = await request(world, editor, "list", purpose="ambiance")
-    assert {sound["kind"] for sound in ambiance.sounds} == {"recording", "stream"}
+    assert {sound["kind"] for sound in ambiance.sounds} == {
+        "recording",
+        "stream",
+        "playlist",
+    }
 
 
 async def test_link_type_choices_are_server_authored_and_rechecked(world, monkeypatch):
@@ -343,7 +347,7 @@ async def test_link_type_choices_are_server_authored_and_rechecked(world, monkey
     one_shot = await offered("one-shot")
     assert [row.id for row in one_shot.view.rows] == ["recording"]
     ambiance = await offered("ambiance")
-    assert [row.id for row in ambiance.view.rows] == ["recording", "stream"]
+    assert [row.id for row in ambiance.view.rows] == ["recording", "stream", "playlist"]
     continuous = await offered("continuous")
     assert [row.id for row in continuous.view.rows] == [
         "recording",
