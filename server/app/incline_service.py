@@ -281,7 +281,7 @@ class InclineService:
         if riding:
             flight, progress = riding
             tx, ty = flight.horizontal_tenths_at(progress)
-            here = (wall_cell(tx), wall_cell(ty))
+            here = (wall_cell(tx / 10), wall_cell(ty / 10))
             edges: list[WallMove] = []
             if flight.is_whole_step(progress):
                 edges.extend(

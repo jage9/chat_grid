@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from math import dist, floor, inf
+from math import dist, inf
 from typing import Literal
 
 from .protocol_models.audio import ElevatorAcousticPhase
-from .protocol_models.spaces import WallStructure, crossing_elevation
+from .protocol_models.spaces import WallStructure, crossing_elevation, wall_cell
 from .structure_service import StructureService
 
 OPEN_AIR_LOWPASS_HZ = 20_000.0
@@ -183,9 +183,8 @@ class AcousticEvaluator:
         """
         if not self._structures.has_wall_edges:
             return AcousticMix()
-        # Math.round in the browser rounds negative halves toward positive infinity.
-        x, y = floor(listener.x + 0.5), floor(listener.y + 0.5)
-        end_x, end_y = floor(source.x + 0.5), floor(source.y + 0.5)
+        x, y = wall_cell(listener.x), wall_cell(listener.y)
+        end_x, end_y = wall_cell(source.x), wall_cell(source.y)
         # Round only to choose cells. A rider can stand anywhere along a step,
         # so the ray starts and ends at the actual positions inside those cells.
         step_x = (end_x > x) - (end_x < x)
@@ -208,14 +207,9 @@ class AcousticEvaluator:
                 start * 10, end * 10, listener.z * 10, source.z * 10, line * 10 - 5
             )
 
-        def edge(
-            orientation: str, line_x: int, line_y: int, z: float | None = None
-        ) -> WallStructure | None:
+        def edge(orientation: str, line_x: int, line_y: int) -> WallStructure | None:
             return self._structures.acoustic_wall_at(
-                elevation(orientation, line_x, line_y) if z is None else z,
-                orientation,
-                line_x,
-                line_y,
+                elevation(orientation, line_x, line_y), orientation, line_x, line_y
             )
 
         def wall_mix(wall: WallStructure | None, strength: float = 1) -> AcousticMix:
@@ -223,22 +217,6 @@ class AcousticEvaluator:
                 barrier_mix(wall.soundTransmission, wall.occlusionLowpassHz, strength)
                 if wall
                 else AcousticMix()
-            )
-
-        def corner_mix(
-            vertical: WallStructure | None,
-            horizontal: WallStructure | None,
-            other_vertical: WallStructure | None,
-            other_horizontal: WallStructure | None,
-        ) -> AcousticMix:
-            closed = vertical is not None and horizontal is not None
-            return wall_mix(
-                vertical, 1 if closed or other_vertical else ENDPOINT_GRAZE_STRENGTH
-            ).combine(
-                wall_mix(
-                    horizontal,
-                    1 if closed or other_horizontal else ENDPOINT_GRAZE_STRENGTH,
-                )
             )
 
         while (x, y) != (end_x, end_y):
@@ -258,14 +236,17 @@ class AcousticEvaluator:
                 y += step_y
                 next_y += delta_y
             else:
-                # Every edge meeting at the corner shares the corner's elevation.
                 z = elevation("vertical", x + (step_x > 0), y)
-                vertical = edge("vertical", x + (step_x > 0), y, z)
-                horizontal = edge("horizontal", x, y + (step_y > 0), z)
-                far_vertical = edge("vertical", x + (step_x > 0), y + step_y, z)
-                far_horizontal = edge("horizontal", x + step_x, y + (step_y > 0), z)
-                near = corner_mix(vertical, horizontal, far_vertical, far_horizontal)
-                far = corner_mix(far_vertical, far_horizontal, vertical, horizontal)
+                walls = self._structures.corner_walls(
+                    x, y, x + step_x, y + step_y, z, movement=False
+                )
+                strength = 1 if walls.blocker() else ENDPOINT_GRAZE_STRENGTH
+                near = wall_mix(walls.vertical, strength).combine(
+                    wall_mix(walls.horizontal, strength)
+                )
+                far = wall_mix(walls.far_vertical, strength).combine(
+                    wall_mix(walls.far_horizontal, strength)
+                )
                 mix = mix.combine(
                     AcousticMix(
                         min(near.gain, far.gain), min(near.lowpass_hz, far.lowpass_hz)

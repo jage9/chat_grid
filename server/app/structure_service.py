@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator, Mapping
 import json
 import logging
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, NamedTuple, cast
 import uuid
 
 from .client import ClientConnection
@@ -35,6 +35,21 @@ Edge = tuple[str, int, int]
 Span = tuple[int, int, str]
 # A wall met by a crossing, and the door it passes through at that elevation.
 Crossing = tuple[WallStructure, WallDoor | None]
+
+
+class WallCorner(NamedTuple):
+    """Barriers beside the starting and ending cells of a diagonal crossing."""
+
+    vertical: WallStructure | None
+    horizontal: WallStructure | None
+    far_vertical: WallStructure | None
+    far_horizontal: WallStructure | None
+
+    def blocker(self) -> WallStructure | None:
+        """A corner is closed only when both orders of crossing the axes are blocked."""
+        x_first = self.vertical or self.far_horizontal
+        y_first = self.horizontal or self.far_vertical
+        return x_first if y_first else None
 
 
 def own_floor_edges(client: ClientConnection) -> list[WallMove]:
@@ -321,6 +336,25 @@ class StructureService:
             self.door_pins.pop(door.id, None)
         return wall
 
+    def corner_walls(
+        self, x: int, y: int, next_x: int, next_y: int, z: float, *, movement: bool
+    ) -> WallCorner:
+        """Meet all four edges at one elevation. Passable materials still affect sound."""
+        line_x, line_y = max(x, next_x), max(y, next_y)
+
+        def barrier(orientation: str, edge_x: int, edge_y: int) -> WallStructure | None:
+            if not movement:
+                return self.acoustic_wall_at(z, orientation, edge_x, edge_y)
+            wall = self._wall_at((orientation, edge_x, edge_y), z)
+            return wall if wall is not None and wall.movementBlocked else None
+
+        return WallCorner(
+            barrier("vertical", line_x, y),
+            barrier("horizontal", x, line_y),
+            barrier("vertical", line_x, next_y),
+            barrier("horizontal", next_x, line_y),
+        )
+
     def blocking_wall_for_move(
         self, *, x: int, y: int, z: float, next_x: int, next_y: int
     ) -> WallStructure | None:
@@ -335,24 +369,7 @@ class StructureService:
         if abs(dx) > 1 or abs(dy) > 1 or (dx == 0 and dy == 0):
             return None
         if dx and dy:
-            line_x = x + (1 if dx > 0 else 0)
-            line_y = y + (1 if dy > 0 else 0)
-
-            def blocking_at(edge: Edge) -> WallStructure | None:
-                wall = self._wall_at(edge, z)
-                return wall if wall is not None and wall.movementBlocked else None
-
-            x_first_route_wall = blocking_at(("vertical", line_x, y)) or blocking_at(
-                ("horizontal", next_x, line_y)
-            )
-            y_first_route_wall = blocking_at(("horizontal", x, line_y)) or blocking_at(
-                ("vertical", line_x, next_y)
-            )
-            return (
-                x_first_route_wall
-                if x_first_route_wall and y_first_route_wall
-                else None
-            )
+            return self.corner_walls(x, y, next_x, next_y, z, movement=True).blocker()
 
         crossed = [
             wall

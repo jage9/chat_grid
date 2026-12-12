@@ -20,6 +20,7 @@ from app.models import (
     WorldAcousticsPacket,
 )
 from app.platform_service import PlatformService
+from app.sound_library import SoundResource
 from app.structure_service import StructureError, StructureService
 
 from .conftest import make_elevator
@@ -355,6 +356,32 @@ def test_corner_crossings_use_the_interpolated_elevation():
     )
 
 
+async def test_corner_door_opens_one_diagonal_route_only_at_its_elevation(grid):
+    service = grid.server.structure_service
+    wall = raise_wall(grid, grid.wall("brick", 4, 4, 0, "east"), 0, 40)
+    wall = service.resize_wall(wall.id, endpoint="end", delta=1)
+    wall = with_doors(service, wall, door("gate", 0, 0))
+    paths = AcousticEvaluator(service, {})
+    walker = grid.join("Walker", 4, 4)
+    low, high = point(4, 4, -1), point(5, 5, 1)
+    await grid.step(walker, 1, 1)
+    assert position(walker) == (4, 4, 0)
+    assert paths.evaluate(low, high).gain == 0
+
+    assert [a["label"] for a in available_actions(service, walker)] == ["Gate, east"]
+    assert (await grid.use_door(walker, wall)).ok
+    await grid.step(walker, 1, 1)
+    assert position(walker) == (5, 5, 0)
+    await grid.step(walker, -1, -1)
+    assert position(walker) == (4, 4, 0)
+    # The ray grazes the remaining endpoint only when it crosses at the doorway.
+    assert paths.evaluate(low, high).gain == paths.evaluate(high, low).gain == 0.5
+    assert paths.evaluate(point(4, 4, 0), high).gain == 0
+    upstairs = grid.join("Upstairs", 5, 5, 40)
+    await grid.step(upstairs, -1, -1)
+    assert position(upstairs) == (5, 5, 40)
+
+
 async def test_edit_refreshes_stationary_voice_and_radio_paths_between_floors(
     make_world,
 ):
@@ -507,15 +534,32 @@ async def test_long_stride_contact_is_heard_beside_the_crossed_edge(grid):
         name="Ramp", startY=2, length=2, stepLengthTenths=30, heightChangeTenths=30
     )
     assert created.ok, created.message
-    raise_wall(grid, grid.wall("brick", 6, 2, 0, "east"), 1, 2)
+    wall = raise_wall(grid, grid.wall("brick", 6, 2, 0, "east"), 1, 2)
+    grid.server.sound_library.resources["impact"] = SoundResource(
+        id="impact",
+        name="Impact",
+        source="link",
+        kind="recording",
+        url="https://audio.example/impact.ogg",
+        volume=35,
+    )
+    editor = await request(grid.world, grid.builder, kind="wall", targetId=wall.id)
+    assert (
+        await edit(grid.world, grid.builder, editor, "contactSound", "sound:impact")
+    ).ok
     walker = grid.join("Walker", 5, 2)
     listener = grid.join("Observer", 6, 1)
+    other = grid.join("Other", 7, 1)
     await grid.page(walker, "up")
-    assert [
-        (p.x, p.y, p.z)
-        for p in grid.transport.packets_of_type(listener, WorldSoundPacket)
-        if p.sound == "/sounds/brick.ogg"
-    ] == [(6, 2, 1.5)]
+    for player, origin in (
+        (walker, (5, 2, 0)),
+        (listener, (6, 2, 1.5)),
+        (other, (6, 2, 1.5)),
+    ):
+        assert [
+            (p.sound, p.gain, position(p))
+            for p in grid.transport.packets_of_type(player, WorldSoundPacket)
+        ] == [("https://audio.example/impact.ogg", 0.35, origin)]
 
 
 async def test_one_square_steps_keep_landing_walls_without_repeating_contact(grid):

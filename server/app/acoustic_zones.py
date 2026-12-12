@@ -8,6 +8,7 @@ from .acoustics import AcousticPoint
 from .client import ClientConnection
 from .protocol_models.audio import AudioPosition
 from .protocol_models.player import BroadcastPositionPacket
+from .protocol_models.spaces import wall_cell
 
 if TYPE_CHECKING:
     from .incline_service import InclineService
@@ -19,7 +20,7 @@ def adjacent_wall_cell(anchor: float, position: float) -> float:
     A position on the half-cell plane belongs to its positive side, as in
     acoustic tracing and incline crossings.
     """
-    return anchor - 1 if position < anchor - 0.5 else anchor
+    return anchor - 1 if wall_cell(position) < anchor else anchor
 
 
 def floor_acoustic_zone_id(z: int) -> str:

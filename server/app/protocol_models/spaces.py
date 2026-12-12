@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import floor
 from typing import Annotated, Literal
 from pydantic import (
     BaseModel,
@@ -97,9 +98,9 @@ class Platform(BaseModel):
 WallMove = tuple[int, int, int, int, float]
 
 
-def wall_cell(tenths: int) -> int:
+def wall_cell(position: float) -> int:
     """Choose the cell beside a wall, with half-cell ties on its positive side."""
-    return (tenths + 5) // 10
+    return floor(position + 0.5)
 
 
 def crossing_elevation(
@@ -628,7 +629,7 @@ class Incline(BaseModel):
         if start == end:
             return []
         step = 1 if end > start else -1
-        cells = range(wall_cell(start), wall_cell(end), step)
+        cells = range(wall_cell(start / 10), wall_cell(end / 10), step)
         crossings = []
         for cell in cells:
             plane = 10 * cell + 5 * step
