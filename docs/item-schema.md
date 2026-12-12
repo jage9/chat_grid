@@ -153,7 +153,7 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
 }
 ```
 
-- `emitSound`: choose a recording, stream, or playlist from the sound library. An ordinary emitter repeats the entire playlist while enabled. Radios retain their independent repeat setting.
+- `emitSound`: choose a recording, stream, or playlist from the sound library. An ordinary emitter repeats the entire playlist while enabled. Each radio has independent repeat and order settings. The item menu exposes Random and Shuffle for radios only. Both off means sequential playback.
 - `enabled`: boolean on/off flag.
   - UI behavior: in property menu, `Enter` toggles on/off directly.
 - `emitVolume`: integer, range `0-100`, default `50`.

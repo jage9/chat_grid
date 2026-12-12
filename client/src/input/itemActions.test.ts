@@ -25,4 +25,10 @@ describe('item context actions', () => {
     expect(send).toHaveBeenCalledWith({ type: 'item_playback_action', itemId: 'radio', action: 'next', expectedRevision: 7 });
     expect(playlistAction('playback_previous', 'radio')).toBeUndefined();
   });
+
+  it('sends the radio random mode through the playlist action transport', () => {
+    expect(playlistAction('playback_random', 'radio', 11)).toEqual({
+      type: 'item_playback_action', itemId: 'radio', action: 'random', expectedRevision: 11,
+    });
+  });
 });

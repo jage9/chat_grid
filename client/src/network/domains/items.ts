@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { itemSoundPlaybackSchema } from './audio';
 import { contextActionDescriptorSchema, interactionActionSchema } from './common';
 
-export const itemPlaybackActions = ['next', 'previous', 'repeat', 'shuffle'] as const;
+export const itemPlaybackActions = ['next', 'previous', 'repeat', 'shuffle', 'random'] as const;
 
 export type ItemPlaybackAction = typeof itemPlaybackActions[number];
 

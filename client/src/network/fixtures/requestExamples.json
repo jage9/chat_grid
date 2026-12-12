@@ -173,6 +173,7 @@
   {"model":"ItemPlaybackActionPacket","direction":"request","variant":"enum:action=previous","packet":{"type":"item_playback_action","itemId":"x","action":"previous","expectedRevision":1}},
   {"model":"ItemPlaybackActionPacket","direction":"request","variant":"enum:action=repeat","packet":{"type":"item_playback_action","itemId":"x","action":"repeat","expectedRevision":1}},
   {"model":"ItemPlaybackActionPacket","direction":"request","variant":"enum:action=shuffle","packet":{"type":"item_playback_action","itemId":"x","action":"shuffle","expectedRevision":1}},
+  {"model":"ItemPlaybackActionPacket","direction":"request","variant":"enum:action=random","packet":{"type":"item_playback_action","itemId":"x","action":"random","expectedRevision":1}},
   {"model":"ItemSecondaryUsePacket","direction":"request","variant":"minimal","packet":{"type":"item_secondary_use","itemId":"x"}},
   {"model":"ItemSecondaryUsePacket","direction":"request","variant":"populated","packet":{"type":"item_secondary_use","itemId":"x"}},
   {"model":"ItemSessionExitPacket","direction":"request","variant":"minimal","packet":{"type":"item_session_exit","itemId":"x","sessionId":"x"}},

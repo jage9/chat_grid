@@ -44,7 +44,7 @@ class Playlist:
     action_revision: int
     cursor: int = 0
     repeat: RepeatMode = "off"
-    shuffle: bool = False
+    mode: Literal["sequential", "random", "shuffle"] = "sequential"
     finished: bool = False
     active: bool = True
     verified_durations: dict[int, float] = field(default_factory=dict)
@@ -76,6 +76,12 @@ class ItemPlayback:
 
         self._states.clear()
         self._emitter_timelines.clear()
+
+    def random_mode(self, item_id: str) -> bool:
+        """Return whether one item's radio playlist chooses entries randomly."""
+
+        state = self._states.get(item_id)
+        return state is not None and state.mode == "random"
 
     def emitter_source(
         self,
@@ -228,7 +234,7 @@ class ItemPlayback:
             elapsedMs=max(0, now - state.started_at),
             duration=state.verified_durations.get(state.index, entry.duration),
             repeat=state.repeat,
-            shuffle=state.shuffle,
+            shuffle=state.mode == "shuffle",
             gain=gain,
         )
 
@@ -237,6 +243,8 @@ class ItemPlayback:
     ) -> str:
         """Apply one shared radio action to the same selection the actor saw."""
 
+        if item.type != "radio_station":
+            raise ValueError("Playlist controls are only available for radio stations.")
         source = self.source(item, now)
         state = self._states.get(item.id)
         if (
@@ -254,21 +262,40 @@ class ItemPlayback:
             state.repeat = next_modes[state.repeat]
             state.action_revision = next(self._sequences)
             return f"Repeat {state.repeat}."
-        if action == "shuffle":
-            state.shuffle = not state.shuffle
-            remaining = state.order[state.cursor + 1 :]
-            if state.shuffle:
-                random.shuffle(remaining)
+        if action in ("shuffle", "random"):
+            enabled = state.mode != action
+            if state.mode == "random":
+                state.cursor = state.index
+                state.order = list(range(len(state.entries)))
+            if action == "random" and enabled:
+                self._random_round(state, keep_current=True)
             else:
-                remaining.sort()
-            state.order[state.cursor + 1 :] = remaining
+                # Preserve the entries already heard when toggling Shuffle.
+                remaining = state.order[state.cursor + 1 :]
+                if enabled:
+                    random.shuffle(remaining)
+                else:
+                    remaining.sort()
+                state.order[state.cursor + 1 :] = remaining
+            state.mode = (
+                "sequential"
+                if not enabled
+                else ("random" if action == "random" else "shuffle")
+            )
             state.action_revision = next(self._sequences)
-            return f"Shuffle {'on' if state.shuffle else 'off'}."
+            return f"{action.capitalize()} {'on' if enabled else 'off'}."
         if action not in ("next", "previous"):
             raise ValueError("Unknown playlist operation.")
-        state.cursor = (state.cursor + (1 if action == "next" else -1)) % len(
-            state.order
-        )
+        if (
+            state.mode == "random"
+            and action == "next"
+            and state.cursor == len(state.order) - 1
+        ):
+            self._random_round(state)
+        else:
+            state.cursor = (state.cursor + (1 if action == "next" else -1)) % len(
+                state.order
+            )
         self._restart(state, now)
         return f"Selected {state.entries[state.index].title}."
 
@@ -334,6 +361,19 @@ class ItemPlayback:
         if state.cursor < len(state.order) - 1:
             state.cursor += 1
         elif state.repeat == "all" and not failed:
-            state.cursor = 0
+            if state.mode == "random":
+                self._random_round(state)
+            else:
+                state.cursor = 0
         else:
             state.finished = True
+
+    @staticmethod
+    def _random_round(state: Playlist, *, keep_current: bool = False) -> None:
+        """Use the existing order and cursor so Previous can revisit a random pick."""
+        indices = range(len(state.entries))
+        order = [state.index] if keep_current else []
+        while len(order) < len(indices):
+            order.append(random.choice(indices))  # nosec B311
+        state.order = order
+        state.cursor = 0
