@@ -192,7 +192,7 @@ export async function step(page: Page, app: Watched, key: string) {
 /** Place an item on a watched page and wait for its new announcement. */
 export async function addItem(page: Page, letter: string, type: string) {
   const before = (await spoken(page)).length;
-  const placed = new RegExp(`You placed .+ [(]${type}[)]`);
+  const placed = new RegExp(`^You placed .+ [(]${type}[)]`);
   // History keeps each message's span until eviction. A new placement can
   // replace an identical old one without changing the number of matching rows.
   const lines = '#chatLog li > span';
@@ -202,13 +202,19 @@ export async function addItem(page: Page, letter: string, type: string) {
   await pressUntil(page, letter, `${type}.`);
   await page.keyboard.press('Enter');
   // History has separate lines, but speech can batch a chat before the placement.
-  const placements = page.locator(lines).filter({ hasText: new RegExp(`^${placed.source}`) });
-  await expect.poll(() => placements.evaluateAll((rows, seen) => rows.some(row => !seen.has(row)), previous), {
-    message: `Expected a new ${type} placement in chat history`,
+  const placements = page.locator(lines).filter({ hasText: placed });
+  let announced = '';
+  await expect.poll(async () => {
+    announced = await placements.evaluateAll(
+      (rows, seen) => rows.find(row => !seen.has(row))?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      previous,
+    );
+    return announced;
+  }, { message: `Expected a new ${type} placement in chat history` }).not.toBe('');
+  // Require the whole new line in speech, not just text resembling a placement.
+  await expect.poll(async () => (await spoken(page)).slice(before).some(batch => batch.replace(/\s+/g, ' ').includes(announced)), {
+    message: `Expected "${announced}" in speech, even when chat shares the same batch`,
   }).toBe(true);
-  await expect.poll(async () => (await spoken(page)).slice(before), {
-    message: `Expected the new ${type} placement in speech, even when chat shares the same batch`,
-  }).toContainEqual(expect.stringMatching(placed));
 }
 
 /** Pick an item up directly or from the grid’s list of choices. */

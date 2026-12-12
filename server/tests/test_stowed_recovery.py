@@ -736,6 +736,17 @@ async def expect_completion(work, description: str):
         pytest.fail(f"Timed out waiting for {description}.")
 
 
+async def drain(*work: asyncio.Future) -> None:
+    """Cancel unfinished work and wait briefly, so a failing test leaves nothing running."""
+    for task in work:
+        if not task.done():
+            task.cancel()
+    await asyncio.wait(work, timeout=5)
+    for task in work:
+        if task.done() and not task.cancelled():
+            task.exception()  # Mark a late error seen without replacing the test's failure.
+
+
 async def test_return_during_welcome_publishes_the_borrowed_emitter_once(
     world, monkeypatch
 ):
@@ -812,29 +823,27 @@ async def test_first_chat_after_recovery_survives_cleanup_of_both_held_items(
         "data": {"holderId": keeper.user_id, "itemId": second.id},
     }
     # Queue the placement and chat for the very first yield of disconnect.
-    recovery = asyncio.gather(
-        world.server._disconnect_client(keeper),
-        interact(world, admin, action, "place"),
-        world.server.world_events.publish(
-            WorldEvent("public_chat", admin.id, text="hi")
+    steps = [
+        asyncio.create_task(world.server._disconnect_client(keeper)),
+        asyncio.create_task(interact(world, admin, action, "place")),
+        asyncio.create_task(
+            world.server.world_events.publish(
+                WorldEvent("public_chat", admin.id, text="hi")
+            )
         ),
-    )
+    ]
     try:
-        # Shield the batch so a timeout reports instead of waiting on its cancellation.
+        # Shield the steps so a timeout reports instead of waiting on their cancellation.
         _, placed, _ = await expect_completion(
-            asyncio.shield(recovery),
+            asyncio.shield(asyncio.gather(*steps)),
             "disconnect, placement and the first chat to finish",
         )
         assert placed.ok, placed.message
     finally:
         # Unblock the old firing even when disconnect never cancelled it.
         resume.set()
-        if not recovery.done():
-            recovery.cancel()
-        await asyncio.wait(
-            {asyncio.ensure_future(asyncio.gather(recovery, return_exceptions=True))},
-            timeout=5,
-        )
+        await drain(*steps)
+        await drain(asyncio.ensure_future(runtime.rules.settle()))
     await expect_completion(runtime.rules.settle(), "the Heard firing to finish")
     assert chat(world, admin).count("heard") == 1
     await retire(world)
@@ -872,6 +881,7 @@ async def test_disconnect_preserves_a_recovered_items_new_firing_and_cooldown(
     waiting.clear()
     closing = asyncio.create_task(world.server._disconnect_client(keeper))
     closing.add_done_callback(lambda _: cancel_or_exit.set())
+    work = [closing]
     try:
         await expect_completion(
             cancel_or_exit.wait(), "disconnect to cancel the old firing"
@@ -879,11 +889,19 @@ async def test_disconnect_preserves_a_recovered_items_new_firing_and_cooldown(
         if closing.done():
             await closing  # Surface any early disconnect error.
             pytest.fail("Disconnect returned without waiting for the old firing.")
+
         # Start a new firing while the old one is still unwinding.
-        choices = await open_choices(world, admin, "closing")
-        assert (await choose(world, admin, choices, "Place here", "place")).ok
-        runtime.item_last_use_ms.clear()
-        await packet(world, admin, type="item_use", itemId=item.id)
+        async def recover_and_use():
+            choices = await open_choices(world, admin, "closing")
+            assert (await choose(world, admin, choices, "Place here", "place")).ok
+            runtime.item_last_use_ms.clear()
+            await packet(world, admin, type="item_use", itemId=item.id)
+
+        work.append(asyncio.create_task(recover_and_use()))
+        await expect_completion(
+            asyncio.shield(work[-1]),
+            "Place here and the new use while the old cleanup is held",
+        )
         await expect_completion(
             waiting.wait(), "the recovered item's rule to reach Wait"
         )
@@ -895,11 +913,8 @@ async def test_disconnect_preserves_a_recovered_items_new_firing_and_cooldown(
         # Unblock both firings even when the expected cancellation never arrived.
         finish_cleanup.set()
         resume.set()
-        if not closing.done():
-            closing.cancel()
-        # Drain a late error without replacing the original failure or hanging teardown.
-        cleanup = asyncio.gather(closing, return_exceptions=True)
-        await asyncio.wait({cleanup}, timeout=5)
+        await drain(*work)
+        await drain(asyncio.ensure_future(runtime.rules.settle()))
     await expect_completion(runtime.rules.settle(), "the new firing to finish")
 
     assert not world.transport.packets_of_type(admin, ItemRemovePacket)
