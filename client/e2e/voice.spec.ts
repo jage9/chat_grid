@@ -71,6 +71,43 @@ async function setVoiceSend(receiver: Receiver, role: string, enabled: boolean) 
   expect(result.ok, String(result.message)).toBe(true);
 }
 
+test('mute discards delayed microphone audio even on a quick unmute', async ({ page }) => {
+  const app = await watch(page);
+  await page.addInitScript(() => {
+    const delay = { effect: 'delay', value: 100, amount: 0, bypass: false };
+    localStorage.setItem('chatGridVoiceEffects', JSON.stringify([delay, delay]));
+  });
+  const receiver = await startReceiver('helper');
+  try {
+    await register(page, 'delayedspeaker');
+    const publisher = app.received('welcome').at(-1)!.id as string;
+    await hears(receiver, publisher);
+
+    for (const quickUnmute of [true, false]) {
+      await page.keyboard.press('m');
+      await expect(status(page)).toHaveText('Muted.');
+      if (quickUnmute) {
+        await page.keyboard.press('m');
+        await expect(status(page)).toHaveText('Unmuted.');
+      }
+      // Allow in-flight frames to drain, then listen before fresh input can
+      // traverse the two-second delay. Any tone here was queued before mute.
+      await page.waitForTimeout(600);
+      const before = await receiver.frames(publisher);
+      await page.waitForTimeout(600);
+      expect.soft((await receiver.frames(publisher)).audible, quickUnmute ? 'quick unmute' : 'held mute').toBe(before.audible);
+      if (!quickUnmute) {
+        await page.keyboard.press('m');
+        await expect(status(page)).toHaveText('Unmuted.');
+      }
+      await hears(receiver, publisher);
+    }
+    expect(app.errors).toEqual([]);
+  } finally {
+    await receiver.stop();
+  }
+});
+
 const latest = (packets: Packet[]) => packets.at(-1) as { allowedListenerIds: string[]; sources: { id: string; gain: number; lowpassHz: number }[] } | undefined;
 
 test('grid range, walls, permissions and sessions decide what LiveKit forwards', async ({ browser }) => {

@@ -15,3 +15,12 @@ test('native Web Audio tails and cleanup', async ({ page }) => {
   }
   expect(errors).toEqual([]);
 });
+
+test('navigation tones keep direction and echo without room delay', async ({ page }) => {
+  await page.goto('/tests/audio-tails.html');
+  const results = await page.evaluate(() => (window as unknown as { runNavigationChecks(): Promise<TailResult[]> }).runNavigationChecks());
+  expect(results).toHaveLength(3);
+  for (const { case: name, passed, ...measured } of results) {
+    expect.soft(passed, `${name}: ${JSON.stringify(measured)}`).toBe(true);
+  }
+});

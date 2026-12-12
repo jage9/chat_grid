@@ -16,15 +16,19 @@ store those choices and the layer toggles. Source output gains read the current
 layer snapshot as soon as it changes. Async playback updates run in order and
 skip superseded work before applying the next layer.
 
+Without Web Audio, the browser leaves the microphone closed so LiveKit never receives a raw input track.
 The media session owns the outgoing microphone mute choice and device
 selection. Keyboard and touch read the same choice. Capture and track
-replacement apply it together with the grid's current voice grant.
+replacement apply it together with the grid's current voice grant. Muting
+disables the microphone input and processed track and discards the outgoing
+and loopback effect chains. Even if LiveKit re-enables its track during a reconnect,
+the microphone stays disconnected. Unmuting rebuilds the chains on the same stream.
 - Media: radio station streams. HTTPS streams play directly when possible. HTTP
   streams and Dropbox media use the authenticated same-origin proxy to avoid
   mixed-content and download-page restrictions.
 - Item: item emitters and piano voices.
 - World: fixed one-shots such as footsteps, teleports, structure contact, item use and clock speech. Ambiance, travelator and elevator loops, including an elevator's own sound, retain their own timelines and source placement. Actor-local world feedback uses a centered route.
-- UI: confirmation tones, status samples and media auditions. Local spatial indicators use the listener's environment.
+- UI: confirmation tones, status samples and media auditions. Locate and directional discovery use the listener's environment with Delay skipped.
 
 ## Layer Toggles
 

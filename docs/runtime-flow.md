@@ -166,7 +166,7 @@ The registry indexes each playback source's horizontal footprint and warm preloa
 - `Shift+E` opens effect selection in both standard and HRTF modes.
 - Sustained piano notes and release tails update their source position and transmission as the listener or item moves. The shared world transmission resolver also serves voice, sampled world sounds, radio, and emit audio. Piano cleanup releases held voices, release tails, and drum hits immediately and cancels pending previews. Removing a piano releases its own playback and leaves other pianos running.
 - Co-located held sounds and interior elevator ambience stay centered. Multi-floor item sounds use the appropriate landing height. Elevator landing cues retain their floor source ownership and door transmission rules in both spatial modes.
-- Locate tones provide directional navigation feedback and bypass wall and acoustic-zone attenuation in both modes. UI cues, local footsteps, and microphone monitoring remain non-positional.
+- Locate and directional discovery tones bypass wall and acoustic-zone attenuation in both modes. They skip Delay in the listener’s environment so each direction sounds on cue. Other room effects can ring out until they finish or local audio is cancelled. UI cues, local footsteps, and microphone monitoring remain non-positional.
 
 ## Message Handling
 
@@ -206,6 +206,7 @@ Core incoming message effects:
 - Successful voice recovery announces “Voice reconnected.” and resets the attempt limit. Intentional cleanup cancels pending requests and prevents an unfinished join from reviving the voice session. The existing processed microphone track and peer subscription rules are retained during recovery.
 - When LiveKit reconnects its existing room, the client publishes or replaces any microphone track acquired during the interruption before announcing recovery. Publication failure starts the same bounded fresh-token recovery; completion after cleanup or room replacement cannot affect the current session.
 - Speaker selection applies to the Web Audio context that outputs voice, item, and effect sounds. The selector is disabled when the browser lacks Web Audio output-device selection.
+- Muting disables capture and the processed track sent to LiveKit. The browser discards buffered microphone effects, including the loopback monitor’s copy. Unmuting starts with fresh audio and keeps the selected effects and monitor setting.
 - An unplugged microphone is announced and capture falls back once to the default input. Replacement preserves user mute and voice permissions; failed fallback reports the unavailable microphone. Late captures after cleanup or a newer device selection are discarded. Device lists refresh on device changes while Settings is open.
 
 - If websocket closes unexpectedly, client starts reconnect flow immediately.

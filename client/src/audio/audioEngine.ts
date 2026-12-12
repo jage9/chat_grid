@@ -93,6 +93,7 @@ export class AudioEngine {
   private readonly spatialUpdaters = new Set<(listener: SpatialAudioPosition) => void>();
   private spatialTransmissionResolver: SpatialTransmissionResolver = () => ({ gain: 1, lowpassHz: 20_000 });
 
+  private outboundEnabled = false;
   private outboundSource: MediaStreamAudioSourceNode | null = null;
   private outboundInputGain: GainNode | null = null;
   private outboundInputGainValue = 1;
@@ -213,9 +214,7 @@ export class AudioEngine {
 
   async configureOutboundStream(inputStream: MediaStream): Promise<MediaStream> {
     await this.ensureContext();
-    if (!this.audioCtx) {
-      return inputStream;
-    }
+    if (!this.audioCtx) throw new DOMException('Microphone capture requires Web Audio.', 'NotSupportedError');
 
     if (this.outboundSource) {
       this.outboundSource.disconnect();
@@ -234,6 +233,13 @@ export class AudioEngine {
     this.rebuildOutboundEffectGraph();
 
     return this.outboundDestination.stream;
+  }
+
+  /** Drop queued effects on mute and start with fresh effects on unmute. */
+  setOutboundEnabled(enabled: boolean): void {
+    if (this.outboundEnabled === enabled) return;
+    this.outboundEnabled = enabled;
+    this.rebuildOutboundEffectGraph();
   }
 
   getVoiceEffects(): EffectStage[] {
@@ -662,8 +668,10 @@ export class AudioEngine {
 
     disconnectEffectRuntime(this.outboundEffectRuntime);
     this.outboundEffectRuntime = null;
+    disconnectEffectRuntime(this.loopbackRuntime);
+    this.loopbackRuntime = null;
     this.outboundInputGain.disconnect();
-
+    if (!this.outboundEnabled) return;
 
     this.outboundEffectRuntime = connectEffectStages(
       this.audioCtx,
@@ -671,15 +679,6 @@ export class AudioEngine {
       this.outboundDestination,
       this.voiceEffects,
     );
-    this.rebuildLoopbackGraph();
-  }
-
-  private rebuildLoopbackGraph(): void {
-    if (!this.audioCtx || !this.outboundInputGain) {
-      return;
-    }
-    disconnectEffectRuntime(this.loopbackRuntime);
-    this.loopbackRuntime = null;
     if (!this.loopbackEnabled) {
       return;
     }
@@ -710,17 +709,18 @@ export class AudioEngine {
       if (renderer) disconnectSourceRenderer(renderer);
     };
     const startTime = audioCtx.currentTime + (spec.delay ?? 0);
+    const endTime = startTime + spec.duration;
     try {
       oscillator = audioCtx.createOscillator();
       oscillator.type = spec.type ?? 'sine';
       oscillator.frequency.setValueAtTime(spec.freq, startTime);
       gainNode = audioCtx.createGain();
       gainNode.gain.setValueAtTime(finalGain, startTime);
-      gainNode.gain.exponentialRampToValueAtTime(0.001, startTime + spec.duration);
+      gainNode.gain.exponentialRampToValueAtTime(0.001, endTime);
       oscillator.connect(gainNode);
       if (spec.spatialMix) {
         renderer = createSourceRenderer(audioCtx, this.worldGainNode ?? sfxGainNode, undefined, {
-          id: sourceRegistry(audioCtx).allocateId(), ownerId: 'local-world', layer: 'local-feedback', environmentMode: 'listener',
+          id: sourceRegistry(audioCtx).allocateId(), ownerId: 'local-world', layer: 'local-feedback', environmentMode: 'navigation',
         });
         renderer.gain.gain.value = 1;
         renderSource(renderer, audioCtx, { ...spec.spatialMix, gain: 1 }, { gain: 1, lowpassHz: 20_000 });
@@ -731,7 +731,10 @@ export class AudioEngine {
 
       oscillator.onended = finish;
       oscillator.start(startTime);
-      oscillator.stop(startTime + spec.duration);
+      // End the input on cue. Keep the route alive on the audio clock for echo and reverb.
+      const tail = renderer ? sourceRendererTailSeconds(renderer) : 0;
+      if (tail) gainNode.gain.setValueAtTime(0, endTime);
+      oscillator.stop(endTime + tail);
     } catch (error) {
       finish();
       audioDiagnostics.report({ sourceId: spec.spatialMix ? 'local-world' : 'ui', kind: 'playback', detail: String(error) });

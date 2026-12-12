@@ -923,7 +923,7 @@ it('renders local spatial discovery in the listener environment and keeps a UI b
     return oscillator;
   } });
   Object.assign(audio, { audioCtx: context, sfxGainNode: context.destination });
-  configureSourceEnvironments(identity => identity.environmentMode === 'listener'
+  configureSourceEnvironments(identity => identity.environmentMode === 'navigation'
     ? { source: profiles.get('region:listener'), listener: profiles.get('region:listener') } : {});
   audio.sfxTileDiscoveryPing(false, [{ dx: 1, dy: 0, dz: 0 }]);
   audio.sfxUiBlip();
