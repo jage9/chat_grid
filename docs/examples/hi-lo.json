@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "type": "widget",
+  "label": "Hi-Lo",
+  "title": "Hi-Lo",
+  "params": {
+    "description": "Guess which half of a ten-sided die will come up.",
+    "rules": [
+      {
+        "id": "guess",
+        "when": {"kind": "used"},
+        "actions": [
+          {
+            "kind": "choose",
+            "args": {"prompt": "Guess the roll. Low is 1 to 5. High is 6 to 10.", "choices": "Low, High"}
+          },
+          {
+            "kind": "go_to",
+            "args": {"target": "high"},
+            "conditions": [{"kind": "variable", "args": {"subject": "{result}", "value": "High"}}]
+          },
+          {"kind": "roll", "args": {"sides": 10}},
+          {
+            "kind": "go_to",
+            "args": {"target": "win"},
+            "conditions": [{"kind": "variable", "args": {"subject": "{result}", "comparison": "less", "value": "6"}}]
+          },
+          {"kind": "go_to", "args": {"target": "lose"}},
+          {"kind": "roll", "label": "high", "args": {"sides": 10}},
+          {
+            "kind": "go_to",
+            "args": {"target": "win"},
+            "conditions": [{"kind": "variable", "args": {"subject": "{result}", "comparison": "greater", "value": "5"}}]
+          },
+          {"kind": "say", "label": "lose", "args": {"text": "{result}. Better luck next time.", "who": "actor"}},
+          {"kind": "end_rule"},
+          {"kind": "say", "label": "win", "args": {"text": "{result}. You win!", "who": "actor"}}
+        ]
+      }
+    ]
+  }
+}

@@ -71,6 +71,18 @@ The rule or variable list being edited is kept on the grid with the connection u
 
 `item_add` accepts an optional `preset` id from `welcome.uiDefinitions.itemPresets` (`id`, `label`, `tooltip`, `type`). The preset must belong to `itemType`; the grid applies its title and params and validates them like an edit.
 
+## Item templates
+
+The `addItem` command grant opens the add-item menu. For builders who can create and edit their own items, `welcome.uiDefinitions.itemTemplateImport` supplies a final row with a label, tooltip and text length limit. A role change refreshes the offer in `auth_permissions.itemTemplateImport`. An absent or null offer removes the row. If it was selected, Enter announces its removal and the new selection without placing anything. An eligible item's `item_actions` projection offers the `export_template` client action. Both use the [single-item JSON format](item-schema.md#portable-item-template).
+
+Send `item_template` with a `requestId` and an `action`. The matching `item_template_result` echoes both and supplies `ok` and a player-facing `message`.
+
+- `export` names an `itemId`. The grid rechecks edit rights and locks and returns the template in `text`.
+- `preview` sends pasted `text`. The grid prepares a new item without saving it and describes the placement, rules, variables, local sound matches or omissions, unset item links and any destination warnings. The result carries a `previewToken` for what it described to that session.
+- `import` sends the same `text` and that `previewToken` after confirmation. The grid repeats validation at the builder's current position, including permissions, quota, footprint and sound matching. It refuses when the token is absent, came from another session or no longer matches the square, the settings and the sounds it would use now. The builder previews again to continue. Success broadcasts `item_upsert` and returns the new `itemId`.
+
+Export and preview use the item update rate limit. Import uses the same change limit as `item_add`. Neither preview nor import runs any rules. The browser ignores stale results and keeps the draft after a refusal or a **No** answer.
+
 ## Item duplication
 
 Send item_duplicate with itemId to duplicate a ground item anywhere in the world or an item held by the caller. The server broadcasts item_upsert for the independent caller-owned copy at the caller's position and replies with item_action_result, action duplicate, and the new itemId on success. The client announces the duplication result once and returns to normal play. Failures create neither an item nor a saved song. Duplication uses the same creation rate budget as item_add and the ordinary ownership quota.

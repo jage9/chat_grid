@@ -10,6 +10,8 @@ import { chatDeliveryPolicySchema } from './chat';
 import { movementPolicySchema } from './player';
 import { itemControlType, omitUnknownItemControls } from './catalog';
 
+const itemTemplateImportSchema = z.object({ label: z.string().min(1), tooltip: z.string(), maxLength: z.number().int().positive() });
+
 export const welcomeMessageSchema = z.object({
   type: z.literal('welcome'),
   preflight: z.boolean().optional(),
@@ -110,6 +112,7 @@ export const welcomeMessageSchema = z.object({
     .object({
       itemTypeOrder: z.array(z.string().min(1)),
       itemPresets: z.array(z.object({ id: z.string(), label: z.string(), tooltip: z.string(), type: z.string().min(1) })).optional(),
+      itemTemplateImport: itemTemplateImportSchema.optional(),
       facingLabels: z.record(z.string(), z.string()).optional(),
       commandAccess: commandAccessSchema.optional(),
       builderCatalog: z.record(z.string(), builderFieldsSchema).optional(),
@@ -245,6 +248,7 @@ export const authPermissionsSchema = z.object({
   role: z.string(),
   voiceSendAllowed: z.boolean(),
   commandAccess: commandAccessSchema.optional(),
+  itemTemplateImport: itemTemplateImportSchema.nullish(),
   builderMenu: builderFieldsSchema.nullish(),
   checkpointUi: checkpointUiSchema.nullish(),
   adminMenuActions: z.array(contextActionDescriptorSchema).optional(),

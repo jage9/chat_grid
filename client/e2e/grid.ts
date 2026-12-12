@@ -259,3 +259,23 @@ export async function makePlaylist(page: Page, name: string) {
   await press('Enter');
   await hear('Playlist saved');
 }
+
+/** Change the other test account's role through the grid's admin menu. */
+export async function setTesterRole(admin: Page, adminApp: Watched, role: 'user' | 'admin' | 'maker') {
+  await admin.keyboard.press('Shift+Z');
+  await admin.keyboard.press('c');
+  await admin.keyboard.press('Enter');
+  await expect(status(admin)).toContainText('Users.');
+  await pressUntil(admin, 't', /^tester, /);
+  await admin.keyboard.press('Enter');
+  await expect(status(admin)).toContainText('Roles.');
+  await pressUntil(admin, role[0], role);
+  await admin.keyboard.press('Enter');
+  // Wait for the grid to apply it, or the next login may lack admin rights.
+  await expect.poll(adminApp.spoken).toContain(`Set role for tester to ${role}.`);
+  await expect(status(admin)).toContainText('Users.');
+  await admin.keyboard.press('Escape');
+  await expect(status(admin)).toHaveText('Administration.');
+  await admin.keyboard.press('Escape');
+  await expect(status(admin)).toHaveText('Cancelled.');
+}

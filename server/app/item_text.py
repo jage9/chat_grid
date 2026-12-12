@@ -37,6 +37,11 @@ def is_placeholder(text: str) -> bool:
     return _PLACEHOLDER.fullmatch(text.strip()) is not None
 
 
+def without_placeholders(text: str) -> str:
+    """The text as it renders when every placeholder fills with nothing."""
+    return _PLACEHOLDER.sub("", text)
+
+
 def render(
     template: str, values: Mapping[str, str], limit: int = MAX_RENDERED_LENGTH
 ) -> str:

@@ -88,7 +88,7 @@ def _variable_fields(item: WorldItem) -> list[dict]:
         metadata = {
             key: value for key, value in variable_row(entry).items() if key != "id"
         }
-        metadata["label"] = _spoken(entry["name"])
+        metadata["label"] = spoken_field_name(entry["name"])
         metadata["tooltip"] = "A value this item's rules use. Rules can change it too."
         rows.append(
             {
@@ -100,18 +100,27 @@ def _variable_fields(item: WorldItem) -> list[dict]:
     return rows
 
 
-def _spoken(key: str) -> str:
+def spoken_field_name(key: str) -> str:
     """Read a camelCase key as words, as the web app does for unlabeled fields."""
     return re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", key).lower()
 
 
+def switch_keys(item_type: str) -> tuple[str, ...]:
+    """Return the editable switches that rules on this type can use."""
+    metadata = ITEM_TYPE_PROPERTY_METADATA[item_type]
+    return tuple(
+        key
+        for key in ITEM_TYPE_EDITABLE_PROPERTIES[item_type]
+        if metadata.get(key, {}).get("valueType") == "boolean"
+    )
+
+
 def switch_fields(item: WorldItem) -> list[dict[str, str]]:
     """The item's editable on/off settings, as choices for a rule that switches one."""
-    metadata: dict[str, dict[str, Any]] = ITEM_TYPE_PROPERTY_METADATA.get(item.type, {})
+    metadata = ITEM_TYPE_PROPERTY_METADATA[item.type]
     return [
-        {"id": key, "label": str(metadata[key].get("label") or _spoken(key))}
-        for key in ITEM_TYPE_EDITABLE_PROPERTIES.get(item.type, ())
-        if metadata.get(key, {}).get("valueType") == "boolean"
+        {"id": key, "label": str(metadata[key].get("label") or spoken_field_name(key))}
+        for key in switch_keys(item.type)
     ]
 
 

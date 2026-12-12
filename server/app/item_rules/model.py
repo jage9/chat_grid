@@ -30,6 +30,15 @@ _TRUE = {"on", "true", "yes", "1"}
 _FALSE = {"off", "false", "no", "0"}
 
 
+def format_variable(value: object) -> str:
+    """Use the same text for a variable in a rule and its preview."""
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
 def variable_row(declaration: dict[str, Any]) -> dict[str, Any]:
     """Describe a declared variable as ordinary property metadata."""
     kind = declaration["valueType"]
@@ -123,17 +132,34 @@ def set_shown_variable(
     item.ruleState.setdefault("vars", {})[name] = value
 
 
+def validate_options(options: object) -> list[str]:
+    """Return a list variable's distinct choices, or raise ValueError naming the limit."""
+    if isinstance(options, str):
+        options = split_choices(options)
+    if (
+        not isinstance(options, list)
+        or not 1 <= len(options) <= 100
+        or any(not isinstance(option, str) or not option for option in options)
+    ):
+        raise ValueError("A list variable needs 1 to 100 options.")
+    if any(len(option) > MAX_TEXT_VALUE for option in options):
+        raise ValueError(f"Each choice holds up to {MAX_TEXT_VALUE} characters.")
+    return list(dict.fromkeys(options))
+
+
 def validate_variables(raw: object, *, legacy: bool = False) -> list[dict[str, Any]]:
     """Accept up to 16 uniquely named, typed variable declarations.
 
     Names may not differ only by capitals. `legacy` keeps such a pair saved
-    before that rule, with both values, for World issues to report.
+    before that rule, with both values, for World issues to report. It also
+    keeps a saved name that ends in a line break.
     """
     if not isinstance(raw, list) or len(raw) > MAX_VARIABLES:
         raise ValueError(f"An item holds up to {MAX_VARIABLES} variables.")
     accepted: list[dict[str, Any]] = []
+    named = _NAME.match if legacy else _NAME.fullmatch
     for entry in raw:
-        if not isinstance(entry, dict) or not _NAME.match(str(entry.get("name", ""))):
+        if not isinstance(entry, dict) or not named(str(entry.get("name", ""))):
             raise ValueError(
                 "Variable names start with a letter and use letters, digits or underscores."
             )
@@ -141,20 +167,7 @@ def validate_variables(raw: object, *, legacy: bool = False) -> list[dict[str, A
             raise ValueError("Variables are numbers, text, on/off or lists.")
         declaration = {"name": entry["name"], "valueType": entry["valueType"]}
         if entry["valueType"] == "list":
-            options = entry.get("options")
-            if isinstance(options, str):
-                options = split_choices(options)
-            if (
-                not isinstance(options, list)
-                or not options
-                or len(options) > 100
-                or any(
-                    not isinstance(o, str) or not o or len(o) > MAX_TEXT_VALUE
-                    for o in options
-                )
-            ):
-                raise ValueError("A list variable needs 1 to 100 options.")
-            declaration["options"] = list(dict.fromkeys(options))
+            declaration["options"] = validate_options(entry.get("options"))
         if entry["valueType"] == "number":
             for bound in ("min", "max"):
                 if bound in entry:
@@ -162,7 +175,12 @@ def validate_variables(raw: object, *, legacy: bool = False) -> list[dict[str, A
         default = {"number": 0, "text": "", "boolean": False}.get(
             entry["valueType"], declaration.get("options", [""])[0]
         )
-        declaration["initial"] = coerce(declaration, entry.get("initial", default))
+        try:
+            declaration["initial"] = coerce(declaration, entry.get("initial", default))
+        except ValueError as exc:
+            raise ValueError(
+                f"Variable {declaration['name']}, Starting value. {exc}"
+            ) from exc
         if entry.get("shown") is True:
             declaration["shown"] = True
         if any(other["name"] == declaration["name"] for other in accepted):

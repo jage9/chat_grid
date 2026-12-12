@@ -141,6 +141,7 @@ async def test_remote_owner_actions_and_pickup_proximity(world: World):
         "duplicate",
         "duplicate_linked",
         "transfer",
+        "export_template",
         "inspect",
     }
     assert await actions(world, owner, nearby=True) == {}

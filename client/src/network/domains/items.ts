@@ -78,6 +78,17 @@ export const itemActionResultSchema = z.object({
   requestId: z.string().nullish(),
 });
 
+export const itemTemplateResultSchema = z.object({
+  type: z.literal('item_template_result'),
+  requestId: z.string(),
+  action: z.enum(['export', 'preview', 'import']),
+  ok: z.boolean(),
+  message: z.string(),
+  text: z.string().nullish(),
+  itemId: z.string().nullish(),
+  previewToken: z.string().nullish(),
+});
+
 export const itemTargetSummarySchema = z.object({
   userId: z.string(),
   username: z.string(),
@@ -175,6 +186,6 @@ export const itemSessionClosedSchema = z.object({
 
 
 
-export const itemsMessages = [itemInteractionResultSchema, itemSessionClosedSchema, itemUpsertSchema, itemRemoveSchema, itemActionsResultSchema, itemActionResultSchema, itemTransferTargetsSchema, itemHandTargetsSchema, itemPianoStatusSchema, elevatorStatusSchema, elevatorResultSchema, elevatorPositionSchema, elevatorPassengerSchema] as const;
+export const itemsMessages = [itemInteractionResultSchema, itemSessionClosedSchema, itemUpsertSchema, itemRemoveSchema, itemActionsResultSchema, itemActionResultSchema, itemTemplateResultSchema, itemTransferTargetsSchema, itemHandTargetsSchema, itemPianoStatusSchema, elevatorStatusSchema, elevatorResultSchema, elevatorPositionSchema, elevatorPassengerSchema] as const;
 
 export type ItemsMessage = z.infer<(typeof itemsMessages)[number]>;
