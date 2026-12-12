@@ -329,3 +329,24 @@ async def test_radio_source_picker_retires_direct_url_writes(world):
     result = await set_source("emitSound", reference)
     assert result.ok
     assert result.acceptedField["displayValue"] == "Station list"
+
+
+def test_ordinary_emitter_wraps_playlist_independently_of_radio(world):
+    actor = world.join("Builder")
+    reference = playlist(world, finite=True)
+    playback = world.server.item_runtime.playback
+    for kind in ("widget", "radio_station"):
+        item = world.server.item_service.default_item(actor, kind)
+        item.params["emitSound"] = reference
+        assert playback.source(item, 0).entryName == "Entry 1"
+        for now in (100, 200, 300):
+            source = playback.source(item, now)
+            assert playback.verify_duration(item, source.sequence, 0.1, now)
+            assert playback.advance_if_due(item, now)
+        current = playback.source(item, 300)
+        if kind == "widget":
+            assert current.entryName == "Entry 1" and current.url
+            item.params["enabled"] = False
+            assert not playback.source(item, 400).url
+        else:
+            assert not current.url

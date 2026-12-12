@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from .playlist_editor import PlaylistDraft
 
 from websockets.asyncio.server import ServerConnection
 
@@ -60,6 +63,7 @@ class ClientConnection:
     media_token_expires_at: float = 0
     media_publish_allowed: bool | None = None
     item_management: ItemManagementSession | None = None
+    playlist_draft: PlaylistDraft | None = None
     nickname: str = UNNAMED_NICKNAME
     saved_x: int | None = None
     saved_y: int | None = None
