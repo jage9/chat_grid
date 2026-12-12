@@ -65,8 +65,6 @@ test('the elevator sound picker sets and clears an outside emitted sound', async
     .map(p => p.elevator as Car).filter(car => car.id === id)
     .map(car => car.outsideSoundPlayback?.sequence ?? 0);
   await expect.poll(() => sequences(peer).some(seq => seq > joined.sequence && sequences(app).includes(seq))).toBe(true);
-  expect(peer.errors).toEqual([]);
-  await late.close();
   await press('Enter');
   await expect(status(page)).toContainText('Playlists. Motor mix');
   await press('Escape');
@@ -106,5 +104,8 @@ test('the elevator sound picker sets and clears an outside emitted sound', async
   await page.keyboard.press('Escape');
   await expect(page.locator('#gameCanvas')).toBeFocused();
   await step(page, app, 'ArrowLeft');
+  // Leave the editor and remove the elevator before the logout announcement.
+  expect(peer.errors).toEqual([]);
+  await late.close();
   expect(app.errors).toEqual([]);
 });
