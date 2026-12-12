@@ -17,7 +17,7 @@ from ..ordered_list import move_controls
 from ..ordered_list import move as shift
 from ..choice_list import join_choices
 from ..item_editor import _visible, switch_fields
-from ..item_text import TEMPLATE_VARIABLES
+from ..item_text import TEMPLATE_VARIABLES, is_placeholder
 from ..item_types import ItemInteractionResult
 from ..property_controls import (
     display_value,
@@ -638,14 +638,27 @@ class RulesEditor:
             )
         args = part.get("args", {})
         for field in self._arg_fields(item, kind, args, state):
-            rows.append(
-                self._field_row(
-                    f"arg:{field['id']}",
-                    field,
-                    args.get(field["id"]),
-                    act("set", field=f"arg:{field['id']}", **where),
-                )
+            entry = self._field_row(
+                f"arg:{field['id']}",
+                field,
+                args.get(field["id"]),
+                act("set", field=f"arg:{field['id']}", **where),
             )
+            if field.get("valueType") == "sound" and field.get("variables"):
+                entry.menu.append(
+                    ItemInteractionMenuEntry(
+                        id="template",
+                        label="Edit template",
+                        tooltip="Type {result} or a declared {var:name}; Enter still opens the sound library.",
+                        action=act(
+                            "set",
+                            field=f"arg:{field['id']}",
+                            **where,
+                            mode="template",
+                        ),
+                    )
+                )
+            rows.append(entry)
         if role == "action":
             own = part.get("conditions", [])
             for cond, condition in enumerate(own):
@@ -1233,6 +1246,8 @@ class RulesEditor:
     async def _do_set(self, client, item, state, data, value) -> ItemInteractionResult:
         meta, current, setter, _ = self._field(item, state, data)
         mode = data.get("mode", "")
+        if mode == "template":
+            return self._text_view(item, meta, current, data)
         if mode == "adjust":
             if is_number_template(meta, current):
                 raise ValueError(
@@ -1253,9 +1268,24 @@ class RulesEditor:
             return self._text_view(item, meta, current, data)
         validate_field_value(meta, new)
         if meta.get("valueType") == "sound" and new:
-            self.runtime.host.sound_library.validate_reference(
-                str(new), continuous=meta.get("soundPurpose") == "continuous"
-            )
+            reference = str(new).strip()
+            if reference.startswith("sound:"):
+                self.runtime.host.sound_library.validate_reference(
+                    reference, continuous=meta.get("soundPurpose") == "continuous"
+                )
+            elif meta.get("variables") and is_placeholder(reference):
+                name = reference[1:-1]
+                if name.casefold() != "result" and not (
+                    name.casefold().startswith("var:")
+                    and self.runtime.rules.declaration(item, name[4:]) is not None
+                ):
+                    raise ValueError(
+                        "Use {result}, a declared {var:name}, or choose a library sound."
+                    )
+            else:
+                raise ValueError(
+                    "Choose a sound library source, or use {result} or a declared {var:name}."
+                )
         setter(new)
         shown = display_value(new, meta)
         if meta.get("valueType") == "sound":

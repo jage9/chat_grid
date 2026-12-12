@@ -73,7 +73,7 @@ async def _consume(ctx: RuleContext, args: Args) -> str | None:
 
 
 async def _play_sound(ctx: RuleContext, args: Args) -> str | None:
-    return await ctx.engine.play_sound(ctx.item, args["sound"], int(args["volume"]))
+    return await ctx.engine.play_sound(ctx, args["sound"], int(args["volume"]))
 
 
 async def _set_variable(ctx: RuleContext, args: Args) -> str | None:
@@ -274,8 +274,9 @@ KINDS = (
         fields=(
             {
                 "id": "sound",
+                "variables": True,
                 "label": "Sound",
-                "tooltip": "The sound to play from this item.",
+                "tooltip": "A sound library recording or playlist, {result}, or a declared {var:name}.",
                 "valueType": "sound",
                 "soundPurpose": "one-shot",
                 "maxLength": 2048,

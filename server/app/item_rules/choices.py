@@ -51,6 +51,11 @@ CHOICE_SOURCES = [
         "tooltip": "Offer other connected people visible in the world.",
     },
     {
+        "id": "sound_library",
+        "label": "Sound library",
+        "tooltip": "Offer recordings and playlists that can play as one sound.",
+    },
+    {
         "id": "nearby_users",
         "label": "Nearby users",
         "tooltip": "Offer other connected people within Range of the person choosing.",
@@ -118,7 +123,14 @@ def candidates(ctx: RuleContext, criteria: Mapping[str, Any]) -> list[ChoiceCand
     source = criteria.get("choices_from", "text")
     settings = MappingProxyType(dict(criteria))
     choices = []
-    if source in ("online_users", "nearby_users"):
+    if source == "sound_library":
+        for sound in runtime.host.sound_library.catalog("one-shot"):
+            choices.append(
+                ChoiceCandidate(
+                    RuleSelection("sound", sound["id"], settings), sound["name"]
+                )
+            )
+    elif source in ("online_users", "nearby_users"):
         for peer in locatable_users(actor, runtime.clients.values()):
             if peer.session_replaced or runtime.get_client_by_id(peer.id) is not peer:
                 continue
@@ -198,9 +210,13 @@ def resolve_selection(
 ) -> ClientConnection | None: ...
 
 
+@overload
+def resolve_selection(ctx: RuleContext, kind: Literal["sound"]) -> str | None: ...
+
+
 def resolve_selection(
-    ctx: RuleContext, kind: Literal["item", "user"]
-) -> WorldItem | ClientConnection | None:
+    ctx: RuleContext, kind: Literal["item", "user", "sound"]
+) -> WorldItem | ClientConnection | str | None:
     """Resolve the accepted identity only while its original choice remains eligible."""
     selected = ctx.selection
     if selected is None or selected.kind != kind:
@@ -211,8 +227,8 @@ def resolve_selection(
     ):
         return None
     runtime = ctx.engine.runtime
-    return (
-        runtime.item_service.find_item(selected.id)
-        if kind == "item"
-        else runtime.get_client_by_id(selected.id)
-    )
+    if kind == "item":
+        return runtime.item_service.find_item(selected.id)
+    if kind == "user":
+        return runtime.get_client_by_id(selected.id)
+    return f"sound:{selected.id}"

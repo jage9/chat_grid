@@ -18,6 +18,7 @@ from ..item_text import MAX_RENDERED_LENGTH, render
 from ..items.destination_capability import format_destination, parse_destination
 from ..runtime_tasks import RuntimeTasks
 from ..inventory import InventoryPlan
+from ..sound_sources import SoundSourceError
 from .model import (
     MAX_TEXT_VARIABLE,
     label_index,
@@ -356,11 +357,23 @@ class RuleEngine:
         return refusal
 
     async def play_sound(
-        self, item: WorldItem, reference: str, volume: int = 100
+        self,
+        ctx: RuleContext,
+        template: str,
+        volume: int = 100,
     ) -> str | None:
-        """Play a library sound from the item at a percent of its library volume."""
-        if not await self.runtime.play_item_sound(item, reference, volume):
-            return "the sound is not in the library."
+        """Render and play the current eligible library sound for this rule action."""
+        reference = self.render(ctx, template).strip()
+        if not reference.startswith("sound:"):
+            return "the selected value is not a sound library resource."
+        try:
+            self.runtime.host.sound_library.validate_reference(
+                reference, continuous=False
+            )
+        except SoundSourceError:
+            return "the sound is missing or has no eligible recording. Choose an available library sound."
+        if not await self.runtime.play_item_sound(ctx.item, reference, volume):
+            return "the sound is missing or has no eligible recording. Choose an available library sound."
         return None
 
     async def publish_shown(self, item: WorldItem) -> None:

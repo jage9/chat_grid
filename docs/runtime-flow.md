@@ -477,6 +477,8 @@ continue to use the existing server sound packets and direction selection.
 
 Variables and saved memory live in `WorldItem.ruleState`, which is persisted but excluded from packets and revision. Per-visit memory lives on the session (`ClientConnection.rule_visits`).
 
+The **Choose** action can offer current one-shot sound-library resources. Its answer is the selected stable library reference, which later actions can use as `{result}` or save through **Set variable** for `{var:name}`. **Play sound** renders that value, then resolves it against the current library and requires an eligible recording or playlist before playback. A removed source, empty playlist, stream or arbitrary URL stops the action with a diagnostic in the rule trace; the grid does not accept a stale prompt choice.
+
 ### Ordinary item interactions
 
 An item plugin can return an interaction view from use/secondary use and expose
