@@ -190,6 +190,32 @@ async def test_play_sound_field_accepts_declared_variable_templates(world: World
     )
 
 
+async def test_play_sound_editor_normalizes_display_name_to_stable_reference(
+    world: World,
+):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(
+        world,
+        owner,
+        rules=[rule([{"kind": "play_sound", "args": {"sound": "sound:builtin-spin"}}])],
+    )
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("1.")
+    await editor.choose("Edit")
+    await editor.choose("Then: play Spin")
+    await editor.menu("Sound", "template")
+    changed = await editor.send(editor.view.submit, "sPiN")
+    assert changed.ok and changed.message == "Spin"
+    await editor.send(editor.view.back)
+    saved = await editor.choose("Save rule")
+
+    assert saved.ok
+    assert (
+        item.params["rules"][0]["actions"][0]["args"]["sound"] == "sound:builtin-spin"
+    )
+
+
 async def test_play_sound_selection_mode_is_offered_only_for_playlists(world: World):
     owner = world.join("Owner", x=20, y=20)
     item = place(world, owner)

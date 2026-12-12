@@ -180,7 +180,119 @@ async def test_invalid_dynamic_sound_reports_reason_without_clearing_choice(worl
 
     assert not world.transport.packets_of_type(actor, ItemUseSoundPacket)
     assert ctx.selection is not None and ctx.selection.kind == "sound"
-    assert any("not a sound library resource" in line for line in chat(world, actor))
+
+
+async def test_play_sound_resolves_unique_case_insensitive_name_and_rejects_ambiguity(
+    world,
+):
+    actor = world.join("Actor")
+    world.server.sound_library.save_playlist(
+        None, "Chimes", ["builtin-roll", "builtin-clock"]
+    )
+    item = place(
+        world,
+        actor,
+        ruleVariables=[{"name": "soundName", "valueType": "text", "initial": "cHiMeS"}],
+        rules=[
+            rule(
+                [
+                    {
+                        "kind": "play_sound",
+                        "args": {"sound": "{var:soundName}", "mode": "sequential"},
+                    }
+                ]
+            )
+        ],
+    )
+    actor.rule_watch = item.id
+
+    assert (await use(world, actor, item)).ok
+    first_packet = world.transport.packets_of_type(actor, ItemUseSoundPacket)[0]
+    assert first_packet.sound == "/sounds/roll.ogg"
+    world.server.sound_library.resources["alternate-chimes"] = SoundResource(
+        id="alternate-chimes",
+        name="CHIMES",
+        source="link",
+        kind="playlist",
+        entries=[
+            PlaylistEntry(
+                title="Alternate",
+                url="https://audio.example/alternate-chimes.ogg",
+                kind="recording",
+                duration=4,
+            )
+        ],
+    )
+    item.ruleState.setdefault("vars", {})["soundName"] = "chimes"
+    world.transport.clear()
+    assert (await use(world, actor, item)).ok
+
+    assert not world.transport.packets_of_type(actor, ItemUseSoundPacket)
+    trace = await run_rule(world, actor, item)
+    assert any("ambiguous" in line.casefold() for line in trace)
+    world.server.sound_library.resources.pop("alternate-chimes")
+    world.transport.clear()
+    assert (await use(world, actor, item)).ok
+    next_packet = world.transport.packets_of_type(actor, ItemUseSoundPacket)[0]
+    assert next_packet.sound == "/sounds/clock.ogg"
+
+
+@pytest.mark.parametrize(
+    ("value", "diagnostic", "playlist"),
+    [
+        ("unknown bell", "no sound library entry", None),
+        ("sound:missing-bell", "no longer available", None),
+        ("https://example.com/bell.ogg", "urls", None),
+        ("Station", "no available recordings", True),
+    ],
+)
+async def test_play_sound_gives_diagnostics_for_unresolved_values(
+    world, value, diagnostic, playlist
+):
+    actor = world.join("Actor")
+    if playlist:
+        world.server.sound_library.resources["station"] = SoundResource(
+            id="station",
+            name="Station",
+            source="link",
+            kind="playlist",
+            entries=[
+                PlaylistEntry(
+                    title="Live",
+                    url="https://audio.example/live.ogg",
+                    kind="stream",
+                )
+            ],
+        )
+    item = place(
+        world,
+        actor,
+        ruleVariables=[{"name": "soundName", "valueType": "text", "initial": value}],
+        rules=[
+            rule(
+                [
+                    {
+                        "kind": "play_sound",
+                        "args": {"sound": "{var:soundName}", "mode": "sequential"},
+                    }
+                ]
+            )
+        ],
+    )
+    actor.rule_watch = item.id
+
+    trace = await run_rule(world, actor, item)
+
+    assert not world.transport.packets_of_type(actor, ItemUseSoundPacket)
+    assert any(diagnostic in line.casefold() for line in trace)
+    assert "picks" not in item.ruleState
+
+
+async def run_rule(world, actor, item):
+    """Return the same action trace that the rules editor exposes to its author."""
+    return await world.server.item_runtime.rules.run_rule(
+        item, item.params["rules"][0], actor
+    )
 
 
 @pytest.mark.parametrize("match", ["any", "tag", "item", "source"])

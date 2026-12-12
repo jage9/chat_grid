@@ -48,6 +48,7 @@ from .model import (
     validate_variables,
 )
 from .registry import MAX_LABEL, RULE_KINDS, RuleKind
+from .sound_references import resolve_one_shot_sound_reference
 
 if TYPE_CHECKING:
     from ..client import ClientConnection
@@ -1281,13 +1282,7 @@ class RulesEditor:
         validate_field_value(meta, new)
         if meta.get("valueType") == "sound" and new:
             reference = str(new).strip()
-            if reference.startswith("sound:"):
-                self.runtime.host.sound_library.validate_reference(
-                    reference,
-                    continuous=meta.get("soundPurpose") == "continuous",
-                    allow_playlist=meta.get("soundPurpose") == "one-shot",
-                )
-            elif meta.get("variables") and is_placeholder(reference):
+            if meta.get("variables") and is_placeholder(reference):
                 name = reference[1:-1]
                 if name.casefold() != "result" and not (
                     name.casefold().startswith("var:")
@@ -1297,8 +1292,8 @@ class RulesEditor:
                         "Use {result}, a declared {var:name}, or choose a library sound."
                     )
             else:
-                raise ValueError(
-                    "Choose a sound library source, or use {result} or a declared {var:name}."
+                new = resolve_one_shot_sound_reference(
+                    self.runtime.host.sound_library, reference
                 )
         setter(new)
         shown = display_value(new, meta)
