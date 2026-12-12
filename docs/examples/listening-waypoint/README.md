@@ -5,11 +5,11 @@ the example. Its primary use runs a starting **Teleport** rule that travels to
 the **destination** shown in its properties. Its secondary use privately reports
 the current track and elapsed time for **Playlist source item ID**.
 
-Place a widget with a playlist, then place two waypoints on the listener's
-square within the widget's hearing range. Set each waypoint's source field
-to the widget ID. Use either waypoint's secondary action, change the selected
-track through the widget's ordinary playlist controls, then check the other
-waypoint. Both resolve the widget's live playhead, including elapsed time.
+Place a radio station with a playlist, then place two waypoints on the listener's
+square within the radio's hearing range. Set each waypoint's source field to
+the radio's item ID. Use either waypoint's secondary action, choose **Next**
+on the radio, then check the other waypoint. Both report the radio's current
+track and elapsed time.
 
 The package calls `received_playlist` with the actor and the currently offered
 secondary action. The projection checks the live session, item identity,
