@@ -28,7 +28,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The voice test runs only when `LIVEKIT_URL` is set. Start a LiveKit 1.13.11 development server on loopback first, then export the development credentials:
+The voice tests run only when `LIVEKIT_URL` is set. Start a LiveKit 1.13.11 development server on loopback first, then export the development credentials:
 
 ```bash
 # Linux
@@ -52,6 +52,6 @@ What the suite checks:
 - `editor.spec.ts` opens the start-square editor, lets a second admin change settings, and checks the stale save is refused, the retry is announced once, and a demotion closes the menu.
 - `world.spec.ts` covers movement, item discovery, an emitting item through layer toggles and deletion, position after reconnect, and repeated movement, overlapping sounds and reconnects ending with no audio still playing.
 
-- `voice.spec.ts` publishes from a registered player's browser and listens with `voice_receiver.py`, a grid player that joins LiveKit with the token the grid issued and keeps requesting every track, as a modified client could. Audible frames show what LiveKit actually forwards. It covers initial denial, grant, a partial wall that keeps forwarding while the browser lowers gain and cutoff, a blocking wall, walking out of and back into range, withdrawing and restoring the role's voice permission, a second login replacing the session, and disconnect. CI also runs `deploy/tests/voice_forwarding_smoke.py` against the same LiveKit for the SFU-level checks.
+- `voice.spec.ts` publishes from a registered player's browser and listens with `voice_receiver.py`, a grid player that joins LiveKit with the token the grid issued and keeps requesting every track, as a modified client could. Audible frames show what LiveKit actually forwards. It covers initial denial, grant, a partial wall that keeps forwarding while the browser lowers gain and cutoff, a blocking wall, walking out of and back into range, withdrawing and restoring the role's voice permission, a second login replacing the session, and disconnect. A second test connects two browsers and checks that switching Items, Media or World keeps the original voice playing while switching Voice off and on detaches and restores it. CI also runs `deploy/tests/voice_forwarding_smoke.py` against the same LiveKit for the SFU-level checks.
 
 Announcements are read from Carter's `#chgrid-speech-polite` and `#chgrid-speech-assertive` live regions. The windowed `#chatLog` list moves between the compact display and the History dialog. Current feedback comes from `#status`. Network traffic comes from the page's WebSocket. Playing audio is counted by wrapping `createBufferSource` and `HTMLMediaElement.play` from the test, so the app carries no test hooks. The suite does not cover other browsers, a listening check, network impairment or load, and it does not track server-side tasks or leases. Publisher allowlists only bind a publisher that runs the real client; as documented in `docs/audio-architecture.md`, a modified publisher can widen its own list, and these tests do not change that.

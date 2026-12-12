@@ -55,6 +55,14 @@ function setup() {
   return { manager, status, requestToken, attachRemoteStream, cleanupPeerAudio, stopGrid: () => { running = false; } };
 }
 
+function audioPublication(desired = false) {
+  return {
+    kind: Track.Kind.Audio,
+    get isDesired() { return desired; },
+    setSubscribed: vi.fn((subscribe: boolean) => { desired = subscribe; }),
+  };
+}
+
 function latestRoom() {
   return livekit.MockRoom.instances[livekit.MockRoom.instances.length - 1];
 }
@@ -71,13 +79,44 @@ describe('LiveKit voice recovery', () => {
     const { manager } = setup();
     manager.setVoiceAcoustics(voiceAcoustics.curtain.sources, voiceAcoustics.curtain.allowedListenerIds);
     const peer = manager.ensurePeer('source', { userId: 'account', x: 0, y: 0, z: 0 });
-    await manager.connectToRoom('wss://voice.test', 'token');
-    const setSubscribed = vi.fn();
-    latestRoom().remoteParticipants.set(peer.id, { audioTrackPublications: new Map([['voice', { setSubscribed }]]) });
-    manager.setPeerPosition(peer.id, 0, 0, 0, 'floor:0');
-    expect(setSubscribed).toHaveBeenLastCalledWith(true);
+    const joining = manager.connectToRoom('wss://voice.test', 'token');
+    const publication = audioPublication();
+    latestRoom().remoteParticipants.set(peer.id, { audioTrackPublications: new Map([['voice', publication]]) });
+    await joining;
+    expect(publication.setSubscribed).toHaveBeenCalledExactlyOnceWith(true);
     expect(peer.acousticGain).toBe(0.4);
     expect(peer.occlusionLowpassHz).toBe(1800);
+    manager.cleanupAll();
+  });
+
+  it('requests only changes in eligibility, even before a requested track arrives', async () => {
+    const { manager } = setup();
+    const peer = manager.ensurePeer('speaker', { userId: 'account' });
+    await manager.connectToRoom('wss://voice.test', 'token');
+    const room = latestRoom();
+    const publication = audioPublication();
+    const participant = { identity: peer.id, audioTrackPublications: new Map([['voice', publication]]) };
+    room.remoteParticipants.set(peer.id, participant);
+    room.emit(RoomEvent.TrackPublished, publication, participant);
+
+    manager.ensurePeer(peer.id, { x: 3, y: 2, z: 1, acousticZoneId: 'cabin' });
+    expect(peer).toMatchObject({ x: 3, y: 2, z: 1, acousticZoneId: 'cabin' });
+    const sources = [{ id: peer.id, gain: 0.5, lowpassHz: 800, barriers: [] }];
+    manager.setVoiceAcoustics(sources, []);
+    expect(peer.acousticGain).toBe(0.5);
+    expect(publication.setSubscribed).toHaveBeenCalledExactlyOnceWith(true);
+
+    manager.setVoiceAcoustics([], []);
+    manager.setVoiceAcoustics([], []);
+    manager.setVoiceAcoustics(sources, []);
+    expect(publication.setSubscribed.mock.calls).toEqual([[true], [false], [true]]);
+
+    const replacement = audioPublication();
+    participant.audioTrackPublications.set('voice', replacement);
+    room.emit(RoomEvent.Reconnected);
+    expect(replacement.setSubscribed).toHaveBeenCalledExactlyOnceWith(true);
+    room.emit(RoomEvent.TrackPublished, replacement, participant);
+    expect(replacement.setSubscribed).toHaveBeenCalledExactlyOnceWith(true);
     manager.cleanupAll();
   });
 
@@ -114,14 +153,14 @@ describe('LiveKit voice recovery', () => {
     manager.setVoiceAcoustics([], []);
     const peer = manager.ensurePeer('speaker', { userId: 'account', x: 0, y: 0, z: 0 });
     await manager.connectToRoom('wss://voice.test', 'token');
-    const setSubscribed = vi.fn();
-    latestRoom().remoteParticipants.set(peer.id, { audioTrackPublications: new Map([['voice', { setSubscribed }]]) });
-    latestRoom().emit(RoomEvent.TrackSubscribed, { kind: Track.Kind.Audio, mediaStreamTrack: {} }, { setSubscribed }, { identity: peer.id });
-    expect(setSubscribed).toHaveBeenLastCalledWith(false);
+    const publication = audioPublication(true);
+    latestRoom().remoteParticipants.set(peer.id, { audioTrackPublications: new Map([['voice', publication]]) });
+    latestRoom().emit(RoomEvent.TrackSubscribed, { kind: Track.Kind.Audio, mediaStreamTrack: {} }, publication, { identity: peer.id });
+    expect(publication.setSubscribed).toHaveBeenLastCalledWith(false);
     expect(attachRemoteStream).not.toHaveBeenCalled();
     expect(peer.acousticGain).toBe(0);
     manager.setVoiceAcoustics([{ id: peer.id, gain: 0.7, lowpassHz: 9000, barriers: [] }], []);
-    expect(setSubscribed).toHaveBeenLastCalledWith(true);
+    expect(publication.setSubscribed).toHaveBeenLastCalledWith(true);
     expect(peer.acousticGain).toBe(0.7);
     expect(peer.occlusionLowpassHz).toBe(9000);
     manager.setVoiceAcoustics([], []);
@@ -141,17 +180,17 @@ describe('LiveKit voice recovery', () => {
     const { manager, cleanupPeerAudio } = setup();
     const peer = manager.ensurePeer('speaker', { userId: 'account', x: 0, y: 0, z: 0 });
     await manager.connectToRoom('wss://voice.test', 'token');
-    const setSubscribed = vi.fn();
-    latestRoom().remoteParticipants.set(peer.id, { audioTrackPublications: new Map([['voice', { setSubscribed }]]) });
+    const publication = audioPublication(true);
+    latestRoom().remoteParticipants.set(peer.id, { audioTrackPublications: new Map([['voice', publication]]) });
     peer.remoteStream = {} as MediaStream;
     cleanupPeerAudio.mockClear();
     manager.setVoiceAcoustics([], []);
     expect(cleanupPeerAudio).not.toHaveBeenCalled();
-    expect(setSubscribed).not.toHaveBeenCalledWith(false);
+    expect(publication.setSubscribed).not.toHaveBeenCalledWith(false);
     await vi.advanceTimersByTimeAsync(SPATIAL_RAMP_SECONDS * 1000 - 1);
     expect(peer.remoteStream).toBeDefined();
     await vi.advanceTimersByTimeAsync(1);
-    expect(setSubscribed).toHaveBeenLastCalledWith(false);
+    expect(publication.setSubscribed).toHaveBeenLastCalledWith(false);
     expect(peer.remoteStream).toBeUndefined();
     expect(cleanupPeerAudio).toHaveBeenCalledOnce();
     manager.cleanupAll();
@@ -161,8 +200,8 @@ describe('LiveKit voice recovery', () => {
     const { manager, cleanupPeerAudio } = setup();
     const peer = manager.ensurePeer('speaker', { userId: 'account', x: 0, y: 0, z: 0 });
     await manager.connectToRoom('wss://voice.test', 'token');
-    const setSubscribed = vi.fn();
-    latestRoom().remoteParticipants.set(peer.id, { audioTrackPublications: new Map([['voice', { setSubscribed }]]) });
+    const publication = audioPublication(true);
+    latestRoom().remoteParticipants.set(peer.id, { audioTrackPublications: new Map([['voice', publication]]) });
     peer.remoteStream = {} as MediaStream;
     cleanupPeerAudio.mockClear();
     manager.setVoiceAcoustics([], []);
@@ -172,12 +211,12 @@ describe('LiveKit voice recovery', () => {
       { id: 'new-peer', gain: 1, lowpassHz: 20_000, barriers: [] },
     ], []);
     await vi.advanceTimersByTimeAsync(1000);
-    expect(setSubscribed).toHaveBeenLastCalledWith(true);
+    expect(publication.setSubscribed).not.toHaveBeenCalled();
     expect(cleanupPeerAudio).not.toHaveBeenCalled();
-    const publication = { setSubscribed: vi.fn() };
-    latestRoom().remoteParticipants.set('new-peer', { audioTrackPublications: new Map([['voice', publication]]) });
+    const arrival = audioPublication();
+    latestRoom().remoteParticipants.set('new-peer', { audioTrackPublications: new Map([['voice', arrival]]) });
     manager.ensurePeer('new-peer', { userId: 'other', x: 0, y: 0, z: 40, acousticZoneId: 'floor:40' });
-    expect(publication.setSubscribed).toHaveBeenLastCalledWith(true);
+    expect(arrival.setSubscribed).toHaveBeenLastCalledWith(true);
     manager.removePeer(peer.id);
     await vi.advanceTimersByTimeAsync(1000);
     expect(cleanupPeerAudio).toHaveBeenCalledOnce();
@@ -200,17 +239,16 @@ describe('LiveKit voice recovery', () => {
   it('uses the server snapshot for subscription eligibility, including a muted source', async () => {
     const { manager } = setup();
     const peer = manager.ensurePeer('speaker', { x: 20, y: 0, z: 0, acousticZoneId: 'cabin-a' });
-    const setSubscribed = vi.fn();
-    const publication = { setSubscribed };
+    const publication = audioPublication();
     await manager.connectToRoom('wss://voice.test', 'token');
     const room = latestRoom();
     room.remoteParticipants.set('speaker', { audioTrackPublications: new Map([['audio', publication]]) });
 
     manager.setVoiceAcoustics([{ id: peer.id, gain: 0, lowpassHz: 20_000, barriers: [] }], []);
-    expect(setSubscribed).toHaveBeenLastCalledWith(true);
+    expect(publication.setSubscribed).toHaveBeenLastCalledWith(true);
     expect(peer.acousticGain).toBe(0);
     manager.setVoiceAcoustics([], []);
-    expect(setSubscribed).toHaveBeenLastCalledWith(false);
+    expect(publication.setSubscribed).toHaveBeenLastCalledWith(false);
     manager.cleanupAll();
   });
 
