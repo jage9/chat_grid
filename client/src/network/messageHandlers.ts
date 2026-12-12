@@ -51,7 +51,6 @@ type MessageHandlerDeps = {
   };
   peerManager: {
     ensurePeer: (id: string, user: { id: string; userId?: string | null; nickname: string; x: number; y: number; z: number; facingDeg: number; acousticZoneId: string }) => unknown;
-    setPeerPosition: (id: string, x: number, y: number, z: number, acousticZoneId: string) => void;
     setPeerNickname: (id: string, nickname: string) => void;
     removePeer: (id: string) => void;
   };
@@ -380,7 +379,6 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
           ridingTravelatorId: message.ridingTravelatorId ?? null,
         });
         deps.peerManager.ensurePeer(message.id, deps.state.world.peers.get(message.id)!);
-        deps.peerManager.setPeerPosition(message.id, message.x, message.y, message.z, message.acousticZoneId);
         break;
       }
 

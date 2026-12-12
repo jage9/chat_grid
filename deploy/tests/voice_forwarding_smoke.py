@@ -99,7 +99,14 @@ async def main() -> None:
         assert audible_frames == previous, "SFU continued forwarding after revocation"
         permissions(allow_all_participants=False, participant_permissions=grants)
         await wait_for_audio()
-        print("Verified initial denial, audible grant, revocation and audible regrant.")
+
+        # A brief loss of range leaves the receiver subscribed through its fade.
+        permissions(allow_all_participants=False)
+        await asyncio.sleep(0.1)
+        permissions(allow_all_participants=False, participant_permissions=grants)
+        await asyncio.sleep(1)
+        await wait_for_audio()
+        print("Verified denial, grant, revocation, regrant and return during a fade.")
     finally:
         if feed is not None:
             feed.cancel()

@@ -147,3 +147,28 @@ test('grid range, walls, permissions and sessions decide what LiveKit forwards',
     await receiver.stop();
   }
 });
+
+test('only the voice layer detaches and restores remote playback', async ({ browser }) => {
+  const listener = await browser.newPage();
+  const speaker = await browser.newPage();
+  await register(listener, 'layerlistener');
+  await register(speaker, 'layerspeaker');
+
+  const voice = listener.locator('audio');
+  await expect(voice).toHaveCount(1, { timeout: 10_000 });
+  const original = await voice.elementHandle();
+  const playingTrack = (element: HTMLAudioElement) =>
+    !element.paused && element.srcObject instanceof MediaStream && element.srcObject.active;
+  expect(await original.evaluate(playingTrack)).toBe(true);
+  for (const [key, layer] of [['2', 'item'], ['3', 'media'], ['4', 'world']]) {
+    await listener.keyboard.press(key);
+    await expect(status(listener)).toHaveText(`${layer} layer off.`);
+    expect(await original.evaluate(playingTrack)).toBe(true);
+  }
+
+  await listener.keyboard.press('1');
+  await expect(voice).toHaveCount(0);
+  await listener.keyboard.press('1');
+  await expect(voice).toHaveCount(1);
+  expect(await voice.evaluate(playingTrack)).toBe(true);
+});

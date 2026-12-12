@@ -1072,14 +1072,14 @@ function applyConfiguredPeerListenGains(): void {
 
 /** Applies current layer toggles to peer voice, media streams, and item emitters. */
 async function applyAudioLayerState(layers: Readonly<AudioLayerState>, isCurrent: () => boolean): Promise<void> {
+  const voiceChanged = layers.voice !== audio.isVoiceLayerEnabled();
   if (!layers.world) worldAudio.cleanup();
   ambianceRuntime.update(state.world.ambiances.values(), currentListener(), layers.world && state.session.running,
     null, activeTeleport || teleportTransition.isActive() ? null : worldAcousticStore.listenerPosition);
   audio.setVoiceLayerEnabled(layers.voice);
-  if (layers.voice) {
-    await peerManager.resumeRemoteAudio();
-  } else {
-    peerManager.suspendRemoteAudio();
+  if (voiceChanged) {
+    if (layers.voice) await peerManager.resumeRemoteAudio();
+    else peerManager.suspendRemoteAudio();
   }
   elevatorAudio.setLayerEnabled(layers.world);
   if (isCurrent()) await itemBehaviorRegistry.applyAudioLayers(layers);

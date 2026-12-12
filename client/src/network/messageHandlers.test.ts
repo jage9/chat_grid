@@ -78,7 +78,6 @@ function setupRemoteMovement(overrides: Partial<Parameters<typeof createOnMessag
   });
   const peerManager = {
     ensurePeer: vi.fn(),
-    setPeerPosition: vi.fn(),
     setPeerNickname: vi.fn(),
   };
   const provided = {

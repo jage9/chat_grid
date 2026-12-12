@@ -26,6 +26,11 @@ type StatusHandler = (message: string) => void;
 const RECOVERY_DELAYS_MS = [2_000, 4_000, 8_000] as const;
 const RECOVERY_FAILURE_STATUS = 'Voice unavailable. Disconnect and connect to retry.';
 
+// LiveKit sends a request on every setSubscribed call, even while the first is pending.
+function syncSubscription(publication: RemoteTrackPublication, desired: boolean): void {
+  if (publication.isDesired !== desired) publication.setSubscribed(desired);
+}
+
 /** Owns the LiveKit room and maps its audio tracks to grid participants. */
 export class PeerManager {
   private readonly peers = new Map<string, PeerRuntime>();
@@ -79,7 +84,7 @@ export class PeerManager {
       (track: RemoteTrack, publication: RemoteTrackPublication, participant: RemoteParticipant) => {
         if (track.kind !== Track.Kind.Audio || !track.mediaStreamTrack) return;
         if (!this.voiceAcoustics.has(participant.identity)) {
-          publication.setSubscribed(false);
+          syncSubscription(publication, false);
           return;
         }
         this.setRemoteStream(participant.identity, new MediaStream([track.mediaStreamTrack]));
@@ -90,7 +95,7 @@ export class PeerManager {
       (publication: RemoteTrackPublication, participant: RemoteParticipant) => {
         if (publication.kind !== Track.Kind.Audio) return;
         const peer = this.peers.get(participant.identity);
-        publication.setSubscribed(Boolean(peer && this.shouldSubscribe(peer)));
+        syncSubscription(publication, Boolean(peer && this.shouldSubscribe(peer)));
       },
     );
     room.on(
@@ -106,6 +111,7 @@ export class PeerManager {
     room.on(RoomEvent.Reconnected, async () => {
       if (this.room !== room || !this.recovery.isSessionRunning()) return;
       try {
+        this.syncSubscriptions();
         await this.publishOutboundTrack();
         if (this.room === room && this.recovery.isSessionRunning()) {
           this.status('Voice reconnected.');
@@ -176,7 +182,7 @@ export class PeerManager {
         this.attachRemoteStream(peer, pending);
       }
     }
-    this.syncParticipantSubscription(targetId);
+    if (!existing) this.syncParticipantSubscription(targetId);
     return peer;
   }
 
@@ -265,17 +271,6 @@ export class PeerManager {
     void room?.disconnect(false);
     this.pendingRemoteStreams.clear();
     for (const id of this.peers.keys()) this.clearRemoteStream(id);
-  }
-
-  setPeerPosition(id: string, x: number, y: number, z: number, acousticZoneId: string): void {
-    const peer = this.peers.get(id);
-    if (peer) {
-      peer.x = x;
-      peer.y = y;
-      peer.z = z;
-      peer.acousticZoneId = acousticZoneId;
-    }
-    this.syncParticipantSubscription(id);
   }
 
   /** Consume the grid's complete listener-specific voice authorization and mix. */
@@ -409,7 +404,7 @@ export class PeerManager {
         const timer = setTimeout(() => {
           this.pendingUnsubscriptions.delete(participantId);
           if (this.peers.get(participantId) !== peer || this.shouldSubscribe(peer)) return;
-          for (const publication of participant.audioTrackPublications.values()) publication.setSubscribed(false);
+          for (const publication of participant.audioTrackPublications.values()) syncSubscription(publication, false);
           this.clearRemoteStream(participantId);
         }, SPATIAL_RAMP_SECONDS * 1000);
         this.pendingUnsubscriptions.set(participantId, timer);
@@ -418,7 +413,7 @@ export class PeerManager {
     }
     this.cancelUnsubscription(participantId);
     for (const publication of participant.audioTrackPublications.values()) {
-      publication.setSubscribed(subscribed);
+      syncSubscription(publication, subscribed);
     }
     if (!subscribed) {
       this.clearRemoteStream(participantId);
