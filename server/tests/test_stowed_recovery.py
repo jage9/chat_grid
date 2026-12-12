@@ -738,6 +738,8 @@ async def expect_completion(work, description: str):
 
 async def drain(*work: asyncio.Future) -> None:
     """Cancel unfinished work and wait briefly, so a failing test leaves nothing running."""
+    if not work:
+        return
     for task in work:
         if not task.done():
             task.cancel()
@@ -745,6 +747,13 @@ async def drain(*work: asyncio.Future) -> None:
     for task in work:
         if task.done() and not task.cancelled():
             task.exception()  # Mark a late error seen without replacing the test's failure.
+
+
+async def stop_firings(runtime) -> None:
+    """Let released rule firings finish, then cancel any still running after 5 s."""
+    settling = asyncio.ensure_future(runtime.rules.settle())
+    await asyncio.wait([settling], timeout=5)
+    await drain(settling, *runtime.rules._running)
 
 
 async def test_return_during_welcome_publishes_the_borrowed_emitter_once(
@@ -816,35 +825,42 @@ async def test_first_chat_after_recovery_survives_cleanup_of_both_held_items(
     echo["actions"].insert(0, wait)
     second = place(world, admin, rules=[echo])
     first.carrierId = second.carrierId = keeper.id
-    # The first item has work to join. The second must retire before that await.
-    await packet(world, keeper, type="item_use", itemId=first.id)
     action = {
         "id": "admin.recover.place",
         "data": {"holderId": keeper.user_id, "itemId": second.id},
     }
-    # Queue the placement and chat for the very first yield of disconnect.
-    steps = [
-        asyncio.create_task(world.server._disconnect_client(keeper)),
-        asyncio.create_task(interact(world, admin, action, "place")),
-        asyncio.create_task(
-            world.server.world_events.publish(
-                WorldEvent("public_chat", admin.id, text="hi")
-            )
-        ),
-    ]
+    steps: list[asyncio.Future] = []
     try:
+        # The first item has work to join. The second must retire before that await.
+        await expect_completion(
+            packet(world, keeper, type="item_use", itemId=first.id),
+            "the first item's use to start its Wait",
+        )
+        # Queue the placement and chat for the very first yield of disconnect.
+        steps = [
+            asyncio.create_task(world.server._disconnect_client(keeper)),
+            asyncio.create_task(interact(world, admin, action, "place")),
+            asyncio.create_task(
+                world.server.world_events.publish(
+                    WorldEvent("public_chat", admin.id, text="hi")
+                )
+            ),
+        ]
+        joined = asyncio.gather(*steps)
+        steps.append(joined)
         # Shield the steps so a timeout reports instead of waiting on their cancellation.
         _, placed, _ = await expect_completion(
-            asyncio.shield(asyncio.gather(*steps)),
+            asyncio.shield(joined),
             "disconnect, placement and the first chat to finish",
         )
         assert placed.ok, placed.message
+        resume.set()
+        await expect_completion(runtime.rules.settle(), "the Heard firing to finish")
     finally:
         # Unblock the old firing even when disconnect never cancelled it.
         resume.set()
         await drain(*steps)
-        await drain(asyncio.ensure_future(runtime.rules.settle()))
-    await expect_completion(runtime.rules.settle(), "the Heard firing to finish")
+        await stop_firings(runtime)
     assert chat(world, admin).count("heard") == 1
     await retire(world)
 
@@ -876,13 +892,17 @@ async def test_disconnect_preserves_a_recovered_items_new_firing_and_cooldown(
 
     runtime = world.server.item_runtime
     monkeypatch.setattr(runtime.rules, "sleep", pause)
-    await packet(world, keeper, type="item_use", itemId=item.id)
-    await expect_completion(waiting.wait(), "the holder's rule to reach Wait")
-    waiting.clear()
-    closing = asyncio.create_task(world.server._disconnect_client(keeper))
-    closing.add_done_callback(lambda _: cancel_or_exit.set())
-    work = [closing]
+    work: list[asyncio.Future] = []
     try:
+        await expect_completion(
+            packet(world, keeper, type="item_use", itemId=item.id),
+            "the holder's use to start its rule",
+        )
+        await expect_completion(waiting.wait(), "the holder's rule to reach Wait")
+        waiting.clear()
+        closing = asyncio.create_task(world.server._disconnect_client(keeper))
+        closing.add_done_callback(lambda _: cancel_or_exit.set())
+        work.append(closing)
         await expect_completion(
             cancel_or_exit.wait(), "disconnect to cancel the old firing"
         )
@@ -909,13 +929,14 @@ async def test_disconnect_preserves_a_recovered_items_new_firing_and_cooldown(
         await expect_completion(
             asyncio.shield(closing), "disconnect to finish the old cleanup"
         )
+        resume.set()
+        await expect_completion(runtime.rules.settle(), "the new firing to finish")
     finally:
         # Unblock both firings even when the expected cancellation never arrived.
         finish_cleanup.set()
         resume.set()
         await drain(*work)
-        await drain(asyncio.ensure_future(runtime.rules.settle()))
-    await expect_completion(runtime.rules.settle(), "the new firing to finish")
+        await stop_firings(runtime)
 
     assert not world.transport.packets_of_type(admin, ItemRemovePacket)
     assert "holderId" not in (await saved(world))[item.id]
