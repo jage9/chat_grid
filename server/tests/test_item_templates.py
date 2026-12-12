@@ -2157,3 +2157,75 @@ async def test_play_sound_preview_covers_spacing_omissions_and_malformed_sounds(
         "Rule 1, action 1, Play sound, Sound "
         "needs a library sound, {result} or a declared variable."
     )
+
+
+async def test_playlists_follow_each_sound_field_in_the_cases_a_library_can_hold(
+    world: World,
+):
+    """The mixed, empty, stream-only and ambiguous playlists a grid can have."""
+    from app.sound_sources import PlaylistEntry
+
+    user = world.join("Builder")
+    library = world.server.sound_library
+    list_url = "https://example.org/l.m3u"
+    library.resources.update(
+        song=SoundResource(
+            id="song",
+            name="Song",
+            kind="recording",
+            source="link",
+            url="https://example.org/a.ogg",
+        ),
+        station=SoundResource(
+            id="station",
+            name="Station",
+            kind="stream",
+            source="link",
+            url="https://example.org/live",
+        ),
+        empty=SoundResource(
+            id="empty", name="Empty link", kind="playlist", source="link", url=list_url
+        ),
+        twin=SoundResource(
+            id="twin",
+            name="Twin",
+            kind="playlist",
+            source="link",
+            url=list_url,
+            entries=[
+                PlaylistEntry(
+                    title="A",
+                    url="https://example.org/a.ogg",
+                    kind="recording",
+                    duration=3,
+                )
+            ],
+        ),
+    )
+    library.save_playlist(None, "Mixed", ["song", "station"])
+    library.save_playlist(None, "Twin", ["song"])
+
+    async def described(name: str) -> str:
+        sound = {"name": name, "kind": "playlist"}
+        params = {"emitSound": sound, "useSound": sound}
+        text = json.dumps({**EXPECTED_SCORE_GAME, "params": params})
+        return (await preview(world, user, text))["message"]
+
+    def left_out(field: str, name: str) -> str:
+        return (
+            f"{field} has no unique available match. "
+            f"Importing without the playlist {name}."
+        )
+
+    # A recording beside a station is enough for a use sound.
+    mixed = await described("Mixed")
+    assert "Emitted sound will use the local playlist Mixed." in mixed
+    assert "Use sound will use the local playlist Mixed." in mixed
+    # A linked playlist with nothing in it plays nowhere.
+    empty = await described("Empty link")
+    assert left_out("Emitted sound", "Empty link") in empty
+    assert left_out("Use sound", "Empty link") in empty
+    # Two playlists share the name Twin, one built here and one linked.
+    twin = await described("Twin")
+    assert left_out("Emitted sound", "Twin") in twin
+    assert left_out("Use sound", "Twin") in twin

@@ -794,10 +794,14 @@ def _map_sounds(
                 )
             except ValueError:
                 reference = None
-        if reference and (local := library.find(reference[6:])) and local.members:
-            # A list built here plays nothing once all of its sounds are gone.
-            if not library.playlist_entries(local):
-                reference = None
+        if (
+            reference
+            and (local := library.find(reference[6:]))
+            and local.kind == "playlist"
+            and not library.playlist_entries(local)
+        ):
+            # A playlist, built here or linked, plays nothing with no entries left.
+            reference = None
         values[key] = reference or ""
         spoken_name = _excerpt(name)
         if len(notices) >= MAX_PREVIEW_SOUNDS:
