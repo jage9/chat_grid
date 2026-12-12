@@ -820,12 +820,21 @@ async def test_first_chat_after_recovery_survives_cleanup_of_both_held_items(
         ),
     )
     try:
+        # Shield the batch so a timeout reports instead of waiting on its cancellation.
         _, placed, _ = await expect_completion(
-            recovery, "disconnect, placement and the first chat to finish"
+            asyncio.shield(recovery),
+            "disconnect, placement and the first chat to finish",
         )
         assert placed.ok, placed.message
     finally:
+        # Unblock the old firing even when disconnect never cancelled it.
         resume.set()
+        if not recovery.done():
+            recovery.cancel()
+        await asyncio.wait(
+            {asyncio.ensure_future(asyncio.gather(recovery, return_exceptions=True))},
+            timeout=5,
+        )
     await expect_completion(runtime.rules.settle(), "the Heard firing to finish")
     assert chat(world, admin).count("heard") == 1
     await retire(world)
