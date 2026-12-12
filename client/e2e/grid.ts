@@ -193,7 +193,8 @@ export async function step(page: Page, app: Watched, key: string) {
 export async function addItem(page: Page, letter: string, type: string) {
   const before = (await spoken(page)).length;
   const placed = new RegExp(`You placed .+ [(]${type}[)]`);
-  // History is bounded. An identical old line can disappear as the new one arrives.
+  // History keeps each message's span until eviction. A new placement can
+  // replace an identical old one without changing the number of matching rows.
   const lines = '#chatLog li > span';
   await using previous = await page.evaluateHandle(selector => new Set(document.querySelectorAll(selector)), lines);
   await page.keyboard.press('Shift+A');

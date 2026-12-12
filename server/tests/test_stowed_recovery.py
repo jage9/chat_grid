@@ -844,7 +844,7 @@ async def test_disconnect_preserves_a_recovered_items_new_firing_and_cooldown(
     action["cooldownMs"] = 60_000
     item = place(world, admin, rules=[action])
     item.carrierId = keeper.id
-    waiting, cancelling = asyncio.Event(), asyncio.Event()
+    waiting, cancel_or_exit = asyncio.Event(), asyncio.Event()
     finish_cleanup, resume = asyncio.Event(), asyncio.Event()
 
     async def pause(_seconds):
@@ -852,7 +852,7 @@ async def test_disconnect_preserves_a_recovered_items_new_firing_and_cooldown(
         try:
             await resume.wait()
         except asyncio.CancelledError:
-            cancelling.set()
+            cancel_or_exit.set()
             await finish_cleanup.wait()
             raise
 
@@ -862,10 +862,14 @@ async def test_disconnect_preserves_a_recovered_items_new_firing_and_cooldown(
     await expect_completion(waiting.wait(), "the holder's rule to reach Wait")
     waiting.clear()
     closing = asyncio.create_task(world.server._disconnect_client(keeper))
+    closing.add_done_callback(lambda _: cancel_or_exit.set())
     try:
         await expect_completion(
-            cancelling.wait(), "disconnect to cancel the old firing"
+            cancel_or_exit.wait(), "disconnect to cancel the old firing"
         )
+        if closing.done():
+            await closing  # Surface any early disconnect error.
+            pytest.fail("Disconnect returned without waiting for the old firing.")
         # Start a new firing while the old one is still unwinding.
         choices = await open_choices(world, admin, "closing")
         assert (await choose(world, admin, choices, "Place here", "place")).ok
@@ -875,14 +879,18 @@ async def test_disconnect_preserves_a_recovered_items_new_firing_and_cooldown(
             waiting.wait(), "the recovered item's rule to reach Wait"
         )
         finish_cleanup.set()
-        await expect_completion(closing, "disconnect to finish the old cleanup")
+        await expect_completion(
+            asyncio.shield(closing), "disconnect to finish the old cleanup"
+        )
     finally:
         # Unblock both firings even when the expected cancellation never arrived.
         finish_cleanup.set()
         resume.set()
         if not closing.done():
             closing.cancel()
-            await asyncio.gather(closing, return_exceptions=True)
+        # Drain a late error without replacing the original failure or hanging teardown.
+        cleanup = asyncio.gather(closing, return_exceptions=True)
+        await asyncio.wait({cleanup}, timeout=5)
     await expect_completion(runtime.rules.settle(), "the new firing to finish")
 
     assert not world.transport.packets_of_type(admin, ItemRemovePacket)
