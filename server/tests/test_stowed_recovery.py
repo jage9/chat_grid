@@ -7,13 +7,14 @@ import pytest
 
 from app.item_definitions import ItemDefinition
 from app.item_service import ItemService
+from app.item_stacks import stack_for
 from app.protocol_models.administration import AdminActionResultPacket
 from app.protocol_models.items import (
     ItemProtection,
     ItemRemovePacket,
     ItemUpsertPacket,
 )
-from app.protocol_models.session import WorldRestoredPacket
+from app.protocol_models.session import WelcomePacket, WorldRestoredPacket
 from app.world_events import WorldEvent
 from .conftest import World
 from .test_ban_pending_connections import log_in
@@ -79,7 +80,9 @@ def saved_records(world: World) -> dict[str, dict]:
     assert path is not None
     raw = json.loads(path.read_text())
     rows = raw["items"] if isinstance(raw, dict) else raw
-    return {row["id"]: row for row in rows}
+    records = {row["id"]: row for row in rows}
+    assert len(records) == len(rows), "An item was saved more than once"
+    return records
 
 
 async def saved(world: World) -> dict[str, dict]:
@@ -167,6 +170,9 @@ async def test_deleting_a_connected_holder_publishes_each_item_once(
     observer = world.join("Observer", x=21, y=20)
     keeper = await enter(world, "keeper", register=True)
     item = hold(world, keeper, observer)
+    child = contain(world, item, observer)
+    definition = ItemDefinition.from_item(item)
+    world.server.item_service.attach_definition(item, definition)
     world.transport.clear()
 
     if already_leaving:
@@ -200,6 +206,9 @@ async def test_deleting_a_connected_holder_publishes_each_item_once(
     assert isinstance(about_item[0], ItemUpsertPacket)
     assert about_item[0].item.carrierId is None
     assert "holderId" not in (await saved(world))[item.id]
+    loaded = ItemService(world.server.item_service.state_file)
+    assert loaded.items[item.id].definitionId == definition.id
+    assert loaded.contained[child.id].parentItemId == item.id
     await retire(world)
 
 
@@ -651,29 +660,124 @@ async def test_return_during_ban_counts_the_items_still_in_hand(world):
     await retire(world)
 
 
-async def test_disconnect_does_not_reset_a_recovered_items_new_cooldown(
-    world, monkeypatch
+@pytest.mark.parametrize("route", ["place", "online", "offline", "deleted"])
+async def test_recovery_resumes_one_emitter_and_one_heard_rule(
+    world, monkeypatch, route
 ):
     admin = administrator(world)
+    owner = await enter(world, "owner", register=True)
     keeper = await enter(world, "keeper", register=True)
-    action = rule([say("once", "actor")])
+    now = 10_000
+    monkeypatch.setattr(world.server.item_service, "now_ms", lambda: now)
+    echo = heard("grid", rule_id="echo", line="heard")
+    echo["authorId"] = admin.user_id
+    item = place(
+        world, owner, enabled=True, emitSound="/sounds/clock.ogg", rules=[echo]
+    )
+    item.carrierId = keeper.id
+    runtime = world.server.item_runtime
+    await runtime.broadcast_item(item)
+    first = world.transport.last_packet_of_type(
+        admin, ItemUpsertPacket
+    ).item.soundPlayback
+    assert first and first.sequence and first.elapsedMs == 0
+
+    async def speak():
+        await world.server.world_events.publish(
+            WorldEvent("public_chat", admin.id, text="hello")
+        )
+        await runtime.rules.settle()
+
+    await speak()
+    assert chat(world, admin).count("heard") == 1
+    now += 2_500
+    if route == "offline":
+        await world.server._disconnect_client(owner)
+    await world.server._disconnect_client(keeper)
+    world.transport.clear()
+    await speak()
+    assert "heard" not in chat(world, admin)
+    now += 10_000
+    if route == "deleted":
+        await delete_account(world, admin, keeper.user_id)
+    else:
+        choices = await open_choices(world, admin, "recovery")
+        label = "Place here" if route == "place" else "Return to owner"
+        assert (await choose(world, admin, choices, label, "apply")).ok
+    if route == "offline":
+        await speak()
+        assert "heard" not in chat(world, admin)
+        assert not world.transport.packets_of_type(admin, ItemUpsertPacket)
+        returning = await enter(world, "owner")
+        welcome = world.transport.last_packet_of_type(returning, WelcomePacket)
+        (clock,) = [entry for entry in welcome.items if entry["id"] == item.id]
+        assert clock["soundPlayback"]["sequence"] == first.sequence
+        assert clock["soundPlayback"]["elapsedMs"] == 12_500
+        assert not world.transport.packets_of_type(returning, ItemUpsertPacket)
+
+    updates = world.transport.packets_of_type(admin, ItemUpsertPacket)
+    assert [update.item.id for update in updates] == [item.id]
+    resumed = updates[0].item.soundPlayback
+    assert resumed and resumed.url == "/sounds/clock.ogg"
+    assert (resumed.sequence, resumed.elapsedMs) == (first.sequence, 12_500)
+    await speak()
+    assert chat(world, admin).count("heard") == 1
+    await retire(world)
+
+
+async def test_disconnect_preserves_a_recovered_items_new_firing_and_cooldown(
+    make_world, tmp_path, monkeypatch
+):
+    world = grid(make_world, tmp_path, monkeypatch)
+    admin = administrator(world)
+    keeper = await enter(world, "keeper", register=True)
+    wait = {"kind": "wait", "args": {"seconds": 1}}
+    action = rule(
+        [say("started", "actor"), wait, say("{actor} finished", where="grid")]
+    )
     action["cooldownMs"] = 60_000
     item = place(world, admin, rules=[action])
     item.carrierId = keeper.id
-    disconnect = world.server.runtime_events.disconnected
+    waiting, cancelling = asyncio.Event(), asyncio.Event()
+    finish_cleanup, resume = asyncio.Event(), asyncio.Event()
 
-    async def recover_during_disconnect(client):
-        choices = await open_choices(world, admin, "closing")
-        assert (await choose(world, admin, choices, "Place here", "place")).ok
-        await use(world, admin, item)
-        await disconnect(client)
+    async def pause(_seconds):
+        waiting.set()
+        try:
+            await resume.wait()
+        except asyncio.CancelledError:
+            cancelling.set()
+            await finish_cleanup.wait()
+            raise
 
-    monkeypatch.setattr(
-        world.server.runtime_events, "disconnected", recover_during_disconnect
-    )
-    await world.server._disconnect_client(keeper)
+    runtime = world.server.item_runtime
+    monkeypatch.setattr(runtime.rules, "sleep", pause)
+    async with asyncio.timeout(5):
+        await packet(world, keeper, type="item_use", itemId=item.id)
+        await waiting.wait()
+        waiting.clear()
+        closing = asyncio.create_task(world.server._disconnect_client(keeper))
+        try:
+            await cancelling.wait()
+            # Start a new firing while the old one is still unwinding.
+            choices = await open_choices(world, admin, "closing")
+            assert (await choose(world, admin, choices, "Place here", "place")).ok
+            runtime.item_last_use_ms.clear()
+            await packet(world, admin, type="item_use", itemId=item.id)
+            await waiting.wait()
+        finally:
+            finish_cleanup.set()
+            await closing
+            resume.set()
+        await runtime.rules.settle()
+
+    assert not world.transport.packets_of_type(admin, ItemRemovePacket)
+    assert "holderId" not in (await saved(world))[item.id]
+    assert "keeper finished" not in chat(world, admin)
+    assert chat(world, admin).count("Admin finished") == 1
     await use(world, admin, item)
-    assert chat(world, admin).count("once") == 1
+    assert chat(world, admin).count("started") == 1
+    assert chat(world, admin).count("Admin finished") == 1
     await retire(world)
 
 
@@ -686,11 +790,17 @@ async def test_return_to_an_online_owner_puts_the_item_in_their_hands_within_cap
     owner = await enter(world, "owner", register=True)
     _, (item,) = await stow_for(world, "keeper", owner)
     item.title = "Key"
+    item.stackable = True
     choices = await open_choices(world, admin, "room")
     # The owner's hands fill after the choice was offered.
     spare = hold(world, owner, owner)
+    spare.title = item.title
+    spare.stackable = True
+    assert stack_for(item, [spare], item.quantity) is spare
     full = await open_choices(world, admin, "full")
     offered = next(row for row in full.menu.choices if row.id == "return")
+    assert offered.executor.kind == "client"
+    assert offered.executor.adapter == "admin.denial"
     assert offered.executor.data == {"message": "owner cannot carry any more items."}
 
     refused = await choose(world, admin, choices, "Return to owner", "full-return")
@@ -698,11 +808,15 @@ async def test_return_to_an_online_owner_puts_the_item_in_their_hands_within_cap
     assert refused.message == "owner cannot carry any more items."
     assert item.id not in world.server.items
 
-    world.server.item_runtime.forget_item(spare)
+    world.server.max_carried_items = 2
     world.transport.clear()
     returned = await choose(world, admin, choices, "Return to owner", "return")
 
     assert returned.ok and returned.message == "Returned Key to owner."
+    assert {
+        (i.id, i.quantity)
+        for i in world.server.item_service.find_carried_items(owner.id)
+    } == {(spare.id, 1), (item.id, 1)}
     assert world.server.items[item.id] is item
     assert (item.carrierId, item.x, item.y) == (owner.id, owner.x, owner.y)
     assert "keeper" not in {
@@ -724,18 +838,25 @@ async def test_return_to_an_offline_owner_stows_it_for_their_next_login(
     admin = administrator(world)
     owner = await enter(world, "owner", register=True)
     owner_id = owner.user_id
+    keeper = await enter(world, "keeper", register=True)
+    item = hold(world, keeper, owner)
+    child = contain(world, item, owner)
     await world.server._disconnect_client(owner)
-    keeper_id, (item,) = await stow_for(world, "keeper", owner)
+    await world.server._disconnect_client(keeper)
     choices = await open_choices(world, admin, "offline")
 
     returned = await choose(world, admin, choices, "Return to owner", "return")
 
     assert returned.ok
-    assert keeper_id not in world.server.item_service.stowed
+    assert keeper.user_id not in world.server.item_service.stowed
     assert [i.id for i in world.server.item_service.stowed[owner_id]] == [item.id]
     assert (await saved(world))[item.id]["holderId"] == owner_id
     again = await enter(world, "owner")
+    borrower = await enter(world, "keeper")
+    assert not world.server.item_service.find_carried_items(borrower.id)
     assert world.server.items[item.id].carrierId == again.id
+    assert world.server.item_service.contained[child.id].parentItemId == item.id
+    assert (await saved(world))[child.id]["parentItemId"] == item.id
     await retire(world)
 
 

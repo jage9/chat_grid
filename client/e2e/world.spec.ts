@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { addItem, deleteItem, login, pressUntil, status, chatLine, step, trackAudio, watch, type Watched, test, position, walkTo } from './grid';
+import { addItem, deleteItem, login, pressUntil, status, chatLine, step, trackAudio, trackEmitterMedia, watch, type Watched, test, position, walkTo } from './grid';
 
 /** Reads the player's square with C, as a player would, waiting for a fresh readout. */
 async function square(page: Page, app: Watched) {
@@ -16,33 +16,6 @@ async function reconnect(page: Page) {
   await expect(page.locator('#gameCanvas')).toBeHidden();
   await page.getByRole('button', { name: 'Connect' }).click();
   await expect(page.locator('#gameCanvas')).toBeFocused({ timeout: 15_000 });
-}
-
-async function trackEmitterMedia(page: Page) {
-  await page.addInitScript(() => {
-    const elements: HTMLAudioElement[] = [];
-    let seekWrites = 0;
-    const currentTime = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!;
-    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
-      configurable: true,
-      get: currentTime.get,
-      set(value: number) { seekWrites += 1; currentTime.set?.call(this, value); },
-    });
-    const NativeAudio = window.Audio;
-    window.Audio = new Proxy(NativeAudio, {
-      construct(target, args: ConstructorParameters<typeof Audio>) {
-        const element = Reflect.construct(target, args) as HTMLAudioElement;
-        elements.push(element);
-        return element;
-      },
-    });
-    (window as unknown as { emitterMedia(): { media: Array<{ src: string; currentTime: number; duration: number; paused: boolean }>; seekWrites: number } }).emitterMedia = () => ({
-      media: elements.filter(element => element.src.includes('/sounds/clock.ogg')).map(element => ({
-        src: element.src, currentTime: element.currentTime, duration: element.duration, paused: element.paused,
-      })), seekWrites,
-    });
-  });
-  return () => page.evaluate(() => (window as unknown as { emitterMedia(): { media: Array<{ src: string; currentTime: number; duration: number; paused: boolean }>; seekWrites: number } }).emitterMedia());
 }
 
 test('late listener joins an ordinary emitter at the grid playhead', async ({ browser }) => {

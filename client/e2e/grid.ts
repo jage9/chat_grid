@@ -18,6 +18,8 @@ export const adminPassword = process.env.CHGRID_E2E_PASSWORD!;
 
 type Packet = { type: string } & Record<string, unknown>;
 
+const spoken = (page: Page) => page.evaluate(() => (window as unknown as { spoken: string[] }).spoken);
+
 /**
  * Records speech live-region deliveries and what the page
  * sends to the grid. Both are read from the outside; the app is not modified.
@@ -45,7 +47,7 @@ export async function watch(page: Page) {
     errors,
     sent: (type: string) => sent.filter(packet => packet.type === type),
     received: (type: string) => received.filter(packet => packet.type === type),
-    spoken: () => page.evaluate(() => (window as unknown as { spoken: string[] }).spoken),
+    spoken: () => spoken(page),
   };
 }
 
@@ -95,6 +97,34 @@ export async function trackAudio(page: Page) {
     (window as unknown as { playing(): number }).playing = () => sources.size + [...media].filter(element => !element.paused && !element.srcObject).length;
   });
   return () => page.evaluate(() => (window as unknown as { playing(): number }).playing());
+}
+
+/** Track the clock recording separately from movement and menu sounds. */
+export async function trackEmitterMedia(page: Page) {
+  await page.addInitScript(() => {
+    const elements: HTMLAudioElement[] = [];
+    let seekWrites = 0;
+    const currentTime = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!;
+    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+      configurable: true,
+      get: currentTime.get,
+      set(value: number) { seekWrites += 1; currentTime.set?.call(this, value); },
+    });
+    const NativeAudio = window.Audio;
+    window.Audio = new Proxy(NativeAudio, {
+      construct(target, args: ConstructorParameters<typeof Audio>) {
+        const element = Reflect.construct(target, args) as HTMLAudioElement;
+        elements.push(element);
+        return element;
+      },
+    });
+    (window as unknown as { emitterMedia(): { media: Array<{ src: string; currentTime: number; duration: number; paused: boolean }>; seekWrites: number } }).emitterMedia = () => ({
+      media: elements.filter(element => element.src.includes('/sounds/clock.ogg')).map(element => ({
+        src: element.src, currentTime: element.currentTime, duration: element.duration, paused: element.paused,
+      })), seekWrites,
+    });
+  });
+  return () => page.evaluate(() => (window as unknown as { emitterMedia(): { media: Array<{ src: string; currentTime: number; duration: number; paused: boolean }>; seekWrites: number } }).emitterMedia());
 }
 
 /** Press a first letter until the list reaches `text`; other rows may share the letter. */
@@ -162,6 +192,9 @@ export async function addItem(page: Page, letter: string, type: string) {
   await pressUntil(page, letter, `${type}.`);
   await page.keyboard.press('Enter');
   await expect(chatLine(page)).toHaveText(new RegExp(`^You placed .+ [(]${type}[)]`));
+  // The live region clears after a few frames. Wait for its recorded delivery
+  // so an immediate pickup doesn't share the placement's speech batch.
+  await expect.poll(() => spoken(page)).toContainEqual(expect.stringContaining(await chatLine(page).innerText()));
 }
 
 /** Pick an item up directly or from the grid’s list of choices. */

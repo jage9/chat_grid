@@ -1,6 +1,6 @@
 import { adminRolesListSchema } from '../src/network/protocol';
 import { expect, type Page } from '@playwright/test';
-import { addItem, chatLine, deleteItem, login, pickUp, position, pressUntil, register, status, step, walkTo, watch, type Watched, test } from './grid';
+import { addItem, chatLine, deleteItem, login, pickUp, position, pressUntil, register, status, step, trackEmitterMedia, walkTo, watch, type Watched, test } from './grid';
 
 const keeperName = 'stowkeeper';
 const keeperPassword = 'player-password';
@@ -31,8 +31,8 @@ async function setUserRolePermission(page: Page, app: Watched, permission: strin
   await expect(status(page)).toHaveText('Cancelled.');
 }
 
-/** Open Administration > Recover stowed items and walk to the holder's widget choices. */
-async function openWidget(page: Page, holder = keeperName, owner = keeperName) {
+/** Open Administration > Recover stowed items and walk to the holder's item choices. */
+async function openHeldItem(page: Page, holder = keeperName, owner = keeperName, type = 'widget') {
   await page.keyboard.press('Shift+Z');
   await expect(status(page)).toContainText('Administration');
   await pressUntil(page, 'r', 'Recover stowed items');
@@ -40,9 +40,9 @@ async function openWidget(page: Page, holder = keeperName, owner = keeperName) {
   await expect(status(page)).toContainText('Stowed items.');
   await pressUntil(page, holder[0], `${holder}, 1 item`);
   await page.keyboard.press('Enter');
-  await expect(status(page)).toHaveText(`Items held by ${holder}. widget (widget), owned by ${owner}.`);
+  await expect(status(page)).toHaveText(`Items held by ${holder}. ${type} (${type}), owned by ${owner}.`);
   await page.keyboard.press('Enter');
-  await expect(status(page)).toHaveText('Recover widget. Place here.');
+  await expect(status(page)).toHaveText(`Recover ${type}. Place here.`);
 }
 
 test('Recover stowed items follows item.recover, refuses a stale choice and places the item where the admin stands', async ({ browser }) => {
@@ -74,7 +74,7 @@ test('Recover stowed items follows item.recover, refuses a stale choice and plac
   await setUserRolePermission(admin, adminApp, 'item.recover', true);
   await expect.poll(() => memberApp.received('auth_permissions').at(-1)?.adminMenuActions)
     .toEqual(expect.arrayContaining([expect.objectContaining({ id: 'recover_items' })]));
-  await openWidget(member);
+  await openHeldItem(member);
   const beforeDenial = memberApp.sent('admin_interaction').length;
   await member.keyboard.press('ArrowDown');
   await member.keyboard.press('Enter');
@@ -97,7 +97,7 @@ test('Recover stowed items follows item.recover, refuses a stale choice and plac
   // The admin stands on a square of their own and opens the widget's choices.
   await step(admin, adminApp, 'ArrowRight');
   await step(admin, adminApp, 'ArrowRight');
-  await openWidget(admin);
+  await openHeldItem(admin);
 
   // The keeper logs back in under that open screen; their widget returns to their hands.
   const returning = await browser.newPage();
@@ -140,31 +140,42 @@ test('Recover stowed items follows item.recover, refuses a stale choice and plac
   expect([...keeperApp.errors, ...memberApp.errors, ...adminApp.errors, ...returningApp.errors]).toEqual([]);
 });
 
-test('Return to owner puts a borrowed item in the owner’s hands and tells them privately', async ({ browser }) => {
+test('Return to owner resumes one borrowed clock and notifies its owner privately', async ({ browser }) => {
   const owner = await browser.newPage(), borrower = await browser.newPage(), admin = await browser.newPage();
   const ownerApp = await watch(owner), borrowerApp = await watch(borrower), adminApp = await watch(admin);
+  const media = await trackEmitterMedia(owner);
+  const playing = async () => (await media()).media.filter(sound => !sound.paused && sound.duration > 0);
   await register(owner, 'stowowner');
   await login(borrower, 'helper');
   await login(admin);
   await walkTo(borrower, borrowerApp, position(ownerApp));
-  await addItem(owner, 'w', 'widget');
-  await pickUp(borrower, borrowerApp, 'widget');
+  await addItem(owner, 'c', 'clock');
+  await expect.poll(playing).toHaveLength(1);
+  await pickUp(borrower, borrowerApp, 'clock');
   const itemId = borrowerApp.sent('item_pickup').at(-1)?.itemId;
   expect(itemId).toBeTruthy();
   await borrower.close();
   await expect.poll(() => adminApp.received('item_remove').at(-1)).toMatchObject({ itemId });
 
-  await openWidget(admin, 'helper', 'stowowner');
+  await expect.poll(playing).toHaveLength(0);
+  await openHeldItem(admin, 'helper', 'stowowner', 'clock');
   await admin.keyboard.press('ArrowDown');
   await expect(status(admin)).toHaveText('Return to owner');
   await admin.keyboard.press('Enter');
-  await expect(status(admin)).toHaveText('Returned widget to stowowner.');
-  await expect(chatLine(owner)).toHaveText('An administrator returned widget to your inventory.');
-  expect(adminApp.received('chat_message').map(row => row.message)).not.toContain('An administrator returned widget to your inventory.');
+  await expect(status(admin)).toHaveText('Returned clock to stowowner.');
+  await expect(chatLine(owner)).toHaveText('An administrator returned clock to your inventory.');
+  expect(adminApp.received('chat_message').map(row => row.message)).not.toContain('An administrator returned clock to your inventory.');
   expect(ownerApp.received('item_upsert').at(-1)?.item).toMatchObject({
     id: itemId, carrierId: ownerApp.received('welcome').at(-1)?.id,
   });
+  let start: number | undefined;
+  await expect.poll(async () => {
+    const current = await playing();
+    if (current.length !== 1) return false;
+    start ??= current[0].currentTime;
+    return current[0].currentTime !== start;
+  }, { message: 'One clock resumes and advances after the return' }).toBe(true);
   await owner.keyboard.press('h');
-  await expect(status(owner)).toHaveText('Holding 1 item. widget.');
+  await expect(status(owner)).toHaveText('Holding 1 item. clock.');
   expect([...ownerApp.errors, ...borrowerApp.errors, ...adminApp.errors]).toEqual([]);
 });
