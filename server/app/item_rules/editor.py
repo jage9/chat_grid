@@ -221,14 +221,14 @@ def summarize(rule: dict[str, Any], name: Callable[[str], str] = str) -> str:
     return sentence if sentence.endswith((".", "!", "?")) else sentence + "."
 
 
-def _kind_field(role: str) -> dict[str, Any]:
+def _kind_field(role: str, item: WorldItem) -> dict[str, Any]:
     return {
         "label": "Kind",
         "valueType": "list",
         "options": [
             {"id": k.kind, "label": k.label, "tooltip": k.help}
             for k in RULE_KINDS.values()
-            if k.role == role
+            if k.role == role and (not k.item_types or item.type in k.item_types)
         ],
         "tooltip": "What this part does. Changing it resets its settings.",
     }
@@ -621,7 +621,7 @@ class RulesEditor:
             where["cond"] = data["cond"]
         role = self._role(data)
         kind = RULE_KINDS.get(part["kind"])
-        kind_field = _kind_field(role)
+        kind_field = _kind_field(role, item)
         rows = [
             self._field_row(
                 "kind", kind_field, part["kind"], act("set", field="kind", **where)
@@ -1144,7 +1144,7 @@ class RulesEditor:
             return LABEL, part.get("label", ""), self._label_setter(state, part), None
         if field == "kind":
             role = self._role(data)
-            meta = _kind_field(role)
+            meta = _kind_field(role, item)
 
             def set_kind(v: Any) -> None:
                 kept = {

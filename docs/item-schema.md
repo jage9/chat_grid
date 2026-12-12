@@ -129,7 +129,7 @@ Rule templates replace `{actor}`, `{item}`, `{result}` and `{var:name}`.
 
 ### Shared emitter params (all types except `radio_station` and `whiteboard`)
 
-The server composes these defaults and controls into eligible plugins: `emitSound` (type default: clock ticking, or empty), `emitVolume=100`, `emitRange` (type default), `emitSoundSpeed=50`, `emitSoundTempo=50`, `emitInitialDelay=0`, `emitLoopDelay=0`, `emitEffects=[]`, `directional` (type default), and `facing=0`. Authored type defaults take precedence. Loading saved items fills missing parameters from the current type defaults; explicit saved values, including empty sounds and zero volume, take precedence. Changing volume does not clear the sound.
+The server composes these defaults and controls into eligible plugins: `emitSound` (type default: clock ticking, or empty), `paChannel=""` (**Send to PA channel**, a `sound:<id>` PA channel or empty; edits refuse any other sound), `emitVolume=100`, `emitRange` (type default), `emitSoundSpeed=50`, `emitSoundTempo=50`, `emitInitialDelay=0`, `emitLoopDelay=0`, `emitEffects=[]`, `directional` (type default), and `facing=0`. Authored type defaults take precedence. Loading saved items fills missing parameters from the current type defaults; explicit saved values, including empty sounds and zero volume, take precedence. Changing volume does not clear the sound.
 
 Standard validation uses range `1..20`, volume `0..100`, speed/tempo `0..100` (50 normal), delays `0..300` seconds, and up to 12 ordered effect stages. Existing type restrictions still apply, such as piano range `5..20`. Sound references accept filenames under `sounds/` or full URLs.
 
@@ -189,6 +189,19 @@ Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing
 - UI visibility: `alarmTime` is shown only when `alarmEnabled=true` (`visibleWhen` metadata).
 - Global defaults: `useSound=none`, `emitSound=sounds/clock.ogg`.
 - Clock speech announcement audio is emitted via `item_clock_announce` packets using `/sounds/clock/el640/*.ogg`.
+
+### `pa_microphone`
+
+- `enabled: bool`, default `false`, from the shared switch capability.
+- `rules`: the default `switch` (**Used**), `on_pa` (`pa_picked_up`) and `off_pa` (`pa_released`) rules. `pa_picked_up` and `pa_released` are offered only on PA microphones; the grid fires them with the person as actor and `{result}` set to the channel name, region name, `this floor` or `the whole grid`.
+- `paMode: "channel" | "this region" | "named region"`, default `"channel"`.
+- `paChannel: str`, a `sound:<id>` reference to a library sound of kind `pa`, or empty. Edits refuse any other sound.
+- `paRegion: str`, up to 100 characters, matched to a named region's name without regard to capitals.
+- `paOutside: "this floor" | "everywhere" | "nowhere"`, default `"this floor"`: where a `this region` microphone plays outside every named region.
+- `paSensitivity: int`, 1 to 20, default 3.
+- `paVolume: int`, 0 to 100, default 100.
+- It has no emitter params. An item whose `emitSound` is a PA channel projects `soundPlayback` as `{"kind": "pa", "channelId": <id>, "entryName": <name>, "gain": <library volume>}` with no URL. While a switched-on transmitter sends to the channel, the speaker instead projects the transmitter's playback (kind, URL, playlist timing and name) with `channelId` kept and `gain` the transmitter's library volume times the channel's.
+- An emitter or radio with `paChannel` set is a transmitter: its own `soundPlayback` keeps its kind and name, adds `channelId`, and has no URL, so it plays nothing where it stands.
 
 ### `widget`
 

@@ -55,6 +55,7 @@ class VoiceAcoustics:
         self._indexed_radius: float | None = None
         self._roster_size = -1
         self._environment_recipients: set[str] = set()
+        self._projected_pa: dict[str, int] = {}
 
     def _active(self, client: ClientConnection) -> bool:
         return (
@@ -128,6 +129,14 @@ class VoiceAcoustics:
     def commit(self, event: object) -> None:
         """Invalidate shared paths before recipients write their triggering packets."""
         self._update_candidates(event)
+        pa = self.server.pa_system
+        pa.invalidate()
+        if isinstance(event, ItemUpsertPacket):
+            pa.item_changed(event.item.id)
+        elif isinstance(event, ItemRemovePacket):
+            pa.item_changed(event.itemId)
+        elif isinstance(event, WorldRestoredPacket):
+            pa.reset_index()
         world = self.server.world_acoustics
         if isinstance(event, ENVIRONMENT_EVENTS):
             for bounds in world.changed_environment_bounds():
@@ -143,6 +152,7 @@ class VoiceAcoustics:
                 self._remove_path(event.id, identity)
             self._snapshots.pop(event.id, None)
             self._projected_geometry.pop(event.id, None)
+            self._projected_pa.pop(event.id, None)
             self._environment_recipients.discard(event.id)
 
     def _current_evaluator(self) -> AcousticEvaluator:
@@ -231,7 +241,29 @@ class VoiceAcoustics:
                     barriers=barriers,
                 )
             )
-        return VoiceAcousticsPacket(sources=sources, allowedListenerIds=allowed)
+        pa = self.server.pa_system
+        if can_publish:
+            # Everyone the PA carries this talker to, besides direct listeners.
+            allowed = sorted(
+                set(allowed)
+                | {
+                    identity
+                    for identity in pa.listeners_of(listener)
+                    if identity != listener.id
+                    and (reached := self._peers.get(identity)) is not None
+                    and self._active(reached)
+                }
+            )
+        return VoiceAcousticsPacket(
+            sources=sources,
+            allowedListenerIds=allowed,
+            paRoutes=[
+                route
+                for route in pa.routes_for(listener)
+                if (talker := self._peers.get(route.talkerId)) is not None
+                and self._active(talker)
+            ],
+        )
 
     def project(
         self, listener: ClientConnection, event: object
@@ -243,6 +275,10 @@ class VoiceAcoustics:
             self._projected_geometry.get(listener.id) != self._geometry_revision
         )
         pending_environment = listener.id in self._environment_recipients
+        # A microphone or speaker edit can change PA routes without moving anyone.
+        pending_pa = (
+            self._projected_pa.get(listener.id) != self.server.pa_system.revision
+        )
         if (
             isinstance(
                 event,
@@ -256,9 +292,11 @@ class VoiceAcoustics:
             )
             and not pending_geometry
             and not pending_environment
+            and not pending_pa
         ):
             return None
         packet = self.snapshot(listener)
+        self._projected_pa[listener.id] = self.server.pa_system.revision
         self._projected_geometry[listener.id] = self._geometry_revision
         self._environment_recipients.discard(listener.id)
         value = (
@@ -288,6 +326,10 @@ class VoiceAcoustics:
                     ),
                 )
                 for source in packet.sources
+            ),
+            tuple(
+                (route.talkerId, route.sourceId, route.gain)
+                for route in packet.paRoutes
             ),
         )
         force_refresh = isinstance(event, (WelcomePacket, WorldRestoredPacket))

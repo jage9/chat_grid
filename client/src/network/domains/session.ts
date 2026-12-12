@@ -135,7 +135,7 @@ export const welcomeMessageSchema = z.object({
                 tooltip: z.string().optional(),
                 minLength: z.number().int().nonnegative().optional(),
                 maxLength: z.number().int().positive().optional(),
-                soundPurpose: z.enum(['one-shot', 'continuous']).optional(),
+                soundPurpose: z.enum(['one-shot', 'continuous', 'pa']).optional(),
                 inserts: z.array(z.object({ label: z.string(), value: z.string(), tooltip: z.string().optional() })).optional(),
                 options: z.array(z.string()).optional(),
                 visibleWhen: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),

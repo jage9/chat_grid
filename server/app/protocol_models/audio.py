@@ -85,12 +85,26 @@ class VoiceAcousticSource(AcousticSource):
     position: AudioPosition | None = None
 
 
+class VoicePaRoute(BaseModel):
+    """One talker a listener hears through the PA, and where it plays from.
+
+    ``sourceId`` is a speaker's emitted-sound source in the listener's world
+    acoustics; None plays the talker evenly around the listener, as a region
+    PA does. ``gain`` is how strongly the microphone picks the talker up.
+    """
+
+    talkerId: str
+    sourceId: str | None = None
+    gain: float = Field(ge=0, le=1)
+
+
 class VoiceAcousticsPacket(BasePacket):
     """Replace a listener's eligible sources and a publisher's allowed listeners."""
 
     type: Literal["voice_acoustics"] = "voice_acoustics"
     sources: list[VoiceAcousticSource]
     allowedListenerIds: list[str]
+    paRoutes: list[VoicePaRoute] = Field(default_factory=list)
 
 
 class WorldAcousticSource(AcousticSource):
@@ -124,8 +138,10 @@ class WorldAcousticsPacket(BasePacket):
 class ItemSoundPlayback(BaseModel):
     """Current server-selected source and timing for a placed item."""
 
-    kind: Literal["recording", "stream", "playlist"]
+    kind: Literal["recording", "stream", "playlist", "pa"]
     url: str | None = None
+    # The library ID of a PA channel, whose live microphones the item plays.
+    channelId: str | None = None
     entryKind: Literal["recording", "stream"] | None = None
     sequence: int | None = None
     actionRevision: int | None = None

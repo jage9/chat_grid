@@ -111,6 +111,32 @@ KINDS = (
         matches=lambda args, event: event["before"] <= args["squares"] < event["after"],
     ),
     RuleKind(
+        kind="pa_picked_up",
+        role="trigger",
+        label="Picks someone up",
+        help=(
+            "Runs when this PA microphone starts picking someone up, as they come "
+            "within its sensitivity distance or it is switched on near them. "
+            "{actor} is the person and {result} is where the PA plays."
+        ),
+        describe=lambda _args: "When it picks someone up",
+        needs_actor=True,
+        item_types=("pa_microphone",),
+    ),
+    RuleKind(
+        kind="pa_released",
+        role="trigger",
+        label="Stops picking someone up",
+        help=(
+            "Runs when this PA microphone stops picking someone up, as they move "
+            "away, it is switched off or it can no longer play anywhere. {actor} "
+            "is the person and {result} is where the PA played."
+        ),
+        describe=lambda _args: "When it stops picking someone up",
+        needs_actor=True,
+        item_types=("pa_microphone",),
+    ),
+    RuleKind(
         kind="picked_up",
         role="trigger",
         label="Picked up",

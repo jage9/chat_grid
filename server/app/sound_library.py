@@ -230,7 +230,7 @@ class SoundLibrary:
                 if self.blob_exists(resource)
                 else ""
             )
-        return "" if resource.kind == "playlist" else resource.url or ""
+        return "" if resource.kind in {"playlist", "pa"} else resource.url or ""
 
     def validate_reference(self, reference: str, *, continuous: bool) -> None:
         """Recheck picker choices at the time a builder applies the assignment."""
@@ -242,11 +242,19 @@ class SoundLibrary:
         if not continuous and sound.kind != "recording":
             raise SoundSourceError("Choose a recording for this sound.")
 
+    def validate_channel(self, reference: str) -> None:
+        """Require a PA channel, or nothing, for a microphone's Channel field."""
+        if not reference:
+            return
+        sound = self.find(reference.removeprefix("sound:"))
+        if not reference.startswith("sound:") or sound is None or sound.kind != "pa":
+            raise SoundSourceError("Choose a PA channel.")
+
     def validate_ambiance(self, reference: str, what: str = "ambiance") -> None:
         """Allow a recording or live stream as a looping source such as an ambiance."""
         self.validate_reference(reference, continuous=True)
         sound = self.find(reference.removeprefix("sound:"))
-        if sound is not None and sound.kind == "playlist":
+        if sound is not None and sound.kind in {"playlist", "pa"}:
             raise SoundSourceError(
                 f"Choose a recording or live stream for this {what}."
             )
@@ -289,7 +297,11 @@ class SoundLibrary:
         ):
             if purpose == "one-shot" and entry.kind != "recording":
                 continue
-            if purpose == "ambiance" and entry.kind == "playlist":
+            if purpose == "ambiance" and entry.kind in {"playlist", "pa"}:
+                continue
+            if purpose == "pa" and entry.kind != "pa":
+                # A microphone's Channel lists only channels. Emitted sounds
+                # (continuous) list them too, so any emitter can be a speaker.
                 continue
             if purpose != "manage" and entry.blob and not self.blob_exists(entry):
                 continue
@@ -471,8 +483,16 @@ class SoundLibrary:
             if previous
             else None
         )
-        url = public_sound_url(request.url or "")
         kind = request.kind or (previous.kind if previous else "recording")
+        if kind == "pa":
+            # A channel is only a name that microphones and speakers share.
+            return SoundResource(
+                id=previous.id if previous else uuid4().hex,
+                name=name,
+                source="link",
+                kind="pa",
+            )
+        url = public_sound_url(request.url or "")
         candidate = SoundResource(
             id=previous.id if previous else uuid4().hex,
             name=name,

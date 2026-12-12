@@ -16,7 +16,8 @@ from mutagen import File as audio_file, MutagenError  # type: ignore[import-unty
 
 from .network_security import MediaResolutionError, open_validated_public_url
 
-SoundKind = Literal["recording", "stream", "playlist"]
+# A PA channel carries live microphones from PA microphones; it has no URL.
+SoundKind = Literal["recording", "stream", "playlist", "pa"]
 MAX_URL_LENGTH = 2048
 MAX_PLAYLIST_BYTES = 128 * 1024
 MAX_PLAYLIST_ENTRIES = 100

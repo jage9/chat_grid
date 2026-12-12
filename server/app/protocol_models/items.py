@@ -120,7 +120,7 @@ class ItemUsePacket(BasePacket):
 class ItemInteractionSound(BaseModel):
     """Sound chooser settings for a row that picks a library sound."""
 
-    purpose: Literal["one-shot", "continuous"] = "one-shot"
+    purpose: Literal["one-shot", "continuous", "pa"] = "one-shot"
     value: str = Field(default="", max_length=2048)
 
 

@@ -130,11 +130,16 @@ The grid chooses inspection rows, editable fields and available actions for each
 
 Items with sound playback use the **Emitted sound** field. Signs and whiteboards have no emitter. The clock retains its ticking sound by default, and the Teleporter preset emits `/sounds/whirr.ogg`. Other eligible items start with no emitted sound. Choose **No sound** to disable the emitter.
 
-Emitted sound appears first in the audio settings, followed by its volume, range, speed/pitch, tempo, delays, effect, and direction settings.
+An emitted sound can be a **PA channel** from the Link list. The item then becomes a speaker for that channel: it plays the voices of PA microphones on the channel and whatever a transmitter sends to it, and nothing while neither is on; see `pa_microphone`.
+
+**Send to PA channel**, shown once an emitted sound is set, makes the item a PA transmitter. Its emitted sound, such as a live link or playlist, then plays from every speaker on that channel instead of from the item itself, with each speaker's own volume, range, direction and effects. Turning the item off stops it on every speaker; microphones on the channel keep playing on top of it. A channel plays one transmitter at a time; if more than one is on, **World issues** names the one playing. To hear the transmission where the transmitter stands too, place a speaker beside it.
+
+Emitted sound appears first in the audio settings, followed by **Send to PA channel**, volume, range, speed/pitch, tempo, delays, effect, and direction settings.
+
 
 Volume, range, speed/pitch, tempo, initial delay, loop delay, effect, and directional controls appear only when an emitted sound is set. Facing additionally requires directional audio; the Effects submenu lists the controls for each stage. Existing type-specific ranges remain in place, including the piano's `5..20` range shared with its notes, which remains visible even without an emitted sound. Emitted audio uses the Items layer and follows the item's location, including while carried. Hearing range includes height at the same scale as horizontal distance. Directional emitters aim along a horizontal compass bearing.
 
-Radios use the same sound library and effects as other emitters. Their own playback controls include on/off, channel selection, and now playing.
+Radios use the same sound library and effects as other emitters, including **Send to PA channel**. Their own playback controls include on/off, channel selection, and now playing.
 In a sound field, choose **Link** to reuse a saved station or **Sound** to use an uploaded or built-in resource. New and saved links accept public HTTP or HTTPS URLs, including stations on ports such as 8000. Existing stations appear under **Link** when the grid loads the world.
 
 ## `radio_station`
@@ -205,6 +210,40 @@ In a sound field, choose **Link** to reuse a saved station or **Sound** to use a
 - Spoken clock assets live under `client/public/sounds/clock/el640/`.
 - Top-of-hour routine (when enabled) uses `hour1.ogg` + time phrase + `hour2.ogg`.
 - Alarm routine (when enabled and time matches) uses `announcement.ogg` + time phrase + `alarm.ogg`.
+
+## `pa_microphone`
+
+A PA microphone lets people near it be heard somewhere else: from speakers on a PA channel, or evenly throughout a region.
+
+### Defaults
+- Title: `PA microphone`
+- Params:
+  - `enabled=false` (**Enabled**). A new microphone is disabled, so placing one never broadcasts anyone.
+  - `paMode="channel"` (**Plays to**): `channel`, `this region` or `named region`
+  - `paChannel=""` (**PA channel**), a library PA channel, shown for `channel`
+  - `paRegion=""` (**Region**), a named region's name, shown for `named region`
+  - `paOutside="this floor"` (**Outside named regions**): `this floor`, `everywhere` or `nowhere`, shown for `this region`
+  - `paSensitivity=3` (**Sensitivity distance**), 1 to 20 squares
+  - `paVolume=100` (**Volume**), 0 to 100 percent
+- Rules, each editable in **Rules** like any item's:
+  - **switch**: **Used** flips **Enabled**, says "You turn {result} {item}." to the person and "{actor} turns {result} {item}." to others nearby.
+  - **on_pa**: **Picks someone up** says "You're on the PA through {item}." to them.
+  - **off_pa**: **Stops picking someone up** says "You're off the PA through {item}." to them.
+
+### Use
+- Using it changes nothing itself; its **switch** rule flips **Enabled**, as a radio's does. The microphone can be carried, and then listens from its holder.
+
+### Pickup
+- While on, it picks up everyone with voice permission within the sensitivity distance, measured in three dimensions. Right at the microphone is full volume, easing smoothly to 10 percent at the distance and nothing beyond it; with a sensitivity of 3, someone 0, 1, 2 and 3 squares away is picked up at about 100, 77, 33 and 10 percent. Walls between the person and the microphone reduce or block pickup as they do for voice.
+- When it starts picking someone up, as they come within its distance or it is enabled near them, it fires its **Picks someone up** rules with `{actor}` as that person. When it stops, as they move away, it is disabled or it can no longer play anywhere, it fires **Stops picking someone up**. In both, `{result}` is where it plays: the channel's name, the region's name, `this floor` or `the whole grid`. A microphone that plays nowhere, such as one with no speakers on its channel, puts nobody on the PA. Each microphone fires its own, so someone between two microphones hears from each. Only PA microphones offer these two triggers.
+- **Volume** scales everyone it picks up.
+
+### Where it plays
+- **channel**: from every switched-on item whose **Emitted sound** is the chosen PA channel. Each speaker plays the voices like its own emitted sound, with its **Emitted volume**, range, direction, walls and **Effects**, the acoustic environment where it stands, and the channel's library volume. Voices play over any stream a transmitter sends to the channel.
+- **this region**: evenly to everyone inside the smallest named region around the microphone, centered on each listener and through that region's environment effects. Outside every named region, **Outside named regions** decides: `this floor` plays to everyone on the microphone's floor, `everywhere` to the whole grid, and `nowhere` keeps it silent, so it works only inside named regions.
+- **named region**: evenly to everyone inside the region whose name matches **Region**, ignoring capitals, wherever the microphone is.
+- Talkers hear themselves through the PA too, as everyone else does: from each speaker in range, or throughout the region. Their browser plays their own microphone after their voice effects, so muting the microphone silences it. People near the talker still hear them directly as well. Each listener's personal volume and mute for a person apply to the PA too.
+- **World issues** lists a microphone with no PA channel, a channel no item plays, an unknown region name, a `this region` microphone outside every named region set to play nowhere outside them, a transmitter whose channel no item plays, and a channel with more than one transmitter on.
 
 ## `widget`
 

@@ -151,6 +151,16 @@ if TYPE_CHECKING:
     from .movement_runtime import MovementRuntime
 
 
+class PaPlaybackProjection(Protocol):
+    """Trades playback between PA transmitters and the speakers on their channel."""
+
+    def project(
+        self, item: WorldItem, playback: ItemSoundPlayback | None
+    ) -> ItemSoundPlayback | None:
+        """Return what an item plays once PA sending is taken into account."""
+        ...
+
+
 class ItemAudioAdmission(Protocol):
     """Canonical source queries needed by producers, independent of their runtime type."""
 
@@ -201,6 +211,9 @@ class ItemRuntimeHost(Protocol):
 
     @property
     def world_acoustics(self) -> ItemAudioAdmission: ...
+
+    @property
+    def pa_system(self) -> PaPlaybackProjection: ...
 
     def _client_has_permission(self, client: ClientConnection, key: str) -> bool: ...
 
@@ -2555,7 +2568,9 @@ class ItemRuntime:
                     )
             next_params = {**update_item.params, **incoming_params}
             handler = get_item_type_handler(update_item.type)
-            if key in ("useSound", "emitSound"):
+            if key == "paChannel":
+                self.host.sound_library.validate_channel(str(value or "").strip())
+            elif key in ("useSound", "emitSound"):
                 reference = str(value or "").strip()
                 if reference.startswith("sound:"):
                     self.host.sound_library.validate_reference(
@@ -2998,7 +3013,10 @@ class ItemRuntime:
         return item.model_copy(
             update={
                 "display": display,
-                "soundPlayback": self.sound_playback(item),
+                # PA transmitters and speakers trade playback here.
+                "soundPlayback": self.host.pa_system.project(
+                    item, self.sound_playback(item)
+                ),
                 "editorFields": projected_editor_fields(item, display),
                 "inspectFields": inspect_fields(item, display),
                 **self.runtime_projection(item),

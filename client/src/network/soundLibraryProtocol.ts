@@ -4,7 +4,7 @@ import type { SoundLibraryRequest } from './generated/requests';
 import { clientActionExecutorSchema, contextActionDescriptorSchema } from './domains/common';
 import { itemInteractionViewSchema } from './domains/items';
 
-export const soundKindSchema = z.enum(['recording', 'stream', 'playlist']);
+export const soundKindSchema = z.enum(['recording', 'stream', 'playlist', 'pa']);
 export type SoundKind = z.infer<typeof soundKindSchema>;
 export type SoundPurpose = NonNullable<SoundLibraryRequest['purpose']>;
 

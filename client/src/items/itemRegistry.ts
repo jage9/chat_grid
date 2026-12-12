@@ -11,7 +11,7 @@ export type ItemPropertyMetadata = {
   tooltip?: string;
   maxLength?: number;
   minLength?: number;
-  soundPurpose?: 'one-shot' | 'continuous';
+  soundPurpose?: 'one-shot' | 'continuous' | 'pa';
   inserts?: TextInsert[];
   options?: string[];
   visibleWhen?: Record<string, string | number | boolean>;
@@ -111,7 +111,7 @@ function normalizePropertyMetadataRecord(raw: Record<string, unknown> | undefine
       }
     }
     if (typeof valueObj.minLength === 'number' && Number.isSafeInteger(valueObj.minLength) && valueObj.minLength >= 0) metadata.minLength = valueObj.minLength;
-    if (valueObj.soundPurpose === 'one-shot' || valueObj.soundPurpose === 'continuous') metadata.soundPurpose = valueObj.soundPurpose;
+    if (valueObj.soundPurpose === 'one-shot' || valueObj.soundPurpose === 'continuous' || valueObj.soundPurpose === 'pa') metadata.soundPurpose = valueObj.soundPurpose;
     if (Array.isArray(valueObj.inserts)) {
       metadata.inserts = valueObj.inserts.filter((entry): entry is TextInsert => !!entry && typeof entry === 'object'
         && typeof (entry as TextInsert).label === 'string' && typeof (entry as TextInsert).value === 'string');

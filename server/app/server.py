@@ -68,6 +68,7 @@ from .incline_service import (
 )
 from .movement import FACING_LABELS
 from .movement_runtime import MovementRuntime, MovementServices
+from .pa_system import PaSystem
 from .session_admission import AdmissionServices, SessionAdmission
 from .locate import locate
 from .protocol_models.builder import InclineRemovePacket, InclineUpsertPacket
@@ -761,6 +762,7 @@ class SignalingServer:
             self.movement.project_policy,
         )
         self.voice_acoustics = VoiceAcoustics(self)
+        self.pa_system: PaSystem = PaSystem(self)
         self.world_acoustics: WorldAcoustics = WorldAcoustics(self)
         self.transient_acoustics = TransientAcoustics(self)
         self.delivery.prepare_projection = self._prepare_audio_projection

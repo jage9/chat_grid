@@ -2,7 +2,7 @@
 import { createAudioElement, type MediaAdapter } from '../audio/mediaAdapter';
 import type { CommandDescriptor } from './commandTypes';
 import type { ConfirmationRequest } from './confirmationController';
-import type { SoundLibraryRequest, SoundLibraryResult, SoundPurpose, SoundResource } from '../network/soundLibraryProtocol';
+import type { SoundLibraryRequest, SoundLibraryResult, SoundKind, SoundPurpose, SoundResource } from '../network/soundLibraryProtocol';
 import { createMenuCursor } from './menuCursor';
 import { createFieldEditorSession } from './fieldEditorSession';
 import { createOwnedInteraction } from './ownedInteraction';
@@ -47,6 +47,14 @@ function base64(buffer: ArrayBuffer): string {
   for (const byte of new Uint8Array(buffer)) data += String.fromCharCode(byte);
   return btoa(data);
 }
+
+/** What each kind of library sound is, read as a list row's help. */
+const SOUND_KIND_HELP: Record<SoundKind, string> = {
+  recording: 'A recording with a fixed duration.',
+  stream: 'A live audio feed.',
+  playlist: 'A list of recordings or stations.',
+  pa: 'A PA channel. Items playing it are speakers for the PA microphones on it.',
+};
 
 /** Browse the grid's sounds with the same list, text and action controls as other properties. */
 export function createSoundLibraryController(deps: Dependencies) {
@@ -214,9 +222,11 @@ export function createSoundLibraryController(deps: Dependencies) {
   function sources(): void {
     if (!picker) return;
     view = 'sources';
-    const options: Row[] = [
+    const link: Row = { id: 'link', label: 'Link', tooltip: 'Choose a linked recording, live stream, playlist or PA channel.', run: () => { source = 'link'; filter = ''; renderList(); } };
+    // A microphone's Channel takes only PA channels, which are links.
+    const options: Row[] = picker.purpose === 'pa' ? [link] : [
       { id: 'sound', label: 'Sound', tooltip: 'Choose a built-in or uploaded recording.', run: () => { source = 'sound'; filter = ''; renderList(); } },
-      { id: 'link', label: 'Link', tooltip: 'Choose a linked recording, live stream or playlist.', run: () => { source = 'link'; filter = ''; renderList(); } },
+      link,
     ];
     if (picker.allowNone) options.push({ id: 'none', label: 'None', tooltip: 'Clear this sound.', run: () => select('none') });
     show(picker.title, options, closePicker, source);
@@ -262,7 +272,7 @@ export function createSoundLibraryController(deps: Dependencies) {
     for (const resource of catalog?.sounds ?? []) {
       if ((source === 'link') !== (resource.source === 'link') || !resource.name.toLowerCase().includes(filter.toLowerCase())) continue;
       options.push({ id: resource.id, label: resource.source === 'builtin' ? `${resource.name}, Built-in` : resource.name,
-        tooltip: resource.warning || ({ recording: 'A recording with a fixed duration.', stream: 'A live audio feed.', playlist: 'A list of recordings or stations.' })[resource.kind], resource,
+        tooltip: resource.warning || SOUND_KIND_HELP[resource.kind], resource,
         run: () => picker?.purpose === 'manage' ? showActions(resource) : select(`sound:${resource.id}`) });
     }
     if (options.length === 0) options.push({ id: '@empty', label: 'No sounds are available.', tooltip: 'Return to choose Sound or Link, or change the filter.', run: () => {} });
@@ -415,7 +425,9 @@ export function createSoundLibraryController(deps: Dependencies) {
   }
 
   function resourceActions(resource: SoundResource): Row[] {
-    const actions: Row[] = [{ id: 'preview', label: 'Preview or stop', tooltip: 'Start or stop a private preview.', run: () => void togglePreview(resource) }];
+    // A PA channel is live voices, so it has no preview, test or URL.
+    const channel = resource.kind === 'pa';
+    const actions: Row[] = channel ? [] : [{ id: 'preview', label: 'Preview or stop', tooltip: 'Start or stop a private preview.', run: () => void togglePreview(resource) }];
     if (picker?.purpose !== 'manage') actions.push({ id: 'choose', label: 'Choose sound', tooltip: 'Use this sound for the current field.', run: () => select(`sound:${resource.id}`) });
     actions.push(...(catalog?.resourceActions?.[resource.id] ?? []).map(offer => offeredAction(offer, resource)));
     const active = picker;

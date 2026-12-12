@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any, TYPE_CHECKING
-from ...emitter_capability import hydrate_effects
+from ...emitter_capability import hydrate_effects, normalize_pa_send
 
 if TYPE_CHECKING:
     from ....platform_service import PlatformService
@@ -36,6 +36,7 @@ def validate_update(item: WorldItem, next_params: dict) -> dict:
     ):
         reference = validate_media_reference(reference, field_name="emitSound")
     next_params["emitSound"] = reference
+    next_params["paChannel"] = normalize_pa_send(item.params, next_params)
 
     try:
         media_volume = int(next_params.get("emitVolume", 50))

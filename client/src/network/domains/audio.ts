@@ -2,8 +2,9 @@
 import { z } from 'zod';
 
 export const itemSoundPlaybackSchema = z.object({
-  kind: z.enum(['recording', 'stream', 'playlist']),
+  kind: z.enum(['recording', 'stream', 'playlist', 'pa']),
   url: z.string().nullish(),
+  channelId: z.string().nullish(),
   entryKind: z.enum(['recording', 'stream']).nullish(),
   entryName: z.string().nullish(),
   gain: z.number().nonnegative().nullish(),
@@ -42,7 +43,13 @@ export const voiceAcousticsSchema = z.object({
   type: z.literal('voice_acoustics'),
   allowedListenerIds: z.array(z.string()),
   sources: z.array(acousticSource.extend({ position: audioPosition.optional() })),
+  // Talkers this listener hears through PA speakers (sourceId) or a region (null).
+  paRoutes: z.array(z.object({
+    talkerId: z.string(), sourceId: z.string().nullish(), gain: z.number().min(0).max(1),
+  })).default([]),
 });
+
+export type VoicePaRoute = z.infer<typeof voiceAcousticsSchema>['paRoutes'][number];
 
 export type VoiceAcousticSource = z.infer<typeof voiceAcousticsSchema>['sources'][number];
 

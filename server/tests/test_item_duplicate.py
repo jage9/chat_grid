@@ -34,7 +34,9 @@ async def test_duplicate_any_remote_ground_item_owned_by_another_user(
     result = await duplicate(world, copier, source)
 
     assert result.ok
-    label = "radio" if item_type == "radio_station" else item_type
+    label = {"radio_station": "radio", "pa_microphone": "PA microphone"}.get(
+        item_type, item_type
+    )
     assert result.message == f"You duplicated {source.title} ({label}) here."
     copy = world.server.item_service.items[result.itemId]
     assert copy.id != source.id

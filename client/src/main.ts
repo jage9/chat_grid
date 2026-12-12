@@ -1,4 +1,6 @@
 import { createCoordinateEditor } from './input/coordinateEditor';
+import { PaVoiceRoutes } from './audio/paVoiceRoutes';
+import { getItemSpatialConfig } from './items/types/itemAudio';
 import { createLandmarkList } from './input/landmarkList';
 import { createAnnouncements, type MessageCategory, type ReviewDirection } from './announcements';
 import { configureSourceOutputLayers, refreshSourceOutputLayers } from './audio/sourceOutput';
@@ -368,9 +370,15 @@ function resolveWorldAcousticMix(source: SpatialAudioPosition, _listener: Spatia
   return worldAcousticStore.mix(source.acousticAnchorId ?? '');
 }
 
+const paVoiceRoutes = new PaVoiceRoutes({
+  item: id => state.world.items.get(id),
+  spatialConfig: getItemSpatialConfig,
+  acousticMix: id => worldAcousticStore.mix(id),
+});
+
 const ambianceRuntime = new AmbianceRuntime(audio, resolveWorldAcousticMix, (reference) => {
   const sound = soundCatalog.find(reference);
-  if (!sound?.url || sound.kind === 'playlist') return undefined;
+  if (!sound?.url || sound.kind === 'playlist' || sound.kind === 'pa') return undefined;
   return { id: sound.id, title: sound.name, url: resolveIncomingSoundUrl(reference), kind: sound.kind, volume: sound.volume };
 });
 
@@ -1367,6 +1375,8 @@ function updateSpatialAudio(): void {
   audio.setListenerFacing(state.player.facingDeg);
   ambianceRuntime.update(state.world.ambiances.values(), listenerPosition, audioLayerPreferences.isEnabled('world'), teleportAudioPreparation());
   audio.updateSpatialAudio(peerManager.getPeers(), listenerPosition);
+  paVoiceRoutes.update(audio.context, peerManager.getPeers(), peerManager.getPaRoutes(), listenerPosition,
+    state.player.id ? { id: state.player.id, voice: () => audio.localVoiceRoute() } : undefined);
   audio.updateSpatialSamples(listenerPosition);
 }
 
@@ -1733,7 +1743,7 @@ const onAppMessage = createOnMessageHandler({
   setVoiceAcoustics: message => {
     voiceEnvironmentIds.clear();
     for (const source of message.sources) voiceEnvironmentIds.set(voiceAudioId(source.id), source);
-    peerManager.setVoiceAcoustics(message.sources, message.allowedListenerIds);
+    peerManager.setVoiceAcoustics(message.sources, message.allowedListenerIds, message.paRoutes);
     spatialUpdates.request();
   },
   setConnecting: (value) => {

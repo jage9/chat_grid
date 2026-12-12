@@ -11,6 +11,7 @@ import {
 } from 'livekit-client';
 import { AudioEngine, type SpatialPeerRuntime } from '../audio/audioEngine';
 import type { RemoteUser, VoiceAcousticSource } from '../network/protocol';
+import type { VoicePaRoute } from '../network/domains/audio';
 import { SPATIAL_RAMP_SECONDS } from '../audio/spatial';
 import { voiceAcousticMix } from '../audio/voiceAcoustics';
 
@@ -46,6 +47,8 @@ export class PeerManager {
   private recovering = false;
   private voiceMuteResolver: (peer: PeerRuntime) => boolean = () => false;
   private voiceAcoustics = new Map<string, VoiceAcousticSource>();
+  private paRoutes: readonly VoicePaRoute[] = [];
+  private paTalkers = new Set<string>();
   private allowedListenerIds: string[] = [];
   private voiceAcousticsReceivedAt = 0;
   private appliedPublisherPermissionIds: string[] | null = null;
@@ -274,8 +277,10 @@ export class PeerManager {
   }
 
   /** Consume the grid's complete listener-specific voice authorization and mix. */
-  setVoiceAcoustics(sources: readonly VoiceAcousticSource[], allowedListenerIds: readonly string[]): void {
+  setVoiceAcoustics(sources: readonly VoiceAcousticSource[], allowedListenerIds: readonly string[], paRoutes: readonly VoicePaRoute[] = []): void {
     this.voiceAcoustics = new Map(sources.map(source => [source.id, source]));
+    this.paRoutes = [...paRoutes];
+    this.paTalkers = new Set(paRoutes.map(route => route.talkerId));
     this.voiceAcousticsReceivedAt = performance.now();
     this.allowedListenerIds = [...allowedListenerIds];
     for (const peer of this.peers.values()) this.applyVoiceAcoustics(peer);
@@ -424,8 +429,15 @@ export class PeerManager {
     }
   }
 
+  /** Talkers this listener hears through PA speakers or a region, from the grid. */
+  getPaRoutes(): readonly VoicePaRoute[] {
+    return this.paRoutes;
+  }
+
   private shouldSubscribe(peer: PeerRuntime): boolean {
-    return this.voiceAcoustics.has(peer.id);
+    // Someone heard only through the PA still needs their stream; their direct
+    // path stays silent because it has no grid source.
+    return this.voiceAcoustics.has(peer.id) || this.paTalkers.has(peer.id);
   }
 
   private syncPublisherPermissions(): void {

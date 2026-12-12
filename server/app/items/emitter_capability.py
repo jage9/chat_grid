@@ -12,6 +12,7 @@ from ..protocol_models.audio import EffectStage
 
 SHARED_EMIT_EDITABLE_PROPERTIES: tuple[str, ...] = (
     "emitSound",
+    "paChannel",
     "emitVolume",
     "emitRange",
     "emitSoundSpeed",
@@ -23,6 +24,29 @@ SHARED_EMIT_EDITABLE_PROPERTIES: tuple[str, ...] = (
     "facing",
 )
 SHARED_EMIT_PARAM_KEYS: tuple[str, ...] = SHARED_EMIT_EDITABLE_PROPERTIES
+
+
+# The emitter's "send to PA" field, shared with the radio.
+PA_SEND_METADATA: dict[str, object] = {
+    "label": "Send to PA channel",
+    "valueType": "sound",
+    "soundPurpose": "pa",
+    "tooltip": (
+        "Send this item's emitted sound over a PA channel instead of playing it "
+        "here. Every speaker on the channel plays it while this item is on."
+    ),
+    "maxLength": 2048,
+    "visibleWhen": {"emitSound": "!"},
+}
+
+
+def normalize_pa_send(
+    current_params: Mapping[str, Any], next_params: Mapping[str, Any]
+) -> str:
+    """The PA channel reference an emitter sends to, or empty."""
+    return str(
+        next_params.get("paChannel", current_params.get("paChannel", "")) or ""
+    ).strip()
 
 
 def hydrate_effects(item: WorldItem, raw: Mapping[str, Any]) -> None:
@@ -46,6 +70,7 @@ def _shared_emit_metadata() -> dict[str, dict[str, object]]:
             "tooltip": "Choose the audio played from this item while its emitter is enabled.",
             "maxLength": 2048,
         },
+        "paChannel": dict(PA_SEND_METADATA),
         "emitVolume": {
             "valueType": "number",
             "tooltip": "Set how loud the emitted audio is before distance and obstruction reduce it.",
@@ -151,6 +176,7 @@ def emitter_capability(
         "emitLoopDelay": 0,
         "emitEffects": [],
         "emitSound": getattr(definition, "EMIT_SOUND", None) or "",
+        "paChannel": "",
     }
     bounds = (
         getattr(definition, "PROPERTY_METADATA", {})
@@ -165,6 +191,7 @@ def emitter_capability(
             **validate_emit_properties(
                 item.params, next_params, range_minimum=minimum, range_maximum=maximum
             ),
+            "paChannel": normalize_pa_send(item.params, next_params),
         }
 
     return ItemCapability(

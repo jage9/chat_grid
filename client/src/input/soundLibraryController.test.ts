@@ -102,7 +102,7 @@ function setup() {
     ] } });
     await Promise.resolve();
   }
-  async function open(purpose: 'manage' | 'one-shot' | 'continuous' = 'continuous', grants = true) {
+  async function open(purpose: 'manage' | 'one-shot' | 'continuous' | 'pa' = 'continuous', grants = true) {
     const onSelect = vi.fn(), onCancel = vi.fn();
     controller.open({ title: 'Select sound', purpose, allowNone: true, current: 'none', onSelect, onCancel });
     reply({ sounds, canAddLink: grants, canUpload: grants, maxUploadBytes: 25_000_000 });
@@ -192,6 +192,30 @@ describe('sound picker', () => {
     expect(createPreview).not.toHaveBeenCalled();
     expect(probe.play).not.toHaveBeenCalled();
     expect(probe.removeAttribute).toHaveBeenCalledOnce();
+  });
+
+  it('lists only links for a PA channel field and shows a channel without preview, with the grid\'s offers', async () => {
+    const { controller, reply, status, key, send } = setup();
+    controller.open({ title: 'Select PA channel', purpose: 'pa', allowNone: true, current: 'none', onSelect: vi.fn(), onCancel: vi.fn() });
+    const lobby = { id: 'lobby', name: 'Lobby', source: 'link' as const, kind: 'pa' as const, canEdit: true, canRemove: true };
+    reply({ sounds: [lobby], canAddLink: true, canUpload: true,
+      actions: [{ ...interaction('add_channel', 'Add PA channel'), source: 'link' }],
+      resourceActions: { lobby: [interaction('rename', 'Rename', 'lobby')] } });
+    await Promise.resolve();
+    expect(status.mock.lastCall).toEqual(['Select PA channel, Link']);
+    key('ArrowDown');
+    expect(status.mock.lastCall).toEqual(['None']);
+    key('ArrowUp'); key('Enter');
+    expect(status.mock.lastCall).toEqual(['Links, None']);
+    key('ArrowDown');
+    expect(status.mock.lastCall).toEqual(['Add PA channel']);
+    key('ArrowDown');
+    expect(status.mock.lastCall).toEqual(['Lobby']);
+    const commands = controller.getContextCommands().map(command => command.id);
+    expect(commands).toContain('rename');
+    expect(commands).not.toContain('preview');
+    key('ArrowUp'); key('Enter');
+    expect(send.mock.lastCall![0]).toMatchObject({ action: 'context', purpose: 'pa', interaction: { id: 'add_channel' } });
   });
 
   it('keeps link editing drafts through denied saves and uses standard text input', async () => {

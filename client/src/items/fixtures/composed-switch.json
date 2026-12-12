@@ -13,6 +13,7 @@
       "useCooldownMs",
       "tags",
       "emitSound",
+      "paChannel",
       "emitVolume",
       "emitRange",
       "emitSoundSpeed",
@@ -92,7 +93,8 @@
           "authorId": "preset"
         }
       ],
-      "ruleVariables": []
+      "ruleVariables": [],
+      "paChannel": ""
     },
     "editorFields": [
       {
@@ -289,7 +291,8 @@
           "authorId": "preset"
         }
       ],
-      "ruleVariables": []
+      "ruleVariables": [],
+      "paChannel": ""
     },
     "editorFields": [
       {
@@ -513,7 +516,8 @@
           "authorId": "preset"
         }
       ],
-      "ruleVariables": []
+      "ruleVariables": [],
+      "paChannel": ""
     },
     "editorFields": [
       {

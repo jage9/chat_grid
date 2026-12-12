@@ -74,6 +74,13 @@ class ItemPlayback:
         )
         if resource is None or resource.kind != "playlist" or not resource.entries:
             self.remove(item.id)
+            if resource is not None and resource.kind == "pa":
+                return ItemSoundPlayback(
+                    kind="pa",
+                    channelId=resource.id,
+                    entryName=resource.name,
+                    gain=self.library.gain(reference),
+                )
             if resource is not None and resource.kind != "playlist":
                 return ItemSoundPlayback(
                     kind=resource.kind,

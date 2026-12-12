@@ -121,6 +121,26 @@ describe('LiveKit voice recovery', () => {
     manager.cleanupAll();
   });
 
+  it('subscribes to a talker heard only through the PA, with a silent direct path', async () => {
+    const { manager } = setup();
+    const peer = manager.ensurePeer('announcer', { userId: 'account', x: 30, y: 30, z: 0 });
+    await manager.connectToRoom('wss://voice.test', 'token');
+    const publication = audioPublication();
+    const participant = { identity: peer.id, audioTrackPublications: new Map([['voice', publication]]) };
+    latestRoom().remoteParticipants.set(peer.id, participant);
+
+    const route = { talkerId: 'announcer', sourceId: 'item:speaker:emit', gain: 0.8 };
+    manager.setVoiceAcoustics([], [], [route]);
+    expect(publication.setSubscribed).toHaveBeenLastCalledWith(true);
+    expect(peer.acousticGain).toBe(0);
+    expect(manager.getPaRoutes()).toEqual([route]);
+
+    manager.setVoiceAcoustics([], [], []);
+    vi.runAllTimers();
+    expect(publication.setSubscribed).toHaveBeenLastCalledWith(false);
+    manager.cleanupAll();
+  });
+
   it('starts with denied subscriptions and installs the publisher allowlist before publishing', async () => {
     const { manager } = setup();
     manager.setVoiceAcoustics([], ['allowed-listener']);

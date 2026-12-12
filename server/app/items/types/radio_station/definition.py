@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ....item_rules.model import validate_rules
+from ...emitter_capability import PA_SEND_METADATA
 
 LABEL = "radio"
 INSPECT_PROPERTIES = ("stationName", "nowPlaying")
@@ -13,6 +14,7 @@ EDITABLE_PROPERTIES: tuple[str, ...] = (
     "title",
     "description",
     "emitSound",
+    "paChannel",
     "enabled",
     "emitVolume",
     "mediaChannel",
@@ -50,6 +52,7 @@ SWITCH_RULE: dict[str, Any] = {
 }
 DEFAULT_PARAMS: dict = {
     "emitSound": "",
+    "paChannel": "",
     "enabled": True,
     "emitVolume": 50,
     "mediaChannel": "stereo",
@@ -62,6 +65,7 @@ DEFAULT_PARAMS: dict = {
 }
 PARAM_KEYS: tuple[str, ...] = (
     "emitSound",
+    "paChannel",
     "enabled",
     "emitVolume",
     "mediaChannel",
@@ -86,6 +90,7 @@ PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "tooltip": "Choose a recording, live station or playlist for this radio.",
         "maxLength": 2048,
     },
+    "paChannel": dict(PA_SEND_METADATA),
     "enabled": {
         "label": "Enabled",
         "valueType": "boolean",

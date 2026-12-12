@@ -52,6 +52,10 @@ def _link_kind_rows(purpose: str) -> list[tuple[str, str, str]]:
     return rows
 
 
+#: Pickers whose fields take a PA channel: a microphone's Channel, an emitted sound, and management.
+CHANNEL_PURPOSES = {"pa", "continuous", "manage"}
+
+
 def _link_kinds(purpose: str) -> set[str]:
     """Return allowed linked source kinds for a picker purpose."""
     return {kind for kind, _label, _tooltip in _link_kind_rows(purpose)}
@@ -114,6 +118,8 @@ def _resolve_offer(
         if operation not in {
             "add_link",
             "add_link:submit",
+            "add_channel",
+            "add_channel:submit",
             "test",
             "rename",
             "rename:submit",
@@ -178,7 +184,9 @@ def _project_actions(
 ) -> tuple[list[SoundLibraryAction], dict[str, list[SoundLibraryAction]]]:
     """Return ordered current root and per-resource actions."""
     root = []
-    if permissions[0]:
+    # A microphone's Channel takes only PA channels, so it offers no links or files.
+    channels_only = purpose == "pa"
+    if permissions[0] and not channels_only:
         root.append(
             _descriptor(
                 server,
@@ -191,7 +199,12 @@ def _project_actions(
             )
         )
     library = server.sound_library
-    if permissions[1] and library.blob_dir is not None and library.chunk_bytes > 0:
+    if (
+        permissions[1]
+        and not channels_only
+        and library.blob_dir is not None
+        and library.chunk_bytes > 0
+    ):
         root.append(
             SoundLibraryAction(
                 id="upload",
@@ -201,12 +214,26 @@ def _project_actions(
                 source="sound",
             )
         )
+    if permissions[0] and purpose in CHANNEL_PURPOSES:
+        root.append(
+            _descriptor(
+                server,
+                client,
+                "add_channel",
+                "Add PA channel",
+                "Add a named PA channel. PA microphones play on it, and any item whose emitted sound is the channel is a speaker.",
+                source="link",
+                purpose=purpose,
+            )
+        )
     per_resource = {}
     for sound in sounds:
         identifier = sound["id"]
         editable = server.sound_library.can_modify(identifier, permissions)
         actions = []
-        if editable:
+        # A PA channel is live voices, so it has no source to test or URL to change.
+        channel = sound.get("kind") == "pa"
+        if editable and not channel:
             actions.append(
                 _descriptor(
                     server,
@@ -217,6 +244,7 @@ def _project_actions(
                     identifier,
                 )
             )
+        if editable:
             actions.append(
                 _descriptor(
                     server,
@@ -227,7 +255,7 @@ def _project_actions(
                     identifier,
                 )
             )
-            if sound["source"] == "link":
+            if sound["source"] == "link" and not channel:
                 actions.append(
                     _descriptor(
                         server,
@@ -238,7 +266,7 @@ def _project_actions(
                         identifier,
                     )
                 )
-            else:
+            elif sound["source"] != "link":
                 actions.append(
                     SoundLibraryAction(
                         id="replace_file",
@@ -438,6 +466,21 @@ def _interaction(
                     "You do not have permission to add a sound link."
                 )
             return packet.model_copy(update={"action": action, "kind": offered_kind})
+        if action == "add_channel":
+            if (
+                packet.purpose != offered_purpose
+                or packet.purpose not in CHANNEL_PURPOSES
+            ):
+                raise SoundSourceError(
+                    "This sound action is no longer available. Refresh the sound library."
+                )
+            if not permissions[0]:
+                raise SoundSourceError(
+                    "You do not have permission to add a sound link."
+                )
+            return packet.model_copy(
+                update={"action": "add_link", "kind": "pa", "name": packet.value}
+            )
         updates: dict[str, object] = {"action": action, "soundId": sound_id}
         if action == "rename":
             updates["name"] = packet.value
@@ -483,12 +526,32 @@ def _interaction(
         )
         return result
 
+    if operation == "add_channel":
+        if not permissions[0]:
+            raise SoundSourceError("You do not have permission to add a sound link.")
+        if packet.purpose != offered_purpose:
+            raise SoundSourceError(
+                "This sound action is no longer available. Refresh the sound library."
+            )
+        result.view = ItemInteractionView(
+            id="name",
+            kind="text",
+            title="Channel name",
+            label="Channel name",
+            value="",
+            maxLength=MAX_SOUND_NAME_LENGTH,
+            submit=_offer(server, client, "add_channel:submit", purpose=packet.purpose),
+        )
+        return result
+
     if resource is None or not server.sound_library.can_modify(
         resource.id, permissions
     ):
         raise SoundSourceError(
             "This sound action is no longer available. Refresh the sound library."
         )
+    if resource.kind == "pa" and operation in {"test", "replace_link"}:
+        raise SoundSourceError("A PA channel has no source to test or change.")
     if operation == "test":
         return packet.model_copy(update={"action": "test", "soundId": resource.id})
 

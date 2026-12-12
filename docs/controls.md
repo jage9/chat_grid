@@ -160,7 +160,7 @@ Right-click the current selection, press the Applications key, **Shift+F10**, or
 
 ### Sound selection
 
-Sound fields first offer **Sound** and **Link**, then the corresponding list. A field you can clear lists **None** first. **Upload file** or **Add link** follows when permitted. Browse with the shared list controls, press Enter to select, or use Shift+Enter for a private preview. Applications, Shift+F10, Shift+K and right-click open the selected source's actions. Commands includes **Filter sounds**. Adding a link, naming an upload, renaming and **Change URL** use the standard text entry controls. Escape returns through the lists to the property.
+Sound fields first offer **Sound** and **Link**, then the corresponding list. A PA microphone's **PA channel** field and an emitter's **Send to PA channel** field offer only **Link**. An emitted sound's or a PA channel field's Link list ends with **Add PA channel**, which asks only for a name; a PA channel has no preview, test or URL. A field you can clear lists **None** first. **Upload file** or **Add link** follows when permitted. Browse with the shared list controls, press Enter to select, or use Shift+Enter for a private preview. Applications, Shift+F10, Shift+K and right-click open the selected source's actions. Commands includes **Filter sounds**. Adding a link, naming an upload, renaming and **Change URL** use the standard text entry controls. Escape returns through the lists to the property.
 
 ## Text Entry Modes (`nickname`, `chat`, `itemPropertyEdit`, `worldBuilderPropertyEdit`)
 

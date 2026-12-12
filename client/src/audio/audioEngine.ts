@@ -102,6 +102,7 @@ export class AudioEngine {
   private outboundEffectRuntime: EffectRuntime | null = null;
   private loopbackEnabled = false;
   private loopbackRuntime: EffectRuntime | null = null;
+  private localVoice: { stream: MediaStream; source: MediaStreamAudioSourceNode } | null = null;
   private outputMode: OutputMode = 'stereo';
   private spatialMode: SpatialMode = 'standard';
   private facingDeg = 0;
@@ -353,6 +354,21 @@ export class AudioEngine {
     this.loopbackEnabled = !this.loopbackEnabled;
     this.rebuildOutboundEffectGraph();
     return this.loopbackEnabled;
+  }
+
+  /**
+   * The voice this browser publishes, after voice effects and mute, and the
+   * output it joins, so a talker hears themselves on the PA as others do.
+   */
+  localVoiceRoute(): { source: AudioNode; output: AudioNode } | null {
+    const context = this.audioCtx;
+    const published = this.outboundDestination?.stream;
+    if (!context || !published || !this.voiceLayerEnabled) return null;
+    if (this.localVoice?.stream !== published) {
+      this.localVoice?.source.disconnect();
+      this.localVoice = { stream: published, source: context.createMediaStreamSource(published) };
+    }
+    return { source: this.localVoice.source, output: this.worldGainNode ?? this.masterGainNode ?? context.destination };
   }
 
   /** Returns current loopback monitor state. */

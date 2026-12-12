@@ -77,6 +77,9 @@ class RuleKind:
     matches: Callable[[Args, Mapping[str, Any]], bool] | None = None
     # An action whose failure ends the rule, such as a teleport that cannot land.
     stops_rule: bool = False
+    # The item types offered this kind, such as a trigger only a PA microphone
+    # fires; empty offers it on every item.
+    item_types: tuple[str, ...] = ()
 
     def resolve(self, raw: object) -> Args:
         """Validate stored arguments against this kind's fields, filling defaults."""

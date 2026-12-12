@@ -143,7 +143,7 @@ export const elevatorResultSchema = z.object({
   type: z.literal('elevator_result'), ok: z.boolean(), message: z.string(), elevatorId: z.string().nullish(),
 });
 
-export const itemInteractionRowSchema = z.object({id:z.string(),label:z.string(),tooltip:z.string(),action:itemInteractionActionSchema,shortcut:z.string().default(''),adjust:itemInteractionActionSchema.nullish(),sound:z.object({purpose:z.enum(['one-shot','continuous']).default('one-shot'),value:z.string().default('')}).nullish(),
+export const itemInteractionRowSchema = z.object({id:z.string(),label:z.string(),tooltip:z.string(),action:itemInteractionActionSchema,shortcut:z.string().default(''),adjust:itemInteractionActionSchema.nullish(),sound:z.object({purpose:z.enum(['one-shot','continuous','pa']).default('one-shot'),value:z.string().default('')}).nullish(),
   field:z.object({valueType:z.string(),value:z.string().default(''),range:z.object({min:z.number(),max:z.number(),step:z.number().nullish()}).nullish(),options:z.array(z.object({id:z.string(),label:z.string(),tooltip:z.string().default('')})).default([])}).nullish(),
   // The entry's actions menu; Alt+Up and Alt+Down send its "up" and "down" entries.
   menu:z.array(z.object({id:z.string(),label:z.string(),tooltip:z.string(),action:itemInteractionActionSchema})).default([])});

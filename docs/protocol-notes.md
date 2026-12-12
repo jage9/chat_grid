@@ -293,6 +293,13 @@ This is a behavior guide for packet semantics beyond raw schemas.
   - radio stream metadata fetches only follow validated public `http`/`https` URLs and revalidate redirect hops
 - Client-side item edit validation is convenience only; server remains source of truth.
 
+## PA channels and routes
+
+- A library sound can have `kind: "pa"`: a named PA channel with no URL. `add_link` with `kind: "pa"` needs only a name. Sound picker `purpose: "pa"` lists only channels; `continuous` lists them with other links; `one-shot` and `ambiance` never do.
+- An item whose emitted sound is a channel projects `soundPlayback.kind = "pa"` with `channelId` and no `url`, so ordinary emitters stay silent.
+- An item with `paChannel` set transmits its emitted sound to that channel. Its `soundPlayback` has `channelId` and no URL; while it is on, each speaker's `soundPlayback` is the transmitter's, with the speaker's `channelId`. The grid resends a channel's speakers whenever what the transmitter plays changes, including switching it off, a new playlist entry and removal.
+- `voice_acoustics.paRoutes` lists `{talkerId, sourceId, gain}` for the receiving listener. A speaker route's gain includes the channel's library volume. `sourceId` is a speaker's world acoustic source (`item:<id>:emit`), or null for an even region route. A talker receives their own routes too and plays them from their local microphone. `allowedListenerIds` already includes everyone else the PA carries a publisher to. Server case: `server/tests/test_pa_system.py`; browser consumers: `client/src/audio/paVoiceRoutes.test.ts`, `client/src/webrtc/peerManager.test.ts`.
+
 ## Heartbeat/Stale Recovery
 
 - Client sends automatic heartbeat `ping` packets every 10 seconds while connected.
