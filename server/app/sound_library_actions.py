@@ -15,6 +15,7 @@ from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 
 from .builder_list import with_list_entry
+from .playlist_editor import edit_playlist
 from .item_playback import emit_reference
 from .protocol_models.builder import AmbianceUpsertPacket, ElevatorUpsertPacket
 from .protocol_models.context_actions import (
@@ -114,6 +115,7 @@ def _resolve_offer(
         if operation not in {
             "add_link",
             "add_link:submit",
+            "playlist",
             "test",
             "rename",
             "rename:submit",
@@ -151,7 +153,7 @@ def _descriptor(
     tooltip: str,
     sound_id: str | None = None,
     replacement_id: str | None = None,
-    source: Literal["sound", "link"] | None = None,
+    source: Literal["sound", "link", "playlist"] | None = None,
     purpose: str | None = None,
 ) -> SoundLibraryAction:
     """Build one ordered user-facing library action backed by an opaque handle."""
@@ -201,6 +203,17 @@ def _project_actions(
                 source="sound",
             )
         )
+    if purpose == "manage" and any(permissions):
+        root.append(
+            _descriptor(
+                server,
+                client,
+                "playlist",
+                "New playlist",
+                "Build a playlist from existing library sounds.",
+                source="playlist",
+            )
+        )
     per_resource = {}
     for sound in sounds:
         identifier = sound["id"]
@@ -211,9 +224,11 @@ def _project_actions(
                 _descriptor(
                     server,
                     client,
-                    "test",
-                    "Test source",
-                    "Check the source and let the browser check playback.",
+                    "playlist" if sound["source"] == "playlist" else "test",
+                    "Edit playlist" if sound["source"] == "playlist" else "Test source",
+                    "Add, move or remove playlist entries."
+                    if sound["source"] == "playlist"
+                    else "Check the source and let the browser check playback.",
                     identifier,
                 )
             )
@@ -238,7 +253,7 @@ def _project_actions(
                         identifier,
                     )
                 )
-            else:
+            elif sound["source"] == "upload":
                 actions.append(
                     SoundLibraryAction(
                         id="replace_file",
@@ -310,6 +325,9 @@ def used_resources(server: SignalingServer) -> dict[str, list[str]]:
         for _, label, reference in _elevator_sounds(elevator):
             if reference.startswith("sound:"):
                 uses[reference[6:]].append(f"{elevator.name}, {label}")
+    for playlist in server.sound_library.resources.values():
+        for member in playlist.members or []:
+            uses[member].append(f"{playlist.name}, Playlist entry")
     return uses
 
 
@@ -368,7 +386,17 @@ def _replacement_rows(
         any(value == reference for _, _, value in _elevator_sounds(elevator))
         for elevator in server.elevator_service.elevators.values()
     )
-    purpose = "one-shot" if one_shot else "ambiance" if has_ambiance else "continuous"
+    member = any(
+        sound_id in (sound.members or [])
+        for sound in server.sound_library.resources.values()
+    )
+    purpose = (
+        "one-shot"
+        if one_shot
+        else "ambiance"
+        if has_ambiance or member
+        else "continuous"
+    )
     return [
         entry
         for entry in server.sound_library.catalog(purpose, permissions)
@@ -400,6 +428,18 @@ def _interaction(
     permissions: tuple[bool, bool],
 ) -> SoundLibraryRequest | SoundLibraryResult:
     """Return a fresh view, or resolve its opaque submission to an internal intent."""
+    if packet.interaction and packet.interaction.id == "playlist":
+        if not any(permissions):
+            raise SoundSourceError("You do not have permission to edit playlists.")
+        draft = client.playlist_draft
+        token = packet.interaction.data.get("token", "")
+        if (
+            draft
+            and draft.offers.get(token) == ("save", "")
+            and not server._consume_rate_limit(client, "item_changes")
+        ):
+            raise SoundSourceError("Wait before making another sound library change.")
+        return edit_playlist(server.sound_library, client, packet)
     offer = _resolve_offer(server, client, packet.interaction)
     if offer is None:
         raise SoundSourceError(
@@ -413,6 +453,13 @@ def _interaction(
         and _sound_revision(resource) != revision
     ):
         raise SoundSourceError("Sound changed. Review and retry.")
+
+    if operation == "playlist":
+        if not any(permissions) or (sound_id and resource is None):
+            raise SoundSourceError("This playlist action is no longer available.")
+        return edit_playlist(
+            server.sound_library, client, packet, opening=True, original=resource
+        )
 
     if operation.endswith(":submit"):
         action = operation.removesuffix(":submit")
@@ -591,10 +638,13 @@ async def handle(
         if packet.action == "context":
             resolved = _interaction(server, client, packet, permissions())
             if isinstance(resolved, SoundLibraryResult):
+                if resolved.soundId:
+                    await publish(server)
+                    server._request_state_save()
                 await server.delivery.send(client, resolved)
                 return
             packet = resolved
-    except SoundSourceError as exc:
+    except (SoundSourceError, OSError) as exc:
         await server.delivery.send(
             client,
             SoundLibraryResult(requestId=packet.requestId, ok=False, message=str(exc)),
@@ -719,6 +769,7 @@ async def _replace_all(
             server.sound_library.validate_ambiance(new)
         if elevators:
             server.sound_library.validate_ambiance(new, "elevator")
+        replaced_members = server.sound_library.replace_members(old_id, new_id)
     except SoundSourceError as exc:
         result.message = str(exc)
         return result
@@ -742,6 +793,8 @@ async def _replace_all(
         for elevator, fields in elevators
     ]
     server._request_state_save()
+    if replaced_members:
+        await publish(server)
     for item, _ in items:
         await server.item_runtime.broadcast_item(item)
     for region in regions:
@@ -758,6 +811,7 @@ async def _replace_all(
         )
     count = (
         sum(len(fields) for _, fields in items)
+        + replaced_members
         + len(rule_uses)
         + len(regions)
         + len(walls)

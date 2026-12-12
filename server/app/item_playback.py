@@ -72,7 +72,12 @@ class ItemPlayback:
             if reference.startswith("sound:")
             else None
         )
-        if resource is None or resource.kind != "playlist" or not resource.entries:
+        entries = (
+            self.library.playlist_entries(resource)
+            if resource and resource.kind == "playlist"
+            else []
+        )
+        if resource is None or not entries:
             self.remove(item.id)
             if resource is not None and resource.kind != "playlist":
                 return ItemSoundPlayback(
@@ -91,12 +96,13 @@ class ItemPlayback:
         if (
             state is None
             or state.resource_id != resource.id
-            or state.entries != resource.entries
+            or state.entries != entries
         ):
             state = Playlist(
                 resource_id=resource.id,
-                entries=resource.entries,
-                order=list(range(len(resource.entries))),
+                entries=entries,
+                order=list(range(len(entries))),
+                repeat="off" if item.type == "radio_station" else "all",
                 started_at=now,
                 sequence=next(self._sequences),
                 action_revision=next(self._sequences),
@@ -106,7 +112,10 @@ class ItemPlayback:
         elif state.active != enabled:
             state.active = enabled
             self._restart(state, now)
-        entry = resource.entries[state.index]
+        entry = entries[state.index]
+        gain = self.library.gain(reference)
+        if entry.gain is not None:
+            gain = (1 if gain is None else gain) * entry.gain
         return ItemSoundPlayback(
             kind="playlist",
             url=entry.url if enabled and not state.finished else None,
@@ -118,7 +127,7 @@ class ItemPlayback:
             duration=state.verified_durations.get(state.index, entry.duration),
             repeat=state.repeat,
             shuffle=state.shuffle,
-            gain=self.library.gain(reference),
+            gain=gain,
         )
 
     def operate(

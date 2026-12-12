@@ -355,6 +355,7 @@ class PublicSoundEntry(Metadata):
     title: str
     kind: Literal["recording", "stream"]
     duration: NotRequired[Annotated[float, Field(gt=0)] | None]
+    gain: NotRequired[float]
 
 
 class PublicSound(Metadata):
@@ -362,7 +363,7 @@ class PublicSound(Metadata):
 
     id: str
     name: str
-    source: Literal["builtin", "link", "upload"]
+    source: Literal["builtin", "link", "upload", "playlist"]
     kind: SoundKind
     url: NotRequired[str | None]
     sourceUrl: NotRequired[str | None]
