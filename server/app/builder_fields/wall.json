@@ -93,7 +93,7 @@
   {
     "id": "slideZ",
     "label": "Slide Z",
-    "tooltip": "Move the whole wall and its doors up or down while preserving its height.",
+    "tooltip": "Move the whole wall and its doors up or down while preserving its height. With doors, it moves only to a floor where every door still has walkable tiles on both sides. Press Enter and type the new bottom elevation to move between floors.",
     "valueType": "number",
     "range": {
       "min": -1000000,
