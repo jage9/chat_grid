@@ -3096,9 +3096,13 @@ class ItemRuntime:
         return 15
 
     def sound_playback(self, item: WorldItem) -> ItemSoundPlayback | None:
-        """Project the current selected source, including the server playhead."""
+        """Project the selected source and its applicable shared playhead."""
 
-        return self.playback.source(item, self.item_service.now_ms())
+        now = self.item_service.now_ms()
+        selected = self.playback.source(item, now)
+        if item.type == "radio_station":
+            return selected
+        return self.playback.emitter_source(item, now, selected)
 
     async def refresh_sound_resources(self) -> None:
         """Publish playback and field labels after a library edit."""
