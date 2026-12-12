@@ -470,7 +470,10 @@ test('Choose a library sound and play the result through rule controls', async (
   await pressUntil(page, 'c', /^Choices from/);
   await page.keyboard.press('Enter');
   await pressUntil(page, 's', 'Sound library');
+  // The highlighted choice and the grid's confirmation have the same text.
+  const replies = app.received('item_interaction_result').length;
   await page.keyboard.press('Enter');
+  await expect.poll(() => app.received('item_interaction_result').length).toBeGreaterThan(replies);
   await expect(status(page)).toHaveText('Sound library');
   await page.keyboard.press('Escape');
   await expect(status(page)).toHaveText('Edit rule. Add action.');
