@@ -27,6 +27,8 @@ export type SpatialMixResult = {
 export const SPATIAL_RAMP_SECONDS = 0.2;
 export const SPATIAL_TIME_CONSTANT_SECONDS = SPATIAL_RAMP_SECONDS / 3;
 
+const HRTF_TURN_TIME_CONSTANT_SECONDS = 0.015;
+
 export type SpatialMode = 'standard' | 'hrtf';
 type SpatialOutputMode = 'stereo' | 'mono';
 type SpatialScene = {
@@ -70,7 +72,17 @@ export function disconnectSpatialPanner(panner: PannerNode | null | undefined): 
 /** Sources are listener-relative, in compass coordinates: +y north, +z up. */
 export function updateSpatialPanner(panner: PannerNode, mix: SpatialMixResult | null, immediate = false): void {
   const scene = sceneFor(panner.context);
+  const previous = scene.panners.get(panner);
   scene.panners.set(panner, mix);
+  // A voice refresh after a turn must not replace the turn with slower movement automation.
+  if (!immediate && scene.mode === 'hrtf' && scene.outputMode === 'stereo' && previous && mix
+    && previous.dx === mix.dx && previous.dy === mix.dy && previous.dz === mix.dz && previous.distance === mix.distance) return;
+  positionPanner(panner, mix, scene, immediate ? 'immediate' : 'move');
+}
+
+function positionPanner(
+  panner: PannerNode, mix: SpatialMixResult | null, scene: SpatialScene, transition: 'immediate' | 'move' | 'turn',
+): void {
   const originalStereo = mix?.distance === 0 && preserveStereoAtSource.has(panner);
   const model = !originalStereo && scene.outputMode === 'stereo' && scene.mode === 'hrtf' ? 'HRTF' : 'equalpower';
   if (panner.panningModel !== model) panner.panningModel = model;
@@ -93,7 +105,7 @@ export function updateSpatialPanner(panner: PannerNode, mix: SpatialMixResult | 
     z = -Math.cos(panAngle);
   }
   const now = panner.context.currentTime;
-  if (immediate) {
+  if (transition === 'immediate') {
     // Short discovery tones need their direction from the first audible sample.
     for (const [parameter, value] of [[panner.positionX, x], [panner.positionY, y], [panner.positionZ, z]] as const) {
       parameter.cancelScheduledValues(now);
@@ -101,9 +113,10 @@ export function updateSpatialPanner(panner: PannerNode, mix: SpatialMixResult | 
     }
     return;
   }
-  panner.positionX.setTargetAtTime(x, now, SPATIAL_TIME_CONSTANT_SECONDS);
+  const horizontal = transition === 'turn' ? HRTF_TURN_TIME_CONSTANT_SECONDS : SPATIAL_TIME_CONSTANT_SECONDS;
+  panner.positionX.setTargetAtTime(x, now, horizontal);
   panner.positionY.setTargetAtTime(y, now, SPATIAL_TIME_CONSTANT_SECONDS);
-  panner.positionZ.setTargetAtTime(z, now, SPATIAL_TIME_CONSTANT_SECONDS);
+  panner.positionZ.setTargetAtTime(z, now, horizontal);
 }
 
 /** Updates existing sources as well as the defaults for sources created later. */
@@ -113,11 +126,16 @@ export function configureSpatialAudio(
   const scene = sceneFor(context);
   // Standard audio stays compass-aligned; the caller retains the actual player heading.
   const heading = mode === 'hrtf' ? normalizeDegrees(facingDeg) : 0;
-  if (scene.mode === mode && scene.outputMode === outputMode && scene.facingDeg === heading) return;
+  const sameMode = scene.mode === mode && scene.outputMode === outputMode;
+  if (sameMode && scene.facingDeg === heading) return;
+  const turning = sameMode && mode === 'hrtf' && outputMode === 'stereo';
   scene.mode = mode;
   scene.outputMode = outputMode;
   scene.facingDeg = heading;
-  for (const [panner, mix] of scene.panners) updateSpatialPanner(panner, mix);
+  for (const [panner, mix] of scene.panners) {
+    if (turning && (!mix || (!mix.dx && !mix.dy))) continue;
+    positionPanner(panner, mix, scene, turning ? 'turn' : 'move');
+  }
 }
 
 type ApplySpatialNodeOptions = {

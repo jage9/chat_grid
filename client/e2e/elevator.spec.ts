@@ -41,6 +41,8 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   await builder.keyboard.type('80');
   await builder.keyboard.press('Enter');
   await expect.poll(() => saved().stops.map(stop => stop.z)).toEqual([80]);
+  // Escape closes the entire editor if the save reply is still pending after the broadcast.
+  await expect(status(builder)).toHaveText('80');
   await builder.keyboard.press('Escape');
   // Add a second stop at the builder's square and raise it to 40.
   await pressUntil(builder, 'a', 'Add stop');
@@ -54,6 +56,7 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   await builder.keyboard.type('40');
   await builder.keyboard.press('Enter');
   await expect.poll(() => saved().stops.map(stop => stop.z)).toEqual([80, 40]);
+  await expect(status(builder)).toHaveText('40');
   await builder.keyboard.press('Escape');
   // Add the builder's own square at the end, then reorder with Alt+arrows.
   await pressUntil(builder, 'a', 'Add stop');
