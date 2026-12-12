@@ -621,6 +621,27 @@ async def test_multiple_doors_resize_rotate_and_restored_wall_edge(door_world):
 
 
 @pytest.mark.asyncio
+async def test_moving_or_rotating_a_wall_invalidates_open_door_confirmations(
+    door_world,
+):
+    world, owner, _, wall_id = door_world
+    door_id = await add(door_world)
+    service = world.server.structure_service
+    for move in (
+        lambda: service.slide_wall(wall_id, delta=1),
+        lambda: service.rotate_wall(wall_id, orientation="vertical"),
+    ):
+        opened = service.structures[wall_id].doors[0].revision
+        move()
+        stale = await action(
+            world, owner, wall_id, "remove", doorId=door_id, revision=opened
+        )
+        assert not stale.ok and stale.message == "Door changed. Review and retry."
+        assert [d.id for d in service.structures[wall_id].doors] == [door_id]
+    assert (await action(world, owner, wall_id, "remove", doorId=door_id)).ok
+
+
+@pytest.mark.asyncio
 async def test_creation_permissions_clearing_pin_and_invalid_placement(door_world):
     world, owner, guest, wall_id = door_world
     assert not (await action(world, guest, wall_id, "add", offset=0, z=0)).ok

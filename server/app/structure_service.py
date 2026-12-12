@@ -194,6 +194,8 @@ class StructureService:
         wall = self._get(structure_id)
         values = wall.model_dump()
         values["startY" if wall.orientation == "horizontal" else "startX"] += delta
+        if delta:
+            self._move_doors(values)
         return self._replace(wall, WallStructure.model_validate(values))
 
     def set_wall_elevation(
@@ -218,8 +220,8 @@ class StructureService:
         values.update(startZ=wall.startZ + delta, endZ=wall.endZ + delta)
         for door in values["doors"]:
             door["z"] += delta
-            if delta:
-                door["revision"] += 1
+        if delta:
+            self._move_doors(values)
         return self._replace(wall, WallStructure.model_validate(values))
 
     def rotate_wall(
@@ -232,7 +234,14 @@ class StructureService:
             return wall
         values = wall.model_dump()
         values["orientation"] = orientation
+        self._move_doors(values)
         return self._replace(wall, WallStructure.model_validate(values))
+
+    @staticmethod
+    def _move_doors(values: dict) -> None:
+        """Refuse door actions confirmed before the doors moved to another edge or floor."""
+        for door in values["doors"]:
+            door["revision"] += 1
 
     def _get(self, structure_id: str) -> WallStructure:
         wall = self.structures.get(structure_id)
