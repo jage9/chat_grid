@@ -36,6 +36,7 @@ from .targets import item_match, item_reference, recipient
 from .selection import cycle
 from ..world_audio_sources import item_audio_source
 from ..world_events import WorldEvent
+from ..one_shot_selection import SelectionKey, SelectionMode
 
 if TYPE_CHECKING:
     from ..client import ClientConnection
@@ -361,6 +362,9 @@ class RuleEngine:
         ctx: RuleContext,
         template: str,
         volume: int = 100,
+        *,
+        mode: SelectionMode = "random",
+        selection_key: SelectionKey,
     ) -> str | None:
         """Render and play the current eligible library sound for this rule action."""
         reference = self.render(ctx, template).strip()
@@ -368,11 +372,17 @@ class RuleEngine:
             return "the selected value is not a sound library resource."
         try:
             self.runtime.host.sound_library.validate_reference(
-                reference, continuous=False
+                reference, continuous=False, allow_playlist=True
             )
         except SoundSourceError:
             return "the sound is missing or has no eligible recording. Choose an available library sound."
-        if not await self.runtime.play_item_sound(ctx.item, reference, volume):
+        if not await self.runtime.play_item_sound(
+            ctx.item,
+            reference,
+            volume,
+            selection_mode=mode,
+            selection_key=selection_key,
+        ):
             return "the sound is missing or has no eligible recording. Choose an available library sound."
         return None
 

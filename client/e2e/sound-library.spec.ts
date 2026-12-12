@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { login, pressUntil, status, test, watch } from './grid';
+import { login, makePlaylist, pressUntil, status, test, watch } from './grid';
 import { soundLibraryResultSchema } from '../src/network/soundLibraryProtocol';
 
 test('uploads, renames and confirms removal through the grid-authored Sound Library menu', async ({ page }) => {
@@ -90,33 +90,7 @@ test('builds a reusable playlist and reopens its saved order', async ({ page }) 
   await login(page, 'helper');
   const press = (key: string) => page.keyboard.press(key);
   const hear = (text: string) => expect(status(page)).toContainText(text);
-  await press('Shift+W');
-  await pressUntil(page, 's', 'Sounds');
-  await press('Enter');
-  await hear('Sound library. Sound');
-  await pressUntil(page, 'p', 'Playlists');
-  await press('Enter');
-  await hear('Playlists. New playlist');
-  await press('Enter');
-  await hear('Playlist name');
-  await page.keyboard.type('Chimes');
-  await press('Enter');
-  await hear('Chimes. Add sound');
-  for (const [index, title] of ['Clock tick', 'Dice roll'].entries()) {
-    if (index) await pressUntil(page, 'a', 'Add sound');
-    await press('Enter');
-    await hear('Add sound.');
-    await pressUntil(page, title[0].toLowerCase(), title);
-    await press('Enter');
-    await hear(`Chimes. ${index + 1}. ${title}`);
-  }
-  await press('Enter');
-  await hear('Dice roll. Move up');
-  await press('Enter');
-  await hear('Chimes. 1. Dice roll');
-  await pressUntil(page, 's', 'Save playlist');
-  await press('Enter');
-  await hear('Playlist saved');
+  await makePlaylist(page, 'Chimes');
   await press('Enter');
   await hear('Chimes. Preview or stop');
   await pressUntil(page, 'e', 'Edit playlist');

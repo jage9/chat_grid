@@ -308,7 +308,13 @@ async def test_link_failures_and_upload_playlist_source_kinds(
     )
     assert not invalid.ok and "entry 2" in invalid.message
     one_shot = await request(world, editor, "list", purpose="one-shot")
-    assert {sound["kind"] for sound in one_shot.sounds} == {"recording"}
+    assert {sound["kind"] for sound in one_shot.sounds} == {"recording", "playlist"}
+    assert (
+        next(sound for sound in one_shot.sounds if sound["id"] == playlist.soundId)[
+            "eligibleCount"
+        ]
+        == 1
+    )
     ambiance = await request(world, editor, "list", purpose="ambiance")
     assert {sound["kind"] for sound in ambiance.sounds} == {
         "recording",
@@ -345,7 +351,7 @@ async def test_link_type_choices_are_server_authored_and_rechecked(world, monkey
     assert not mismatched.ok and "no longer available" in mismatched.message
 
     one_shot = await offered("one-shot")
-    assert [row.id for row in one_shot.view.rows] == ["recording"]
+    assert [row.id for row in one_shot.view.rows] == ["recording", "playlist"]
     ambiance = await offered("ambiance")
     assert [row.id for row in ambiance.view.rows] == ["recording", "stream", "playlist"]
     continuous = await offered("continuous")
@@ -819,6 +825,25 @@ async def test_compose_playlist_with_either_grant_and_recheck_stale_editor(
     identifier = saved.soundId
     assert library.find(identifier).members == ["bell", file_id]
     assert used_resources(world.server)[file_id]
+    item = world.server.item_service.default_item(editor, "widget")
+    item.params["useSound"] = f"sound:{identifier}"
+    world.server.item_service.add_item(item)
+    library.resources["live"] = SoundResource(
+        id="live",
+        name="Live",
+        kind="stream",
+        source="link",
+        url="https://example.org/live",
+    )
+    editing = await open_sound_action(world, manager, identifier, "playlist")
+    choices = await act(manager, editing.view, "add")
+    draft = await act(manager, choices.view, "live")
+    for _ in range(2):
+        menu = await act(manager, draft.view, "entry:0")
+        draft = await act(manager, menu.view, "remove")
+    refused = await act(manager, draft.view, "save")
+    assert not refused.ok and "recording" in refused.message
+    assert library.find(identifier).members == ["bell", file_id]
     snapshot = library.dump_state()
     library.restore_state(snapshot)
     entries = library.playlist_entries(library.find(identifier))
@@ -838,7 +863,10 @@ async def test_compose_playlist_with_either_grant_and_recheck_stale_editor(
     assert not (
         await _packet(world, manager, "context", interaction={"id": "playlist"})
     ).ok
-    assert library.dump_state()[-1]["name"] == "New name"
+    assert (
+        next(row for row in library.dump_state() if row["id"] == identifier)["name"]
+        == "New name"
+    )
     listing = await _packet(world, editor, "list")
     assert "remove" not in {row.id for row in listing.resourceActions[file_id]}
     replaced = await request(

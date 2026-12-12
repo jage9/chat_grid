@@ -471,3 +471,57 @@ async def test_an_issued_machine_preserves_scoped_choose_authority_but_rechecks_
     else:
         set_lock(child, "lockEdit", True, (actor.user_id, actor.nickname))
     assert resolve_selection(ctx, "item") is None
+
+
+async def test_dynamic_playlist_order_survives_an_invalid_variable_and_is_independent(
+    world,
+):
+    actor = world.join("Actor")
+    library = world.server.sound_library
+    playlist_id = library.save_playlist(
+        None, "Chimes", ["builtin-roll", "builtin-clock"]
+    )
+    reference = f"sound:{playlist_id}"
+    item = place(
+        world,
+        actor,
+        emitSound=reference,
+        ruleVariables=[{"name": "cue", "valueType": "text", "initial": reference}],
+        rules=[
+            rule(
+                [
+                    {
+                        "kind": "play_sound",
+                        "args": {
+                            "sound": "{var:cue}",
+                            "mode": "sequential",
+                            "volume": 40,
+                        },
+                    },
+                    {
+                        "kind": "play_sound",
+                        "args": {"sound": reference, "mode": "sequential"},
+                    },
+                ]
+            )
+        ],
+    )
+    runtime = world.server.item_runtime
+    actor.rule_watch = item.id
+    initial = runtime.sound_playback(item)
+    await use(world, actor, item)
+    item.ruleState.setdefault("vars", {})["cue"] = "https://example.org/other.mp3"
+    await use(world, actor, item)
+    assert any("not a sound library resource" in line for line in chat(world, actor))
+    item.ruleState["vars"]["cue"] = reference
+    await use(world, actor, item)
+    sounds = world.transport.packets_of_type(actor, ItemUseSoundPacket)
+    assert [packet.sound for packet in sounds] == [
+        "/sounds/roll.ogg",
+        "/sounds/roll.ogg",  # two independent first picks
+        "/sounds/clock.ogg",  # only the static action can play
+        "/sounds/clock.ogg",
+        "/sounds/roll.ogg",  # dynamic resumes, static wraps
+    ]
+    assert sounds[0].gain == sounds[3].gain == 0.4
+    assert runtime.sound_playback(item).sequence == initial.sequence

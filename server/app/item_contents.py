@@ -368,7 +368,7 @@ class ItemContents:
 
     def _fields(self, child):
         fields = []
-        for entry in editor_fields(child):
+        for entry in editor_fields(child, self.runtime.host.sound_library):
             metadata = entry.get("metadata") or ITEM_TYPE_PROPERTY_METADATA[
                 child.type
             ].get(entry["id"], {})
@@ -511,7 +511,7 @@ class ItemContents:
             value=raw if not adjust else None,
             expectedVersion=int(data.get("version", "-1")) if not adjust else None,
         )
-        accepted = resolve_edit(child, edit)
+        accepted = resolve_edit(child, edit, self.runtime.host.sound_library)
         if not self.runtime.consume_rate_limit(client, "item_updates"):
             raise ValueError(
                 "You are changing items too quickly. Please wait a moment."

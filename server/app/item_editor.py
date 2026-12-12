@@ -1,6 +1,8 @@
 """Project ordered editable item fields and resolve edits against live world state."""
 
-from typing import Any, cast
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, cast
 import math
 import re
 
@@ -24,8 +26,13 @@ from .items.rules_capability import RULE_PARAMS
 from .item_protection import editor_rows as protection_rows
 from .item_stacks import editor_rows as stack_rows
 
+if TYPE_CHECKING:
+    from .sound_library import SoundLibrary
 
-def editor_fields(item: WorldItem) -> list[dict]:
+
+def editor_fields(
+    item: WorldItem, sound_library: SoundLibrary | None = None
+) -> list[dict]:
     """Project current raw values; clients can reuse metadata from the welcome catalog."""
     values = {
         **get_item_global_properties(item.type),
@@ -39,6 +46,15 @@ def editor_fields(item: WorldItem) -> list[dict]:
     metadata: dict[str, dict[str, Any]] = ITEM_TYPE_PROPERTY_METADATA.get(item.type, {})
     rows = []
     for key in ITEM_TYPE_EDITABLE_PROPERTIES.get(item.type, ()):
+        if key == "useSoundSelection":
+            reference = str(values.get("useSound", "")).strip()
+            sound = (
+                sound_library.find(reference[6:])
+                if sound_library and reference.startswith("sound:")
+                else None
+            )
+            if sound is None or sound.kind != "playlist":
+                continue
         if _visible(values, metadata.get(key, {}).get("visibleWhen", {})):
             value = values.get(key, "")
             if key == "emitEffects":
@@ -112,7 +128,11 @@ def display_value(value: Any) -> str:
     return str(value)
 
 
-def projected_editor_fields(item: WorldItem, display: dict[str, str]) -> list[dict]:
+def projected_editor_fields(
+    item: WorldItem,
+    display: dict[str, str],
+    sound_library: SoundLibrary | None = None,
+) -> list[dict]:
     """Attach canonical display values to the editable field order."""
     return [
         {
@@ -124,14 +144,18 @@ def projected_editor_fields(item: WorldItem, display: dict[str, str]) -> list[di
                 else display_value(row["value"]),
             ),
         }
-        for row in editor_fields(item)
+        for row in editor_fields(item, sound_library)
     ]
 
 
-def inspect_fields(item: WorldItem, display: dict[str, str]) -> list[dict]:
+def inspect_fields(
+    item: WorldItem,
+    display: dict[str, str],
+    sound_library: SoundLibrary | None = None,
+) -> list[dict]:
     """Project the ordered visible inspection rows without client item rules."""
     globals_ = get_item_global_properties(item.type)
-    editable = editor_fields(item)
+    editable = editor_fields(item, sound_library)
     values = {
         **globals_,
         **item.params,
@@ -167,9 +191,13 @@ def inspect_fields(item: WorldItem, display: dict[str, str]) -> list[dict]:
     ]
 
 
-def resolve_edit(item: WorldItem, edit: ItemFieldEdit) -> str | bool | int | float:
+def resolve_edit(
+    item: WorldItem,
+    edit: ItemFieldEdit,
+    sound_library: SoundLibrary | None = None,
+) -> str | bool | int | float:
     """Resolve one visible field before the ordinary item validators and mutation run."""
-    rows = editor_fields(item)
+    rows = editor_fields(item, sound_library)
     field = next((row for row in rows if row["id"] == edit.field), None)
     if field is None and edit.field.startswith("var:"):
         # A variable's field, like its name, matches whatever its capitals.

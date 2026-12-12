@@ -101,7 +101,7 @@ class PlaylistEntry(BaseModel):
     url: str = Field(min_length=1, max_length=MAX_URL_LENGTH)
     kind: Literal["recording", "stream"]
     duration: float | None = Field(default=None, gt=0, le=86400)
-    gain: float | None = Field(default=None, ge=0, le=1)
+    gain: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
 
 
 def public_sound_url(value: str) -> str:

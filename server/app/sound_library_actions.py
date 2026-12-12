@@ -47,7 +47,7 @@ def _link_kind_rows(purpose: str) -> list[tuple[str, str, str]]:
         ("playlist", "Playlist", "An M3U or PLS list of public audio URLs."),
     ]
     if purpose == "one-shot":
-        return rows[:1]
+        return [rows[0], rows[2]]
     return rows
 
 
@@ -365,18 +365,40 @@ def _item_sounds(item: WorldItem) -> tuple[tuple[str, str, str], tuple[str, str,
     )
 
 
+def _one_shot_assignments(server: SignalingServer) -> set[str]:
+    """Collect direct references from fields that play a recording per event."""
+    references = {
+        wall.contactSound for wall in server.structure_service.structures.values()
+    }
+    for item in server.item_service.all_items():
+        references.add(_use_reference(item))
+        references.update(ref for *_, ref in _rule_sounds(item))
+    return {ref[6:] for ref in references if ref.startswith("sound:")}
+
+
+def _recording_required(server: SignalingServer) -> set[str]:
+    """Include the last usable member of each assigned one-shot playlist."""
+    assigned = _one_shot_assignments(server)
+    required = assigned.copy()
+    library = server.sound_library
+    for identifier in assigned:
+        sound = library.find(identifier)
+        if sound and sound.members:
+            recordings = {
+                member
+                for member in sound.members
+                if library.one_shot_entries(f"sound:{member}")
+            }
+            if len(recordings) == 1:
+                required.update(recordings)
+    return required
+
+
 def _replacement_rows(
     server: SignalingServer, sound_id: str, permissions: tuple[bool, bool]
 ) -> list[dict]:
     reference = f"sound:{sound_id}"
-    one_shot = any(
-        wall.contactSound == reference
-        for wall in server.structure_service.structures.values()
-    ) or any(
-        _use_reference(item) == reference
-        or any(ref == reference for *_, ref in _rule_sounds(item))
-        for item in server.item_service.all_items()
-    )
+    one_shot = sound_id in _recording_required(server)
     has_ambiance = any(
         region.soundId == reference
         for region in server.ambiance_service.ambiances.values()
@@ -405,12 +427,19 @@ def _replacement_rows(
 def resource_issues(server: SignalingServer) -> list[str]:
     """Report missing assignments and the latest known test failure for used resources."""
     issues: list[str] = []
+    one_shot_uses = _one_shot_assignments(server)
     for sound_id, usages in used_resources(server).items():
         sound = server.sound_library.find(sound_id)
         if sound is None:
             detail = "The assigned sound is missing."
         elif sound.blob and not server.sound_library.blob_exists(sound):
             detail = f"{sound.name} needs its uploaded recording."
+        elif (
+            sound.kind == "playlist"
+            and sound_id in one_shot_uses
+            and not server.sound_library.one_shot_entries(f"sound:{sound_id}")
+        ):
+            detail = f"{sound.name} has no available recordings for one-shot playback. Add a recording or choose another sound."
         elif sound.warning:
             detail = f"{sound.name}. {sound.warning}"
         else:
@@ -437,6 +466,19 @@ def _interaction(
             and not server._consume_rate_limit(client, "item_changes")
         ):
             raise SoundSourceError("Wait before making another sound library change.")
+        if (
+            draft
+            and draft.original
+            and draft.offers.get(token) == ("save", "")
+            and draft.original.id in _one_shot_assignments(server)
+            and not any(
+                server.sound_library.one_shot_entries(f"sound:{member}")
+                for member in draft.members
+            )
+        ):
+            raise SoundSourceError(
+                "Keep a recording in this playlist while a one-shot sound uses it."
+            )
         return edit_playlist(server.sound_library, client, packet)
     offer = _resolve_offer(server, client, packet.interaction)
     if offer is None:
@@ -759,9 +801,8 @@ async def _replace_all(
     try:
         server.sound_library.validate_reference(
             new,
-            continuous=not walls
-            and not rule_uses
-            and all("useSound" not in fields for _, fields in items),
+            continuous=old_id not in _recording_required(server),
+            allow_playlist=True,
         )
         if regions:
             server.sound_library.validate_ambiance(new)

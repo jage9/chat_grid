@@ -73,7 +73,13 @@ async def _consume(ctx: RuleContext, args: Args) -> str | None:
 
 
 async def _play_sound(ctx: RuleContext, args: Args) -> str | None:
-    return await ctx.engine.play_sound(ctx, args["sound"], int(args["volume"]))
+    return await ctx.engine.play_sound(
+        ctx,
+        args["sound"],
+        int(args["volume"]),
+        mode=args.get("mode", "random"),
+        selection_key=("rule", ctx.item.id, str(ctx.rule["id"]), ctx.step),
+    )
 
 
 async def _set_variable(ctx: RuleContext, args: Args) -> str | None:
@@ -274,13 +280,37 @@ KINDS = (
         fields=(
             {
                 "id": "sound",
-                "variables": True,
                 "label": "Sound",
                 "tooltip": "A sound library recording or playlist, {result}, or a declared {var:name}.",
                 "valueType": "sound",
                 "soundPurpose": "one-shot",
+                "variables": True,
                 "maxLength": 2048,
                 "default": "",
+            },
+            {
+                "id": "mode",
+                "label": "Selection",
+                "tooltip": "Random chooses any eligible recording. Sequential follows list order and wraps. Shuffle uses each recording once before another round.",
+                "valueType": "list",
+                "options": [
+                    {
+                        "id": "random",
+                        "label": "Random",
+                        "tooltip": "Choose an eligible recording at random.",
+                    },
+                    {
+                        "id": "sequential",
+                        "label": "Sequential",
+                        "tooltip": "Follow playlist order and wrap to the first recording.",
+                    },
+                    {
+                        "id": "shuffle",
+                        "label": "Shuffle",
+                        "tooltip": "Use each eligible recording once before starting another round.",
+                    },
+                ],
+                "default": "random",
             },
             {
                 "id": "volume",

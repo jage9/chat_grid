@@ -46,6 +46,7 @@ from .protocol_models.player import (
 from .protocol_models.spaces import Travelator, WallStructure
 from .runtime_tasks import RuntimeTasks
 from .sound_library import SoundLibrary
+from .sound_sources import SoundSourceError
 from .structure_service import StructureService
 from .travelator_service import TravelatorService
 from .world_gate import WorldMutationGate
@@ -628,10 +629,17 @@ class MovementRuntime:
         the wall.
         """
         reference = wall.contactSound.strip()
-        sound = self.services.sound_library.resolve(reference)
+        if reference.startswith("sound:"):
+            try:
+                sound, library_gain = self.services.sound_library.resolve_one_shot(
+                    reference
+                )
+            except SoundSourceError:
+                return
+        else:
+            sound, library_gain = reference, None
         if not sound:
             return
-        library_gain = self.services.sound_library.gain(reference)
         gain = 1.0 if library_gain is None else library_gain
         delivery = self.services.delivery
         x, y, z = self.incline_service.spatial_position(mover)
