@@ -762,15 +762,21 @@ class ItemRuntime:
                 )
         return f"Returned {title} to {name}."
 
-    def bind_inventory(self, client: ClientConnection) -> None:
-        """Put an arriving account's stowed items in its hands, before its snapshot."""
+    def bind_inventory(self, client: ClientConnection) -> tuple[str, ...]:
+        """Bind the account's inventory and identify the items in this admission."""
 
-        self.item_service.unstow_items(client)
+        return tuple(item.id for item in self.item_service.unstow_items(client))
 
-    async def publish_inventory(self, client: ClientConnection) -> None:
-        """Show everyone else what an admitted client carries."""
+    async def publish_inventory(
+        self, client: ClientConnection, inventory_ids: tuple[str, ...]
+    ) -> None:
+        """Publish only what admission bound. Later acquisitions publish themselves."""
 
-        for item in self.item_service.find_carried_items(client.id):
+        for item_id in inventory_ids:
+            # A restore during the welcome write may have replaced or moved the item.
+            item = self.items.get(item_id)
+            if item is None or item.carrierId != client.id:
+                continue
             await self.delivery.broadcast(
                 ItemUpsertPacket(type="item_upsert", item=self.outbound_item(item)),
                 exclude=client,

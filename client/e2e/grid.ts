@@ -18,7 +18,11 @@ export const adminPassword = process.env.CHGRID_E2E_PASSWORD!;
 
 type Packet = { type: string } & Record<string, unknown>;
 
-const spoken = (page: Page) => page.evaluate(() => (window as unknown as { spoken: string[] }).spoken);
+const spoken = (page: Page) => page.evaluate(() => {
+  const entries = (window as unknown as { spoken?: string[] }).spoken;
+  if (!entries) throw new Error('Call watch(page) before navigating to the grid to record announcements.');
+  return entries;
+});
 
 /**
  * Records speech live-region deliveries and what the page
@@ -185,16 +189,17 @@ export async function step(page: Page, app: Watched, key: string) {
   }).toPass({ timeout: 10_000 });
 }
 
-/** Place an item from the server’s Add item list. */
+/** Place an item on a watched page and wait for its new announcement. */
 export async function addItem(page: Page, letter: string, type: string) {
+  const before = (await spoken(page)).length;
+  const placed = new RegExp(`^You placed .+ [(]${type}[)]`);
   await page.keyboard.press('Shift+A');
   await expect(status(page)).toContainText('Add item.');
   await pressUntil(page, letter, `${type}.`);
   await page.keyboard.press('Enter');
-  await expect(chatLine(page)).toHaveText(new RegExp(`^You placed .+ [(]${type}[)]`));
-  // The live region clears after a few frames. Wait for its recorded delivery
-  // so an immediate pickup doesn't share the placement's speech batch.
-  await expect.poll(() => spoken(page)).toContainEqual(expect.stringContaining(await chatLine(page).innerText()));
+  // A later chat can already be the newest line when speech is delivered.
+  await expect(page.locator('#chatLog li > span')).toContainText([placed]);
+  await expect.poll(async () => (await spoken(page)).slice(before)).toContainEqual(expect.stringMatching(placed));
 }
 
 /** Pick an item up directly or from the grid’s list of choices. */

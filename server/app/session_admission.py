@@ -93,8 +93,8 @@ class AdmissionServices:
     persist_position: Callable[..., None]
     persist_last_seen: Callable[..., None]
     world_snapshot: Callable[[ClientConnection], WelcomePacket]
-    bind_inventory: Callable[[ClientConnection], None]
-    publish_inventory: Callable[[ClientConnection], Awaitable[None]]
+    bind_inventory: Callable[[ClientConnection], tuple[str, ...]]
+    publish_inventory: Callable[[ClientConnection, tuple[str, ...]], Awaitable[None]]
     expire_doors: Callable[[], Awaitable[None]]
     connected: Callable[[ClientConnection], Awaitable[None]]
     send_media_token: Callable[[ClientConnection], Awaitable[None]]
@@ -595,15 +595,18 @@ class SessionAdmission:
             await services.close_with_auth_failure(client, rejection)
         elif snapshot is not None:
             try:
-                admitted = await services.delivery.admit(client, snapshot)
+                welcome, inventory_ids = snapshot
+                admitted = await services.delivery.admit(client, welcome)
             finally:
                 if not client.world_ready:
                     services.clients().pop(client.websocket, None)
             if admitted:
-                await self._publish(client)
+                await self._publish(client, inventory_ids)
 
-    def activate(self, client: ClientConnection) -> WelcomePacket | None:
-        """Capture admission and enroll a pending recipient under the exclusive gate."""
+    def activate(
+        self, client: ClientConnection
+    ) -> tuple[WelcomePacket, tuple[str, ...]] | None:
+        """Capture the welcome and the items it binds under the exclusive gate."""
         services = self.services
         if client.revoked:
             return None
@@ -618,13 +621,15 @@ class SessionAdmission:
             client.x, client.y, client.z = services.platforms.spawn()
             services.persist_position(client, force=True)
         # The account's items return to its hands before anyone sees it arrive.
-        services.bind_inventory(client)
+        inventory_ids = services.bind_inventory(client)
         snapshot = services.world_snapshot(client)
         client.admission_barrier = asyncio.Event()
         services.delivery.pending_admissions[client.websocket] = client
-        return snapshot
+        return snapshot, inventory_ids
 
-    async def _publish(self, client: ClientConnection) -> None:
+    async def _publish(
+        self, client: ClientConnection, inventory_ids: tuple[str, ...]
+    ) -> None:
         """Announce admitted presence and voice credentials outside the admission gate."""
         services = self.services
         delivery = services.delivery
@@ -646,7 +651,7 @@ class SessionAdmission:
             len(services.clients()),
         )
         await delivery.broadcast(client_position_packet(client), exclude=client)
-        await services.publish_inventory(client)
+        await services.publish_inventory(client, inventory_ids)
         await services.send_media_token(client)
         await delivery.broadcast(
             BroadcastNicknamePacket(

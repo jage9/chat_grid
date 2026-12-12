@@ -306,6 +306,7 @@ async def test_deletion_while_sending_the_login_snapshot(world):
     joining = await log_in(world, "keeper")
     snapshot = world.server.admission.activate(joining)
     assert snapshot and item.carrierId == joining.id
+    welcome, _ = snapshot
     [record] = world.server.item_service.dump_state()
     assert record["holderId"] == holder and "carrierId" not in record
     world.transport.clear()
@@ -314,7 +315,7 @@ async def test_deletion_while_sending_the_login_snapshot(world):
     async with asyncio.timeout(2):
         while not joining.revoked:
             await asyncio.sleep(0)
-        assert not await world.server.delivery.admit(joining, snapshot)
+        assert not await world.server.delivery.admit(joining, welcome)
         await deletion
     [record] = world.server.item_service.dump_state()
     assert record.get("holderId") == holder and "carrierId" not in record
@@ -339,12 +340,13 @@ async def test_failed_inventory_broadcast_does_not_block_replacement_login(
     joining = await log_in(world, "keeper")
     snapshot = world.server.admission.activate(joining)
     assert snapshot
+    welcome, _ = snapshot
     event = WorldEvent("public_chat", admin.id, text="hello")
     await world.server.world_events.publish(event)
     await world.server.item_runtime.rules.settle()
     assert chat(world, admin).count("heard") == 1
     joining.revoked = True
-    assert not await world.server.delivery.admit(joining, snapshot)
+    assert not await world.server.delivery.admit(joining, welcome)
     send = world.transport.deliver
 
     async def fail_remove(client, message):
@@ -387,6 +389,7 @@ async def test_a_restore_places_checkpoint_items_held_by_a_deleted_account(
     joining.x, joining.y, joining.z = 102, 102, 40
     snapshot = world.server.admission.activate(joining)
     assert snapshot
+    welcome, inventory_ids = snapshot
     preview = await checkpoint(world, admin, "preview", checkpointId=checkpoint_id)
     restoring = asyncio.create_task(
         checkpoint(
@@ -400,9 +403,9 @@ async def test_a_restore_places_checkpoint_items_held_by_a_deleted_account(
     async with asyncio.timeout(5):
         while not world.transport.packets_of_type(admin, WorldRestoredPacket):
             await asyncio.sleep(0)
-        assert await world.server.delivery.admit(joining, snapshot)
+        assert await world.server.delivery.admit(joining, welcome)
         restored = await restoring
-        await world.server.admission._publish(joining)
+        await world.server.admission._publish(joining, inventory_ids)
 
     assert restored.ok, restored.message
     assert keeper not in world.server.item_service.stowed
@@ -725,6 +728,104 @@ async def test_recovery_resumes_one_emitter_and_one_heard_rule(
     await retire(world)
 
 
+async def expect_completion(work, description: str):
+    try:
+        async with asyncio.timeout(5):
+            return await work
+    except TimeoutError:
+        pytest.fail(f"Timed out waiting for {description}.")
+
+
+async def test_return_during_welcome_publishes_the_borrowed_emitter_once(
+    world, monkeypatch
+):
+    admin = administrator(world)
+    owner = await enter(world, "owner", register=True)
+    original = hold(world, owner, owner)
+    keeper = await enter(world, "keeper", register=True)
+    clock = place(world, owner, enabled=True, emitSound="/sounds/clock.ogg")
+    clock.carrierId = keeper.id
+    await world.server._disconnect_client(keeper)
+    choices = await open_choices(world, admin, "login")
+    await world.server._disconnect_client(owner)
+    joining = await log_in(world, "owner")
+    world.transport.clear()
+
+    writing, published = asyncio.Event(), asyncio.Event()
+    deliver = world.transport.deliver
+
+    async def hold_welcome(client, message):
+        if client is joining and isinstance(message, WelcomePacket):
+            writing.set()
+            await published.wait()
+        if client is admin and isinstance(message, ItemUpsertPacket):
+            if message.item.id == clock.id:
+                published.set()
+        return await deliver(client, message)
+
+    monkeypatch.setattr(world.transport, "deliver", hold_welcome)
+
+    async def return_during_login():
+        await writing.wait()
+        return await choose(world, admin, choices, "Return to owner", "return")
+
+    _, result = await expect_completion(
+        asyncio.gather(
+            packet(world, joining, type="welcome_ready"), return_during_login()
+        ),
+        "the return to reach the admin while the owner's welcome is pending",
+    )
+
+    assert result.ok and joining.world_ready
+    welcome = world.transport.last_packet_of_type(joining, WelcomePacket)
+    assert [row["id"] for row in welcome.items] == [original.id]
+    for recipient in (admin, joining):
+        updates = world.transport.packets_of_type(recipient, ItemUpsertPacket)
+        returned = [p.item for p in updates if p.item.id == clock.id]
+        assert len(returned) == 1
+        assert returned[0].carrierId == joining.id
+        assert returned[0].soundPlayback.url == "/sounds/clock.ogg"
+        assert [p.item.id for p in updates if p.item.id == original.id] == (
+            [original.id] if recipient is admin else []
+        )
+    await retire(world)
+
+
+async def test_first_chat_after_recovery_survives_cleanup_of_both_held_items(
+    world, monkeypatch
+):
+    admin = administrator(world)
+    keeper = await enter(world, "keeper", register=True)
+    resume = asyncio.Event()
+    runtime = world.server.item_runtime
+    monkeypatch.setattr(runtime.rules, "sleep", lambda seconds: resume.wait())
+    wait = {"kind": "wait", "args": {"seconds": 1}}
+    first = place(world, admin, rules=[rule([wait])])
+    echo = heard("grid", rule_id="echo", line="heard")
+    echo["actions"].insert(0, wait)
+    second = place(world, admin, rules=[echo])
+    first.carrierId = second.carrierId = keeper.id
+    # The first item has work to join. The second must retire before that await.
+    await packet(world, keeper, type="item_use", itemId=first.id)
+    action = {
+        "id": "admin.recover.place",
+        "data": {"holderId": keeper.user_id, "itemId": second.id},
+    }
+    # Queue the placement and chat for the very first yield of disconnect.
+    _, placed, _ = await asyncio.gather(
+        world.server._disconnect_client(keeper),
+        interact(world, admin, action, "place"),
+        world.server.world_events.publish(
+            WorldEvent("public_chat", admin.id, text="hi")
+        ),
+    )
+    assert placed.ok, placed.message
+    resume.set()
+    await runtime.rules.settle()
+    assert chat(world, admin).count("heard") == 1
+    await retire(world)
+
+
 async def test_disconnect_preserves_a_recovered_items_new_firing_and_cooldown(
     make_world, tmp_path, monkeypatch
 ):
@@ -752,24 +853,27 @@ async def test_disconnect_preserves_a_recovered_items_new_firing_and_cooldown(
 
     runtime = world.server.item_runtime
     monkeypatch.setattr(runtime.rules, "sleep", pause)
-    async with asyncio.timeout(5):
-        await packet(world, keeper, type="item_use", itemId=item.id)
-        await waiting.wait()
-        waiting.clear()
-        closing = asyncio.create_task(world.server._disconnect_client(keeper))
-        try:
-            await cancelling.wait()
-            # Start a new firing while the old one is still unwinding.
-            choices = await open_choices(world, admin, "closing")
-            assert (await choose(world, admin, choices, "Place here", "place")).ok
-            runtime.item_last_use_ms.clear()
-            await packet(world, admin, type="item_use", itemId=item.id)
-            await waiting.wait()
-        finally:
-            finish_cleanup.set()
-            await closing
-            resume.set()
-        await runtime.rules.settle()
+    await packet(world, keeper, type="item_use", itemId=item.id)
+    await expect_completion(waiting.wait(), "the holder's rule to reach Wait")
+    waiting.clear()
+    closing = asyncio.create_task(world.server._disconnect_client(keeper))
+    try:
+        await expect_completion(
+            cancelling.wait(), "disconnect to cancel the old firing"
+        )
+        # Start a new firing while the old one is still unwinding.
+        choices = await open_choices(world, admin, "closing")
+        assert (await choose(world, admin, choices, "Place here", "place")).ok
+        runtime.item_last_use_ms.clear()
+        await packet(world, admin, type="item_use", itemId=item.id)
+        await expect_completion(
+            waiting.wait(), "the recovered item's rule to reach Wait"
+        )
+    finally:
+        finish_cleanup.set()
+        await expect_completion(closing, "disconnect to finish the old cleanup")
+        resume.set()
+    await expect_completion(runtime.rules.settle(), "the new firing to finish")
 
     assert not world.transport.packets_of_type(admin, ItemRemovePacket)
     assert "holderId" not in (await saved(world))[item.id]

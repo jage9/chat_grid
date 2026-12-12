@@ -612,8 +612,8 @@ class SignalingServer:
                 ),
                 world_snapshot=lambda client: self._welcome_packet(client),
                 bind_inventory=lambda client: self.item_runtime.bind_inventory(client),
-                publish_inventory=lambda client: self.item_runtime.publish_inventory(
-                    client
+                publish_inventory=lambda client, inventory_ids: (
+                    self.item_runtime.publish_inventory(client, inventory_ids)
                 ),
                 expire_doors=lambda: self.door_runtime.expire(),
                 connected=lambda client: self.runtime_events.connected(client),
