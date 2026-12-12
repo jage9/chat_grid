@@ -184,6 +184,17 @@ describe('server-authored ordinary interactions', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('passes a sound row\'s purpose and named sources to the shared chooser', () => {
+    const t = setup();
+    const inserts = [{ label: 'Result', value: '{result}', tooltip: 'Play the library sound named by the result.' }];
+    const row = { id: 'sound', label: 'Sound, Result', tooltip: 'The sound to play.', action: { id: 'rules.set', data: { field: 'arg:sound' } }, sound: { purpose: 'one-shot-playlist', value: '{result}', inserts } };
+    t.show({ id: 'part', kind: 'list', title: 'Action', rows: [row] });
+    t.input('Enter');
+    expect(t.pickers[0]).toMatchObject({ title: 'Select Sound', purpose: 'one-shot-playlist', current: '{result}', inserts });
+    t.pickers[0].onSelect!('{result}');
+    expect(t.send).toHaveBeenLastCalledWith(expect.objectContaining({ action: row.action, value: '{result}' }));
+  });
+
   it('opens a view on request, adjusts a row through the grid and speaks only the accepted value', () => {
     const t = setup();
     t.controller.open('item', { id: 'rules.list', data: { fresh: '1' } });

@@ -14,6 +14,8 @@ export type SoundPickerRequest = {
   title: string;
   purpose: SoundPurpose;
   current?: string;
+  /** Placeholders the field offers beside library sounds, such as {result}; choosing one selects its value. */
+  inserts?: Array<{ label: string; value: string; tooltip: string }>;
   allowNone?: boolean;
   onSelect?: (value: string) => void;
   onCancel: () => void;
@@ -211,15 +213,17 @@ export function createSoundLibraryController(deps: Dependencies) {
     progress.start(message, () => picker === active && view === 'busy');
   }
 
-  function sources(): void {
+  function sources(selected: string | undefined = source): void {
     if (!picker) return;
     view = 'sources';
+    const oneFromPlaylist = picker.purpose === 'one-shot-playlist';
     const options: Row[] = [
-      { id: 'sound', label: 'Sound', tooltip: 'Choose a built-in or uploaded recording.', run: () => { source = 'sound'; filter = ''; renderList(); } },
-      { id: 'link', label: 'Link', tooltip: 'Choose a linked recording, live stream or playlist.', run: () => { source = 'link'; filter = ''; renderList(); } },
+      { id: 'sound', label: 'Sound', tooltip: oneFromPlaylist ? 'Choose a built-in recording, uploaded recording or uploaded playlist.' : 'Choose a built-in or uploaded recording.', run: () => { source = 'sound'; filter = ''; renderList(); } },
+      { id: 'link', label: 'Link', tooltip: oneFromPlaylist ? 'Choose a linked recording or a playlist with recordings.' : 'Choose a linked recording, live stream or playlist.', run: () => { source = 'link'; filter = ''; renderList(); } },
+      ...(picker.inserts ?? []).map(({ label, value, tooltip }) => ({ id: `@insert:${value}`, label, tooltip, run: () => select(value) })),
     ];
     if (picker.allowNone) options.push({ id: 'none', label: 'None', tooltip: 'Clear this sound.', run: () => select('none') });
-    show(picker.title, options, closePicker, source);
+    show(picker.title, options, closePicker, selected);
   }
 
   async function refresh(focusId?: string, message?: string, showList = false): Promise<void> {
@@ -496,7 +500,8 @@ export function createSoundLibraryController(deps: Dependencies) {
     close();
     returnMode = deps.state.mode;
     picker = active; catalog = null; source = undefined; filter = ''; selectedId = undefined;
-    if (active.current && active.current !== 'none') {
+    if (active.inserts?.some(insert => insert.value === active.current)) sources(`@insert:${active.current}`);
+    else if (active.current && active.current !== 'none') {
       wait('Loading sounds.');
       deps.state.mode = 'soundLibrary';
       deps.focus();

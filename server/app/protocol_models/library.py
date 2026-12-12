@@ -35,7 +35,9 @@ class SoundLibraryRequest(BasePacket):
         "finish_upload",
         "cancel_upload",
     ]
-    purpose: Literal["one-shot", "continuous", "ambiance", "manage"] = "manage"
+    purpose: Literal[
+        "one-shot", "one-shot-playlist", "continuous", "ambiance", "manage"
+    ] = "manage"
     soundId: str | None = Field(default=None, max_length=96)
     replacementId: str | None = Field(default=None, max_length=96)
     name: str | None = Field(default=None, max_length=MAX_SOUND_NAME_LENGTH)

@@ -17,7 +17,7 @@ from ..prompts import (
     number_limits,
     text_answer,
 )
-from ..selection import choose
+from ..selection import SELECTION_MODES, choose
 from ..choices import CHOICE_SOURCES, ITEM_SOURCES, NEARBY_SOURCES, candidates
 from ..targets import item_reference_fields
 
@@ -73,7 +73,9 @@ async def _consume(ctx: RuleContext, args: Args) -> str | None:
 
 
 async def _play_sound(ctx: RuleContext, args: Args) -> str | None:
-    return await ctx.engine.play_sound(ctx.item, args["sound"], int(args["volume"]))
+    return await ctx.engine.play_sound(
+        ctx, args["sound"], args.get("mode", "random"), int(args["volume"])
+    )
 
 
 async def _set_variable(ctx: RuleContext, args: Args) -> str | None:
@@ -179,14 +181,7 @@ async def _pick(ctx: RuleContext, args: Args) -> str | None:
     if not choices:
         ctx.values["result"] = ""
         return "there are no choices."
-    if args["mode"] == "random":
-        ctx.values["result"] = random.choice(choices)  # nosec B311
-        return None
-    # One place per item, rule and action; saving rules drops removed rules' places.
-    picks = ctx.item.ruleState.setdefault("picks", {})
-    state = picks.setdefault(str(ctx.rule["id"]), {}).setdefault(str(ctx.step), {})
-    ctx.values["result"] = choices[choose(state, choices, args["mode"])]
-    ctx.engine.state_changed()
+    ctx.values["result"] = choose(ctx, choices, args["mode"])
     return None
 
 
@@ -270,16 +265,38 @@ KINDS = (
         kind="play_sound",
         role="action",
         label="Play sound",
-        help="Play a sound from the sound library at this item.",
+        help=(
+            "Play a recording from the sound library at this item, or one "
+            "recording from a playlist."
+        ),
         fields=(
             {
                 "id": "sound",
                 "label": "Sound",
-                "tooltip": "The sound to play from this item.",
+                "tooltip": (
+                    "The recording or playlist to play from this item. Result or "
+                    "a variable plays the library sound it names when the action runs."
+                ),
                 "valueType": "sound",
-                "soundPurpose": "one-shot",
+                "soundPurpose": "one-shot-playlist",
+                "variables": True,
                 "maxLength": 2048,
                 "default": "",
+            },
+            {
+                "id": "mode",
+                "label": "Mode",
+                "tooltip": (
+                    "How each play picks a recording from a playlist. Random picks "
+                    "any recording. Sequential plays them in order, starting over "
+                    "after the last. Shuffle plays each once in a random order, "
+                    "then starts a new round."
+                ),
+                "valueType": "list",
+                "options": list(SELECTION_MODES),
+                "default": "random",
+                # Offered only while the sound can name a playlist.
+                "selectsFrom": "sound",
             },
             {
                 "id": "volume",
@@ -410,7 +427,7 @@ KINDS = (
                     "order, then starts a new round."
                 ),
                 "valueType": "list",
-                "options": ["random", "sequential", "shuffle"],
+                "options": list(SELECTION_MODES),
                 "default": "random",
             },
             {

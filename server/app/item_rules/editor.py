@@ -17,7 +17,7 @@ from ..ordered_list import move_controls
 from ..ordered_list import move as shift
 from ..choice_list import join_choices
 from ..item_editor import _visible, switch_fields
-from ..item_text import TEMPLATE_VARIABLES
+from ..item_text import TEMPLATE_VARIABLES, is_placeholder
 from ..item_types import ItemInteractionResult
 from ..property_controls import (
     display_value,
@@ -44,6 +44,7 @@ from .model import (
     MAX_COOLDOWN_MS,
     MAX_RULES,
     MAX_VARIABLES,
+    rule_parts,
     validate_rules,
     validate_variables,
 )
@@ -293,6 +294,66 @@ class RulesEditor:
 
     def _describe(self, part: dict[str, Any]) -> str:
         return describe(part, self.sound_name)
+
+    def _selects(self, value: object) -> bool:
+        """Whether a sound value can name a playlist, so a selection mode applies."""
+        if not isinstance(value, str):
+            return False
+        found = (
+            self.runtime.host.sound_library.find(value.removeprefix("sound:"))
+            if value.startswith("sound:")
+            else None
+        )
+        return is_placeholder(value) or (found is not None and found.kind == "playlist")
+
+    @staticmethod
+    def _sound_templates(item: WorldItem) -> list[ItemInteractionInsert]:
+        """Placeholders a sound field offers: {result} and text or list variables."""
+        return [
+            ItemInteractionInsert(
+                label="Result",
+                value="{result}",
+                tooltip="Play the library sound named by an earlier action's result, such as a Pick.",
+            ),
+            *(
+                ItemInteractionInsert(
+                    label=f"Variable, {entry['name']}",
+                    value=f"{{var:{entry['name']}}}",
+                    tooltip=f"Play the library sound named by {entry['name']}, a {entry['valueType']} variable.",
+                )
+                for entry in item.params.get("ruleVariables", [])
+                if entry["valueType"] in ("text", "list")
+            ),
+        ]
+
+    def _sound_value(self, item: WorldItem, meta: dict[str, Any], value: str) -> str:
+        """The stored form of a sound choice, or ValueError.
+
+        Empty, a library reference the field's purpose allows, or one of the
+        field's offered placeholders, matched without regard to capitals.
+        """
+        text = value.strip()
+        if not text:
+            return ""
+        if text.startswith("sound:"):
+            self.runtime.host.sound_library.validate_reference(
+                text, meta.get("soundPurpose", "one-shot")
+            )
+            return text
+        if meta.get("variables"):
+            for insert in self._sound_templates(item):
+                if insert.value.casefold() == text.casefold():
+                    return insert.value
+        raise ValueError("Choose this sound from the sound library.")
+
+    def _sound_shown(self, meta: dict[str, Any], value: str) -> str:
+        """Name a sound choice as the chooser lists it."""
+        if not value:
+            return "none"
+        template = next(
+            (i.label for i in meta.get("templates", []) if i.value == value), None
+        )
+        return template or self.sound_name(value)
 
     def _summarize(self, rule: dict[str, Any]) -> str:
         return summarize(rule, self.sound_name)
@@ -719,6 +780,12 @@ class RulesEditor:
         for field in kind.fields:
             if not _visible(args, field.get("visibleWhen", {})):
                 continue
+            if (source := field.get("selectsFrom")) and not self._selects(
+                args.get(source)
+            ):
+                continue
+            if field.get("valueType") == "sound" and field.get("variables"):
+                field = {**field, "templates": self._sound_templates(item)}
             if field.get("choicesFrom") == "switches":
                 field = {**field, "valueType": "list", "options": switch_fields(item)}
             elif field.get("choicesFrom") == "labels":
@@ -898,6 +965,7 @@ class RulesEditor:
             held["base"] = str(item.version)
             raise ValueError(STALE)
         draft = {**held["draft"], "authorId": client.user_id or client.id}
+        self._recheck_sounds(item, draft)
         rules = deepcopy(item.params["rules"])
         index = next((i for i, r in enumerate(rules) if r["id"] == draft["id"]), None)
         if index is None:
@@ -910,6 +978,19 @@ class RulesEditor:
             view=self._list_view(client, item),
             message=f"Saved. {self._summarize(draft)}",
         )
+
+    def _recheck_sounds(self, item: WorldItem, draft: dict[str, Any]) -> None:
+        """Recheck the draft against the current catalog and declared variables."""
+        for part in rule_parts(draft):
+            kind = RULE_KINDS.get(part["kind"])
+            for field in kind.fields if kind else ():
+                if field.get("valueType") != "sound":
+                    continue
+                value = part["args"][field["id"]]
+                try:
+                    self._sound_value(item, field, value)
+                except ValueError as exc:
+                    raise ValueError(f"{field['label']}: {exc}") from exc
 
     # Variables
 
@@ -1252,14 +1333,12 @@ class RulesEditor:
         else:
             return self._text_view(item, meta, current, data)
         validate_field_value(meta, new)
-        if meta.get("valueType") == "sound" and new:
-            self.runtime.host.sound_library.validate_reference(
-                str(new), continuous=meta.get("soundPurpose") == "continuous"
-            )
+        if meta.get("valueType") == "sound":
+            sound = self._sound_value(item, meta, str(new))
+            setter(sound)
+            return self._screen_for(item, state, data, self._sound_shown(meta, sound))
         setter(new)
         shown = display_value(new, meta)
-        if meta.get("valueType") == "sound":
-            shown = self.sound_name(str(new)) if new else "none"
         return self._screen_for(item, state, data, shown)
 
     def _text_view(self, item, meta, current, data) -> ItemInteractionResult:
@@ -1340,7 +1419,7 @@ class RulesEditor:
     ) -> ItemInteractionRow:
         shown = display_value(current, meta) if current is not None else ""
         if meta.get("valueType") == "sound":
-            shown = self.sound_name(shown) if shown else "none"
+            shown = self._sound_shown(meta, shown)
         if meta.get("choicesFrom") == "items" and current:
             chosen = self.runtime.item_service.find_item(str(current))
             shown = chosen.title if chosen else "a removed item"
@@ -1369,7 +1448,9 @@ class RulesEditor:
             )
         if meta.get("valueType") == "sound":
             built.sound = ItemInteractionSound(
-                purpose=meta.get("soundPurpose", "one-shot"), value=str(current or "")
+                purpose=meta.get("soundPurpose", "one-shot"),
+                value=str(current or ""),
+                inserts=meta.get("templates", []),
             )
         return built
 

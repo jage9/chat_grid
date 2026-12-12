@@ -74,6 +74,40 @@ export async function register(page: Page, username: string, password = 'player-
   await expect(page.locator('#gameCanvas')).toBeFocused({ timeout: 15_000 });
 }
 
+/** Lists the sound files whose decoded audio has started playing, in order. */
+export async function trackStartedSamples(page: Page) {
+  await page.addInitScript(() => {
+    const urls = new WeakMap<object, string>();
+    const started: string[] = [];
+    const nativeFetch = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await nativeFetch(...args);
+      const read = response.arrayBuffer.bind(response);
+      response.arrayBuffer = async () => {
+        const data = await read();
+        urls.set(data, response.url);
+        return data;
+      };
+      return response;
+    };
+    const decode = BaseAudioContext.prototype.decodeAudioData;
+    BaseAudioContext.prototype.decodeAudioData = function (this: BaseAudioContext, data: ArrayBuffer) {
+      const url = urls.get(data);
+      return decode.call(this, data).then(buffer => {
+        if (url) urls.set(buffer, url);
+        return buffer;
+      });
+    } as typeof decode;
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+      if (this.buffer) started.push(urls.get(this.buffer) ?? '');
+      return start.apply(this, args);
+    };
+    (window as unknown as { startedSamples(): string[] }).startedSamples = () => [...started];
+  });
+  return () => page.evaluate(() => (window as unknown as { startedSamples(): string[] }).startedSamples());
+}
+
 /**
  * Counts audio the page is actually playing: buffer sources that have not ended
  * and file-backed media elements that are not paused. Wraps the browser APIs from outside.

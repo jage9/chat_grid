@@ -42,6 +42,14 @@ from .sound_sources import (
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
 
+# What a sound field may play: a recording, a recording or a playlist with
+# recordings, a recording or stream, or any source.
+SoundPurpose = Literal["one-shot", "one-shot-playlist", "ambiance", "continuous"]
+PURPOSE_REFUSALS = {
+    "one-shot": "Choose a recording for this sound.",
+    "one-shot-playlist": "Choose a recording or a playlist with recordings for this sound.",
+    "ambiance": "Choose a recording or live stream for this sound.",
+}
 LINK_PERMISSION = "world.sound.link"
 UPLOAD_PERMISSION = "world.sound.upload"
 if TYPE_CHECKING:
@@ -232,19 +240,66 @@ class SoundLibrary:
             )
         return "" if resource.kind == "playlist" else resource.url or ""
 
-    def validate_reference(self, reference: str, *, continuous: bool) -> None:
+    def named(self, text: str) -> list[SoundResource]:
+        """Library sounds a rendered value names: a `sound:` reference or a display name.
+
+        Names match without regard to capitals; several matches mean the name is
+        ambiguous. Nothing else, such as a URL or a bare ID, names a sound.
+        """
+        text = text.strip()
+        if text.startswith("sound:"):
+            found = self.find(text[6:])
+            return [found] if found else []
+        wanted = text.casefold()
+        return [
+            sound
+            for sound in (*self.builtins.values(), *self.resources.values())
+            if wanted and sound.name.casefold() == wanted
+        ]
+
+    def one_shot_urls(self, resource: SoundResource) -> list[str]:
+        """The recordings a one-shot can play from a resource, in playlist order.
+
+        A recording offers its own playable file; a playlist offers the entries it
+        lists as recordings. Streams, and recordings missing their file, offer none.
+        """
+        if resource.kind == "playlist":
+            return [
+                entry.url
+                for entry in resource.entries or []
+                if entry.kind == "recording"
+            ]
+        if resource.kind == "recording" and (url := self.playable_url(resource)):
+            return [url]
+        return []
+
+    def allows(self, resource: SoundResource, purpose: SoundPurpose) -> bool:
+        """Whether a field of this picker purpose may play the resource now."""
+        if purpose == "one-shot-playlist":
+            return bool(self.one_shot_urls(resource))
+        if resource.blob and not self.blob_exists(resource):
+            return False
+        if purpose == "one-shot":
+            return resource.kind == "recording"
+        if purpose == "ambiance":
+            return resource.kind != "playlist"
+        return True
+
+    def validate_reference(self, reference: str, purpose: SoundPurpose) -> None:
         """Recheck picker choices at the time a builder applies the assignment."""
         if not reference.startswith("sound:"):
             return
         sound = self.find(reference[6:])
         if sound is None or sound.blob and not self.blob_exists(sound):
             raise SoundSourceError("That sound is no longer available.")
-        if not continuous and sound.kind != "recording":
-            raise SoundSourceError("Choose a recording for this sound.")
+        if not self.allows(sound, purpose):
+            raise SoundSourceError(
+                PURPOSE_REFUSALS.get(purpose, "Choose another sound.")
+            )
 
     def validate_ambiance(self, reference: str, what: str = "ambiance") -> None:
         """Allow a recording or live stream as a looping source such as an ambiance."""
-        self.validate_reference(reference, continuous=True)
+        self.validate_reference(reference, "continuous")
         sound = self.find(reference.removeprefix("sound:"))
         if sound is not None and sound.kind == "playlist":
             raise SoundSourceError(
@@ -273,7 +328,7 @@ class SoundLibrary:
 
     def catalog(
         self,
-        purpose: str = "manage",
+        purpose: SoundPurpose | Literal["manage"] = "manage",
         capabilities: tuple[bool, bool] | None = None,
     ) -> list[dict]:
         """Project ordered picker rows with current playback and management affordances."""
@@ -287,13 +342,14 @@ class SoundLibrary:
                 sound.id,
             ),
         ):
-            if purpose == "one-shot" and entry.kind != "recording":
-                continue
-            if purpose == "ambiance" and entry.kind == "playlist":
-                continue
-            if purpose != "manage" and entry.blob and not self.blob_exists(entry):
+            if purpose != "manage" and not self.allows(entry, purpose):
                 continue
             row = entry.model_dump(exclude={"blob", "url", "mime"}, exclude_none=True)
+            if purpose == "one-shot-playlist" and entry.kind == "playlist":
+                # The chooser previews the first entry in this projection.
+                row["entries"] = [
+                    track for track in row["entries"] if track["kind"] == "recording"
+                ]
             if url := self.playable_url(entry):
                 row["url"] = url
             if entry.blob and not self.blob_exists(entry):

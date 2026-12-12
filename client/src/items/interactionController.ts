@@ -268,7 +268,7 @@ export function createInteractionController(deps: Deps) {
     const sound = row.sound!;
     fieldEditor.delegate<string>({ active: () => view === offered,
       open: (onSelect, onCancel) => {
-        const request: SoundPickerRequest = { title: `Select ${row.label.split(',')[0]}`, purpose: sound.purpose, current: sound.value, allowNone: true, onSelect, onCancel };
+        const request: SoundPickerRequest = { title: `Select ${row.label.split(',')[0]}`, purpose: sound.purpose, current: sound.value, inserts: sound.inserts, allowNone: true, onSelect, onCancel };
         if (!deps.openSoundPicker?.(request)) { onCancel(); return; }
         return () => { deps.closeSoundPicker?.(request); };
       },

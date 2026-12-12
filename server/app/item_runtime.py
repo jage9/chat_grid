@@ -2559,7 +2559,8 @@ class ItemRuntime:
                 reference = str(value or "").strip()
                 if reference.startswith("sound:"):
                     self.host.sound_library.validate_reference(
-                        reference, continuous=key == "emitSound"
+                        reference,
+                        "continuous" if key == "emitSound" else "one-shot",
                     )
                 elif reference.lower() not in (
                     "",
@@ -2871,7 +2872,10 @@ class ItemRuntime:
     async def _play_item_use_sound(self, item: WorldItem) -> None:
         """Play the configured one-shot sound from the item's current location."""
 
-        await self.play_item_sound(item, self._resolve_item_use_sound(item))
+        reference = self._resolve_item_use_sound(item)
+        library = self.host.sound_library
+        if reference and (url := library.resolve(reference)):
+            await self.play_item_sound(item, url, library.gain(reference))
 
     @staticmethod
     def use_cooldown_ms(item: WorldItem) -> int:
@@ -2882,32 +2886,23 @@ class ItemRuntime:
         return get_item_use_cooldown_ms(item.type)
 
     async def play_item_sound(
-        self, item: WorldItem, reference: str | None, volume: int = 100
-    ) -> bool:
-        """Play a one-shot sound from the item at a percent of its library volume.
-
-        Returns whether the sound was found and played.
-        """
-
-        library = self.host.sound_library
-        sound = library.resolve(reference) if reference else None
-        if not sound:
-            return False
+        self, item: WorldItem, url: str, gain: float | None
+    ) -> None:
+        """Send everyone one spatial play of a resolved URL at the item's position and range."""
         x, y, z, zone = self.get_sound_source(item)
         await self.delivery.broadcast(
             ItemUseSoundPacket(
                 type="item_use_sound",
                 itemId=item.id,
-                sound=sound,
+                sound=url,
                 x=x,
                 y=y,
                 z=z,
                 acousticZoneId=zone,
                 range=self.get_emit_range(item),
-                gain=library.gain(reference or "", volume),
+                gain=gain,
             )
         )
-        return True
 
     @staticmethod
     def _resolve_item_use_sound(item: WorldItem) -> str | None:

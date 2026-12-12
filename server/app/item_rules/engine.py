@@ -14,7 +14,7 @@ import math
 import zlib
 
 from ..item_geometry import item_bounds, item_occupies_cell, list_item_point
-from ..item_text import MAX_RENDERED_LENGTH, render
+from ..item_text import MAX_RENDERED_LENGTH, is_placeholder, render
 from ..items.destination_capability import format_destination, parse_destination
 from ..runtime_tasks import RuntimeTasks
 from ..inventory import InventoryPlan
@@ -32,7 +32,7 @@ from .prompts import RulePrompts
 from .kinds.conditions import VARIABLE_REFERENCE
 from .registry import RULE_KINDS, RuleContext
 from .targets import item_match, item_reference, recipient
-from .selection import cycle
+from .selection import choose, cycle
 from ..world_audio_sources import item_audio_source
 from ..world_events import WorldEvent
 
@@ -356,11 +356,41 @@ class RuleEngine:
         return refusal
 
     async def play_sound(
-        self, item: WorldItem, reference: str, volume: int = 100
+        self, ctx: RuleContext, value: str, mode: str, volume: int
     ) -> str | None:
-        """Play a library sound from the item at a percent of its library volume."""
-        if not await self.runtime.play_item_sound(item, reference, volume):
-            return "the sound is not in the library."
+        """Resolve the current library selection and play one recording at this item."""
+        library = self.runtime.host.sound_library
+        if is_placeholder(value):
+            if value.casefold() != "{result}":
+                variable = VARIABLE_REFERENCE.fullmatch(value)
+                entry = variable and self.declaration(ctx.item, variable.group(1))
+                if not entry or entry["valueType"] not in ("text", "list"):
+                    return f"{value} names no sound."
+            text = self.render(ctx, value).strip()
+            if not text:
+                return f"{value} names no sound."
+            found = library.named(text)
+            if len(found) > 1:
+                return f"several sounds are named {text}."
+            if not found:
+                return f"no sound is named {text}."
+            resource = found[0]
+        else:
+            named = library.find(value[6:]) if value.startswith("sound:") else None
+            if named is None:
+                return "the sound is not in the library."
+            resource = named
+        urls = library.one_shot_urls(resource)
+        if not urls:
+            return f"{resource.name} has no recordings to play."
+        url = (
+            choose(ctx, urls, mode, playlist_id=resource.id)
+            if resource.kind == "playlist"
+            else urls[0]
+        )
+        await self.runtime.play_item_sound(
+            ctx.item, url, library.gain(f"sound:{resource.id}", volume)
+        )
         return None
 
     async def publish_shown(self, item: WorldItem) -> None:

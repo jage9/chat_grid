@@ -117,19 +117,24 @@ class ItemUsePacket(BasePacket):
     itemId: str
 
 
-class ItemInteractionSound(BaseModel):
-    """Sound chooser settings for a row that picks a library sound."""
-
-    purpose: Literal["one-shot", "continuous"] = "one-shot"
-    value: str = Field(default="", max_length=2048)
-
-
 class ItemInteractionInsert(BaseModel):
     """Text a text view offers to insert at the cursor, such as a variable."""
 
     label: str
     value: str = Field(min_length=1, max_length=64)
     tooltip: str = ""
+
+
+class ItemInteractionSound(BaseModel):
+    """Sound chooser settings for a row that picks a library sound.
+
+    `inserts` are placeholders the chooser offers beside library sounds, such as
+    {result}, each naming a library sound when the row's action runs.
+    """
+
+    purpose: Literal["one-shot", "one-shot-playlist", "continuous"] = "one-shot"
+    value: str = Field(default="", max_length=2048)
+    inserts: list[ItemInteractionInsert] = Field(default_factory=list)
 
 
 class ItemInteractionOption(BaseModel):

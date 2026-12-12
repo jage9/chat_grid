@@ -23,6 +23,7 @@ from .protocol_models.context_actions import (
     InteractionActionExecutor,
 )
 from .protocol_models.library import MAX_SOUND_NAME_LENGTH, SoundLibraryAction
+from .item_rules.model import rule_parts
 from .item_rules.registry import RULE_KINDS
 from .protocol_models.items import WorldItem
 from .protocol_models.items import ItemInteractionView, ItemInteractionRow
@@ -33,6 +34,7 @@ from .sound_library import (
     SoundLibraryRequest,
     SoundLibraryResult,
     SoundLibraryUpdate,
+    SoundPurpose,
     SoundResource,
 )
 from .sound_sources import MAX_URL_LENGTH, SoundSourceError
@@ -47,6 +49,8 @@ def _link_kind_rows(purpose: str) -> list[tuple[str, str, str]]:
     ]
     if purpose == "one-shot":
         return rows[:1]
+    if purpose == "one-shot-playlist":
+        return [rows[0], rows[2]]
     if purpose == "ambiance":
         return rows[:2]
     return rows
@@ -297,7 +301,7 @@ def used_resources(server: SignalingServer) -> dict[str, list[str]]:
         for _, label, reference in _item_sounds(item):
             if reference.startswith("sound:"):
                 uses[reference[6:]].append(f"{item.title}, {label}")
-        for _, _, number, reference in _rule_sounds(item):
+        for _, _, number, reference, _ in _rule_sounds(item):
             if reference.startswith("sound:"):
                 uses[reference[6:]].append(f"{item.title}, rule {number}")
     for region in server.ambiance_service.ambiances.values():
@@ -320,17 +324,20 @@ def _elevator_sounds(elevator: Elevator) -> tuple[tuple[str, str, str], ...]:
     )
 
 
-def _rule_sounds(item: WorldItem) -> list[tuple[dict, str, int, str]]:
-    """Return (args, field, rule number, reference) for each rule sound field."""
+def _rule_sounds(
+    item: WorldItem,
+) -> list[tuple[dict, str, int, str, SoundPurpose]]:
+    """Return (args, field, rule number, reference, purpose) for each rule sound field."""
     found = []
     for number, rule in enumerate(item.params.get("rules", []), start=1):
-        for part in (rule["when"], *rule["conditions"], *rule["actions"]):
+        for part in rule_parts(rule):
             kind = RULE_KINDS.get(part["kind"])
             args = part.get("args", {})
             for field in kind.fields if kind else ():
                 reference = args.get(field["id"])
                 if field.get("valueType") == "sound" and isinstance(reference, str):
-                    found.append((args, field["id"], number, reference))
+                    purpose = field.get("soundPurpose", "one-shot")
+                    found.append((args, field["id"], number, reference, purpose))
     return found
 
 
@@ -349,36 +356,67 @@ def _item_sounds(item: WorldItem) -> tuple[tuple[str, str, str], tuple[str, str,
     )
 
 
-def _replacement_rows(
-    server: SignalingServer, sound_id: str, permissions: tuple[bool, bool]
-) -> list[dict]:
-    reference = f"sound:{sound_id}"
-    one_shot = any(
+def _use_purposes(server: SignalingServer, reference: str) -> set[SoundPurpose]:
+    """The picker purposes of every field assigned this reference."""
+    purposes: set[SoundPurpose] = set()
+    if any(
         wall.contactSound == reference
         for wall in server.structure_service.structures.values()
-    ) or any(
-        _use_reference(item) == reference
-        or any(ref == reference for *_, ref in _rule_sounds(item))
-        for item in server.item_service.all_items()
-    )
-    has_ambiance = any(
+    ):
+        purposes.add("one-shot")
+    for item in server.item_service.all_items():
+        if _use_reference(item) == reference:
+            purposes.add("one-shot")
+        if emit_reference(item) == reference:
+            purposes.add("continuous")
+        purposes.update(
+            purpose for *_, used, purpose in _rule_sounds(item) if used == reference
+        )
+    if any(
         region.soundId == reference
         for region in server.ambiance_service.ambiances.values()
     ) or any(
         any(value == reference for _, _, value in _elevator_sounds(elevator))
         for elevator in server.elevator_service.elevators.values()
-    )
-    purpose = "one-shot" if one_shot else "ambiance" if has_ambiance else "continuous"
+    ):
+        purposes.add("ambiance")
+    return purposes
+
+
+def _replacement_rows(
+    server: SignalingServer, sound_id: str, permissions: tuple[bool, bool]
+) -> list[dict]:
+    """Sounds every current use of this one could play instead."""
+    library = server.sound_library
+    purposes = _use_purposes(server, f"sound:{sound_id}")
     return [
         entry
-        for entry in server.sound_library.catalog(purpose, permissions)
+        for entry in library.catalog("continuous", permissions)
         if entry["id"] != sound_id
+        and (found := library.find(entry["id"])) is not None
+        and all(library.allows(found, purpose) for purpose in purposes)
     ]
 
 
 def resource_issues(server: SignalingServer) -> list[str]:
-    """Report missing assignments and the latest known test failure for used resources."""
+    """Report missing assignments and the latest known test failure for used resources.
+
+    A rule sound whose playlist no longer lists a recording is reported too.
+    """
     issues: list[str] = []
+    library = server.sound_library
+    for item in server.item_service.all_items():
+        for _, _, number, reference, purpose in _rule_sounds(item):
+            sound = library.find(reference.removeprefix("sound:"))
+            if (
+                reference.startswith("sound:")
+                and sound is not None
+                and sound.kind == "playlist"
+                and not library.allows(sound, purpose)
+            ):
+                issues.append(
+                    f"{item.title}, rule {number}. {sound.name} has no recordings to play."
+                )
     for sound_id, usages in used_resources(server).items():
         sound = server.sound_library.find(sound_id)
         if sound is None:
@@ -419,6 +457,7 @@ def _interaction(
         if action == "add_link":
             if packet.purpose != offered_purpose or packet.purpose not in {
                 "one-shot",
+                "one-shot-playlist",
                 "continuous",
                 "ambiance",
                 "manage",
@@ -680,15 +719,15 @@ async def _replace_all(
         for item in server.item_service.all_items()
     ]
     rule_uses = [
-        (item, args, field)
+        (item, args, field, purpose)
         for item in server.item_service.all_items()
-        for args, field, _, reference in _rule_sounds(item)
+        for args, field, _, reference, purpose in _rule_sounds(item)
         if reference == old
     ]
     items = [
         (item, fields)
         for item, fields in candidates
-        if fields or any(used is item for used, _, _ in rule_uses)
+        if fields or any(used is item for used, *_ in rule_uses)
     ]
     regions = [
         region
@@ -709,12 +748,13 @@ async def _replace_all(
         if any(value == old for _, _, value in _elevator_sounds(elevator))
     ]
     try:
-        server.sound_library.validate_reference(
-            new,
-            continuous=not walls
-            and not rule_uses
-            and all("useSound" not in fields for _, fields in items),
-        )
+        if walls or any("useSound" in fields for _, fields in items):
+            server.sound_library.validate_reference(new, "one-shot")
+        elif rule_uses:
+            for purpose in sorted({purpose for *_, purpose in rule_uses}):
+                server.sound_library.validate_reference(new, purpose)
+        else:
+            server.sound_library.validate_reference(new, "continuous")
         if regions:
             server.sound_library.validate_ambiance(new)
         if elevators:
@@ -723,7 +763,7 @@ async def _replace_all(
         result.message = str(exc)
         return result
 
-    for _, args, field in rule_uses:
+    for _, args, field, _ in rule_uses:
         args[field] = new
     for item, fields in items:
         item.params = {**item.params, **dict.fromkeys(fields, new)}

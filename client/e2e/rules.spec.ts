@@ -1,5 +1,5 @@
 import { expect, type Browser, type Page } from '@playwright/test';
-import { deleteItem, login, position, pressUntil, register, status, chatLine, step, walkTo, watch, test } from './grid';
+import { deleteItem, login, position, pressUntil, register, status, chatLine, step, walkTo, watch, trackStartedSamples, test } from './grid';
 
 async function openRules(page: Page) {
   await page.keyboard.press('z');
@@ -35,6 +35,15 @@ async function restoreAdmin(browser: Browser) {
 async function startRule(page: Page) {
   await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText('Edit rule. Enabled, on');
+}
+
+async function addAction(page: Page, key: string, name: string) {
+  await pressUntil(page, 'a', 'Add action');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Action. Kind, Say');
+  await page.keyboard.press('Enter');
+  await pressUntil(page, key, name);
+  await page.keyboard.press('Enter');
 }
 
 /** Type into a rules text field from its row and wait for the accepted value. */
@@ -133,6 +142,97 @@ test('the Random number editor can step its minimum below zero', async ({ page }
   await deleteItem(page, 'widget');
   await step(page, app, 'ArrowLeft');
   await step(page, app, 'ArrowLeft');
+  expect(app.errors).toEqual([]);
+});
+
+test('Play sound rechecks a playlist on save and plays one entry and a Pick result on use', async ({ browser }) => {
+  await restoreAdmin(browser);
+  const manager = await browser.newPage();
+  const builder = await browser.newPage();
+  const app = await watch(builder);
+  const started = await trackStartedSamples(builder);
+  const first = 'https://audio.example.org/one.ogg';
+  const mixed = `https://audio.example.org/live\n${first}\nhttps://audio.example.org/two.ogg`;
+  // Vite doesn't run the media proxy. Serve a real recording for the selected URL.
+  const sample = `/media_proxy.php?url=${encodeURIComponent(first)}`;
+  await builder.route(url => url.pathname + url.search === sample, route => route.fulfill({ path: 'public/sounds/clock.ogg' }));
+  await login(manager, 'helper');
+  await manager.keyboard.press('Shift+W');
+  await pressUntil(manager, 's', 'Sounds');
+  await manager.keyboard.press('Enter');
+  await expect(status(manager)).toContainText('Sound library. Sound');
+  await manager.keyboard.press('Enter');
+  await expect(status(manager)).toContainText('Sounds. Upload file');
+  async function upload(contents: string, replace = false) {
+    if (replace) {
+      await pressUntil(manager, 'j', 'Jingles');
+      await manager.keyboard.press('Enter');
+      await pressUntil(manager, 'r', 'Replace file');
+    }
+    const [chooser] = await Promise.all([manager.waitForEvent('filechooser'), manager.keyboard.press('Enter')]);
+    await chooser.setFiles({ name: 'Jingles.m3u', mimeType: 'audio/x-mpegurl', buffer: Buffer.from(contents) });
+    if (!replace) {
+      await expect(status(manager)).toContainText('Name');
+      await manager.keyboard.press('Enter');
+    }
+    await expect(status(manager)).toContainText('Sound uploaded');
+  }
+  await upload(mixed);
+
+  await login(builder);
+  const start = position(app);
+  await walkTo(builder, app, { x: 4, y: 3 });
+  await builder.keyboard.press('Shift+A');
+  await pressUntil(builder, 'w', 'widget.');
+  await builder.keyboard.press('Enter');
+  await expect(chatLine(builder)).toHaveText(/^You placed widget/);
+  const itemId = app.received('item_action_result').at(-1)!.itemId;
+  await openRules(builder);
+  await startRule(builder);
+  async function openSound() {
+    await addAction(builder, 'p', 'Play sound');
+    await pressUntil(builder, 's', 'Sound, none');
+    await builder.keyboard.press('Enter');
+    await expect(status(builder)).toContainText('Select Sound. Sound');
+  }
+  await openSound();
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toContainText('Sounds. None');
+  await pressUntil(builder, 'j', 'Jingles');
+  await builder.keyboard.press('Enter');
+  // The chooser and the grid's confirmation use the same label.
+  await expect.poll(() => app.received('item_interaction_result').at(-1)?.message).toBe('Jingles');
+  await pressUntil(builder, 'm', 'Mode, random');
+  await builder.keyboard.press('ArrowRight');
+  await expect(status(builder)).toHaveText('sequential');
+  await builder.keyboard.press('Escape');
+  await expect(status(builder)).toHaveText('Edit rule. Add action.');
+  await addAction(builder, 'p', 'Pick');
+  await typeField(builder, 'c', /^Choices/, 'Choices', 'Dice roll');
+  await builder.keyboard.press('Escape');
+  await expect(status(builder)).toHaveText('Edit rule. Add action.');
+  await openSound();
+  await pressUntil(builder, 'r', 'Result');
+  await builder.keyboard.press('Enter');
+  await expect.poll(() => app.received('item_interaction_result').at(-1)?.message).toBe('Result');
+  await builder.keyboard.press('Escape');
+  await expect(status(builder)).toHaveText('Edit rule. Add action.');
+  await pressUntil(builder, 's', 'Save rule');
+
+  // Replace the playlist with a stream-only list while the draft is open.
+  await upload('https://audio.example.org/live', true);
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText('Sound: Choose a recording or a playlist with recordings for this sound.');
+  await upload(mixed, true);
+  await builder.keyboard.press('Enter');
+  await expect(status(builder)).toHaveText(/^Saved\. .*Jingles.*Dice roll/i);
+  await builder.keyboard.press('Escape');
+  await builder.keyboard.press('Enter');
+  await expect.poll(() => app.received('item_use_sound').filter(p => p.itemId === itemId).map(p => p.sound))
+    .toEqual([first, '/sounds/roll.ogg']);
+  await expect.poll(started).toContain(new URL(sample, builder.url()).href);
+  await deleteItem(builder, 'widget');
+  await walkTo(builder, app, start);
   expect(app.errors).toEqual([]);
 });
 
@@ -471,14 +571,6 @@ test('Choose then Move puts the selected ground item in inventory with its origi
 
   await openRules(page);
   await startRule(page);
-  const addAction = async (key: string, name: string) => {
-    await pressUntil(page, 'a', 'Add action');
-    await page.keyboard.press('Enter');
-    await expect(status(page)).toHaveText('Action. Kind, Say');
-    await page.keyboard.press('Enter');
-    await pressUntil(page, key, name);
-    await page.keyboard.press('Enter');
-  };
   const setOption = async (key: string, row: RegExp, optionKey: string, option: string) => {
     await pressUntil(page, key, row);
     await page.keyboard.press('Enter');
@@ -487,11 +579,11 @@ test('Choose then Move puts the selected ground item in inventory with its origi
     await page.keyboard.press('Enter');
     await expect.poll(() => app.received('item_interaction_result').length).toBeGreaterThan(before);
   };
-  await addAction('c', 'Choose');
+  await addAction(page, 'c', 'Choose');
   await setOption('c', /^Choices from/, 'i', 'Items on current square');
   await page.keyboard.press('Escape');
   await expect(status(page)).toHaveText('Edit rule. Add action.');
-  await addAction('m', 'Move item');
+  await addAction(page, 'm', 'Move item');
   await setOption('s', /^Source from/, 's', 'selected');
   await pressUntil(page, 'd', "Destination, The actor's inventory");
   await page.keyboard.press('Escape');

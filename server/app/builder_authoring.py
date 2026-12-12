@@ -245,9 +245,7 @@ def _set_wall(
             wall.id, orientation=cast(Literal["horizontal", "vertical"], value)
         )
     if key == "contactSound":
-        services.sound_library.validate_reference(
-            cast(str, value).strip(), continuous=False
-        )
+        services.sound_library.validate_reference(cast(str, value).strip(), "one-shot")
     return service.update_wall(
         wall.id,
         preset_id=cast(str, value) if key == "type" else None,

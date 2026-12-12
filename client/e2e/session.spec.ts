@@ -1,39 +1,5 @@
-import { expect, type Page } from '@playwright/test';
-import { deleteItem, login, pressUntil, register, status, chatLine, watch, test } from './grid';
-
-/** Lists the sound files whose decoded audio has started playing, in order. */
-async function trackStartedSamples(page: Page) {
-  await page.addInitScript(() => {
-    const urls = new WeakMap<object, string>();
-    const started: string[] = [];
-    const nativeFetch = window.fetch;
-    window.fetch = async (...args) => {
-      const response = await nativeFetch(...args);
-      const read = response.arrayBuffer.bind(response);
-      response.arrayBuffer = async () => {
-        const data = await read();
-        urls.set(data, response.url);
-        return data;
-      };
-      return response;
-    };
-    const decode = BaseAudioContext.prototype.decodeAudioData;
-    BaseAudioContext.prototype.decodeAudioData = function (this: BaseAudioContext, data: ArrayBuffer) {
-      const url = urls.get(data);
-      return decode.call(this, data).then(buffer => {
-        if (url) urls.set(buffer, url);
-        return buffer;
-      });
-    } as typeof decode;
-    const start = AudioBufferSourceNode.prototype.start;
-    AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
-      if (this.buffer) started.push(urls.get(this.buffer) ?? '');
-      return start.apply(this, args);
-    };
-    (window as unknown as { startedSamples(): string[] }).startedSamples = () => [...started];
-  });
-  return () => page.evaluate(() => (window as unknown as { startedSamples(): string[] }).startedSamples());
-}
+import { expect } from '@playwright/test';
+import { deleteItem, login, pressUntil, register, status, chatLine, watch, trackStartedSamples, test } from './grid';
 
 test('settings focus, chat once on held Enter, reconnect', async ({ page }) => {
   const app = await watch(page);

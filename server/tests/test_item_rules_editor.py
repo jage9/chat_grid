@@ -321,7 +321,7 @@ async def test_a_sound_field_offers_the_chooser_and_checks_the_library(world: Wo
     await editor.adjust("Kind", "next")
     sound = editor.row("Sound")
     assert sound.label == "Sound, none"
-    assert sound.sound.purpose == "one-shot" and sound.sound.value == ""
+    assert sound.sound.purpose == "one-shot-playlist" and sound.sound.value == ""
 
     missing = await editor.send(sound.action, "sound:no-such-sound")
     assert not missing.ok

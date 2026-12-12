@@ -143,7 +143,12 @@ export const elevatorResultSchema = z.object({
   type: z.literal('elevator_result'), ok: z.boolean(), message: z.string(), elevatorId: z.string().nullish(),
 });
 
-export const itemInteractionRowSchema = z.object({id:z.string(),label:z.string(),tooltip:z.string(),action:itemInteractionActionSchema,shortcut:z.string().default(''),adjust:itemInteractionActionSchema.nullish(),sound:z.object({purpose:z.enum(['one-shot','continuous']).default('one-shot'),value:z.string().default('')}).nullish(),
+/** Text a view offers to insert, such as a variable, with what choosing it does. */
+const itemInteractionInsertSchema = z.object({label:z.string(),value:z.string(),tooltip:z.string().default('')});
+
+export const itemInteractionRowSchema = z.object({id:z.string(),label:z.string(),tooltip:z.string(),action:itemInteractionActionSchema,shortcut:z.string().default(''),adjust:itemInteractionActionSchema.nullish(),
+  // A library sound chooser; its inserts are placeholders offered beside library sounds.
+  sound:z.object({purpose:z.enum(['one-shot','one-shot-playlist','continuous']).default('one-shot'),value:z.string().default(''),inserts:z.array(itemInteractionInsertSchema).default([])}).nullish(),
   field:z.object({valueType:z.string(),value:z.string().default(''),range:z.object({min:z.number(),max:z.number(),step:z.number().nullish()}).nullish(),options:z.array(z.object({id:z.string(),label:z.string(),tooltip:z.string().default('')})).default([])}).nullish(),
   // The entry's actions menu; Alt+Up and Alt+Down send its "up" and "down" entries.
   menu:z.array(z.object({id:z.string(),label:z.string(),tooltip:z.string(),action:itemInteractionActionSchema})).default([])});
@@ -152,7 +157,7 @@ export const itemInteractionViewSchema = z.object({
   id:z.string(),kind:z.enum(['list','text','confirm']),title:z.string(),message:z.string().default(''),focus:z.string().default(''),
   rows:z.array(itemInteractionRowSchema).default([]),commands:z.array(itemInteractionRowSchema).default([]),
   back:itemInteractionActionSchema.nullish(),refresh:itemInteractionActionSchema.nullish(),submit:itemInteractionActionSchema.nullish(),
-  label:z.string().default('Text'),value:z.string().default(''),inserts:z.array(z.object({label:z.string(),value:z.string(),tooltip:z.string().default('')})).default([]),maxLength:z.number().int().min(1).max(10000).default(1000),submitLabel:z.string().default('Save'),
+  label:z.string().default('Text'),value:z.string().default(''),inserts:z.array(itemInteractionInsertSchema).default([]),maxLength:z.number().int().min(1).max(10000).default(1000),submitLabel:z.string().default('Save'),
 });
 
 export type ItemInteractionView = z.infer<typeof itemInteractionViewSchema>;

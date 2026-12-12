@@ -311,6 +311,39 @@ describe('sound picker', () => {
     expect(status.mock.lastCall).toEqual(['Sounds, Clip']);
   });
 
+  it('offers the field\'s named sources beside Sound and Link and returns to the chosen one', async () => {
+    const { controller, reply, key, status, send } = setup();
+    const inserts = [
+      { label: 'Result', value: '{result}', tooltip: 'Play the library sound named by the result.' },
+      { label: 'Variable, mood', value: '{var:mood}', tooltip: 'Play the library sound named by mood.' },
+    ];
+    const onSelect = vi.fn();
+    controller.open({ title: 'Select Sound', purpose: 'one-shot-playlist', allowNone: true, current: 'none', inserts, onSelect, onCancel: vi.fn() });
+    expect(send.mock.lastCall![0]).toMatchObject({ action: 'list', purpose: 'one-shot-playlist' });
+    reply({ sounds }); await Promise.resolve();
+    expect(status.mock.lastCall).toEqual(['Select Sound, Sound']);
+    key('Space', ' ');
+    expect(status.mock.lastCall).toEqual(['Choose a built-in recording, uploaded recording or uploaded playlist.']);
+    key('ArrowDown'); key('Space', ' ');
+    expect(status.mock.lastCall).toEqual(['Choose a linked recording or a playlist with recordings.']);
+    key('ArrowDown');
+    expect(status.mock.lastCall).toEqual(['Result']);
+    key('Space', ' ');
+    expect(status.mock.lastCall).toEqual(['Play the library sound named by the result.']);
+    key('ArrowDown'); key('ArrowDown');
+    expect(status.mock.lastCall).toEqual(['None']);
+    key('ArrowUp'); key('Enter');
+    expect(onSelect).toHaveBeenCalledWith('{var:mood}');
+
+    status.mockClear();
+    controller.open({ title: 'Select Sound', purpose: 'one-shot-playlist', allowNone: true, current: '{var:mood}', inserts, onSelect: vi.fn(), onCancel: vi.fn() });
+    expect(status.mock.calls).toEqual([['Select Sound, Variable, mood']]);
+    reply({ sounds }); await Promise.resolve();
+    expect(status.mock.calls).toEqual([['Select Sound, Variable, mood']]);
+    key('ArrowUp');
+    expect(status.mock.lastCall).toEqual(['Result']);
+  });
+
   it('hides Add without its source permission and returns through source choices on Escape', async () => {
     const { open, key, status, state } = setup();
     const { onCancel } = await open('one-shot', false);
