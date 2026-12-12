@@ -29,7 +29,9 @@ test('a builder creates an elevator and a rider calls it, boards, chooses a stop
   // A new elevator has one stop, where the builder stands.
   expect(saved().stops.map(stop => stop.z)).toEqual([0]);
 
-  // The saved elevator's Stops opens the ordered stop editor.
+  // The editor ignores Enter until it finishes inspecting the newly saved elevator.
+  await expect.poll(() => builderApp.received('elevator_authoring_result').at(-1))
+    .toMatchObject({ action: 'inspect', elevatorId: id, ok: true });
   await pressUntil(builder, 's', 'Stops');
   await builder.keyboard.press('Enter');
   await expect(status(builder)).toHaveText(/^Stops, 1\. .*, 0, 1, 0$/);
