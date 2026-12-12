@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAnnouncements } from "./announcements";
+import { SettingsStore } from "./settings/settingsStore";
+import { installFakeSpeechSynthesis, VOICES } from "./speechSynthesis.fixture";
 
 describe("player announcements", () => {
-  beforeEach(() => { vi.useFakeTimers(); document.body.replaceChildren(); });
-  afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
+  beforeEach(() => { vi.useFakeTimers(); document.body.replaceChildren(); localStorage.clear(); });
+  afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   function openHistory(history: HTMLElement) {
     const dialog = history.querySelector("dialog")!;
@@ -40,7 +42,7 @@ describe("player announcements", () => {
     const history = document.createElement("section");
     status.setAttribute("role", "status");
     document.body.append(status, history);
-    return { ...createAnnouncements({ status, history }), status, history };
+    return { ...createAnnouncements({ status, history, storage: new SettingsStore().speech }), status, history };
   }
 
   it("records messages in All and their category and speaks feedback without recording it", () => {
@@ -332,5 +334,211 @@ describe("player announcements", () => {
     } finally {
       Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
     }
+  });
+
+  describe("built-in speech", () => {
+    const polite = () => document.querySelector("#chgrid-speech-polite")?.textContent ?? "";
+    const assertive = () => document.querySelector("#chgrid-speech-assertive")?.textContent ?? "";
+
+    it("defaults to screen reader output and restores a saved built-in speech choice on reload", () => {
+      const tts = installFakeSpeechSynthesis(VOICES);
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue("iPhone");
+      const first = setup();
+      expect(first.speechSettings.getOutput()).toBe("aria");
+      first.announce("Mira: Hello", "public");
+      vi.advanceTimersByTime(16);
+      expect(polite()).toBe("Mira: Hello");
+      expect(tts.texts()).toEqual([]);
+
+      first.speechSettings.setOutput("tts");
+      document.body.replaceChildren();
+      const reloaded = setup();
+      expect(reloaded.speechSettings.getOutput()).toBe("tts");
+      reloaded.announce("Welcome back.");
+      vi.advanceTimersByTime(16);
+      expect(tts.texts()).toEqual(["Welcome back."]);
+      expect(polite()).toBe("");
+    });
+
+    it("stops the old output before switching without speaking pending lines twice or losing history", () => {
+      const tts = installFakeSpeechSynthesis(VOICES);
+      const app = setup();
+      app.feedback("Old prompt");
+      app.announce("Pending line");
+      app.speechSettings.setOutput("tts");
+      expect(assertive()).toBe("");
+      vi.advanceTimersByTime(16);
+      expect(polite()).toBe("");
+      expect(tts.texts()).toEqual([]);
+      expect(app.manager.getBuffer("All")!.items.map(item => item.text)).toEqual(["Pending line"]);
+
+      app.feedback("Spoken aloud");
+      app.speechSettings.setOutput("aria");
+      expect(tts.synthesis.cancel).toHaveBeenCalledTimes(2);
+      app.feedback("Back on the screen reader");
+      expect(assertive()).toBe("Back on the screen reader");
+      expect(tts.texts()).toEqual(["Spoken aloud"]);
+    });
+
+    it("queues incoming lines without interrupting and interrupts for deliberate review", () => {
+      const tts = installFakeSpeechSynthesis(VOICES);
+      const app = setup();
+      app.speechSettings.setOutput("tts");
+      tts.synthesis.cancel.mockClear();
+      app.announce("first");
+      app.announce("second");
+      vi.advanceTimersByTime(16);
+      app.announce("third");
+      vi.advanceTimersByTime(16);
+      expect(tts.texts()).toEqual(["first second", "third"]);
+      expect(tts.synthesis.cancel).not.toHaveBeenCalled();
+
+      app.review("first");
+      expect(tts.synthesis.cancel).toHaveBeenCalledTimes(1);
+      expect(tts.texts().at(-1)).toBe("first");
+      app.announce("fourth");
+      app.review("next");
+      expect(tts.texts()).toEqual(["first second", "third", "first", "second"]);
+      expect(app.manager.current!.items.at(-1)?.text).toBe("fourth");
+    });
+
+    it("cancels built-in speech on session reset and keeps the player's preferences", () => {
+      const tts = installFakeSpeechSynthesis(VOICES);
+      const app = setup();
+      app.speechSettings.setOutput("tts");
+      app.speechSettings.setLevel("rate", 0.75);
+      app.announce("An old receipt.");
+      tts.synthesis.cancel.mockClear();
+      app.reset();
+      vi.advanceTimersByTime(16);
+      expect(tts.synthesis.cancel).toHaveBeenCalledTimes(1);
+      expect(tts.texts()).toEqual([]);
+      expect(app.speechSettings.getOutput()).toBe("tts");
+      expect(app.speechSettings.getLevel("rate")).toBe(0.75);
+    });
+
+    it("stops this tab's private speech on reset even if another tab saved Screen reader", () => {
+      const tts = installFakeSpeechSynthesis(VOICES);
+      const firstTab = setup();
+      firstTab.speechSettings.setOutput("tts");
+      firstTab.announce("Private line for the old account", "private");
+      vi.advanceTimersByTime(16);
+      expect(tts.texts()).toEqual(["Private line for the old account"]);
+      setup().speechSettings.setOutput("aria");
+      tts.synthesis.cancel.mockClear();
+      firstTab.reset();
+      expect(tts.synthesis.cancel).toHaveBeenCalledOnce();
+      expect(setup().speechSettings.getOutput()).toBe("aria");
+    });
+
+    it("still clears private history and permits opting out if the browser refuses to cancel", () => {
+      const tts = installFakeSpeechSynthesis(VOICES);
+      const app = setup();
+      app.speechSettings.setOutput("tts");
+      tts.synthesis.cancel.mockImplementation(() => { throw new Error("blocked"); });
+      app.announce("For the old account", "private");
+      app.reset();
+      expect(app.manager.getBuffer("Private")!.items).toEqual([]);
+      app.speechSettings.setOutput("aria");
+      app.feedback("Back");
+      expect(assertive()).toBe("Back");
+    });
+
+    it("applies the chosen voice and levels and can return to the browser's default voice", () => {
+      const tts = installFakeSpeechSynthesis(VOICES);
+      const app = setup();
+      app.speechSettings.setOutput("tts");
+      app.speechSettings.setVoiceId("urn:amelie");
+      app.speechSettings.setLevel("rate", 0.75);
+      app.speechSettings.setLevel("pitch", 0.25);
+      app.speechSettings.setLevel("volume", 0.5);
+      app.feedback("Bonjour");
+      expect(tts.spoken.at(-1)).toEqual({ text: "Bonjour", voice: VOICES[1], rate: 1.5, pitch: 0.5, volume: 0.5 });
+
+      app.speechSettings.setVoiceId("");
+      app.feedback("Default");
+      expect(tts.spoken.at(-1)?.voice).toBeNull();
+      expect(setup().speechSettings.getVoiceId()).toBe("");
+    });
+
+    it("uses the screen reader until voices load, then the browser default until the saved voice returns", () => {
+      installFakeSpeechSynthesis(VOICES);
+      const saved = setup().speechSettings;
+      saved.setOutput("tts");
+      saved.setVoiceId("urn:amelie");
+      const tts = installFakeSpeechSynthesis([]);
+      const app = setup();
+      app.feedback("Waiting");
+      expect(assertive()).toBe("Waiting");
+      expect(tts.texts()).toEqual([]);
+      tts.loadVoices([VOICES[0]]);
+      app.feedback("Default");
+      expect(tts.spoken.at(-1)).toMatchObject({ text: "Default", voice: null });
+      tts.loadVoices(VOICES);
+      app.feedback("Restored");
+      expect(tts.spoken.at(-1)).toMatchObject({ text: "Restored", voice: VOICES[1] });
+      tts.loadVoices([]);
+      app.feedback("No voices again");
+      expect(assertive()).toBe("No voices again");
+    });
+
+    it("uses screen reader output when the browser lacks speech synthesis or its utterance constructor", () => {
+      installFakeSpeechSynthesis(VOICES);
+      setup().speechSettings.setOutput("tts");
+      vi.unstubAllGlobals();
+      const app = setup();
+      expect(app.speechSettings.supported).toBe(false);
+      expect(app.speechSettings.getOutput()).toBe("aria");
+      app.speechSettings.setOutput("tts");
+      expect(app.speechSettings.getOutput()).toBe("aria");
+      app.feedback("Still heard");
+      expect(assertive()).toBe("Still heard");
+
+      vi.stubGlobal("speechSynthesis", { speak: vi.fn(), cancel: vi.fn(), getVoices: () => [] });
+      expect(setup().speechSettings.supported).toBe(false);
+    });
+
+    it("falls back to the screen reader when the browser refuses to speak", () => {
+      const tts = installFakeSpeechSynthesis(VOICES);
+      const app = setup();
+      app.speechSettings.setOutput("tts");
+      app.announce("Earlier");
+      tts.synthesis.speak.mockImplementation(() => { throw new Error("not allowed"); });
+      app.feedback("Can you hear me?");
+      expect(polite()).toBe("Earlier");
+      expect(assertive()).toBe("Can you hear me?");
+      expect(app.status.textContent).toBe("Can you hear me?");
+      expect(app.speechSettings.getOutput()).toBe("aria");
+      tts.loadVoices([]);
+      expect(assertive()).toBe("Can you hear me?");
+      installFakeSpeechSynthesis(VOICES);
+      expect(setup().speechSettings.getOutput()).toBe("tts");
+    });
+
+    it("primes built-in speech from a gesture only when it is selected", () => {
+      const tts = installFakeSpeechSynthesis(VOICES);
+      const app = setup();
+      app.speechSettings.prime();
+      expect(tts.synthesis.speak).not.toHaveBeenCalled();
+      app.speechSettings.setOutput("tts");
+      app.speechSettings.prime();
+      expect(tts.spoken).toEqual([expect.objectContaining({ text: " ", volume: 0 })]);
+      tts.synthesis.speak.mockImplementation(() => { throw new Error("blocked"); });
+      app.speechSettings.prime();
+      app.feedback("Connecting");
+      expect(assertive()).toBe("Connecting");
+      expect(setup().speechSettings.getOutput()).toBe("tts");
+    });
+
+    it("checks for newly available voices at Connect even if voiceschanged never fired", () => {
+      installFakeSpeechSynthesis(VOICES);
+      setup().speechSettings.setOutput("tts");
+      const tts = installFakeSpeechSynthesis([]);
+      const app = setup();
+      tts.synthesis.getVoices = () => VOICES;
+      app.speechSettings.prime();
+      app.feedback("Ready");
+      expect(tts.texts()).toEqual(["Ready"]);
+    });
   });
 });
