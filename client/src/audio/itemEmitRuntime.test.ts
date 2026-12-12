@@ -5,6 +5,7 @@ import { createSpatialUpdates } from './spatialUpdates';
 import { travelPosition } from './teleportTransition';
 import type { WorldItem } from '../state/gameState';
 import { isItemEmitPlaybackEligible, ItemEmitRuntime, resolveItemEmitSound } from './itemEmitRuntime';
+import { emitterTimelinePosition } from './itemSoundSource';
 
 function param(value = 0) {
   return {
@@ -108,6 +109,24 @@ function item(type: string, params: Record<string, unknown> = {}, emitSound?: st
 }
 
 describe('generic item emit playback eligibility', () => {
+  it('maps grid elapsed time to a track position or the remaining loop gap', () => {
+    expect(emitterTimelinePosition(12_000, 0, 0, 30, 1, 5)).toEqual({
+      kind: 'play', mediaSeconds: 12,
+    });
+    expect(emitterTimelinePosition(32_000, 0, 0, 30, 1, 5)).toEqual({
+      kind: 'gap', waitSeconds: 3,
+    });
+  });
+
+  it('accounts for initial delay, playback rate, and time since receipt', () => {
+    expect(emitterTimelinePosition(2_000, 0, 5, 30, 2, 5)).toEqual({
+      kind: 'gap', waitSeconds: 3,
+    });
+    expect(emitterTimelinePosition(7_000, 500, 5, 30, 2, 5)).toEqual({
+      kind: 'play', mediaSeconds: 5,
+    });
+  });
+
   it('plays an emitter passed midway through vertical list travel', async () => {
     const media = installMedia();
     try {

@@ -51,7 +51,9 @@ async def test_outside_sound_uses_the_library_and_independent_confirmed_controls
     assert selected.ok
     projected = world.transport.last_packet_of_type(builder, ElevatorUpsertPacket)
     assert projected.elevator.outsideSoundPlayback.entryName == "Entry 1"
-    assert projected.elevator.soundPlayback is None
+    assert projected.elevator.soundPlayback.kind == "recording"
+    assert projected.elevator.soundPlayback.url == "/sounds/roll.ogg"
+    assert projected.elevator.soundPlayback.sequence is not None
     refused = await set_field(
         world, builder, elevator, "outsideEmitSound", "https://example.com/motor.ogg"
     )

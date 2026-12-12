@@ -315,6 +315,18 @@ records. Restore cleanup runs against the previous world before the replacement.
 Item playback receipt timestamps are installed at ingestion and survive local
 presentation updates, including interpolated car height.
 
+Ordinary recording emitters receive a grid-owned sequence and elapsed time on
+their item projection. The clock restarts when the emitter is enabled or its
+source changes; movement, carrying, volume, speed and tempo edits preserve the
+sequence. Listeners use packet receipt age and loaded media duration to seek into
+the current loop or wait out its remaining gap. A speed or timing edit
+reinterprets the current grid elapsed time using the accepted setting. Seeking
+happens on metadata load, playback resume, or a timing edit, not every audio
+frame. The grid does not send periodic playhead packets or maintain listener
+timers. Playlist advancement keeps its existing clock, and radio stations do not
+use ordinary emitter synchronization. Streams and media without usable duration
+remain best effort.
+
 `PlayerState` owns the accepted local identity, pose and occupied elevator. A
 position packet commits its complete pose in one operation and returns position,
 heading, floor and acoustic-zone change flags for presentation. Held keys and the

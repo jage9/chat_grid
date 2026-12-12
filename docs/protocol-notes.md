@@ -23,6 +23,15 @@ Duplicate, Delete, Hand and Transfer use server-authored interaction views from 
 
 Playlist item rows use `playback_next`, `playback_previous`, `playback_repeat`, and `playback_shuffle`. The client sends `item_playback_action` with the item ID, operation, and `expectedRevision` from the selected action row. The grid rechecks eligibility and the current action revision before applying it. The resulting item snapshot broadcasts `soundPlayback`. Its playback sequence changes when the source restarts. Repeat and shuffle change the action revision while playback continues. The grid advances finite tracks using a duration declared by the playlist or measured by a bounded source check.
 
+For ordinary non-radio recording emitters, the same item projection carries a
+sequence and `elapsedMs` from the grid's enable/source-change time. These fields
+are shared across snapshots and item updates; listeners add time since receipt
+and seek when recording metadata is ready or playback resumes. The client keeps
+ordinary loops and loop gaps local. Grid elapsed time continues across movement,
+carrying, volume, speed and tempo edits; a speed, initial-delay or loop-delay
+edit re-evaluates the current phase from the accepted settings. No periodic
+playhead packet is sent. Radio and playlist behavior is unchanged.
+
 A rule's Choose or Ask action sends its actor an unsolicited `item_interaction_result` with a fresh `interaction` session and a list or text view. Its rows, submit and back carry `prompt.answer` or `prompt.cancel` actions with a one-time token; the client returns them through `item_interaction` like any view action, and the grid accepts one only for the open question in the same session. A refused typed answer keeps the view open (`ok: false`, no `close`); an answer or cancellation closes it (`close: true`). Closing the session any other way cancels the question. When a list view opens, the client speaks its title and selected option together unless the grid supplies the opening message. Moving within or refreshing that list reads the selected row. A separate Choose session announces its title even when it reuses the view ID.
 
 Contents opens with `item_interaction` action `contents.list` on the live root item. The grid returns ordinary interaction views for children and destinations. Requests stay anchored to that root while the grid rechecks the child location and edit permissions along the parent chain. Moving a child into Contents removes its world projection. Returning it to the grid or inventory publishes its existing ID again.

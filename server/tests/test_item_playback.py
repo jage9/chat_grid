@@ -210,7 +210,82 @@ async def test_emitters_share_one_clock_without_radio_and_release_deleted_playhe
         await asyncio.wait_for(waits.get(), 2)
         assert runtime.sound_playback(items[1]).entryName == "Entry 1"
     finally:
-        await runtime.dispose()
+        await runtime.shutdown()
+
+
+def test_ordinary_emitter_projects_one_grid_timeline_for_all_listeners(
+    world, monkeypatch
+):
+    server = world.server
+    now = 10_000
+    monkeypatch.setattr(server.item_service, "now_ms", lambda: now)
+    item = server.item_service.default_item(world.join("Builder"), "widget")
+    item.params.update(emitSound="/sounds/clock.ogg", enabled=True)
+    server.item_service.add_item(item)
+
+    first_listener = server.item_runtime.sound_playback(item)
+    assert first_listener is not None
+    assert first_listener.kind == "recording"
+    assert first_listener.url == "/sounds/clock.ogg"
+    assert first_listener.sequence is not None
+    assert first_listener.elapsedMs == 0
+
+    now += 12_000
+    second_listener = server.item_runtime.sound_playback(item)
+    assert second_listener is not None
+    assert second_listener.sequence == first_listener.sequence
+    assert second_listener.elapsedMs == 12_000
+
+    item.params["emitVolume"] = 40
+    item.params["emitSoundSpeed"] = 75
+    preserved = server.item_runtime.sound_playback(item)
+    assert preserved is not None
+    assert preserved.sequence == first_listener.sequence
+    assert preserved.elapsedMs == 12_000
+
+    item.params["emitSound"] = "sound:builtin-clock"
+    replaced = server.item_runtime.sound_playback(item)
+    assert replaced is not None
+    assert replaced.url == "/sounds/clock.ogg"
+    assert replaced.sequence != first_listener.sequence
+    assert replaced.elapsedMs == 0
+
+    item.params["enabled"] = False
+    disabled = server.item_runtime.sound_playback(item)
+    assert disabled is not None and disabled.sequence != replaced.sequence
+    item.params["enabled"] = True
+    enabled = server.item_runtime.sound_playback(item)
+    assert enabled is not None and enabled.sequence != disabled.sequence
+    assert enabled.elapsedMs == 0
+
+    now += 5000
+    resource = server.item_runtime.playback.library.find("builtin-clock")
+    monkeypatch.setattr(resource, "url", "/sounds/roll.ogg")
+    updated = server.item_runtime.sound_playback(item)
+    assert updated.url == "/sounds/roll.ogg"
+    assert updated.sequence != enabled.sequence and updated.elapsedMs == 0
+
+
+@pytest.mark.asyncio
+async def test_ordinary_emitter_clock_adds_no_periodic_broadcasts(world, monkeypatch):
+    server = world.server
+    runtime = server.item_runtime.playback
+    builder = world.join("Builder")
+    listener = world.join("Listener")
+    item = server.item_service.default_item(builder, "widget")
+    item.params["emitSound"] = "/sounds/clock.ogg"
+    server.item_service.add_item(item)
+    server.item_runtime.sound_playback(item)
+
+    before = sum(
+        len(world.transport.packets_to(client)) for client in (builder, listener)
+    )
+    monkeypatch.setattr(server.item_service, "now_ms", lambda: 20_000)
+    await runtime.tick()
+    after = sum(
+        len(world.transport.packets_to(client)) for client in (builder, listener)
+    )
+    assert after == before
 
 
 def test_disabling_shuffle_preserves_previously_selected_entries(world, monkeypatch):

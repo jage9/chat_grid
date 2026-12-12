@@ -15,6 +15,17 @@ from .sound_sources import PlaylistEntry
 RepeatMode = Literal["off", "one", "all"]
 
 
+@dataclass
+class EmitterTimeline:
+    """One enabled ordinary emitter's grid-owned recording playhead."""
+
+    source: str
+    url: str
+    started_at: int
+    sequence: int
+    active: bool
+
+
 def emit_reference(item: WorldItem) -> str:
     """Return the item's one emitted sound reference."""
 
@@ -51,17 +62,89 @@ class ItemPlayback:
     def __init__(self, library: SoundLibrary) -> None:
         self.library = library
         self._states: dict[str, Playlist] = {}
+        self._emitter_timelines: dict[str, EmitterTimeline] = {}
         self._sequences = itertools.count(1)
 
     def remove(self, item_id: str) -> None:
         """Forget runtime state for a removed item."""
 
         self._states.pop(item_id, None)
+        self._emitter_timelines.pop(item_id, None)
 
     def clear(self) -> None:
         """Discard runtime playheads after a world restore."""
 
         self._states.clear()
+        self._emitter_timelines.clear()
+
+    def emitter_source(
+        self,
+        item: WorldItem,
+        now: int,
+        selected: ItemSoundPlayback | None,
+    ) -> ItemSoundPlayback | None:
+        """Project a shared clock for ordinary seekable recording emitters.
+
+        Playlists retain their own selection clock, and radio stations keep their
+        existing source projection. Stream URLs are not assigned a synchronized
+        recording timeline.
+        """
+
+        return self.recording_source(
+            item.id,
+            emit_reference(item),
+            now,
+            selected,
+            enabled=item.params.get("enabled") is not False,
+        )
+
+    def recording_source(
+        self,
+        key: str,
+        reference: str,
+        now: int,
+        selected: ItemSoundPlayback | None,
+        *,
+        enabled: bool = True,
+    ) -> ItemSoundPlayback | None:
+        """Maintain the same recording clock for item and elevator emitters."""
+        if selected is not None and selected.kind != "recording":
+            self._emitter_timelines.pop(key, None)
+            return selected
+
+        url = selected.url if selected is not None else self.library.resolve(reference)
+        if not reference or not url:
+            self._emitter_timelines.pop(key, None)
+            return selected
+
+        state = self._emitter_timelines.get(key)
+        if state is None or state.source != reference or state.url != url:
+            state = EmitterTimeline(
+                source=reference,
+                url=url,
+                started_at=now,
+                sequence=next(self._sequences),
+                active=enabled,
+            )
+            self._emitter_timelines[key] = state
+        elif state.active != enabled:
+            state.active = enabled
+            state.started_at = now
+            state.sequence = next(self._sequences)
+
+        result = (
+            selected.model_copy()
+            if selected is not None
+            else ItemSoundPlayback(kind="recording", url=url)
+        )
+        result.kind = "recording"
+        result.url = url
+        result.entryKind = "recording"
+        result.sequence = state.sequence
+        result.elapsedMs = max(0, now - state.started_at)
+        if not enabled:
+            result.url = None
+        return result
 
     def source(self, item: WorldItem, now: int) -> ItemSoundPlayback | None:
         """Return the resolved source and authoritative elapsed time."""
@@ -78,7 +161,7 @@ class ItemPlayback:
             else []
         )
         if resource is None or not entries:
-            self.remove(item.id)
+            self._states.pop(item.id, None)
             if resource is not None and resource.kind != "playlist":
                 return ItemSoundPlayback(
                     kind=resource.kind,

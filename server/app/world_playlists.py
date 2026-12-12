@@ -38,9 +38,26 @@ class WorldPlaylists(ItemPlayback):
         if resource and resource.kind == "playlist":
             entries = self.library.playlist_entries(resource)
             if entries:
+                self._emitter_timelines.pop(key, None)
                 return self.playlist_source(
                     key, resource.id, entries, self.server.item_service.now_ms()
                 )
+        elif (
+            resource
+            and resource.kind == "recording"
+            and not key.startswith("ambiance:")
+        ):
+            self._states.pop(key, None)
+            selection = ItemSoundPlayback(
+                kind="recording",
+                url=self.library.playable_url(resource),
+                gain=self.library.gain(reference),
+                entryName=resource.name,
+                duration=resource.duration,
+            )
+            return self.recording_source(
+                key, reference, self.server.item_service.now_ms(), selection
+            )
         self.remove(key)
         return None
 
