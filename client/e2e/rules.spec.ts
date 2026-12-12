@@ -143,8 +143,9 @@ test('a widget plays one playlist recording per use in the chosen order', async 
     }).toPass({ timeout: 6000 });
     await expect.poll(() => peer.received('item_use_sound').at(-1)?.sound).toBe(url);
   }
-  await peerPage.close();
+  // A logout announcement can replace the item menu's status during cleanup.
   await deleteItem(page, 'widget');
+  await peerPage.close();
   expect(app.errors).toEqual([]);
 });
 
