@@ -381,7 +381,8 @@ def test_checkpoint_restores_all_authored_datasets_and_generation_survives_resta
     items.dataset(PIANO_SONGS).songs["item:recording"] = {"notes": []}
     wall = WallStructure(
         id="wall",
-        floorZ=0,
+        startZ=0,
+        endZ=0,
         orientation="horizontal",
         startX=4,
         startY=5,
@@ -390,11 +391,15 @@ def test_checkpoint_restores_all_authored_datasets_and_generation_survives_resta
         movementBlocked=True,
         soundTransmission=0.2,
         occlusionLowpassHz=900,
-        height=40,
         preset="brick",
         doors=[
             WallDoor(
-                id="door", offset=0, hasPin=True, unlockMode="keypad", isLocked=True
+                id="door",
+                offset=0,
+                z=0,
+                hasPin=True,
+                unlockMode="keypad",
+                isLocked=True,
             )
         ],
     )

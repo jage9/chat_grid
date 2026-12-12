@@ -130,12 +130,13 @@ async def test_builder_action_rejects_malformed_and_wrong_door_parent(world):
     world.server.structure_service.structures["lobby"] = WallStructure(
         id="lobby",
         title="Lobby",
-        floorZ=0,
+        startZ=0,
+        endZ=0,
         startX=0,
         startY=8,
         orientation="horizontal",
         length=4,
-        doors=[WallDoor(id="front", offset=1, title="Front")],
+        doors=[WallDoor(id="front", offset=1, z=0, title="Front")],
     )
     wrong_parent = await apply(
         world, actor, "front", {"kind": "door", "parent": "other-wall"}

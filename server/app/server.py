@@ -899,18 +899,19 @@ class SignalingServer:
     ) -> None:
         """Emit a doorway sample that each listener hears from their adjacent side.
 
-        Others hear it on the wall's floor. The actor may operate a door at an
-        incline's endpoint edge from a full rise away, so they hear the same
-        doorway at their own elevation and acoustic zone.
+        Others hear it at the door's own elevation. The actor may operate a door
+        at an incline's endpoint edge from a full rise away, so they hear the
+        same doorway at their own elevation and acoustic zone.
         """
 
+        x, y = wall.edge_position(door.offset)
         sound = WorldSoundPacket(
             type="world_sound",
             sound="/sounds/door_open.ogg" if opened else "/sounds/door_close.ogg",
-            x=wall.startX + (door.offset if wall.orientation == "horizontal" else 0),
-            y=wall.startY + (door.offset if wall.orientation == "vertical" else 0),
-            z=wall.floorZ,
-            acousticZoneId=floor_acoustic_zone_id(wall.floorZ),
+            x=x,
+            y=y,
+            z=door.z,
+            acousticZoneId=floor_acoustic_zone_id(door.z),
             doorOrientation=wall.orientation,
         )
         await self.delivery.send(
@@ -2547,7 +2548,6 @@ def run() -> None:
                 "movementBlocked": preset.movement_blocked,
                 "soundTransmission": preset.sound_transmission,
                 "occlusionLowpassHz": preset.occlusion_lowpass_hz,
-                "height": preset.height,
                 "contactSound": preset.contact_sound,
             }
             for preset_id, preset in config.world.structure_presets.items()

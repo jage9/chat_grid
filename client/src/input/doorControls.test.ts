@@ -15,7 +15,8 @@ import type { OptionSelectorRequest } from './optionSelector';
 const wall: WallStructure = {
   id: 'w',
   title: 'Wall',
-  floorZ: 0,
+  startZ: 0,
+  endZ: 40,
   orientation: 'horizontal',
   startX: 0,
   startY: 2,
@@ -23,7 +24,6 @@ const wall: WallStructure = {
   movementBlocked: true,
   soundTransmission: 0,
   occlusionLowpassHz: 500,
-  height: 40,
   preset: 'brick',
   contactSound: '',
   doors: [
@@ -31,6 +31,7 @@ const wall: WallStructure = {
       id: 'd',
       title: 'Studio',
       offset: 1,
+      z: 0,
       revision: 4,
       hasPin: true,
       isLocked: true,
@@ -65,7 +66,7 @@ describe('door controls', () => {
     const inspected = (doors: unknown[]) => controls.handleAuthoringResult({ type: 'builder_authoring_result',
       requestId: sendBuilder.mock.lastCall![0].requestId, kind: 'wall', action: 'inspect', ok: true, message: '',
       entity: { ...wall, doors, doorActions: [{ id: 'add', label: 'Add' }] } });
-    const front = { id: 'front', offset: 0, title: 'Front door', isOpen: false, isLocked: false, unlockMode: 'none',
+    const front = { id: 'front', offset: 0, z: 0, title: 'Front door', isOpen: false, isLocked: false, unlockMode: 'none',
       keypadSides: 'both', pinRequiredFor: 'unlock', unlockTimeoutSeconds: 10, hasPin: false, revision: 0 };
     controls.edit(wall, back, 'front');
     inspected([front]);
@@ -131,14 +132,20 @@ describe('door controls', () => {
       type: 'builder_authoring_result', requestId: sendBuilder.mock.lastCall![0].requestId,
       kind: 'wall', action: 'inspect', ok: true, message: '', revision: 'wall-v7',
       placement: { id: 'position', label: 'Position', tooltip: 'Grid placement help',
-        value: 21, displayValue: '21, 2, 0', options: [{ id: '21', label: 'Grid selected edge' }] },
+        value: 'grid-upper', displayValue: '21, 2, 40', options: [
+          { id: 'grid-lower', label: 'Edge 22, 21, 2, elevation 0' },
+          { id: 'grid-upper', label: 'Edge 22, 21, 2, elevation 40' },
+        ] },
     });
     const placement = choose.mock.lastCall![0];
-    expect(placement.options).toEqual([{ id: '21', label: 'Grid selected edge' }]);
+    expect(placement.options.map(option => option.id)).toEqual(['grid-lower', 'grid-upper']);
+    // The chooser starts on the grid's suggested edge and floor.
+    expect(placement.selectedId).toBe('grid-upper');
     expect(placement.propertyHelp!()).toBe('Grid placement help');
-    placement.onSelect('21');
+    placement.onSelect('grid-lower');
+    // The opaque choice is echoed unchanged for the grid to look up again.
     expect(sendBuilder.mock.lastCall![0]).toMatchObject({
-      kind: 'door', action: 'create', parentId: wall.id, value: 21, expectedRevision: 'wall-v7',
+      kind: 'door', action: 'create', parentId: wall.id, value: 'grid-lower', expectedRevision: 'wall-v7',
     });
   });
 

@@ -119,6 +119,7 @@ class DoorActionPacket(BasePacket):
     keypadSessionId: str | None = Field(default=None, min_length=1, max_length=128)
     interactionRequestId: str | None = Field(default=None, min_length=1, max_length=128)
     offset: StrictInt | None = Field(default=None, ge=0)
+    z: WorldCoordinate | None = None
     title: str | None = Field(default=None, min_length=1, max_length=80)
     unlockMode: Literal["none", "keypad"] | None = None
     keypadSides: Literal["both", "negative", "positive"] | None = None

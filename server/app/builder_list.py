@@ -35,7 +35,8 @@ def public_wall(service: "StructureService", wall: WallStructure) -> WallStructu
     choices = [
         {key: row[key] for key in ("id", "label", "tooltip")}
         for row in builder_catalog([])["door"]
-        if row.get("context") == "list" and service.door_positions(wall)
+        if row.get("context") == "list"
+        and next(service.door_positions(wall), None) is not None
     ]
     choices.extend(
         door.listEntry for door in projected.doors if door.listEntry is not None
@@ -53,7 +54,7 @@ def with_list_entry(entity: Entity) -> Entity:
         else entity.lowerZ
         if isinstance(entity, Incline)
         else entity.startZ
-        if isinstance(entity, (NamedRegion, AmbianceRegion))
+        if isinstance(entity, (NamedRegion, AmbianceRegion, WallStructure))
         else entity.floorZ
     )
     name = entity.title if isinstance(entity, WallStructure) else entity.name
@@ -68,9 +69,12 @@ def with_list_entry(entity: Entity) -> Entity:
         )
         kind = "incline"
     elif isinstance(entity, WallStructure):
+        elevation = str(floor)
+        if entity.endZ != floor:
+            elevation += f" to {entity.endZ}"
         label = (
             f"{name}, {entity.length} squares, {entity.orientation}, "
-            f"start {entity.startX}, {entity.startY}, elevation {floor}"
+            f"start {entity.startX}, {entity.startY}, elevation {elevation}"
         )
         kind = "wall"
     else:
@@ -111,11 +115,16 @@ def with_list_entry(entity: Entity) -> Entity:
                 update={
                     "listEntry": {
                         "id": door.id,
-                        "label": f"{door.title}, edge {door.offset + 1}",
+                        "label": f"{door.title}, edge {door.offset + 1}"
+                        + (
+                            f", elevation {door.z}"
+                            if entity.startZ != entity.endZ
+                            else ""
+                        ),
                         "tooltip": "Edit this door's name, keypad protection and relocking time.",
                     }
                 }
             )
-            for door in sorted(entity.doors, key=lambda door: door.offset)
+            for door in sorted(entity.doors, key=lambda door: (door.offset, door.z))
         ]
     return entity.model_copy(update=values)

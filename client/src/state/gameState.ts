@@ -98,7 +98,8 @@ export type WallStructure = {
   doors?: WallDoor[];
   doorActions?: import('./builderCatalog').BuilderListEntry[] | null;
   id: string;
-  floorZ: number;
+  startZ: number;
+  endZ: number;
   startX: number;
   startY: number;
   orientation: 'horizontal' | 'vertical';
@@ -107,13 +108,12 @@ export type WallStructure = {
   movementBlocked: boolean;
   soundTransmission: number;
   occlusionLowpassHz: number;
-  height: number;
   preset: string;
   contactSound: string;
   listEntry?: import('./builderCatalog').BuilderListEntry | null;
 };
 
-export type StructurePreset = Omit<WallStructure, 'id' | 'floorZ' | 'startX' | 'startY' | 'orientation' | 'length' | 'preset' | 'doors'> & {
+export type StructurePreset = Omit<WallStructure, 'id' | 'startZ' | 'endZ' | 'startX' | 'startY' | 'orientation' | 'length' | 'preset' | 'doors'> & {
   id: string;
 };
 

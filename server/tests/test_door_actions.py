@@ -12,7 +12,7 @@ def test_door_targets_use_canonical_edges_and_current_lock_state(make_world):
     owner = world.join("Builder", x=4, y=4)
     structures = world.server.structure_service
     wall = structures.add_wall(owner, preset_id="brick", direction="north")
-    wall.doors.append(WallDoor(id="studio", offset=0, title="Studio"))
+    wall.doors.append(WallDoor(id="studio", offset=0, z=0, title="Studio"))
     assert available_actions(structures, owner) == [
         {
             "structureId": wall.id,
@@ -62,7 +62,7 @@ async def test_stationary_and_moved_listeners_get_updated_door_choices(make_worl
                 "kind": "door",
                 "action": "create",
                 "parentId": wall.id,
-                "value": wall.startX,
+                "value": f"{wall.startX}:{wall.startZ}",
                 "expectedRevision": revision(wall),
             }
         ),

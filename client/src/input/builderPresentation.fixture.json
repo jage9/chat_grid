@@ -21,7 +21,7 @@
   },
   {
     "kind": "wall",
-    "entity": {"id":"wall","title":"Brick","startX":4,"startY":5,"orientation":"horizontal","length":2,"floorZ":40,"doors":[{"id":"door","offset":1,"title":"Studio door"}]},
+    "entity": {"id":"wall","title":"Brick","startX":4,"startY":5,"orientation":"horizontal","length":2,"startZ":40,"endZ":40,"doors":[{"id":"door","offset":1,"z":40,"title":"Studio door"}]},
     "listEntry": {"id":"wall","label":"Brick, 2 squares, horizontal, start 4, 5, elevation 40","tooltip":"Edit this wall run, its sound blocking and its doors."},
     "doorEntry": {"id":"door","label":"Studio door, edge 2","tooltip":"Edit this door's name, keypad protection and relocking time."}
   }

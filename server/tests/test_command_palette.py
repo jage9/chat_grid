@@ -304,7 +304,7 @@ def test_door_keypad_and_user_elevations_use_canonical_targets(make_world):
     wall = world.server.structure_service.add_wall(
         actor, preset_id="brick", direction="north"
     )
-    door = WallDoor(id="studio", offset=0, title="Studio")
+    door = WallDoor(id="studio", offset=0, z=0, title="Studio")
     wall.doors.append(door)
     assert "useItem" in ids(world, actor)
     assert "secondaryUseItem" not in ids(world, actor)

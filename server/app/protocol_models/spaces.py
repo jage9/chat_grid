@@ -31,10 +31,15 @@ from .common import (
 
 
 class WallDoor(BaseModel):
-    """Client-safe authored properties and current state of one doorway."""
+    """Client-safe authored properties and current state of one doorway.
+
+    A door opens its wall edge at one exact elevation, `z`, inside the wall's
+    vertical span; the rest of a tall wall stays solid above and below it.
+    """
 
     id: str
     offset: StrictInt = Field(ge=0)
+    z: WorldCoordinate
     title: str = Field(default="Door", min_length=1, max_length=80)
     isOpen: bool = False
     isLocked: bool = False
@@ -88,11 +93,36 @@ class Platform(BaseModel):
         )
 
 
+# Directed unit crossing (x, y, next_x, next_y, elevation).
+WallMove = tuple[int, int, int, int, float]
+
+
+def wall_cell(tenths: int) -> int:
+    """Choose the cell beside a wall, with half-cell ties on its positive side."""
+    return (tenths + 5) // 10
+
+
+def crossing_elevation(
+    start: float, end: float, start_z: float, end_z: float, plane: float
+) -> float:
+    """Interpolate a path in tenths at a wall plane, returning world elevation.
+
+    Weight both endpoints before dividing to keep exact contacts with a wall
+    boundary or a single-elevation door exact in both travel directions.
+    """
+    return ((end - plane) * start_z + (plane - start) * end_z) / (10 * (end - start))
+
+
 class WallStructure(BaseModel):
-    """One editable wall run stored separately from world items."""
+    """One editable wall run stored separately from world items.
+
+    The run occupies `length` unit edges from its start anchor and blocks
+    every crossing whose elevation lies in the inclusive `startZ`..`endZ` span.
+    """
 
     id: str
-    floorZ: int
+    startZ: WorldCoordinate
+    endZ: WorldCoordinate
     startX: int
     startY: int
     orientation: Literal["horizontal", "vertical"]
@@ -101,12 +131,61 @@ class WallStructure(BaseModel):
     movementBlocked: bool = True
     soundTransmission: float = Field(default=0.0, ge=0.0, le=1.0)
     occlusionLowpassHz: int = Field(default=800, ge=20, le=20_000)
-    height: int = Field(default=40, ge=0)
     preset: str = Field(default="solid", min_length=1, max_length=40)
     contactSound: str = "/sounds/wall.ogg"
     doors: list[WallDoor] = Field(default_factory=list)
     listEntry: Action | None = None
     doorActions: list[Action] | None = None
+
+    @model_validator(mode="after")
+    def ordered_elevations(self) -> WallStructure:
+        """Reject a span whose top lies below its bottom."""
+        if self.startZ > self.endZ:
+            raise ValueError("A wall's top elevation cannot be below its bottom.")
+        return self
+
+    def covers(self, z: float) -> bool:
+        """Return whether a crossing at elevation z meets this wall's span."""
+        return self.startZ <= z <= self.endZ
+
+    def edge_position(self, offset: int) -> tuple[int, int]:
+        """Return the x, y anchor of one unit edge along a run."""
+        horizontal = self.orientation == "horizontal"
+        return (
+            self.startX + (offset if horizontal else 0),
+            self.startY + (0 if horizontal else offset),
+        )
+
+    def door_at(self, x: int, y: int, z: float) -> WallDoor | None:
+        """Find a doorway at this elevation along a known crossing of this run."""
+        offset = (
+            x - self.startX if self.orientation == "horizontal" else y - self.startY
+        )
+        return next(
+            (door for door in self.doors if door.offset == offset and door.z == z),
+            None,
+        )
+
+
+def migrate_saved_wall(entry: object) -> object:
+    """Translate a saved single-floor wall only at an explicit dataset restore boundary.
+
+    Earlier walls stored `floorZ` and an unused acoustic `height`. They blocked
+    movement and sound on their floor alone, so they become one-plane spans and
+    their doors take that floor.
+    """
+    if not isinstance(entry, dict) or "floorZ" not in entry or "startZ" in entry:
+        return entry
+    values = {key: value for key, value in entry.items() if key != "height"}
+    elevation = values.pop("floorZ")
+    values.update(startZ=elevation, endZ=elevation)
+    doors = values.get("doors")
+    if isinstance(doors, list):
+        values["doors"] = [
+            {"z": elevation, **door} if isinstance(door, dict) else door
+            for door in doors
+        ]
+    return values
 
 
 class RegionVolume(BaseModel):
@@ -530,6 +609,35 @@ class Incline(BaseModel):
             if self.is_whole_step(progress)
             for x, y in [self.xy_at(progress)]
         ]
+
+    def plane_crossings(self, origin: int, target: int) -> list[WallMove]:
+        """Return the unit wall crossings between two exact climb steps, in travel order.
+
+        Each half-cell plane between the steps' horizontal positions is one
+        crossing `(x, y, next_x, next_y, z)` at the elevation interpolated where
+        the path meets it. A position exactly on a plane is on its positive side, so
+        each traversal meets a plane once in either direction.
+        """
+        (start_x, start_y), (end_x, end_y) = (
+            self.horizontal_tenths_at(origin),
+            self.horizontal_tenths_at(target),
+        )
+        start_z, end_z = self.tenths_at(origin), self.tenths_at(target)
+        along_x = start_x != end_x
+        start, end = (start_x, end_x) if along_x else (start_y, end_y)
+        if start == end:
+            return []
+        step = 1 if end > start else -1
+        cells = range(wall_cell(start), wall_cell(end), step)
+        crossings = []
+        for cell in cells:
+            plane = 10 * cell + 5 * step
+            z = crossing_elevation(start, end, start_z, end_z, plane)
+            if along_x:
+                crossings.append((cell, start_y // 10, cell + step, start_y // 10, z))
+            else:
+                crossings.append((start_x // 10, cell, start_x // 10, cell + step, z))
+        return crossings
 
     def allows_entry_at(self, progress: int) -> bool:
         """Allow boarding at the configured authored ends, or along an unrestricted flight."""

@@ -13,9 +13,11 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 import logging
+from math import floor
 from typing import Literal
 
 from .acoustic_zones import (
+    adjacent_wall_cell,
     client_acoustic_zone_id,
     client_position_packet,
     floor_acoustic_zone_id,
@@ -43,7 +45,7 @@ from .protocol_models.player import (
     MovePacket,
     TurnPacket,
 )
-from .protocol_models.spaces import Travelator, WallStructure
+from .protocol_models.spaces import Travelator, WallMove, WallStructure
 from .runtime_tasks import RuntimeTasks
 from .sound_library import SoundLibrary
 from .structure_service import StructureService
@@ -440,6 +442,7 @@ class MovementRuntime:
             await delivery.send(client, client_position_packet(client))
             return
         entering = None
+        wall_moves: list[WallMove]
         if incline_step is None:
             next_z = client.z
             wall_moves = [(client.x, client.y, next_x, next_y, client.z)]
@@ -456,14 +459,9 @@ class MovementRuntime:
             incline, target = incline_step.incline, incline_step.target
             supported = True
             next_z = incline.z_at(target)
-            wall_moves = [
-                edge
-                for edge in incline.landing_boundaries()
-                if (client.x, client.y) != (next_x, next_y)
-                and (edge[0], edge[1]) in ((client.x, client.y), (next_x, next_y))
-            ]
-            if target < incline_step.origin:
-                wall_moves.reverse()
+            wall_moves = self.structure_service.incline_wall_moves(
+                incline, incline_step.origin, target
+            )
         if not supported:
             contact = ("platform-edge", dx, dy)
             if motion.automatic:
@@ -516,33 +514,35 @@ class MovementRuntime:
             await delivery.send(client, client_position_packet(client))
             return
         structures = self.structure_service
-        crossed_walls = [
-            wall
-            for x, y, nx, ny, floor in wall_moves
-            for wall in structures.walls_crossed_for_move(
-                x=x, y=y, z=floor, next_x=nx, next_y=ny
-            )
-        ]
-        blocking_wall = next(
+        # One contact per wall, at the first elevation the movement meets it.
+        crossed_walls: dict[str, tuple[WallStructure, float]] = {}
+        for x, y, nx, ny, crossing_z in wall_moves:
+            for crossed in structures.walls_crossed_for_move(
+                x=x, y=y, z=crossing_z, next_x=nx, next_y=ny
+            ):
+                if crossed.contactSound:
+                    crossed_walls.setdefault(crossed.id, (crossed, crossing_z))
+        blocking = next(
             (
-                wall
-                for x, y, nx, ny, floor in wall_moves
+                (met, crossing_z)
+                for x, y, nx, ny, crossing_z in wall_moves
                 if (
-                    wall := structures.blocking_wall_for_move(
-                        x=x, y=y, z=floor, next_x=nx, next_y=ny
+                    met := structures.blocking_wall_for_move(
+                        x=x, y=y, z=crossing_z, next_x=nx, next_y=ny
                     )
                 )
                 is not None
             ),
             None,
         )
-        if blocking_wall is not None:
+        if blocking is not None:
+            blocking_wall, contact_z = blocking
             contact = (blocking_wall.id, dx, dy)
             if motion.automatic and client.blocked_travelator_contact == contact:
                 return
             client.blocked_travelator_contact = contact if motion.automatic else None
             if self._new_contact(client, contact):
-                await self._wall_contact(blocking_wall, client)
+                await self._wall_contact(blocking_wall, client, contact_z)
             await delivery.send(client, client_position_packet(client))
             return
         client.blocked_travelator_contact = None
@@ -602,8 +602,8 @@ class MovementRuntime:
         await asyncio.create_task(
             delivery.broadcast(position_packet, following=movement_audio)
         )
-        for crossed_wall in crossed_walls:
-            await self._wall_contact(crossed_wall, client)
+        for crossed_wall, crossed_z in crossed_walls.values():
+            await self._wall_contact(crossed_wall, client, crossed_z)
         await services.sync_carried(client)
 
     async def _edge_contact(self, client: ClientConnection) -> None:
@@ -620,12 +620,14 @@ class MovementRuntime:
             )
         )
 
-    async def _wall_contact(self, wall: WallStructure, mover: ClientConnection) -> None:
-        """Play a wall's contact sound for the mover and on the wall's floor for others.
+    async def _wall_contact(
+        self, wall: WallStructure, mover: ClientConnection, contact_z: float
+    ) -> None:
+        """Play a wall's contact sound for the mover and where it was met for others.
 
-        On an incline the wall's floor can be far below or above the mover, so
-        the mover hears it at their own position while listeners hear it at
-        the wall.
+        On an incline the crossing can be far below or above the mover, so the
+        mover hears it at their own position while listeners hear it at the
+        elevation where the movement met the wall.
         """
         reference = wall.contactSound.strip()
         sound = self.services.sound_library.resolve(reference)
@@ -647,14 +649,21 @@ class MovementRuntime:
                 gain=gain,
             ),
         )
+        # A long climb step can meet a wall several squares from the mover.
+        # Place the sound in the adjacent cell on the mover's side.
+        contact_x, contact_y = x, y
+        if wall.orientation == "vertical":
+            contact_x = adjacent_wall_cell(wall.startX, x)
+        else:
+            contact_y = adjacent_wall_cell(wall.startY, y)
         await delivery.broadcast(
             WorldSoundPacket(
                 type="world_sound",
                 sound=sound,
-                x=mover.x,
-                y=mover.y,
-                z=wall.floorZ,
-                acousticZoneId=floor_acoustic_zone_id(wall.floorZ),
+                x=contact_x,
+                y=contact_y,
+                z=contact_z,
+                acousticZoneId=floor_acoustic_zone_id(floor(contact_z)),
                 gain=gain,
             ),
             exclude=mover,

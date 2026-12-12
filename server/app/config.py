@@ -66,7 +66,6 @@ class StructurePresetConfig(BaseModel):
     movement_blocked: bool = True
     sound_transmission: float = Field(default=0.0, ge=0.0, le=1.0)
     occlusion_lowpass_hz: int = Field(default=800, ge=20, le=20_000)
-    height: int = Field(default=40, ge=0)
     contact_sound: str = "/sounds/wall.ogg"
 
 

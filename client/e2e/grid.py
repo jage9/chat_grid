@@ -39,7 +39,6 @@ def main() -> None:
                 "movementBlocked": True,
                 "soundTransmission": transmission,
                 "occlusionLowpassHz": 800,
-                "height": 40,
                 "contactSound": "/sounds/wall.ogg",
             }
             for preset, transmission in (("brick", 0.0), ("curtain", 0.5))

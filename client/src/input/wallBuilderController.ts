@@ -12,7 +12,7 @@ import type { WorldBuilderDeps } from './worldBuilderController';
 import { announcePropertyValue, describePropertyHelp, formatPropertyRow, getPropertyOptions, type PropertyControlMetadata } from './propertyControls';
 
 type MenuEntry<T extends string = string> = { id: T; label: string; tooltip?: string; context?: BuilderField['context']; valueType?: string; executor?: BuilderField['executor'] };
-type WallAction = 'type' | 'orientation' | 'setStart' | 'setEnd' | 'slide' | 'properties' | 'doors' | 'delete';
+type WallAction = 'type' | 'orientation' | 'setStart' | 'setEnd' | 'slide' | 'startZ' | 'endZ' | 'slideZ' | 'properties' | 'doors' | 'delete';
 type PropertyId = 'soundTransmission' | 'occlusionLowpassHz' | 'contactSound';
 
 /** Own wall authoring while the World Builder routes categories and shared prompts. */
@@ -241,6 +241,10 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
         }, cancel: () => returnToMenu('worldBuilderWallActions') });
         return;
       }
+      if (action === 'startZ' || action === 'endZ' || action === 'slideZ') {
+        editNumberOrText(action, 'worldBuilderWallActions', expectedRevision);
+        return;
+      }
       if (action === 'delete') {
         const expectedRevision = fields.revision();
         if (!expectedRevision) return;
@@ -292,15 +296,21 @@ export function createWallBuilderController(deps: WorldBuilderDeps, back: () => 
         }, cancel: () => returnToMenu('worldBuilderPropertyList') });
         if (opened) return;
       }
-      fieldEditor.open({ id: property, label: metadata.label, value: metadata.value ?? '', revision: expectedRevision,
-        metadata: () => {
-          const field = fields.field(property);
-          return field && property === 'contactSound' ? { ...field, valueType: 'text' } : field;
-        }, active: () => allowed() && !!selectedWall(),
-        submit: (value, revision) => sendSetting(property, value, revision),
-        submitted: () => { deps.state.ui.mode = 'worldBuilderPropertyList'; }, cancel: () => returnToMenu('worldBuilderPropertyList') });
+      editNumberOrText(property, 'worldBuilderPropertyList', expectedRevision);
     }, 'Wall properties', () => { navigation.reset(); returnToMenu('worldBuilderWallActions'); },
     entry => describePropertyHelp(fields.field(entry.id)?.label ?? entry.label, fields.field(entry.id), true));
+  }
+
+  function editNumberOrText(property: WallAction | PropertyId, mode: 'worldBuilderWallActions' | 'worldBuilderPropertyList',
+    expectedRevision: string | undefined): void {
+    const metadata = fields.field(property)!;
+    fieldEditor.open({ id: property, label: metadata.label, value: metadata.value ?? '', revision: expectedRevision,
+      metadata: () => {
+        const field = fields.field(property);
+        return field && property === 'contactSound' ? { ...field, valueType: 'text' } : field;
+      }, active: () => allowed() && !!selectedWall(),
+      submit: (value, revision) => sendSetting(property, value, revision),
+      submitted: () => { deps.state.ui.mode = mode; }, cancel: () => returnToMenu(mode) });
   }
 
   function handlePropertyEdit(code: string, key: string, ctrlKey = false): void {

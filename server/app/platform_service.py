@@ -84,6 +84,14 @@ class PlatformService:
         """Return whether a standing cell exists at these coordinates."""
         return self.platform_at(x, y, z) is not None
 
+    def has_footprint(self, x: int, y: int) -> bool:
+        """Return whether any platform, at any elevation, covers this column."""
+        return any(p.contains(x, y, p.z) for p in self.platforms.values())
+
+    def elevations_at(self, x: int, y: int) -> set[int]:
+        """Return the flat surfaces in this column, including stacked platforms."""
+        return {p.z for p in self.platforms.values() if p.contains(x, y, p.z)}
+
     def teleport_landing_error(self, x: int, y: int, z: int) -> str | None:
         """Explain why a cell cannot receive an item or list teleport."""
         platform = self.platform_at(x, y, z)

@@ -8,7 +8,7 @@ from math import dist, floor, inf
 from typing import Literal
 
 from .protocol_models.audio import ElevatorAcousticPhase
-from .protocol_models.spaces import WallStructure
+from .protocol_models.spaces import WallStructure, crossing_elevation
 from .structure_service import StructureService
 
 OPEN_AIR_LOWPASS_HZ = 20_000.0
@@ -176,21 +176,46 @@ class AcousticEvaluator:
         return self.plan(listener, source).can_transmit
 
     def wall_mix(self, listener: AcousticPoint, source: AcousticPoint) -> AcousticMix:
-        """Trace reciprocal cell-center rays, preserving grazes and closed corners."""
-        if listener.z != source.z or not self._structures.has_wall_edges:
+        """Trace reciprocal rays between world positions, preserving grazes and closed corners.
+
+        Each half-cell wall plane is met at the ray's interpolated elevation,
+        so sound passes above or below a wall whose span does not include it.
+        """
+        if not self._structures.has_wall_edges:
             return AcousticMix()
         # Math.round in the browser rounds negative halves toward positive infinity.
         x, y = floor(listener.x + 0.5), floor(listener.y + 0.5)
         end_x, end_y = floor(source.x + 0.5), floor(source.y + 0.5)
-        dx, dy = end_x - x, end_y - y
-        step_x, step_y = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0)
-        delta_x, delta_y = 1 / abs(dx) if dx else inf, 1 / abs(dy) if dy else inf
-        next_x, next_y = delta_x / 2, delta_y / 2
+        # Round only to choose cells. A rider can stand anywhere along a step,
+        # so the ray starts and ends at the actual positions inside those cells.
+        step_x = (end_x > x) - (end_x < x)
+        step_y = (end_y > y) - (end_y < y)
+        dx, dy = source.x - listener.x, source.y - listener.y
+        delta_x = 1 / abs(dx) if step_x else inf
+        delta_y = 1 / abs(dy) if step_y else inf
+        next_x = (x + step_x * 0.5 - listener.x) / dx if step_x else inf
+        next_y = (y + step_y * 0.5 - listener.y) / dy if step_y else inf
         mix = AcousticMix()
 
-        def edge(orientation: str, line_x: int, line_y: int) -> WallStructure | None:
+        def elevation(orientation: str, line_x: int, line_y: int) -> float:
+            if listener.z == source.z:
+                return listener.z
+            if orientation == "vertical":
+                start, end, line = listener.x, source.x, line_x
+            else:
+                start, end, line = listener.y, source.y, line_y
+            return crossing_elevation(
+                start * 10, end * 10, listener.z * 10, source.z * 10, line * 10 - 5
+            )
+
+        def edge(
+            orientation: str, line_x: int, line_y: int, z: float | None = None
+        ) -> WallStructure | None:
             return self._structures.acoustic_wall_at(
-                listener.z, orientation, line_x, line_y
+                elevation(orientation, line_x, line_y) if z is None else z,
+                orientation,
+                line_x,
+                line_y,
             )
 
         def wall_mix(wall: WallStructure | None, strength: float = 1) -> AcousticMix:
@@ -217,6 +242,12 @@ class AcousticEvaluator:
             )
 
         while (x, y) != (end_x, end_y):
+            # An endpoint on a half-cell plane belongs to the positive cell.
+            # Do not take another corner step along an already finished axis.
+            if x == end_x:
+                next_x = inf
+            if y == end_y:
+                next_y = inf
             corner = abs(next_x - next_y) < 1e-10
             if not corner and next_x < next_y:
                 mix = mix.combine(wall_mix(edge("vertical", x + (step_x > 0), y)))
@@ -227,10 +258,12 @@ class AcousticEvaluator:
                 y += step_y
                 next_y += delta_y
             else:
-                vertical = edge("vertical", x + (step_x > 0), y)
-                horizontal = edge("horizontal", x, y + (step_y > 0))
-                far_vertical = edge("vertical", x + (step_x > 0), y + step_y)
-                far_horizontal = edge("horizontal", x + step_x, y + (step_y > 0))
+                # Every edge meeting at the corner shares the corner's elevation.
+                z = elevation("vertical", x + (step_x > 0), y)
+                vertical = edge("vertical", x + (step_x > 0), y, z)
+                horizontal = edge("horizontal", x, y + (step_y > 0), z)
+                far_vertical = edge("vertical", x + (step_x > 0), y + step_y, z)
+                far_horizontal = edge("horizontal", x + step_x, y + (step_y > 0), z)
                 near = corner_mix(vertical, horizontal, far_vertical, far_horizontal)
                 far = corner_mix(far_vertical, far_horizontal, vertical, horizontal)
                 mix = mix.combine(

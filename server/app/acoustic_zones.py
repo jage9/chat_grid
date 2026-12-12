@@ -13,6 +13,15 @@ if TYPE_CHECKING:
     from .incline_service import InclineService
 
 
+def adjacent_wall_cell(anchor: float, position: float) -> float:
+    """Choose the cell on this side of the wall, including fractional steps.
+
+    A position on the half-cell plane belongs to its positive side, as in
+    acoustic tracing and incline crossings.
+    """
+    return anchor - 1 if position < anchor - 0.5 else anchor
+
+
 def floor_acoustic_zone_id(z: int) -> str:
     """Return the stable acoustic-zone identifier for one world floor."""
 

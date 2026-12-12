@@ -9,7 +9,7 @@
   {
     "id": "type",
     "label": "Type",
-    "tooltip": "Choose a wall type and reset all wall properties to that type's defaults.",
+    "tooltip": "Apply the preset's movement and sound settings while keeping the wall's dimensions and doors.",
     "valueType": "list"
   },
   {
@@ -58,6 +58,42 @@
     "id": "slide",
     "label": "Slide",
     "tooltip": "Move the complete wall sideways while preserving its length and direction.",
+    "valueType": "number",
+    "range": {
+      "min": -1000000,
+      "max": 1000000,
+      "step": 1,
+      "anchor": 0
+    }
+  },
+  {
+    "id": "startZ",
+    "label": "Start Z",
+    "tooltip": "Move the wall's lowest blocking elevation while keeping its top fixed. It cannot move above a door.",
+    "valueType": "number",
+    "range": {
+      "min": -1000000,
+      "max": 1000000,
+      "step": 1,
+      "anchor": 0
+    }
+  },
+  {
+    "id": "endZ",
+    "label": "End Z",
+    "tooltip": "Move the wall's highest blocking elevation while keeping its bottom fixed. It cannot move below a door.",
+    "valueType": "number",
+    "range": {
+      "min": -1000000,
+      "max": 1000000,
+      "step": 1,
+      "anchor": 0
+    }
+  },
+  {
+    "id": "slideZ",
+    "label": "Slide Z",
+    "tooltip": "Move the whole wall and its doors up or down while preserving its height.",
     "valueType": "number",
     "range": {
       "min": -1000000,

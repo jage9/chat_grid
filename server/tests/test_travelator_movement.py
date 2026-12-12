@@ -250,7 +250,7 @@ async def test_blocked_rider_resumes_when_another_user_opens_the_door(
             ),
         )
 
-    await door_action(rider, "add", offset=0)
+    await door_action(rider, "add", offset=0, z=0)
     door = world.server.structure_service.structures[wall.id].doors[0]
     now = clock(world, monkeypatch)
     runtime = world.server.travelator_runtime

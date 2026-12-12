@@ -5,7 +5,6 @@ from __future__ import annotations
 from copy import deepcopy
 import hashlib
 import json
-import math
 from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import BaseModel, ValidationError
@@ -106,6 +105,7 @@ def project(
             setStart=start,
             setEnd=end,
             slide=entity.startY if horizontal else entity.startX,
+            slideZ=entity.startZ,
         )
     elif isinstance(entity, AmbianceRegion):
         values.update(
@@ -175,7 +175,18 @@ def project(
                         [start] + [start + door.offset for door in entity.doors]
                     )
             elif key == "slide":
-                row["label"] += " vertically" if horizontal else " horizontally"
+                row["label"] += " Y" if horizontal else " X"
+            elif key == "startZ":
+                row["range"]["max"] = min(
+                    [entity.endZ] + [door.z for door in entity.doors]
+                )
+            elif key == "endZ":
+                row["range"]["min"] = max(
+                    [entity.startZ] + [door.z for door in entity.doors]
+                )
+            elif key == "slideZ":
+                row["range"]["max"] = COORDINATE_LIMIT - (entity.endZ - entity.startZ)
+                row["displayValue"] = f"{entity.startZ} to {entity.endZ}"
         elif isinstance(entity, AmbianceRegion):
             if key == "effects":
                 row["displayValue"] = str(len(entity.effects))
@@ -196,33 +207,45 @@ def project(
     return result
 
 
+def door_choices(
+    services: BuilderServices, wall: WallStructure
+) -> dict[str, tuple[int, int]]:
+    """Map each currently offered opaque door choice to its (absolute edge, elevation)."""
+    return {
+        f"{position}:{z}": (position, z)
+        for position, z in services.structure_service.door_positions(wall)
+    }
+
+
 def placement(
     services: BuilderServices, wall: WallStructure, client: ClientConnection
 ) -> dict:
-    """Describe a new embedded door's absolute position using the parent wall axis."""
+    """Offer each free edge and supported floor for a new door, nearest first selected."""
     row = next(row for row in _catalog(services, "door") if row["id"] == "position")
     horizontal = wall.orientation == "horizontal"
     start = wall.startX if horizontal else wall.startY
-    end = start + wall.length - 1
-    coordinate = min(end, max(start, client.x if horizontal else client.y))
-    positions = services.structure_service.door_positions(wall)
-    if positions:
-        coordinate = min(positions, key=lambda value: abs(value - coordinate))
-    row["range"].update(min=start, max=end)
-    row["value"] = coordinate
-    row["displayValue"] = (
-        f"{coordinate if horizontal else wall.startX}, {wall.startY if horizontal else coordinate}, {wall.floorZ}"
+    tall = wall.startZ != wall.endZ
+
+    def where(position: int, z: int) -> str:
+        x, y = wall.edge_position(position - start)
+        return f"{x}, {y}" + (f", elevation {z}" if tall else "")
+
+    choices = door_choices(services, wall)
+    here = (client.x if horizontal else client.y, client.z)
+    selected = min(
+        choices,
+        key=lambda key: (
+            (choices[key][0] - here[0]) ** 2 + (choices[key][1] - here[1]) ** 2
+        ),
+        default="",
     )
+    row["value"] = selected
+    position, z = choices.get(selected, (start, wall.startZ))
+    x, y = wall.edge_position(position - start)
+    row["displayValue"] = f"{x}, {y}, {z}"
     row["options"] = [
-        {
-            "id": str(position),
-            "label": (
-                f"Edge {position - start + 1}, "
-                f"{position if horizontal else wall.startX}, "
-                f"{wall.startY if horizontal else position}"
-            ),
-        }
-        for position in positions
+        {"id": key, "label": f"Edge {position - start + 1}, {where(position, z)}"}
+        for key, (position, z) in choices.items()
     ]
     return row
 
@@ -240,6 +263,14 @@ def _set_wall(
     if key == "slide":
         current = wall.startY if wall.orientation == "horizontal" else wall.startX
         return service.slide_wall(wall.id, delta=int(cast(int, value)) - current)
+    if key in {"startZ", "endZ"}:
+        return service.set_wall_elevation(
+            wall.id,
+            edge="start" if key == "startZ" else "end",
+            z=int(cast(int, value)),
+        )
+    if key == "slideZ":
+        return service.slide_wall_elevation(wall.id, z=int(cast(int, value)))
     if key == "orientation":
         return service.rotate_wall(
             wall.id, orientation=cast(Literal["horizontal", "vertical"], value)
@@ -318,18 +349,17 @@ async def handle(
             expected = revision(parent)
             if packet.expectedRevision != expected:
                 raise StructureError("Wall changed. Review and retry.")
-            position = packet.value
+            choice = (
+                door_choices(services, parent).get(packet.value)
+                if isinstance(packet.value, str)
+                else None
+            )
+            if choice is None:
+                raise StructureError("Choose an available wall edge for the door.")
+            position, door_z = choice
             start = (
                 parent.startX if parent.orientation == "horizontal" else parent.startY
             )
-            if (
-                isinstance(position, bool)
-                or not isinstance(position, (int, float))
-                or not math.isfinite(position)
-                or position != int(position)
-                or not start <= position < start + parent.length
-            ):
-                raise StructureError("Choose an occupied wall edge for the door.")
             if not services.consume(client, "item_changes"):
                 raise StructureError("You are changing doors too quickly. Please wait.")
             creation_wall = parent
@@ -348,7 +378,8 @@ async def handle(
                     type="door_action",
                     structureId=creation_wall.id,
                     action="add",
-                    offset=int(position) - start,
+                    offset=position - start,
+                    z=door_z,
                 ),
                 can_edit=can_create,
             )

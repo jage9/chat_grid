@@ -12,7 +12,7 @@ from .builder_context_actions import edit_action
 from .movement import COMPASS_NAMES, COMPASS_STEPS
 from .client import ClientConnection
 from .door_actions import available_actions
-from .incline_service import Place
+from .incline_service import InclineError, Place
 from .platform_exits import reachable_incline_entries, reachable_platform_exits
 from .locate import distance_squared, locatable_items, locatable_users
 from .item_targets import nearby_items
@@ -371,10 +371,24 @@ def readout(
     else:
         structures = []
         riding = server.incline_service.position(actor)
-        edges = server.structure_service.reachable_edges(actor)
-        # One edge can hold a wall on each floor of a one-square incline.
-        doors = {
-            target["structureId"]: target
+        moves = server.structure_service.reachable_edges(actor)
+        if actor.elevator_id is None and (
+            riding or server.incline_service.entrances_at(actor.x, actor.y, actor.z)
+        ):
+            for climb in ("up", "down"):
+                try:
+                    step = server.incline_service.climb_plan(actor, climb)
+                except InclineError:
+                    continue
+                moves.extend(
+                    server.structure_service.incline_wall_moves(
+                        step.incline, step.origin, step.target
+                    )
+                )
+        # One edge can hold a wall on each floor of a one-square incline, and
+        # one wall can hold a door on each floor it spans.
+        offered = {
+            target["doorId"]: target["label"]
             for target in available_actions(server.structure_service, actor)
         }
         for direction, dx, dy in (
@@ -383,30 +397,26 @@ def readout(
             ("east", 1, 0),
             ("west", -1, 0),
         ):
-            walls = [
-                wall
-                for edge_dx, edge_dy, floor in edges
-                if (edge_dx, edge_dy) == (dx, dy)
-                for wall in server.structure_service.walls_crossed_for_move(
-                    x=actor.x,
-                    y=actor.y,
-                    z=floor,
-                    next_x=actor.x + dx,
-                    next_y=actor.y + dy,
+            crossings = [
+                crossing
+                for x, y, nx, ny, z in moves
+                if (nx - x, ny - y) == (dx, dy)
+                for crossing in server.structure_service.crossings_for_move(
+                    x=x, y=y, z=z, next_x=nx, next_y=ny
                 )
             ]
-            for wall in walls:
-                target = doors.get(wall.id)
-                if target:
-                    original = server.structure_service.structures[
-                        target["structureId"]
-                    ]
-                    door = next(d for d in original.doors if d.id == target["doorId"])
+            seen: set[tuple[str, str | None]] = set()
+            for wall, door in crossings:
+                key = (wall.id, door.id if door else None)
+                if key in seen:
+                    continue
+                seen.add(key)
+                if door is not None and door.id in offered:
                     structures.append(
-                        f"{door.title}, {direction}, {'open' if door.isOpen else 'closed'}, {'locked' if door.isLocked else 'unlocked'}"
+                        f"{offered[door.id]}, {'open' if door.isOpen else 'closed'}, {'locked' if door.isLocked else 'unlocked'}"
                     )
                 else:
-                    structures.append(f"{wall.title} {direction}")
+                    structures.append(f"{(door or wall).title} {direction}")
         result.hasStructures = bool(structures)
         result.text = location(server, actor.x, actor.y, actor.z, riding) + "."
         if structures:

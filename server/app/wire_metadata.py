@@ -103,12 +103,12 @@ class BuilderField(Metadata):
 
 
 class PlacementField(Metadata):
-    """The accepted relative placement and its human readable value."""
+    """The offered placement choices, the selected choice and its readable value."""
 
     id: str
     label: str
     tooltip: str
-    value: float
+    value: str
     displayValue: str
 
 

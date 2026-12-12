@@ -100,7 +100,7 @@ async def test_timed_clock_starts_behind_closed_zero_door_and_existing_lease_rec
         listener, preset_id="solid", direction="east"
     )
 
-    wall.doors.append(WallDoor(id="clock-door", offset=0))
+    wall.doors.append(WallDoor(id="clock-door", offset=0, z=0))
 
     class Noon(datetime):
         @classmethod

@@ -58,14 +58,7 @@ class WorldRuntimeEvents:
     def _door_snapshot(wall: WallStructure) -> dict[str, _DoorState]:
         return {
             door.id: _DoorState(
-                (
-                    wall.floorZ,
-                    wall.startX
-                    + (door.offset if wall.orientation == "horizontal" else 0),
-                    wall.startY
-                    + (door.offset if wall.orientation == "vertical" else 0),
-                    wall.orientation,
-                ),
+                (door.z, *wall.edge_position(door.offset), wall.orientation),
                 door.model_copy(update={"listEntry": None}, deep=True),
             )
             for door in wall.doors

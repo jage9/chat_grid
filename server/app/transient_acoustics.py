@@ -19,7 +19,7 @@ from .protocol_models.audio import (
 )
 from .protocol_models.session import UserLeftPacket, WelcomePacket, WorldRestoredPacket
 from .spatial_volumes import Bounds
-from .acoustic_zones import acoustic_point
+from .acoustic_zones import acoustic_point, adjacent_wall_cell
 from .world_audio_sources import (
     WorldAudioSource,
     item_source_bounds,
@@ -235,11 +235,18 @@ class TransientAcoustics:
         event: ItemUseSoundPacket | ItemClockAnnouncePacket | WorldSoundPacket,
     ) -> WorldAudioSource:
         x, y, z = event.x, event.y, event.z
-        if isinstance(event, WorldSoundPacket) and client is not None:
-            if event.doorOrientation == "horizontal" and client.y < y:
-                y -= 1
-            elif event.doorOrientation == "vertical" and client.x < x:
-                x -= 1
+        if (
+            isinstance(event, WorldSoundPacket)
+            and event.doorOrientation
+            and client is not None
+        ):
+            listener_x, listener_y, _ = self.server.incline_service.spatial_position(
+                client
+            )
+            if event.doorOrientation == "horizontal":
+                y = adjacent_wall_cell(y, listener_y)
+            else:
+                x = adjacent_wall_cell(x, listener_x)
         radius = float(event.range or self.server.hearing_radius)
         bounds = Bounds(x, y, z, x, y, z)
         zone: str | None = event.acousticZoneId
