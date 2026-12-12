@@ -10,7 +10,7 @@ import access from './builderAccess.fixture';
 import presentation from './builderPresentation.fixture.json';
 
 const brick: StructurePreset = { id: 'brick', title: 'Brick', movementBlocked: true,
-  soundTransmission: 0, occlusionLowpassHz: 800, height: 40, contactSound: '/sounds/wall.ogg' };
+  soundTransmission: 0, occlusionLowpassHz: 800, contactSound: '/sounds/wall.ogg' };
 
 function setup() {
   const state = createInitialState();
@@ -18,7 +18,7 @@ function setup() {
   state.session.serverCapabilities = ['builder_action_ids', 'builder_authoring'];
   state.session.builderCatalog.wall = JSON.parse(readFileSync(new URL('../../../server/app/builder_fields/wall.json', import.meta.url), 'utf8'));
   state.session.builderCatalog.wall.find((row) => row.id === 'type')!.options = [{ id: 'brick', label: 'Brick' }, { id: 'glass', label: 'Glass' }];
-  state.world.upsert('structures', { ...brick, id: 'wall', preset: 'brick', floorZ: 40,
+  state.world.upsert('structures', { ...brick, id: 'wall', preset: 'brick', startZ: 40, endZ: 40,
     startX: 4, startY: 5, length: 2, orientation: 'horizontal',
     listEntry: presentation.find((entry) => entry.kind === 'wall')!.listEntry });
   const send = vi.fn<(packet: OutgoingMessage) => void>();
@@ -44,7 +44,7 @@ function setup() {
       .filter((row) => row.context !== 'list' && row.context !== 'draft')
       .map((row) => ({ ...row, value: values[row.id],
         ...(row.id === 'setEnd' ? { displayValue: '5, 5, 40' } : {}),
-        ...(row.id === 'slide' ? { label: 'Slide vertically' } : {}),
+        ...(row.id === 'slide' ? { label: 'Slide Y' } : {}),
         ...(row.id === 'setStart' ? { range: { min: 0, max: 5, step: 1 } } : {}) }));
     controller.handleAuthoringResult({ type: 'builder_authoring_result', requestId: packet.requestId,
       kind: 'wall', action: packet.action, ok, message, targetId: 'wall', revision: String(++revision),
@@ -58,6 +58,15 @@ function setup() {
   }
   openWall();
   return { controller, state, send, status, announce, choose, selector, confirm, reply, openWall, editDoors, runContextAction };
+}
+
+/** Arrow down the open wall's actions to the projected row `id`. */
+function focusWallRow(test: ReturnType<typeof setup>, id: string): void {
+  const rows = test.state.session.builderCatalog.wall
+    .filter((row) => row.context !== 'list' && row.context !== 'draft' && row.section !== 'properties');
+  const index = rows.findIndex((row) => row.id === id);
+  expect(index).toBeGreaterThan(-1);
+  for (let i = 0; i < index; i++) test.controller.handleWallActions('ArrowDown', 'ArrowDown');
 }
 
 it('shows an unfamiliar root row and echoes its server action', () => {
@@ -99,14 +108,14 @@ describe('wall field projections', () => {
   });
 
   it('keeps direct contact-sound entry when a sound-library picker is unavailable', () => {
-    const t = setup(); for (let i = 0; i < 5; i++) t.controller.handleWallActions('ArrowDown', 'ArrowDown');
+    const t = setup(); focusWallRow(t, 'properties');
     t.controller.handleWallActions('Enter', 'Enter'); t.controller.handlePropertyList('ArrowDown', 'ArrowDown'); t.controller.handlePropertyList('ArrowDown', 'ArrowDown');
     t.controller.handlePropertyList('Enter', 'Enter'); t.state.ui.nicknameInput = '/sounds/contact.ogg'; t.controller.handlePropertyEdit('Enter', 'Enter');
     expect(t.send.mock.lastCall![0]).toMatchObject({ field: 'contactSound', value: '/sounds/contact.ogg', expectedRevision: '1' });
   });
 
   it('retains stale wall text for informed retry with the current revision', () => {
-    const t = setup(); for (let i = 0; i < 5; i++) t.controller.handleWallActions('ArrowDown', 'ArrowDown');
+    const t = setup(); focusWallRow(t, 'properties');
     t.controller.handleWallActions('Enter', 'Enter'); t.controller.handlePropertyList('Enter', 'Enter');
     expect(t.controller.getWallTextEntry()).toMatchObject({ label: 'Sound transmission', maxLength: 64 });
     t.state.ui.nicknameInput = '0.35'; t.controller.handlePropertyEdit('Enter', 'Enter');
@@ -118,7 +127,7 @@ describe('wall field projections', () => {
   });
 
   it('restores the selected wall field on cancel and retires removed projected fields', () => {
-    const t = setup(); for (let i = 0; i < 5; i++) t.controller.handleWallActions('ArrowDown', 'ArrowDown');
+    const t = setup(); focusWallRow(t, 'properties');
     t.controller.handleWallActions('Enter', 'Enter'); t.controller.handlePropertyList('ArrowDown', 'ArrowDown');
     t.controller.handlePropertyList('Enter', 'Enter'); t.controller.handlePropertyEdit('Escape', 'Escape');
     expect(t.announce).toHaveBeenLastCalledWith('Wall properties', expect.stringContaining('Occlusion'));
@@ -151,7 +160,7 @@ describe('wall field projections', () => {
 
   it('keeps typed property entry bound to the revision shown before a refresh', () => {
     const test = setup();
-    for (let index = 0; index < 5; index++) test.controller.handleWallActions('ArrowDown', 'ArrowDown');
+    focusWallRow(test, 'properties');
     test.controller.handleWallActions('Enter', 'Enter');
     test.controller.handlePropertyList('Enter', 'Enter');
     test.state.ui.nicknameInput = '0.35';
@@ -275,7 +284,7 @@ describe('wall field projections', () => {
   it('opens a door landmark straight into the door settings on its wall', () => {
     const t = setup(); t.controller.handleWallActions('Escape', 'Escape');
     const wall = t.state.world.structures.get('wall')!;
-    t.state.world.upsert('structures', { ...wall, doors: [{ id: 'front', offset: 1, title: 'Front door', isOpen: false, isLocked: false,
+    t.state.world.upsert('structures', { ...wall, doors: [{ id: 'front', offset: 1, z: 40, title: 'Front door', isOpen: false, isLocked: false,
       unlockMode: 'none', keypadSides: 'both', pinRequiredFor: 'unlock', unlockTimeoutSeconds: 10, hasPin: false, revision: 0 }] });
     expect(t.controller.editLandmark('door', 'back', 'wall')).toBe('missing');
     expect(t.controller.editLandmark('door', 'front', 'wall')).toBe('opened');
@@ -321,7 +330,7 @@ describe('wall field projections', () => {
 
   it('queues acoustic arrows against the last accepted value and preserves canonical values on rejection', () => {
     const test = setup();
-    for (let i = 0; i < 5; i++) test.controller.handleWallActions('ArrowDown', 'ArrowDown');
+    focusWallRow(test, 'properties');
     test.controller.handleWallActions('Enter', 'Enter');
     test.controller.handlePropertyList('Space', ' ');
     expect(test.status).toHaveBeenLastCalledWith(expect.stringContaining('Range: 0 to 1 step 0.05.'));
@@ -347,7 +356,7 @@ describe('wall field projections', () => {
       kind: 'wall', action: 'set', ok: false, message: 'Late failure' })).toBe(false);
     expect(test.status).not.toHaveBeenCalled();
     test.openWall();
-    for (let i = 0; i < 7; i++) test.controller.handleWallActions('ArrowDown', 'ArrowDown');
+    focusWallRow(test, 'delete');
     test.controller.handleWallActions('Enter', 'Enter');
     expect(test.confirm.mock.lastCall![0].prompt).toContain('Delete');
   });

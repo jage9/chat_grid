@@ -210,7 +210,7 @@ class Grid:
         )
         if door:
             wall.doors.append(
-                WallDoor(id=door.lower(), title=door, offset=0, **door_fields)
+                WallDoor(id=door.lower(), title=door, offset=0, z=z, **door_fields)
             )
         return wall
 

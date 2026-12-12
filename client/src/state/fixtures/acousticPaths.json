@@ -4,7 +4,8 @@
     "structures": [
       {
         "id": "wall",
-        "floorZ": 0,
+        "startZ": 0,
+        "endZ": 0,
         "startX": 1,
         "startY": 0,
         "orientation": "vertical",
@@ -13,7 +14,6 @@
         "movementBlocked": true,
         "soundTransmission": 0.0,
         "occlusionLowpassHz": 800,
-        "height": 40,
         "preset": "solid",
         "contactSound": "/sounds/wall.ogg",
         "doors": []
@@ -39,7 +39,8 @@
     "structures": [
       {
         "id": "wall",
-        "floorZ": 0,
+        "startZ": 0,
+        "endZ": 0,
         "startX": 1,
         "startY": 0,
         "orientation": "vertical",
@@ -48,7 +49,6 @@
         "movementBlocked": true,
         "soundTransmission": 0.5,
         "occlusionLowpassHz": 2200,
-        "height": 40,
         "preset": "solid",
         "contactSound": "/sounds/wall.ogg",
         "doors": []
@@ -74,7 +74,8 @@
     "structures": [
       {
         "id": "wall",
-        "floorZ": 0,
+        "startZ": 0,
+        "endZ": 0,
         "startX": 1,
         "startY": 0,
         "orientation": "vertical",
@@ -83,7 +84,6 @@
         "movementBlocked": true,
         "soundTransmission": 0.6,
         "occlusionLowpassHz": 2200,
-        "height": 40,
         "preset": "solid",
         "contactSound": "/sounds/wall.ogg",
         "doors": [
@@ -98,7 +98,8 @@
             "pinRequiredFor": "unlock",
             "unlockTimeoutSeconds": 10,
             "hasPin": false,
-            "revision": 0
+            "revision": 0,
+            "z": 0
           }
         ]
       }
@@ -123,7 +124,8 @@
     "structures": [
       {
         "id": "wall",
-        "floorZ": 0,
+        "startZ": 0,
+        "endZ": 0,
         "startX": 1,
         "startY": 0,
         "orientation": "vertical",
@@ -132,7 +134,6 @@
         "movementBlocked": true,
         "soundTransmission": 0.0,
         "occlusionLowpassHz": 800,
-        "height": 40,
         "preset": "solid",
         "contactSound": "/sounds/wall.ogg",
         "doors": [
@@ -147,7 +148,8 @@
             "pinRequiredFor": "unlock",
             "unlockTimeoutSeconds": 10,
             "hasPin": false,
-            "revision": 0
+            "revision": 0,
+            "z": 0
           }
         ]
       }
@@ -172,7 +174,8 @@
     "structures": [
       {
         "id": "wall",
-        "floorZ": 0,
+        "startZ": 0,
+        "endZ": 0,
         "startX": 1,
         "startY": 0,
         "orientation": "vertical",
@@ -181,7 +184,6 @@
         "movementBlocked": true,
         "soundTransmission": 0.0,
         "occlusionLowpassHz": 800,
-        "height": 40,
         "preset": "solid",
         "contactSound": "/sounds/wall.ogg",
         "doors": []
@@ -207,7 +209,8 @@
     "structures": [
       {
         "id": "wall",
-        "floorZ": 0,
+        "startZ": 0,
+        "endZ": 0,
         "startX": 4,
         "startY": 5,
         "orientation": "horizontal",
@@ -216,7 +219,6 @@
         "movementBlocked": true,
         "soundTransmission": 0.0,
         "occlusionLowpassHz": 800,
-        "height": 40,
         "preset": "solid",
         "contactSound": "/sounds/wall.ogg",
         "doors": []
@@ -242,7 +244,8 @@
     "structures": [
       {
         "id": "wall",
-        "floorZ": 0,
+        "startZ": 0,
+        "endZ": 0,
         "startX": 4,
         "startY": 5,
         "orientation": "horizontal",
@@ -251,14 +254,14 @@
         "movementBlocked": true,
         "soundTransmission": 0.0,
         "occlusionLowpassHz": 800,
-        "height": 40,
         "preset": "solid",
         "contactSound": "/sounds/wall.ogg",
         "doors": []
       },
       {
         "id": "other",
-        "floorZ": 0,
+        "startZ": 0,
+        "endZ": 0,
         "startX": 5,
         "startY": 4,
         "orientation": "vertical",
@@ -267,7 +270,6 @@
         "movementBlocked": true,
         "soundTransmission": 0.0,
         "occlusionLowpassHz": 800,
-        "height": 40,
         "preset": "solid",
         "contactSound": "/sounds/wall.ogg",
         "doors": []
@@ -293,7 +295,8 @@
     "structures": [
       {
         "id": "wall",
-        "floorZ": 0,
+        "startZ": 0,
+        "endZ": 0,
         "startX": 4,
         "startY": 5,
         "orientation": "horizontal",
@@ -302,7 +305,6 @@
         "movementBlocked": true,
         "soundTransmission": 0.5,
         "occlusionLowpassHz": 800,
-        "height": 40,
         "preset": "solid",
         "contactSound": "/sounds/wall.ogg",
         "doors": []
@@ -328,7 +330,8 @@
     "structures": [
       {
         "id": "wall",
-        "floorZ": 0,
+        "startZ": 0,
+        "endZ": 0,
         "startX": 0,
         "startY": -1,
         "orientation": "vertical",
@@ -337,7 +340,6 @@
         "movementBlocked": true,
         "soundTransmission": 0.4,
         "occlusionLowpassHz": 800,
-        "height": 40,
         "preset": "solid",
         "contactSound": "/sounds/wall.ogg",
         "doors": []

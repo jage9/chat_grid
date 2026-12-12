@@ -160,10 +160,10 @@ export function createDoorControls(deps: Deps) {
     }
     const owner = builderGeneration;
     const request: OptionSelectorRequest = {
-      title: 'Add door', options,
+      title: 'Add door', options, selectedId: reply.placement?.value,
       propertyHelp: () => reply.placement?.tooltip ?? '',
       onCancel: () => { if (owner !== builderGeneration || placementChoice !== request) return; placementChoice = null; pending.back(); },
-      onSelect(position) {
+      onSelect(choice) {
         if (owner !== builderGeneration || placementChoice !== request) return;
         placementChoice = null;
         pending.back();
@@ -171,7 +171,7 @@ export function createDoorControls(deps: Deps) {
         placementRequest = { ...pending, id, mode: deps.getMode() };
         deps.sendBuilder({
           type: 'builder_authoring', requestId: id, kind: 'door', parentId: pending.wallId,
-          action: 'create', value: Number(position), expectedRevision: reply.revision ?? undefined,
+          action: 'create', value: choice, expectedRevision: reply.revision ?? undefined,
         });
       },
     };

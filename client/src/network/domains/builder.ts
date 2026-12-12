@@ -164,7 +164,7 @@ export const builderAuthoringResultSchema = z.object({
   ok: z.boolean(), message: z.string(), pinSetupRequired: z.boolean().optional(), targetId: z.string().nullish(), parentId: z.string().nullish(),
   entity: z.record(z.string(), z.unknown()).nullish(), revision: z.string().nullish(),
   fields: builderFieldsSchema.nullish(),
-  placement: builderFieldSchema.extend({ value: z.number(), displayValue: z.string() }).nullish(),
+  placement: builderFieldSchema.extend({ value: z.string(), displayValue: z.string() }).nullish(),
 });
 
 /** Fields shared by every draft-entity authoring request; the kind adds its packet type and target id. */

@@ -456,10 +456,13 @@ class DoorRuntime:
         before = wall.model_dump()
         updated = wall.model_copy(deep=True)
         if packet.action == "add":
-            if packet.offset is None:
+            if packet.offset is None or packet.z is None:
                 raise StructureError("Choose a wall edge for the door.")
             door = WallDoor(
-                id=str(uuid.uuid4()), offset=packet.offset, title=packet.title or "Door"
+                id=str(uuid.uuid4()),
+                offset=packet.offset,
+                z=packet.z,
+                title=packet.title or "Door",
             )
             updated.doors.append(door)
         else:

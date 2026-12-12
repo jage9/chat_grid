@@ -17,6 +17,7 @@ function setup(keypad = true, fields = sharedDoorFields) {
     id: 'd',
     title: 'Studio',
     offset: 0,
+    z: 0,
     revision: 4,
     hasPin: keypad,
     isLocked: false,

@@ -56,7 +56,6 @@ title = "Brick"
 movement_blocked = true
 sound_transmission = 0.0
 occlusion_lowpass_hz = 800
-height = 40
 contact_sound = "/sounds/wall.ogg"
 
 [world.structure_presets.curtain]
@@ -64,7 +63,6 @@ title = "Curtain"
 movement_blocked = false
 sound_transmission = 0.5
 occlusion_lowpass_hz = 2200
-height = 40
 contact_sound = "/sounds/curtain.ogg"
 
 [world.structure_presets.glass]
@@ -72,7 +70,6 @@ title = "Glass"
 movement_blocked = true
 sound_transmission = 0.35
 occlusion_lowpass_hz = 4500
-height = 40
 contact_sound = "/sounds/glass.ogg"
 
 [world.structure_presets.fence]
@@ -80,7 +77,6 @@ title = "Fence"
 movement_blocked = true
 sound_transmission = 0.7
 occlusion_lowpass_hz = 9000
-height = 40
 contact_sound = "/sounds/fence.ogg"
 
 [auth]

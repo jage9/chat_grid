@@ -7,31 +7,23 @@ from .structure_service import StructureError, StructureService
 def available_actions(
     structures: StructureService, client: ClientConnection
 ) -> list[dict]:
-    """Inspect only the four neighboring edges and return their applicable door actions."""
+    """Inspect only the neighboring edges and return their applicable door actions.
+
+    One wall can hold several doors on the same edge at different elevations;
+    each reachable edge offers only the door at its own elevation.
+    """
     if client.elevator_id is not None:
         return []
     targets = []
     seen = set()
-    for dx, dy, floor in structures.reachable_edges(client):
-        for edge_wall in structures.walls_crossed_for_move(
-            x=client.x,
-            y=client.y,
-            z=floor,
-            next_x=client.x + dx,
-            next_y=client.y + dy,
+    edges = structures.reachable_edges(client)
+    for x, y, nx, ny, floor in edges:
+        for wall, door in structures.crossings_for_move(
+            x=x, y=y, z=floor, next_x=nx, next_y=ny
         ):
-            if edge_wall.id in seen:
+            if door is None or door.id in seen:
                 continue
-            seen.add(edge_wall.id)
-            wall = structures.structures[edge_wall.id]
-            offset = (
-                client.x - wall.startX
-                if wall.orientation == "horizontal"
-                else client.y - wall.startY
-            )
-            door = next((door for door in wall.doors if door.offset == offset), None)
-            if door is None:
-                continue
+            seen.add(door.id)
             try:
                 side = structures.door_side(wall, door, client)
             except StructureError:
@@ -45,6 +37,11 @@ def available_actions(
             discovery = f"Door {direction}"
             if door.title.strip().casefold() != "door":
                 discovery += f" ({door.title})"
+            if wall.startZ != wall.endZ and any(
+                (ex, ey) == (nx, ny) and z != floor for _, _, ex, ey, z in edges
+            ):
+                label += f", elevation {door.z}"
+                discovery += f", elevation {door.z}"
             target = {
                 "structureId": wall.id,
                 "doorId": door.id,

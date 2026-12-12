@@ -1,25 +1,63 @@
-"""Server-authoritative wall geometry, validation, and persistence."""
+"""Server-authoritative wall geometry, validation, and persistence.
+
+A wall run occupies horizontal unit edges and spans an inclusive range of
+elevations. The edge index keeps, for each unit edge, the disjoint elevation
+spans of the walls standing on it, so a crossing at any exact elevation finds
+its wall without expanding a tall wall into one entry per floor.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from bisect import bisect_right, insort
+from collections.abc import Callable, Iterator, Mapping
 import json
 import logging
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, NamedTuple, cast
 import uuid
 
 from .client import ClientConnection
-from .protocol_models.spaces import WallStructure, WallDoor
+from .protocol_models.spaces import (
+    Incline,
+    WallMove,
+    WallStructure,
+    WallDoor,
+    migrate_saved_wall,
+)
 from .platform_service import PlatformService
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
 
 LOGGER = logging.getLogger("chgrid.server.structures")
 
+# (orientation, x, y) of one unit wall edge.
+Edge = tuple[str, int, int]
+# (startZ, endZ, wall id) of one wall's span on an edge.
+Span = tuple[int, int, str]
+# A wall met by a crossing, and the door it passes through at that elevation.
+Crossing = tuple[WallStructure, WallDoor | None]
 
-def own_floor_edges(client: ClientConnection) -> list[tuple[int, int, int]]:
-    """Return (dx, dy, floor) for the four edges of a square on its own floor."""
-    return [(dx, dy, client.z) for dx, dy in ((0, 1), (1, 0), (0, -1), (-1, 0))]
+
+class WallCorner(NamedTuple):
+    """Barriers beside the starting and ending cells of a diagonal crossing."""
+
+    vertical: WallStructure | None
+    horizontal: WallStructure | None
+    far_vertical: WallStructure | None
+    far_horizontal: WallStructure | None
+
+    def blocker(self) -> WallStructure | None:
+        """A corner is closed only when both orders of crossing the axes are blocked."""
+        x_first = self.vertical or self.far_horizontal
+        y_first = self.horizontal or self.far_vertical
+        return x_first if y_first else None
+
+
+def own_floor_edges(client: ClientConnection) -> list[WallMove]:
+    """Return the four directed edges leaving a square on its own floor."""
+    return [
+        (client.x, client.y, client.x + dx, client.y + dy, client.z)
+        for dx, dy in ((0, 1), (1, 0), (0, -1), (-1, 0))
+    ]
 
 
 class StructureError(ValueError):
@@ -27,7 +65,7 @@ class StructureError(ValueError):
 
 
 class StructureService:
-    """Own wall runs and their unit-edge collision index."""
+    """Own wall runs and their unit-edge, elevation-span collision index."""
 
     def __init__(
         self,
@@ -36,16 +74,12 @@ class StructureService:
         grid_size: int,
         presets: Mapping[str, Mapping[str, object]],
         geometry: PlatformService | None = None,
-        reachable_edges: Callable[
-            [ClientConnection], list[tuple[int, int, int]]
-        ] = own_floor_edges,
+        reachable_edges: Callable[[ClientConnection], list[WallMove]] = own_floor_edges,
     ) -> None:
         """Load structures and normalize editable server preset definitions.
 
-        `reachable_edges` returns (dx, dy, floor) for every wall edge bordering
-        a player's square. A player on a platform reaches the four edges on
-        their floor, plus the other floor's edge at a one-square incline they
-        stand on; an incline rider reaches only an endpoint edge.
+        `reachable_edges` supplies directed crossings for door offers and use.
+        Its origin can differ from the published movement cell on an incline.
         """
 
         self.state_file = state_file
@@ -54,7 +88,7 @@ class StructureService:
         self.geometry = geometry
         self.presets = {str(key): dict(value) for key, value in presets.items()}
         self.structures: dict[str, WallStructure] = {}
-        self._edges: dict[tuple[int, str, int, int], str] = {}
+        self._edges: dict[Edge, list[Span]] = {}
         self.door_pins: dict[str, str] = {}
         self.load_state()
 
@@ -72,16 +106,11 @@ class StructureService:
         ]
 
     @staticmethod
-    def wall_edges(wall: WallStructure) -> list[tuple[int, str, int, int]]:
+    def wall_edges(wall: WallStructure) -> list[Edge]:
         """Expand one editable run into canonical unit-edge keys."""
 
         return [
-            (
-                wall.floorZ,
-                wall.orientation,
-                wall.startX + (offset if wall.orientation == "horizontal" else 0),
-                wall.startY + (offset if wall.orientation == "vertical" else 0),
-            )
+            (wall.orientation, *wall.edge_position(offset))
             for offset in range(wall.length)
         ]
 
@@ -104,7 +133,8 @@ class StructureService:
         start_x, start_y, orientation = placement
         wall = WallStructure(
             id=str(uuid.uuid4()),
-            floorZ=client.z,
+            startZ=client.z,
+            endZ=client.z,
             startX=start_x,
             startY=start_y,
             orientation=cast(Literal["horizontal", "vertical"], orientation),
@@ -115,7 +145,6 @@ class StructureService:
             occlusionLowpassHz=int(
                 self._preset_number(preset, "occlusionLowpassHz", 800)
             ),
-            height=int(self._preset_number(preset, "height", 40)),
             preset=preset_id,
             contactSound=str(preset.get("contactSound", "/sounds/wall.ogg")),
         )
@@ -164,58 +193,83 @@ class StructureService:
             raise StructureError("Unknown wall endpoint.")
         if values["length"] < 1:
             raise StructureError("A wall must remain at least one square long.")
-        resized = WallStructure.model_validate(values)
-        self._validate_wall(resized, exclude_id=wall.id)
-        self._remove_from_index(wall)
-        self._insert(resized)
-        return resized
+        return self._replace(wall, WallStructure.model_validate(values))
 
     @staticmethod
     def wall_edge_anchor(
         wall: WallStructure, endpoint: Literal["start", "end"]
     ) -> tuple[int, int, int]:
-        """Return the first or last occupied unit-edge anchor coordinate."""
-
-        if endpoint == "start":
-            return wall.startX, wall.startY, wall.floorZ
-        end_offset = wall.length - 1
-        return (
-            wall.startX + (end_offset if wall.orientation == "horizontal" else 0),
-            wall.startY + (end_offset if wall.orientation == "vertical" else 0),
-            wall.floorZ,
-        )
+        """Return the first or last occupied edge anchor at the wall's base."""
+        offset = 0 if endpoint == "start" else wall.length - 1
+        return (*wall.edge_position(offset), wall.startZ)
 
     def slide_wall(self, structure_id: str, *, delta: int) -> WallStructure:
         """Translate a complete wall run by one perpendicular grid edge."""
 
-        wall = self.structures.get(structure_id)
-        if wall is None:
-            raise StructureError("Wall not found.")
+        wall = self._get(structure_id)
         values = wall.model_dump()
         values["startY" if wall.orientation == "horizontal" else "startX"] += delta
-        moved = WallStructure.model_validate(values)
-        self._validate_wall(moved, exclude_id=wall.id)
-        self._remove_from_index(wall)
-        self._insert(moved)
-        return moved
+        if delta:
+            self._move_doors(values)
+        return self._replace(wall, WallStructure.model_validate(values))
+
+    def set_wall_elevation(
+        self, structure_id: str, *, edge: Literal["start", "end"], z: int
+    ) -> WallStructure:
+        """Move the bottom or top of a wall's span, keeping every door inside it."""
+
+        wall = self._get(structure_id)
+        start, end = (z, wall.endZ) if edge == "start" else (wall.startZ, z)
+        if start > end:
+            raise StructureError("A wall's top elevation cannot be below its bottom.")
+        values = wall.model_dump()
+        values.update(startZ=start, endZ=end)
+        return self._replace(wall, WallStructure.model_validate(values))
+
+    def slide_wall_elevation(self, structure_id: str, *, z: int) -> WallStructure:
+        """Move a wall's whole span to start at z, carrying its doors with it."""
+
+        wall = self._get(structure_id)
+        delta = z - wall.startZ
+        values = wall.model_dump()
+        values.update(startZ=wall.startZ + delta, endZ=wall.endZ + delta)
+        for door in values["doors"]:
+            door["z"] += delta
+        if delta:
+            self._move_doors(values)
+        return self._replace(wall, WallStructure.model_validate(values))
 
     def rotate_wall(
         self, structure_id: str, *, orientation: Literal["horizontal", "vertical"]
     ) -> WallStructure:
         """Rotate a wall around its start coordinate when the new run fits."""
 
-        wall = self.structures.get(structure_id)
-        if wall is None:
-            raise StructureError("Wall not found.")
+        wall = self._get(structure_id)
         if wall.orientation == orientation:
             return wall
         values = wall.model_dump()
         values["orientation"] = orientation
-        rotated = WallStructure.model_validate(values)
-        self._validate_wall(rotated, exclude_id=wall.id)
+        self._move_doors(values)
+        return self._replace(wall, WallStructure.model_validate(values))
+
+    @staticmethod
+    def _move_doors(values: dict) -> None:
+        """Refuse door actions confirmed before the doors moved to another edge or floor."""
+        for door in values["doors"]:
+            door["revision"] += 1
+
+    def _get(self, structure_id: str) -> WallStructure:
+        wall = self.structures.get(structure_id)
+        if wall is None:
+            raise StructureError("Wall not found.")
+        return wall
+
+    def _replace(self, wall: WallStructure, updated: WallStructure) -> WallStructure:
+        """Atomically swap a validated wall into storage and the edge index."""
+        self._validate_wall(updated, exclude_id=wall.id)
         self._remove_from_index(wall)
-        self._insert(rotated)
-        return rotated
+        self._insert(updated)
+        return updated
 
     def update_wall(
         self,
@@ -256,7 +310,6 @@ class StructureService:
                     "occlusionLowpassHz": int(
                         self._preset_number(preset, "occlusionLowpassHz", 800)
                     ),
-                    "height": int(self._preset_number(preset, "height", 40)),
                     "preset": preset_id,
                     "contactSound": str(preset.get("contactSound", "/sounds/wall.ogg")),
                 }
@@ -283,34 +336,40 @@ class StructureService:
             self.door_pins.pop(door.id, None)
         return wall
 
+    def corner_walls(
+        self, x: int, y: int, next_x: int, next_y: int, z: float, *, movement: bool
+    ) -> WallCorner:
+        """Meet all four edges at one elevation. Passable materials still affect sound."""
+        line_x, line_y = max(x, next_x), max(y, next_y)
+
+        def barrier(orientation: str, edge_x: int, edge_y: int) -> WallStructure | None:
+            if not movement:
+                return self.acoustic_wall_at(z, orientation, edge_x, edge_y)
+            wall = self._wall_at((orientation, edge_x, edge_y), z)
+            return wall if wall is not None and wall.movementBlocked else None
+
+        return WallCorner(
+            barrier("vertical", line_x, y),
+            barrier("horizontal", x, line_y),
+            barrier("vertical", line_x, next_y),
+            barrier("horizontal", next_x, line_y),
+        )
+
     def blocking_wall_for_move(
-        self, *, x: int, y: int, z: int, next_x: int, next_y: int
+        self, *, x: int, y: int, z: float, next_x: int, next_y: int
     ) -> WallStructure | None:
-        """Return a blocking wall under the agreed cardinal/diagonal corner rule."""
+        """Return a blocking wall under the agreed cardinal/diagonal corner rule.
+
+        `z` is the exact elevation of the crossing; only walls whose span
+        includes it, and only doors at exactly that elevation, apply.
+        """
 
         dx = next_x - x
         dy = next_y - y
         if abs(dx) > 1 or abs(dy) > 1 or (dx == 0 and dy == 0):
             return None
         if dx and dy:
-            line_x = x + (1 if dx > 0 else 0)
-            line_y = y + (1 if dy > 0 else 0)
-
-            def blocking_at(edge: tuple[int, str, int, int]) -> WallStructure | None:
-                wall = self._wall_at(edge)
-                return wall if wall is not None and wall.movementBlocked else None
-
-            x_first_route_wall = blocking_at((z, "vertical", line_x, y)) or blocking_at(
-                (z, "horizontal", next_x, line_y)
-            )
-            y_first_route_wall = blocking_at(
-                (z, "horizontal", x, line_y)
-            ) or blocking_at((z, "vertical", line_x, next_y))
-            return (
-                x_first_route_wall
-                if x_first_route_wall and y_first_route_wall
-                else None
-            )
+            return self.corner_walls(x, y, next_x, next_y, z, movement=True).blocker()
 
         crossed = [
             wall
@@ -321,46 +380,85 @@ class StructureService:
         ]
         return crossed[0] if crossed else None
 
-    def walls_crossed_for_move(
-        self, *, x: int, y: int, z: int, next_x: int, next_y: int
-    ) -> list[WallStructure]:
-        """Return all wall edges crossed by one valid adjacent-cell move."""
+    def incline_wall_moves(
+        self, incline: Incline, origin: int, target: int
+    ) -> list[WallMove]:
+        """Check each crossed plane and its landing thresholds in travel order.
+
+        A landing door controls passage through its own wall on that stair.
+        Keep any other wall or doorway at the actual crossing height, and
+        check both thresholds independently on a one-square flight.
+        """
+        landings = {
+            (x, y, nx, ny): z for x, y, nx, ny, z in incline.landing_boundaries()
+        }
+        moves: list[WallMove] = []
+        for x, y, nx, ny, z in incline.plane_crossings(origin, target):
+            leaving = landings.get((x, y, nx, ny))
+            arriving = landings.get((nx, ny, x, y))
+            if leaving is not None:
+                moves.append((x, y, nx, ny, leaving))
+            # A cardinal plane meets at most one wall at z. If the same
+            # wall has a landing door, the threshold check governs it.
+            use_landing = False
+            if leaving is not None or arriving is not None:
+                for wall, door in self.crossings_for_move(
+                    x=x, y=y, z=z, next_x=nx, next_y=ny
+                ):
+                    use_landing = door is None and any(
+                        level is not None and wall.door_at(x, y, level) is not None
+                        for level in (leaving, arriving)
+                    )
+            if not use_landing:
+                moves.append((x, y, nx, ny, z))
+            if arriving is not None:
+                moves.append((x, y, nx, ny, arriving))
+        return moves
+
+    def crossings_for_move(
+        self, *, x: int, y: int, z: float, next_x: int, next_y: int
+    ) -> list[Crossing]:
+        """Return each stored wall, and its door at z, on the edges one step crosses."""
 
         dx = next_x - x
         dy = next_y - y
         if abs(dx) > 1 or abs(dy) > 1 or (dx == 0 and dy == 0):
             return []
-        crossed: list[WallStructure] = []
+        edges: list[Edge] = []
         if dx:
-            key = (z, "vertical", x + (1 if dx > 0 else 0), y)
-            wall = self._wall_at(key)
-            if wall:
-                crossed.append(wall)
+            edges.append(("vertical", x + (1 if dx > 0 else 0), y))
         if dy:
-            key = (z, "horizontal", x, y + (1 if dy > 0 else 0))
-            wall = self._wall_at(key)
-            if wall:
-                crossed.append(wall)
-        return crossed
+            edges.append(("horizontal", x, y + (1 if dy > 0 else 0)))
+        return [
+            crossing
+            for edge in edges
+            if (crossing := self._crossing(edge, z)) is not None
+        ]
+
+    def walls_crossed_for_move(
+        self, *, x: int, y: int, z: float, next_x: int, next_y: int
+    ) -> list[WallStructure]:
+        """Return the effective walls, doors applied, met by one adjacent-cell move."""
+
+        return [
+            self._effective(wall, door)
+            for wall, door in self.crossings_for_move(
+                x=x, y=y, z=z, next_x=next_x, next_y=next_y
+            )
+        ]
 
     def doors_crossed_for_moves(
-        self, moves: list[tuple[int, int, int, int, int]]
+        self, moves: list[WallMove]
     ) -> frozenset[tuple[str, str]]:
-        """Identify doors on the unit wall edges accepted by a movement."""
-        crossed: set[tuple[str, str]] = set()
-        for x, y, next_x, next_y, z in moves:
-            for wall in self.walls_crossed_for_move(
+        """Identify doors at the exact edges and elevations an accepted movement crossed."""
+        return frozenset(
+            (wall.id, door.id)
+            for x, y, next_x, next_y, z in moves
+            for wall, door in self.crossings_for_move(
                 x=x, y=y, z=z, next_x=next_x, next_y=next_y
-            ):
-                offset = (
-                    x - wall.startX
-                    if wall.orientation == "horizontal"
-                    else y - wall.startY
-                )
-                crossed.update(
-                    (wall.id, door.id) for door in wall.doors if door.offset == offset
-                )
-        return frozenset(crossed)
+            )
+            if door is not None
+        )
 
     def dump_state(self) -> list[dict]:
         """Encode walls and private PIN verifiers for durable world storage."""
@@ -395,7 +493,7 @@ class StructureService:
             geometry=self.geometry,
         )
         for entry in raw:
-            wall = WallStructure.model_validate(entry)
+            wall = WallStructure.model_validate(migrate_saved_wall(entry))
             if wall.id in staged.structures:
                 raise StructureError("Duplicate wall id.")
             staged._validate_wall(wall)
@@ -463,38 +561,48 @@ class StructureService:
     def _validate_wall(
         self, wall: WallStructure, exclude_id: str | None = None
     ) -> None:
-        """Validate bounds and canonical edge uniqueness for one run."""
+        """Validate bounds, door placement and disjoint spans on every edge of a run."""
 
-        if wall.orientation == "horizontal":
-            in_bounds = (
-                0 <= wall.startX < self.grid_size
-                and 0 <= wall.startY <= self.grid_size
-                and wall.startX + wall.length <= self.grid_size
-            )
-        else:
-            in_bounds = (
-                0 <= wall.startX <= self.grid_size
-                and 0 <= wall.startY < self.grid_size
-                and wall.startY + wall.length <= self.grid_size
-            )
-        if self.geometry is not None:
-            in_bounds = all(
-                self.geometry.contains(x, y, z)
-                or self.geometry.contains(
-                    x - (orientation == "vertical"),
-                    y - (orientation == "horizontal"),
-                    z,
+        if self.geometry is None:
+            if wall.orientation == "horizontal":
+                in_bounds = (
+                    0 <= wall.startX < self.grid_size
+                    and 0 <= wall.startY <= self.grid_size
+                    and wall.startX + wall.length <= self.grid_size
                 )
-                for z, orientation, x, y in self.wall_edges(wall)
+            else:
+                in_bounds = (
+                    0 <= wall.startX <= self.grid_size
+                    and 0 <= wall.startY < self.grid_size
+                    and wall.startY + wall.length <= self.grid_size
+                )
+        else:
+            # A platform footprint on either side, at any elevation, anchors the
+            # edge; the wall itself may stand above or below that platform.
+            geometry = self.geometry
+            in_bounds = all(
+                geometry.has_footprint(x, y)
+                or geometry.has_footprint(
+                    x - (orientation == "vertical"), y - (orientation == "horizontal")
+                )
+                for orientation, x, y in self.wall_edges(wall)
             )
         if not in_bounds:
             raise StructureError("Wall would extend outside the world.")
-        offsets: set[int] = set()
+        places: set[tuple[int, int]] = set()
         ids: set[str] = set()
         for door in wall.doors:
-            if door.offset >= wall.length or door.offset in offsets or door.id in ids:
+            if (
+                door.offset >= wall.length
+                or (door.offset, door.z) in places
+                or door.id in ids
+            ):
                 raise StructureError("Remove the door before trimming that wall edge.")
-            offsets.add(door.offset)
+            if not wall.covers(door.z):
+                raise StructureError(
+                    "Remove the door before trimming that wall elevation."
+                )
+            places.add((door.offset, door.z))
             ids.add(door.id)
             if any(
                 door.id == other.id
@@ -507,66 +615,85 @@ class StructureService:
                 raise StructureError("A keypad door needs a PIN verifier.")
             if door.isLocked and (not door.hasPin or door.unlockMode != "keypad"):
                 raise StructureError("A door needs a keypad PIN before it can lock.")
-            if not self._door_supported(wall, door.offset):
+            if not self._door_supported(wall, door.offset, door.z):
                 raise StructureError("A door needs walkable tiles on both sides.")
         for edge in self.wall_edges(wall):
-            existing = self._edges.get(edge)
-            if existing is not None and existing != exclude_id:
+            if any(
+                wall_id != exclude_id and start <= wall.endZ and wall.startZ <= end
+                for start, end, wall_id in self._edges.get(edge, ())
+            ):
                 raise StructureError("A wall already occupies part of that edge.")
 
-    def _door_supported(self, wall: WallStructure, offset: int) -> bool:
+    def _door_supported(self, wall: WallStructure, offset: int, z: int) -> bool:
         horizontal = wall.orientation == "horizontal"
         if self.geometry is None:
             return 0 < (wall.startY if horizontal else wall.startX) < self.grid_size
-        x = wall.startX + (offset if horizontal else 0)
-        y = wall.startY + (offset if not horizontal else 0)
-        return self.geometry.contains(x, y, wall.floorZ) and self.geometry.contains(
-            x - (not horizontal), y - horizontal, wall.floorZ
+        x, y = wall.edge_position(offset)
+        return self.geometry.contains(x, y, z) and self.geometry.contains(
+            x - (not horizontal), y - horizontal, z
         )
 
-    def door_positions(self, wall: WallStructure) -> list[int]:
-        """Return free absolute wall edges with support on both approach sides."""
-        occupied = {door.offset for door in wall.doors}
-        start = wall.startX if wall.orientation == "horizontal" else wall.startY
-        return [
-            start + offset
-            for offset in range(wall.length)
-            if offset not in occupied and self._door_supported(wall, offset)
-        ]
+    def door_positions(self, wall: WallStructure) -> Iterator[tuple[int, int]]:
+        """Yield free (absolute edge, elevation) places, ordered along the run.
+
+        Intersect the surfaces beside each edge once. Public wall lists need
+        only the first free place, while the door chooser needs all of them.
+        """
+        horizontal = wall.orientation == "horizontal"
+        start = wall.startX if horizontal else wall.startY
+        occupied = {(door.offset, door.z) for door in wall.doors}
+        for offset in range(wall.length):
+            if self.geometry is None:
+                levels = (
+                    {wall.startZ}
+                    if self._door_supported(wall, offset, wall.startZ)
+                    else set()
+                )
+            else:
+                x, y = wall.edge_position(offset)
+                levels = self.geometry.elevations_at(
+                    x, y
+                ) & self.geometry.elevations_at(x - (not horizontal), y - horizontal)
+            for z in sorted(levels):
+                if wall.covers(z) and (offset, z) not in occupied:
+                    yield start + offset, z
 
     def _insert(self, wall: WallStructure) -> None:
-        """Insert a validated wall and all of its unit edges."""
+        """Insert a validated wall's span on each of its unit edges."""
 
         self.structures[wall.id] = wall
         for edge in self.wall_edges(wall):
-            self._edges[edge] = wall.id
+            insort(self._edges.setdefault(edge, []), (wall.startZ, wall.endZ, wall.id))
 
     def _remove_from_index(self, wall: WallStructure) -> None:
-        """Remove the unit edges belonging to one wall from the collision index."""
+        """Remove one wall's spans from the collision index."""
 
         for edge in self.wall_edges(wall):
-            if self._edges.get(edge) == wall.id:
-                del self._edges[edge]
+            spans = [span for span in self._edges.get(edge, ()) if span[2] != wall.id]
+            if spans:
+                self._edges[edge] = spans
+            else:
+                self._edges.pop(edge, None)
 
-    def _wall_at(
-        self, edge: tuple[int, str, int, int], *, acoustic: bool = False
-    ) -> WallStructure | None:
-        """Resolve a canonical edge key to its wall, if present."""
+    def _crossing(self, edge: Edge, z: float) -> Crossing | None:
+        """Resolve a crossing at one exact elevation to its wall and door."""
 
-        structure_id = self._edges.get(edge)
-        wall = self.structures.get(structure_id) if structure_id else None
+        spans = self._edges.get(edge)
+        if not spans:
+            return None
+        index = bisect_right(spans, z, key=lambda span: span[0]) - 1
+        if index < 0 or z > spans[index][1]:
+            return None
+        wall = self.structures.get(spans[index][2])
         if wall is None:
             return None
-        offset = (
-            edge[2] - wall.startX
-            if wall.orientation == "horizontal"
-            else edge[3] - wall.startY
-        )
-        door = next((door for door in wall.doors if door.offset == offset), None)
+        return wall, wall.door_at(edge[1], edge[2], z)
+
+    @staticmethod
+    def _effective(wall: WallStructure, door: WallDoor | None) -> WallStructure:
+        """Present a doorway as the wall a crossing actually meets."""
         if door is None:
             return wall
-        if acoustic:
-            return None if door.isOpen else wall
         return wall.model_copy(
             update={
                 "movementBlocked": not door.isOpen,
@@ -579,13 +706,22 @@ class StructureService:
             }
         )
 
+    def _wall_at(self, edge: Edge, z: float) -> WallStructure | None:
+        """Resolve a crossing to the effective wall it meets, if any."""
+        crossing = self._crossing(edge, z)
+        return None if crossing is None else self._effective(*crossing)
+
     def acoustic_wall_at(
-        self, floor_z: float, orientation: str, x: int, y: int
+        self, z: float, orientation: str, x: int, y: int
     ) -> WallStructure | None:
-        """Resolve an acoustic edge through the same index and door rules as movement."""
-        if not float(floor_z).is_integer():
+        """Resolve a ray crossing at an exact elevation; an open door lets it through."""
+        crossing = self._crossing((orientation, x, y), z)
+        if crossing is None:
             return None
-        return self._wall_at((int(floor_z), orientation, x, y), acoustic=True)
+        wall, door = crossing
+        if door is None:
+            return wall
+        return None if door.isOpen else wall
 
     def validate_doors(self, wall: WallStructure) -> None:
         """Validate a complete wall after an atomic door edit."""
@@ -597,19 +733,15 @@ class StructureService:
     ) -> str:
         """Resolve the approach side, rejecting players who cannot reach the edge."""
 
-        x = wall.startX + (door.offset if wall.orientation == "horizontal" else 0)
-        y = wall.startY + (door.offset if wall.orientation == "vertical" else 0)
+        x, y = wall.edge_position(door.offset)
         horizontal = wall.orientation == "horizontal"
         negative = (x, y - 1) if horizontal else (x - 1, y)
-        if (client.x, client.y) == negative:
-            side, step = "negative", ((0, 1) if horizontal else (1, 0))
-        elif (client.x, client.y) == (x, y):
-            side, step = "positive", ((0, -1) if horizontal else (-1, 0))
-        else:
-            side, step = "", (0, 0)
         reachable = self.reachable_edges(client)
-        if side and client.elevator_id is None and (*step, wall.floorZ) in reachable:
-            return side
+        if client.elevator_id is None:
+            if (*negative, x, y, door.z) in reachable:
+                return "negative"
+            if (x, y, *negative, door.z) in reachable:
+                return "positive"
         # Only an incline rider lacks the ordinary edges of their own floor.
         if not set(own_floor_edges(client)) <= set(reachable):
             raise StructureError("Step off the incline to use doors.")

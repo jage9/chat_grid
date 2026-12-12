@@ -80,15 +80,15 @@ def path_bounds(first: AcousticPoint, second: AcousticPoint) -> Bounds:
 
 
 def wall_bounds(wall: WallStructure) -> Bounds:
-    """Include the half-cell wall plane and its full vertical acoustic extent."""
+    """Include the half-cell wall plane across the wall's vertical span."""
     x, y = wall.startX, wall.startY
     return Bounds(
         x - 0.5,
         y - 0.5,
-        wall.floorZ,
+        wall.startZ,
         x + (wall.length if wall.orientation == "horizontal" else 0.5),
         y + (wall.length if wall.orientation == "vertical" else 0.5),
-        wall.floorZ + wall.height,
+        wall.endZ,
     )
 
 

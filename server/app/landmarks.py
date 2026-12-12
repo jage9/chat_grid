@@ -67,16 +67,14 @@ def _squared(a: Point, b: Point) -> float:
 def nearest_point(entity: Landmark, x: float, y: float, z: float) -> Point:
     """Return the point of the entity's own geometry nearest to x, y, z.
 
-    A door is the edge it sits on. An elevator counts by its served stops (all stops when every one is
+    A door is the edge it sits on, at its own elevation. An elevator counts by its served stops (all stops when every one is
     bypassed), an incline by its climb steps, a wall by its run of squares
-    and a region or ambiance by its full volume.
+    across its vertical span and a region or ambiance by its full volume.
     """
     here = (x, y, z)
     if isinstance(entity, DoorLandmark):
-        wall, offset = entity.wall, entity.door.offset
-        if wall.orientation == "horizontal":
-            return (wall.startX + offset, wall.startY, wall.floorZ)
-        return (wall.startX, wall.startY + offset, wall.floorZ)
+        wall, door = entity.wall, entity.door
+        return (*wall.edge_position(door.offset), door.z)
     if isinstance(entity, Elevator):
         stops = entity.served or entity.stops
         return min(((s.x, s.y, s.z) for s in stops), key=lambda p: _squared(p, here))
@@ -89,16 +87,17 @@ def nearest_point(entity: Landmark, x: float, y: float, z: float) -> Point:
         return entity.bounds().nearest_point(x, y, z)
     if isinstance(entity, WallStructure):
         end = entity.length - 1
+        elevation = _clamp(z, entity.startZ, entity.endZ)
         if entity.orientation == "horizontal":
             return (
                 _clamp(x, entity.startX, entity.startX + end),
                 entity.startY,
-                entity.floorZ,
+                elevation,
             )
         return (
             entity.startX,
             _clamp(y, entity.startY, entity.startY + end),
-            entity.floorZ,
+            elevation,
         )
     floor = entity.z if isinstance(entity, Platform) else entity.floorZ
     return (

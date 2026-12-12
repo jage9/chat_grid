@@ -138,8 +138,9 @@ export const platformSchema = z.object({
   listEntry: actionMetadataSchema.nullish(),
 });
 
+/** A doorway on one edge of a wall run, open only at its own elevation `z`. */
 export const doorSchema = z.object({
-  id: z.string(), offset: z.number().int().nonnegative(), title: z.string(),
+  id: z.string(), offset: z.number().int().nonnegative(), z: coordinate, title: z.string(),
   isOpen: z.boolean(), isLocked: z.boolean(), hasPin: z.boolean(),
   unlockMode: z.enum(['none','keypad']), keypadSides: z.enum(['negative','positive','both']),
   pinRequiredFor: z.enum(['unlock','lock','both']), unlockTimeoutSeconds: z.number().int().nonnegative(),
@@ -147,10 +148,12 @@ export const doorSchema = z.object({
   listEntry: actionMetadataSchema.nullish(),
 });
 
+/** A wall run blocking every crossing between its inclusive bottom and top elevations. */
 export const wallStructureSchema = z.object({
   doors: z.array(doorSchema).optional(),
   id: z.string(),
-  floorZ: z.number().int(),
+  startZ: coordinate,
+  endZ: coordinate,
   startX: z.number().int(),
   startY: z.number().int(),
   orientation: z.enum(['horizontal', 'vertical']),
@@ -159,12 +162,11 @@ export const wallStructureSchema = z.object({
   movementBlocked: z.boolean(),
   soundTransmission: z.number().min(0).max(1),
   occlusionLowpassHz: z.number().int().min(20).max(20_000),
-  height: z.number().int().nonnegative(),
   preset: z.string(),
   contactSound: z.string(),
   listEntry: actionMetadataSchema.nullish(),
   doorActions: z.array(actionMetadataSchema).nullish(),
-});
+}).refine((wall) => wall.startZ <= wall.endZ, 'Wall elevations must be ordered.');
 
 export const structurePresetSchema = z.object({
   id: z.string(),
@@ -172,6 +174,5 @@ export const structurePresetSchema = z.object({
   movementBlocked: z.boolean(),
   soundTransmission: z.number().min(0).max(1),
   occlusionLowpassHz: z.number().int().min(20).max(20_000),
-  height: z.number().int().nonnegative(),
   contactSound: z.string(),
 });

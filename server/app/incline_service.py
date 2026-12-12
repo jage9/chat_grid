@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from .client import ClientConnection
 from .protocol_models.common import CARDINAL_VECTORS, COORDINATE_LIMIT
-from .protocol_models.spaces import Incline
+from .protocol_models.spaces import Incline, WallMove, wall_cell
 from .platform_service import PlatformService
 from .structure_service import own_floor_edges
 from .state_files import read_state_text, set_aside_unreadable, write_json_atomic
@@ -270,38 +270,41 @@ class InclineService:
             return client.x, client.y, client.z
         return position.x, position.y, position.tenths / 10
 
-    def endpoint_edges(self, client: ClientConnection) -> list[tuple[int, int, int]]:
-        """Return (dx, dy, floor) for each walled edge the client's square touches.
+    def endpoint_edges(self, client: ClientConnection) -> list[WallMove]:
+        """Return reachable edges directed from the player's side of each wall.
 
-        Include the edges of adjacent platform exits at exact landings, and
-        the wall edges crossed when entering or leaving a flight.
+        Only whole steps can reach adjacent platform exits. At a landing
+        doorway the rider's approach side follows the same half-cell plane
+        as the climb, even while the published position rounds down.
         """
         riding = self.position(client)
-        edges = [] if riding else own_floor_edges(client)
-        if client.elevator_id is not None:
-            return edges
         if riding:
             flight, progress = riding
+            tx, ty = flight.horizontal_tenths_at(progress)
+            here = (wall_cell(tx / 10), wall_cell(ty / 10))
+            edges: list[WallMove] = []
             if flight.is_whole_step(progress):
                 edges.extend(
-                    (dx, dy, floor)
-                    for dx, dy, floor in own_floor_edges(client)
-                    if self.geometry.contains(client.x + dx, client.y + dy, floor)
+                    edge
+                    for edge in own_floor_edges(client)
+                    if self.geometry.contains(edge[2], edge[3], client.z)
                 )
-        flights = (
-            [riding[0]]
-            if riding
-            else [
+            flights = [flight]
+        else:
+            edges = own_floor_edges(client)
+            if client.elevator_id is not None:
+                return edges
+            here = (client.x, client.y)
+            flights = [
                 entry.incline
                 for entry in self._entrances.get((client.x, client.y, client.z), ())
             ]
-        )
         for flight in flights:
-            for x, y, nx, ny, floor in flight.landing_boundaries():
-                if (client.x, client.y) == (x, y):
-                    edges.append((nx - x, ny - y, floor))
-                elif (client.x, client.y) == (nx, ny):
-                    edges.append((x - nx, y - ny, floor))
+            for x, y, nx, ny, z in flight.landing_boundaries():
+                if here == (x, y):
+                    edges.append((x, y, nx, ny, z))
+                elif here == (nx, ny):
+                    edges.append((nx, ny, x, y, z))
         return list(dict.fromkeys(edges))
 
     def nearest_endpoint(self, client: ClientConnection) -> tuple[int, int, int] | None:

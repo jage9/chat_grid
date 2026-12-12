@@ -66,7 +66,15 @@ def point(x, y, z=0, zone=None):
 
 def wall(**values):
     return WallStructure.model_validate(
-        dict(id="wall", floorZ=0, startX=1, startY=0, orientation="vertical", length=3)
+        dict(
+            id="wall",
+            startZ=0,
+            endZ=0,
+            startX=1,
+            startY=0,
+            orientation="vertical",
+            length=3,
+        )
         | values
     )
 
@@ -131,7 +139,7 @@ def test_empty_wall_index_skips_tracing_but_tracks_live_walls_and_enclosures(
 
 
 def test_door_inherits_wall_material_and_opening_removes_its_edge():
-    barrier = wall(doors=[WallDoor(id="door", title="Door", offset=1)])
+    barrier = wall(doors=[WallDoor(id="door", title="Door", offset=1, z=0)])
     a, b = point(0, 1), point(2, 1)
     assert evaluator_for([barrier], {}).evaluate(a, b).gain == 0
     barrier.soundTransmission = 0.6
@@ -146,7 +154,7 @@ def test_open_door_is_absent_from_corner_grazing_in_canonical_index():
     doorway = wall(
         id="doorway",
         length=1,
-        doors=[WallDoor(id="door", title="Door", offset=0, isOpen=True)],
+        doors=[WallDoor(id="door", title="Door", offset=0, z=0, isOpen=True)],
     )
     curtain = wall(
         id="curtain",
@@ -297,12 +305,18 @@ def test_all_retired_browser_wall_cases_run_through_authoritative_evaluator(case
 
 def test_retired_browser_edge_membership_case_uses_canonical_wall_edges():
     run = WallStructure(
-        id="run", floorZ=0, startX=2, startY=3, orientation="horizontal", length=3
+        id="run",
+        startZ=0,
+        endZ=0,
+        startX=2,
+        startY=3,
+        orientation="horizontal",
+        length=3,
     )
     edges = set(StructureService.wall_edges(run))
-    assert (0, "horizontal", 2, 3) in edges
-    assert (0, "horizontal", 4, 3) in edges
-    assert (0, "horizontal", 5, 3) not in edges
+    assert ("horizontal", 2, 3) in edges
+    assert ("horizontal", 4, 3) in edges
+    assert ("horizontal", 5, 3) not in edges
 
 
 @pytest.mark.parametrize(

@@ -58,7 +58,7 @@ async def test_door_list_and_wall_sections_follow_canonical_authoring_state(auth
         action="create",
         parentId=wall_id,
         expectedRevision=first.revision,
-        value=wall.startX,
+        value=f"{wall.startX}:0",
     )
     assert created.ok
     current = await request(world, actor, kind="wall", targetId=wall_id)
@@ -79,7 +79,7 @@ async def test_door_list_and_wall_sections_follow_canonical_authoring_state(auth
         action="create",
         parentId=wall_id,
         expectedRevision=first.revision,
-        value=wall.startX,
+        value=f"{wall.startX}:0",
     )
     assert not stale.ok
     assert len(world.server.structure_service.structures[wall_id].doors) == 1
@@ -105,7 +105,7 @@ async def test_door_choices_and_creation_share_support_and_parent_revision(autho
     inspected = await request(world, actor, kind="wall", targetId=wall_id)
     choices = inspected.placement["options"]
     assert choices
-    coordinate = int(choices[0]["id"])
+    coordinate = choices[0]["id"]
     created = await request(
         world,
         actor,
@@ -136,7 +136,7 @@ async def test_absolute_wall_edges_keep_embedded_door_position_and_dynamic_side_
     world, actor, wall_id, _ = authoring
     wall = await request(world, actor, kind="wall", targetId=wall_id)
     assert wall.ok
-    assert wall.placement["value"] == 4
+    assert wall.placement["value"] == "4:0"
     wall = await edit(world, actor, wall, "setEnd", 8)
     assert wall.ok, wall.message
     assert field(wall, "setEnd")["displayValue"] == "8, 5, 0"
@@ -147,7 +147,7 @@ async def test_absolute_wall_edges_keep_embedded_door_position_and_dynamic_side_
         parentId=wall_id,
         action="create",
         expectedRevision=wall.revision,
-        value=6,
+        value="6:0",
     )
     assert door.ok, door.message
     assert door.entity["offset"] == 2
@@ -211,7 +211,7 @@ async def test_keypad_defaults_visibility_and_secrets_never_enter_projections(
         parentId=wall_id,
         action="create",
         expectedRevision=wall.revision,
-        value=4,
+        value="4:0",
     )
     assert door.ok
     assert not any(row["id"] == "pinRequiredFor" for row in door.fields)
@@ -268,7 +268,7 @@ async def test_requesting_keypad_without_pin_returns_server_pin_setup_instructio
         action="create",
         parentId=wall_id,
         expectedRevision=wall.revision,
-        value=4,
+        value="4:0",
     )
     arrow_choice = await edit(world, actor, door, "unlockMode", operation="next")
     assert arrow_choice.ok and arrow_choice.pinSetupRequired
@@ -295,7 +295,7 @@ async def test_live_door_page_step_clamps_then_rejects_at_boundary(authoring):
         action="create",
         parentId=wall_id,
         expectedRevision=wall.revision,
-        value=4,
+        value="4:0",
     )
     keyed = await edit(world, actor, door, "pin", pin="0042")
     timeout = await edit(world, actor, keyed, "unlockTimeoutSeconds", 299)
@@ -362,7 +362,7 @@ async def test_door_creation_checks_current_wall_revision_and_existing_placement
         parentId=wall_id,
         action="create",
         expectedRevision=wall.revision,
-        value=4,
+        value="4:0",
     )
     assert not stale.ok
     assert not world.server.structure_service.structures[wall_id].doors
@@ -374,7 +374,7 @@ async def test_door_creation_checks_current_wall_revision_and_existing_placement
         parentId=wall_id,
         action="create",
         expectedRevision=wall.revision,
-        value=4,
+        value="4:0",
     )
     assert door.ok
     wall = await request(world, actor, kind="wall", targetId=wall_id)
@@ -385,7 +385,7 @@ async def test_door_creation_checks_current_wall_revision_and_existing_placement
         parentId=wall_id,
         action="create",
         expectedRevision=wall.revision,
-        value=4,
+        value="4:0",
     )
     assert not duplicate.ok
     assert len(world.server.structure_service.structures[wall_id].doors) == 1
@@ -420,7 +420,7 @@ async def test_door_names_share_the_web_trim_and_nonblank_rule(authoring):
         parentId=wall_id,
         action="create",
         expectedRevision=wall.revision,
-        value=4,
+        value="4:0",
     )
     rejected = await edit(world, actor, door, "title", "   ")
     assert not rejected.ok and rejected.entity["title"] == "Door"

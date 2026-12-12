@@ -31,7 +31,7 @@ export class CanvasRenderer {
     this.squarePixelSize = this.canvas.width / this.gridSize;
   }
 
-  draw(state: GameState, player: Player = state.player.snapshot): void {
+  draw(state: GameState, player: Player = state.player.snapshot, elevation = player.z): void {
     const { ctx } = this;
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     // Keep the original two floors framed as before. Follow players on an expanded map.
@@ -141,10 +141,11 @@ export class CanvasRenderer {
     ctx.strokeStyle = '#f3f4f6';
     ctx.lineWidth = Math.max(2, this.squarePixelSize * 0.12);
     for (const wall of state.world.structures.values()) {
-      if (wall.floorZ !== player.z) continue;
+      if (!isVolumeOnFloor(wall, elevation)) continue;
       const horizontal = wall.orientation === 'horizontal';
       for (let offset = 0; offset < wall.length; offset++) {
-        const door = wall.doors?.find((entry) => entry.offset === offset);
+        // A door opens only its own floor; elsewhere its edge is solid wall.
+        const door = wall.doors?.find((entry) => entry.offset === offset && entry.z === elevation);
         ctx.strokeStyle = door ? (door.isOpen ? '#34d399' : '#f59e0b') : '#f3f4f6';
         const x = (wall.startX + (horizontal ? offset : 0)) * this.squarePixelSize;
         const y = this.canvas.height - (wall.startY + (horizontal ? 0 : offset)) * this.squarePixelSize;

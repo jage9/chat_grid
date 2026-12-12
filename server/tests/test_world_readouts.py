@@ -226,7 +226,7 @@ async def test_arrival_combines_region_item_and_directional_door_once(
     wall = world.server.structure_service.add_wall(
         actor, preset_id="brick", direction="north"
     )
-    wall.doors.append(WallDoor(id="door", title="Studio", offset=0))
+    wall.doors.append(WallDoor(id="door", title="Studio", offset=0, z=0))
     actor.x, actor.y = 0, 2
     packet = BroadcastPositionPacket(
         type="update_position",

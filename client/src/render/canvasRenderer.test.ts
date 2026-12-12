@@ -110,3 +110,32 @@ describe('incline rendering', () => {
     expect(renderer.cellAtPointer((x - startX) * 10 + 5, 405 - (y - startY) * 10)).toEqual([x, y]);
   });
 });
+
+describe('wall rendering', () => {
+  it.each([
+    // Below, inside and above a wall spanning 0 to 40, with doors at 0 and 40 on its middle edge.
+    [-1, []],
+    [0, ['#f3f4f6', '#f59e0b', '#f3f4f6']],
+    [0.5, ['#f3f4f6', '#f3f4f6', '#f3f4f6']],
+    [20, ['#f3f4f6', '#f3f4f6', '#f3f4f6']],
+    [40, ['#f3f4f6', '#34d399', '#f3f4f6']],
+    [41, []],
+  ] as const)('draws the slice at elevation %s and only the door on that floor', (z, colors) => {
+    const strokes: string[] = [];
+    const context = {
+      fillStyle: '', strokeStyle: '', lineWidth: 1, clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(),
+      beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), fillText: vi.fn(), fillRect: vi.fn(),
+      stroke: () => { if (context.lineWidth > 1) strokes.push(context.strokeStyle); },
+    };
+    const canvas = { width: 410, height: 410, getContext: () => context } as unknown as HTMLCanvasElement;
+    const state = createInitialState();
+    state.player.applyPosition({ ...state.player.snapshot, z: Math.floor(z) });
+    const door = { title: 'Door', offset: 1, isLocked: false, hasPin: false, unlockMode: 'none' as const,
+      keypadSides: 'both' as const, pinRequiredFor: 'unlock' as const, unlockTimeoutSeconds: 10, revision: 0 };
+    state.world.upsert('structures', { id: 'tower', title: 'Tower', startZ: 0, endZ: 40, startX: 2, startY: 2,
+      orientation: 'horizontal', length: 3, movementBlocked: true, soundTransmission: 0, occlusionLowpassHz: 800,
+      preset: 'brick', contactSound: '', doors: [{ ...door, id: 'low', z: 0, isOpen: false }, { ...door, id: 'high', z: 40, isOpen: true }] });
+    new CanvasRenderer(canvas).draw(state, state.player.snapshot, z);
+    expect(strokes).toEqual(colors);
+  });
+});

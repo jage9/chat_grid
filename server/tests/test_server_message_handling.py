@@ -276,7 +276,6 @@ async def test_blocked_movement_does_not_update_facing(make_world) -> None:
                 "title": "Wall",
                 "movementBlocked": True,
                 "soundTransmission": 0.0,
-                "height": 40,
                 "contactSound": "/sounds/wall.ogg",
             }
         }
@@ -2170,7 +2169,6 @@ async def test_wall_contact_broadcasts_world_sound(
                 "title": "Curtain" if preset_id == "curtain" else "Wall",
                 "movementBlocked": movement_blocked,
                 "soundTransmission": 0.5 if preset_id == "curtain" else 0.0,
-                "height": 40,
                 "contactSound": "/sounds/wall.ogg",
             }
         }
@@ -2621,7 +2619,6 @@ async def test_move_intent_preserves_existing_collision_guards(
                 "title": "Wall",
                 "movementBlocked": True,
                 "soundTransmission": 0.0,
-                "height": 40,
                 "contactSound": "/sounds/wall.ogg",
             }
         }
@@ -2656,7 +2653,6 @@ async def test_move_contact_sound_reaches_actor_and_observer(
                 "title": "Wall",
                 "movementBlocked": blocking,
                 "soundTransmission": 0.5,
-                "height": 40,
                 "contactSound": "/sounds/wall.ogg",
             }
         }

@@ -96,13 +96,15 @@ async def test_crossed_exit_and_door_rearm_after_leaving_the_arrival_square(make
         actor, preset_id="solid", direction="east"
     )
     wall.doors.append(
-        WallDoor(id="crossed", title="Gallery door", offset=0, isOpen=True)
+        WallDoor(id="crossed", title="Gallery door", offset=0, z=0, isOpen=True)
     )
     actor.x = 3
     north = world.server.structure_service.add_wall(
         actor, preset_id="solid", direction="north"
     )
-    north.doors.append(WallDoor(id="other", title="Side room", offset=0, isOpen=True))
+    north.doors.append(
+        WallDoor(id="other", title="Side room", offset=0, z=0, isOpen=True)
+    )
     add_item(world, actor, 3)
     actor.x = 2
     discover(world, actor)
@@ -169,8 +171,8 @@ async def test_diagonal_crossing_preserves_a_different_door_on_the_same_wall(
     )
     wall.doors.extend(
         [
-            WallDoor(id="crossed", title="Crossed door", offset=0, isOpen=True),
-            WallDoor(id="neighbor", title="Neighbor door", offset=1, isOpen=True),
+            WallDoor(id="crossed", title="Crossed door", offset=0, z=0, isOpen=True),
+            WallDoor(id="neighbor", title="Neighbor door", offset=1, z=0, isOpen=True),
         ]
     )
     discover(world, actor)
@@ -215,7 +217,7 @@ async def test_long_height_changing_climb_suppresses_its_crossed_landing_door(
     actor = world.join("Climber", x=12, y=2, z=4)
     wall = server.structure_service.add_wall(actor, preset_id="solid", direction="west")
     wall.doors.append(
-        WallDoor(id="upper-door", title="Upper door", offset=0, isOpen=True)
+        WallDoor(id="upper-door", title="Upper door", offset=0, z=4, isOpen=True)
     )
     server.incline_service.add(
         dict(

@@ -24,7 +24,6 @@ def service(tmp_path: Path) -> StructureService:
                 "movementBlocked": True,
                 "soundTransmission": 0.0,
                 "occlusionLowpassHz": 800,
-                "height": 40,
                 "contactSound": "/sounds/wall.ogg",
             },
             "curtain": {
@@ -32,7 +31,6 @@ def service(tmp_path: Path) -> StructureService:
                 "movementBlocked": False,
                 "soundTransmission": 0.5,
                 "occlusionLowpassHz": 2200,
-                "height": 40,
                 "contactSound": "/sounds/wall.ogg",
             },
         },

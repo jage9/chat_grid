@@ -54,12 +54,13 @@ def test_list_entries_are_transient_in_service_dumps(tmp_path) -> None:
     )
     wall = WallStructure(
         id="wall",
-        floorZ=0,
+        startZ=0,
+        endZ=0,
         startX=0,
         startY=0,
         orientation="horizontal",
         length=1,
-        doors=[WallDoor(id="door", offset=0)],
+        doors=[WallDoor(id="door", offset=0, z=0)],
     )
     ambiance = AmbianceRegion(
         id="ambiance",

@@ -438,10 +438,10 @@ describe('elevator landing doors', () => {
     test.state.player.applyPosition({ ...test.state.player.snapshot, y: 1 });
     test.state.player.occupyElevator('car');
     const wall: WallStructure = {
-      id: 'wall', title: 'Wall', floorZ: 0, orientation: 'horizontal', startX: 0, startY: 2, length: 3,
-      movementBlocked: true, soundTransmission: 0, occlusionLowpassHz: 500, height: 40, preset: 'brick', contactSound: '',
+      id: 'wall', title: 'Wall', startZ: 0, endZ: 0, orientation: 'horizontal', startX: 0, startY: 2, length: 3,
+      movementBlocked: true, soundTransmission: 0, occlusionLowpassHz: 500, preset: 'brick', contactSound: '',
       doors: [{
-        id: 'door', title: 'Door', offset: 1, revision: 1, hasPin: false, isLocked: false, isOpen: false,
+        id: 'door', title: 'Door', offset: 1, z: 0, revision: 1, hasPin: false, isLocked: false, isOpen: false,
         unlockMode: 'none', keypadSides: 'both', pinRequiredFor: 'unlock', unlockTimeoutSeconds: 10,
       }],
     };

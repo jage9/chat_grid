@@ -95,7 +95,7 @@ async def action(
 
 async def add(door_world, **values):
     world, owner, _, wall_id = door_world
-    result = await action(world, owner, wall_id, "add", offset=0)
+    result = await action(world, owner, wall_id, "add", offset=0, z=0)
     assert result.ok
     door_id = result.doorId
     if values:
@@ -606,7 +606,7 @@ async def test_failures_are_bounded_and_pin_is_private(door_world, caplog):
 async def test_multiple_doors_resize_rotate_and_restored_wall_edge(door_world):
     world, owner, _, wall_id = door_world
     first = await add(door_world)
-    second = (await action(world, owner, wall_id, "add", offset=2)).doorId
+    second = (await action(world, owner, wall_id, "add", offset=2, z=0)).doorId
     service = world.server.structure_service
     with pytest.raises(StructureError):
         service.resize_wall(wall_id, endpoint="start", delta=1)
@@ -621,12 +621,33 @@ async def test_multiple_doors_resize_rotate_and_restored_wall_edge(door_world):
 
 
 @pytest.mark.asyncio
+async def test_moving_or_rotating_a_wall_invalidates_open_door_confirmations(
+    door_world,
+):
+    world, owner, _, wall_id = door_world
+    door_id = await add(door_world)
+    service = world.server.structure_service
+    for move in (
+        lambda: service.slide_wall(wall_id, delta=1),
+        lambda: service.rotate_wall(wall_id, orientation="vertical"),
+    ):
+        opened = service.structures[wall_id].doors[0].revision
+        move()
+        stale = await action(
+            world, owner, wall_id, "remove", doorId=door_id, revision=opened
+        )
+        assert not stale.ok and stale.message == "Door changed. Review and retry."
+        assert [d.id for d in service.structures[wall_id].doors] == [door_id]
+    assert (await action(world, owner, wall_id, "remove", doorId=door_id)).ok
+
+
+@pytest.mark.asyncio
 async def test_creation_permissions_clearing_pin_and_invalid_placement(door_world):
     world, owner, guest, wall_id = door_world
-    assert not (await action(world, guest, wall_id, "add", offset=0)).ok
-    assert not (await action(world, owner, wall_id, "add", offset=3)).ok
+    assert not (await action(world, guest, wall_id, "add", offset=0, z=0)).ok
+    assert not (await action(world, owner, wall_id, "add", offset=3, z=0)).ok
     door_id = await add(door_world, pin="0042", unlockTimeoutSeconds=20)
-    assert not (await action(world, owner, wall_id, "add", offset=0)).ok
+    assert not (await action(world, owner, wall_id, "add", offset=0, z=0)).ok
     await action(world, owner, wall_id, "lock", doorId=door_id)
     await action(world, owner, wall_id, "update", doorId=door_id, pin="")
     current = door(world, wall_id, door_id)

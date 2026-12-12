@@ -129,7 +129,7 @@ async def test_wall_door_and_removal_reconcile_both_subscription_directions(
     assert latest(world, listener).allowedListenerIds == []
     assert latest(world, source).sources == []
 
-    door = WallDoor(id="door", title="Door", offset=0, isOpen=True)
+    door = WallDoor(id="door", title="Door", offset=0, z=0, isOpen=True)
     wall.doors.append(door)
     await world.server._publish_door_wall(wall)
     assert [entry.id for entry in latest(world, listener).sources] == ["source"]

@@ -1380,7 +1380,9 @@ function gameLoop(): void {
   mobileControls?.sync();
   if (!state.session.running) return;
   handleMovement();
-  renderer.draw(state, activeTeleport ? { ...state.player.snapshot, ...currentListener() } : state.player.snapshot);
+  const player = activeTeleport ? { ...state.player.snapshot, ...currentListener() } : state.player.snapshot;
+  // Keep the floor map aligned to the occupied cell, but slice walls at the exact climb height.
+  renderer.draw(state, player, activeTeleport ? player.z : worldAcousticStore.listenerPosition?.z);
   requestAnimationFrame(gameLoop);
 }
 

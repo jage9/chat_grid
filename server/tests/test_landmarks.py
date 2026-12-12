@@ -27,7 +27,8 @@ def test_distance_is_to_the_nearest_point_of_the_geometry():
     wall = WallStructure(
         id="w",
         title="Wall",
-        floorZ=40,
+        startZ=40,
+        endZ=40,
         startX=5,
         startY=5,
         orientation="vertical",
@@ -169,12 +170,13 @@ async def test_landmarks_offer_server_owned_edit_actions_by_current_permission(w
     world.server.structure_service.structures["lobby"] = WallStructure(
         id="lobby",
         title="Lobby wall",
-        floorZ=0,
+        startZ=0,
+        endZ=0,
         startX=0,
         startY=8,
         orientation="horizontal",
         length=4,
-        doors=[WallDoor(id="front", offset=1, title="Front door")],
+        doors=[WallDoor(id="front", offset=1, z=0, title="Front door")],
     )
 
     async def rows(person):
@@ -215,12 +217,13 @@ async def test_a_door_is_its_own_landmark_at_its_wall_edge_with_its_wall_as_pare
     structures.structures["lobby"] = WallStructure(
         id="lobby",
         title="Lobby wall",
-        floorZ=0,
+        startZ=0,
+        endZ=0,
         startX=0,
         startY=8,
         orientation="horizontal",
         length=12,
-        doors=[WallDoor(id="front", offset=10, title="Front door")],
+        doors=[WallDoor(id="front", offset=10, z=0, title="Front door")],
     )
     walker = world.join("Walker", x=10, y=7, z=0)
     await world.server._handle_message(
