@@ -68,6 +68,7 @@ from .items import (
     ItemPlaybackActionPacket,
     ItemSecondaryUsePacket,
     ItemSessionExitPacket,
+    ItemTemplatePacket,
     ItemTransferPacket,
     ItemTransferTargetsPacket,
     ItemUpdatePacket,
@@ -124,6 +125,7 @@ ClientPacket = (
     | PingPacket
     | ItemAddPacket
     | ItemDuplicatePacket
+    | ItemTemplatePacket
     | ItemActionsPacket
     | ItemPickupPacket
     | ItemDropPacket

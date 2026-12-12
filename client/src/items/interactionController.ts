@@ -246,12 +246,9 @@ export function createInteractionController(deps: Deps) {
       if (!pending) send(selected.adjust, operation, 'adjust');
       return true;
     }
-    const previous = navigation().selectedId;
     const control = navigation().handle(input.code, input.key, view.rows, { label: row => row.label, updateStatus: deps.status, blip: deps.blip,
+      onUnavailable: () => { deps.status('This action is no longer available.'); deps.cancel(); },
       tooltip: row => row.field ? describePropertyHelp(row.label, { ...row.field, range: row.field.range ? { ...row.field.range, step: row.field.range.step ?? undefined } : undefined, tooltip: row.tooltip || undefined }, true, row.field.value) : row.tooltip });
-    if (control.type === 'select' && previous && !view.rows.some(row => row.id === previous)) {
-      deps.status('This action is no longer available.'); deps.cancel(); return true;
-    }
     const chosen = view.rows[navigation().index];
     if (control.type === 'select' && chosen?.sound && deps.openSoundPicker) chooseSound(chosen);
     else if (control.type === 'select' && chosen)

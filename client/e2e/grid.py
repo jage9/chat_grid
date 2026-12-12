@@ -51,6 +51,9 @@ def main() -> None:
     server.auth_service.bootstrap_admin("tester", password)
     # A second admin lets one session change state under another's open editor.
     server.auth_service.register("helper", password, role="admin")
+    # A creator who cannot edit new items still has the Add item command.
+    server.auth_service.create_role("maker")
+    server.auth_service.set_role_permission("maker", "item.create", True)
     asyncio.run(server.start())
 
 

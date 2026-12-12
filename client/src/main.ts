@@ -60,6 +60,8 @@ import { createOptionSelector } from './input/optionSelector';
 import { createSoundLibraryController } from './input/soundLibraryController';
 import { createSoundCatalog } from './state/soundCatalog';
 import { createConfirmationController } from './input/confirmationController';
+import { createItemTemplateController } from './items/itemTemplateController';
+import { copyToClipboard } from './input/clipboardCopy';
 import { formatSteppedNumber } from './input/numeric';
 import { adjustPropertyValue, announcePropertyValue } from './input/propertyControls';
 import { type IncomingMessage, type MovementPolicy, type OutgoingMessage, type TextCommand } from './network/protocol';
@@ -784,6 +786,18 @@ const confirmationController = createConfirmationController({
   blip: () => audio.sfxUiBlip(),
   cancel: () => audio.sfxUiCancel(),
 });
+const itemTemplates = createItemTemplateController({
+  ...localTextEditor,
+  send: packet => signaling.send(packet),
+  confirm: request => confirmationController.open(request),
+  closeConfirmation: request => confirmationController.close(request),
+  status: updateStatus,
+  cue: ok => { if (ok) audio.sfxUiConfirm(); else audio.sfxUiCancel(); },
+  record: message => { pushChatMessage(message); audio.sfxUiConfirm(); },
+  touchControls: () => dom.mobileControlsEnabled.checked,
+  copy: copyToClipboard,
+  importOffer: () => state.session.itemTemplateImport,
+});
 const doorControls = createDoorControls({
   sendBuilder: (packet) => signaling.send(packet),
   getFields: () => state.session.builderCatalog.door ?? [],
@@ -1279,7 +1293,7 @@ function secondaryUseItem(item: WorldItem): void {
 /** Applies pasted text into whichever mode currently owns the shared text edit buffer. */
 function pasteIntoActiveTextInput(raw: string): boolean {
   const entry = getActiveTextEntry();
-  if (!entry || entry.secret) {
+  if (!entry || entry.secret || entry.readOnly) {
     return false;
   }
   const result = applyPastedText(raw, ui.nicknameInput, ui.cursorPos, entry.maxLength, ui.replaceTextOnNextType);
@@ -1671,6 +1685,7 @@ function disconnect(terminalReason?: string): void {
   if (wasConnected) void audio.playSample(SYSTEM_SOUND_URLS.logout, 1);
   pendingEscapeDisconnect = false;
   microphoneGain.reset(false);
+  itemTemplates.reset();
   stopTeleportLoopAudio();
   activeTeleport = null;
   itemInteractionController.reset();
@@ -1807,6 +1822,7 @@ const onAppMessage = createOnMessageHandler({
   handleContextAction: contextActionRequests.handle,
   handleCommandMenu: mainCommandMenu.result,
   handleCommandText: commandText.result,
+  handleItemTemplate: itemTemplates.result,
   handleDoorResult: doorControls.result,
   handleCheckpointResult: (message) => worldBuilderController.handleCheckpointResult(message),
   handlePeerTeleport: () => {},
@@ -1838,6 +1854,7 @@ const onAppMessage = createOnMessageHandler({
     ambianceRuntime.cleanup();
     itemBehaviorRegistry.resetWorld();
     itemInteractionController.reset();
+    itemTemplates.reset();
     ui.resetNavigation();
     movementInput.reset();
     state.player.occupyElevator(null);
@@ -2119,14 +2136,18 @@ function speakUsersCommand(): void {
   worldReadouts.request('people', result => { updateStatus(result.text); audio.sfxUiBlip(); });
 }
 
-/** Base item types, then the grid's presets built from them. */
-function addItemRows(): Array<{ id: string; label: string; tooltip?: string; itemType: string; preset?: string }> {
+type AddItemRow = { id: string; label: string; tooltip?: string } & ({ itemType: string; preset?: string } | { importTemplate: true });
+
+/** Base item types, the grid's presets built from them, then importing a template. */
+function addItemRows(): AddItemRow[] {
+  const importOffer = state.session.itemTemplateImport;
   return [
     ...getItemTypeSequence().map(type => ({ id: type, label: itemTypeLabel(type), tooltip: getItemTypeTooltip(type), itemType: type })),
     ...getItemPresets().map(preset => ({
       id: `preset:${preset.id}`, label: `${preset.label}, preset`, itemType: preset.type, preset: preset.id,
       tooltip: `${preset.tooltip} Built from ${itemTypeLabel(preset.type)}.`,
     })),
+    ...(importOffer ? [{ id: 'template:import', label: importOffer.label, tooltip: importOffer.tooltip, importTemplate: true as const }] : []),
   ];
 }
 
@@ -2340,6 +2361,7 @@ const itemClientAdapters = new Map<string, (item: WorldItem, action: ItemAction)
   ['pickup', item => { signaling.send({ type: 'item_pickup', itemId: item.id }); }],
   ['drop', item => { signaling.send({ type: 'item_drop', itemId: item.id }); }],
   ['named_action', (item, action) => runNamedAction(item.id, action.id, action.expectedRevision)],
+  ['export_template', item => itemTemplates.exportItem(item.id)],
   ['playback', (item, action) => {
     const packet = playlistAction(action.id, item.id, action.expectedRevision);
     if (!packet) return false;
@@ -2792,9 +2814,10 @@ function handleAddItemModeInput(code: string, key: string): void {
     helpBlip: () => audio.sfxUiBlip(),
   });
   if (control.type === 'select') {
-    const { itemType, preset } = rows[addItemNavigation.index];
-    signaling.send({ type: 'item_add', itemType, ...(preset ? { preset } : {}) });
+    const row = rows[addItemNavigation.index];
     ui.mode = 'normal';
+    if ('importTemplate' in row) itemTemplates.openImport();
+    else signaling.send({ type: 'item_add', itemType: row.itemType, ...(row.preset ? { preset: row.preset } : {}) });
     return;
   }
   if (control.type === 'cancel') {
@@ -2921,6 +2944,7 @@ function handleModeInput(input: ModeInput): void {
       nickname: commandCompose.handle,
       chat: commandCompose.handle,
       micGainEdit: microphoneGain.handle,
+      itemTemplateText: itemTemplates.handle,
       commandPalette: ({ code: currentCode, key: currentKey }) => handleCommandPaletteModeInput(currentCode, currentKey),
       effectSelect: ({ code, key, shiftKey, ctrlKey, altKey }) => effectEditor.key(code, key, shiftKey, ctrlKey, altKey),
       soundLibrary: ({ code, key, shiftKey, ctrlKey }) => soundLibrary.key(code, key, shiftKey, ctrlKey, ui.keysPressed[code] === true),
@@ -3011,6 +3035,7 @@ function getActiveTextEntry(): MobileTextEntry | null {
   if (ui.mode === 'soundLibrary') return soundLibrary.getTextEntry();
   if (ui.mode === 'chat' || ui.mode === 'nickname') return commandCompose.getTextEntry();
   if (ui.mode === 'micGainEdit') return microphoneGain.getTextEntry();
+  if (ui.mode === 'itemTemplateText') return itemTemplates.getTextEntry();
   if (ui.mode === 'itemPropertyEdit') {
     return itemPropertyEditor.getTextEntry();
   }

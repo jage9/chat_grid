@@ -1,3 +1,4 @@
+import { copyToClipboard } from './clipboardCopy';
 import type { MobileTextEntry } from './mobileController';
 import type { GameMode, InterfaceState } from '../state/interfaceState';
 import { CLIMBING_KEYS, WALKING_LETTERS } from './movement';
@@ -13,7 +14,7 @@ type KeyboardControllerDeps = {
   };
   ui: InterfaceState;
   isRunning: () => boolean;
-  getTextEntry: () => Pick<MobileTextEntry, 'secret'> | null;
+  getTextEntry: () => Pick<MobileTextEntry, 'secret' | 'readOnly'> | null;
   closeSettings: () => void;
   hasBlockedArrowTeleport: (code: string, shiftKey: boolean) => boolean;
   handleModeInput: (input: ModeInput) => void;
@@ -43,6 +44,13 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
     () => deps.isRunning() && deps.canOpenCommandPaletteInMode(deps.ui.mode),
     deps.onPointerContextMenu,
   );
+
+  async function copyText(): Promise<void> {
+    const { mode, nicknameInput } = deps.ui;
+    internalClipboardText = nicknameInput;
+    const message = await copyToClipboard(nicknameInput);
+    if (deps.ui.mode === mode && deps.ui.nicknameInput === nicknameInput) deps.updateStatus(message);
+  }
 
   function isTypingKey(code: string): boolean {
     return code.startsWith('Key') || code === 'Space' || code === 'Quote';
@@ -170,13 +178,11 @@ export function setupKeyboardInputHandlers(deps: KeyboardControllerDeps): void {
         return;
       }
       if (code === 'KeyC') {
-        const text = deps.ui.nicknameInput;
-        internalClipboardText = text;
-        void navigator.clipboard?.writeText(text).catch(() => undefined);
-        deps.updateStatus('copied');
+        void copyText();
         return;
       }
       if (code === 'KeyX') {
+        if (textEntry.readOnly) return;
         const text = deps.ui.nicknameInput;
         internalClipboardText = text;
         void navigator.clipboard?.writeText(text).catch(() => undefined);
