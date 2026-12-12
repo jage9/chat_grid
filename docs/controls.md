@@ -8,6 +8,18 @@ This document is the authoritative keymap for the client.
 - In the browser, `Alt+S` moves focus to the Settings button. Press `Enter` to open it.
 - Close an open dialog to use either shortcut.
 
+## Announcement output
+
+Open **Settings** before or after connecting. **Announcement output** defaults to **Screen reader** on every device. Choose **Built-in speech** to hear game announcements through the browser's voice. Your choices are saved in this browser.
+
+- Choose a **Speech voice** or leave it on **Browser default**. If a saved voice is missing, the browser uses its default until that voice returns. Select **Browser default** to keep using it.
+- Adjust **Speech rate** and **Speech pitch** from 0 to 100 percent. Both start at 50 percent, the normal setting.
+- Adjust **Speech volume** from 5 to 100 percent. This affects only the browser's speech.
+
+The sliders move in steps of 5 percentage points. Built-in speech reads a speech control's name and value on focus, then just the value as you adjust it.
+
+If voices are unavailable or the browser refuses speech, announcements go to the screen reader. Settings shows the saved choice and explains the fallback. Built-in speech resumes when voices load. After a speech failure, switch to **Screen reader** and back or reload to retry. Leave **Screen reader** selected to keep using it.
+
 ## Property editors
 
 In property editors, moving to a setting reads its name and current value. Adjusting the selected setting reads only the new value. For example, stepping a door's unlock timeout from 10 to 11 seconds reads “11 seconds.” Validation errors still explain what needs to change.

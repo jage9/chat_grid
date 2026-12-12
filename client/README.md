@@ -49,6 +49,7 @@ What the suite checks:
 
 - `audio-tails.spec.ts` runs every case on `/tests/audio-tails.html` in an `OfflineAudioContext`: delay, echo and reverb tails, cancellation, layer and disconnect cleanup, stereo position and overlapping playback. A failure names the case and prints its measured levels.
 - `session.spec.ts` covers settings focus, one chat message for a held Enter, category review for public/private/system and item messages, disconnect and reconnect, and touch controls that share commands and layer preferences with the keyboard.
+- `speech.spec.ts` changes announcement output and voice settings, reloads the page, and checks incoming chat and message review against a fake browser synthesizer and the screen reader live regions.
 - `editor.spec.ts` opens the start-square editor, lets a second admin change settings, and checks the stale save is refused, the retry is announced once, and a demotion closes the menu.
 - `world.spec.ts` covers movement, item discovery, an emitting item through layer toggles and deletion, position after reconnect, and repeated movement, overlapping sounds and reconnects ending with no audio still playing.
 

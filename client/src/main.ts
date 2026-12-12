@@ -41,6 +41,7 @@ import { createMainCommandMenu, runGridCommand, type MainPaletteCommand } from '
 import { createCommandText } from './input/commandText';
 import { createCommandComposeController } from './input/commandComposeController';
 import { createDeviceSettingsDialog } from './input/deviceSettingsDialog';
+import { createSpeechSettingsControls } from './input/speechSettingsControls';
 import { createMicrophoneGainEditor } from './input/microphoneGainEditor';
 import { climbCommand, resolveGlobalCommand, resolveMainModeCommand, type MainModeCommand } from './input/mainCommandRouter';
 import { dispatchModeInput } from './input/modeDispatcher';
@@ -262,7 +263,13 @@ const dom: Dom = {
   mobileTextSubmit: requiredById('mobileTextSubmit'),
   mobileTextCancel: requiredById('mobileTextCancel'),
 };
-const announcements = createAnnouncements({ status: dom.status, history: dom.chatLog });
+const settings = new SettingsStore();
+const announcements = createAnnouncements({ status: dom.status, history: dom.chatLog, storage: settings.speech });
+createSpeechSettingsControls({
+  container: requiredById('speechSettings'),
+  speech: announcements.speechSettings,
+  blip: () => audio.sfxUiBlip(),
+});
 
 type ChangelogSection = {
   date: string;
@@ -336,7 +343,6 @@ const renderer = new CanvasRenderer(dom.canvas);
 const spatialUpdates = createSpatialUpdates(updateSpatialAudio);
 state.world.subscribe(() => { if (state.session.running) spatialUpdates.request(); });
 const audio = new AudioEngine(spatialUpdates.request);
-const settings = new SettingsStore();
 const voiceMutes = new VoiceMutePreferences(settings);
 let worldGridSize = GRID_SIZE;
 let movementTickMs = MOVE_COOLDOWN_MS;
@@ -1113,7 +1119,6 @@ function handleSignalingStatus(message: string): void {
     return;
   }
   if (message === 'Disconnected.' && state.session.running && !reconnectInFlight) {
-    reportConnectionStatus('Disconnected from server. Reconnecting...');
     void reconnectAfterSocketClose();
     return;
   }
@@ -1471,15 +1476,12 @@ async function reconnectAfterSocketClose(): Promise<void> {
 async function reconnectWithRetry(reason: 'heartbeat' | 'socketClose'): Promise<void> {
   if (reconnectInFlight || !state.session.running) return;
   doorControls.close();
-  // Tear down the interrupted session before starting a cancellable retry sequence.
-  disconnect();
+  // Announce the retry after disconnect clears speech from the old session.
+  disconnect(reason === 'heartbeat' ? 'Connection stale. Reconnecting...' : 'Disconnected from server. Reconnecting...');
   const controller = new AbortController();
   reconnectAbort = controller;
   reconnectInFlight = true;
   dom.disconnectButton.classList.remove('hidden');
-  if (reason === 'heartbeat') {
-    pushChatMessage('Connection stale. Reconnecting...');
-  }
   try {
     const connected = await runReconnectAttempts({
       signal: controller.signal,
@@ -1607,6 +1609,7 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
 /** Performs end-to-end connect flow: validation, media setup, then signaling connection. */
 async function connect(): Promise<void> {
   if (state.session.running) return;
+  announcements.speechSettings.prime();
   void audio.ensureContext().catch(() => undefined);
   doorControls.close();
   cancelReconnect();
@@ -1661,6 +1664,7 @@ function disconnect(terminalReason?: string): void {
   connectionAbort?.abort();
   connectionAbort = null;
   stopHeartbeat();
+  announcements.stopSpeech();
   runDisconnectFlow(getConnectionFlowDeps(), terminalReason);
   if (wasConnected) void audio.playSample(SYSTEM_SOUND_URLS.logout, 1);
   pendingEscapeDisconnect = false;
@@ -3178,7 +3182,7 @@ setupDomUiHandlers({
   updateConnectAvailability,
   connect,
   disconnect,
-  openSettings: () => { commandText.cancel(); deviceSettings.open(); },
+  openSettings: () => { commandText.cancel(); announcements.speechSettings.refreshVoices(); deviceSettings.open(); },
   closeSettings: deviceSettings.close,
   updateStatus,
   getGridName: () => activeGridName,

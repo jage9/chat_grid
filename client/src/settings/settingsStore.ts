@@ -1,6 +1,8 @@
 import type { SpatialMode } from '../audio/spatial';
 import type { AudioLayerState } from '../types/audio';
 
+import { createStorage } from 'audiogame-utils/storage';
+
 import { resolveEffectChain, type EffectStage } from '../audio/effects';
 
 const EFFECT_CHAIN_KEY = 'chatGridVoiceEffects';
@@ -33,6 +35,9 @@ type AudioDevicePreferences = {
  * Wraps localStorage reads/writes for client user settings.
  */
 export class SettingsStore {
+  /** Announcement output, voice, rate, pitch and volume preferences, read and written by audiogame-utils speech. */
+  readonly speech = createStorage('chgrid-announcements');
+
   loadVoiceMutes(scope: string): string[] {
     try {
       const parsed: unknown = JSON.parse(localStorage.getItem(VOICE_MUTES_STORAGE_KEY) || '{}');
