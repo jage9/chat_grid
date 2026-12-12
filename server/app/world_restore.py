@@ -106,7 +106,11 @@ async def reconcile_world_restore(
         await server.item_runtime.shutdown()
         await stopped
         corrected = []
-        for client in server.clients.values():
+        # Pending logins receive the restore after their first snapshot. Correct
+        # their square before binding inventory to a platform that may be gone.
+        for client in (server.clients | server.delivery.pending_admissions).values():
+            if client.revoked:
+                continue
             prior = (client.x, client.y, client.z, client.elevator_id)
             was_enclosed = client.acoustic_enclosure_zone_id is not None
             client.elevator_id = None
@@ -138,9 +142,10 @@ async def reconcile_world_restore(
                 server._persist_client_position(client, force=True)
             if position_changed or client.id in previous_riders or was_enclosed:
                 corrected.append(client)
-        # The checkpoint's held items return to their accounts' connected clients.
-        for client in server.clients.values():
             server.item_runtime.bind_inventory(client)
+        # Recover missing holders before publishing the public world.
+        if server.item_runtime.recover_orphaned():
+            server._request_state_save()
         await server.runtime_events.seed_restore()
         await server.delivery.broadcast(
             WorldRestoredPacket(
@@ -150,7 +155,8 @@ async def reconcile_world_restore(
             )
         )
         for client in corrected:
-            await server.delivery.broadcast(client_position_packet(client))
+            if server.clients.get(client.websocket) is client:
+                await server.delivery.broadcast(client_position_packet(client))
         reconciled = True
     finally:
         # Both stops cancel synchronously. Drain their joins even when item

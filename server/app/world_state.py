@@ -475,9 +475,8 @@ class WorldStateStore:
                 geometry.restore_state(normalized["platforms"])
                 staged_items = ItemService(geometry=geometry)
                 staged_items.restore_state(normalized.get("items", []))
-                for item in staged_items.all_items():
-                    if item.parentItemId is not None:
-                        continue  # Contained items have no physical placement.
+                # Contained and stowed items occupy no platform cells.
+                for item in staged_items.items.values():
                     if get_item_type_handler(item.type).hydrate_placement is not None:
                         # The package validated its placement against the staged platforms.
                         continue

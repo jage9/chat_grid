@@ -92,13 +92,15 @@ def list_item_point(
     return (*cell, elevation) if cell is not None else None
 
 
-def validate_item_bounds(item: WorldItem) -> None:
-    """Reject reversed, excessive or unsupported variable bounds."""
+def validate_item_bounds(item: WorldItem, *, stowed: bool = False) -> None:
+    """Check dimensions even when a held item's footprint overhangs the grid."""
 
     starts = (item.x, item.y, item.z)
     ends = item_bounds(item)[3:]
     for start, end in zip(starts, ends):
-        if abs(start) > COORDINATE_LIMIT or abs(end) > COORDINATE_LIMIT:
+        if abs(start) > COORDINATE_LIMIT or (
+            not stowed and abs(end) > COORDINATE_LIMIT
+        ):
             raise ValueError("Item coordinates must be between -1000000 and 1000000.")
         if end < start:
             raise ValueError(

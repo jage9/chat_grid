@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 from pydantic import ValidationError
 
 from ..auth_service import AuthError, AuthService
 from ..client import ClientConnection
 from ..delivery import Delivery
+from ..item_catalog import ITEM_TYPE_LABELS
 from ..packet_handlers import PacketHandlers
 from ..protocol_models.administration import (
     AdminActionResultPacket,
+    AdminChoiceMenu,
     AdminRoleActions,
     AdminRoleEditorAction,
     AdminRoleNameField,
@@ -48,8 +51,20 @@ from ..ui_metadata import (
     account_deletion,
 )
 from ..names import ROLE_NAME_MAX_LENGTH, ROLE_NAME_MIN_LENGTH
+from ..protocol_models.items import WorldItem
+
+if TYPE_CHECKING:
+    from ..item_runtime import ItemRuntime
 
 LOGGER = logging.getLogger("chgrid.server")
+
+# Each Recover stowed items step and the exact data its offer carries.
+RECOVERY_STEPS: dict[str, set[str]] = {
+    "admin.recover.holder": {"holderId"},
+    "admin.recover.item": {"holderId", "itemId"},
+    "admin.recover.place": {"holderId", "itemId"},
+    "admin.recover.return": {"holderId", "itemId"},
+}
 
 
 class CorrelatedRequest(Protocol):
@@ -69,6 +84,7 @@ class AdministrationServices:
     has_permission: Callable[[ClientConnection, str], bool]
     sync_permissions: Callable[[list[str]], Awaitable[None]]
     revoke_connections: Callable[[str, str], Awaitable[None]]
+    items: ItemRuntime
 
 
 class AdministrationDomain:
@@ -238,6 +254,7 @@ class AdministrationDomain:
         message: str,
         permission_value: RolePermissionValue | None = None,
         request_id: str | None = None,
+        menu: AdminChoiceMenu | None = None,
     ) -> None:
         """Send one structured admin action result packet to caller."""
 
@@ -250,6 +267,7 @@ class AdministrationDomain:
                 message=message,
                 permissionValue=permission_value,
                 requestId=request_id,
+                menu=menu,
             ),
         )
 
@@ -299,6 +317,8 @@ class AdministrationDomain:
                     client,
                     AdminRolesListPacket(type="admin_roles_list", requestId=request_id),
                 )
+            elif root_id == "recover_items":
+                await self._recover(client, None, data, request_id)
             else:
                 operation_by_id: dict[
                     str, Literal["set_role", "ban", "unban", "delete_account"] | None
@@ -321,6 +341,9 @@ class AdministrationDomain:
                 )
             return
 
+        if action in RECOVERY_STEPS and set(data) == RECOVERY_STEPS[action]:
+            await self._recover(client, action, data, request_id)
+            return
         if action == "admin.user.roles" and set(data) == {"userId"}:
             await self._roles_list(
                 client,
@@ -906,8 +929,7 @@ class AdministrationDomain:
         if not self.services.has_permission(client, "account.delete.any"):
             await self._deny(client, packet, "user_delete", "Not authorized.")
             return
-        target_id = packet.userId
-        target = self.services.auth.get_user_by_id(target_id)
+        target = self.services.auth.get_user_by_id(packet.userId)
         if target is None:
             await self._deny(
                 client, packet, "user_delete", "This account is no longer available."
@@ -928,8 +950,10 @@ class AdministrationDomain:
         except AuthError as exc:
             await self._deny(client, packet, "user_delete", str(exc))
             return
-        if target_id:
-            await self.services.revoke_connections(target_id, "Account deleted.")
+        await self.services.revoke_connections(target.id, "Account deleted.")
+        # Offline inventory can return now. Bound items return on disconnect.
+        recovered = self.services.items.recover_orphaned(target.id)
+        await self.services.items.publish_recovered(recovered)
         LOGGER.info("user deleted actor=%s target=%s", client.user_id, username)
         await self._send_result(
             client,
@@ -939,3 +963,195 @@ class AdministrationDomain:
             message=f"Deleted account {username}.",
         )
         return
+
+    def _holder_name(self, holder: str) -> str:
+        return (
+            self.services.auth.get_username_by_id(holder) or f"Deleted account {holder}"
+        )
+
+    def _holders_menu(self) -> AdminChoiceMenu | None:
+        """Accounts holding stowed items, by account name."""
+        rows = sorted(
+            (
+                (self._holder_name(holder), holder, len(held))
+                for holder, held in self.services.items.item_service.stowed.items()
+                if held
+            ),
+            key=lambda row: (row[0].casefold(), row[1]),
+        )
+        if not rows:
+            return None
+        return AdminChoiceMenu(
+            title="Stowed items",
+            choices=[
+                ContextActionDescriptor(
+                    id=holder,
+                    label=f"{name}, {count} item{'' if count == 1 else 's'}",
+                    tooltip="List the items this account holds while offline.",
+                    executor=InteractionActionExecutor(
+                        action=InteractionAction(
+                            id="admin.recover.holder", data={"holderId": holder}
+                        ),
+                        pendingMessage="Loading items.",
+                    ),
+                )
+                for name, holder, count in rows
+            ],
+        )
+
+    def _held_menu(self, holder: str) -> AdminChoiceMenu | None:
+        """One account's stowed items by title, owner and quantity; duplicates numbered."""
+        held = self.services.items.item_service.stowed.get(holder)
+        if not held:
+            return None
+        quantity_title = self.services.items.quantity_title
+        labels = [
+            f"{quantity_title(item)} ({ITEM_TYPE_LABELS[item.type]}), owned by {item.createdByName or item.createdBy}"
+            for item in held
+        ]
+        totals, seen = Counter(labels), Counter[str]()
+        choices = []
+        for index in sorted(
+            range(len(held)), key=lambda index: labels[index].casefold()
+        ):
+            label = labels[index]
+            if totals[label] > 1:
+                seen[label] += 1
+                label = f"{label}, {seen[label]} of {totals[label]}"
+            choices.append(
+                ContextActionDescriptor(
+                    id=held[index].id,
+                    label=label,
+                    tooltip="Choose where this item goes.",
+                    executor=InteractionActionExecutor(
+                        action=InteractionAction(
+                            id="admin.recover.item",
+                            data={"holderId": holder, "itemId": held[index].id},
+                        ),
+                        pendingMessage="Loading choices.",
+                    ),
+                )
+            )
+        return AdminChoiceMenu(
+            title=f"Items held by {self._holder_name(holder)}", choices=choices
+        )
+
+    def _destination_menu(
+        self, client: ClientConnection, holder: str, item: WorldItem
+    ) -> AdminChoiceMenu:
+        """Both destinations use the same checks here and on submission."""
+        items = self.services.items
+
+        def destination(
+            step: str, error: str | None, progress: str
+        ) -> ContextActionExecutor:
+            if error:
+                return ClientActionExecutor(
+                    adapter="admin.denial", data={"message": error}
+                )
+            return InteractionActionExecutor(
+                action=InteractionAction(
+                    id=f"admin.recover.{step}",
+                    data={"holderId": holder, "itemId": item.id},
+                ),
+                pendingMessage=progress,
+            )
+
+        return AdminChoiceMenu(
+            title=f"Recover {self.services.items.quantity_title(item)}",
+            choices=[
+                ContextActionDescriptor(
+                    id="place",
+                    label="Place here",
+                    tooltip="Put this item on the square where you stand.",
+                    executor=destination(
+                        "place",
+                        items.recovery_place_error(client, item),
+                        "Placing item.",
+                    ),
+                ),
+                ContextActionDescriptor(
+                    id="return",
+                    label="Return to owner",
+                    tooltip="Put this item in its owner's hands, or keep it for them until they log in.",
+                    executor=destination(
+                        "return",
+                        items.recovery_return_error(holder, item),
+                        "Returning item.",
+                    ),
+                ),
+            ],
+        )
+
+    async def _recover(
+        self,
+        client: ClientConnection,
+        step: str | None,
+        data: dict[str, str],
+        request_id: str | None,
+    ) -> None:
+        """Offer or apply one Recover stowed items step against current inventories.
+
+        Every step rechecks the permission and that the holder still holds the
+        item offline, so a menu opened before a login or another recovery
+        changes nothing.
+        """
+        items = self.services.items
+
+        async def reply(
+            ok: bool, message: str, menu: AdminChoiceMenu | None = None
+        ) -> None:
+            await self._send_result(
+                client,
+                ok=ok,
+                action="item_recover",
+                message=message,
+                menu=menu,
+                request_id=request_id,
+            )
+
+        if not self.services.has_permission(client, "item.recover"):
+            await reply(False, "Not authorized.")
+            return
+        if step is None:
+            menu = self._holders_menu()
+            await reply(True, menu.title if menu else "No stowed items.", menu)
+            return
+        holder = data["holderId"]
+        if step == "admin.recover.holder":
+            menu = self._held_menu(holder)
+            if menu is None:
+                await reply(False, "That account no longer holds stowed items.")
+            else:
+                await reply(True, menu.title, menu)
+            return
+        item = items.item_service.stowed_item(holder, data["itemId"])
+        if item is None:
+            await reply(False, "That item is no longer stowed.")
+            return
+        if step == "admin.recover.item":
+            menu = self._destination_menu(client, holder, item)
+            await reply(True, menu.title, menu)
+            return
+        placing = step == "admin.recover.place"
+        if error := (
+            items.recovery_place_error(client, item)
+            if placing
+            else items.recovery_return_error(holder, item)
+        ):
+            await reply(False, error)
+            return
+        # Checked and applied before the first await, so nothing changes in between.
+        message = await (
+            items.place_stowed(client, holder, item)
+            if placing
+            else items.return_stowed(client, holder, item)
+        )
+        LOGGER.info(
+            "stowed item recovered actor=%s holder=%s item=%s step=%s",
+            client.user_id,
+            holder,
+            item.id,
+            step,
+        )
+        await reply(True, message)

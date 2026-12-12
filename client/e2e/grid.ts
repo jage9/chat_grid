@@ -18,6 +18,12 @@ export const adminPassword = process.env.CHGRID_E2E_PASSWORD!;
 
 type Packet = { type: string } & Record<string, unknown>;
 
+const spoken = (page: Page) => page.evaluate(() => {
+  const entries = (window as unknown as { spoken?: string[] }).spoken;
+  if (!entries) throw new Error('Call watch(page) before navigating to the grid to record announcements.');
+  return entries;
+});
+
 /**
  * Records speech live-region deliveries and what the page
  * sends to the grid. Both are read from the outside; the app is not modified.
@@ -45,7 +51,7 @@ export async function watch(page: Page) {
     errors,
     sent: (type: string) => sent.filter(packet => packet.type === type),
     received: (type: string) => received.filter(packet => packet.type === type),
-    spoken: () => page.evaluate(() => (window as unknown as { spoken: string[] }).spoken),
+    spoken: () => spoken(page),
   };
 }
 
@@ -95,6 +101,34 @@ export async function trackAudio(page: Page) {
     (window as unknown as { playing(): number }).playing = () => sources.size + [...media].filter(element => !element.paused && !element.srcObject).length;
   });
   return () => page.evaluate(() => (window as unknown as { playing(): number }).playing());
+}
+
+/** Track the clock recording separately from movement and menu sounds. */
+export async function trackEmitterMedia(page: Page) {
+  await page.addInitScript(() => {
+    const elements: HTMLAudioElement[] = [];
+    let seekWrites = 0;
+    const currentTime = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!;
+    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+      configurable: true,
+      get: currentTime.get,
+      set(value: number) { seekWrites += 1; currentTime.set?.call(this, value); },
+    });
+    const NativeAudio = window.Audio;
+    window.Audio = new Proxy(NativeAudio, {
+      construct(target, args: ConstructorParameters<typeof Audio>) {
+        const element = Reflect.construct(target, args) as HTMLAudioElement;
+        elements.push(element);
+        return element;
+      },
+    });
+    (window as unknown as { emitterMedia(): { media: Array<{ src: string; currentTime: number; duration: number; paused: boolean }>; seekWrites: number } }).emitterMedia = () => ({
+      media: elements.filter(element => element.src.includes('/sounds/clock.ogg')).map(element => ({
+        src: element.src, currentTime: element.currentTime, duration: element.duration, paused: element.paused,
+      })), seekWrites,
+    });
+  });
+  return () => page.evaluate(() => (window as unknown as { emitterMedia(): { media: Array<{ src: string; currentTime: number; duration: number; paused: boolean }>; seekWrites: number } }).emitterMedia());
 }
 
 /** Press a first letter until the list reaches `text`; other rows may share the letter. */
@@ -153,6 +187,32 @@ export async function step(page: Page, app: Watched, key: string) {
     await expect.poll(() => placements().length).toBeGreaterThan(before);
     expect(square()).not.toBe(start);
   }).toPass({ timeout: 10_000 });
+}
+
+/** Place an item on a watched page and wait for its new announcement. */
+export async function addItem(page: Page, letter: string, type: string) {
+  const before = (await spoken(page)).length;
+  const placed = new RegExp(`^You placed .+ [(]${type}[)]`);
+  await page.keyboard.press('Shift+A');
+  await expect(status(page)).toContainText('Add item.');
+  await pressUntil(page, letter, `${type}.`);
+  await page.keyboard.press('Enter');
+  // A later chat can already be the newest line when speech is delivered.
+  await expect(page.locator('#chatLog li > span')).toContainText([placed]);
+  await expect.poll(async () => (await spoken(page)).slice(before)).toContainEqual(expect.stringMatching(placed));
+}
+
+/** Pick an item up directly or from the grid’s list of choices. */
+export async function pickUp(page: Page, app: Watched, type: string) {
+  const before = app.sent('item_pickup').length;
+  await page.keyboard.press('Shift+D');
+  // With something already held, Shift+D asks which item.
+  await expect.poll(async () => app.sent('item_pickup').length > before || /^Select/.test(await status(page).innerText())).toBe(true);
+  if (app.sent('item_pickup').length === before) {
+    await pressUntil(page, 'ArrowDown', `Pick up ${type}`);
+    await page.keyboard.press('Enter');
+  }
+  await expect.poll(app.spoken).toContain(`Picked up ${type}.`);
 }
 
 /** Delete the one item on the player's square through its item menu. */

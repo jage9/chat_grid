@@ -157,7 +157,9 @@ async def test_resize_rejection_is_atomic_and_whole_base_must_fit(world):
 async def test_carried_widget_preserves_size_and_stays_held_when_saved_or_disconnected(
     world,
 ):
-    actor = world.join("owner", x=10, y=10)
+    # A real account: items stowed for a missing one rest on the ground instead.
+    account = world.server.auth_service.register("owner", "password99").user
+    actor = world.join("owner", x=10, y=10, user_id=account.id)
     service = world.server.item_service
     item = service.default_item(actor, "widget")
     item.endX, item.endY, item.endZ = 12, 11, 2
@@ -176,7 +178,9 @@ async def test_carried_widget_preserves_size_and_stays_held_when_saved_or_discon
     [held] = restored.stowed[actor.user_id]
     assert item_bounds(held) == (40, 40, 0, 42, 41, 2)
     runtime = world.server.item_runtime
-    await runtime.finish_client_disconnect(runtime.release_carried_items(actor))
+    await runtime.finish_client_disconnect(
+        actor, await runtime.release_carried_items(actor)
+    )
     assert item.id not in service.items and item.carrierId is None
     assert service.stowed[actor.user_id] == [item]
 

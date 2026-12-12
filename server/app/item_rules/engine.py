@@ -140,13 +140,13 @@ class RuleEngine:
 
     # Lifecycle
 
-    async def item_removed(self, item: WorldItem) -> None:
-        """Stop the item's firings and forget its cooldowns."""
+    def item_removed(self, item: WorldItem) -> Awaitable[None]:
+        """Retire firings and cooldowns synchronously, returning the cleanup to join."""
         self._firings.pop(item.id, None)
         self._evaluations.pop(item.id, None)
         for key in [key for key in self._cooldowns if key[0] == item.id]:
             del self._cooldowns[key]
-        await self._work.cancel(item.id)
+        return self._work.cancel(item.id)
 
     async def shutdown(self) -> None:
         """Stop every firing and forget all timing before a world restore."""

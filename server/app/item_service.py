@@ -458,8 +458,7 @@ class ItemService:
         for item in held:
             del self.items[item.id]
             self.resting_positions.pop(item.id, None)
-            item.carrierId = None
-        self.stowed.setdefault(client.user_id or client.id, []).extend(held)
+            self.stow(client.user_id or client.id, item)
         return held
 
     def unstow_items(self, client: ClientConnection) -> list[WorldItem]:
@@ -467,10 +466,71 @@ class ItemService:
 
         held = self.stowed.pop(client.user_id or "", [])
         for item in held:
-            item.carrierId = client.id
-            move_item(item, client.x, client.y, client.z)
-            self.items[item.id] = item
+            self.carry(item, client)
         return held
+
+    def stow(self, holder: str, item: WorldItem) -> None:
+        """Keep a root item, outside the world, for an account until it logs in."""
+
+        item.carrierId = None
+        self.stowed.setdefault(holder, []).append(item)
+
+    def stowed_item(self, holder: str, item_id: str) -> WorldItem | None:
+        """Return one root item an account holds offline, or None."""
+
+        return next(
+            (item for item in self.stowed.get(holder, ()) if item.id == item_id), None
+        )
+
+    def take_stowed(self, holder: str, item: WorldItem) -> None:
+        """Remove one root item from an account's offline inventory."""
+
+        held = self.stowed[holder]
+        held.remove(item)
+        if not held:
+            del self.stowed[holder]
+
+    def carry(self, item: WorldItem, client: ClientConnection) -> None:
+        """Put a root item that is outside the world into a connected client's hands."""
+
+        item.carrierId = client.id
+        move_item(item, client.x, client.y, client.z)
+        self.items[item.id] = item
+
+    def place_stowed(
+        self, holder: str, item: WorldItem, position: tuple[int, int, int]
+    ) -> None:
+        """Move an offline item to a checked position on the grid."""
+
+        self.take_stowed(holder, item)
+        move_item(item, *position)
+        self.items[item.id] = item
+        self.resting_positions[item.id] = position
+
+    def resting_place(
+        self,
+        item: WorldItem,
+        preferred: tuple[int, int, int],
+        fits: Callable[[WorldItem], bool] | None = None,
+    ) -> tuple[int, int, int] | None:
+        """Try the preferred square, then fitting platforms from the lowest floor up."""
+
+        geometry = self.geometry or PlatformService(state_file=None)
+        bounds = item_bounds(item)
+        width, depth = bounds[3] - item.x + 1, bounds[4] - item.y + 1
+        x, y, z = preferred
+        candidate = item.model_copy()
+        if geometry.covers_rectangle(x, y, x + width - 1, y + depth - 1, z):
+            move_item(candidate, *preferred)
+            if fits is None or fits(candidate):
+                return preferred
+        for elevation in sorted(geometry.elevations):
+            position = geometry.find_placement(width, depth, elevation, (x, y))
+            if position is not None:
+                move_item(candidate, *position, elevation)
+                if fits is None or fits(candidate):
+                    return (*position, elevation)
+        return None
 
     def load_state(self) -> None:
         """Restore items with catalog defaults for missing params and global fields."""
@@ -577,7 +637,7 @@ class ItemService:
                     local=validate_local_params(item, definition, persisted.params),
                 )
                 members_by_definition.setdefault(definition_id, {})[item.id] = item
-                validate_item_bounds(item)
+                validate_item_bounds(item, stowed=bool(persisted.holderId))
             elif handler.hydrate is not None:
                 handler.hydrate(
                     item, MappingProxyType(deepcopy(persisted.params)), self.geometry
@@ -595,23 +655,10 @@ class ItemService:
                 handler.hydrate_placement(item, self.geometry)
             elif item.carrierId is not None:
                 item.carrierId = None
-                geometry = self.geometry or PlatformService(state_file=None)
-                bounds = item_bounds(item)
-                width, depth = bounds[3] - item.x + 1, bounds[4] - item.y + 1
-                if not geometry.covers_rectangle(
-                    item.x, item.y, bounds[3], bounds[4], item.z
-                ):
-                    for z in sorted(geometry.elevations):
-                        position = geometry.find_placement(
-                            width, depth, z, (item.x, item.y)
-                        )
-                        if position is not None:
-                            move_item(item, *position, z)
-                            break
-                    else:
-                        raise ValueError(
-                            "Carried item has no supported resting placement."
-                        )
+                position = self.resting_place(item, (item.x, item.y, item.z))
+                if position is None:
+                    raise ValueError("Carried item has no supported resting placement.")
+                move_item(item, *position)
             validate_item_bounds(item)
             loaded[item.id] = item
         self.items = loaded

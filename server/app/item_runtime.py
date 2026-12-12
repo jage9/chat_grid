@@ -193,6 +193,7 @@ class ItemRuntimeHost(Protocol):
     """Server operations required by authoritative item orchestration."""
 
     auth_service: AuthService
+    authenticated_clients: dict[ServerConnection, ClientConnection]
     clients: dict[ServerConnection, ClientConnection]
     delivery: Delivery
     item_service: ItemService
@@ -297,8 +298,15 @@ class ItemRuntime:
         previous_account = host.item_service.carrier_account
 
         def account(carrier_id: str) -> str | None:
-            carrier = self.get_client_by_id(carrier_id)
-            return carrier.user_id if carrier is not None else None
+            # Inventory is bound before admission and can outlive a failed snapshot.
+            return next(
+                (
+                    c.user_id
+                    for c in host.authenticated_clients.values()
+                    if c.id == carrier_id
+                ),
+                None,
+            )
 
         host.item_service.carrier_account = account
 
@@ -578,11 +586,11 @@ class ItemRuntime:
         callback = self._hooks(item.type).acoustic_phase
         return callback(item) if callback is not None else None
 
-    def release_carried_items(self, client: ClientConnection) -> list[WorldItem]:
-        """Stow everything a leaving client carries for its account, without awaiting.
+    async def release_carried_items(self, client: ClientConnection) -> list[WorldItem]:
+        """Stow the inventory and retire its rule timing before yielding.
 
-        Run before the disconnect's first await, so no save or handler sees the
-        items carried by a connection that has left.
+        An admin can recover an item as soon as it is stowed. Cleanup must
+        leave any new rule firings and cooldowns on that item alone.
         """
 
         for kind in self.runtimes:
@@ -596,30 +604,186 @@ class ItemRuntime:
                         kind,
                         client.id,
                     )
-        return self.item_service.stow_carried_items(client)
+        held = self.item_service.stow_carried_items(client)
+        if held:
+            await asyncio.gather(*(self.rules.item_removed(item) for item in held))
+        return held
 
-    async def finish_client_disconnect(self, stowed: list[WorldItem]) -> None:
+    async def finish_client_disconnect(
+        self, client: ClientConnection, stowed: list[WorldItem]
+    ) -> None:
         """Tell everyone the stowed items left with their holder, and schedule a save.
 
         The items' rule timing stops; their variables and resources are kept.
+        When the holder's account was deleted, they rest on the ground instead.
+        An administrator may have already recovered and published an item while
+        the session was closing. Do not publish it again or remove it.
         """
 
-        for item in stowed:
-            await self.rules.item_removed(item)
-            await self.delivery.broadcast(
-                ItemRemovePacket(type="item_remove", itemId=item.id)
-            )
+        recovered = {
+            item.id for item in self.recover_orphaned(client.user_id or client.id)
+        }
         self.request_state_save()
+        for item in stowed:
+            if item.id in recovered:
+                await self.broadcast_item(item)
+            elif item.id not in self.items:
+                await self.delivery.broadcast(
+                    ItemRemovePacket(type="item_remove", itemId=item.id)
+                )
 
-    def bind_inventory(self, client: ClientConnection) -> None:
-        """Put an arriving account's stowed items in its hands, before its snapshot."""
+    def recover_orphaned(self, holder_id: str | None = None) -> list[WorldItem]:
+        """Place missing holders' items on supported ground, trying the grid start first.
 
-        self.item_service.unstow_items(client)
+        Checks the given holder, or every holder. Identity, quantity, contents,
+        links, protection, resources and owner are kept. An item that fits on no
+        supported square stays stowed, listed for administrators to recover.
+        Nothing is published; the caller does that.
+        """
 
-    async def publish_inventory(self, client: ClientConnection) -> None:
-        """Show everyone else what an admitted client carries."""
+        service = self.item_service
+        auth = self.host.auth_service
+        placed: list[WorldItem] = []
+        for holder in list(service.stowed) if holder_id is None else [holder_id]:
+            if (
+                holder not in service.stowed
+                or auth.get_username_by_id(holder) is not None
+            ):
+                continue
+            for item in list(service.stowed[holder]):
+                position = service.resting_place(
+                    item,
+                    self.host.platform_service.spawn(),
+                    self._item_footprint_in_bounds,
+                )
+                if position is None:
+                    LOGGER.warning(
+                        "stowed item has no supported square holder=%s item=%s",
+                        holder,
+                        item.id,
+                    )
+                    continue
+                service.place_stowed(holder, item, position)
+                placed.append(item)
+        return placed
 
-        for item in self.item_service.find_carried_items(client.id):
+    async def publish_recovered(self, items: list[WorldItem]) -> None:
+        """Show items rested by `recover_orphaned` to everyone, and schedule a save."""
+
+        if items:
+            self.request_state_save()
+        for item in items:
+            await self.broadcast_item(item)
+
+    def recovery_place_error(
+        self, client: ClientConnection, item: WorldItem
+    ) -> str | None:
+        """Explain why a stowed item cannot rest on the square where this client stands."""
+
+        if client.elevator_id is not None:
+            return "Leave the elevator to place items."
+        if error := self._placement_error(client):
+            return error
+        if not self.host._is_in_bounds(client.x, client.y):
+            return "Drop position is out of bounds."
+        placed = item.model_copy()
+        move_item(placed, client.x, client.y, client.z)
+        if not self._item_footprint_in_bounds(placed):
+            return "The item footprint does not fit at this position."
+        return None
+
+    async def place_stowed(
+        self, client: ClientConnection, holder: str, item: WorldItem
+    ) -> str:
+        """Rest a checked stowed item on the client's square; return the confirmation."""
+
+        position = (client.x, client.y, client.z)
+        self.item_service.place_stowed(holder, item, position)
+        self.request_state_save()
+        message = f"Placed {self.quantity_title(item)} at {item.x}, {item.y}, {item.z}, {self.floor_name(*position)}."
+        await self.broadcast_item(item)
+        return message
+
+    def _owner_connection(self, owner: str) -> ClientConnection | None:
+        """Include a closing session until disconnect stows its carried items."""
+
+        return next(
+            (
+                client
+                for client in self.host.authenticated_clients.values()
+                if client.user_id == owner
+            ),
+            None,
+        )
+
+    def recovery_return_error(self, holder: str, item: WorldItem) -> str | None:
+        """Explain why a stowed item cannot go to its owner's inventory."""
+
+        owner = self.auth_service.get_username_by_id(item.createdBy)
+        if owner is None:
+            return "The owner's account no longer exists."
+        if item.createdBy == holder:
+            return f"{owner} already owns this item."
+        session = self._owner_connection(item.createdBy)
+        held = len(self.item_service.stowed.get(item.createdBy, ()))
+        if session is not None:
+            held += len(self.item_service.find_carried_items(session.id))
+        if held >= self.host.max_carried_items:
+            return f"{owner} cannot carry any more items."
+        return None
+
+    async def return_stowed(
+        self, client: ClientConnection, holder: str, item: WorldItem
+    ) -> str:
+        """Give a checked stowed item to its owner, or keep it for their next login."""
+
+        owner = item.createdBy
+        name = self.auth_service.get_username_by_id(owner) or owner
+        title = self.quantity_title(item)
+        session = self._owner_connection(owner)
+        self.item_service.take_stowed(holder, item)
+        # Before the first snapshot or after a failed one, the next bind will
+        # pick this up with the rest of the owner's inventory.
+        if (
+            session is None
+            or session.revoked
+            or not (
+                session.world_ready
+                or session.websocket in self.delivery.pending_admissions
+            )
+        ):
+            self.item_service.stow(owner, item)
+        else:
+            self.item_service.carry(item, session)
+        self.request_state_save()
+        if item.carrierId is not None and session is not None:
+            await self.broadcast_item(item)
+            if session is not client:
+                await self.delivery.send(
+                    session,
+                    BroadcastChatMessagePacket(
+                        type="chat_message",
+                        message=f"An administrator returned {title} to your inventory.",
+                        system=True,
+                    ),
+                )
+        return f"Returned {title} to {name}."
+
+    def bind_inventory(self, client: ClientConnection) -> tuple[str, ...]:
+        """Bind the account's inventory and identify the items in this admission."""
+
+        return tuple(item.id for item in self.item_service.unstow_items(client))
+
+    async def publish_inventory(
+        self, client: ClientConnection, inventory_ids: tuple[str, ...]
+    ) -> None:
+        """Publish only what admission bound. Later acquisitions publish themselves."""
+
+        for item_id in inventory_ids:
+            # A restore during the welcome write may have replaced or moved the item.
+            item = self.items.get(item_id)
+            if item is None or item.carrierId != client.id:
+                continue
             await self.delivery.broadcast(
                 ItemUpsertPacket(type="item_upsert", item=self.outbound_item(item)),
                 exclude=client,

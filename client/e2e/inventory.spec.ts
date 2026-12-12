@@ -1,25 +1,5 @@
-import { expect, type Page } from '@playwright/test';
-import { chatLine, deleteItem, login, pressUntil, status, step, watch, type Watched, test } from './grid';
-
-async function addItem(page: Page, letter: string, type: string) {
-  await page.keyboard.press('Shift+A');
-  await expect(status(page)).toContainText('Add item.');
-  await pressUntil(page, letter, `${type}.`);
-  await page.keyboard.press('Enter');
-  await expect(chatLine(page)).toHaveText(new RegExp(`^You placed .+ [(]${type}[)]`));
-}
-
-async function pickUp(page: Page, app: Watched, type: string) {
-  const before = app.sent('item_pickup').length;
-  await page.keyboard.press('Shift+D');
-  // With something already held, Shift+D asks which item.
-  await expect.poll(async () => app.sent('item_pickup').length > before || /^Select/.test(await status(page).innerText())).toBe(true);
-  if (app.sent('item_pickup').length === before) {
-    await pressUntil(page, 'ArrowDown', `Pick up ${type}`);
-    await page.keyboard.press('Enter');
-  }
-  await expect.poll(app.spoken).toContain(`Picked up ${type}.`);
-}
+import { expect } from '@playwright/test';
+import { addItem, chatLine, deleteItem, login, pickUp, pressUntil, status, step, watch, test } from './grid';
 
 test('H lists held items, opens their actions, and Z leaves them out', async ({ browser }) => {
   const page = await browser.newPage();

@@ -79,6 +79,12 @@ ADMIN_MENU_ACTION_DEFINITIONS: tuple[AdminMenuActionDefinition, ...] = (
         "tooltip": "Delete a user account permanently.",
         "permission": "account.delete.any",
     },
+    {
+        "id": "recover_items",
+        "label": "Recover stowed items",
+        "tooltip": "List items held by offline accounts, then place one where you stand or return it to its owner.",
+        "permission": "item.recover",
+    },
 )
 
 ITEM_MANAGEMENT_ACTION_DEFINITIONS: tuple[ItemManagementActionDefinition, ...] = (
@@ -152,11 +158,10 @@ def admin_menu_actions(permissions: set[str]) -> list[ContextActionDescriptor]:
                 action=InteractionAction(
                     id="admin.open", data={"action": action["id"]}
                 ),
-                pendingMessage=(
-                    "Loading roles."
-                    if action["id"] == "manage_roles"
-                    else "Loading users."
-                ),
+                pendingMessage={
+                    "manage_roles": "Loading roles.",
+                    "recover_items": "Loading stowed items.",
+                }.get(action["id"], "Loading users."),
             )
         result.append(
             ContextActionDescriptor(

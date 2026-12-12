@@ -246,6 +246,11 @@ Opening the normal grid command list requests current rows from the server. The 
   - ban user
   - unban user
   - delete account
+  - recover stowed items (`item.recover`, granted only to admins by default)
+- In **Recover stowed items**, choose an offline account by name, then an item. Each entry includes the title, quantity, type and owner. The grid numbers identical entries, such as “1 of 2”. Press `Enter` to choose a destination.
+  - **Place here** puts the item where you stand. Move to a square that supports the whole item before opening Administration. Step off inclines and out of elevators first.
+  - **Return to owner** puts the item in the owner’s inventory. An online owner gets a private notice. An offline owner gets the item on their next login. If the owner already holds the item, has no free slot or no longer has an account, selecting this option explains why the grid can’t return it.
+  - `Escape` goes back one list at a time. After a successful recovery you hear the result and return to **Recover stowed items** in Administration. If the holder has logged in or someone else moved the item, the grid refuses the request.
 - In admin role management:
   - role list includes role user-counts
   - `Enter` on role opens permission toggles

@@ -495,6 +495,9 @@ class SignalingServer:
             start_square=start_square,
         )
         self._apply_grid_settings()
+        # The saved start square can override the configured one.
+        if self.item_runtime.recover_orphaned():
+            self.item_service.save_state()
         self._world_handlers = PacketHandlers()
         settings_domain = GridSettingsDomain(
             GridSettingsServices(
@@ -526,6 +529,7 @@ class SignalingServer:
                 has_permission=self._client_has_permission,
                 sync_permissions=self._sync_permissions_for_user_ids,
                 revoke_connections=self._revoke_user_connections,
+                items=self.item_runtime,
             )
         ).register(self._world_handlers)
         self.chat = ChatDomain(
@@ -611,8 +615,8 @@ class SignalingServer:
                 ),
                 world_snapshot=lambda client: self._welcome_packet(client),
                 bind_inventory=lambda client: self.item_runtime.bind_inventory(client),
-                publish_inventory=lambda client: self.item_runtime.publish_inventory(
-                    client
+                publish_inventory=lambda client, inventory_ids: (
+                    self.item_runtime.publish_inventory(client, inventory_ids)
                 ),
                 expire_doors=lambda: self.door_runtime.expire(),
                 connected=lambda client: self.runtime_events.connected(client),
@@ -1590,7 +1594,7 @@ class SignalingServer:
                     "disconnect elevator landing failed id=%s", disconnected.id
                 )
             try:
-                dropped = self.item_runtime.release_carried_items(disconnected)
+                dropped = await self.item_runtime.release_carried_items(disconnected)
             except Exception:
                 LOGGER.exception(
                     "disconnect carried-item drop failed id=%s", disconnected.id
@@ -1623,7 +1627,7 @@ class SignalingServer:
                 self._last_position_persist_ms_by_user.pop(disconnected.user_id, None)
                 self._last_seen_persist_ms_by_user.pop(disconnected.user_id, None)
             try:
-                await self.item_runtime.finish_client_disconnect(dropped)
+                await self.item_runtime.finish_client_disconnect(disconnected, dropped)
             except Exception:
                 LOGGER.exception(
                     "disconnect carried-item publish failed id=%s", disconnected.id
@@ -1646,6 +1650,14 @@ class SignalingServer:
                 ),
                 exclude=disconnected,
             )
+        elif client.user_id:
+            # Admission binds inventory before sending the first snapshot.
+            # If that write fails or the account is revoked, it never joins the roster.
+            try:
+                if held := await self.item_runtime.release_carried_items(client):
+                    await self.item_runtime.finish_client_disconnect(client, held)
+            except Exception:
+                LOGGER.exception("failed admission inventory cleanup id=%s", client.id)
 
     async def _send_welcome(self, client: ClientConnection) -> None:
         """Send a complete world snapshot and optional voice credentials."""
