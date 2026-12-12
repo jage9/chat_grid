@@ -67,6 +67,21 @@ describe('shared spatial renderer', () => {
     expect(voice.panningModel).toBe('HRTF');
   });
 
+  it('restores stereo only at the cabin even when nearby audio is centered', () => {
+    const ctx = context();
+    configureSpatialAudio(ctx, 'hrtf', 'stereo', 0);
+    const cabin = createSpatialPanner(ctx, 'item');
+    const place = (dz: number) => updateSpatialPanner(cabin, resolveSpatialMix({
+      dx: 0, dy: 0, dz, range: 8, nearFieldDistance: 1, nearFieldCenterPan: true,
+    }));
+    place(0.5);
+    expect(cabin.panningModel).toBe('HRTF');
+    place(0);
+    expect(cabin.panningModel).toBe('equalpower');
+    place(0.5);
+    expect(cabin.panningModel).toBe('HRTF');
+  });
+
   it.each([0, 45, 90, 135, 180, 225, 270, 315])('rotates an east source smoothly for heading %s', (heading) => {
     const ctx = context();
     const panner = createSpatialPanner(ctx);
@@ -103,6 +118,26 @@ describe('shared spatial renderer', () => {
     expect(panner.positionX.value).toBeCloseTo(Math.sin(expectedPan * Math.PI / 2));
     expect(panner.positionY.value).toBe(0);
     expect(panner.positionZ.value).toBeCloseTo(-Math.cos(expectedPan * Math.PI / 2));
+  });
+
+  it('uses faster horizontal smoothing only for HRTF turns, even across source refreshes', () => {
+    const ctx = context();
+    const panner = createSpatialPanner(ctx);
+    const mix = resolveSpatialMix({ dx: 1, dy: 1, dz: 2, range: 15 })!;
+    const expectTiming = (seconds: number) => {
+      for (const param of [panner.positionX, panner.positionZ]) {
+        expect(param.setTargetAtTime).toHaveBeenLastCalledWith(expect.any(Number), ctx.currentTime, seconds);
+      }
+      expect(panner.positionY.setTargetAtTime).toHaveBeenLastCalledWith(2, ctx.currentTime, SPATIAL_TIME_CONSTANT_SECONDS);
+    };
+    updateSpatialPanner(panner, mix);
+    configureSpatialAudio(ctx, 'hrtf', 'stereo', 90);
+    expectTiming(SPATIAL_TIME_CONSTANT_SECONDS);
+    configureSpatialAudio(ctx, 'hrtf', 'stereo', 45);
+    updateSpatialPanner(panner, { ...mix, gain: 0.5 });
+    expectTiming(0.015);
+    updateSpatialPanner(panner, resolveSpatialMix({ dx: 2, dy: 1, dz: 2, range: 15 }));
+    expectTiming(SPATIAL_TIME_CONSTANT_SECONDS);
   });
 
   it('restores the same source between standard and HRTF modes', () => {
