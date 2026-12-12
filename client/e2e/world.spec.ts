@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { deleteItem, login, pressUntil, status, chatLine, step, trackAudio, watch, type Watched, test, position, walkTo } from './grid';
+import { addItem, deleteItem, login, pressUntil, status, chatLine, step, trackAudio, watch, type Watched, test, position, walkTo } from './grid';
 
 /** Reads the player's square with C, as a player would, waiting for a fresh readout. */
 async function square(page: Page, app: Watched) {
@@ -9,14 +9,6 @@ async function square(page: Page, app: Watched) {
   await expect.poll(async () => (text = (await app.spoken()).slice(heard).find(entry => /^-?\d+, -?\d+, -?\d+, /.test(entry)) ?? ''))
     .toMatch(/Ground floor[.]$/);
   return text;
-}
-
-async function addItem(page: Page, letter: string, type: string) {
-  await page.keyboard.press('Shift+A');
-  await expect(status(page)).toContainText('Add item.');
-  await pressUntil(page, letter, `${type}.`);
-  await page.keyboard.press('Enter');
-  await expect(chatLine(page)).toHaveText(new RegExp(`^You placed .+ [(]${type}[)]`));
 }
 
 async function reconnect(page: Page) {
@@ -53,14 +45,6 @@ async function trackEmitterMedia(page: Page) {
   return () => page.evaluate(() => (window as unknown as { emitterMedia(): { media: Array<{ src: string; currentTime: number; duration: number; paused: boolean }>; seekWrites: number } }).emitterMedia());
 }
 
-async function addClock(page: Page) {
-  await page.keyboard.press('Shift+A');
-  await expect(status(page)).toContainText('Add item.');
-  await pressUntil(page, 'c', 'clock.');
-  await page.keyboard.press('Enter');
-  await expect(chatLine(page)).toHaveText(/^You placed .+ [(]clock[)]/);
-}
-
 test('late listener joins an ordinary emitter at the grid playhead', async ({ browser }) => {
   test.setTimeout(90_000);
   const emitter = await browser.newPage();
@@ -78,7 +62,9 @@ test('late listener joins an ordinary emitter at the grid playhead', async ({ br
   ]);
   await lateListener.getByRole('button', { name: 'Disconnect' }).click();
   await expect(lateListener.locator('#gameCanvas')).toBeHidden();
-  await addClock(emitter);
+  // The logout can otherwise replace the Add item prompt on the emitter's page.
+  await expect(status(emitter)).toHaveText('helper has logged out.');
+  await addItem(emitter, 'c', 'clock');
 
   await expect.poll(async () => (await emitterMedia()).media.some(media => !media.paused && media.duration > 0)).toBe(true);
   const startPacket = emitterApp.received('item_upsert').map(packet => packet.item as {

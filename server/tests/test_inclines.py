@@ -1583,7 +1583,7 @@ async def test_a_rider_disconnecting_mid_incline_lands_before_anything_else_runs
 
 
 async def test_a_failed_elevator_landing_still_stows_carried_items(grid, monkeypatch):
-    rider = grid.join("Rider", 5, 2)
+    rider = grid.join("Rider", 5, 2, account=True)
     box = grid.carry(rider)
 
     def broken_landing(client):

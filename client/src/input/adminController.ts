@@ -16,12 +16,14 @@ type AdminRoleActions = Extract<IncomingMessage, { type: 'admin_roles_list' }>['
 
 export type AdminUserSummary = Extract<IncomingMessage, { type: 'admin_users_list' }>['users'][number];
 
+type AdminChoiceMenu = NonNullable<Extract<IncomingMessage, { type: 'admin_action_result' }>['menu']>;
+
 type RoleMutation = { mode: GameMode; roleId?: number; roleName?: boolean };
 
 type AdminPendingUserAction = 'set_role' | 'ban' | 'unban' | 'delete_account' | null;
 type PendingAdminList = { id: string; mode: GameMode } & (
   { type: 'users'; action: AdminPendingUserAction } | { type: 'roles' } |
-  { type: 'interaction'; action: InteractionExecutor['action'] }
+  { type: 'interaction'; action: InteractionExecutor['action']; openedFrom?: string; leftLevel?: boolean }
 );
 
 type AdminControllerDeps = {
@@ -64,6 +66,9 @@ export function createAdminController(deps: AdminControllerDeps): {
   const adminMenuActions: AdminMenuAction[] = [];
   let serverAdminMenuActions: AdminMenuAction[] = [];
   const menuNavigation = createMenuCursor();
+  // Grid-authored levels opened from the Administration menu, each with the row it was opened from.
+  const levels: { menu: AdminChoiceMenu; openedFrom?: string }[] = [];
+  const menuRows = () => levels.at(-1)?.menu.choices ?? adminMenuActions;
   let adminRoles: AdminRoleSummary[] = [];
   const roleNavigation = createMenuCursor();
   let adminRoleActions: AdminRoleActions | null = null;
@@ -126,7 +131,7 @@ export function createAdminController(deps: AdminControllerDeps): {
     const mode = deps.state.mode;
     if (pendingList?.type === 'interaction' && pendingList.mode === mode && pendingList.action === executor.action) return;
     const requestId = `admin-action-${++listRequestSequence}`;
-    pendingList = { id: requestId, type: 'interaction', mode, action: executor.action };
+    pendingList = { id: requestId, type: 'interaction', mode, action: executor.action, openedFrom: menuNavigation.selectedId };
     loading.start(executor.pendingMessage ?? 'Working...', () => pendingList?.id === requestId && deps.state.mode === mode);
     deps.signalingSend({ type: 'admin_interaction', requestId, action: executor.action });
   }
@@ -140,7 +145,25 @@ export function createAdminController(deps: AdminControllerDeps): {
     });
   }
 
+  function openLevel(menu: AdminChoiceMenu, openedFrom?: string): void {
+    levels.push({ menu, openedFrom });
+    menuNavigation.open(menu.choices);
+    deps.state.mode = 'adminMenu';
+    deps.announceMenuEntry(menu.title, menu.choices[0].label);
+  }
+
+  /** Ignore late lists after Escape, but keep the result of a move already submitted. */
+  function closeLevel(): void {
+    const closed = levels.pop();
+    loading.cancel();
+    if (pendingList?.type === 'interaction') pendingList.leftLevel = true;
+    menuNavigation.open(menuRows(), closed?.openedFrom);
+    const row = menuRows()[menuNavigation.index];
+    if (row) deps.announceMenuEntry(levels.at(-1)?.menu.title ?? 'Administration', row.label);
+  }
+
   function resetPendingLists(): void {
+    levels.length = 0;
     loading.cancel();
     saving.cancel();
     fieldEditor.reset();
@@ -154,11 +177,16 @@ export function createAdminController(deps: AdminControllerDeps): {
   function setServerAdminMenuActions(actions: AdminMenuAction[] | null | undefined): void {
     serverAdminMenuActions = (actions ?? []).filter(entry => entry.id.trim() && entry.label.trim());
     if (deps.state.mode.startsWith('admin')) {
+      // At the root, follow the cursor. An open or pending list belongs to the offer that opened it.
+      const atRoot = deps.state.mode === 'adminMenu' && !levels.length;
+      const focused = atRoot ? menuNavigation.selectedId : undefined;
+      const active = !atRoot || pendingList ? selectedRoot : undefined;
       adminMenuActions.splice(0, adminMenuActions.length, ...serverAdminMenuActions);
-      menuNavigation.reconcile(adminMenuActions);
-      if (!adminMenuActions.length || (selectedRoot && !adminMenuActions.some(action => action.id === selectedRoot))) {
-        resetPendingLists();
-        deps.state.mode = adminMenuActions.length ? 'adminMenu' : 'normal';
+      if (!levels.length) menuNavigation.reconcile(adminMenuActions);
+      if (!adminMenuActions.length || (active && !adminMenuActions.some(action => action.id === active))) {
+        openAdminMenu();
+      } else if (focused && focused !== menuNavigation.selectedId) {
+        deps.announceMenuEntry('Administration', adminMenuActions[menuNavigation.index].label);
       }
     }
   }
@@ -172,7 +200,7 @@ export function createAdminController(deps: AdminControllerDeps): {
     const actions = getAvailableAdminActions();
     if (actions.length === 0) {
       if (announce) { deps.updateStatus('No user or admin actions available.'); deps.sfxUiCancel(); }
-      else deps.state.mode = 'normal';
+      deps.state.mode = 'normal';
       return;
     }
     adminMenuActions.splice(0, adminMenuActions.length, ...actions);
@@ -235,12 +263,22 @@ export function createAdminController(deps: AdminControllerDeps): {
 
   function handleAdminActionResult(message: Extract<IncomingMessage, { type: 'admin_action_result' }>): void {
     if (message.requestId && pendingList?.id === message.requestId) {
-      if (!pendingList || pendingList.id !== message.requestId || deps.state.mode !== pendingList.mode) return;
+      if (deps.state.mode !== pendingList.mode) return;
+      const request = pendingList.type === 'interaction' ? pendingList : undefined;
       loading.cancel();
       pendingList = null;
+      if (request?.leftLevel && (message.menu || !message.ok)) return;
+      if (message.ok && message.menu) {
+        openLevel(message.menu, request?.openedFrom);
+        return;
+      }
       deps.updateStatus(message.message);
       if (!message.ok) deps.sfxUiCancel();
-      else if (adminPendingUserAction) requestUsers(adminPendingUserAction, true);
+      else if (levels.length) {
+        // The applied choice is done; the levels that offered it are out of date.
+        menuNavigation.open(adminMenuActions, selectedRoot);
+        levels.length = 0;
+      } else if (adminPendingUserAction) requestUsers(adminPendingUserAction, true);
       return;
     }
     const edit = message.requestId && mutations.get(message.requestId);
@@ -284,11 +322,12 @@ export function createAdminController(deps: AdminControllerDeps): {
   }
 
   function handleAdminMenuModeInput(code: string, key: string): void {
-    if (adminMenuActions.length === 0) {
+    const rows = menuRows();
+    if (rows.length === 0) {
       deps.state.mode = 'normal';
       return;
     }
-    const control = menuNavigation.handle(code, key, adminMenuActions, {
+    const control = menuNavigation.handle(code, key, rows, {
       label: (entry) => entry.label,
       tooltip: (entry) => entry.tooltip,
       ...feedback,
@@ -298,15 +337,32 @@ export function createAdminController(deps: AdminControllerDeps): {
     }
     if (code === 'Space') return;
     if (control.type === 'select') {
-      const selected = adminMenuActions[menuNavigation.index];
+      // A destination can already have taken effect while its reply is in flight.
+      if (pendingList?.mode === 'adminMenu') {
+        if (pendingList.type !== 'interaction' || !pendingList.leftLevel) return;
+        pendingList = null;
+      }
+      const selected = rows[menuNavigation.index];
       if (!selected) return;
-      selectedRoot = selected.id;
-      roleNavigation.reset();
-      userNavigation.reset();
-      runOffered(selected.executor, adapter => {
+      if (!levels.length) {
+        selectedRoot = selected.id;
+        roleNavigation.reset();
+        userNavigation.reset();
+      }
+      runOffered(selected.executor, (adapter, data) => {
+        if (adapter === 'admin.denial' && data.message) {
+          deps.updateStatus(data.message);
+          deps.sfxUiCancel();
+          return;
+        }
         if (adapter !== 'admin.grid-settings' || !deps.openGridSettings) return false;
         deps.openGridSettings();
       });
+      return;
+    }
+    if (control.type === 'cancel' && levels.length) {
+      closeLevel();
+      deps.sfxUiCancel();
       return;
     }
     if (control.type === 'cancel') {

@@ -60,9 +60,12 @@ export const adminActionResultSchema = z.object({
     'user_ban',
     'user_unban',
     'user_delete',
+    'item_recover',
   ]),
   message: z.string(),
   permissionValue: z.object({ role: z.string(), permission: z.string(), enabled: z.boolean(), editorAction: roleEditorActionSchema.nullish() }).nullish(),
+  /** A grid-authored list of choices opened from the Administration menu. */
+  menu: z.object({ title: z.string(), choices: z.array(contextActionDescriptorSchema).min(1) }).nullish(),
 });
 
 export const administrationMessages = [adminRolesListSchema, adminUsersListSchema, adminActionResultSchema] as const;

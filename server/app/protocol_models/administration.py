@@ -22,6 +22,7 @@ AdminActionName: TypeAlias = Literal[
     "user_ban",
     "user_unban",
     "user_delete",
+    "item_recover",
 ]
 
 
@@ -185,6 +186,13 @@ class RolePermissionValue(BaseModel):
     editorAction: AdminRoleEditorAction | None = None
 
 
+class AdminChoiceMenu(BaseModel):
+    """A grid-authored list of choices opened from the Administration menu."""
+
+    title: str
+    choices: list[ContextActionDescriptor] = Field(min_length=1)
+
+
 class AdminActionResultPacket(BasePacket):
     type: Literal["admin_action_result"]
     requestId: str | None = None
@@ -192,3 +200,4 @@ class AdminActionResultPacket(BasePacket):
     action: AdminActionName
     message: str
     permissionValue: RolePermissionValue | None = None
+    menu: AdminChoiceMenu | None = None

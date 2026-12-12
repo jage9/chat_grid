@@ -155,6 +155,28 @@ export async function step(page: Page, app: Watched, key: string) {
   }).toPass({ timeout: 10_000 });
 }
 
+/** Place an item from the server’s Add item list. */
+export async function addItem(page: Page, letter: string, type: string) {
+  await page.keyboard.press('Shift+A');
+  await expect(status(page)).toContainText('Add item.');
+  await pressUntil(page, letter, `${type}.`);
+  await page.keyboard.press('Enter');
+  await expect(chatLine(page)).toHaveText(new RegExp(`^You placed .+ [(]${type}[)]`));
+}
+
+/** Pick an item up directly or from the grid’s list of choices. */
+export async function pickUp(page: Page, app: Watched, type: string) {
+  const before = app.sent('item_pickup').length;
+  await page.keyboard.press('Shift+D');
+  // With something already held, Shift+D asks which item.
+  await expect.poll(async () => app.sent('item_pickup').length > before || /^Select/.test(await status(page).innerText())).toBe(true);
+  if (app.sent('item_pickup').length === before) {
+    await pressUntil(page, 'ArrowDown', `Pick up ${type}`);
+    await page.keyboard.press('Enter');
+  }
+  await expect.poll(app.spoken).toContain(`Picked up ${type}.`);
+}
+
 /** Delete the one item on the player's square through its item menu. */
 export async function deleteItem(page: Page, type: string) {
   await page.keyboard.press('z');

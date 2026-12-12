@@ -949,7 +949,7 @@ async def test_carry_triggers_fire_once_per_accepted_transition(world: World):
     await send(taker, "item_pickup")
     # Disconnect drops are not a player's action and fire nothing.
     await server.item_runtime.finish_client_disconnect(
-        server.item_runtime.release_carried_items(taker)
+        taker, await server.item_runtime.release_carried_items(taker)
     )
     await server.item_runtime.rules.settle()
     assert box.carrierId is None
