@@ -260,7 +260,7 @@ class SoundLibrary:
                 f"Choose between 1 and {MAX_PLAYLIST_ENTRIES} sounds."
             )
         for identifier in members:
-            self.validate_ambiance(f"sound:{identifier}", "playlist entry")
+            self.validate_member(f"sound:{identifier}")
         resource = SoundResource(
             id=previous.id if previous else uuid4().hex,
             source="playlist",
@@ -278,7 +278,7 @@ class SoundLibrary:
         count = 0
         for resource in self.resources.values():
             if resource.members and old in resource.members:
-                self.validate_ambiance(f"sound:{new}", "playlist entry")
+                self.validate_member(f"sound:{new}")
                 count += resource.members.count(old)
                 edits[resource.id] = resource.model_copy(
                     update={
@@ -431,12 +431,25 @@ class SoundLibrary:
                     )
 
     def validate_ambiance(self, reference: str, what: str = "ambiance") -> None:
-        """Allow a recording or live stream as a looping source such as an ambiance."""
+        """Check a continuous world sound, including playlists with usable entries."""
+        self.validate_reference(reference, continuous=True)
+        resource = self.find(reference.removeprefix("sound:"))
+        if (
+            resource
+            and resource.kind == "playlist"
+            and not self.playlist_entries(resource)
+        ):
+            raise SoundSourceError(
+                f"Choose a playlist with playable entries for this {what}."
+            )
+
+    def validate_member(self, reference: str) -> None:
+        """Prevent nesting when adding or replacing a playlist member."""
         self.validate_reference(reference, continuous=True)
         sound = self.find(reference.removeprefix("sound:"))
         if sound is not None and sound.kind == "playlist":
             raise SoundSourceError(
-                f"Choose a recording or live stream for this {what}."
+                "Choose a recording or live stream as a playlist entry."
             )
 
     def blob_exists(self, resource: SoundResource) -> bool:
@@ -481,7 +494,7 @@ class SoundLibrary:
                     continue
             else:
                 eligible_count = None
-            if purpose == "ambiance" and entry.kind == "playlist":
+            if purpose == "member" and entry.kind == "playlist":
                 continue
             if purpose != "manage" and entry.blob and not self.blob_exists(entry):
                 continue

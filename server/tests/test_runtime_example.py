@@ -291,7 +291,7 @@ async def exercise_waypoints():
     )
     world = World(server, transport)
     actor = world.join("Listener")
-    source = server.item_service.default_item(actor, "widget")
+    source = server.item_service.default_item(actor, "radio_station")
     source.params["emitSound"] = playlist(world)
     server.item_service.add_item(source)
     now = 1_000

@@ -75,6 +75,11 @@ class FakeAudioContext {
 }
 
 type FakeMedia = {
+  duration: number;
+  currentTime: number;
+  readyState: number;
+  addEventListener: ReturnType<typeof vi.fn>;
+  removeEventListener: ReturnType<typeof vi.fn>;
   src: string;
   loop: boolean;
   preload: string;
@@ -91,6 +96,7 @@ function installMedia(): { media: FakeMedia[]; restore: () => void } {
   const OriginalAudio = globalThis.Audio;
   vi.stubGlobal('Audio', vi.fn(function (url: string) {
     const element: FakeMedia = {
+      duration: 30, currentTime: 0, readyState: 1, addEventListener: vi.fn(), removeEventListener: vi.fn(),
       src: url,
       loop: false,
       preload: '',
@@ -195,6 +201,26 @@ describe('ambiance volume geometry', () => {
 });
 
 describe('AmbianceRuntime', () => {
+  it('seeks independent selections sharing a recording and replaces a repeated track', () => {
+    vi.stubGlobal('performance', { now: () => 1000 });
+    const { media } = installMedia();
+    const runtime = new AmbianceRuntime(makeAudio(new FakeAudioContext()), () => ({ gain: 1, lowpassHz: 20000 }));
+    const track = (id: string, sequence: number, elapsedMs: number) => region({
+      id, soundId: 'sound:mix', soundPlaybackReceivedAt: performance.now(),
+      soundPlayback: { kind: 'playlist', entryKind: 'recording', url: '/sounds/clock.ogg', sequence, elapsedMs },
+    });
+    const b = track('b', 2, 5000);
+    runtime.update([track('a', 1, 2000), b], listener(), true);
+    expect(media).toHaveLength(2);
+    expect(media[0].currentTime).toBe(2);
+    expect(media[1].currentTime).toBe(5);
+    expect(media[0].loop).toBe(false);
+    runtime.update([track('a', 3, 0), b], listener(), true);
+    expect(media).toHaveLength(3);
+    expect(media[0].pause).toHaveBeenCalled();
+    expect(media[1].pause).not.toHaveBeenCalled();
+    runtime.cleanup();
+  });
   it.each([
     { startZ: 0, endZ: 0, z: -1.5, sourceZ: 0 },
     { startZ: 0, endZ: 0, z: 1.5, sourceZ: 0 },

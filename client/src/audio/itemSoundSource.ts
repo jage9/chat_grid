@@ -40,13 +40,13 @@ export function resolveItemEmitSound(item: WorldItem): string {
 }
 
 /** Media lives on the current item selection, even when two picks share a URL. */
-export function playbackSourceKey(item: WorldItem, url: string): string {
+export function playbackSourceKey(item: Pick<WorldItem, 'id' | 'soundPlayback'>, url: string): string {
   const sequence = item.soundPlayback?.sequence;
   return sequence == null ? url : JSON.stringify([item.id, sequence, url]);
 }
 
 /** Track the grid's finite playhead on entry and after interruption. */
-export function seekToPlaylistPlayhead(element: HTMLAudioElement, item: WorldItem): () => void {
+export function seekToPlaylistPlayhead(element: HTMLAudioElement, item: Pick<WorldItem, 'soundPlayback' | 'soundPlaybackReceivedAt'>): () => void {
   const selection = item.soundPlayback;
   if (selection?.kind !== 'playlist' || !selection.sequence || selection.entryKind !== 'recording') return () => {};
   const receivedAt = item.soundPlaybackReceivedAt ?? performance.now();

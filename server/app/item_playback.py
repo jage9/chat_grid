@@ -44,7 +44,7 @@ class Playlist:
     action_revision: int
     cursor: int = 0
     repeat: RepeatMode = "off"
-    shuffle: bool = False
+    mode: Literal["sequential", "random", "shuffle"] = "sequential"
     finished: bool = False
     active: bool = True
     verified_durations: dict[int, float] = field(default_factory=dict)
@@ -77,6 +77,12 @@ class ItemPlayback:
         self._states.clear()
         self._emitter_timelines.clear()
 
+    def random_mode(self, item_id: str) -> bool:
+        """Return whether one item's radio playlist chooses entries randomly."""
+
+        state = self._states.get(item_id)
+        return state is not None and state.mode == "random"
+
     def emitter_source(
         self,
         item: WorldItem,
@@ -90,18 +96,34 @@ class ItemPlayback:
         recording timeline.
         """
 
-        reference = emit_reference(item)
+        return self.recording_source(
+            item.id,
+            emit_reference(item),
+            now,
+            selected,
+            enabled=item.params.get("enabled") is not False,
+        )
+
+    def recording_source(
+        self,
+        key: str,
+        reference: str,
+        now: int,
+        selected: ItemSoundPlayback | None,
+        *,
+        enabled: bool = True,
+    ) -> ItemSoundPlayback | None:
+        """Maintain the same recording clock for item and elevator emitters."""
         if selected is not None and selected.kind != "recording":
-            self._emitter_timelines.pop(item.id, None)
+            self._emitter_timelines.pop(key, None)
             return selected
 
         url = selected.url if selected is not None else self.library.resolve(reference)
         if not reference or not url:
-            self._emitter_timelines.pop(item.id, None)
+            self._emitter_timelines.pop(key, None)
             return selected
 
-        state = self._emitter_timelines.get(item.id)
-        enabled = item.params.get("enabled") is not False
+        state = self._emitter_timelines.get(key)
         if state is None or state.source != reference or state.url != url:
             state = EmitterTimeline(
                 source=reference,
@@ -110,7 +132,7 @@ class ItemPlayback:
                 sequence=next(self._sequences),
                 active=enabled,
             )
-            self._emitter_timelines[item.id] = state
+            self._emitter_timelines[key] = state
         elif state.active != enabled:
             state.active = enabled
             state.started_at = now
@@ -158,29 +180,48 @@ class ItemPlayback:
                 return ItemSoundPlayback(kind="recording")
             return None
 
-        enabled = item.params.get("enabled") is not False
-        state = self._states.get(item.id)
+        return self.playlist_source(
+            item.id,
+            resource.id,
+            entries,
+            now,
+            enabled=item.params.get("enabled") is not False,
+            repeat="off" if item.type == "radio_station" else "all",
+        )
+
+    def playlist_source(
+        self,
+        key: str,
+        resource_id: str,
+        entries: list[PlaylistEntry],
+        now: int,
+        *,
+        enabled: bool = True,
+        repeat: RepeatMode = "all",
+    ) -> ItemSoundPlayback:
+        """Project an independent ordered selection for an item or world sound field."""
+        state = self._states.get(key)
         if (
             state is None
-            or state.resource_id != resource.id
+            or state.resource_id != resource_id
             or state.entries != entries
         ):
             state = Playlist(
-                resource_id=resource.id,
+                resource_id=resource_id,
                 entries=entries,
                 order=list(range(len(entries))),
-                repeat="off" if item.type == "radio_station" else "all",
+                repeat=repeat,
                 started_at=now,
                 sequence=next(self._sequences),
                 action_revision=next(self._sequences),
                 active=enabled,
             )
-            self._states[item.id] = state
+            self._states[key] = state
         elif state.active != enabled:
             state.active = enabled
             self._restart(state, now)
         entry = entries[state.index]
-        gain = self.library.gain(reference)
+        gain = self.library.gain(f"sound:{resource_id}")
         if entry.gain is not None:
             gain = (1 if gain is None else gain) * entry.gain
         return ItemSoundPlayback(
@@ -193,7 +234,7 @@ class ItemPlayback:
             elapsedMs=max(0, now - state.started_at),
             duration=state.verified_durations.get(state.index, entry.duration),
             repeat=state.repeat,
-            shuffle=state.shuffle,
+            shuffle=state.mode == "shuffle",
             gain=gain,
         )
 
@@ -202,6 +243,8 @@ class ItemPlayback:
     ) -> str:
         """Apply one shared radio action to the same selection the actor saw."""
 
+        if item.type != "radio_station":
+            raise ValueError("Playlist controls are only available for radio stations.")
         source = self.source(item, now)
         state = self._states.get(item.id)
         if (
@@ -219,38 +262,63 @@ class ItemPlayback:
             state.repeat = next_modes[state.repeat]
             state.action_revision = next(self._sequences)
             return f"Repeat {state.repeat}."
-        if action == "shuffle":
-            state.shuffle = not state.shuffle
-            remaining = state.order[state.cursor + 1 :]
-            if state.shuffle:
-                random.shuffle(remaining)
+        if action in ("shuffle", "random"):
+            enabled = state.mode != action
+            if state.mode == "random":
+                state.cursor = state.index
+                state.order = list(range(len(state.entries)))
+            if action == "random" and enabled:
+                self._random_round(state, keep_current=True)
             else:
-                remaining.sort()
-            state.order[state.cursor + 1 :] = remaining
+                # Preserve the entries already heard when toggling Shuffle.
+                remaining = state.order[state.cursor + 1 :]
+                if enabled:
+                    random.shuffle(remaining)
+                else:
+                    remaining.sort()
+                state.order[state.cursor + 1 :] = remaining
+            state.mode = (
+                "sequential"
+                if not enabled
+                else ("random" if action == "random" else "shuffle")
+            )
             state.action_revision = next(self._sequences)
-            return f"Shuffle {'on' if state.shuffle else 'off'}."
+            return f"{action.capitalize()} {'on' if enabled else 'off'}."
         if action not in ("next", "previous"):
             raise ValueError("Unknown playlist operation.")
-        state.cursor = (state.cursor + (1 if action == "next" else -1)) % len(
-            state.order
-        )
+        if (
+            state.mode == "random"
+            and action == "next"
+            and state.cursor == len(state.order) - 1
+        ):
+            self._random_round(state)
+        else:
+            state.cursor = (state.cursor + (1 if action == "next" else -1)) % len(
+                state.order
+            )
         self._restart(state, now)
         return f"Selected {state.entries[state.index].title}."
 
     def advance_if_due(self, item: WorldItem, now: int) -> bool:
         """Advance an authored finite track when its server clock expires."""
 
-        source = self.source(item, now)
+        self.source(item, now)
+        state = self._states.get(item.id)
+        return state is not None and self.advance_playlist(state, now)
+
+    def advance_playlist(self, state: Playlist, now: int) -> bool:
+        """Advance an active finite selection at the end of the recording."""
+        entry = state.entries[state.index]
+        duration = state.verified_durations.get(state.index, entry.duration)
         if (
-            source is None
-            or source.kind != "playlist"
-            or not source.url
-            or source.entryKind != "recording"
-            or not source.duration
-            or source.elapsedMs < source.duration * 1000
+            not state.active
+            or state.finished
+            or entry.kind != "recording"
+            or not duration
+            or now - state.started_at < duration * 1000
         ):
             return False
-        self._advance(self._states[item.id], now)
+        self._advance(state, now)
         return True
 
     def verify_duration(
@@ -293,6 +361,19 @@ class ItemPlayback:
         if state.cursor < len(state.order) - 1:
             state.cursor += 1
         elif state.repeat == "all" and not failed:
-            state.cursor = 0
+            if state.mode == "random":
+                self._random_round(state)
+            else:
+                state.cursor = 0
         else:
             state.finished = True
+
+    @staticmethod
+    def _random_round(state: Playlist, *, keep_current: bool = False) -> None:
+        """Use the existing order and cursor so Previous can revisit a random pick."""
+        indices = range(len(state.entries))
+        order = [state.index] if keep_current else []
+        while len(order) < len(indices):
+            order.append(random.choice(indices))  # nosec B311
+        state.order = order
+        state.cursor = 0

@@ -848,7 +848,11 @@ class ItemRuntime:
                     )
                 )
             playback = self.sound_playback(item)
-            if playback is not None and playback.kind == "playlist":
+            if (
+                item.type == "radio_station"
+                and playback is not None
+                and playback.kind == "playlist"
+            ):
                 actions.extend(
                     ItemActionDescriptor(
                         id=identifier,
@@ -876,7 +880,12 @@ class ItemRuntime:
                         (
                             "playback_shuffle",
                             f"Shuffle, {'on' if playback.shuffle else 'off'}",
-                            "Play playlist entries in a shared random order, or return to their listed order.",
+                            "Play playlist entries in a shared shuffled order, or return to their listed order.",
+                        ),
+                        (
+                            "playback_random",
+                            f"Random, {'on' if self.playback.random_mode(item.id) else 'off'}",
+                            "Choose random presets with Next or Previous. Repeat All also chooses randomly after a recording ends. Live stations stay selected until changed.",
                         ),
                     )
                 )

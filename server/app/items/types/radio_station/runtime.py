@@ -9,16 +9,12 @@ if TYPE_CHECKING:
 
 import asyncio
 from collections.abc import Mapping
-from http.client import HTTPException, HTTPResponse
-from io import BytesIO
 import logging
-import math
 import re
 from time import monotonic
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
-from mutagen import File as audio_file, MutagenError  # type: ignore[import-untyped]
 
 from ...timed_capability import PeriodicAction
 from ....item_mutations import AuthoredSnapshot, commit_item_mutation
@@ -27,29 +23,18 @@ from ....protocol_models.audio import ItemSoundPlayback
 from ....protocol_models.items import WorldItem
 from ....item_playback import emit_reference
 from ....network_security import open_validated_public_url
-from ....sound_sources import SoundSourceError, probe_sound
+from ....sound_sources import (
+    SoundSourceError,
+    probe_sound,
+    read_until,
+    recording_duration,
+)
 
 LOGGER = logging.getLogger("chgrid.server")
 RADIO_METADATA_POLL_INTERVAL_S = 10.0
 RADIO_METADATA_TIMEOUT_S = 6.0
 RADIO_METADATA_MAX_CONCURRENCY = 4
 RADIO_METADATA_MAX_INTERVAL = 256 * 1024
-RECORDING_INSPECTION_MAX_BYTES = 25_000_000
-RECORDING_INSPECTION_TIMEOUT_S = 8.0
-
-
-def _read_until(response: HTTPResponse, count: int, deadline: float) -> bytes:
-    """Bound both byte count and elapsed time for upstream audio reads."""
-
-    result = bytearray()
-    while len(result) < count:
-        if monotonic() >= deadline:
-            raise TimeoutError("Audio source read timed out.")
-        chunk = response.read1(min(65_536, count - len(result)))
-        if not chunk:
-            break
-        result.extend(chunk)
-    return bytes(result)
 
 
 class RadioRuntimeHost(Protocol):
@@ -203,12 +188,12 @@ class RadioRuntime:
             if metaint_raw:
                 metaint = int(metaint_raw)
                 if 0 < metaint <= RADIO_METADATA_MAX_INTERVAL:
-                    _read_until(response, metaint, deadline)
-                    meta_len_byte = _read_until(response, 1, deadline)
+                    read_until(response, metaint, deadline)
+                    meta_len_byte = read_until(response, 1, deadline)
                     if meta_len_byte:
                         meta_length = meta_len_byte[0] * 16
                         if meta_length > 0:
-                            meta = _read_until(response, meta_length, deadline).decode(
+                            meta = read_until(response, meta_length, deadline).decode(
                                 errors="ignore"
                             )
                             match = re.search(r"StreamTitle='(.*?)';", meta)
@@ -355,52 +340,13 @@ class RadioRuntime:
             return False
         return True
 
-    @staticmethod
-    def _recording_duration(url: str) -> float | None:
-        """Measure a bounded recording without retaining its bytes or trusting a listener."""
-
-        deadline = monotonic() + RECORDING_INSPECTION_TIMEOUT_S
-        try:
-            with open_validated_public_url(url, timeout=3) as (
-                _,
-                response,
-            ):
-                if response.status != 200:
-                    return None
-                advertised_length = response.headers.get("Content-Length", "")
-                if (
-                    advertised_length.isdecimal()
-                    and int(advertised_length) > RECORDING_INSPECTION_MAX_BYTES
-                ):
-                    return None
-                data = _read_until(
-                    response, RECORDING_INSPECTION_MAX_BYTES + 1, deadline
-                )
-                if len(data) > RECORDING_INSPECTION_MAX_BYTES:
-                    return None
-                if advertised_length.isdecimal() and len(data) != int(
-                    advertised_length
-                ):
-                    return None
-            recording = audio_file(BytesIO(data))
-            duration = (
-                float(getattr(recording.info, "length", 0))
-                if recording is not None
-                else 0.0
-            )
-            return (
-                duration if math.isfinite(duration) and 0 < duration <= 86400 else None
-            )
-        except (OSError, ValueError, MutagenError, EOFError, HTTPException):
-            return None
-
     async def _inspect_recording(
         self, url: str, measure_duration: bool
     ) -> tuple[bool, float | None]:
         duration = None
         if measure_duration:
             async with self._metadata_semaphore:
-                duration = await asyncio.to_thread(self._recording_duration, url)
+                duration = await asyncio.to_thread(recording_duration, url)
         if duration is not None:
             return True, duration
         return await self._can_play(url, "recording"), None

@@ -21,7 +21,7 @@ The grid orders Use and Secondary action first when offered, followed by named a
 
 Duplicate, Delete, Hand and Transfer use server-authored interaction views from the item menu. Their sessions bind the action and the offered item's revision. On selection and submission, the grid rechecks current eligibility, possession, permissions and any chosen recipient. Successful mutations can mark their confirmation message with `recordMessage` for the System buffer. Use of the item itself retains its own permission check.
 
-Playlist item rows use `playback_next`, `playback_previous`, `playback_repeat`, and `playback_shuffle`. The client sends `item_playback_action` with the item ID, operation, and `expectedRevision` from the selected action row. The grid rechecks eligibility and the current action revision before applying it. The resulting item snapshot broadcasts `soundPlayback`. Its playback sequence changes when the source restarts. Repeat and shuffle change the action revision while playback continues. The grid advances finite tracks using a duration declared by the playlist or measured by a bounded source check.
+Radio playlist rows use `playback_next`, `playback_previous`, `playback_repeat`, `playback_shuffle` and `playback_random`. The grid projects the active order in the action labels. The client sends `item_playback_action` with the item ID, operation, and `expectedRevision` from the selected action row. The grid rechecks eligibility and the current action revision before applying it. The resulting item snapshot broadcasts `soundPlayback`. Its playback sequence changes when the source restarts. Repeat and shuffle change the action revision while playback continues. The grid advances finite tracks using a duration declared by the playlist or measured by a bounded source check.
 
 For ordinary non-radio recording emitters, the same item projection carries a
 sequence and `elapsedMs` from the grid's enable/source-change time. These fields
@@ -164,6 +164,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `item_action_result`: action success/failure and user-facing message. When an `item_update` includes a `requestId`, the server echoes it in the result, including rejections. The editor matches the reply to the pending adjustment and uses the authoritative `item_upsert` for the accepted value.
 - `item_transfer_targets`: transfer target account list for one item.
 - `item_hand_targets`: eligible handoff target list for one item; each target has `userId`, `username`, and `online: true`.
+- Ambiance and elevator projections may include `soundPlayback`. An elevator can also carry `outsideSoundPlayback`. These use the item playback fields for the current selection and elapsed time. The grid keeps this timing out of saved world data.
 - `item_use_sound`: spatial one-shot sound on successful item use (if `useSound` configured), including source `acousticZoneId`.
 - `item_clock_announce`: ordered list of clock speech samples to play sequentially as spatial audio, including source `acousticZoneId`.
 - `item_piano_note`: broadcast piano note on/off with resolved instrument/envelope/spatial params.

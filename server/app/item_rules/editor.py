@@ -17,7 +17,7 @@ from ..ordered_list import move_controls
 from ..ordered_list import move as shift
 from ..choice_list import join_choices
 from ..item_editor import _visible, switch_fields
-from ..item_text import TEMPLATE_VARIABLES
+from ..item_text import TEMPLATE_VARIABLES, is_placeholder
 from ..item_types import ItemInteractionResult
 from ..property_controls import (
     display_value,
@@ -48,6 +48,7 @@ from .model import (
     validate_variables,
 )
 from .registry import MAX_LABEL, RULE_KINDS, RuleKind
+from .sound_references import resolve_sound_reference
 
 if TYPE_CHECKING:
     from ..client import ClientConnection
@@ -638,14 +639,27 @@ class RulesEditor:
             )
         args = part.get("args", {})
         for field in self._arg_fields(item, kind, args, state):
-            rows.append(
-                self._field_row(
-                    f"arg:{field['id']}",
-                    field,
-                    args.get(field["id"]),
-                    act("set", field=f"arg:{field['id']}", **where),
-                )
+            entry = self._field_row(
+                f"arg:{field['id']}",
+                field,
+                args.get(field["id"]),
+                act("set", field=f"arg:{field['id']}", **where),
             )
+            if field.get("valueType") == "sound" and field.get("variables"):
+                entry.menu.append(
+                    ItemInteractionMenuEntry(
+                        id="template",
+                        label="Edit template",
+                        tooltip="Type {result} or a declared {var:name}; Enter still opens the sound library.",
+                        action=act(
+                            "set",
+                            field=f"arg:{field['id']}",
+                            **where,
+                            mode="template",
+                        ),
+                    )
+                )
+            rows.append(entry)
         if role == "action":
             own = part.get("conditions", [])
             for cond, condition in enumerate(own):
@@ -726,7 +740,9 @@ class RulesEditor:
                     if reference.startswith("sound:")
                     else None
                 )
-                if resource is None or resource.kind != "playlist":
+                if not is_placeholder(reference) and (
+                    resource is None or resource.kind != "playlist"
+                ):
                     continue
             if field.get("choicesFrom") == "switches":
                 field = {**field, "valueType": "list", "options": switch_fields(item)}
@@ -899,13 +915,23 @@ class RulesEditor:
             close=what == "variables",
         )
 
-    def _validate_sound(self, reference: str) -> None:
-        """Check a Play sound choice both on selection and at draft publication."""
-        if not reference.startswith("sound:"):
-            raise ValueError("Choose a recording or playlist from the sound library.")
-        self.runtime.host.sound_library.validate_reference(
-            reference, continuous=False, allow_playlist=True
-        )
+    def _sound_value(self, item: WorldItem, value: str) -> str:
+        """Normalize a direct choice or recheck a template at selection and save."""
+        value = value.strip()
+        if is_placeholder(value):
+            name = value[1:-1]
+            if name.casefold() == "result" or (
+                name.casefold().startswith("var:")
+                and self.runtime.rules.declaration(item, name[4:]) is not None
+            ):
+                return value
+            raise ValueError(
+                "Use {result}, a declared {var:name}, or choose a library sound."
+            )
+        library = self.runtime.host.sound_library
+        reference = resolve_sound_reference(library, value)
+        library.validate_reference(reference, continuous=False, allow_playlist=True)
+        return reference
 
     async def _do_save(self, client, item, state, data, value) -> ItemInteractionResult:
         held = state["rule"]
@@ -921,7 +947,9 @@ class RulesEditor:
             for number, action in enumerate(draft["actions"], 1):
                 if action["kind"] == "play_sound":
                     try:
-                        self._validate_sound(action["args"].get("sound", ""))
+                        action["args"]["sound"] = self._sound_value(
+                            item, action["args"].get("sound", "")
+                        )
                     except ValueError as exc:
                         raise ValueError(f"Action {number}, Sound. {exc}") from exc
         if index is None:
@@ -1261,6 +1289,8 @@ class RulesEditor:
     async def _do_set(self, client, item, state, data, value) -> ItemInteractionResult:
         meta, current, setter, _ = self._field(item, state, data)
         mode = data.get("mode", "")
+        if mode == "template":
+            return self._text_view(item, meta, current, data)
         if mode == "adjust":
             if is_number_template(meta, current):
                 raise ValueError(
@@ -1281,7 +1311,7 @@ class RulesEditor:
             return self._text_view(item, meta, current, data)
         validate_field_value(meta, new)
         if meta.get("valueType") == "sound" and new:
-            self._validate_sound(str(new))
+            new = self._sound_value(item, str(new))
         setter(new)
         shown = display_value(new, meta)
         if meta.get("valueType") == "sound":

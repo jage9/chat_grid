@@ -33,6 +33,7 @@ from .kinds.conditions import VARIABLE_REFERENCE
 from .registry import RULE_KINDS, RuleContext
 from .targets import item_match, item_reference, recipient
 from .selection import cycle
+from .sound_references import resolve_sound_reference
 from ..world_audio_sources import item_audio_source
 from ..world_events import WorldEvent
 from ..one_shot_selection import SelectionKey, SelectionMode
@@ -359,13 +360,18 @@ class RuleEngine:
     async def play_sound(
         self,
         ctx: RuleContext,
-        reference: str,
+        template: str,
         volume: int = 100,
         *,
         mode: SelectionMode = "random",
         selection_key: SelectionKey,
     ) -> str | None:
-        """Play an assigned library recording or one selected playlist member."""
+        """Render and play the current eligible library sound for this rule action."""
+        value = self.render(ctx, template).strip()
+        try:
+            reference = resolve_sound_reference(self.runtime.host.sound_library, value)
+        except ValueError as exc:
+            return str(exc)
         if not await self.runtime.play_item_sound(
             ctx.item,
             reference,
@@ -373,14 +379,13 @@ class RuleEngine:
             selection_mode=mode,
             selection_key=selection_key,
         ):
-            resource = (
-                self.runtime.host.sound_library.find(reference[6:])
-                if reference.startswith("sound:")
-                else None
-            )
-            if resource is not None and resource.kind == "playlist":
-                return "the playlist has no available recordings."
-            return "the sound is not in the library."
+            try:
+                self.runtime.host.sound_library.validate_reference(
+                    reference, continuous=False, allow_playlist=True
+                )
+            except ValueError as exc:
+                return str(exc)
+            return "Choose an available recording or playlist from the sound library."
         return None
 
     async def publish_shown(self, item: WorldItem) -> None:

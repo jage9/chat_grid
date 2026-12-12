@@ -49,8 +49,6 @@ def _link_kind_rows(purpose: str) -> list[tuple[str, str, str]]:
     ]
     if purpose == "one-shot":
         return [rows[0], rows[2]]
-    if purpose == "ambiance":
-        return rows[:2]
     return rows
 
 
@@ -423,7 +421,7 @@ def _replacement_rows(
     return [
         entry
         for entry in server.sound_library.catalog(purpose, permissions)
-        if entry["id"] != sound_id
+        if entry["id"] != sound_id and not (member and entry["kind"] == "playlist")
     ]
 
 
@@ -873,6 +871,7 @@ async def publish(server: SignalingServer) -> None:
         SoundLibraryUpdate(sounds=server.sound_library.catalog())
     )
     await server.item_runtime.refresh_sound_resources()
+    await server.world_playlists.refresh()
 
 
 def _audio_payload(path: Path, request: Request, mime: str) -> Response:

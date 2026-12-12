@@ -101,7 +101,7 @@ async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone'
   await page.keyboard.press('Enter');
 }
 
-test('a widget plays one playlist recording per use in the chosen order', async ({ page }) => {
+test('a widget plays one playlist recording per use in the chosen order', async ({ page, browser }) => {
   const app = await watch(page);
   await login(page, 'helper');
   const press = (key: string) => page.keyboard.press(key);
@@ -133,13 +133,19 @@ test('a widget plays one playlist recording per use in the chosen order', async 
   await expect(status(page)).toHaveText(/sequential/i);
   await press('Escape');
   await expect(page.locator('#gameCanvas')).toBeFocused();
+  const peerPage = await browser.newPage();
+  const peer = await watch(peerPage);
+  await login(peerPage, 'tester');
   for (const url of ['/sounds/roll.ogg', '/sounds/clock.ogg']) {
     await expect(async () => {
       await press('Enter');
       await expect.poll(() => app.received('item_use_sound').at(-1)?.sound, { timeout: 1000 }).toBe(url);
     }).toPass({ timeout: 6000 });
+    await expect.poll(() => peer.received('item_use_sound').at(-1)?.sound).toBe(url);
   }
+  // A logout announcement can replace the item menu's status during cleanup.
   await deleteItem(page, 'widget');
+  await peerPage.close();
   expect(app.errors).toEqual([]);
 });
 
@@ -441,6 +447,72 @@ test('Choose asks the person using the item, reads the answer, and Escape stops 
   await deleteItem(builder, 'widget');
   await step(builder, app, 'ArrowLeft');
   await step(builder, app, 'ArrowLeft');
+  expect(app.errors).toEqual([]);
+});
+
+test('Choose a library sound and play the result through rule controls', async ({ page }) => {
+  const app = await watch(page);
+  await login(page, 'helper');
+  await step(page, app, 'ArrowRight');
+  await step(page, app, 'ArrowRight');
+  await page.keyboard.press('Shift+A');
+  await pressUntil(page, 'w', 'widget.');
+  await page.keyboard.press('Enter');
+  await expect(chatLine(page)).toHaveText(/^You placed widget/);
+
+  await openRules(page);
+  await startRule(page);
+  await pressUntil(page, 'a', 'Add action');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Action. Kind, Say');
+  await page.keyboard.press('Enter');
+  await pressUntil(page, 'c', 'Choose');
+  await page.keyboard.press('Enter');
+  await pressUntil(page, 'c', /^Choices from/);
+  await page.keyboard.press('Enter');
+  await pressUntil(page, 's', 'Sound library');
+  // The highlighted choice and the grid's confirmation have the same text.
+  const replies = app.received('item_interaction_result').length;
+  await page.keyboard.press('Enter');
+  await expect.poll(() => app.received('item_interaction_result').length).toBeGreaterThan(replies);
+  await expect(status(page)).toHaveText('Sound library');
+  await page.keyboard.press('Escape');
+  await expect(status(page)).toHaveText('Edit rule. Add action.');
+
+  await pressUntil(page, 'a', 'Add action');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Action. Kind, Say');
+  await page.keyboard.press('Enter');
+  await pressUntil(page, 'p', 'Play sound');
+  await page.keyboard.press('Enter');
+  await pressUntil(page, 's', /^Sound,/);
+  await page.keyboard.press('Shift+F10');
+  await expect(status(page)).toHaveText('Commands. Edit template.');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Edit Sound:');
+  await page.locator('#gameCanvas').click({ button: 'right' });
+  await expect(status(page)).toContainText('actor');
+  await pressUntil(page, 'r', 'result');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('result inserted.');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('{result}');
+  await page.keyboard.press('Escape');
+  await expect(status(page)).toHaveText('Edit rule. Add action.');
+  await pressUntil(page, 's', 'Save rule');
+  await page.keyboard.press('Enter');
+  await expect.poll(app.spoken).toContain('Saved. When used, ask to choose one from sound library, then play {result}.');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#gameCanvas')).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText('Choose one.');
+  await pressUntil(page, 's', 'Spin');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => app.received('item_use_sound').at(-1)?.sound).toBe('/sounds/spin.ogg');
+  await deleteItem(page, 'widget');
+  await step(page, app, 'ArrowLeft');
+  await step(page, app, 'ArrowLeft');
   expect(app.errors).toEqual([]);
 });
 

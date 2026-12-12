@@ -1,7 +1,7 @@
 /** spaces wire schemas and decoder policies. */
 import { z } from 'zod';
 import { builderProjectionSchema } from '../../state/builderCatalog';
-import { effectStageSchema } from './audio';
+import { effectStageSchema, itemSoundPlaybackSchema } from './audio';
 import { actionMetadataSchema } from './common';
 
 const coordinate = z.number().int().min(-1_000_000).max(1_000_000);
@@ -17,6 +17,7 @@ export const ambianceRegionSchema = z.object({
   id: z.string(),
   name: z.string().min(1),
   soundId: z.string().min(1),
+  soundPlayback: itemSoundPlaybackSchema.nullish(),
   ...volumeBoundsShape,
   volume: z.number().int().min(0).max(100),
   fadeDistance: z.number().finite().nonnegative(),
@@ -90,6 +91,8 @@ export const elevatorSchema = z.object({
   name: z.string().min(1).default('Elevator'),
   stops: z.array(elevatorStopSchema).min(1),
   landingStopId: z.string(),
+  soundPlayback: itemSoundPlaybackSchema.nullish(),
+  outsideSoundPlayback: itemSoundPlaybackSchema.nullish(),
   emitSound: z.string().default(''),
   emitVolume: z.number().int().min(0).max(100).default(100),
   emitRange: z.number().int().min(1).max(20).default(15),

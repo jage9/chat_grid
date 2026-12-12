@@ -25,7 +25,7 @@ Args = dict[str, Any]
 class RuleSelection:
     """An accepted firing-local identity with its original eligibility criteria."""
 
-    kind: Literal["item", "user"]
+    kind: Literal["item", "user", "sound"]
     id: str
     criteria: Mapping[str, Any]
 

@@ -281,7 +281,7 @@ KINDS = (
             {
                 "id": "sound",
                 "label": "Sound",
-                "tooltip": "The sound to play from this item.",
+                "tooltip": "A sound library recording or playlist, {result}, or a declared {var:name}.",
                 "valueType": "sound",
                 "soundPurpose": "one-shot",
                 "variables": True,

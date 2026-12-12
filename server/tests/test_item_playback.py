@@ -8,6 +8,7 @@ import wave
 
 import pytest
 
+from app import sound_sources
 from app.items import registry
 from app.items.types.radio_station import runtime as radio_runtime
 from app.models import (
@@ -328,15 +329,12 @@ def test_recording_duration_comes_from_bounded_audio_bytes(monkeypatch):
         response.headers = {"Content-Length": str(len(samples.getvalue()))}
         yield url, response
 
-    monkeypatch.setattr(radio_runtime, "open_validated_public_url", source)
-    assert radio_runtime.RadioRuntime._recording_duration(
+    monkeypatch.setattr(sound_sources, "open_validated_public_url", source)
+    assert sound_sources.recording_duration(
         "https://audio.example/track"
     ) == pytest.approx(0.25)
-    monkeypatch.setattr(radio_runtime, "RECORDING_INSPECTION_MAX_BYTES", 20)
-    assert (
-        radio_runtime.RadioRuntime._recording_duration("https://audio.example/track")
-        is None
-    )
+    monkeypatch.setattr(sound_sources, "RECORDING_INSPECTION_MAX_BYTES", 20)
+    assert sound_sources.recording_duration("https://audio.example/track") is None
 
 
 @pytest.mark.asyncio
@@ -425,6 +423,76 @@ def test_ordinary_emitter_wraps_playlist_independently_of_radio(world):
             assert not playback.source(item, 400).url
         else:
             assert not current.url
+
+
+async def test_world_playlist_tracks_have_independent_clocks_and_late_join_offsets(
+    world, monkeypatch
+):
+    from app.world_restore import public_world
+    from app.protocol_models.builder import AmbianceUpsertPacket
+    from .conftest import make_elevator
+
+    server = world.server
+    builder = world.join("Builder")
+    now = 0
+    monkeypatch.setattr(server.item_service, "now_ms", lambda: now)
+    reference = playlist(world, finite=True)
+    service = server.ambiance_service
+    region = service.add_ambiance(builder)
+    service.update_ambiance(region.id, sound_id=reference)
+    assert (
+        public_world(server)["ambiances"][0]["soundPlayback"]["entryName"] == "Entry 1"
+    )
+    now = 1500
+    make_elevator(server, emitSound=reference, outsideEmitSound=reference)
+    joined = public_world(server)
+    assert joined["ambiances"][0]["soundPlayback"]["elapsedMs"] == 1500
+    assert joined["elevators"][0]["outsideSoundPlayback"]["elapsedMs"] == 0
+    now = 2000
+    await server.item_runtime.playback.tick()
+    changed = world.transport.last_packet_of_type(builder, AmbianceUpsertPacket)
+    assert changed.ambiance.soundPlayback.entryName == "Entry 2"
+    assert (
+        public_world(server)["elevators"][0]["soundPlayback"]["entryName"] == "Entry 1"
+    )
+    assert not service.ambiances[region.id].soundPlayback
+
+
+async def test_world_playlist_measures_shared_unknown_recording_once(
+    world, monkeypatch
+):
+    from app.world_restore import public_world
+    from .conftest import make_elevator
+
+    server = world.server
+    reference = playlist(world, finite=True)
+    server.sound_library.find(reference[6:]).entries[0].duration = None
+    now = 1000
+    monkeypatch.setattr(server.item_service, "now_ms", lambda: now)
+    measured = []
+
+    def measure(url):
+        measured.append(url)
+        return 3.0
+
+    monkeypatch.setattr(sound_sources, "recording_duration", measure)
+    make_elevator(server, emitSound=reference, outsideEmitSound=reference)
+    public_world(server)
+    await server.item_runtime.playback.tick()
+    async with asyncio.timeout(2):
+        while (
+            public_world(server)["elevators"][0]["soundPlayback"].get("duration") != 3
+        ):
+            await asyncio.sleep(0.01)
+    assert measured == ["https://audio.example/track1"]
+    now += 3000
+    await server.item_runtime.playback.tick()
+    car = public_world(server)["elevators"][0]
+    assert (
+        car["soundPlayback"]["entryName"]
+        == car["outsideSoundPlayback"]["entryName"]
+        == "Entry 2"
+    )
 
 
 async def test_wall_playlist_resolves_one_recording_for_walker_and_listener(make_world):

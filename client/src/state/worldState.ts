@@ -84,6 +84,10 @@ export class WorldState {
   }
 
   private record<K extends Collection>(collection: K, value: Entities[K]): Readonly<Entities[K]> {
+    if ((collection === 'ambiances' || collection === 'elevators') &&
+        (('soundPlayback' in value && value.soundPlayback) || ('outsideSoundPlayback' in value && value.outsideSoundPlayback))) {
+      return Object.freeze(Object.assign({}, value, { soundPlaybackReceivedAt: value.soundPlaybackReceivedAt ?? this.now() }));
+    }
     return Object.freeze(collection === 'items'
       ? { ...value, carrierId: (value as WorldItem).carrierId ?? null, soundPlaybackReceivedAt: (value as WorldItem).soundPlaybackReceivedAt ?? this.now() }
       : { ...value });

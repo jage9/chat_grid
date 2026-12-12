@@ -320,7 +320,11 @@ async def test_link_failures_and_upload_playlist_source_kinds(
         == 1
     )
     ambiance = await request(world, editor, "list", purpose="ambiance")
-    assert {sound["kind"] for sound in ambiance.sounds} == {"recording", "stream"}
+    assert {sound["kind"] for sound in ambiance.sounds} == {
+        "recording",
+        "stream",
+        "playlist",
+    }
 
 
 def test_imported_playlist_requires_duration_instead_of_filename_suffix():
@@ -368,7 +372,7 @@ async def test_link_type_choices_are_server_authored_and_rechecked(world, monkey
     one_shot = await offered("one-shot")
     assert [row.id for row in one_shot.view.rows] == ["recording", "playlist"]
     ambiance = await offered("ambiance")
-    assert [row.id for row in ambiance.view.rows] == ["recording", "stream"]
+    assert [row.id for row in ambiance.view.rows] == ["recording", "stream", "playlist"]
     continuous = await offered("continuous")
     assert [row.id for row in continuous.view.rows] == [
         "recording",

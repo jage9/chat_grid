@@ -32,6 +32,7 @@ class ItemPlaybackRuntime(ItemPlayback):
         self._declared: set[str] = set()
         self._owners: set[str] = set()
         self._work = RuntimeTasks()
+        self.tick_world: Callable[[], Awaitable[None]] | None = None
 
     def declare(self, kind: str) -> Callable[[], None]:
         """Acquire idle type registration, which is released by the package scope."""
@@ -89,6 +90,8 @@ class ItemPlaybackRuntime(ItemPlayback):
 
     async def tick(self) -> None:
         """Advance every active owner's finite tracks once per shared clock turn."""
+        if self.tick_world:
+            await self.tick_world()
         for item in tuple(self._callbacks.items().values()):
             if (
                 item.type in self._owners

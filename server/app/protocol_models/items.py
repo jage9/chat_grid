@@ -261,7 +261,7 @@ class ItemPlaybackActionPacket(BasePacket):
 
     type: Literal["item_playback_action"]
     itemId: str = Field(max_length=80)
-    action: Literal["next", "previous", "repeat", "shuffle"]
+    action: Literal["next", "previous", "repeat", "shuffle", "random"]
     expectedRevision: StrictInt = Field(ge=1)
 
 

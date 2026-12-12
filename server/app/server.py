@@ -52,6 +52,7 @@ from .acoustic_zones import (
 from .voice_acoustics import VoiceAcoustics
 from .region_service import RegionService
 from .travelator_service import TravelatorService
+from .world_playlists import WorldPlaylists
 from .world_acoustics import WorldAcoustics
 from .acoustic_environments import ENVIRONMENT_EVENTS
 from .transient_acoustics import TransientAcoustics
@@ -421,6 +422,8 @@ class SignalingServer:
                 can_use=lambda client: self._client_has_permission(client, "item.use"),
             ),
         )
+        self.world_playlists = WorldPlaylists(self)
+        self.item_runtime.playback.tick_world = self.world_playlists.tick
         self.runtime_events = WorldRuntimeEvents(self)
         self.delivery.committed_observer = self.runtime_events.observe
         self.teleport_targets = TeleportTargetRuntime(
@@ -798,6 +801,7 @@ class SignalingServer:
         )
 
     def _prepare_audio_projection(self, event: object) -> None:
+        self.world_playlists.prepare(event)
         if self.world_acoustics.commit(event):
             self.voice_acoustics.commit(event)
             self.transient_acoustics.commit(event)

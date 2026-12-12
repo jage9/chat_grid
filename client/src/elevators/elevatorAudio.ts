@@ -62,6 +62,8 @@ export function elevatorEmitter(elevator: Elevator, soundUrl: string, role: Emit
     id: elevator.id, type: 'elevator', title: elevator.name, x: car.x, y: car.y, z: car.z, occupiedOffsets: [{ x: 0, y: 0 }],
     createdBy: '', updatedBy: '', createdAt: 0, updatedAt: 0, version: 0, capabilities: [], carrierId: null,
     emitSound: soundUrl,
+    soundPlayback: role === 'outsideEmit' ? elevator.outsideSoundPlayback : elevator.soundPlayback,
+    soundPlaybackReceivedAt: elevator.soundPlaybackReceivedAt,
     params: role === 'outsideEmit' ? {
       emitSound: soundUrl, emitVolume: elevator.outsideEmitVolume ?? 100, emitRange: elevator.outsideEmitRange ?? 15,
       emitSoundSpeed: elevator.outsideEmitSoundSpeed ?? 50, emitSoundTempo: elevator.outsideEmitSoundTempo ?? 50,
@@ -178,7 +180,8 @@ export class ElevatorAudio {
 
   private emitterItem(elevator: Elevator, role: EmitterRole): WorldItem | null {
     const reference = role === 'outsideEmit' ? elevator.outsideEmitSound : elevator.emitSound;
-    const url = reference ? this.deps.librarySoundUrl(reference) : '';
+    const playback = role === 'outsideEmit' ? elevator.outsideSoundPlayback : elevator.soundPlayback;
+    const url = playback ? playback.url : reference ? this.deps.librarySoundUrl(reference) : '';
     return url ? elevatorEmitter(elevator, url, role) : null;
   }
 

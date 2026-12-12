@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { login, makePlaylist, pressUntil, status, test, watch } from './grid';
+import { chatLine, deleteItem, login, makePlaylist, pressUntil, status, test, watch } from './grid';
 import { soundLibraryResultSchema } from '../src/network/soundLibraryProtocol';
 
 test('uploads, renames and confirms removal through the grid-authored Sound Library menu', async ({ page }) => {
@@ -98,5 +98,48 @@ test('builds a reusable playlist and reopens its saved order', async ({ page }) 
   await hear('Chimes. 1. Dice roll');
   await press('ArrowDown');
   await hear('2. Clock tick');
+  expect(app.errors).toEqual([]);
+});
+
+test('the radio menu sets a shared random order for a playlist', async ({ page }) => {
+  const app = await watch(page);
+  await login(page, 'helper');
+  const press = (key: string) => page.keyboard.press(key);
+  await makePlaylist(page, 'Presets');
+  for (let i = 0; i < 3; i++) await press('Escape');
+  await press('Shift+A');
+  await expect(status(page)).toContainText('Add item.');
+  await pressUntil(page, 'r', 'radio.');
+  await press('Enter');
+  await expect(chatLine(page)).toHaveText(/^You placed radio/);
+  await press('o');
+  await expect(status(page)).toHaveText(/^title[: ,]+radio[.]?$/i);
+  // Keep the selection revision stable while the menu is open.
+  await pressUntil(page, 'e', /^enabled[,:]/i);
+  await press('Enter');
+  await expect(status(page)).toHaveText(/off/i);
+  await pressUntil(page, 'e', /^emitted sound[,:]/i);
+  await press('Enter');
+  await expect(status(page)).toContainText('Sound');
+  await pressUntil(page, 'p', 'Playlists');
+  await press('Enter');
+  await pressUntil(page, 'p', 'Presets');
+  await press('Enter');
+  await expect(status(page)).toHaveText('Presets');
+  await press('Escape');
+  await expect(page.locator('#gameCanvas')).toBeFocused();
+  await press('Shift+I');
+  await expect(status(page)).toHaveText(/^\d+ items?\./);
+  await pressUntil(page, 'r', /^radio, here/);
+  await press('Shift+F10');
+  await expect(status(page)).toContainText('Item actions.');
+  await pressUntil(page, 'r', 'Random, off');
+  await press('Enter');
+  await expect.poll(() => app.received('item_action_result').at(-1)).toMatchObject({
+    ok: true, action: 'playback', message: 'Random on.',
+  });
+  expect(app.sent('item_playback_action').at(-1)?.action).toBe('random');
+  await press('Escape');
+  await deleteItem(page, 'radio');
   expect(app.errors).toEqual([]);
 });

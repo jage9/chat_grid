@@ -9,7 +9,7 @@ from app.models import ItemActionsResultPacket
 from app.protocol_models.items import ItemInteractionResultPacket
 
 from .conftest import World
-from .test_item_rules import chat, place, use
+from .test_item_rules import chat, place, rule, use
 from app.sound_library import SoundResource
 from app.sound_sources import PlaylistEntry
 
@@ -146,6 +146,74 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
 
     await use(world, owner, item)
     assert "Welcome, Owner." in chat(world, owner)
+
+
+async def test_play_sound_field_accepts_declared_variable_templates(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(
+        world,
+        owner,
+        ruleVariables=[{"name": "selectedSound", "valueType": "text", "initial": ""}],
+        rules=[rule([{"kind": "play_sound", "args": {"sound": "sound:builtin-spin"}}])],
+    )
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("1.")
+    await editor.choose("Edit")
+    await editor.choose("Then: play Spin")
+
+    sound_row = editor.row("Sound")
+    assert sound_row.sound is not None and sound_row.sound.value == "sound:builtin-spin"
+    assert [entry.id for entry in sound_row.menu] == ["template"]
+    sound = await editor.menu("Sound", "template")
+    assert [entry.value for entry in sound.view.inserts] == [
+        "{actor}",
+        "{item}",
+        "{result}",
+        "{description}",
+        "{message}",
+        "{recipient}",
+        "{var:selectedSound}",
+    ]
+    accepted = await editor.send(sound.view.submit, "{var:selectedSound}")
+    assert accepted.ok
+
+    sound = await editor.menu("Sound", "template")
+    rejected = await editor.send(sound.view.submit, "{var:missing}")
+    assert not rejected.ok and "declared {var:name}" in rejected.message
+    await editor.send(editor.view.back)
+    await editor.send(editor.view.back)
+    saved = await editor.choose("Save rule")
+    assert saved.ok
+    assert (
+        item.params["rules"][0]["actions"][0]["args"]["sound"] == "{var:selectedSound}"
+    )
+
+
+async def test_play_sound_editor_normalizes_display_name_to_stable_reference(
+    world: World,
+):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(
+        world,
+        owner,
+        rules=[rule([{"kind": "play_sound", "args": {"sound": "sound:builtin-spin"}}])],
+    )
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("1.")
+    await editor.choose("Edit")
+    await editor.choose("Then: play Spin")
+    await editor.menu("Sound", "template")
+    changed = await editor.send(editor.view.submit, "sPiN")
+    assert changed.ok and changed.message == "Spin"
+    await editor.send(editor.view.back)
+    saved = await editor.choose("Save rule")
+
+    assert saved.ok
+    assert (
+        item.params["rules"][0]["actions"][0]["args"]["sound"] == "sound:builtin-spin"
+    )
 
 
 async def test_play_sound_selection_mode_is_offered_only_for_playlists(world: World):

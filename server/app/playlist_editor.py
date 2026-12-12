@@ -87,7 +87,7 @@ class PlaylistDraft:
 
         focus = target
         if operation == "add":
-            for sound in library.catalog("ambiance"):
+            for sound in library.catalog("member"):
                 row(
                     sound["id"],
                     sound["name"],
@@ -106,7 +106,7 @@ class PlaylistDraft:
         if operation == "append":
             if len(self.members) >= MAX_PLAYLIST_ENTRIES:
                 raise SoundSourceError("This playlist is full.")
-            library.validate_ambiance(f"sound:{target}", "playlist entry")
+            library.validate_member(f"sound:{target}")
             self.members.append(target)
             focus = f"entry:{len(self.members) - 1}"
         if operation in {"entry", "up", "down", "remove"}:
