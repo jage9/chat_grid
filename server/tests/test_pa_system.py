@@ -558,3 +558,27 @@ async def test_only_microphones_offer_the_pa_triggers(world):
 
     assert {"pa_picked_up", "pa_released"} <= offered(microphone)
     assert not {"pa_picked_up", "pa_released"} & offered(widget)
+
+
+async def test_people_near_a_talker_on_the_pa_still_hear_them_where_they_stand(world):
+    builder, talker, listener, microphone, far_speaker = await channel_setup(world)
+    channel = microphone.params["paChannel"]
+    near_speaker = await place(world, builder, "widget", x=5, y=2)
+    assert (await edit(world, builder, near_speaker, "emitSound", channel)).ok
+    neighbour = world.join("Neighbour", client_id="neighbour", x=4, y=2)
+
+    await use(world, builder, microphone)
+    await publish(world, talker)
+
+    # Beside the talker and a speaker: their voice where they stand, and over the PA.
+    heard = voice(world, neighbour)
+    assert "talker" in [source.id for source in heard.sources]
+    assert ("talker", f"item:{near_speaker.id}:emit") in [
+        (r.talkerId, r.sourceId) for r in heard.paRoutes
+    ]
+    # Out of direct range: only the PA.
+    far = voice(world, listener)
+    assert "talker" not in [source.id for source in far.sources]
+    assert ("talker", f"item:{far_speaker.id}:emit") in [
+        (r.talkerId, r.sourceId) for r in far.paRoutes
+    ]
