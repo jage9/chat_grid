@@ -146,7 +146,7 @@ The number-key audio toggles act once per press; holding a key does not toggle r
 - `4`: Toggle world layer (other-user world sounds and ambiances)
 - `5`: Toggle the Navigation layer. It defaults on and remembers your choice in this browser. On arrival it announces doors, named regions, stair entrances, stair landings and exits to other directly reachable platforms. They share a short tone. Doors, stairs and platform exits sound in their direction. Regions and arrival landings sound centered. A platform exit can be on an ordinary platform or along a climb at an exact whole X/Y position and elevation. The grid omits exits behind blocking walls and notices for continuing on the same platform. You can still use `C` for a location readout with Navigation off.
 - `Shift+4`: Toggle HRTF spatial audio (saved per browser; standard mode is the default)
-- `Shift+E`: Open your microphone effects. The browser remembers the chain and applies it to outgoing voice and local loopback.
+- `Shift+E`: Open your microphone effects. The browser remembers the chain and applies it to outgoing voice and local loopback. Muting discards any voice waiting in microphone effects, even if you unmute immediately.
 - `-` / `=`: Lower/raise master volume
 - `_` / `+` (`Shift+-` / `Shift+=`): Lower/raise the selected microphone effect by five percentage points. For Delay this changes the base delay by 50 ms and preserves any finer adjustment. Each accepted change reads its value once.
 

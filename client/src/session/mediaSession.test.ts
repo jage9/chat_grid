@@ -35,6 +35,7 @@ function setup() {
   state.session.setConnected(true);
   const audio = new AudioEngine();
   vi.spyOn(audio, 'ensureContext').mockResolvedValue();
+  const context = vi.spyOn(audio, 'context', 'get').mockReturnValue({} as AudioContext);
   const configureOutboundStream = vi.spyOn(audio, 'configureOutboundStream').mockImplementation(async (stream) => stream);
   const setOutputDevice = vi.spyOn(audio, 'setOutputDevice').mockResolvedValue();
   const updateStatus = vi.fn();
@@ -67,6 +68,7 @@ function setup() {
   });
   return {
     session,
+    context,
     state,
     first,
     replacement,
@@ -95,6 +97,15 @@ afterEach(() => {
 });
 
 describe('microphone loss', () => {
+  it('refuses raw microphone capture when Web Audio is unavailable', async () => {
+    const t = setup();
+    t.context.mockReturnValue(null);
+    await expect(t.session.setupLocalMedia()).rejects.toThrow('Microphone capture requires Web Audio.');
+    expect(t.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+    expect(t.replaceOutgoingTrack).not.toHaveBeenCalled();
+    expect(t.session.getOutboundStream()).toBeNull();
+  });
+
   it('keeps fallback capture disabled when voice sending is not permitted', async () => {
     const test = setup();
     expect(test.session.getMuted()).toBe(false);
@@ -150,15 +161,24 @@ describe('microphone loss', () => {
     expect(t.session.toggleMuted()).toBe(true);
     expect(t.session.toggleMuted()).toBe(false);
     expect(t.first.track.enabled).toBe(false);
-    finishRebuild(t.first.stream);
+    const processed = capture();
+    t.replaceOutgoingTrack.mockImplementationOnce(async () => {
+      // LiveKit sets track.enabled from its own mute state during replacement.
+      processed.track.enabled = true;
+    });
+    finishRebuild(processed.stream);
     await setupTrack;
-    expect(t.replaceOutgoingTrack).toHaveBeenCalledExactlyOnceWith(t.first.stream);
+    expect(t.replaceOutgoingTrack).toHaveBeenCalledExactlyOnceWith(processed.stream);
+    expect(processed.track.enabled).toBe(false);
     expect(t.first.track.enabled).toBe(false);
 
     t.setVoiceSendAllowed(true);
     t.session.applyMicrophonePolicy();
     expect(t.first.track.enabled).toBe(true);
+    expect(processed.track.enabled).toBe(true);
     expect(t.session.getMuted()).toBe(false);
+    t.session.stopLocalMedia();
+    expect(processed.track.enabled).toBe(false);
   });
 
   it('does not recover outside a running session', async () => {

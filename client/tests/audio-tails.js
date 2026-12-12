@@ -126,3 +126,35 @@ document.querySelector('#listen').onclick = async () => {
   source.connect(context.destination); source.onended = () => context.close();
   await context.resume(); source.start();
 };
+
+async function navigation(cue, cancel) {
+  const context = new OfflineAudioContext(2, rate * 3, rate);
+  const room = { id: 'local', revision: 'one', effects: [stage('delay', 50), stage('echo', 40)] };
+  configureSourceOutputLayers(() => true);
+  configureSourceEnvironments(() => ({ source: room, listener: room }));
+  const audio = new AudioEngine();
+  Object.assign(audio, { audioCtx: context, sfxGainNode: context.destination });
+  const east = cue === 'Locate';
+  if (east) audio.sfxLocate({ x: 10, y: 0, z: 0 });
+  else audio.sfxTileDiscoveryPing(false, [{ dx: -1, dy: 0, dz: 0 }]);
+
+  // Pause after both possible tone durations, before the first echo at 283 ms.
+  const pause = context.suspend(.25);
+  const rendering = context.startRendering();
+  await pause;
+  if (cancel) audio.cleanupLocalWorldAudio();
+  await context.resume();
+  const rendered = await rendering;
+  const near = east ? 1 : 0;
+  const early = rms(rendered, .005, .08, near);
+  const far = rms(rendered, .005, .08, 1 - near);
+  const gap = rms(rendered, .22, .24, near);
+  const echo = rms(rendered, .29, .35, near);
+  const remaining = sourceRegistry(context).sources.size;
+  return { case: cue + (cancel ? ' cancelled' : '') + ' in a delayed room', early, far, gap, echo, remaining,
+    passed: early > .01 && early > 2 * far && gap < .000001 && (cancel ? echo < .000001 : echo > .001) && remaining === 0 };
+}
+
+window.runNavigationChecks = async () => [
+  await navigation('Locate', false), await navigation('Discovery', false), await navigation('Locate', true),
+];

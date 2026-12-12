@@ -183,6 +183,7 @@ export class MediaSession {
   /** Maps capture/setup exceptions to user-facing text. */
   describeMediaError(error: unknown): string {
     if (error instanceof DOMException) {
+      if (error.name === 'NotSupportedError') return 'Microphone capture requires Web Audio.';
       if (error.name === 'NotAllowedError') return 'Microphone blocked. Allow mic access in browser site settings.';
       if (error.name === 'NotFoundError') return 'No microphone found. Check that an input device is connected and enabled.';
       if (error.name === 'NotReadableError') return 'Microphone is busy or unavailable. Close other apps using the mic and retry.';
@@ -198,6 +199,11 @@ export class MediaSession {
     const generation = this.localMediaGeneration;
     await this.options.audio.ensureContext();
     if (generation !== this.localMediaGeneration) return;
+
+    // LiveKit may re-enable its track on publication. Never give it raw capture.
+    if (!this.options.audio.context) {
+      throw new DOMException('Microphone capture requires Web Audio.', 'NotSupportedError');
+    }
 
     const constraints: MediaStreamConstraints = {
       audio: {
@@ -224,11 +230,12 @@ export class MediaSession {
     this.applyMicrophonePolicy();
     const outboundStream = await this.options.audio.configureOutboundStream(this.localStream);
     if (generation !== this.localMediaGeneration) return;
-    // Reapply the policy after async setup so a fallback cannot publish an
-    // enabled track when authorization or mute state changed during capture.
-    this.applyMicrophonePolicy();
+    // Mute or authorization may have changed while capture was opening.
     this.outboundStream = outboundStream;
+    this.applyMicrophonePolicy();
     await this.options.peerManager.replaceOutgoingTrack(this.outboundStream);
+    // LiveKit can re-enable a track while adopting it. Restore the current choice.
+    if (generation === this.localMediaGeneration) this.applyMicrophonePolicy();
   }
 
   private onLocalTrackEnded = (): void => {
@@ -252,13 +259,18 @@ export class MediaSession {
       this.localStream.getTracks().forEach((track) => track.stop());
       this.localStream = null;
     }
+    this.applyMicrophonePolicy();
     this.outboundStream = null;
   }
 
-  /** Apply the live authorization and local mute choice to the active input. */
+  /** Gate both capture and the processed track already in use by LiveKit. */
   applyMicrophonePolicy(): void {
-    const track = this.localStream?.getAudioTracks()[0];
-    if (track) track.enabled = this.options.isVoiceSendAllowed() && !this.muted;
+    const input = this.localStream?.getAudioTracks()[0];
+    const output = this.outboundStream?.getAudioTracks()[0];
+    const enabled = !!input && this.options.isVoiceSendAllowed() && !this.muted;
+    if (input) input.enabled = enabled;
+    if (output) output.enabled = enabled;
+    this.options.audio.setOutboundEnabled(!!output && enabled);
   }
 
   /** Calibrates mic gain from a short speech sample and persists applied value. */

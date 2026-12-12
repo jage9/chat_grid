@@ -40,13 +40,18 @@ export class EnvironmentGraph {
 
   update(position: AudioPosition | undefined, distance: number, apply: (nodes: TransmissionNodes) => void): void {
     const selection = resolver?.(this.identity, position);
-    const source = selection?.source;
+    // Navigation uses the listener's room once, before panning, without delaying the cue.
+    const navigation = this.identity.environmentMode === 'navigation';
+    const source = navigation ? selection?.listener ?? selection?.source : selection?.source;
     const listener = selection?.listener?.id === source?.id ? undefined : selection?.listener;
     const eligible = this.identity.acousticAnchorId || position?.acousticAnchorId || this.identity.environmentSelection || this.identity.environmentMode;
     if (!this.current && !source && !listener && (!resolver || !eligible)) { apply(this.initial); return; }
     const key = JSON.stringify([source?.id, source?.revision, listener?.id, listener?.revision]);
     if (key !== this.key) {
-      const branch = this.build(source, listener, !this.current);
+      const profile = navigation && source
+        ? { ...source, effects: source.effects.filter(stage => stage.effect !== 'delay') }
+        : source;
+      const branch = this.build(profile, listener, !this.current);
       apply(branch);
       if (this.current) {
         const old = this.current;

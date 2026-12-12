@@ -345,7 +345,7 @@ const environmentProfiles = new EnvironmentProfiles();
 const voiceEnvironmentIds = new Map<string, EnvironmentSelection>();
 configureSourceEnvironments((source, position) => {
   const anchor = source.acousticAnchorId ?? position?.acousticAnchorId;
-  const selection = source.environmentMode === 'listener'
+  const selection = source.environmentMode
     ? { sourceEnvironmentId: worldAcousticStore.listenerEnvironmentId }
     : source.environmentSelection ?? (anchor ? worldAcousticStore.environmentIds(anchor) ?? voiceEnvironmentIds.get(anchor) : undefined);
   if (!selection) return {};

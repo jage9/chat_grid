@@ -9,7 +9,7 @@ export type SourceIdentity = {
   timelineId?: string;
   acousticAnchorId?: string;
   environmentSelection?: { sourceEnvironmentId?: string | null; listenerEnvironmentId?: string | null };
-  environmentMode?: 'listener';
+  environmentMode?: 'listener' | 'navigation';
   /** Cancellable buffers must not leave wet samples inside another source's bus. */
   isolateEffects?: boolean;
   layer: string;
