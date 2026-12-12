@@ -83,7 +83,7 @@ class ItemPlaybackRuntime(ItemPlayback):
     def source(self, item: WorldItem, now: int) -> ItemSoundPlayback | None:
         """Project a source only for a type that explicitly composes playback."""
         if item.type not in self._declared:
-            self.remove(item.id)
+            self._states.pop(item.id, None)
             return None
         return super().source(item, now)
 
