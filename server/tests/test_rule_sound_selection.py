@@ -654,6 +654,18 @@ async def test_dynamic_playlists_keep_separate_sequences_and_shuffle_rounds(
     ]
     assert sorted(sounds[1::2]) == sorted(sounds[::2])
 
+    # Losing Birds must preserve the next Pets track under the same actions.
+    world.transport.clear()
+    for turn in range(4):
+        if turn == 2:
+            add_playlist(world, "birds", "Birds", [])
+        await world.server.item_runtime.rules.run_rule(
+            item, item.params["rules"][0], owner
+        )
+    heard = [p.sound for p in played(world, owner)]
+    assert heard[::2] == [URL.format(v) for v in ("birds1", "pets1", "pets2")]
+    assert sorted(heard[3::2]) == [URL.format("pets1"), URL.format("pets2")]
+
 
 async def test_random_draw_ignores_streams_and_entries_without_lengths(
     world: World, monkeypatch
@@ -671,3 +683,25 @@ async def test_random_draw_ignores_streams_and_entries_without_lengths(
     await world.server.item_runtime.rules.run_rule(item, item.params["rules"][0], owner)
     assert [p.sound for p in played(world, owner)] == ["https://example.com/b.ogg"]
     assert "picks" not in item.ruleState
+
+
+async def test_empty_playlist_leaves_identical_items_stackable(world: World):
+    from .test_item_stacks import held, send
+
+    owner = world.join("Owner", x=4, y=4)
+    add_playlist(world, "mix", "Mix", [entry("a"), entry("b")])
+
+    def make_item():
+        item = place(world, owner, rules=[rule([play("sound:mix", "sequential")])])
+        item.stackable = True
+        return item
+
+    started, empty, untouched = make_item(), make_item(), make_item()
+    engine = world.server.item_runtime.rules
+    await engine.run_rule(started, started.params["rules"][0], owner)
+    add_playlist(world, "mix", "Mix", [])
+    for item in (started, empty):
+        await engine.run_rule(item, item.params["rules"][0], owner)
+    for item in (started, empty, untouched):
+        assert (await send(world, owner, {"type": "item_pickup", "itemId": item.id})).ok
+    assert [item.quantity for item in held(world, owner)] == [3]

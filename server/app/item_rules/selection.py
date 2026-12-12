@@ -41,19 +41,29 @@ def choose(
 
     Each playlist a dynamic action visits has its own place. Changed choices
     start a fresh sequence or round.
-    An empty list forgets its place and returns an empty string.
+    An empty playlist forgets its place and returns an empty string.
     """
     if mode == "random":
         return random.choice(choices) if choices else ""  # nosec B311
-    picks = ctx.item.ruleState.setdefault("picks", {})
-    state = picks.setdefault(str(ctx.rule["id"]), {}).setdefault(str(ctx.step), {})
-    if playlist_id:
-        state = state.setdefault(playlist_id, {})
+    rule_id, step = str(ctx.rule["id"]), str(ctx.step)
     if not choices:
-        if state:
-            state.clear()
+        # Empty memory would make otherwise identical items stack separately.
+        picks = ctx.item.ruleState.get("picks", {})
+        steps = picks.get(rule_id, {})
+        playlists = steps.get(step, {})
+        if playlists.pop(playlist_id, None) is not None:
+            if not playlists:
+                del steps[step]
+            if not steps:
+                del picks[rule_id]
+            if not picks:
+                del ctx.item.ruleState["picks"]
             ctx.engine.state_changed()
         return ""
+    picks = ctx.item.ruleState.setdefault("picks", {})
+    state = picks.setdefault(rule_id, {}).setdefault(step, {})
+    if playlist_id:
+        state = state.setdefault(playlist_id, {})
     count = len(choices)
     fingerprint = sha256("\x1f".join(choices).encode()).hexdigest()[:16]
     if state.get("of") != fingerprint:
