@@ -46,7 +46,9 @@ def test_shared_emit_controls_are_composed_for_each_eligible_plugin(world) -> No
 
         assert EMIT_KEYS.issubset(module.EDITABLE_PROPERTIES)
         sound_index = module.EDITABLE_PROPERTIES.index("emitSound")
-        assert set(module.EDITABLE_PROPERTIES[sound_index:]) == EMIT_KEYS
+        # The emitter's controls read together, before the channel controls.
+        block = module.EDITABLE_PROPERTIES[sound_index : sound_index + len(EMIT_KEYS)]
+        assert set(block) == EMIT_KEYS
         assert all(
             module.EDITABLE_PROPERTIES.index(key) > sound_index
             for key in EMIT_KEYS - {"emitSound"}

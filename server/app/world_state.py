@@ -24,6 +24,7 @@ from .ambiance_service import AmbianceService
 from .item_service import ItemService, MissingItemTypeError, parse_item_records
 from .item_type_handlers import get_item_type_handler
 from .region_service import RegionService
+from .channel_service import ChannelService
 from .travelator_service import TravelatorService
 from .elevator_service import ElevatorService
 from .incline_service import InclineService
@@ -207,6 +208,7 @@ class WorldStateStore:
         inclines: InclineService | None = None,
         sounds: SoundLibrary | None = None,
         elevators: ElevatorService | None = None,
+        channels: ChannelService | None = None,
     ) -> None:
         """Register the same codecs used by each service's ordinary persistence."""
 
@@ -278,6 +280,13 @@ class WorldStateStore:
                 elevators,
                 ElevatorService(state_file=None, geometry=platform_copy),
             )
+        if channels is not None:
+            self._register_service(
+                "channels",
+                "channels.json",
+                channels,
+                ChannelService(state_file=None),
+            )
         if sounds is not None:
             self._register_service(
                 "sounds",
@@ -328,6 +337,7 @@ class WorldStateStore:
                 ("inclines", inclines),
                 ("sounds", sounds),
                 ("elevators", elevators),
+                ("channels", channels),
             ):
                 if (
                     added is not None

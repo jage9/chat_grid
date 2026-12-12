@@ -17,6 +17,7 @@ def test_builder_menu_selects_categories_in_canonical_order():
         "wall",
         "ambiance",
         "region",
+        "channel",
         "travelator",
         "incline",
         "elevator",

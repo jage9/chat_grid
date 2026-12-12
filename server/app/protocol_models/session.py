@@ -23,6 +23,7 @@ from .common import (
 from .context_actions import ContextActionDescriptor
 from .items import WorldItem
 from .spaces import (
+    AudioChannel,
     Elevator,
     ElevatorTarget,
     AmbianceRegion,
@@ -119,6 +120,16 @@ class WelcomePacket(BasePacket):
             BeforeValidator(
                 lambda rows: entity_rows(lambda: AmbianceRegion, rows),
                 json_schema_input_type=list["AmbianceRegion"],
+            ),
+        ]
+        | None
+    ) = None
+    channels: (
+        Annotated[
+            list[dict],
+            BeforeValidator(
+                lambda rows: entity_rows(lambda: AudioChannel, rows),
+                json_schema_input_type=list["AudioChannel"],
             ),
         ]
         | None
@@ -270,6 +281,13 @@ class WorldRestoredPacket(BasePacket):
             json_schema_input_type=list["WallStructure"],
         ),
     ]
+    channels: Annotated[
+        list[dict],
+        BeforeValidator(
+            lambda rows: entity_rows(lambda: AudioChannel, rows),
+            json_schema_input_type=list["AudioChannel"],
+        ),
+    ] = Field(default_factory=list)
     regions: Annotated[
         list[dict],
         BeforeValidator(

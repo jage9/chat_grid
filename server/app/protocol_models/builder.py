@@ -24,6 +24,7 @@ from .common import (
     WorldCoordinate,
 )
 from .spaces import (
+    AudioChannel,
     AmbianceRegion,
     Elevator,
     ElevatorTarget,
@@ -225,6 +226,34 @@ class RegionDeletePacket(BasePacket):
     type: Literal["region_delete"]
     requestId: str | None = None
     regionId: str
+    expectedRevision: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class ChannelAddPacket(BasePacket):
+    """Create one audio channel with a default unique name."""
+
+    type: Literal["channel_add"]
+    requestId: str | None = None
+
+
+class ChannelUpdatePacket(BasePacket):
+    """Set one editor field of an audio channel, bound to the revision seen."""
+
+    type: Literal["channel_update"]
+    requestId: str | None = None
+    channelId: str = Field(min_length=1, max_length=128)
+    field: str = Field(min_length=1, max_length=80)
+    value: str | int | float | bool | None = None
+    operation: RelativePropertyOperation | None = None
+    expectedRevision: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class ChannelDeletePacket(BasePacket):
+    """Delete one audio channel."""
+
+    type: Literal["channel_delete"]
+    requestId: str | None = None
+    channelId: str = Field(min_length=1, max_length=128)
     expectedRevision: str | None = Field(default=None, min_length=1, max_length=128)
 
 
@@ -579,6 +608,31 @@ class RegionActionResultPacket(BasePacket):
     action: Literal["add", "update", "resize", "slide", "delete"]
     message: str
     regionId: str | None = None
+
+
+class ChannelUpsertPacket(BasePacket):
+    """Broadcast a complete audio channel after a live edit."""
+
+    type: Literal["channel_upsert"]
+    channel: AudioChannel
+
+
+class ChannelRemovePacket(BasePacket):
+    """Broadcast removal of one audio channel."""
+
+    type: Literal["channel_remove"]
+    channelId: str
+
+
+class ChannelActionResultPacket(BasePacket):
+    """Report one permission-gated channel edit to its caller."""
+
+    type: Literal["channel_action_result"]
+    requestId: str | None = None
+    ok: bool
+    action: Literal["add", "update", "delete"]
+    message: str
+    channelId: str | None = None
 
 
 class TravelatorUpsertPacket(BasePacket):

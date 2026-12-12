@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ...items.microphone_capability import is_microphone
+
 from ..registry import RuleKind
 from ..text_match import TEXT_COMPARISONS, case_field, text_matches
 
@@ -117,6 +119,24 @@ KINDS = (
         help="Runs when someone picks this item up from the ground.",
         describe=lambda _args: "When picked up",
         needs_actor=True,
+    ),
+    RuleKind(
+        kind="mic_picked_up",
+        role="trigger",
+        label="Picks someone up",
+        help="Runs when this microphone starts picking someone up. {actor} is who, and {result} is the channel it plays on.",
+        describe=lambda _args: "When it picks someone up",
+        needs_actor=True,
+        offered_on=is_microphone,
+    ),
+    RuleKind(
+        kind="mic_released",
+        role="trigger",
+        label="Stops picking someone up",
+        help="Runs when this microphone stops picking someone up, because they moved away or it was switched off. {result} is its channel.",
+        describe=lambda _args: "When it stops picking someone up",
+        needs_actor=True,
+        offered_on=is_microphone,
     ),
     RuleKind(
         kind="dropped",

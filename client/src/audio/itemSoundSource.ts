@@ -31,8 +31,15 @@ export function emitterTimelinePosition(
   return { kind: 'play', mediaSeconds: (phase - loopDelay) * playbackRate };
 }
 
-/** Return the grid-selected source, or a direct recording/station path. */
+/** Return the grid-selected source, or a direct recording/station path, to play where the item stands. */
 export function resolveItemEmitSound(item: WorldItem): string {
+  // A transmitter with local playback off plays only from the channel's outputs.
+  if (item.params.channelSend && item.params.channelLocal === false) return '';
+  return resolveTransmittedSound(item);
+}
+
+/** What an item plays, wherever it is heard from: where it stands, or a channel's outputs. */
+export function resolveTransmittedSound(item: WorldItem): string {
   if (item.soundPlayback) return item.soundPlayback.url ?? '';
   const rawSound = String(item.params.emitSound ?? item.emitSound ?? '').trim();
   if (!rawSound || ['none', 'off'].includes(rawSound.toLowerCase()) || rawSound.startsWith('sound:')) return '';

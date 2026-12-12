@@ -114,12 +114,19 @@ def test_existing_items_share_actual_switch_action_and_emitter_validation(world)
     widget, radio = ITEM_MODULES["widget"], ITEM_MODULES["radio_station"]
     # Widgets and radios both switch through rules.
     assert widget.use_item is quiet_use and radio.use_item is quiet_use
-    assert widget.COMPOSED_CAPABILITIES == ("switch", "rules", "emitter")
+    assert widget.COMPOSED_CAPABILITIES == (
+        "switch",
+        "rules",
+        "emitter",
+        "channel",
+        "microphone",
+    )
     assert radio.COMPOSED_CAPABILITIES == (
         "switch",
         "playback",
         "timed",
         "rules",
+        "channel",
     )
     actor = world.join("Builder")
     widget_item = world.server.item_service.default_item(actor, "widget")

@@ -55,6 +55,7 @@ class VoiceAcoustics:
         self._indexed_radius: float | None = None
         self._roster_size = -1
         self._environment_recipients: set[str] = set()
+        self._projected_channels: dict[str, int] = {}
 
     def _active(self, client: ClientConnection) -> bool:
         return (
@@ -143,6 +144,7 @@ class VoiceAcoustics:
                 self._remove_path(event.id, identity)
             self._snapshots.pop(event.id, None)
             self._projected_geometry.pop(event.id, None)
+            self._projected_channels.pop(event.id, None)
             self._environment_recipients.discard(event.id)
 
     def _current_evaluator(self) -> AcousticEvaluator:
@@ -231,6 +233,18 @@ class VoiceAcoustics:
                     barriers=barriers,
                 )
             )
+        if can_publish:
+            # Everyone a channel carries this talker to, besides direct listeners.
+            allowed = sorted(
+                set(allowed)
+                | {
+                    identity
+                    for identity in self.server.channel_routing.listeners_of(listener)
+                    if identity != listener.id
+                    and (reached := self._peers.get(identity)) is not None
+                    and self._active(reached)
+                }
+            )
         return VoiceAcousticsPacket(sources=sources, allowedListenerIds=allowed)
 
     def project(
@@ -243,6 +257,9 @@ class VoiceAcoustics:
             self._projected_geometry.get(listener.id) != self._geometry_revision
         )
         pending_environment = listener.id in self._environment_recipients
+        # A microphone, receiver or channel edit can change forwarding without movement.
+        channels = self.server.channel_routing.revision
+        pending_channels = self._projected_channels.get(listener.id) != channels
         if (
             isinstance(
                 event,
@@ -256,9 +273,11 @@ class VoiceAcoustics:
             )
             and not pending_geometry
             and not pending_environment
+            and not pending_channels
         ):
             return None
         packet = self.snapshot(listener)
+        self._projected_channels[listener.id] = channels
         self._projected_geometry[listener.id] = self._geometry_revision
         self._environment_recipients.discard(listener.id)
         value = (

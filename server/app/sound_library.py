@@ -388,6 +388,18 @@ class SoundLibrary:
         gain = library_gain * entry_gain * volume / 100
         return chosen.url, None if gain == 1 else gain
 
+    def one_shot_seconds(self, reference: str, url: str) -> float | None:
+        """How long a resolved one-shot plays, when the library knows."""
+        resource = self.find(reference[6:]) if reference.startswith("sound:") else None
+        if resource is None:
+            return None
+        if resource.url == url and resource.duration:
+            return resource.duration
+        for entry in self.one_shot_entries(reference):
+            if entry.url == url and entry.duration:
+                return entry.duration
+        return resource.duration
+
     def gain(self, reference: str, volume: int = 100) -> float | None:
         """Return the playback gain for a library sound at a percent volume.
 

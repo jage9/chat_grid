@@ -263,6 +263,29 @@ class NamedRegion(RegionVolume):
     listEntry: Action | None = None
 
 
+ChannelRegionOutput = Literal["none", "named region", "input region"]
+ChannelOutside = Literal["this floor", "everywhere", "nowhere"]
+
+
+class AudioChannel(BaseModel):
+    """A named routing destination: what its inputs send, its outputs play.
+
+    Inputs are microphones, transmitting emitters and rule sounds; outputs are
+    items receiving the channel and, optionally, a region. ``regionOutput``
+    plays the channel evenly in a named region or in each input's own region;
+    ``outside`` decides where an input outside every named region is heard.
+    """
+
+    id: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=100)
+    volume: StrictInt = Field(default=100, ge=0, le=100)
+    regionOutput: ChannelRegionOutput = "none"
+    region: str = Field(default="", max_length=100)
+    outside: ChannelOutside = "this floor"
+    editor: BuilderProjection | None = None
+    listEntry: Action | None = None
+
+
 class Travelator(BaseModel):
     """One-cell-wide straight moving sidewalk with ordered endpoints."""
 

@@ -72,6 +72,13 @@ from .movement_runtime import MovementRuntime, MovementServices
 from .session_admission import AdmissionServices, SessionAdmission
 from .locate import locate
 from .protocol_models.builder import InclineRemovePacket, InclineUpsertPacket
+from .protocol_models.builder import (
+    ChannelRemovePacket,
+    ChannelUpsertPacket,
+    RegionRemovePacket,
+    RegionUpsertPacket,
+)
+from .channel_routing import ChannelRouting
 from .platform_service import PlatformService
 from .protocol_models.builder import (
     PlatformAddPacket,
@@ -81,6 +88,7 @@ from .protocol_models.builder import (
     PlatformRemovePacket,
 )
 from .ambiance_service import AmbianceService
+from .channel_service import ChannelService
 from .builder_catalog import builder_catalog, builder_menu
 from .checkpoint_ui import checkpoint_ui, project_preview, project_summary
 from .client import ClientConnection, RateLimitName
@@ -177,7 +185,7 @@ from .protocol_models.session import (
     WorldRestoredPacket,
 )
 from .protocol_models.spaces import WallStructure
-from .protocol_models.audio import WorldSoundInterestPacket
+from .protocol_models.audio import VoiceSpeakingPacket, WorldSoundInterestPacket
 from .network_security import normalize_origin
 from .structure_service import StructureService
 from .door_runtime import DoorRuntime
@@ -305,6 +313,7 @@ class SignalingServer:
             "piano": (limits.piano_notes, limits.piano_window_ms),
             "item_changes": (limits.item_changes, limits.item_window_ms),
             "item_updates": (limits.item_updates, limits.item_update_window_ms),
+            "speaking": (limits.speaking_reports, limits.speaking_window_ms),
         }
         self.world_store = WorldStateStore(state_file)
         settings_file = (
@@ -337,6 +346,9 @@ class SignalingServer:
             presets=structure_presets or {},
             geometry=self.platform_service,
             reachable_edges=self.incline_service.endpoint_edges,
+        )
+        self.channel_service: ChannelService = ChannelService(
+            state_file=state_file.with_name("channels.json") if state_file else None
         )
         self.region_service = RegionService(
             state_file=state_file.with_name("regions.json") if state_file else None,
@@ -384,6 +396,7 @@ class SignalingServer:
             self.incline_service,
             self.sound_library,
             self.elevator_service,
+            self.channel_service,
         )
         self.world_events = WorldEvents()
         self.proximity = Proximity()
@@ -677,6 +690,7 @@ class SignalingServer:
                 delivery=self.delivery,
                 platform_service=self.platform_service,
                 structure_service=self.structure_service,
+                channel_service=self.channel_service,
                 region_service=self.region_service,
                 ambiance_service=self.ambiance_service,
                 travelator_service=self.travelator_service,
@@ -768,6 +782,7 @@ class SignalingServer:
             self.movement.project_policy,
         )
         self.voice_acoustics = VoiceAcoustics(self)
+        self.channel_routing: ChannelRouting = ChannelRouting(self)
         self.world_acoustics: WorldAcoustics = WorldAcoustics(self)
         self.transient_acoustics = TransientAcoustics(self)
         self.delivery.prepare_projection = self._prepare_audio_projection
@@ -803,9 +818,30 @@ class SignalingServer:
             + ENVIRONMENT_EVENTS,
             self.voice_acoustics.project,
         )
+        self.delivery.register_ordered_projection(
+            (
+                WelcomePacket,
+                BroadcastPositionPacket,
+                BroadcastTeleportCompletePacket,
+                StructureUpsertPacket,
+                StructureRemovePacket,
+                ItemUpsertPacket,
+                ItemRemovePacket,
+                ElevatorStatusPacket,
+                AuthPermissionsPacket,
+                UserLeftPacket,
+                WorldRestoredPacket,
+                ChannelUpsertPacket,
+                ChannelRemovePacket,
+                RegionUpsertPacket,
+                RegionRemovePacket,
+            ),
+            self.channel_routing.project,
+        )
 
     def _prepare_audio_projection(self, event: object) -> None:
         self.world_playlists.prepare(event)
+        self.channel_routing.commit(event)
         if self.world_acoustics.commit(event):
             self.voice_acoustics.commit(event)
             self.transient_acoustics.commit(event)
@@ -2165,6 +2201,13 @@ class SignalingServer:
 
         if isinstance(packet, WelcomeReadyPacket):
             await self.admission.enter_world(client)
+            return
+
+        if isinstance(packet, VoiceSpeakingPacket):
+            # Only ducking depends on it; over the limit, reports are dropped.
+            if client.world_ready and self._consume_rate_limit(client, "speaking"):
+                async with self._world_gate.operation():
+                    await self.channel_routing.set_speaking(client, packet.speaking)
             return
 
         if isinstance(packet, WorldSoundInterestPacket):

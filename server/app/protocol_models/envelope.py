@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pydantic import TypeAdapter
-from .audio import WorldSoundInterestPacket
+from .audio import VoiceSpeakingPacket, WorldSoundInterestPacket
 from .library import SoundLibraryRequest
 from .administration import (
     AdminRolesListPacket,
@@ -28,6 +28,9 @@ from .builder import (
     PlatformDeletePacket,
     PlatformNewPacket,
     PlatformUpdatePacket,
+    ChannelAddPacket,
+    ChannelDeletePacket,
+    ChannelUpdatePacket,
     RegionAddPacket,
     RegionDeletePacket,
     RegionResizePacket,
@@ -94,7 +97,8 @@ from .session import (
 )
 
 ClientPacket = (
-    WorldSoundInterestPacket
+    VoiceSpeakingPacket
+    | WorldSoundInterestPacket
     | SoundLibraryRequest
     | CommandMenuRequestPacket
     | CommandTextRequestPacket
@@ -155,6 +159,9 @@ ClientPacket = (
     | AmbianceResizePacket
     | AmbianceSlidePacket
     | AmbianceDeletePacket
+    | ChannelAddPacket
+    | ChannelUpdatePacket
+    | ChannelDeletePacket
     | RegionAddPacket
     | RegionUpdatePacket
     | RegionResizePacket

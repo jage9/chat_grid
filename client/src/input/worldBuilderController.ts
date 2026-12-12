@@ -11,6 +11,7 @@ import type { SoundPickerRequest } from './soundLibraryController';
 import type { ConfirmationRequest } from './confirmationController';
 import { createCheckpointController } from './checkpointController';
 import { createRegionBuilderController } from './regionBuilderController';
+import { createChannelBuilderController } from './channelBuilderController';
 import { createDraftEntityBuilderController, elevatorBuilder, inclineBuilder, travelatorBuilder } from './draftEntityBuilderController';
 import { createPlatformBuilderController } from './platformBuilderController';
 import { createAmbianceBuilderController } from './ambianceBuilderController';
@@ -96,6 +97,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
   const walls = createWallBuilderController(childDeps, open);
   const checkpointController = createCheckpointController(childDeps, open);
   const regionBuilderController = createRegionBuilderController(childDeps, open);
+  const channelBuilderController = createChannelBuilderController(childDeps, open);
   const travelators = createDraftEntityBuilderController(childDeps, open, travelatorBuilder);
   const inclines = createDraftEntityBuilderController(childDeps, open, inclineBuilder);
   const elevators = createDraftEntityBuilderController(childDeps, open, elevatorBuilder);
@@ -119,6 +121,11 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     openList: id => regionBuilderController.openList(id ?? null),
     enter: () => regionBuilderController.handleList('Enter', 'Enter'),
     reset: regionBuilderController.reset, reconcile: regionBuilderController.reconcileWorld,
+  });
+  structures.set('channel', {
+    openList: id => channelBuilderController.openList(id ?? null),
+    enter: () => channelBuilderController.handleList('Enter', 'Enter'),
+    reset: channelBuilderController.reset, reconcile: channelBuilderController.reconcileWorld,
   });
   structures.set('platform', {
     openList: platformBuilderController.openList, enter: () => platformBuilderController.handleList('Enter', 'Enter'),
@@ -245,7 +252,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
   function landmarkExists(kind: string, id: string, parent: string): boolean {
     const world = deps.state.world;
     const collections: Record<string, { has(id: string): boolean }> = {
-      platform: world.platforms, region: world.regions, ambiance: world.ambiances, wall: world.structures,
+      platform: world.platforms, region: world.regions, channel: world.channels, ambiance: world.ambiances, wall: world.structures,
       travelator: world.travelators, incline: world.inclines, elevator: world.elevators,
     };
     if (kind === 'door') return world.structures.get(parent)?.doors?.some(door => door.id === id) ?? false;
@@ -309,7 +316,7 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
      * elevator's own upserts also carry its car's movement, so only a change of stops counts.
      */
     noteWorldChange(type: string, elevator?: { id: string; stops: unknown }): void {
-      if (!/^(structure|ambiance|region|platform|travelator|incline|elevator)_(upsert|remove)$/.test(type)) return;
+      if (!/^(structure|ambiance|region|channel|platform|travelator|incline|elevator)_(upsert|remove)$/.test(type)) return;
       if (elevator) {
         const stops = JSON.stringify(elevator.stops);
         if (elevatorStops.get(elevator.id) === stops) return;
@@ -347,6 +354,13 @@ export function createWorldBuilderController(deps: WorldBuilderDeps) {
     },
     reconcileAmbiances: ambianceBuilderController.reconcileWorld,
     reconcileRegions: regionBuilderController.reconcileWorld,
+    reconcileChannels: channelBuilderController.reconcileWorld,
+    handleChannelList: channelBuilderController.handleList,
+    handleChannelActions: channelBuilderController.handleActions,
+    handleChannelEdit: channelBuilderController.handleEdit,
+    getChannelTextEntry: channelBuilderController.getTextEntry,
+    getEditingChannelMaxLength: channelBuilderController.getEditingMaxLength,
+    handleChannelActionResult: channelBuilderController.handleActionResult,
     handleWallActions: walls.handleWallActions,
     handlePropertyList: walls.handlePropertyList,
     handlePropertyEdit: walls.handlePropertyEdit,

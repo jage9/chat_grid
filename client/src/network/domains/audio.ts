@@ -46,6 +46,25 @@ export const voiceAcousticsSchema = z.object({
 
 export type VoiceAcousticSource = z.infer<typeof voiceAcousticsSchema>['sources'][number];
 
+/** Where this listener hears each channel from, and what plays on it, from the grid. */
+export const channelRoutesSchema = z.object({
+  type: z.literal('channel_routes'),
+  outputs: z.array(z.object({
+    channelId: z.string(), sourceId: z.string().nullish(), inputId: z.string().nullish(), gain: z.number().min(0).max(1),
+  })).default([]),
+  inputs: z.array(z.object({
+    channelId: z.string(), id: z.string(), kind: z.enum(['voice', 'media']),
+    talkerId: z.string().nullish(), itemId: z.string().nullish(), gain: z.number().min(0).max(1),
+  })).default([]),
+});
+export type ChannelRoutes = z.infer<typeof channelRoutesSchema>;
+
+/** A rule's one-shot sound, played from a channel's outputs. */
+export const channelSoundSchema = z.object({
+  type: z.literal('channel_sound'), channelId: z.string(), inputId: z.string(), sound: z.string(), gain: z.number().min(0).nullish(),
+});
+export type ChannelSound = z.infer<typeof channelSoundSchema>;
+
 export const worldAcousticsSchema = z.object({
   type: z.literal('world_acoustics'), reset: z.boolean(),
   listenerContext: z.object({ environmentId: z.string().nullish(),
@@ -118,6 +137,6 @@ export const worldSoundSchema = z.object({
   actorId: z.string().optional(), localFeedback: z.boolean().optional(), gain: z.number().nonnegative().optional(),
 });
 
-export const audioMessages = [worldAcousticsSchema, worldSoundInterestResultSchema, voiceAcousticsSchema, itemUseSoundSchema, itemClockAnnounceSchema, itemPianoNoteSchema, worldSoundSchema] as const;
+export const audioMessages = [worldAcousticsSchema, worldSoundInterestResultSchema, voiceAcousticsSchema, channelRoutesSchema, channelSoundSchema, itemUseSoundSchema, itemClockAnnounceSchema, itemPianoNoteSchema, worldSoundSchema] as const;
 
 export type AudioMessage = z.infer<(typeof audioMessages)[number]>;

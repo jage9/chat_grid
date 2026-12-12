@@ -148,6 +148,7 @@ class WorldRuntimeEvents:
 
     async def disconnected(self, client: ClientConnection) -> None:
         """Release session observers before final exits and disconnection notification."""
+        self.server.channel_routing.forget(client.id)
         events = self.server.world_events
         events.release("session:" + client.id)
         self.server.proximity.release("session:" + client.id)
@@ -207,6 +208,11 @@ class WorldRuntimeEvents:
         """Receive a committed broadcast once before recipient-specific projections."""
         if self._restoring:
             return
+        await self._observe(packet)
+        # Fire microphone rules as people go on or off a channel.
+        await self.server.channel_routing.announce()
+
+    async def _observe(self, packet: object) -> None:
         events = self.server.world_events
         if isinstance(packet, BroadcastPositionPacket):
             client = self._clients.get(packet.id)

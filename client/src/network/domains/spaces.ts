@@ -34,6 +34,18 @@ export const namedRegionSchema = z.object({
   listEntry: actionMetadataSchema.nullish(),
 }).refine(orderedVolume, 'Volume endpoints must be ordered.');
 
+/** A named audio routing destination, edited in World Builder. */
+export const audioChannelSchema = z.object({
+  id: z.string(),
+  name: z.string().min(1),
+  volume: z.number().int().min(0).max(100),
+  regionOutput: z.enum(['none', 'named region', 'input region']),
+  region: z.string(),
+  outside: z.enum(['this floor', 'everywhere', 'nowhere']),
+  editor: builderProjectionSchema.optional(),
+  listEntry: actionMetadataSchema.nullish(),
+});
+
 export const travelatorSchema = z.object({
   id: z.string(), name: z.string().min(1), floorZ: z.number().int(),
   startX: z.number().int(), startY: z.number().int(), endX: z.number().int(), endY: z.number().int(),

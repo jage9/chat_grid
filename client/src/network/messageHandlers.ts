@@ -33,6 +33,8 @@ type MessageHandlerDeps = {
   handleWorldSoundInterest?: (message: Extract<IncomingMessage, { type: 'world_sound_interest_result' }>) => void;
   setWorldAcoustics?: (message: Extract<IncomingMessage, { type: 'world_acoustics' }>) => void;
   setVoiceAcoustics?: (message: Extract<IncomingMessage, { type: 'voice_acoustics' }>) => void;
+  setChannelRoutes?: (message: Extract<IncomingMessage, { type: 'channel_routes' }>) => void;
+  playChannelSound?: (message: Extract<IncomingMessage, { type: 'channel_sound' }>) => void;
   setConnecting: (value: boolean) => void;
   rendererSetGridSize: (size: number) => void;
   applyServerItemUiDefinitions: (defs: unknown) => boolean;
@@ -105,6 +107,7 @@ type MessageHandlerDeps = {
   handleElevatorActionResult?: (message: Extract<IncomingMessage, { type: 'elevator_action_result' }>) => void;
   handleElevatorMessage?: (message: ElevatorMessage) => Promise<void>;
   handleRegionActionResult?: (message: Extract<IncomingMessage, { type: 'region_action_result' }>) => void;
+  handleChannelActionResult?: (message: Extract<IncomingMessage, { type: 'channel_action_result' }>) => void;
   handlePlatformActionResult?: (message: Extract<IncomingMessage, { type: 'platform_action_result' }>) => void;
   handlePlatformGeometryChanged?: () => void;
   handleAmbianceActionResult: (message: Extract<IncomingMessage, { type: 'ambiance_action_result' }>) => void;
@@ -125,6 +128,12 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
       case 'world_acoustics':
         deps.setWorldAcoustics?.(message);
         return;
+      case 'channel_routes':
+        deps.setChannelRoutes?.(message);
+        break;
+      case 'channel_sound':
+        deps.playChannelSound?.(message);
+        break;
       case 'voice_acoustics':
         deps.setVoiceAcoustics?.(message);
         break;
@@ -282,6 +291,15 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
       case 'region_remove':
         deps.environmentProfiles?.remove('region', message.regionId);
         deps.state.world.remove('regions', message.regionId);
+        break;
+      case 'channel_upsert':
+        deps.state.world.upsert('channels', message.channel);
+        break;
+      case 'channel_remove':
+        deps.state.world.remove('channels', message.channelId);
+        break;
+      case 'channel_action_result':
+        deps.handleChannelActionResult?.(message);
         break;
       case 'ambiance_action_result':
         deps.handleAmbianceActionResult(message);

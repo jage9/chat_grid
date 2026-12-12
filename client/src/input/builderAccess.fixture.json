@@ -64,6 +64,18 @@
       }
     },
     {
+      "id": "channel",
+      "label": "Audio channels",
+      "tooltip": "Name channels that microphones, transmitting items and rule sounds play through, from receiving items and regions.",
+      "executor": {
+        "kind": "client",
+        "adapter": "builder.entity-list",
+        "data": {
+          "kind": "channel"
+        }
+      }
+    },
+    {
       "id": "travelator",
       "label": "Travelators",
       "tooltip": "Create or edit a moving sidewalk.",

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pinPolicySchema } from '../../state/pinPolicy';
 import { doorActionTargetSchema } from '../../state/doorActions';
 import { builderFieldSchema, builderFieldsSchema } from '../../state/builderCatalog';
-import { ambianceRegionSchema, elevatorDraftSchema, elevatorSchema, elevatorTargetSchema, inclineDraftSchema, inclineSchema, namedRegionSchema, platformSchema, travelatorDraftSchema, travelatorSchema, wallStructureSchema } from './spaces';
+import { audioChannelSchema, ambianceRegionSchema, elevatorDraftSchema, elevatorSchema, elevatorTargetSchema, inclineDraftSchema, inclineSchema, namedRegionSchema, platformSchema, travelatorDraftSchema, travelatorSchema, wallStructureSchema } from './spaces';
 import { type RelativePropertyOperation, checkpointUiSchema, contextActionDescriptorSchema } from './common';
 
 export const doorOperation = z.enum(['add','update','remove','interact','open','close','lock','unlock','keypad_begin','keypad_digit','keypad_submit','keypad_cancel']);
@@ -102,6 +102,15 @@ export const inclineAuthoringResultSchema = draftAuthoringResultSchema('incline_
 
 export const inclineActionResultSchema = draftActionResultSchema('incline_action_result', 'inclineId');
 
+export const channelUpsertSchema = z.object({ type: z.literal('channel_upsert'), channel: audioChannelSchema });
+
+export const channelRemoveSchema = z.object({ type: z.literal('channel_remove'), channelId: z.string() });
+
+export const channelActionResultSchema = z.object({
+  type: z.literal('channel_action_result'), ok: z.boolean(), requestId: z.string().nullish(),
+  action: z.enum(['add', 'update', 'delete']), message: z.string(), channelId: z.string().nullish(),
+});
+
 export const regionUpsertSchema = z.object({
   type: z.literal('region_upsert'),
   region: namedRegionSchema,
@@ -173,6 +182,6 @@ export type DraftAuthoringRequest<Draft> = {
   value?: string | number | boolean; operation?: RelativePropertyOperation; expectedRevision?: string;
 };
 
-export const builderMessages = [doorActionsSchema, builderAuthoringResultSchema, doorResultSchema, structureUpsertSchema, structureRemoveSchema, structureActionResultSchema, ambianceUpsertSchema, ambianceRemoveSchema, ambianceActionResultSchema, travelatorUpsertSchema, travelatorRemoveSchema, travelatorActionResultSchema, travelatorAuthoringResultSchema, inclineUpsertSchema, inclineRemoveSchema, inclineActionResultSchema, inclineAuthoringResultSchema, elevatorUpsertSchema, elevatorRemoveSchema, elevatorActionResultSchema, elevatorAuthoringResultSchema, regionUpsertSchema, regionRemoveSchema, regionActionResultSchema, platformUpsertSchema, platformRemoveSchema, platformActionResultSchema, checkpointResultSchema] as const;
+export const builderMessages = [doorActionsSchema, builderAuthoringResultSchema, doorResultSchema, structureUpsertSchema, structureRemoveSchema, structureActionResultSchema, ambianceUpsertSchema, ambianceRemoveSchema, ambianceActionResultSchema, travelatorUpsertSchema, travelatorRemoveSchema, travelatorActionResultSchema, travelatorAuthoringResultSchema, inclineUpsertSchema, inclineRemoveSchema, inclineActionResultSchema, inclineAuthoringResultSchema, elevatorUpsertSchema, elevatorRemoveSchema, elevatorActionResultSchema, elevatorAuthoringResultSchema, regionUpsertSchema, regionRemoveSchema, regionActionResultSchema, channelUpsertSchema, channelRemoveSchema, channelActionResultSchema, platformUpsertSchema, platformRemoveSchema, platformActionResultSchema, checkpointResultSchema] as const;
 
 export type BuilderMessage = z.infer<(typeof builderMessages)[number]>;

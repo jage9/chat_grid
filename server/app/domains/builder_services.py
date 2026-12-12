@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 
 from ..ambiance_service import AmbianceService
+from ..channel_service import ChannelService
 from ..client import ClientConnection, RateLimitName
 from ..delivery import Delivery
 from ..door_runtime import DoorRuntime
@@ -27,6 +28,7 @@ class BuilderServices:
     platform_service: PlatformService
     structure_service: StructureService
     region_service: RegionService
+    channel_service: ChannelService
     ambiance_service: AmbianceService
     travelator_service: TravelatorService
     incline_service: InclineService

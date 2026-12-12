@@ -46,6 +46,9 @@ export class PeerManager {
   private recovering = false;
   private voiceMuteResolver: (peer: PeerRuntime) => boolean = () => false;
   private voiceAcoustics = new Map<string, VoiceAcousticSource>();
+  private channelTalkers = new Set<string>();
+  private speakingReporter: (speaking: boolean) => void = () => {};
+  private localSpeaking = false;
   private allowedListenerIds: string[] = [];
   private voiceAcousticsReceivedAt = 0;
   private appliedPublisherPermissionIds: string[] | null = null;
@@ -79,11 +82,19 @@ export class PeerManager {
     });
     this.appliedPublisherPermissionIds = [];
     room.localParticipant.setTrackSubscriptionPermissions(false, []);
+    this.localSpeaking = false;
+    // LiveKit's own speaking detection; the grid uses it only for microphone ducking.
+    room.on(RoomEvent.ActiveSpeakersChanged, (speakers: readonly unknown[]) => {
+      const speaking = speakers.includes(room.localParticipant);
+      if (speaking === this.localSpeaking) return;
+      this.localSpeaking = speaking;
+      this.speakingReporter(speaking);
+    });
     room.on(
       RoomEvent.TrackSubscribed,
       (track: RemoteTrack, publication: RemoteTrackPublication, participant: RemoteParticipant) => {
         if (track.kind !== Track.Kind.Audio || !track.mediaStreamTrack) return;
-        if (!this.voiceAcoustics.has(participant.identity)) {
+        if (!this.voiceAcoustics.has(participant.identity) && !this.channelTalkers.has(participant.identity)) {
           syncSubscription(publication, false);
           return;
         }
@@ -424,8 +435,22 @@ export class PeerManager {
     }
   }
 
+  /** Talkers this listener hears through a channel, whose stream it needs too. */
+  setChannelTalkers(talkers: ReadonlySet<string>): void {
+    if (talkers.size === this.channelTalkers.size && [...talkers].every(id => this.channelTalkers.has(id))) return;
+    this.channelTalkers = new Set(talkers);
+    this.syncSubscriptions();
+  }
+
+  /** Tell the grid whenever your own voice starts or stops speaking. */
+  setSpeakingReporter(report: (speaking: boolean) => void): void {
+    this.speakingReporter = report;
+  }
+
   private shouldSubscribe(peer: PeerRuntime): boolean {
-    return this.voiceAcoustics.has(peer.id);
+    // Someone heard only through a channel still needs their stream; their
+    // direct path stays silent because it has no grid source.
+    return this.voiceAcoustics.has(peer.id) || this.channelTalkers.has(peer.id);
   }
 
   private syncPublisherPermissions(): void {

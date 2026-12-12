@@ -475,5 +475,93 @@
       "emitRange": 5,
       "useCooldownMs": 1000
     }
+  },
+  {
+    "id": "microphone",
+    "label": "Microphone",
+    "tooltip": "Pick up people nearby and play them on a channel while switched on, lowering other audio on the channel while they speak.",
+    "type": "widget",
+    "title": "Microphone",
+    "params": {
+      "enabled": false,
+      "microphone": true,
+      "micBehavior": "duck",
+      "micActivation": "while speaking",
+      "micPriority": 5,
+      "rules": [
+        {
+          "id": "switch",
+          "enabled": true,
+          "when": {
+            "kind": "used"
+          },
+          "conditions": [],
+          "actions": [
+            {
+              "kind": "switch_setting",
+              "args": {
+                "setting": "enabled",
+                "state": "flip"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "You turn {result} {item}.",
+                "who": "actor"
+              }
+            },
+            {
+              "kind": "say",
+              "args": {
+                "text": "{actor} turns {result} {item}.",
+                "who": "others",
+                "where": "nearby"
+              }
+            }
+          ],
+          "cooldownMs": 0,
+          "authorId": "preset"
+        },
+        {
+          "id": "on_air",
+          "enabled": true,
+          "when": {
+            "kind": "mic_picked_up"
+          },
+          "conditions": [],
+          "actions": [
+            {
+              "kind": "say",
+              "args": {
+                "text": "You're live on {result} through {item}.",
+                "who": "actor"
+              }
+            }
+          ],
+          "cooldownMs": 0,
+          "authorId": "preset"
+        },
+        {
+          "id": "off_air",
+          "enabled": true,
+          "when": {
+            "kind": "mic_released"
+          },
+          "conditions": [],
+          "actions": [
+            {
+              "kind": "say",
+              "args": {
+                "text": "You're off {result} through {item}.",
+                "who": "actor"
+              }
+            }
+          ],
+          "cooldownMs": 0,
+          "authorId": "preset"
+        }
+      ]
+    }
   }
 ]

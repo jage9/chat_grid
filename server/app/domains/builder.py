@@ -19,6 +19,9 @@ from ..ambiance_service import AmbianceError
 from ..client import ClientConnection, RateLimitName
 from ..incline_service import InclineError
 from ..region_service import RegionError
+from ..channel_service import ChannelError
+from .. import channel_editor
+from ..protocol_models.spaces import AudioChannel
 from ..structure_service import StructureError
 from ..travelator_service import TravelatorError
 from ..packet_handlers import PacketHandlers
@@ -35,6 +38,12 @@ from ..protocol_models.builder import (
 )
 from ..protocol_models.spaces import Incline
 from ..protocol_models.builder import (
+    ChannelActionResultPacket,
+    ChannelAddPacket,
+    ChannelDeletePacket,
+    ChannelRemovePacket,
+    ChannelUpdatePacket,
+    ChannelUpsertPacket,
     RegionActionResultPacket,
     RegionAddPacket,
     RegionUpdatePacket,
@@ -144,6 +153,15 @@ class BuilderDomain:
         )
         handlers.register(
             AmbianceDeletePacket, self._handle_ambiance_packet, owner="builder"
+        )
+        handlers.register(
+            ChannelAddPacket, self._handle_channel_packet, owner="builder"
+        )
+        handlers.register(
+            ChannelUpdatePacket, self._handle_channel_packet, owner="builder"
+        )
+        handlers.register(
+            ChannelDeletePacket, self._handle_channel_packet, owner="builder"
         )
         handlers.register(RegionAddPacket, self._handle_region_packet, owner="builder")
         handlers.register(
@@ -524,6 +542,75 @@ class BuilderDomain:
                 regionId=key,
             ),
             errors=(ValueError, TypeError),
+            refresh=refresh,
+        )
+
+    async def _handle_channel_packet(
+        self,
+        client: ClientConnection,
+        packet: ChannelAddPacket | ChannelUpdatePacket | ChannelDeletePacket,
+    ) -> None:
+        """Handle permission-gated audio channel edits."""
+        action: Literal["add", "update", "delete"] = (
+            "add"
+            if isinstance(packet, ChannelAddPacket)
+            else "update"
+            if isinstance(packet, ChannelUpdatePacket)
+            else "delete"
+        )
+        service = self.services.channel_service
+
+        def upsert(channel: AudioChannel) -> ChannelUpsertPacket:
+            return ChannelUpsertPacket(
+                type="channel_upsert",
+                channel=channel_editor.public_entity(self.services, channel),
+            )
+
+        def prepare() -> _Change:
+            if isinstance(packet, ChannelAddPacket):
+                channel = service.add()
+                return _Change(channel.id, f"Added {channel.name}.", upsert(channel))
+            current = service.get(packet.channelId)
+            if isinstance(packet, ChannelDeletePacket):
+                channel_editor.check_revision(current, packet.expectedRevision)
+                removed = service.remove(current.id)
+                return _Change(
+                    removed.id,
+                    f"Deleted {removed.name}.",
+                    ChannelRemovePacket(type="channel_remove", channelId=removed.id),
+                )
+            values = channel_editor.set_field(
+                self.services,
+                current,
+                packet.field,
+                packet.value,
+                packet.expectedRevision,
+                packet.operation,
+            )
+            channel = service.update_properties(current.id, values)
+            return _Change(
+                channel.id,
+                channel_editor.accepted_value(self.services, channel, packet.field),
+                upsert(channel),
+            )
+
+        def refresh() -> BasePacket | None:
+            current = service.find(getattr(packet, "channelId", None))
+            return upsert(current) if current is not None else None
+
+        await self._apply_change(
+            client,
+            denied="Not authorized to edit audio channels.",
+            prepare=prepare,
+            reply=lambda ok, message, key: ChannelActionResultPacket(
+                type="channel_action_result",
+                requestId=packet.requestId,
+                action=action,
+                ok=ok,
+                message=message,
+                channelId=key,
+            ),
+            errors=(ChannelError,),
             refresh=refresh,
         )
 

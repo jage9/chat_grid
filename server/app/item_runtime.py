@@ -46,6 +46,7 @@ from .item_protection import (
     set_lock,
 )
 from .item_editor import (
+    CHANNEL_FIELDS,
     inspect_fields,
     projected_editor_fields,
     resolve_edit,
@@ -69,6 +70,7 @@ from .platform_service import PlatformService
 from .incline_service import InclineService
 from .region_service import RegionService
 from .sound_library import SoundLibrary
+from .channel_service import ChannelService
 from .sound_sources import SoundSourceError
 from .one_shot_selection import (
     SelectionMode,
@@ -155,6 +157,7 @@ _ACTION_TEXT = {
 }
 
 if TYPE_CHECKING:
+    from .channel_routing import ChannelRouting
     from .movement_runtime import MovementRuntime
 
 
@@ -203,6 +206,8 @@ class ItemRuntimeHost(Protocol):
     incline_service: InclineService
     region_service: RegionService
     sound_library: SoundLibrary
+    channel_service: ChannelService
+    channel_routing: ChannelRouting
     world_events: WorldEvents
     proximity: Proximity
     _world_gate: WorldMutationGate
@@ -2963,7 +2968,10 @@ class ItemRuntime:
         current_item = update_item
         try:
             value = resolve_edit(
-                current_item, packet.fieldEdit, self.host.sound_library
+                current_item,
+                packet.fieldEdit,
+                self.host.sound_library,
+                self.host.channel_service,
             )
         except ValueError as exc:
             await send_result(client, False, "update", str(exc), current_item.id)
@@ -2989,6 +2997,7 @@ class ItemRuntime:
                     update_item,
                     self._build_item_display_values(update_item),
                     self.host.sound_library,
+                    self.host.channel_service,
                 )
                 if row["id"] == key
             ),
@@ -3102,8 +3111,11 @@ class ItemRuntime:
         *,
         selection_mode: SelectionMode = "random",
         selection_key: SelectionKey | None = None,
+        channel: str = "",
+        channel_behavior: str = "duck",
+        channel_priority: int = 5,
     ) -> bool:
-        """Play a one-shot sound from the item at a percent of its library volume.
+        """Play a one-shot sound from the item, or on a channel, at a percent of its library volume.
 
         Returns whether the sound was found and played.
         """
@@ -3138,6 +3150,17 @@ class ItemRuntime:
             return False
         if not sound:
             return False
+        if channel:
+            await self.host.channel_routing.play_sound(
+                item,
+                channel,
+                sound,
+                gain,
+                library.one_shot_seconds(reference, sound),
+                channel_priority,
+                channel_behavior,
+            )
+            return True
         x, y, z, zone = self.get_sound_source(item)
         await self.delivery.broadcast(
             ItemUseSoundPacket(
@@ -3229,7 +3252,19 @@ class ItemRuntime:
             "emitSound": self._format_display_sound_name(
                 item.params.get("emitSound", item.emitSound)
             ),
+            **{
+                key: self._channel_name(item.params[key])
+                for key in CHANNEL_FIELDS
+                if key in item.params
+            },
         }
+
+    def _channel_name(self, value: object) -> str:
+        """A channel field's value as its channel's name."""
+        if not value:
+            return "none"
+        channel = self.host.channel_service.find(value)
+        return channel.name if channel is not None else "missing channel"
 
     def runtime_projection(self, item: WorldItem) -> dict:
         """Sample package-owned state for outbound and acoustic projections."""
@@ -3245,9 +3280,11 @@ class ItemRuntime:
                 "display": display,
                 "soundPlayback": self.sound_playback(item),
                 "editorFields": projected_editor_fields(
-                    item, display, self.host.sound_library
+                    item, display, self.host.sound_library, self.host.channel_service
                 ),
-                "inspectFields": inspect_fields(item, display, self.host.sound_library),
+                "inspectFields": inspect_fields(
+                    item, display, self.host.sound_library, self.host.channel_service
+                ),
                 **self.runtime_projection(item),
             }
         )
