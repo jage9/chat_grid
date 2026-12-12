@@ -35,6 +35,7 @@ from .targets import item_match, item_reference, recipient
 from .selection import cycle
 from ..world_audio_sources import item_audio_source
 from ..world_events import WorldEvent
+from ..one_shot_selection import SelectionKey, SelectionMode
 
 if TYPE_CHECKING:
     from ..client import ClientConnection
@@ -356,10 +357,29 @@ class RuleEngine:
         return refusal
 
     async def play_sound(
-        self, item: WorldItem, reference: str, volume: int = 100
+        self,
+        ctx: RuleContext,
+        reference: str,
+        volume: int = 100,
+        *,
+        mode: SelectionMode = "random",
+        selection_key: SelectionKey,
     ) -> str | None:
-        """Play a library sound from the item at a percent of its library volume."""
-        if not await self.runtime.play_item_sound(item, reference, volume):
+        """Play an assigned library recording or one selected playlist member."""
+        if not await self.runtime.play_item_sound(
+            ctx.item,
+            reference,
+            volume,
+            selection_mode=mode,
+            selection_key=selection_key,
+        ):
+            resource = (
+                self.runtime.host.sound_library.find(reference[6:])
+                if reference.startswith("sound:")
+                else None
+            )
+            if resource is not None and resource.kind == "playlist":
+                return "the playlist has no available recordings."
             return "the sound is not in the library."
         return None
 

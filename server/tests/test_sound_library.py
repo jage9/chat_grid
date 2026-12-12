@@ -308,7 +308,13 @@ async def test_link_failures_and_upload_playlist_source_kinds(
     )
     assert not invalid.ok and "entry 2" in invalid.message
     one_shot = await request(world, editor, "list", purpose="one-shot")
-    assert {sound["kind"] for sound in one_shot.sounds} == {"recording"}
+    assert {sound["kind"] for sound in one_shot.sounds} == {"recording", "playlist"}
+    assert (
+        next(sound for sound in one_shot.sounds if sound["id"] == playlist.soundId)[
+            "eligibleCount"
+        ]
+        == 1
+    )
     ambiance = await request(world, editor, "list", purpose="ambiance")
     assert {sound["kind"] for sound in ambiance.sounds} == {"recording", "stream"}
 
@@ -341,7 +347,7 @@ async def test_link_type_choices_are_server_authored_and_rechecked(world, monkey
     assert not mismatched.ok and "no longer available" in mismatched.message
 
     one_shot = await offered("one-shot")
-    assert [row.id for row in one_shot.view.rows] == ["recording"]
+    assert [row.id for row in one_shot.view.rows] == ["recording", "playlist"]
     ambiance = await offered("ambiance")
     assert [row.id for row in ambiance.view.rows] == ["recording", "stream"]
     continuous = await offered("continuous")

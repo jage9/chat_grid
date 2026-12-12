@@ -39,6 +39,7 @@ DEFAULT_PARAMS: dict = {
     "emitLoopDelay": 0,
     "emitEffects": [],
     "useSound": "",
+    "useSoundSelection": "random",
     "emitSound": "",
 }
 PARAM_KEYS: tuple[str, ...] = (
@@ -54,6 +55,7 @@ PARAM_KEYS: tuple[str, ...] = (
     "emitLoopDelay",
     "emitEffects",
     "useSound",
+    "useSoundSelection",
     "emitSound",
 )
 

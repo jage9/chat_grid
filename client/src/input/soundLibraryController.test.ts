@@ -113,6 +113,17 @@ function setup() {
 }
 
 describe('sound picker', () => {
+  it('shows the usable recording count for playlists in one-shot pickers', async () => {
+    const { controller, reply, status, key } = setup();
+    controller.open({ title: 'Select sound', purpose: 'one-shot', current: 'none', onCancel: vi.fn() });
+    reply({ sounds: [...sounds, { id: 'chimes', name: 'Chimes', source: 'upload', kind: 'playlist', eligibleCount: 3 }],
+      canAddLink: true, canUpload: true });
+    await Promise.resolve();
+    key('Enter');
+    for (let index = 0; index < 24 && !String(status.mock.lastCall?.[0]).includes('usable recordings'); index += 1) key('ArrowDown');
+    expect(status.mock.lastCall).toEqual(['Chimes, 3 usable recordings']);
+  });
+
   it.each([
     ['sound:station', 'Links, Airport'],
     ['https://example.com/airport', 'Links, Airport'],

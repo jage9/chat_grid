@@ -719,6 +719,15 @@ class RulesEditor:
         for field in kind.fields:
             if not _visible(args, field.get("visibleWhen", {})):
                 continue
+            if kind.kind == "play_sound" and field["id"] == "mode":
+                reference = str(args.get("sound", ""))
+                resource = (
+                    self.runtime.host.sound_library.find(reference[6:])
+                    if reference.startswith("sound:")
+                    else None
+                )
+                if resource is None or resource.kind != "playlist":
+                    continue
             if field.get("choicesFrom") == "switches":
                 field = {**field, "valueType": "list", "options": switch_fields(item)}
             elif field.get("choicesFrom") == "labels":
@@ -1098,6 +1107,7 @@ class RulesEditor:
         self, client, item, state, data, value
     ) -> ItemInteractionResult:
         item.ruleState = {}
+        self.runtime.one_shot_selections.reset_prefix(("rule", item.id))
         for other in self.runtime.clients.values():
             other.rule_visits = {
                 pair for pair in other.rule_visits if pair[0] != item.id
@@ -1169,7 +1179,7 @@ class RulesEditor:
             raise ValueError("This field is no longer editable.")
         return (
             arg_meta,
-            part["args"].get(arg),
+            part["args"].get(arg, arg_meta.get("default")),
             lambda v: part["args"].__setitem__(arg, v),
             None,
         )
@@ -1254,7 +1264,9 @@ class RulesEditor:
         validate_field_value(meta, new)
         if meta.get("valueType") == "sound" and new:
             self.runtime.host.sound_library.validate_reference(
-                str(new), continuous=meta.get("soundPurpose") == "continuous"
+                str(new),
+                continuous=meta.get("soundPurpose") == "continuous",
+                allow_playlist=meta.get("soundPurpose") == "one-shot",
             )
         setter(new)
         shown = display_value(new, meta)
@@ -1405,6 +1417,13 @@ class RulesEditor:
             for r in item.params.get("rules", [])
             if old_actions.get(r["id"]) == r["actions"]
         }
+        for rule_id in set(old_actions) | {
+            rule["id"] for rule in item.params.get("rules", [])
+        }:
+            if rule_id not in unchanged:
+                self.runtime.one_shot_selections.reset_prefix(
+                    ("rule", item.id, rule_id)
+                )
         if picks := item.ruleState.get("picks"):
             item.ruleState["picks"] = {k: v for k, v in picks.items() if k in unchanged}
 

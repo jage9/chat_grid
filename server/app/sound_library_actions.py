@@ -46,7 +46,7 @@ def _link_kind_rows(purpose: str) -> list[tuple[str, str, str]]:
         ("playlist", "Playlist", "An M3U or PLS list of public audio URLs."),
     ]
     if purpose == "one-shot":
-        return rows[:1]
+        return [rows[0], rows[2]]
     if purpose == "ambiance":
         return rows[:2]
     return rows
@@ -379,12 +379,49 @@ def _replacement_rows(
 def resource_issues(server: SignalingServer) -> list[str]:
     """Report missing assignments and the latest known test failure for used resources."""
     issues: list[str] = []
+    one_shot_uses: dict[str, list[str]] = defaultdict(list)
+    for item in server.item_service.all_items():
+        reference = _use_reference(item)
+        if reference.startswith("sound:"):
+            one_shot_uses[reference[6:]].append(f"{item.title}, Use sound")
+        for args, field, number, reference in _rule_sounds(item):
+            part = next(
+                (
+                    part
+                    for rule in item.params.get("rules", [])
+                    for part in rule["actions"]
+                    if part.get("args") is args
+                ),
+                None,
+            )
+            metadata = (
+                next(
+                    (
+                        field_meta
+                        for field_meta in RULE_KINDS[part["kind"]].fields
+                        if field_meta["id"] == field
+                    ),
+                    {},
+                )
+                if part
+                else {}
+            )
+            if metadata.get("soundPurpose") == "one-shot" and reference.startswith(
+                "sound:"
+            ):
+                one_shot_uses[reference[6:]].append(f"{item.title}, rule {number}")
     for sound_id, usages in used_resources(server).items():
         sound = server.sound_library.find(sound_id)
         if sound is None:
             detail = "The assigned sound is missing."
         elif sound.blob and not server.sound_library.blob_exists(sound):
             detail = f"{sound.name} needs its uploaded recording."
+        elif (
+            sound.kind == "playlist"
+            and sound_id in one_shot_uses
+            and not server.sound_library.one_shot_entries(f"sound:{sound_id}")
+        ):
+            detail = f"{sound.name} has no available recordings for one-shot playback. Add a recording or choose another sound."
         elif sound.warning:
             detail = f"{sound.name}. {sound.warning}"
         else:

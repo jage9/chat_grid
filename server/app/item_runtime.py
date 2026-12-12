@@ -69,6 +69,7 @@ from .platform_service import PlatformService
 from .incline_service import InclineService
 from .region_service import RegionService
 from .sound_library import SoundLibrary
+from .one_shot_selection import OneShotSelections, SelectionMode, SelectionKey
 from .items.runtime_packets import RuntimePacketRegistry
 from .items.runtime_services import RuntimeServices, runtime_services
 from .items.runtime_lifecycle import RuntimeLifecycle
@@ -235,6 +236,7 @@ class ItemRuntime:
         self.host = host
         self.delivery = host.delivery
         self.item_last_use_ms: dict[str, int] = {}
+        self.one_shot_selections = OneShotSelections()
         self.rules = RuleEngine(self)
         self.inventory = Inventory(self)
         self.contents = ItemContents(self)
@@ -2559,7 +2561,9 @@ class ItemRuntime:
                 reference = str(value or "").strip()
                 if reference.startswith("sound:"):
                     self.host.sound_library.validate_reference(
-                        reference, continuous=key == "emitSound"
+                        reference,
+                        continuous=key == "emitSound",
+                        allow_playlist=key == "useSound",
                     )
                 elif reference.lower() not in (
                     "",
@@ -2582,6 +2586,8 @@ class ItemRuntime:
         if current_item.definitionId is not None and editor is not None:
             self.commit_definition(current_item, update_item, {key}, actor)
             return edits_bounds, None
+        if key == "useSound":
+            self.one_shot_selections.reset(("item", current_item.id, "useSound"))
         before = AuthoredSnapshot.capture(current_item)
         current_item.title = update_item.title
         if emit_reference(current_item) != emit_reference(update_item):
@@ -2756,7 +2762,9 @@ class ItemRuntime:
             return
         current_item = update_item
         try:
-            value = resolve_edit(current_item, packet.fieldEdit)
+            value = resolve_edit(
+                current_item, packet.fieldEdit, self.host.sound_library
+            )
         except ValueError as exc:
             await send_result(client, False, "update", str(exc), current_item.id)
             return
@@ -2778,7 +2786,9 @@ class ItemRuntime:
             (
                 row
                 for row in projected_editor_fields(
-                    update_item, self._build_item_display_values(update_item)
+                    update_item,
+                    self._build_item_display_values(update_item),
+                    self.host.sound_library,
                 )
                 if row["id"] == key
             ),
@@ -2870,8 +2880,12 @@ class ItemRuntime:
 
     async def _play_item_use_sound(self, item: WorldItem) -> None:
         """Play the configured one-shot sound from the item's current location."""
-
-        await self.play_item_sound(item, self._resolve_item_use_sound(item))
+        await self.play_item_sound(
+            item,
+            self._resolve_item_use_sound(item),
+            selection_mode=item.params.get("useSoundSelection", "random"),
+            selection_key=("item", item.id, "useSound"),
+        )
 
     @staticmethod
     def use_cooldown_ms(item: WorldItem) -> int:
@@ -2882,7 +2896,13 @@ class ItemRuntime:
         return get_item_use_cooldown_ms(item.type)
 
     async def play_item_sound(
-        self, item: WorldItem, reference: str | None, volume: int = 100
+        self,
+        item: WorldItem,
+        reference: str | None,
+        volume: int = 100,
+        *,
+        selection_mode: SelectionMode = "random",
+        selection_key: SelectionKey | None = None,
     ) -> bool:
         """Play a one-shot sound from the item at a percent of its library volume.
 
@@ -2890,7 +2910,26 @@ class ItemRuntime:
         """
 
         library = self.host.sound_library
-        sound = library.resolve(reference) if reference else None
+        if not reference:
+            return False
+        resource = (
+            library.find(reference.removeprefix("sound:"))
+            if reference.startswith("sound:")
+            else None
+        )
+        if resource is not None and resource.kind == "playlist":
+            entries = library.one_shot_entries(reference)
+            if not entries:
+                return False
+            key = selection_key or ("item", item.id, "anonymous")
+            try:
+                selected = self.one_shot_selections.choose(key, entries, selection_mode)
+                sound, gain = library.resolve_one_shot(reference, selected, volume)
+            except ValueError:
+                return False
+        else:
+            sound = library.resolve(reference)
+            gain = library.gain(reference, volume)
         if not sound:
             return False
         x, y, z, zone = self.get_sound_source(item)
@@ -2904,7 +2943,7 @@ class ItemRuntime:
                 z=z,
                 acousticZoneId=zone,
                 range=self.get_emit_range(item),
-                gain=library.gain(reference or "", volume),
+                gain=gain,
             )
         )
         return True
@@ -2999,8 +3038,10 @@ class ItemRuntime:
             update={
                 "display": display,
                 "soundPlayback": self.sound_playback(item),
-                "editorFields": projected_editor_fields(item, display),
-                "inspectFields": inspect_fields(item, display),
+                "editorFields": projected_editor_fields(
+                    item, display, self.host.sound_library
+                ),
+                "inspectFields": inspect_fields(item, display, self.host.sound_library),
                 **self.runtime_projection(item),
             }
         )

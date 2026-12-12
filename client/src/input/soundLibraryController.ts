@@ -261,8 +261,10 @@ export function createSoundLibraryController(deps: Dependencies) {
     }
     for (const resource of catalog?.sounds ?? []) {
       if ((source === 'link') !== (resource.source === 'link') || !resource.name.toLowerCase().includes(filter.toLowerCase())) continue;
-      options.push({ id: resource.id, label: resource.source === 'builtin' ? `${resource.name}, Built-in` : resource.name,
-        tooltip: resource.warning || ({ recording: 'A recording with a fixed duration.', stream: 'A live audio feed.', playlist: 'A list of recordings or stations.' })[resource.kind], resource,
+      const label = resource.source === 'builtin' ? `${resource.name}, Built-in` : resource.name;
+      const count = resource.kind === 'playlist' && picker.purpose === 'one-shot' ? `, ${resource.eligibleCount ?? 0} usable recordings` : '';
+      options.push({ id: resource.id, label: `${label}${count}`,
+        tooltip: resource.warning || ({ recording: 'A recording with a fixed duration.', stream: 'A live audio feed.', playlist: 'A playlist. Live streams and unavailable members are skipped for one-shot playback.' })[resource.kind], resource,
         run: () => picker?.purpose === 'manage' ? showActions(resource) : select(`sound:${resource.id}`) });
     }
     if (options.length === 0) options.push({ id: '@empty', label: 'No sounds are available.', tooltip: 'Return to choose Sound or Link, or change the filter.', run: () => {} });

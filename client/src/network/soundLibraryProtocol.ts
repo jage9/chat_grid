@@ -20,12 +20,14 @@ export const soundResourceSchema = z.object({
     title: z.string(),
     kind: z.enum(['recording', 'stream']),
     duration: z.number().positive().nullish(),
+    gain: z.number().min(0).max(1).nullish(),
   })).nullish(),
   warning: z.string().nullish(),
   volume: z.number().int().min(0).max(100).optional(),
   canEdit: z.boolean().optional(),
   canRemove: z.boolean().optional(),
   useCount: z.number().int().nonnegative().optional(),
+  eligibleCount: z.number().int().nonnegative().optional(),
 });
 export type SoundResource = z.infer<typeof soundResourceSchema>;
 
