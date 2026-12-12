@@ -33,7 +33,7 @@ from .kinds.conditions import VARIABLE_REFERENCE
 from .registry import RULE_KINDS, RuleContext
 from .targets import item_match, item_reference, recipient
 from .selection import cycle
-from .sound_references import resolve_one_shot_sound_reference
+from .sound_references import resolve_sound_reference
 from ..world_audio_sources import item_audio_source
 from ..world_events import WorldEvent
 from ..one_shot_selection import SelectionKey, SelectionMode
@@ -369,9 +369,7 @@ class RuleEngine:
         """Render and play the current eligible library sound for this rule action."""
         value = self.render(ctx, template).strip()
         try:
-            reference = resolve_one_shot_sound_reference(
-                self.runtime.host.sound_library, value
-            )
+            reference = resolve_sound_reference(self.runtime.host.sound_library, value)
         except ValueError as exc:
             return str(exc)
         if not await self.runtime.play_item_sound(
@@ -381,7 +379,13 @@ class RuleEngine:
             selection_mode=mode,
             selection_key=selection_key,
         ):
-            return "the sound is missing or has no eligible recording. Choose an available library sound."
+            try:
+                self.runtime.host.sound_library.validate_reference(
+                    reference, continuous=False, allow_playlist=True
+                )
+            except ValueError as exc:
+                return str(exc)
+            return "Choose an available recording or playlist from the sound library."
         return None
 
     async def publish_shown(self, item: WorldItem) -> None:

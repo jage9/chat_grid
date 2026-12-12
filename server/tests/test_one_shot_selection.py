@@ -3,7 +3,7 @@
 import pytest
 from typing import Literal
 
-from app.one_shot_selection import OneShotSelections
+from app.one_shot_selection import select_recording
 from app.sound_library import SoundLibrary, SoundResource
 from app.sound_sources import PlaylistEntry
 
@@ -18,66 +18,30 @@ def entry(
         title=name,
         url=f"https://audio.example/{name}.ogg",
         kind=kind,
+        duration=2 if kind == "recording" else None,
         gain=gain,
     )
 
 
-def test_sequential_wraps_and_consumers_keep_independent_positions():
-    choices = OneShotSelections()
+def test_selection_resets_on_change_and_keeps_other_consumers_independent(world):
+    item = world.server.item_service.default_item(world.join("Owner"), "widget")
     entries = [entry("a"), entry("b")]
 
-    assert [
-        choices.choose(("item", "bell"), entries, "sequential").title for _ in range(3)
-    ] == ["a", "b", "a"]
-    assert choices.choose(("item", "other"), entries, "sequential").title == "a"
+    def pick(key=None, ref="first", mode="sequential", choices=entries):
+        selected, _ = select_recording(item, key, ref, choices, mode)
+        return selected.title if selected else None
 
-
-def test_shuffle_uses_every_entry_once_before_a_new_round():
-    choices = OneShotSelections()
-    entries = [entry("a"), entry("b"), entry("c")]
-
-    first_round = [
-        choices.choose(("rule", "door", "rule-1", 0), entries, "shuffle").url
-        for _ in entries
-    ]
-    assert set(first_round) == {sound.url for sound in entries}
-    assert len(set(first_round)) == len(entries)
-    assert choices.choose(("rule", "door", "rule-1", 0), entries, "shuffle").url in {
-        sound.url for sound in entries
-    }
-
-
-def test_list_edits_mode_changes_and_explicit_reset_start_a_new_round():
-    choices = OneShotSelections()
-    entries = [entry("a"), entry("b")]
-    key = ("item", "bell")
-    assert choices.choose(key, entries, "sequential").title == "a"
-    reordered = list(reversed(entries))
-    assert choices.choose(key, reordered, "sequential").title == "b"
-    assert choices.choose(key, entries, "random").title in {"a", "b"}
-    choices.reset(key)
-    assert choices.choose(key, entries, "sequential").title == "a"
-    choices.choose(key, entries, "sequential")
-    choices.choose(key, entries, "random")
-    assert choices.choose(key, entries, "sequential").title == "a"
-
-
-def test_empty_lists_are_rejected_and_prefix_reset_is_scoped():
-    choices = OneShotSelections()
-    with pytest.raises(ValueError, match="no available recordings"):
-        choices.choose(("item", "bell"), [], "sequential")
-    entries = [entry("a"), entry("b")]
-    choices.choose(("rule", "door", "rule-1", 0), entries, "sequential")
-    choices.choose(("rule", "door", "rule-2", 0), entries, "sequential")
-    choices.reset_prefix(("rule", "door", "rule-1"))
-    assert (
-        choices.choose(("rule", "door", "rule-1", 0), entries, "sequential").title
-        == "a"
-    )
-    assert (
-        choices.choose(("rule", "door", "rule-2", 0), entries, "sequential").title
-        == "b"
-    )
+    assert [pick() for _ in range(3)] == ["a", "b", "a"]
+    assert pick(("r1", "1")) == pick(("r1", "2")) == "a"
+    assert pick(("r1", "1"), "other") == "a"
+    assert pick(("r1", "1"), "first") == "a"
+    assert pick(("r1", "2")) == "b"
+    assert pick(choices=list(reversed(entries))) == "b"
+    assert pick(mode="random") in {"a", "b"}
+    assert pick() == "a"
+    assert pick(choices=[]) is None
+    assert pick() == "a"
+    assert pick(("r1", "1")) == "b"
 
 
 def test_library_excludes_streams_and_combines_playlist_entry_gain():
@@ -93,7 +57,6 @@ def test_library_excludes_streams_and_combines_playlist_entry_gain():
             entry("live", kind="stream"),
         ],
     )
-
     eligible = library.one_shot_entries("sound:chimes")
     assert [row.title for row in eligible] == ["first"]
     assert library.resolve_one_shot("sound:chimes", eligible[0], 80) == (
@@ -106,6 +69,65 @@ def test_library_excludes_streams_and_combines_playlist_entry_gain():
         ]
         == 1
     )
+
+
+def test_playlist_one_shot_eligibility_needs_duration_or_verified_recording():
+    library = SoundLibrary(state_file=None, blob_dir=None)
+    verified_url = "https://audio.example/known-link"
+    library.resources["verified"] = SoundResource(
+        id="verified",
+        name="Verified link",
+        source="link",
+        kind="recording",
+        url=verified_url,
+    )
+    library.resources["mix"] = SoundResource(
+        id="mix",
+        name="Mix",
+        source="link",
+        kind="playlist",
+        entries=[
+            PlaylistEntry(
+                title="Suffix is not proof",
+                url="https://audio.example/live.mp3",
+                kind="recording",
+            ),
+            PlaylistEntry(
+                title="Declared finite",
+                url="https://audio.example/download?id=finite",
+                kind="recording",
+                duration=15,
+            ),
+            PlaylistEntry(
+                title="Verified link",
+                url=verified_url,
+                kind="recording",
+            ),
+        ],
+    )
+
+    eligible = library.one_shot_entries("sound:mix")
+    assert [entry.title for entry in eligible] == ["Declared finite", "Verified link"]
+    assert (
+        library.validate_reference("sound:mix", continuous=False, allow_playlist=True)
+        is None
+    )
+    assert (
+        next(row for row in library.catalog("one-shot") if row["id"] == "mix")[
+            "eligibleCount"
+        ]
+        == 2
+    )
+    assert library.resolve_one_shot("sound:mix", eligible[1]) == (verified_url, None)
+
+    library.resources["verified"].warning = "The audio host is unavailable."
+    with pytest.raises(ValueError, match="no longer available"):
+        library.validate_reference(
+            "sound:verified", continuous=False, allow_playlist=True
+        )
+    assert [entry.title for entry in library.one_shot_entries("sound:mix")] == [
+        "Declared finite"
+    ]
 
 
 def test_empty_playlist_is_invalid_for_one_shot_assignment():
@@ -190,7 +212,6 @@ async def test_item_playback_broadcasts_one_grid_choice_with_combined_gain(world
             "sound:chimes",
             80,
             selection_mode="sequential",
-            selection_key=("item", item.id, "useSound"),
         )
 
     first = world.transport.packets_of_type(actor, ItemUseSoundPacket)

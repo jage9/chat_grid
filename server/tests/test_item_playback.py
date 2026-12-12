@@ -519,6 +519,9 @@ async def test_wall_playlist_resolves_one_recording_for_walker_and_listener(make
     source = world.server.sound_library.find(reference[6:])
     source.volume = 50
     source.entries[0].kind = "stream"
+    source.entries[0].duration = None
+    for entry in source.entries[1:]:
+        entry.duration = 3
     await world.server._handle_message(
         walker, json.dumps({"type": "move", "dx": 1, "dy": 0})
     )

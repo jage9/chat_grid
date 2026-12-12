@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from copy import deepcopy
 from pathlib import Path
 import re
 import base64
@@ -765,21 +766,14 @@ async def _replace_all(
         return result
     old = f"sound:{old_id}"
     new = f"sound:{new_id}"
-    candidates = [
-        (item, [field for field, _, value in _item_sounds(item) if value == old])
-        for item in server.item_service.all_items()
-    ]
-    rule_uses = [
-        (item, args, field)
-        for item in server.item_service.all_items()
-        for args, field, _, reference in _rule_sounds(item)
-        if reference == old
-    ]
-    items = [
-        (item, fields)
-        for item, fields in candidates
-        if fields or any(used is item for used, _, _ in rule_uses)
-    ]
+    items = []
+    rule_count = 0
+    for item in server.item_service.all_items():
+        fields = [field for field, _, value in _item_sounds(item) if value == old]
+        uses = sum(ref == old for *_, ref in _rule_sounds(item))
+        if fields or uses:
+            items.append((item, fields, uses))
+            rule_count += uses
     regions = [
         region
         for region in server.ambiance_service.ambiances.values()
@@ -813,16 +807,22 @@ async def _replace_all(
         result.message = str(exc)
         return result
 
-    for _, args, field in rule_uses:
-        args[field] = new
-    for item, fields in items:
-        item.params = {**item.params, **dict.fromkeys(fields, new)}
-        if "emitSound" in fields:
-            server.item_runtime.clear_playing_metadata(item)
-        item.updatedAt = server.item_service.now_ms()
-        item.updatedBy = client.user_id or client.id
-        item.updatedByName = client.username or client.nickname
-        item.version += 1
+    updated_definitions: set[str] = set()
+    for item, fields, uses in items:
+        if item.definitionId:
+            if item.definitionId in updated_definitions:
+                continue
+            updated_definitions.add(item.definitionId)
+        params = {**item.params, **dict.fromkeys(fields, new)}
+        candidate = item.model_copy(update={"params": params})
+        changed = set(fields)
+        if uses:
+            params["rules"] = deepcopy(params["rules"])
+            for args, field, _, ref in _rule_sounds(candidate):
+                if ref == old:
+                    args[field] = new
+            changed.add("rules")
+        server.item_runtime.commit_authored_params(client, item, candidate, changed)
     for region in regions:
         region.soundId = new
     for wall in walls:
@@ -834,8 +834,9 @@ async def _replace_all(
     server._request_state_save()
     if replaced_members:
         await publish(server)
-    for item, _ in items:
-        await server.item_runtime.broadcast_item(item)
+    for item, _, _ in items:
+        if item.id in server.item_service.items:
+            await server.item_runtime.broadcast_item(item)
     for region in regions:
         await server.delivery.broadcast(
             AmbianceUpsertPacket(
@@ -849,9 +850,9 @@ async def _replace_all(
             ElevatorUpsertPacket(elevator=server.elevator_runtime.public(elevator))
         )
     count = (
-        sum(len(fields) for _, fields in items)
+        sum(len(fields) for _, fields, _ in items)
         + replaced_members
-        + len(rule_uses)
+        + rule_count
         + len(regions)
         + len(walls)
         + sum(len(fields) for _, fields in elevators)

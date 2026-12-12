@@ -637,3 +637,31 @@ async def test_dynamic_playlist_order_survives_an_invalid_variable_and_is_indepe
     ]
     assert sounds[0].gain == sounds[3].gain == 0.4
     assert runtime.sound_playback(item).sequence == initial.sequence
+
+
+async def test_dynamic_playlist_switch_restarts_even_for_identical_members(world):
+    actor = world.join("Actor")
+    library = world.server.sound_library
+    members = ["builtin-roll", "builtin-clock"]
+    first = library.save_playlist(None, "First", members)
+    second = library.save_playlist(None, "Second", members)
+    action = {
+        "kind": "play_sound",
+        "args": {"sound": "{var:cue}", "mode": "sequential"},
+    }
+    item = place(
+        world,
+        actor,
+        ruleVariables=[{"name": "cue", "valueType": "text", "initial": "First"}],
+        rules=[rule([action])],
+    )
+    for value in ("First", f"sound:{second}", "FIRST", f"sound:{first}"):
+        item.ruleState.setdefault("vars", {})["cue"] = value
+        await use(world, actor, item)
+    sounds = world.transport.packets_of_type(actor, ItemUseSoundPacket)
+    assert [packet.sound for packet in sounds] == [
+        "/sounds/roll.ogg",
+        "/sounds/roll.ogg",
+        "/sounds/roll.ogg",
+        "/sounds/clock.ogg",
+    ]

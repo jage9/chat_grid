@@ -22,7 +22,6 @@ SoundKind = Literal["recording", "stream", "playlist"]
 MAX_URL_LENGTH = 2048
 MAX_PLAYLIST_BYTES = 128 * 1024
 MAX_PLAYLIST_ENTRIES = 100
-RECORDING_SUFFIXES = (".mp3", ".wav", ".ogg", ".opus", ".flac", ".m4a", ".aac", ".webm")
 UPLOAD_AUDIO_TYPES = {
     "AAC": "audio/aac",
     "FLAC": "audio/flac",
@@ -256,9 +255,7 @@ def playlist_entries(data: bytes, *, base: str = "") -> list[PlaylistEntry]:
         except ValueError:
             duration = 0
         kind: Literal["recording", "stream"] = "stream"
-        if 0 < duration <= 86400 or (
-            duration >= 0 and urlsplit(url).path.lower().endswith(RECORDING_SUFFIXES)
-        ):
+        if 0 < duration <= 86400:
             kind = "recording"
         parsed.append(
             PlaylistEntry(

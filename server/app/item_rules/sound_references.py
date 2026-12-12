@@ -11,8 +11,8 @@ if TYPE_CHECKING:
     from ..sound_library import SoundLibrary
 
 
-def resolve_one_shot_sound_reference(library: SoundLibrary, value: str) -> str:
-    """Return a validated stable ref for an ID or unique display name.
+def resolve_sound_reference(library: SoundLibrary, value: str) -> str:
+    """Return a stable reference for an ID or unique display name.
 
     Display names are matched case-insensitively against the full catalog so a
     duplicate name stays ambiguous even when only one resource is currently
@@ -28,7 +28,7 @@ def resolve_one_shot_sound_reference(library: SoundLibrary, value: str) -> str:
     else:
         if "://" in name_or_reference or name_or_reference.startswith(("/", "\\")):
             raise SoundSourceError(
-                "The selected value is not a sound library resource; URLs and file paths cannot be played by a rule. Choose a sound from the library."
+                "The selected value is not a sound library resource. URLs and file paths cannot be played by a rule. Choose a sound from the library."
             )
         matches = [
             entry
@@ -45,5 +45,4 @@ def resolve_one_shot_sound_reference(library: SoundLibrary, value: str) -> str:
             )
         reference = f"sound:{matches[0].id}"
 
-    library.validate_reference(reference, continuous=False, allow_playlist=True)
     return reference

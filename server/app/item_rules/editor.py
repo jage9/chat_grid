@@ -48,7 +48,7 @@ from .model import (
     validate_variables,
 )
 from .registry import MAX_LABEL, RULE_KINDS, RuleKind
-from .sound_references import resolve_one_shot_sound_reference
+from .sound_references import resolve_sound_reference
 
 if TYPE_CHECKING:
     from ..client import ClientConnection
@@ -915,6 +915,24 @@ class RulesEditor:
             close=what == "variables",
         )
 
+    def _sound_value(self, item: WorldItem, value: str) -> str:
+        """Normalize a direct choice or recheck a template at selection and save."""
+        value = value.strip()
+        if is_placeholder(value):
+            name = value[1:-1]
+            if name.casefold() == "result" or (
+                name.casefold().startswith("var:")
+                and self.runtime.rules.declaration(item, name[4:]) is not None
+            ):
+                return value
+            raise ValueError(
+                "Use {result}, a declared {var:name}, or choose a library sound."
+            )
+        library = self.runtime.host.sound_library
+        reference = resolve_sound_reference(library, value)
+        library.validate_reference(reference, continuous=False, allow_playlist=True)
+        return reference
+
     async def _do_save(self, client, item, state, data, value) -> ItemInteractionResult:
         held = state["rule"]
         if held is None:
@@ -925,6 +943,15 @@ class RulesEditor:
         draft = {**held["draft"], "authorId": client.user_id or client.id}
         rules = deepcopy(item.params["rules"])
         index = next((i for i, r in enumerate(rules) if r["id"] == draft["id"]), None)
+        if index is None or draft["actions"] != rules[index]["actions"]:
+            for number, action in enumerate(draft["actions"], 1):
+                if action["kind"] == "play_sound":
+                    try:
+                        action["args"]["sound"] = self._sound_value(
+                            item, action["args"].get("sound", "")
+                        )
+                    except ValueError as exc:
+                        raise ValueError(f"Action {number}, Sound. {exc}") from exc
         if index is None:
             rules.append(draft)
         else:
@@ -1122,8 +1149,11 @@ class RulesEditor:
     async def _do_reset(
         self, client, item, state, data, value
     ) -> ItemInteractionResult:
-        item.ruleState = {}
-        self.runtime.one_shot_selections.reset_prefix(("rule", item.id))
+        item.ruleState = (
+            {"useSound": item.ruleState["useSound"]}
+            if "useSound" in item.ruleState
+            else {}
+        )
         for other in self.runtime.clients.values():
             other.rule_visits = {
                 pair for pair in other.rule_visits if pair[0] != item.id
@@ -1281,20 +1311,7 @@ class RulesEditor:
             return self._text_view(item, meta, current, data)
         validate_field_value(meta, new)
         if meta.get("valueType") == "sound" and new:
-            reference = str(new).strip()
-            if meta.get("variables") and is_placeholder(reference):
-                name = reference[1:-1]
-                if name.casefold() != "result" and not (
-                    name.casefold().startswith("var:")
-                    and self.runtime.rules.declaration(item, name[4:]) is not None
-                ):
-                    raise ValueError(
-                        "Use {result}, a declared {var:name}, or choose a library sound."
-                    )
-            else:
-                new = resolve_one_shot_sound_reference(
-                    self.runtime.host.sound_library, reference
-                )
+            new = self._sound_value(item, str(new))
         setter(new)
         shown = display_value(new, meta)
         if meta.get("valueType") == "sound":
@@ -1444,15 +1461,12 @@ class RulesEditor:
             for r in item.params.get("rules", [])
             if old_actions.get(r["id"]) == r["actions"]
         }
-        for rule_id in set(old_actions) | {
-            rule["id"] for rule in item.params.get("rules", [])
-        }:
-            if rule_id not in unchanged:
-                self.runtime.one_shot_selections.reset_prefix(
-                    ("rule", item.id, rule_id)
-                )
         if picks := item.ruleState.get("picks"):
-            item.ruleState["picks"] = {k: v for k, v in picks.items() if k in unchanged}
+            retained = {k: v for k, v in picks.items() if k in unchanged and v}
+            if retained:
+                item.ruleState["picks"] = retained
+            else:
+                item.ruleState.pop("picks")
 
         def kept(key: str) -> bool:
             rule_id, action, _ = key.partition("#")
