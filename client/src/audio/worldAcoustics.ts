@@ -12,7 +12,10 @@ export class WorldAcousticStore {
   preparedIds: ReadonlySet<string> = new Set();
   private readonly entries = new Map<string, { source: WorldAcousticsMessage['upserts'][number]; receivedAt: number }>();
 
-  constructor(private readonly now: () => number = () => performance.now()) {}
+  constructor(
+    private readonly now: () => number = () => performance.now(),
+    private readonly interpolate?: () => void,
+  ) {}
 
   apply(message: WorldAcousticsMessage): void {
     if (message.reset) this.clear();
@@ -33,7 +36,7 @@ export class WorldAcousticStore {
 
   mix(identity: string): AcousticMix {
     const entry = this.entries.get(identity);
-    return entry ? voiceAcousticMix(entry.source, Math.max(0, this.now() - entry.receivedAt)) : { gain: 0, lowpassHz: 20_000 };
+    return entry ? voiceAcousticMix(entry.source, Math.max(0, this.now() - entry.receivedAt), this.interpolate) : { gain: 0, lowpassHz: 20_000 };
   }
 
   environmentIds(identity: string): { sourceEnvironmentId?: string | null; listenerEnvironmentId?: string | null } | undefined {

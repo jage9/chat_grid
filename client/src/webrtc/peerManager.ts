@@ -283,17 +283,17 @@ export class PeerManager {
     this.syncSubscriptions();
   }
 
-  private applyVoiceAcoustics(peer: PeerRuntime): void {
+  private applyVoiceAcoustics(peer: PeerRuntime, interpolate?: () => void): void {
     const source = this.voiceAcoustics.get(peer.id);
-    const mix = source ? voiceAcousticMix(source, performance.now() - this.voiceAcousticsReceivedAt) : null;
+    const mix = source ? voiceAcousticMix(source, performance.now() - this.voiceAcousticsReceivedAt, interpolate) : null;
     peer.acousticGain = mix?.gain ?? 0;
     peer.occlusionLowpassHz = mix?.lowpassHz ?? 20_000;
     peer.voicePosition = mix?.position;
   }
 
   /** Advance server-projected door phases at the audio presentation rate. */
-  updateVoiceAcoustics(): void {
-    for (const peer of this.peers.values()) this.applyVoiceAcoustics(peer);
+  updateVoiceAcoustics(interpolate: () => void): void {
+    for (const peer of this.peers.values()) this.applyVoiceAcoustics(peer, interpolate);
   }
 
   setPeerNickname(id: string, nickname: string): void {
@@ -303,7 +303,10 @@ export class PeerManager {
 
   setPeerListenGain(id: string, gain: number): void {
     const peer = this.peers.get(id);
-    if (peer) peer.listenGain = gain;
+    if (peer && peer.listenGain !== gain) {
+      peer.listenGain = gain;
+      this.audio.requestSpatialUpdate?.();
+    }
   }
 
   getPeerListenGain(id: string): number {

@@ -138,7 +138,7 @@ The number-key audio toggles act once per press; holding a key does not toggle r
 - `V`: Set microphone gain
 - `Shift+V`: Microphone calibration
 - `M`: Mute or unmute your microphone when the grid offers voice and your account can send. On a grid without voice, or with a listen-only account, joining in the browser leaves the microphone idle.
-- `Shift+M`: Toggle stereo/mono output
+- `Shift+M`: Toggle stereo or mono for all playback, including previews, interface sounds and effects. Switching back to stereo restores your spatial audio preference.
 - `Shift+1` (`!`): Toggle loopback monitor
 - `1`: Toggle voice layer
 - `2`: Toggle item layer (emit sounds)

@@ -20,7 +20,7 @@ export type ItemBehaviorDeps = {
     world: Pick<WorldState, 'items' | 'peers' | 'subscribe'>;
     player: { id: string | null; x: number; y: number; z: number; acousticZoneId: string; elevatorId: string | null };
   };
-  audio: Pick<AudioEngine, 'ensureContext' | 'context' | 'getOutputDestinationNode' | 'registerSpatialUpdater'
+  audio: Pick<AudioEngine, 'ensureContext' | 'context' | 'getOutputDestinationNode' | 'requestSpatialUpdate' | 'registerSpatialUpdater'
     | 'resolveSpatialTransmission' | 'sfxUiBlip' | 'sfxUiCancel'>;
   listener: () => SpatialAudioPosition;
   /** Sources the grid prepared for the active teleport, if one is running. */

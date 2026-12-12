@@ -18,7 +18,8 @@ test('the elevator sound picker sets and clears an outside emitted sound', async
   const saved = () => app.received('elevator_upsert').map(packet => packet.elevator as Car)
     .filter(car => car.id === id).at(-1)!;
 
-  await page.keyboard.press('Home');
+  // The grid broadcasts the elevator before the creation reply opens its editor.
+  await expect(status(page)).toHaveText('Elevator. Name: Elevator.');
   await pressUntil(page, 'o', /^Outside emitted sound/);
   await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText(/^Outside emitted sound.*\bSound[.]?$/);

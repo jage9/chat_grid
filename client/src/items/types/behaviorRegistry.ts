@@ -13,7 +13,6 @@ import { ItemAudioIndex } from './itemAudioIndex';
 import { ITEM_AUDIO_ROLES, itemAudioId, itemAudioOwner } from '../../audio/worldAudioIdentity';
 import { type ItemAudioBehavior, type ItemBehavior, type ItemBehaviorDeps, type ItemBehaviorPlugin, type ItemLocalAction } from './runtimeShared';
 
-const AUDIO_REFRESH_MS = 500;
 const packages = import.meta.glob<{ itemBehaviorPlugin: ItemBehaviorPlugin }>('./*/plugin.ts', { eager: true });
 const interactionModes: readonly GameMode[] = ['itemInteraction', 'itemInteractionText'];
 const installedPlugins = indexPlugins(Object.values(packages).map(entry => entry.itemBehaviorPlugin));
@@ -74,7 +73,6 @@ export class ItemBehaviorRegistry {
   private audioGeneration = 0;
   private audioRefresh: Promise<void> | undefined;
   private audioRefreshPending = false;
-  private lastAudioRefreshAt = -Infinity;
   private lastAudioTile = '';
   private stopSpatialUpdates: (() => void) | undefined;
 
@@ -155,7 +153,6 @@ export class ItemBehaviorRegistry {
     this.audioGeneration++;
     this.audioRefresh = undefined;
     this.audioRefreshPending = false;
-    this.lastAudioRefreshAt = -Infinity;
     this.lastAudioTile = '';
     this.stopSpatialUpdates?.();
     this.stopSpatialUpdates = undefined;
@@ -216,6 +213,8 @@ export class ItemBehaviorRegistry {
       this.rebuildAudioIndex(change.current.items.values());
       if (errors.length) console.error('Item audio cleanup failed', new AggregateError(errors));
     } else if (change.collection === 'items') {
+      // A moving carrier can bring a source into range without a new listener tile.
+      this.lastAudioTile = '';
       this.updateCarrier(change.id, change.previous?.carrierId, change.current?.carrierId);
       if (change.kind === 'remove') {
         const errors: unknown[] = [];
@@ -241,11 +240,8 @@ export class ItemBehaviorRegistry {
   /** Reconcile source admission after movement, item changes, and layer changes. */
   refreshAudio(force = false, listener = this.deps.listener()): Promise<void> {
     if (!this.deps.isSessionRunning()) return Promise.resolve();
-    const now = Date.now();
     const tile = `${Math.round(listener.x)},${Math.round(listener.y)},${Math.round(listener.z)}`;
-    if (!force && tile === this.lastAudioTile && now - this.lastAudioRefreshAt < AUDIO_REFRESH_MS) {
-      return Promise.resolve();
-    }
+    if (!force && tile === this.lastAudioTile) return Promise.resolve();
     if (this.audioRefresh) {
       this.audioRefreshPending = true;
       return this.audioRefresh;
@@ -257,7 +253,6 @@ export class ItemBehaviorRegistry {
     this.stopSpatialUpdates ??= this.deps.audio.registerSpatialUpdater(position => this.updateSpatialAudio(position));
     const generation = this.audioGeneration;
     this.lastAudioTile = tile;
-    this.lastAudioRefreshAt = now;
     const isCurrentItem = (item: WorldItem) => generation === this.audioGeneration && this.deps.state.world.items.get(item.id) === item;
     this.audioRefresh = Promise.resolve().then(async () => {
       if (generation !== this.audioGeneration) return;

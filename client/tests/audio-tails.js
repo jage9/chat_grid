@@ -96,6 +96,63 @@ async function render({ route, effects, cancel, sibling = false, centered = fals
     resourcesAfterCleanup: sourceRegistry(context).sources.size };
 }
 
+// Exercise the real master and layer routing, including a saved mono preference
+// and two live changes on a single uninterrupted sound.
+async function renderOutput(ui) {
+  const context = new OfflineAudioContext(2, rate, rate);
+  const audio = new AudioEngine();
+  audio.setOutputMode('mono');
+  let playback;
+  const native = window.AudioContext;
+  const resume = context.resume.bind(context);
+  try {
+    window.AudioContext = function () { return context; };
+    context.resume = async () => {}; // Offline rendering starts only after graph setup.
+    await audio.ensureContext();
+    const buffer = context.createBuffer(ui ? 2 : 1, rate, rate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = .4 * Math.sin(2 * Math.PI * 440 * i / rate);
+    audio.getSampleBuffer = async () => buffer;
+    if (ui) await audio.playSample('left-only');
+    else {
+      configureSourceEnvironments(() => ({ listener: { id: 'room', revision: '1', effects: [stage('reverb', 50)] } }));
+      playback = await audio.startLoopingSpatialSample('center', location, location, 1, 20);
+    }
+  } finally {
+    window.AudioContext = native;
+    context.resume = resume;
+  }
+  const stereo = context.suspend(.3);
+  const mono = context.suspend(.7);
+  const rendering = context.startRendering();
+  await stereo;
+  audio.setOutputMode('stereo');
+  await context.resume();
+  await mono;
+  audio.setOutputMode('mono');
+  await context.resume();
+  const result = await rendering;
+  const left = result.getChannelData(0), right = result.getChannelData(1);
+  const difference = start => {
+    let energy = 0;
+    for (let i = start * rate; i < (start + .1) * rate; i++) energy += (left[i] - right[i]) ** 2;
+    return energy;
+  };
+  playback?.stop();
+  return { saved: difference(.1), stereo: difference(.5), toggled: difference(.8),
+    early: rms(result, .1, .2), late: rms(result, .8, .9) };
+}
+
+window.runMonoChecks = async () => {
+  const results = [];
+  for (const ui of [true, false]) {
+    const mix = await renderOutput(ui);
+    results.push({ case: ui ? 'mono UI sample' : 'mono listener reverb', ...mix,
+      passed: mix.saved === 0 && mix.toggled === 0 && mix.stereo > .001 && mix.early > .001 && mix.late > .001 });
+  }
+  return results;
+};
+
 export async function runAudioTailChecks() {
   const results = [];
   for (const route of ['source', 'listener']) {

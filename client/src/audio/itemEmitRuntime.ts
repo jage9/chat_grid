@@ -96,7 +96,7 @@ export class ItemEmitRuntime {
   private generation = 0;
 
   constructor(
-    private readonly audio: Pick<AudioEngine, 'context' | 'ensureContext' | 'getOutputDestinationNode'>,
+    private readonly audio: Pick<AudioEngine, 'context' | 'ensureContext' | 'getOutputDestinationNode' | 'requestSpatialUpdate'>,
     private readonly resolveSoundUrl: (soundPath: string) => string,
     private readonly getSpatialConfig: (item: WorldItem) => EmitSpatialConfig,
     private readonly getAcousticMix: (item: WorldItem) => AcousticMix = () => ({ gain: 1, lowpassHz: 20_000 }),
@@ -303,6 +303,7 @@ export class ItemEmitRuntime {
         }
       }
       this.outputs.set(item.id, output);
+      this.audio.requestSpatialUpdate?.();
       ownSourceRenderer(output, () => this.cleanup(item.id));
       if (!managed && !matchingResumeState && !this.nextEmitStartAtMs.has(item.id) && initialDelaySeconds > 0) {
         this.nextEmitStartAtMs.set(item.id, Date.now() + initialDelaySeconds * 1000);
@@ -348,11 +349,15 @@ export class ItemEmitRuntime {
         element.loop = !managed && !streaming && loopDelaySeconds <= 0;
         const onEnded = () => {
           const current = this.outputs.get(item.id);
-          if (!current || current.element !== element || managed) return;
-          if (current.loopDelaySeconds <= 0) {
-            this.nextEmitStartAtMs.delete(item.id);
-            this.tryStartEmitPlayback(item.id, element);
-          } else this.nextEmitStartAtMs.set(item.id, Date.now() + current.loopDelaySeconds * 1000);
+          if (!current || current.element !== element) return;
+          if (managed) {
+            // Recordings advance on the grid clock. A live stream can reconnect locally.
+            if (streaming) this.tryStartEmitPlayback(item.id, element);
+            return;
+          }
+          if (current.loopDelaySeconds <= 0) this.nextEmitStartAtMs.delete(item.id);
+          else this.nextEmitStartAtMs.set(item.id, Date.now() + current.loopDelaySeconds * 1000);
+          this.tryStartEmitPlayback(item.id, element);
         };
         element.addEventListener('ended', onEnded);
         scope.defer(() => element.removeEventListener('ended', onEnded));
@@ -424,7 +429,7 @@ export class ItemEmitRuntime {
       const emitVolume = volumePercentToGain(item.params.emitVolume, 100) * (item.soundPlayback?.gain ?? 1);
       const scaledMix = mix ? { ...mix, gain: mix.gain * emitVolume } : null;
       renderSource(output, audioCtx, scaledMix, acoustic, undefined, sourcePosition);
-      if (!(managed && !streaming && output.element.ended)) this.tryStartEmitPlayback(itemId, output.element);
+      if (this.nextEmitStartAtMs.has(itemId)) this.tryStartEmitPlayback(itemId, output.element);
     }
   }
 
@@ -449,6 +454,7 @@ export class ItemEmitRuntime {
     const now = Date.now();
     const retryAt = this.nextEmitStartAtMs.get(itemId) ?? 0;
     if (now < retryAt) {
+      this.audio.requestSpatialUpdate?.(retryAt - now);
       return;
     }
     this.pendingEmitStarts.add(itemId);
@@ -472,24 +478,21 @@ export class ItemEmitRuntime {
       .play()
       .then(() => {
         if (this.outputs.get(itemId)?.element !== element) return;
+        this.pendingEmitStarts.delete(itemId);
         this.nextEmitStartAtMs.delete(itemId);
         this.emitStartFailureCount.delete(itemId);
       })
       .catch(() => {
         if (this.outputs.get(itemId)?.element !== element) return;
+        this.pendingEmitStarts.delete(itemId);
         audioDiagnostics.report({ sourceId: `item:${itemId}`, resource: element.src, kind: 'playback' });
         const failures = (this.emitStartFailureCount.get(itemId) ?? 0) + 1;
         if (failures === 1) this.reportFailure(itemId);
-        if (failures >= STREAM_PLAY_MAX_RETRIES) {
-          this.emitStartFailureCount.set(itemId, 0);
-          this.nextEmitStartAtMs.set(itemId, Date.now() + STREAM_PLAY_RESET_COOLDOWN_MS);
-          return;
-        }
-        this.emitStartFailureCount.set(itemId, failures);
-        this.nextEmitStartAtMs.set(itemId, Date.now() + STREAM_PLAY_RETRY_MS);
-      })
-      .finally(() => {
-        if (this.outputs.get(itemId)?.element === element) this.pendingEmitStarts.delete(itemId);
+        const cooldown = failures >= STREAM_PLAY_MAX_RETRIES;
+        const delay = cooldown ? STREAM_PLAY_RESET_COOLDOWN_MS : STREAM_PLAY_RETRY_MS;
+        this.emitStartFailureCount.set(itemId, cooldown ? 0 : failures);
+        this.nextEmitStartAtMs.set(itemId, Date.now() + delay);
+        this.audio.requestSpatialUpdate?.(delay);
       });
   }
 }

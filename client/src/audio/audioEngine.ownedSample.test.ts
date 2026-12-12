@@ -2,6 +2,7 @@ import initialEvent from '../state/fixtures/transientAcoustics.json';
 import { expect, it, vi } from 'vitest';
 import { AudioEngine } from './audioEngine';
 import { WorldAcousticStore } from './worldAcoustics';
+import { PeerTravelatorAudio } from './peerTravelatorAudio';
 import { WorldAudioRouter } from './worldAudio';
 import { sourceRegistry } from './sourceRegistry';
 import { itemClockAnnounceSchema, worldSoundSchema } from '../network/protocol';
@@ -74,6 +75,38 @@ it('starts a real buffer at zero transmission and reveals the same playback afte
   source.onended!();
   expect(await playback).toBe(true);
   expect(source.disconnect).toHaveBeenCalledOnce();
+});
+
+it('uses the latest listener if movement finishes during decoding', async () => {
+  const moved = { ...listener, x: 4 };
+  const { audio, context, decode } = setup();
+  Object.assign(audio, { requestSpatialUpdate: () => audio.updateSpatialSamples(moved) });
+  let decoded!: (buffer: AudioBuffer) => void;
+  decode.mockImplementation(() => new Promise(resolve => { decoded = resolve; }));
+  const pending = audio.startLoopingSpatialSample('/pending.ogg', position, listener, 1, 15);
+  await vi.waitFor(() => expect(decode).toHaveBeenCalled());
+  audio.updateSpatialSamples(moved);
+  decoded({} as AudioBuffer);
+  const playback = await pending;
+  const panner = context.createPanner.mock.results[0].value;
+  expect(panner.positionX.setTargetAtTime.mock.lastCall![0]).toBeLessThan(0);
+  playback!.stop();
+});
+
+it('catches up with a rider who crossed the listener while the travelator loop loaded', async () => {
+  const { audio, context } = setup();
+  const riders = new PeerTravelatorAudio({
+    canHear: () => true,
+    startLoop: (source, ear) => audio.startLoopingSpatialSample('/slide.ogg', source, ear),
+    requestSpatialUpdate: () => audio.updateSpatialSamples(listener),
+  });
+  const peer = { ...listener, id: 'rider', ridingTravelatorId: 'belt' };
+  riders.update([{ ...peer, x: 1 }], listener, true);
+  riders.update([{ ...peer, x: -1 }], listener, true);
+  await vi.waitFor(() => expect(context.createPanner).toHaveBeenCalledOnce());
+  const panner = context.createPanner.mock.results[0].value;
+  expect(panner.positionX.setTargetAtTime.mock.lastCall![0]).toBeLessThan(0);
+  riders.cleanup();
 });
 
 it('never starts an abandoned pending decode and releases an active graph on cancellation', async () => {

@@ -110,6 +110,8 @@ export class AudioEngine {
   private voiceEffects: EffectStage[] = [];
   private activeStage = 0;
 
+  constructor(readonly requestSpatialUpdate?: (delayMs?: number) => void) {}
+
   async ensureContext(): Promise<void> {
     if (!this.audioCtx) {
       const Ctor =
@@ -117,8 +119,8 @@ export class AudioEngine {
         (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctor) return;
       this.audioCtx = new Ctor();
-      this.refreshSpatialScene();
       this.masterGainNode = this.audioCtx.createGain();
+      this.setOutputMode(this.outputMode);
       this.masterGainNode.gain.value = this.masterVolume / 100;
       this.masterGainNode.connect(this.audioCtx.destination);
       this.worldGainNode = this.audioCtx.createGain();
@@ -260,6 +262,11 @@ export class AudioEngine {
 
   setOutputMode(mode: OutputMode): void {
     this.outputMode = mode;
+    // Downmix after listener effects and UI playback. The published mic has its own destination.
+    if (this.masterGainNode) {
+      this.masterGainNode.channelCount = mode === 'mono' ? 1 : 2;
+      this.masterGainNode.channelCountMode = mode === 'mono' ? 'explicit' : 'max';
+    }
     this.refreshSpatialScene();
   }
 
@@ -409,6 +416,7 @@ export class AudioEngine {
       peer.occlusionFilter = renderer.occlusionFilter;
       peer.panner = renderer.panner;
       attached = true;
+      this.requestSpatialUpdate?.();
     } catch (error) {
       audioDiagnostics.report({ sourceId: peer.id ?? peer.nickname, kind: 'playback', detail: String(error) });
     } finally {
@@ -507,14 +515,16 @@ export class AudioEngine {
     loop: boolean,
     signal?: AbortSignal,
   ): Promise<SpatialSamplePlayback | null> {
+    const beforeDecode = this.audioCtx ? sourceRegistry(this.audioCtx).listeners.get('local') : undefined;
     await this.ensureContext();
     const { audioCtx, sfxGainNode } = this;
     if (!audioCtx || !sfxGainNode || signal?.aborted) return null;
 
     try {
+      const registry = sourceRegistry(audioCtx);
       const buffer = await this.getSampleBuffer(url);
       if (signal?.aborted) return null;
-      const instanceId = sourceRegistry(audioCtx).allocateId();
+      const instanceId = registry.allocateId();
       const renderer = createSourceRenderer(audioCtx, this.worldGainNode ?? sfxGainNode, sourcePosition.itemId ? 'item' : undefined, { id: instanceId, ownerId: sourcePosition.itemId ?? 'world', assetId: url, timelineId: instanceId, acousticAnchorId: sourcePosition.acousticAnchorId, environmentSelection: sourcePosition.environmentSelection, isolateEffects: true, layer: 'world' });
       const runtime: ActiveSpatialSampleRuntime = {
         position: sourcePosition,
@@ -527,6 +537,7 @@ export class AudioEngine {
         prepare: () => {
           this.applySpatialSampleRuntime(runtime, getListener(), loop ? SAMPLE_FADE_SECONDS : 'one-shot');
           this.activeSpatialSamples.add(runtime);
+          if (registry.listeners.get('local') !== beforeDecode) this.requestSpatialUpdate?.();
         },
         release: () => {
           this.activeSpatialSamples.delete(runtime);

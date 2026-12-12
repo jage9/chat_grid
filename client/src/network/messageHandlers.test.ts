@@ -175,6 +175,19 @@ it('updates environment profiles by committed identity and preserves actor-local
   expect(environmentProfiles.get('region:room')).toBeUndefined();
 });
 
+it('refreshes active sound references against the new library while stationary', async () => {
+  let url = '/original.ogg';
+  const active: string[] = [];
+  const { handler } = setupRemoteMovement({
+    setSoundLibrary: sounds => { url = sounds[0].url!; },
+    refreshAudioSubscriptions: async () => { active.push(url); },
+  });
+  await handler(incomingMessageSchema.parse({ type: 'sound_library_update', sounds: [
+    { id: 'rain', name: 'Rain', source: 'builtin', kind: 'recording', url: '/replacement.ogg' },
+  ] }));
+  expect(active).toEqual(['/replacement.ogg']);
+});
+
 it('preloads the grid chosen footstep recordings only once the world snapshot arrives', async () => {
   const preloadFootsteps = vi.fn();
   const setSoundLibrary = vi.fn();

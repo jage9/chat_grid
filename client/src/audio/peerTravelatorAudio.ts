@@ -6,6 +6,7 @@ import { resolveSpatialMix } from './spatial';
 type Peer = SpatialAudioPosition & { id: string; ridingTravelatorId?: string | null };
 type Dependencies = {
   startLoop: (source: SpatialAudioPosition, listener: SpatialAudioPosition) => Promise<SpatialSampleLoop | null>;
+  requestSpatialUpdate: () => void;
   canHear: (source: SpatialAudioPosition, listener: SpatialAudioPosition) => boolean;
 };
 type Rider = {
@@ -69,13 +70,17 @@ export class PeerTravelatorAudio {
   private start(rider: Rider, listener: SpatialAudioPosition): void {
     rider.audible = true;
     const generation = ++rider.generation;
-    void this.deps.startLoop(rider.source, listener).then((loop) => {
+    const source = rider.source;
+    void this.deps.startLoop(source, listener).then((loop) => {
       if (generation !== rider.generation || !rider.audible) {
         loop?.stop();
         return;
       }
       rider.loop = loop;
-      loop?.updateSource(rider.source);
+      if (loop && source !== rider.source) {
+        loop.updateSource(rider.source);
+        this.deps.requestSpatialUpdate();
+      }
     });
   }
 }

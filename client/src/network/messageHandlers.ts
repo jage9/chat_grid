@@ -133,6 +133,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
         break;
       case 'sound_library_update':
         deps.setSoundLibrary?.(message.sounds);
+        await deps.refreshAudioSubscriptions(true);
         break;
       case 'door_actions':
         deps.state.session.setDoorActions(message.targets, message.elevators);

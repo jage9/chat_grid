@@ -130,19 +130,15 @@ A player's saved position on an incline is its nearest supported whole endpoint,
 
 ## Main Loop
 
-Each frame:
+Animation frames handle local movement input and draw the canvas. Walking sends relative intents. The grid's response updates the position and supplies step or collision cues.
 
-- Handle local movement input.
-- Send relative walking intents. Update position and play step or collision cues when the server responds.
-- While connected to the grid, the client's 10-second heartbeat refreshes its
-  server-owned last-seen timestamp. Database writes are debounced to 30 seconds,
-  with immediate updates on grid activation and disconnect.
-- Update spatial voice audio.
-- Update sampled and item-package audio using the same frame's listener position, including the interpolated listener during travel.
-- Trace intervening wall edges for positional audio, multiply their transmission gains, and apply the lowest crossed low-pass cutoff.
-- Recompute active sampled world sounds through the shared world-audio router using source/listener acoustic zones, wall transmission, range, distance, and 3D source direction.
-- A ray grazing the actual endpoint of a wall run applies half-strength occlusion; exact corners inside a continuing run or formed by two walls remain fully occluded. Corner checks inspect edges on both sides of the vertex so attenuation and muffling are consistent when source and listener are exchanged.
-- Draw canvas scene.
+Playback follows accepted position and acoustic changes, layer and volume adjustments, and new audio sources. Changes in the same dispatch share one update. All active voices, world sounds and item packages use the same listener pose. During travel and moving door phases, the browser samples the projected motion about every 33 ms and uses elapsed time so a late tick catches up. Web Audio smooths changes between updates.
+
+Delayed loops, retries and ambiance fade cleanup request a wake-up when due. These updates leave paused recordings and radios alone. A live stream can reconnect when it ends. The earliest pending deadline drives one timer. A stationary scene with no pending work needs no timer. Disconnect and world replacement cancel pending updates.
+
+The grid traces intervening wall edges, multiplies their transmission gains, and supplies the lowest crossed low-pass cutoff. A ray grazing the actual endpoint of a wall run applies half-strength occlusion. Exact corners inside a continuing run or formed by two walls remain fully occluded. Corner checks inspect edges on both sides of the vertex so attenuation and muffling are consistent when source and listener are exchanged.
+
+While connected to the grid, the client's 10-second heartbeat refreshes its server-owned last-seen timestamp. Database writes are debounced to 30 seconds, with immediate updates on grid activation and disconnect.
 
 Radio metadata polling is limited to stations near a listener, deduplicated by stream URL, and uses bounded concurrent fetches. A failed standalone station fetch preserves the last known title. The grid can advance a playlist after confirming a source failure. Requesting now-playing triggers one immediate fetch when no metadata has been collected yet.
 
@@ -176,6 +172,7 @@ position still takes precedence over the listener's last step.
 - Positions use listener-relative world coordinates, mapping grid north (`+y`) to audio forward (`-z`) and world height to audio up. Standard-mode arrows retain compass movement; HRTF-mode arrows move relative to facing without changing it. `Q` and `E` turn facing left or right by 45 degrees in either audio mode and announce the confirmed compass direction without a prefix; `F` announces the current facing. Only HRTF uses facing to rotate audio; standard audio remains north-aligned. The shared renderer rotates source coordinates into the listener frame and smooths their positions over roughly 200 ms, keeping the listener fixed for consistent turning. Co-located sounds remain directly centered throughout a turn.
 - `Shift+4` switches active and future sources immediately and saves the listener's preference in browser storage. Standard mode is the default. Mono centers and downmixes positional sources while preserving the HRTF preference for a return to stereo.
 - `Shift+E` opens effect selection in both standard and HRTF modes.
+- `Shift+M` switches the final playback mix between stereo and mono. Mono centers positional sources and combines both channels after all effects, including listener reverb, media previews and interface cues. Returning to stereo restores the selected spatial mode. The published microphone stream uses a separate output.
 - Sustained piano notes and release tails update their source position and transmission as the listener or item moves. The shared world transmission resolver also serves voice, sampled world sounds, radio, and emit audio. Piano cleanup releases held voices, release tails, and drum hits immediately and cancels pending previews. Removing a piano releases its own playback and leaves other pianos running.
 - Co-located held sounds and interior elevator ambience stay centered. Multi-floor item sounds use the appropriate landing height. Elevator landing cues retain their floor source ownership and door transmission rules in both spatial modes.
 - Locate and directional discovery tones bypass wall and acoustic-zone attenuation in both modes. They skip Delay in the listener’s environment so each direction sounds on cue. Other room effects can ring out until they finish or local audio is cancelled. UI cues, local footsteps, and microphone monitoring remain non-positional.
