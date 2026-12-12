@@ -158,7 +158,10 @@ async def test_play_sound_selection_mode_is_offered_only_for_playlists(world: Wo
         kind="playlist",
         entries=[
             PlaylistEntry(
-                title="First", url="https://audio.example/first.ogg", kind="recording"
+                title="First",
+                url="https://audio.example/first.ogg",
+                kind="recording",
+                duration=2,
             ),
             PlaylistEntry(
                 title="Live", url="https://audio.example/live", kind="stream"
@@ -176,13 +179,20 @@ async def test_play_sound_selection_mode_is_offered_only_for_playlists(world: Wo
 
     prompt = await editor.choose("Sound")
     resource.entries = [
-        PlaylistEntry(title="Live", url="https://audio.example/live", kind="stream")
+        PlaylistEntry(
+            title="Unknown duration",
+            url="https://audio.example/live.mp3",
+            kind="recording",
+        )
     ]
     stale = await editor.send(prompt.view.submit, "sound:chimes")
     assert not stale.ok and "no available recordings" in stale.message
     resource.entries = [
         PlaylistEntry(
-            title="First", url="https://audio.example/first.ogg", kind="recording"
+            title="First",
+            url="https://audio.example/first.ogg",
+            kind="recording",
+            duration=2,
         ),
         PlaylistEntry(title="Live", url="https://audio.example/live", kind="stream"),
     ]

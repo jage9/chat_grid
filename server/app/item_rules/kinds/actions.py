@@ -78,7 +78,7 @@ async def _play_sound(ctx: RuleContext, args: Args) -> str | None:
         args["sound"],
         int(args["volume"]),
         mode=args.get("mode", "random"),
-        selection_key=("rule", ctx.item.id, str(ctx.rule["id"]), ctx.step),
+        selection_key=(str(ctx.rule["id"]), str(ctx.step)),
     )
 
 

@@ -899,6 +899,14 @@ class RulesEditor:
             close=what == "variables",
         )
 
+    def _validate_sound(self, reference: str) -> None:
+        """Check a Play sound choice both on selection and at draft publication."""
+        if not reference.startswith("sound:"):
+            raise ValueError("Choose a recording or playlist from the sound library.")
+        self.runtime.host.sound_library.validate_reference(
+            reference, continuous=False, allow_playlist=True
+        )
+
     async def _do_save(self, client, item, state, data, value) -> ItemInteractionResult:
         held = state["rule"]
         if held is None:
@@ -909,6 +917,13 @@ class RulesEditor:
         draft = {**held["draft"], "authorId": client.user_id or client.id}
         rules = deepcopy(item.params["rules"])
         index = next((i for i, r in enumerate(rules) if r["id"] == draft["id"]), None)
+        if index is None or draft["actions"] != rules[index]["actions"]:
+            for number, action in enumerate(draft["actions"], 1):
+                if action["kind"] == "play_sound":
+                    try:
+                        self._validate_sound(action["args"].get("sound", ""))
+                    except ValueError as exc:
+                        raise ValueError(f"Action {number}, Sound. {exc}") from exc
         if index is None:
             rules.append(draft)
         else:
@@ -1106,8 +1121,11 @@ class RulesEditor:
     async def _do_reset(
         self, client, item, state, data, value
     ) -> ItemInteractionResult:
-        item.ruleState = {}
-        self.runtime.one_shot_selections.reset_prefix(("rule", item.id))
+        item.ruleState = (
+            {"useSound": item.ruleState["useSound"]}
+            if "useSound" in item.ruleState
+            else {}
+        )
         for other in self.runtime.clients.values():
             other.rule_visits = {
                 pair for pair in other.rule_visits if pair[0] != item.id
@@ -1263,11 +1281,7 @@ class RulesEditor:
             return self._text_view(item, meta, current, data)
         validate_field_value(meta, new)
         if meta.get("valueType") == "sound" and new:
-            self.runtime.host.sound_library.validate_reference(
-                str(new),
-                continuous=meta.get("soundPurpose") == "continuous",
-                allow_playlist=meta.get("soundPurpose") == "one-shot",
-            )
+            self._validate_sound(str(new))
         setter(new)
         shown = display_value(new, meta)
         if meta.get("valueType") == "sound":
@@ -1417,15 +1431,12 @@ class RulesEditor:
             for r in item.params.get("rules", [])
             if old_actions.get(r["id"]) == r["actions"]
         }
-        for rule_id in set(old_actions) | {
-            rule["id"] for rule in item.params.get("rules", [])
-        }:
-            if rule_id not in unchanged:
-                self.runtime.one_shot_selections.reset_prefix(
-                    ("rule", item.id, rule_id)
-                )
         if picks := item.ruleState.get("picks"):
-            item.ruleState["picks"] = {k: v for k, v in picks.items() if k in unchanged}
+            retained = {k: v for k, v in picks.items() if k in unchanged and v}
+            if retained:
+                item.ruleState["picks"] = retained
+            else:
+                item.ruleState.pop("picks")
 
         def kept(key: str) -> bool:
             rule_id, action, _ = key.partition("#")

@@ -15,7 +15,11 @@ from app.sound_library import (
     SoundLibraryResult,
     SoundLibraryUpdate,
 )
-from app.sound_sources import SoundSourceError, SoundSourceUnavailable
+from app.sound_sources import (
+    SoundSourceError,
+    SoundSourceUnavailable,
+    playlist_entries as parse_playlist_entries,
+)
 from app.world_readouts import _world_issues
 
 
@@ -317,6 +321,21 @@ async def test_link_failures_and_upload_playlist_source_kinds(
     )
     ambiance = await request(world, editor, "list", purpose="ambiance")
     assert {sound["kind"] for sound in ambiance.sounds} == {"recording", "stream"}
+
+
+def test_imported_playlist_requires_duration_instead_of_filename_suffix():
+    entries = parse_playlist_entries(
+        b"#EXTM3U\n"
+        b"https://audio.example/live.mp3\n"
+        b"#EXTINF:12,Finite recording\nhttps://audio.example/download?id=one\n"
+        b"#EXTINF:-1,Unknown length\nhttps://audio.example/old.ogg\n"
+    )
+
+    assert [(entry.kind, entry.duration) for entry in entries] == [
+        ("stream", None),
+        ("recording", 12),
+        ("stream", None),
+    ]
 
 
 async def test_link_type_choices_are_server_authored_and_rechecked(world, monkeypatch):
@@ -717,7 +736,11 @@ async def test_rule_sounds_count_as_uses_and_follow_replace_all(make_world, tmp_
         replacementId="builtin-roll",
     )
     assert replaced.ok and replaced.message == "Replaced 1 sound assignment."
-    assert sound["args"]["sound"] == "sound:builtin-roll" and item.version > version
+    assert (
+        item.params["rules"][0]["actions"][0]["args"]["sound"] == "sound:builtin-roll"
+    )
+    assert item.version > version
+    assert sound["args"]["sound"] == f"sound:{rattle.soundId}"
 
 
 async def test_library_volume_scales_every_play_of_the_sound(make_world, tmp_path):

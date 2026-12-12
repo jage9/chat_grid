@@ -225,7 +225,10 @@ async def test_use_sound_playlist_mode_is_editable_and_stale_playlist_is_refused
         kind="playlist",
         entries=[
             PlaylistEntry(
-                title="First", url="https://audio.example/first.ogg", kind="recording"
+                title="First",
+                url="https://audio.example/first.ogg",
+                kind="recording",
+                duration=2,
             ),
             PlaylistEntry(
                 title="Live", url="https://audio.example/live", kind="stream"
@@ -261,6 +264,17 @@ async def test_use_sound_playlist_mode_is_editable_and_stale_playlist_is_refused
     accepted = await edit("useSoundSelection", "shuffle")
     assert sequential.ok and accepted.ok
     assert grid.item_service.items[item.id].params["useSoundSelection"] == "shuffle"
+
+    resource.entries = [
+        PlaylistEntry(
+            title="Unknown duration",
+            url="https://audio.example/live.mp3",
+            kind="recording",
+        )
+    ]
+    stale_timing = await edit("useSound", "sound:chimes")
+    assert not stale_timing.ok and "no available recordings" in stale_timing.message
+    assert grid.item_service.items[item.id].params["useSound"] == "sound:chimes"
 
     resource.entries = [
         PlaylistEntry(title="Live", url="https://audio.example/live", kind="stream")

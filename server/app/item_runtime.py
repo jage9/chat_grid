@@ -69,7 +69,13 @@ from .platform_service import PlatformService
 from .incline_service import InclineService
 from .region_service import RegionService
 from .sound_library import SoundLibrary
-from .one_shot_selection import OneShotSelections, SelectionMode, SelectionKey
+from .sound_sources import SoundSourceError
+from .one_shot_selection import (
+    SelectionMode,
+    SelectionKey,
+    forget_selection,
+    select_recording,
+)
 from .items.runtime_packets import RuntimePacketRegistry
 from .items.runtime_services import RuntimeServices, runtime_services
 from .items.runtime_lifecycle import RuntimeLifecycle
@@ -236,7 +242,6 @@ class ItemRuntime:
         self.host = host
         self.delivery = host.delivery
         self.item_last_use_ms: dict[str, int] = {}
-        self.one_shot_selections = OneShotSelections()
         self.rules = RuleEngine(self)
         self.inventory = Inventory(self)
         self.contents = ItemContents(self)
@@ -2586,8 +2591,10 @@ class ItemRuntime:
         if current_item.definitionId is not None and editor is not None:
             self.commit_definition(current_item, update_item, {key}, actor)
             return edits_bounds, None
-        if key == "useSound":
-            self.one_shot_selections.reset(("item", current_item.id, "useSound"))
+        if key in {"useSound", "useSoundSelection"} and current_item.params.get(
+            key
+        ) != update_item.params.get(key):
+            forget_selection(current_item)
         before = AuthoredSnapshot.capture(current_item)
         current_item.title = update_item.title
         if emit_reference(current_item) != emit_reference(update_item):
@@ -2628,14 +2635,30 @@ class ItemRuntime:
         handler = get_item_type_handler(item.type)
         candidate = item.model_copy(update={"params": {**item.params, **params}})
         candidate.params = handler.validate_update(candidate, candidate.params)
+        self.commit_authored_params(client, item, candidate, set(params))
+        await self.publish_authoring(item, shared=item.definitionId is not None)
+
+    def commit_authored_params(
+        self,
+        client: ClientConnection,
+        item: WorldItem,
+        candidate: WorldItem,
+        fields: set[str],
+    ) -> None:
+        """Apply a validated edit once, including linked placements and action memory."""
         actor = self._item_updated_actor(client)
         if item.definitionId is not None:
-            self.commit_definition(item, candidate, set(params), actor)
+            self.commit_definition(item, candidate, fields, actor)
         else:
             before = AuthoredSnapshot.capture(item)
             old_rules = item.params.get("rules", [])
+            if "useSound" in fields:
+                forget_selection(item)
+            if emit_reference(item) != emit_reference(candidate):
+                self.playback.remove(item.id)
+                self.clear_playing_metadata(item)
             item.params = candidate.params
-            if "rules" in params:
+            if "rules" in fields:
                 self.item_service.refresh_rule_references(item)
                 self.rules_editor.reconcile_rules(item, old_rules)
             commit_item_mutation(
@@ -2645,7 +2668,6 @@ class ItemRuntime:
                 actor=actor,
                 force_revision=True,
             )
-        await self.publish_authoring(item, shared=item.definitionId is not None)
 
     def commit_definition(
         self,
@@ -2683,6 +2705,11 @@ class ItemRuntime:
                 for key in fields:
                     if key in previous.params:
                         local.pop(key, None)
+            if any(
+                member.params.get(k) != revised.params.get(k)
+                for k in ("useSound", "useSoundSelection")
+            ):
+                forget_selection(member)
             old_sound = emit_reference(member)
             old_rules = member.params.get("rules", [])
             old_declarations = member.params.get("ruleVariables", [])
@@ -2884,7 +2911,6 @@ class ItemRuntime:
             item,
             self._resolve_item_use_sound(item),
             selection_mode=item.params.get("useSoundSelection", "random"),
-            selection_key=("item", item.id, "useSound"),
         )
 
     @staticmethod
@@ -2918,18 +2944,25 @@ class ItemRuntime:
             else None
         )
         if resource is not None and resource.kind == "playlist":
-            entries = library.one_shot_entries(reference)
-            if not entries:
-                return False
-            key = selection_key or ("item", item.id, "anonymous")
-            try:
-                selected = self.one_shot_selections.choose(key, entries, selection_mode)
-                sound, gain = library.resolve_one_shot(reference, selected, volume)
-            except ValueError:
+            selected, changed = select_recording(
+                item,
+                selection_key,
+                reference,
+                library.one_shot_entries(reference),
+                selection_mode,
+            )
+            if changed:
+                self.request_state_save()
+            if selected is None:
                 return False
         else:
-            sound = library.resolve(reference)
-            gain = library.gain(reference, volume)
+            selected = None
+            if forget_selection(item, selection_key):
+                self.request_state_save()
+        try:
+            sound, gain = library.resolve_one_shot(reference, selected, volume)
+        except SoundSourceError:
+            return False
         if not sound:
             return False
         x, y, z, zone = self.get_sound_source(item)

@@ -225,6 +225,7 @@ class SoundLibrary:
                 if (
                     not member
                     or member.kind == "playlist"
+                    or (member.warning and member.kind == "recording")
                     or not (url := self.playable_url(member))
                 ):
                     continue
@@ -331,15 +332,29 @@ class SoundLibrary:
                         duration=resource.duration,
                     )
                 ]
-                if url
+                if url and resource.warning is None
                 else []
             )
         if resource.kind != "playlist":
             return []
+        # Composed entries resolve from checked library resources. An imported
+        # entry needs a declared duration or an independently verified source.
+        verified_urls: set[str] | None = None
         eligible = []
         for entry in self.playlist_entries(resource):
             if entry.kind != "recording" or not entry.url:
                 continue
+            if not resource.members and not entry.duration:
+                # Old imports may have guessed the kind from a filename suffix.
+                if verified_urls is None:
+                    verified_urls = {
+                        url
+                        for sound in self.resources.values()
+                        if sound.kind == "recording" and not sound.warning
+                        if (url := self.playable_url(sound))
+                    }
+                if entry.url not in verified_urls:
+                    continue
             eligible.append(entry)
         return eligible
 
@@ -403,6 +418,8 @@ class SoundLibrary:
         if sound is None or sound.blob and not self.blob_exists(sound):
             raise SoundSourceError("That sound is no longer available.")
         if not continuous:
+            if sound.kind == "recording" and not self.one_shot_entries(reference):
+                raise SoundSourceError("That recording is no longer available.")
             if sound.kind == "stream":
                 raise SoundSourceError("Choose a recording for this sound.")
             if sound.kind == "playlist":

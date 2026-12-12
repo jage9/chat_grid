@@ -133,7 +133,7 @@ The server composes these defaults and controls into eligible plugins: `emitSoun
 
 Standard validation uses range `1..20`, volume `0..100`, speed/tempo `0..100` (50 normal), delays `0..300` seconds, and up to 12 ordered effect stages. Existing type restrictions still apply, such as piano range `5..20`. Sound references accept filenames under `sounds/` or full URLs.
 
-`useSoundSelection` on a widget and `mode` on a Play sound action accept `random` (default), `sequential` or `shuffle`. The grid exposes the choice for playlist assignments and keeps each selection position in runtime memory.
+`useSoundSelection` on a widget and `mode` on a Play sound action accept `random` (default), `sequential` or `shuffle`. The grid offers this choice on playlist assignments. It saves the widget position in `ruleState.useSound` and each action position in `ruleState.picks` by rule ID and action index. A completed round needs no stored position. Resetting rule memory leaves the independent widget position alone.
 
 Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing also requires `directional=true`. Disabling a sound preserves its stored settings. Piano range remains visible without an emitted sound because it also controls notes. Widget range remains visible because it applies to use sounds as well as emitted sounds. Radio shares the emitted sound and effect chain and retains its channel and transport controls.
 
