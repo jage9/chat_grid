@@ -47,7 +47,7 @@ from .state_files import read_state_text, set_aside_unreadable, write_json_atomi
 SoundPurpose = Literal["one-shot", "one-shot-playlist", "ambiance", "continuous"]
 PURPOSE_REFUSALS = {
     "one-shot": "Choose a recording for this sound.",
-    "one-shot-playlist": "Choose a recording or a playlist with recordings for this sound.",
+    "one-shot-playlist": "Choose a recording or a playlist with declared recording lengths.",
     "ambiance": "Choose a recording or live stream for this sound.",
 }
 LINK_PERMISSION = "world.sound.link"
@@ -100,6 +100,14 @@ class SoundResource(BaseModel):
     # Percent; None is full volume, so saves of untouched sounds stay unchanged.
     volume: int | None = Field(default=None, ge=0, le=100)
 
+    def timed_recordings(self) -> list[PlaylistEntry]:
+        """A filename alone cannot distinguish a finite recording from a live stream."""
+        return [
+            e
+            for e in self.entries or []
+            if e.kind == "recording" and e.duration is not None
+        ]
+
 
 @dataclass
 class _Upload:
@@ -108,6 +116,7 @@ class _Upload:
     name: str
     path: Path
     previous: SoundResource | None
+    purpose: SoundPurpose | Literal["manage"]
     updated: float
     size: int = 0
 
@@ -260,15 +269,11 @@ class SoundLibrary:
     def one_shot_urls(self, resource: SoundResource) -> list[str]:
         """The recordings a one-shot can play from a resource, in playlist order.
 
-        A recording offers its own playable file; a playlist offers the entries it
-        lists as recordings. Streams, and recordings missing their file, offer none.
+        Standalone recordings keep their usual playback path. A playlist must
+        declare a positive length for each recording to use as a one-shot.
         """
         if resource.kind == "playlist":
-            return [
-                entry.url
-                for entry in resource.entries or []
-                if entry.kind == "recording"
-            ]
+            return [entry.url for entry in resource.timed_recordings()]
         if resource.kind == "recording" and (url := self.playable_url(resource)):
             return [url]
         return []
@@ -344,12 +349,10 @@ class SoundLibrary:
         ):
             if purpose != "manage" and not self.allows(entry, purpose):
                 continue
-            row = entry.model_dump(exclude={"blob", "url", "mime"}, exclude_none=True)
             if purpose == "one-shot-playlist" and entry.kind == "playlist":
                 # The chooser previews the first entry in this projection.
-                row["entries"] = [
-                    track for track in row["entries"] if track["kind"] == "recording"
-                ]
+                entry = entry.model_copy(update={"entries": entry.timed_recordings()})
+            row = entry.model_dump(exclude={"blob", "url", "mime"}, exclude_none=True)
             if url := self.playable_url(entry):
                 row["url"] = url
             if entry.blob and not self.blob_exists(entry):
@@ -428,7 +431,7 @@ class SoundLibrary:
                 self._require(capabilities()[0])
                 replacement = await self._linked_resource(request, None)
                 self._require(capabilities()[0])
-                self._save(replacement)
+                self._save(replacement, request.purpose)
                 result.soundId = replacement.id
                 result.message = replacement.warning or "Sound added."
                 return result, True
@@ -613,7 +616,7 @@ class SoundLibrary:
             path = self.blob_dir / f".upload-{upload_id}"
             path.touch(exist_ok=False)
             self._uploads[upload_id] = _Upload(
-                owner, filename, name, path, previous, time.monotonic()
+                owner, filename, name, path, previous, request.purpose, time.monotonic()
             )
             result.uploadId = upload_id
             result.chunkBytes = self.chunk_bytes
@@ -679,7 +682,7 @@ class SoundLibrary:
         if created and destination is not None:
             upload.path.replace(destination)
         try:
-            self._save(resource)
+            self._save(resource, "manage" if upload.previous else upload.purpose)
         except (SoundSourceError, OSError):
             if created and destination is not None:
                 destination.unlink(missing_ok=True)
@@ -730,7 +733,17 @@ class SoundLibrary:
             )
         self.resources = resources
 
-    def _save(self, resource: SoundResource) -> None:
+    def _save(
+        self,
+        resource: SoundResource,
+        purpose: SoundPurpose | Literal["manage"] = "manage",
+    ) -> None:
+        # New picker additions are immediately assigned. Refuse an unusable
+        # choice before publishing it to the entire grid.
+        if purpose != "manage" and not self.allows(resource, purpose):
+            raise SoundSourceError(
+                PURPOSE_REFUSALS.get(purpose, "Choose another sound.")
+            )
         self._commit({**self.resources, resource.id: resource})
 
     def _remove(self, resource: SoundResource) -> None:

@@ -218,8 +218,8 @@ export function createSoundLibraryController(deps: Dependencies) {
     view = 'sources';
     const oneFromPlaylist = picker.purpose === 'one-shot-playlist';
     const options: Row[] = [
-      { id: 'sound', label: 'Sound', tooltip: oneFromPlaylist ? 'Choose a built-in recording, uploaded recording or uploaded playlist.' : 'Choose a built-in or uploaded recording.', run: () => { source = 'sound'; filter = ''; renderList(); } },
-      { id: 'link', label: 'Link', tooltip: oneFromPlaylist ? 'Choose a linked recording or a playlist with recordings.' : 'Choose a linked recording, live stream or playlist.', run: () => { source = 'link'; filter = ''; renderList(); } },
+      { id: 'sound', label: 'Sound', tooltip: oneFromPlaylist ? 'Choose a built-in or uploaded recording, or a playlist with declared recording lengths.' : 'Choose a built-in or uploaded recording.', run: () => { source = 'sound'; filter = ''; renderList(); } },
+      { id: 'link', label: 'Link', tooltip: oneFromPlaylist ? 'Choose a linked recording or a playlist with declared recording lengths.' : 'Choose a linked recording, live stream or playlist.', run: () => { source = 'link'; filter = ''; renderList(); } },
       ...(picker.inserts ?? []).map(({ label, value, tooltip }) => ({ id: `@insert:${value}`, label, tooltip, run: () => select(value) })),
     ];
     if (picker.allowNone) options.push({ id: 'none', label: 'None', tooltip: 'Clear this sound.', run: () => select('none') });
@@ -391,7 +391,7 @@ export function createSoundLibraryController(deps: Dependencies) {
   async function upload(file: File, name: string | undefined, resource?: SoundResource): Promise<void> {
     const active = picker;
     wait('Uploading.');
-    const start = await request({ action: 'begin_upload', filename: file.name, name, soundId: resource?.id });
+    const start = await request({ action: 'begin_upload', filename: file.name, name, ...(resource ? { soundId: resource.id } : { purpose: active?.purpose }) });
     if (!start?.ok || !start.uploadId || !start.chunkBytes) { if (picker === active && start) denied(start.message); return; }
     const uploadId = start.uploadId;
     if (picker !== active) { cancelUpload(uploadId); return; }

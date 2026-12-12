@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from copy import deepcopy
 from pathlib import Path
 import re
 import base64
@@ -356,22 +357,43 @@ def _item_sounds(item: WorldItem) -> tuple[tuple[str, str, str], tuple[str, str,
     )
 
 
-def _use_purposes(server: SignalingServer, reference: str) -> set[SoundPurpose]:
-    """The picker purposes of every field assigned this reference."""
-    purposes: set[SoundPurpose] = set()
+def _item_uses(
+    server: SignalingServer,
+    reference: str,
+) -> list[tuple[WorldItem, set[str], list[SoundPurpose]]]:
+    """Affected item fields and every rule use, including linked placements."""
+    items = []
+    for item in server.item_service.all_items():
+        fields = {key for key, _, used in _item_sounds(item) if used == reference}
+        rules = [
+            purpose for *_, used, purpose in _rule_sounds(item) if used == reference
+        ]
+        if fields or rules:
+            items.append((item, fields, rules))
+    return items
+
+
+def _item_purposes(
+    items: list[tuple[WorldItem, set[str], list[SoundPurpose]]],
+) -> set[SoundPurpose]:
+    """A replacement must work in every affected sound field."""
+    if any("useSound" in fields for _, fields, _ in items):
+        return {"one-shot"}
+    return {purpose for _, _, rules in items for purpose in rules} or {"continuous"}
+
+
+def _replacement_rows(
+    server: SignalingServer, sound_id: str, permissions: tuple[bool, bool]
+) -> list[dict]:
+    """Sounds every current use of this one could play instead."""
+    library = server.sound_library
+    reference = f"sound:{sound_id}"
+    purposes = _item_purposes(_item_uses(server, reference))
     if any(
         wall.contactSound == reference
         for wall in server.structure_service.structures.values()
     ):
         purposes.add("one-shot")
-    for item in server.item_service.all_items():
-        if _use_reference(item) == reference:
-            purposes.add("one-shot")
-        if emit_reference(item) == reference:
-            purposes.add("continuous")
-        purposes.update(
-            purpose for *_, used, purpose in _rule_sounds(item) if used == reference
-        )
     if any(
         region.soundId == reference
         for region in server.ambiance_service.ambiances.values()
@@ -380,15 +402,6 @@ def _use_purposes(server: SignalingServer, reference: str) -> set[SoundPurpose]:
         for elevator in server.elevator_service.elevators.values()
     ):
         purposes.add("ambiance")
-    return purposes
-
-
-def _replacement_rows(
-    server: SignalingServer, sound_id: str, permissions: tuple[bool, bool]
-) -> list[dict]:
-    """Sounds every current use of this one could play instead."""
-    library = server.sound_library
-    purposes = _use_purposes(server, f"sound:{sound_id}")
     return [
         entry
         for entry in library.catalog("continuous", permissions)
@@ -415,7 +428,7 @@ def resource_issues(server: SignalingServer) -> list[str]:
                 and not library.allows(sound, purpose)
             ):
                 issues.append(
-                    f"{item.title}, rule {number}. {sound.name} has no recordings to play."
+                    f"{item.title}, rule {number}. {sound.name} has no recordings with a declared length."
                 )
     for sound_id, usages in used_resources(server).items():
         sound = server.sound_library.find(sound_id)
@@ -714,21 +727,7 @@ async def _replace_all(
         return result
     old = f"sound:{old_id}"
     new = f"sound:{new_id}"
-    candidates = [
-        (item, [field for field, _, value in _item_sounds(item) if value == old])
-        for item in server.item_service.all_items()
-    ]
-    rule_uses = [
-        (item, args, field, purpose)
-        for item in server.item_service.all_items()
-        for args, field, _, reference, purpose in _rule_sounds(item)
-        if reference == old
-    ]
-    items = [
-        (item, fields)
-        for item, fields in candidates
-        if fields or any(used is item for used, *_ in rule_uses)
-    ]
+    items = _item_uses(server, old)
     regions = [
         region
         for region in server.ambiance_service.ambiances.values()
@@ -748,13 +747,9 @@ async def _replace_all(
         if any(value == old for _, _, value in _elevator_sounds(elevator))
     ]
     try:
-        if walls or any("useSound" in fields for _, fields in items):
-            server.sound_library.validate_reference(new, "one-shot")
-        elif rule_uses:
-            for purpose in sorted({purpose for *_, purpose in rule_uses}):
-                server.sound_library.validate_reference(new, purpose)
-        else:
-            server.sound_library.validate_reference(new, "continuous")
+        purposes: set[SoundPurpose] = {"one-shot"} if walls else _item_purposes(items)
+        for purpose in sorted(purposes):
+            server.sound_library.validate_reference(new, purpose)
         if regions:
             server.sound_library.validate_ambiance(new)
         if elevators:
@@ -763,15 +758,32 @@ async def _replace_all(
         result.message = str(exc)
         return result
 
-    for _, args, field, _ in rule_uses:
-        args[field] = new
-    for item, fields in items:
-        item.params = {**item.params, **dict.fromkeys(fields, new)}
+    actor = (client.user_id or client.id, client.username or client.nickname)
+    updated: set[str] = set()
+    for item, fields, rules in items:
+        if item.definitionId and item.definitionId in updated:
+            continue
+        params = {**item.params, **dict.fromkeys(fields, new)}
+        candidate = item.model_copy(update={"params": params})
+        if rules:
+            # A waiting rule must still see the actions it started with.
+            params["rules"] = deepcopy(item.params["rules"])
+            for args, field, _, reference, _ in _rule_sounds(candidate):
+                if reference == old:
+                    args[field] = new
+        if item.definitionId:
+            updated.add(item.definitionId)
+            changed = fields | {"rules"} if rules else fields
+            server.item_runtime.commit_definition(item, candidate, changed, actor)
+            continue
+        previous = item.params
+        item.params = params
+        if rules:
+            server.item_runtime.rules_editor.reconcile_rules(item, previous["rules"])
         if "emitSound" in fields:
             server.item_runtime.clear_playing_metadata(item)
         item.updatedAt = server.item_service.now_ms()
-        item.updatedBy = client.user_id or client.id
-        item.updatedByName = client.username or client.nickname
+        item.updatedBy, item.updatedByName = actor
         item.version += 1
     for region in regions:
         region.soundId = new
@@ -782,8 +794,9 @@ async def _replace_all(
         for elevator, fields in elevators
     ]
     server._request_state_save()
-    for item, _ in items:
-        await server.item_runtime.broadcast_item(item)
+    for item, _, _ in items:
+        if item.id in server.items:
+            await server.item_runtime.broadcast_item(item)
     for region in regions:
         await server.delivery.broadcast(
             AmbianceUpsertPacket(
@@ -797,8 +810,7 @@ async def _replace_all(
             ElevatorUpsertPacket(elevator=server.elevator_runtime.public(elevator))
         )
     count = (
-        sum(len(fields) for _, fields in items)
-        + len(rule_uses)
+        sum(len(fields) + len(rules) for _, fields, rules in items)
         + len(regions)
         + len(walls)
         + sum(len(fields) for _, fields in elevators)

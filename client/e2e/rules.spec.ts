@@ -152,7 +152,7 @@ test('Play sound rechecks a playlist on save and plays one entry and a Pick resu
   const app = await watch(builder);
   const started = await trackStartedSamples(builder);
   const first = 'https://audio.example.org/one.ogg';
-  const mixed = `https://audio.example.org/live\n${first}\nhttps://audio.example.org/two.ogg`;
+  const mixed = `https://audio.example.org/live.mp3\n#EXTINF:1,One\n${first}\n#EXTINF:2,Two\nhttps://audio.example.org/two.ogg`;
   // Vite doesn't run the media proxy. Serve a real recording for the selected URL.
   const sample = `/media_proxy.php?url=${encodeURIComponent(first)}`;
   await builder.route(url => url.pathname + url.search === sample, route => route.fulfill({ path: 'public/sounds/clock.ogg' }));
@@ -222,7 +222,7 @@ test('Play sound rechecks a playlist on save and plays one entry and a Pick resu
   // Replace the playlist with a stream-only list while the draft is open.
   await upload('https://audio.example.org/live', true);
   await builder.keyboard.press('Enter');
-  await expect(status(builder)).toHaveText('Sound: Choose a recording or a playlist with recordings for this sound.');
+  await expect(status(builder)).toHaveText('Action 1, Sound: Choose a recording or a playlist with declared recording lengths.');
   await upload(mixed, true);
   await builder.keyboard.press('Enter');
   await expect(status(builder)).toHaveText(/^Saved\. .*Jingles.*Dice roll/i);
@@ -232,6 +232,14 @@ test('Play sound rechecks a playlist on save and plays one entry and a Pick resu
     .toEqual([first, '/sounds/roll.ogg']);
   await expect.poll(started).toContain(new URL(sample, builder.url()).href);
   await deleteItem(builder, 'widget');
+  await pressUntil(manager, 'j', 'Jingles');
+  await manager.keyboard.press('Enter');
+  await pressUntil(manager, 'd', 'Delete sound');
+  await manager.keyboard.press('Enter');
+  await expect(status(manager)).toContainText('Delete Jingles?');
+  await manager.keyboard.press('ArrowDown');
+  await manager.keyboard.press('Enter');
+  await expect(status(manager)).toContainText('Sound removed');
   await walkTo(builder, app, start);
   expect(app.errors).toEqual([]);
 });

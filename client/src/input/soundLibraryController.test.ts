@@ -323,9 +323,9 @@ describe('sound picker', () => {
     reply({ sounds }); await Promise.resolve();
     expect(status.mock.lastCall).toEqual(['Select Sound, Sound']);
     key('Space', ' ');
-    expect(status.mock.lastCall).toEqual(['Choose a built-in recording, uploaded recording or uploaded playlist.']);
+    expect(status.mock.lastCall).toEqual(['Choose a built-in or uploaded recording, or a playlist with declared recording lengths.']);
     key('ArrowDown'); key('Space', ' ');
-    expect(status.mock.lastCall).toEqual(['Choose a linked recording or a playlist with recordings.']);
+    expect(status.mock.lastCall).toEqual(['Choose a linked recording or a playlist with declared recording lengths.']);
     key('ArrowDown');
     expect(status.mock.lastCall).toEqual(['Result']);
     key('Space', ' ');
@@ -385,7 +385,7 @@ describe('sound picker', () => {
     vi.spyOn(file, 'slice').mockImplementation((start = 0, end = 3) => ({ arrayBuffer: async () => new TextEncoder().encode('abc'.slice(start, end)).buffer } as Blob));
     Object.defineProperty(input, 'files', { value: [file] }); input.dispatchEvent(new Event('change'));
     expect(controller.getTextEntry()?.value).toBe('sample'); enterText('Sample');
-    expect(send.mock.lastCall![0]).toMatchObject({ action: 'begin_upload', filename: 'sample.ogg', name: 'Sample' });
+    expect(send.mock.lastCall![0]).toMatchObject({ action: 'begin_upload', purpose: 'manage', filename: 'sample.ogg', name: 'Sample' });
     reply({ uploadId: 'pending', chunkBytes: 2 });
     await vi.waitFor(() => expect(send.mock.lastCall![0]).toMatchObject({ action: 'upload_chunk', uploadId: 'pending', data: 'YWI=' }));
     reply({});

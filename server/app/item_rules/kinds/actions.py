@@ -274,7 +274,7 @@ KINDS = (
                 "id": "sound",
                 "label": "Sound",
                 "tooltip": (
-                    "The recording or playlist to play from this item. Result or "
+                    "Choose a recording or a playlist with declared recording lengths. Result or "
                     "a variable plays the library sound it names when the action runs."
                 ),
                 "valueType": "sound",

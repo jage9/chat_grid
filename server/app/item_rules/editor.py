@@ -44,7 +44,6 @@ from .model import (
     MAX_COOLDOWN_MS,
     MAX_RULES,
     MAX_VARIABLES,
-    rule_parts,
     validate_rules,
     validate_variables,
 )
@@ -341,9 +340,7 @@ class RulesEditor:
             )
             return text
         if meta.get("variables"):
-            for insert in self._sound_templates(item):
-                if insert.value.casefold() == text.casefold():
-                    return insert.value
+            return self.runtime.rules.sound_placeholder(item, text)
         raise ValueError("Choose this sound from the sound library.")
 
     def _sound_shown(self, meta: dict[str, Any], value: str) -> str:
@@ -965,9 +962,10 @@ class RulesEditor:
             held["base"] = str(item.version)
             raise ValueError(STALE)
         draft = {**held["draft"], "authorId": client.user_id or client.id}
-        self._recheck_sounds(item, draft)
         rules = deepcopy(item.params["rules"])
         index = next((i for i, r in enumerate(rules) if r["id"] == draft["id"]), None)
+        if index is None or draft["actions"] != rules[index]["actions"]:
+            self._recheck_sounds(item, draft)
         if index is None:
             rules.append(draft)
         else:
@@ -981,7 +979,7 @@ class RulesEditor:
 
     def _recheck_sounds(self, item: WorldItem, draft: dict[str, Any]) -> None:
         """Recheck the draft against the current catalog and declared variables."""
-        for part in rule_parts(draft):
+        for number, part in enumerate(draft["actions"], start=1):
             kind = RULE_KINDS.get(part["kind"])
             for field in kind.fields if kind else ():
                 if field.get("valueType") != "sound":
@@ -990,7 +988,9 @@ class RulesEditor:
                 try:
                     self._sound_value(item, field, value)
                 except ValueError as exc:
-                    raise ValueError(f"{field['label']}: {exc}") from exc
+                    raise ValueError(
+                        f"Action {number}, {field['label']}: {exc}"
+                    ) from exc
 
     # Variables
 

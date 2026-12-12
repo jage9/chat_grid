@@ -711,7 +711,11 @@ async def test_rule_sounds_count_as_uses_and_follow_replace_all(make_world, tmp_
         replacementId="builtin-roll",
     )
     assert replaced.ok and replaced.message == "Replaced 1 sound assignment."
-    assert sound["args"]["sound"] == "sound:builtin-roll" and item.version > version
+    assert (
+        item.params["rules"][0]["actions"][0]["args"]["sound"] == "sound:builtin-roll"
+    )
+    assert item.version > version
+    assert sound["args"]["sound"] == f"sound:{rattle.soundId}"
 
 
 async def test_library_volume_scales_every_play_of_the_sound(make_world, tmp_path):

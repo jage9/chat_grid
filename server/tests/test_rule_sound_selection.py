@@ -6,13 +6,13 @@ from typing import Literal
 
 from app.protocol_models.audio import ItemUseSoundPacket
 from app.sound_library import LINK_PERMISSION, SoundResource
-from app.sound_sources import PlaylistEntry
+from app.sound_sources import PlaylistEntry, playlist_entries
 from app.world_readouts import _world_issues
 
 from .conftest import World
 from .test_item_rules import chat, place, rule, say
 from .test_item_rules_editor import Editor
-from .test_sound_library import _packet, request
+from .test_sound_library import _packet, request, upload
 
 URL = "https://example.com/{}.ogg"
 
@@ -20,7 +20,12 @@ URL = "https://example.com/{}.ogg"
 def entry(
     name: str, kind: Literal["recording", "stream"] = "recording"
 ) -> PlaylistEntry:
-    return PlaylistEntry(title=name.title(), url=URL.format(name), kind=kind)
+    return PlaylistEntry(
+        title=name.title(),
+        url=URL.format(name),
+        kind=kind,
+        duration=2 if kind == "recording" else None,
+    )
 
 
 def add_playlist(world: World, sound_id: str, name: str, entries, volume=None):
@@ -142,17 +147,21 @@ async def test_play_sound_offers_playlists_and_named_sources_and_refuses_others(
     for value in (
         "https://example.com/a.ogg",
         "/sounds/roll.ogg",
-        "{var:count}",
         "{actor}",
         "{result} again",
     ):
         refused = await editor.send(editor.row("Sound").action, value)
         assert not refused.ok, value
         assert refused.message == "Choose this sound from the sound library."
+    number = await editor.send(editor.row("Sound").action, "{var:count}")
+    assert (
+        not number.ok
+        and number.message == "Variable 'count' must be text or a list to name a sound."
+    )
     for value in ("sound:radio", "sound:station"):
         refused = await editor.send(editor.row("Sound").action, value)
         assert not refused.ok and refused.message == (
-            "Choose a recording or a playlist with recordings for this sound."
+            "Choose a recording or a playlist with declared recording lengths."
         )
     assert editor.row("Sound").label == "Sound, none"
 
@@ -183,6 +192,10 @@ async def test_play_sound_offers_playlists_and_named_sources_and_refuses_others(
     saved = await editor.choose("Save rule")
     assert saved.ok
     assert item.params["rules"][0]["actions"][0]["args"]["sound"] == "{var:mood}"
+    item.params["ruleVariables"] = []
+    assert "widget, rule 1: Variable 'mood' is not declared." in _world_issues(
+        world.server
+    )
 
 
 async def test_save_rule_rechecks_a_chosen_playlist_and_variable(world: World):
@@ -204,7 +217,7 @@ async def test_save_rule_rechecks_a_chosen_playlist_and_variable(world: World):
     add_playlist(world, "mixed", "Mixed", [entry("live", "stream")])
     refused = await editor.choose("Save rule")
     assert not refused.ok and refused.message == (
-        "Sound: Choose a recording or a playlist with recordings for this sound."
+        "Action 1, Sound: Choose a recording or a playlist with declared recording lengths."
     )
     assert item.params["rules"] == []
 
@@ -218,7 +231,7 @@ async def test_save_rule_rechecks_a_chosen_playlist_and_variable(world: World):
     assert not stale.ok and stale.message == "Item changed. Review and retry."
     refused = await editor.choose("Save rule")
     assert not refused.ok and refused.message == (
-        "Sound: Choose this sound from the sound library."
+        "Action 1, Sound: Variable 'mood' is not declared."
     )
     assert item.params["rules"] == []
 
@@ -237,7 +250,9 @@ async def test_save_rechecks_duplicate_playlist_selections(world: World):
     await editor.send(editor.view.back)
     add_playlist(world, "mixed", "Mixed", [])
     refused = await editor.choose("Save rule")
-    assert not refused.ok and "playlist with recordings" in refused.message
+    assert (
+        not refused.ok and "playlist with declared recording lengths" in refused.message
+    )
     assert len(item.params["rules"][0]["actions"]) == 1
 
 
@@ -328,6 +343,7 @@ async def test_rule_choices_are_independent_of_each_other_and_the_radio(world: W
     radio = place(
         world,
         owner,
+        "radio_station",
         emitSound="sound:mixed",
         rules=[
             rule([play("sound:mixed", "sequential"), play("sound:mixed", "sequential")])
@@ -403,14 +419,14 @@ async def test_named_sounds_resolve_at_use_and_unusable_ones_are_skipped(
         "done.",
         "done.",
         "skipped, several sounds are named Tone.",
-        "skipped, Radio has no recordings to play.",
+        "skipped, Radio has no recordings with a declared length.",
         "skipped, no sound is named https://example.com/a.ogg.",
         "skipped, no sound is named builtin-roll.",
     ]
     assert outcomes[11:] == [
         "skipped, the sound is not in the library.",
         "skipped, the sound is not in the library.",
-        "skipped, {actor} names no sound.",
+        "skipped, Choose this sound from the sound library.",
         "done.",
     ]
     assert [p.sound for p in played(world, owner)] == [
@@ -462,7 +478,7 @@ async def test_playlist_uses_follow_replace_all_and_world_issues(world: World):
         interaction=choices["other"].action.model_dump(),
     )
     assert not stale.ok and stale.message == (
-        "Choose a recording or a playlist with recordings for this sound."
+        "Choose a recording or a playlist with declared recording lengths."
     )
     assert item.params["rules"][0]["actions"][0]["args"]["sound"] == "sound:mixed"
 
@@ -480,6 +496,158 @@ async def test_playlist_uses_follow_replace_all_and_world_issues(world: World):
     # A playlist that loses its recordings is a fixable world issue.
     assert not any("Other" in issue for issue in _world_issues(world.server))
     add_playlist(world, "other", "Other", [entry("live", "stream")])
-    assert "Bell, rule 1. Other has no recordings to play." in _world_issues(
-        world.server
+    assert (
+        "Bell, rule 1. Other has no recordings with a declared length."
+        in _world_issues(world.server)
     )
+
+
+async def test_replace_playlist_updates_linked_definition_once_and_survives_restore(
+    world: World,
+):
+    from app.item_definitions import ItemDefinition
+
+    editor = world.join("Editor")
+    add_playlist(world, "first", "First", [entry("a")])
+    add_playlist(world, "second", "Second", [entry("b")])
+    items = world.server.item_service
+    original = place(
+        world, editor, emitSound="sound:first", rules=[rule([play("sound:first")])]
+    )
+    linked = place(world, editor)
+    definition = ItemDefinition.from_item(original)
+    items.attach_definition(original, definition)
+    items.attach_definition(linked, definition)
+
+    result = await request(
+        world, editor, "replace_all", soundId="first", replacementId="second"
+    )
+    assert result.ok and result.message == "Replaced 4 sound assignments."
+    items.restore_state(items.dump_state())
+    for instance in (items.items[original.id], items.items[linked.id]):
+        assert instance.params["emitSound"] == "sound:second"
+        assert (
+            instance.params["rules"][0]["actions"][0]["args"]["sound"] == "sound:second"
+        )
+        assert instance.definitionRevision == definition.revision + 1
+
+
+async def test_replacing_a_rule_sound_stops_a_wait_and_resets_action_memory(
+    world: World,
+):
+    from .test_item_rules import use
+
+    editor = world.join("Editor", x=20, y=20)
+    add_playlist(world, "first", "First", [entry("a")])
+    add_playlist(world, "second", "Second", [entry("b")])
+    pick = {
+        "kind": "pick_random",
+        "args": {"choices": "Red, Blue", "mode": "sequential"},
+    }
+    wait = {"kind": "wait", "args": {"seconds": 1}}
+    item = place(
+        world,
+        editor,
+        rules=[rule([pick, say("{result}", "actor"), wait, play("sound:first")])],
+    )
+
+    async def replace_while_waiting(_seconds):
+        if item.params["rules"][0]["actions"][-1]["args"]["sound"] == "sound:first":
+            await request(
+                world, editor, "replace_all", soundId="first", replacementId="second"
+            )
+
+    world.server.item_runtime.rules.sleep = replace_while_waiting
+    world.transport.clear()
+    await use(world, editor, item)
+    assert chat(world, editor)[-1] == "Red"
+    assert not played(world, editor)
+
+    world.transport.clear()
+    await world.server.item_runtime.rules.run_rule(
+        item, item.params["rules"][0], editor
+    )
+    assert chat(world, editor)[-1] == "Red"
+    assert [p.sound for p in played(world, editor)] == [URL.format("b")]
+
+
+async def test_new_playlists_need_timed_recordings_before_publication(
+    make_world, tmp_path, monkeypatch
+):
+    world = make_world(state_file=tmp_path / "items.json")
+    editor = world.join("Builder")
+    data = b"https://radio.example/live.mp3\n#EXTINF:-1,Live\nhttps://audio.example/live.ogg"
+    monkeypatch.setattr(
+        "app.sound_library.probe_sound", lambda url, kind: (url, playlist_entries(data))
+    )
+    linked = await request(
+        world,
+        editor,
+        "add_link",
+        purpose="one-shot-playlist",
+        name="Radio",
+        kind="playlist",
+        url="https://example.com/radio.m3u",
+    )
+    uploaded = await upload(
+        world, editor, data, filename="Radio.m3u", purpose="one-shot-playlist"
+    )
+    for result in (linked, uploaded):
+        assert (
+            not result.ok
+            and result.message
+            == "Choose a recording or a playlist with declared recording lengths."
+        )
+    assert not world.server.sound_library.resources
+    assert (
+        await upload(world, editor, data, filename="Radio.m3u", purpose="manage")
+    ).ok
+
+
+async def test_dynamic_playlists_keep_separate_sequences_and_shuffle_rounds(
+    world: World,
+):
+    owner = world.join("Builder")
+    for sound in ("birds", "pets"):
+        add_playlist(
+            world, sound, sound.title(), [entry(sound + "1"), entry(sound + "2")]
+        )
+    pick = {
+        "kind": "pick_random",
+        "args": {"mode": "sequential", "choices": "Birds, Pets"},
+    }
+    item = place(
+        world,
+        owner,
+        rules=[
+            rule([pick, play("{result}", "sequential"), play("{result}", "shuffle")])
+        ],
+    )
+    world.transport.clear()
+    for _ in range(4):
+        await world.server.item_runtime.rules.run_rule(
+            item, item.params["rules"][0], owner
+        )
+    sounds = [p.sound for p in played(world, owner)]
+    assert sounds[::2] == [
+        URL.format(v) for v in ("birds1", "pets1", "birds2", "pets2")
+    ]
+    assert sorted(sounds[1::2]) == sorted(sounds[::2])
+
+
+async def test_random_draw_ignores_streams_and_entries_without_lengths(
+    world: World, monkeypatch
+):
+    owner = world.join("Builder")
+    entries = playlist_entries(
+        b"#EXTINF:2,One\nhttps://example.com/a.ogg\n#EXTINF:3,Two\nhttps://example.com/b.ogg\nhttps://radio.example/live.mp3\nhttps://example.com/live"
+    )
+    add_playlist(world, "mix", "Mix", entries)
+    item = place(world, owner, rules=[rule([play("sound:mix")])])
+    monkeypatch.setattr(
+        "app.item_rules.selection.random.choice", lambda choices: choices[-1]
+    )
+    world.transport.clear()
+    await world.server.item_runtime.rules.run_rule(item, item.params["rules"][0], owner)
+    assert [p.sound for p in played(world, owner)] == ["https://example.com/b.ogg"]
+    assert "picks" not in item.ruleState

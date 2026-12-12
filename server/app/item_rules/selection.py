@@ -23,17 +23,18 @@ def choose(
 ) -> str:
     """Pick one choice, saving each action's position across firings.
 
-    A different playlist or changed choices start a fresh sequence or round.
+    Each playlist a dynamic action visits has its own place. Changed choices
+    start a fresh sequence or round.
     Random needs no saved state.
     """
     if mode == "random":
         return random.choice(choices)  # nosec B311
     picks = ctx.item.ruleState.setdefault("picks", {})
     state = picks.setdefault(str(ctx.rule["id"]), {}).setdefault(str(ctx.step), {})
+    if playlist_id:
+        state = state.setdefault(playlist_id, {})
     count = len(choices)
     fingerprint = sha256("\x1f".join(choices).encode()).hexdigest()[:16]
-    if playlist_id:
-        fingerprint = f"{playlist_id}:{fingerprint}"
     if state.get("of") != fingerprint:
         state.clear()
         state["of"] = fingerprint

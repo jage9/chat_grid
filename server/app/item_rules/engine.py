@@ -355,17 +355,34 @@ class RuleEngine:
             await self.runtime.send_text_to(ctx.actor, f"Nothing was taken: {refusal}")
         return refusal
 
+    def sound_placeholder(self, item: WorldItem, value: str) -> str:
+        """Return a sound placeholder with its declared spelling, or reject it."""
+        if value.casefold() == "{result}":
+            return "{result}"
+        variable = VARIABLE_REFERENCE.fullmatch(value)
+        if not variable:
+            raise ValueError("Choose this sound from the sound library.")
+        name = variable.group(1)
+        entry = self.declaration(item, name)
+        if entry is None:
+            raise ValueError(f"Variable '{name}' is not declared.")
+        if entry["valueType"] not in ("text", "list"):
+            raise ValueError(
+                f"Variable '{name}' must be text or a list to name a sound."
+            )
+        return f"{{var:{entry['name']}}}"
+
     async def play_sound(
         self, ctx: RuleContext, value: str, mode: str, volume: int
     ) -> str | None:
         """Resolve the current library selection and play one recording at this item."""
         library = self.runtime.host.sound_library
+        value = value.strip()
         if is_placeholder(value):
-            if value.casefold() != "{result}":
-                variable = VARIABLE_REFERENCE.fullmatch(value)
-                entry = variable and self.declaration(ctx.item, variable.group(1))
-                if not entry or entry["valueType"] not in ("text", "list"):
-                    return f"{value} names no sound."
+            try:
+                value = self.sound_placeholder(ctx.item, value)
+            except ValueError as exc:
+                return str(exc)
             text = self.render(ctx, value).strip()
             if not text:
                 return f"{value} names no sound."
@@ -382,7 +399,9 @@ class RuleEngine:
             resource = named
         urls = library.one_shot_urls(resource)
         if not urls:
-            return f"{resource.name} has no recordings to play."
+            if resource.kind == "playlist":
+                return f"{resource.name} has no recordings with a declared length."
+            return f"{resource.name} is not an available recording."
         url = (
             choose(ctx, urls, mode, playlist_id=resource.id)
             if resource.kind == "playlist"
@@ -1152,6 +1171,13 @@ class RuleEngine:
                                 found.append(
                                     f"{item.title}, rule {index}: Move item has no {label}. Choose one for the move."
                                 )
+                    elif part["kind"] == "play_sound":
+                        value = part["args"]["sound"].strip()
+                        if is_placeholder(value):
+                            try:
+                                self.sound_placeholder(item, value)
+                            except ValueError as exc:
+                                found.append(f"{item.title}, rule {index}: {exc}")
                     elif part["kind"] in {"variable", "set_variable"}:
                         args = part.get("args", {})
                         names = (
