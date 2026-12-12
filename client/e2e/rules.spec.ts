@@ -402,6 +402,69 @@ test('Choose asks the person using the item, reads the answer, and Escape stops 
   expect(app.errors).toEqual([]);
 });
 
+test('Choose a library sound and play the result through rule controls', async ({ page }) => {
+  const app = await watch(page);
+  await login(page, 'helper');
+  await step(page, app, 'ArrowRight');
+  await step(page, app, 'ArrowRight');
+  await page.keyboard.press('Shift+A');
+  await pressUntil(page, 'w', 'widget.');
+  await page.keyboard.press('Enter');
+  await expect(chatLine(page)).toHaveText(/^You placed widget/);
+
+  await openRules(page);
+  await startRule(page);
+  await pressUntil(page, 'a', 'Add action');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Action. Kind, Say');
+  await page.keyboard.press('Enter');
+  await pressUntil(page, 'c', 'Choose');
+  await page.keyboard.press('Enter');
+  await pressUntil(page, 'c', /^Choices from/);
+  await page.keyboard.press('Enter');
+  await pressUntil(page, 's', 'Sound library');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Sound library');
+  await page.keyboard.press('Escape');
+  await expect(status(page)).toHaveText('Edit rule. Add action.');
+
+  await pressUntil(page, 'a', 'Add action');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Action. Kind, Say');
+  await page.keyboard.press('Enter');
+  await pressUntil(page, 'p', 'Play sound');
+  await page.keyboard.press('Enter');
+  await pressUntil(page, 's', /^Sound,/);
+  await page.keyboard.press('Shift+F10');
+  await expect(status(page)).toHaveText('Commands. Edit template.');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Edit Sound:');
+  await page.locator('#gameCanvas').click({ button: 'right' });
+  await expect(status(page)).toContainText('actor');
+  await pressUntil(page, 'r', 'result');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('result inserted.');
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('{result}');
+  await page.keyboard.press('Escape');
+  await expect(status(page)).toHaveText('Edit rule. Add action.');
+  await pressUntil(page, 's', 'Save rule');
+  await page.keyboard.press('Enter');
+  await expect.poll(app.spoken).toContain('Saved. When used, ask to choose one from sound library, then play {result}.');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#gameCanvas')).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toContainText('Choose one.');
+  await pressUntil(page, 's', 'Spin');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => app.received('item_use_sound').at(-1)?.sound).toBe('/sounds/spin.ogg');
+  await deleteItem(page, 'widget');
+  await step(page, app, 'ArrowLeft');
+  await step(page, app, 'ArrowLeft');
+  expect(app.errors).toEqual([]);
+});
+
 test('Choose offers online people through the ordinary rule editor and prompt', async ({ browser }) => {
   await restoreAdmin(browser);
   const builder = await browser.newPage();

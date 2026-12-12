@@ -8,6 +8,9 @@ from app.item_rules.choices import resolve_selection
 from app.item_rules.prompts import MAX_CHOICES
 from app.models import ItemInteractionResultPacket
 from app.item_protection import set_lock
+from app.protocol_models.audio import ItemUseSoundPacket
+from app.sound_library import SoundResource
+from app.sound_sources import PlaylistEntry
 from .test_create_item_rule import create
 from .test_item_rules import chat, place, rule, say, use
 from .test_rule_prompts import ask, choose, reply, start, view
@@ -54,6 +57,130 @@ async def test_choose_held_duplicate_names_and_stacks_retains_exact_identity(wor
     assert "selection" not in item.ruleState and "result" not in item.ruleState
     second.carrierId = None
     assert resolve_selection(ctx, "item") is None
+
+
+async def test_choose_sound_library_and_play_result_uses_current_library(world):
+    actor = world.join("Actor")
+    item = place(
+        world,
+        actor,
+        ruleVariables=[{"name": "selectedSound", "valueType": "text", "initial": ""}],
+        rules=[
+            rule(
+                [
+                    dynamic("sound_library"),
+                    {
+                        "kind": "set_variable",
+                        "args": {
+                            "name": "selectedSound",
+                            "operation": "set",
+                            "value": "{result}",
+                        },
+                    },
+                    {"kind": "play_sound", "args": {"sound": "{var:selectedSound}"}},
+                ]
+            )
+        ],
+    )
+
+    asked = await start(world, actor, item)
+    rows = view(asked).rows
+    spin = next(row for row in rows if row.id == "sound:builtin-spin")
+    assert spin.label == "Spin"
+
+    accepted = await reply(world, actor, item, asked, spin.action)
+    assert accepted.ok and accepted.close
+    sounds = world.transport.packets_of_type(actor, ItemUseSoundPacket)
+    assert [packet.sound for packet in sounds] == ["/sounds/spin.ogg"]
+    assert item.ruleState["vars"]["selectedSound"] == "sound:builtin-spin"
+
+
+async def test_choose_sound_playlist_and_play_its_eligible_member(world):
+    actor = world.join("Actor")
+    world.server.sound_library.resources["station-list"] = SoundResource(
+        id="station-list",
+        name="Station list",
+        source="upload",
+        kind="playlist",
+        entries=[
+            PlaylistEntry(
+                title="First track",
+                url="https://audio.example/track.ogg",
+                kind="recording",
+                duration=5,
+            )
+        ],
+    )
+    item = place(
+        world,
+        actor,
+        rules=[
+            rule(
+                [
+                    dynamic("sound_library"),
+                    {"kind": "play_sound", "args": {"sound": "{result}"}},
+                ]
+            )
+        ],
+    )
+
+    asked = await start(world, actor, item)
+    station = next(row for row in view(asked).rows if row.id == "sound:station-list")
+    assert station.label == "Station list"
+    await reply(world, actor, item, asked, station.action)
+
+    sounds = world.transport.packets_of_type(actor, ItemUseSoundPacket)
+    assert [packet.sound for packet in sounds] == ["https://audio.example/track.ogg"]
+
+
+async def test_sound_choice_is_rechecked_when_source_is_removed(world):
+    actor = world.join("Actor")
+    item = place(world, actor, rules=[rule([dynamic("sound_library")])])
+    asked = await start(world, actor, item)
+    spin = next(row for row in view(asked).rows if row.id == "sound:builtin-spin")
+    ctx = context(world, actor)
+
+    world.server.sound_library.builtins.pop("builtin-spin")
+    rejected = await reply(world, actor, item, asked, spin.action)
+
+    assert not rejected.ok and "no longer available" in rejected.message
+    assert ctx.selection is None
+    assert ctx.values.get("result") == ""
+
+
+async def test_invalid_dynamic_sound_reports_reason_without_clearing_choice(world):
+    actor = world.join("Actor")
+    item = place(
+        world,
+        actor,
+        ruleVariables=[{"name": "selectedSound", "valueType": "text", "initial": ""}],
+        rules=[
+            rule(
+                [
+                    dynamic("sound_library"),
+                    {
+                        "kind": "set_variable",
+                        "args": {
+                            "name": "selectedSound",
+                            "operation": "set",
+                            "value": "https://example.com/arbitrary.ogg",
+                        },
+                    },
+                    {"kind": "play_sound", "args": {"sound": "{var:selectedSound}"}},
+                ]
+            )
+        ],
+    )
+    actor.rule_watch = item.id
+
+    asked = await start(world, actor, item)
+    spin = next(row for row in view(asked).rows if row.id == "sound:builtin-spin")
+    ctx = context(world, actor)
+    await reply(world, actor, item, asked, spin.action)
+
+    assert not world.transport.packets_of_type(actor, ItemUseSoundPacket)
+    assert ctx.selection is not None and ctx.selection.kind == "sound"
+    assert any("not a sound library resource" in line for line in chat(world, actor))
 
 
 @pytest.mark.parametrize("match", ["any", "tag", "item", "source"])

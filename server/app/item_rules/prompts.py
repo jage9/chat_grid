@@ -120,6 +120,8 @@ class RulePrompts:
                     raise ChoiceUnavailable(
                         "That choice is no longer available. Please use the item again."
                     )
+                if selected.selection.kind == "sound":
+                    return f"sound:{selected.selection.id}"
                 return selected.label
             if value not in choices:
                 raise ValueError("Choose one of the offered answers.")
