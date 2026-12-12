@@ -364,6 +364,7 @@ class PublicSound(Metadata):
     id: str
     name: str
     source: Literal["builtin", "link", "upload", "playlist"]
+    eligibleCount: NotRequired[int]
     kind: SoundKind
     url: NotRequired[str | None]
     sourceUrl: NotRequired[str | None]

@@ -353,3 +353,7 @@ Contained items have no independent map presence or audio. Their rules and setti
 **Stock** sets how many copies Create item and Exchange can issue from a contained source. A new source has Unlimited stock. Set a number to limit issuance or set it to zero to stop issuing copies until you restock it. Stock counts units, including units added to a stack or set down when hands are full. A failed issue or exchange leaves the stock and any payment in place.
 
 **Duplicate here**, Create item and Exchange copy a container with all of its nested contents. Each copy gets fresh IDs, independent stock for its contents, and fresh rule state. A copied rule that referred to an item in the original subtree points to the corresponding copy. References outside the subtree keep pointing to the same source. The grid checks duplication rights on every child and counts every copy toward the recipient's ownership limit before publishing anything.
+
+### Playlist variations
+
+A widget needs a **Used** rule before it offers Use. For a widget's **Use sound** or a rule's **Play sound**, choose a playlist and set its selection mode. Random chooses any usable recording, Sequential follows the list and wraps, and Shuffle plays each entry once per round. Nearby players hear the same choice. Each field or action has its own order, independent of private previews and continuous playback.

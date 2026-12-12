@@ -10,6 +10,8 @@ from app.protocol_models.items import ItemInteractionResultPacket
 
 from .conftest import World
 from .test_item_rules import chat, place, use
+from app.sound_library import SoundResource
+from app.sound_sources import PlaylistEntry
 
 
 class Editor:
@@ -144,6 +146,82 @@ async def test_author_builds_a_rule_from_server_views_and_it_runs(world: World):
 
     await use(world, owner, item)
     assert "Welcome, Owner." in chat(world, owner)
+
+
+async def test_play_sound_selection_mode_is_offered_only_for_playlists(world: World):
+    owner = world.join("Owner", x=20, y=20)
+    item = place(world, owner)
+    resource = SoundResource(
+        id="chimes",
+        name="Chimes",
+        source="link",
+        kind="playlist",
+        entries=[
+            PlaylistEntry(
+                title="First",
+                url="https://audio.example/first.ogg",
+                kind="recording",
+                duration=2,
+            ),
+            PlaylistEntry(
+                title="Live", url="https://audio.example/live", kind="stream"
+            ),
+        ],
+    )
+    world.server.sound_library.resources["chimes"] = resource
+    editor = Editor(world, owner, item)
+    await editor.open()
+    await editor.choose("Add rule")
+    await editor.choose("Add action")
+    await editor.choose("Kind")
+    await editor.choose("Play sound")
+    assert not any(row.label.startswith("Selection") for row in editor.view.rows)
+
+    prompt = await editor.choose("Sound")
+    resource.entries = [
+        PlaylistEntry(
+            title="Unknown duration",
+            url="https://audio.example/live.mp3",
+            kind="recording",
+        )
+    ]
+    stale = await editor.send(prompt.view.submit, "sound:chimes")
+    assert not stale.ok and "no available recordings" in stale.message
+    resource.entries = [
+        PlaylistEntry(
+            title="First",
+            url="https://audio.example/first.ogg",
+            kind="recording",
+            duration=2,
+        ),
+        PlaylistEntry(title="Live", url="https://audio.example/live", kind="stream"),
+    ]
+    await editor.send(prompt.view.submit, "sound:chimes")
+    mode = next(row for row in editor.view.rows if row.label.startswith("Selection"))
+    assert mode.label == "Selection, Random"
+    await editor.choose("Selection")
+    assert [row.label for row in editor.view.rows] == [
+        "Random",
+        "Sequential",
+        "Shuffle",
+    ]
+    assert all(row.tooltip for row in editor.view.rows)
+    await editor.choose("Sequential")
+    assert (
+        next(row for row in editor.view.rows if row.label.startswith("Selection")).label
+        == "Selection, Sequential"
+    )
+    await editor.choose("Selection")
+    await editor.choose("Shuffle")
+    assert (
+        next(row for row in editor.view.rows if row.label.startswith("Selection")).label
+        == "Selection, Shuffle"
+    )
+    await editor.send(editor.view.back)
+    saved = await editor.choose("Save rule")
+    assert (
+        saved.ok and item.params["rules"][0]["actions"][0]["args"]["mode"] == "shuffle"
+    )
 
 
 async def test_stale_save_is_refused_then_retried_and_bad_values_are_rejected(

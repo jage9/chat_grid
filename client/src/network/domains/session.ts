@@ -137,7 +137,10 @@ export const welcomeMessageSchema = z.object({
                 maxLength: z.number().int().positive().optional(),
                 soundPurpose: z.enum(['one-shot', 'continuous']).optional(),
                 inserts: z.array(z.object({ label: z.string(), value: z.string(), tooltip: z.string().optional() })).optional(),
-                options: z.array(z.string()).optional(),
+                options: z.array(z.union([
+                  z.string(),
+                  z.object({ id: z.string(), label: z.string(), tooltip: z.string().optional() }),
+                ])).optional(),
                 visibleWhen: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
                 range: z
                   .object({

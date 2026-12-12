@@ -719,6 +719,15 @@ class RulesEditor:
         for field in kind.fields:
             if not _visible(args, field.get("visibleWhen", {})):
                 continue
+            if kind.kind == "play_sound" and field["id"] == "mode":
+                reference = str(args.get("sound", ""))
+                resource = (
+                    self.runtime.host.sound_library.find(reference[6:])
+                    if reference.startswith("sound:")
+                    else None
+                )
+                if resource is None or resource.kind != "playlist":
+                    continue
             if field.get("choicesFrom") == "switches":
                 field = {**field, "valueType": "list", "options": switch_fields(item)}
             elif field.get("choicesFrom") == "labels":
@@ -890,6 +899,14 @@ class RulesEditor:
             close=what == "variables",
         )
 
+    def _validate_sound(self, reference: str) -> None:
+        """Check a Play sound choice both on selection and at draft publication."""
+        if not reference.startswith("sound:"):
+            raise ValueError("Choose a recording or playlist from the sound library.")
+        self.runtime.host.sound_library.validate_reference(
+            reference, continuous=False, allow_playlist=True
+        )
+
     async def _do_save(self, client, item, state, data, value) -> ItemInteractionResult:
         held = state["rule"]
         if held is None:
@@ -900,6 +917,13 @@ class RulesEditor:
         draft = {**held["draft"], "authorId": client.user_id or client.id}
         rules = deepcopy(item.params["rules"])
         index = next((i for i, r in enumerate(rules) if r["id"] == draft["id"]), None)
+        if index is None or draft["actions"] != rules[index]["actions"]:
+            for number, action in enumerate(draft["actions"], 1):
+                if action["kind"] == "play_sound":
+                    try:
+                        self._validate_sound(action["args"].get("sound", ""))
+                    except ValueError as exc:
+                        raise ValueError(f"Action {number}, Sound. {exc}") from exc
         if index is None:
             rules.append(draft)
         else:
@@ -1097,7 +1121,11 @@ class RulesEditor:
     async def _do_reset(
         self, client, item, state, data, value
     ) -> ItemInteractionResult:
-        item.ruleState = {}
+        item.ruleState = (
+            {"useSound": item.ruleState["useSound"]}
+            if "useSound" in item.ruleState
+            else {}
+        )
         for other in self.runtime.clients.values():
             other.rule_visits = {
                 pair for pair in other.rule_visits if pair[0] != item.id
@@ -1169,7 +1197,7 @@ class RulesEditor:
             raise ValueError("This field is no longer editable.")
         return (
             arg_meta,
-            part["args"].get(arg),
+            part["args"].get(arg, arg_meta.get("default")),
             lambda v: part["args"].__setitem__(arg, v),
             None,
         )
@@ -1253,9 +1281,7 @@ class RulesEditor:
             return self._text_view(item, meta, current, data)
         validate_field_value(meta, new)
         if meta.get("valueType") == "sound" and new:
-            self.runtime.host.sound_library.validate_reference(
-                str(new), continuous=meta.get("soundPurpose") == "continuous"
-            )
+            self._validate_sound(str(new))
         setter(new)
         shown = display_value(new, meta)
         if meta.get("valueType") == "sound":
@@ -1406,7 +1432,11 @@ class RulesEditor:
             if old_actions.get(r["id"]) == r["actions"]
         }
         if picks := item.ruleState.get("picks"):
-            item.ruleState["picks"] = {k: v for k, v in picks.items() if k in unchanged}
+            retained = {k: v for k, v in picks.items() if k in unchanged and v}
+            if retained:
+                item.ruleState["picks"] = retained
+            else:
+                item.ruleState.pop("picks")
 
         def kept(key: str) -> bool:
             rule_id, action, _ = key.partition("#")

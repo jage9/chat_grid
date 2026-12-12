@@ -13,6 +13,7 @@ import logging
 import os
 from pathlib import Path, PurePath
 import re
+import random
 import secrets
 import time
 from typing import TYPE_CHECKING, Literal
@@ -224,6 +225,7 @@ class SoundLibrary:
                 if (
                     not member
                     or member.kind == "playlist"
+                    or (member.warning and member.kind == "recording")
                     or not (url := self.playable_url(member))
                 ):
                     continue
@@ -308,6 +310,84 @@ class SoundLibrary:
         resource = self.find(reference[6:])
         return self.playable_url(resource) if resource else ""
 
+    def one_shot_entries(self, reference: str) -> list[PlaylistEntry]:
+        """Return currently usable recording entries for one-shot playback."""
+        resource = (
+            self.find(reference.removeprefix("sound:"))
+            if reference.startswith("sound:")
+            else None
+        )
+        if resource is None:
+            if reference and not reference.startswith("sound:"):
+                return [PlaylistEntry(title=reference, url=reference, kind="recording")]
+            return []
+        if resource.kind == "recording":
+            url = self.playable_url(resource)
+            return (
+                [
+                    PlaylistEntry(
+                        title=resource.name,
+                        url=url,
+                        kind="recording",
+                        duration=resource.duration,
+                    )
+                ]
+                if url and resource.warning is None
+                else []
+            )
+        if resource.kind != "playlist":
+            return []
+        # Composed entries resolve from checked library resources. An imported
+        # entry needs a declared duration or an independently verified source.
+        verified_urls: set[str] | None = None
+        eligible = []
+        for entry in self.playlist_entries(resource):
+            if entry.kind != "recording" or not entry.url:
+                continue
+            if not resource.members and not entry.duration:
+                # Old imports may have guessed the kind from a filename suffix.
+                if verified_urls is None:
+                    verified_urls = {
+                        url
+                        for sound in self.resources.values()
+                        if sound.kind == "recording" and not sound.warning
+                        if (url := self.playable_url(sound))
+                    }
+                if entry.url not in verified_urls:
+                    continue
+            eligible.append(entry)
+        return eligible
+
+    def resolve_one_shot(
+        self,
+        reference: str,
+        entry: PlaylistEntry | None = None,
+        volume: int = 100,
+    ) -> tuple[str, float | None]:
+        """Resolve an eligible one-shot choice to a URL and combined playback gain."""
+        eligible = self.one_shot_entries(reference)
+        if entry is None:
+            if not eligible:
+                raise SoundSourceError("Choose a recording from the sound library.")
+            chosen = eligible[0] if len(eligible) == 1 else random.choice(eligible)  # nosec B311
+        else:
+            match = next(
+                (candidate for candidate in eligible if candidate == entry),
+                None,
+            )
+            if match is None:
+                raise SoundSourceError(
+                    "That playlist recording is no longer available."
+                )
+            chosen = match
+        resource = self.find(reference[6:]) if reference.startswith("sound:") else None
+        library_gain = (
+            (resource.volume / 100) if resource and resource.volume is not None else 1
+        )
+        entry_gain = chosen.gain if chosen.gain is not None else 1
+        gain = library_gain * entry_gain * volume / 100
+        return chosen.url, None if gain == 1 else gain
+
     def gain(self, reference: str, volume: int = 100) -> float | None:
         """Return the playback gain for a library sound at a percent volume.
 
@@ -328,15 +408,27 @@ class SoundLibrary:
             )
         return "" if resource.kind == "playlist" else resource.url or ""
 
-    def validate_reference(self, reference: str, *, continuous: bool) -> None:
+    def validate_reference(
+        self, reference: str, *, continuous: bool, allow_playlist: bool = False
+    ) -> None:
         """Recheck picker choices at the time a builder applies the assignment."""
         if not reference.startswith("sound:"):
             return
         sound = self.find(reference[6:])
         if sound is None or sound.blob and not self.blob_exists(sound):
             raise SoundSourceError("That sound is no longer available.")
-        if not continuous and sound.kind != "recording":
-            raise SoundSourceError("Choose a recording for this sound.")
+        if not continuous:
+            if sound.kind == "recording" and not self.one_shot_entries(reference):
+                raise SoundSourceError("That recording is no longer available.")
+            if sound.kind == "stream":
+                raise SoundSourceError("Choose a recording for this sound.")
+            if sound.kind == "playlist":
+                if not allow_playlist:
+                    raise SoundSourceError("Choose a recording for this sound.")
+                if not self.one_shot_entries(reference):
+                    raise SoundSourceError(
+                        "This playlist has no available recordings. Add a recording or choose another sound."
+                    )
 
     def validate_ambiance(self, reference: str, what: str = "ambiance") -> None:
         """Allow a recording or live stream as a looping source such as an ambiance."""
@@ -383,8 +475,12 @@ class SoundLibrary:
                 sound.id,
             ),
         ):
-            if purpose == "one-shot" and entry.kind != "recording":
-                continue
+            if purpose == "one-shot":
+                eligible_count = len(self.one_shot_entries(f"sound:{entry.id}"))
+                if not eligible_count:
+                    continue
+            else:
+                eligible_count = None
             if purpose == "ambiance" and entry.kind == "playlist":
                 continue
             if purpose != "manage" and entry.blob and not self.blob_exists(entry):
@@ -397,6 +493,8 @@ class SoundLibrary:
                 row["entries"] = [e.model_dump(exclude_none=True) for e in resolved]
                 if len(resolved) < len(entry.members):
                     row["warning"] = "One or more playlist entries are unavailable."
+            if purpose == "one-shot" and entry.kind == "playlist":
+                row["eligibleCount"] = eligible_count
             if url := self.playable_url(entry):
                 row["url"] = url
             if entry.blob and not self.blob_exists(entry):

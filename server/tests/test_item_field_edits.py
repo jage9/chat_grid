@@ -9,6 +9,8 @@ from app.models import ItemFieldEdit
 from app.item_editor import resolve_edit
 from app import item_editor
 from app.item_catalog import ITEM_TYPE_PROPERTY_METADATA
+from app.sound_library import SoundResource
+from app.sound_sources import PlaylistEntry
 
 
 def test_item_inspection_and_editing_share_the_canonical_projection(world, monkeypatch):
@@ -211,3 +213,72 @@ async def test_a_variable_shown_in_properties_is_edited_like_a_field(world):
     assert item.params["ruleVariables"][0]["initial"] == "Ana"
     inspected = grid.item_runtime.outbound_item(item).inspectFields or []
     assert {"id": "var:lastWinner", "displayValue": "Ana"} in inspected
+
+
+async def test_use_sound_playlist_mode_is_editable_and_stale_playlist_is_refused(world):
+    actor = world.join("owner")
+    grid = world.server
+    resource = SoundResource(
+        id="chimes",
+        name="Chimes",
+        source="link",
+        kind="playlist",
+        entries=[
+            PlaylistEntry(
+                title="First",
+                url="https://audio.example/first.ogg",
+                kind="recording",
+                duration=2,
+            ),
+            PlaylistEntry(
+                title="Live", url="https://audio.example/live", kind="stream"
+            ),
+        ],
+    )
+    grid.sound_library.resources[resource.id] = resource
+    item = grid.item_service.default_item(actor, "widget")
+    item.params["useSound"] = "sound:chimes"
+    grid.item_service.add_item(item)
+    projection = grid.item_runtime.outbound_item(item)
+    assert any(field["id"] == "useSoundSelection" for field in projection.editorFields)
+
+    async def edit(field, value):
+        await grid._handle_message(
+            actor,
+            json.dumps(
+                {
+                    "type": "item_update",
+                    "itemId": item.id,
+                    "fieldEdit": {
+                        "field": field,
+                        "operation": "set",
+                        "value": value,
+                        "expectedVersion": grid.item_service.items[item.id].version,
+                    },
+                }
+            ),
+        )
+        return world.transport.last_packet_of_type(actor, ItemActionResultPacket)
+
+    sequential = await edit("useSoundSelection", "sequential")
+    accepted = await edit("useSoundSelection", "shuffle")
+    assert sequential.ok and accepted.ok
+    assert grid.item_service.items[item.id].params["useSoundSelection"] == "shuffle"
+
+    resource.entries = [
+        PlaylistEntry(
+            title="Unknown duration",
+            url="https://audio.example/live.mp3",
+            kind="recording",
+        )
+    ]
+    stale_timing = await edit("useSound", "sound:chimes")
+    assert not stale_timing.ok and "no available recordings" in stale_timing.message
+    assert grid.item_service.items[item.id].params["useSound"] == "sound:chimes"
+
+    resource.entries = [
+        PlaylistEntry(title="Live", url="https://audio.example/live", kind="stream")
+    ]
+    rejected = await edit("useSound", "sound:chimes")
+    assert not rejected.ok and "no available recordings" in rejected.message
+    assert grid.item_service.items[item.id].params["useSound"] == "sound:chimes"

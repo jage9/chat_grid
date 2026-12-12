@@ -1,5 +1,5 @@
 import { expect, type Browser, type Page } from '@playwright/test';
-import { deleteItem, login, position, pressUntil, register, status, chatLine, step, walkTo, watch, test } from './grid';
+import { deleteItem, login, makePlaylist, position, pressUntil, register, status, chatLine, step, walkTo, watch, test } from './grid';
 
 async function openRules(page: Page) {
   await page.keyboard.press('z');
@@ -100,6 +100,48 @@ async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone'
   await pressUntil(page, 's', 'Save rule');
   await page.keyboard.press('Enter');
 }
+
+test('a widget plays one playlist recording per use in the chosen order', async ({ page }) => {
+  const app = await watch(page);
+  await login(page, 'helper');
+  const press = (key: string) => page.keyboard.press(key);
+  await makePlaylist(page, 'Variations');
+  for (let i = 0; i < 3; i++) await press('Escape');
+  await press('Shift+A');
+  await expect(status(page)).toContainText('Add item.');
+  await pressUntil(page, 'w', 'widget.');
+  await press('Enter');
+  await expect(chatLine(page)).toHaveText(/^You placed widget/);
+  await openRules(page);
+  await startRule(page);
+  await finishSayRule(page, 'Chime.', 'everyone');
+  await expect(status(page)).toContainText('When used, say to everyone nearby: Chime.');
+  await press('Escape');
+  await expect(page.locator('#gameCanvas')).toBeFocused();
+  await press('o');
+  await expect(status(page)).toHaveText(/^title[: ,]+widget[.]?$/i);
+  await pressUntil(page, 'u', /^use sound[,:]/i);
+  await press('Enter');
+  await expect(status(page)).toContainText('Sound');
+  await pressUntil(page, 'p', 'Playlists');
+  await press('Enter');
+  await pressUntil(page, 'v', /^Variations, 2 usable recordings/);
+  await press('Enter');
+  await expect(status(page)).toHaveText('Variations');
+  await pressUntil(page, 'u', /^use sound selection/i);
+  await press('ArrowRight');
+  await expect(status(page)).toHaveText(/sequential/i);
+  await press('Escape');
+  await expect(page.locator('#gameCanvas')).toBeFocused();
+  for (const url of ['/sounds/roll.ogg', '/sounds/clock.ogg']) {
+    await expect(async () => {
+      await press('Enter');
+      await expect.poll(() => app.received('item_use_sound').at(-1)?.sound, { timeout: 1000 }).toBe(url);
+    }).toPass({ timeout: 6000 });
+  }
+  await deleteItem(page, 'widget');
+  expect(app.errors).toEqual([]);
+});
 
 test('the Random number editor can step its minimum below zero', async ({ page }) => {
   const app = await watch(page);

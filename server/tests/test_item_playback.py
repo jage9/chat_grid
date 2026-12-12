@@ -425,3 +425,42 @@ def test_ordinary_emitter_wraps_playlist_independently_of_radio(world):
             assert not playback.source(item, 400).url
         else:
             assert not current.url
+
+
+async def test_wall_playlist_resolves_one_recording_for_walker_and_listener(make_world):
+    from app.models import WorldSoundPacket
+
+    world = make_world(
+        structure_presets={
+            "wall": {
+                "title": "Wall",
+                "movementBlocked": True,
+                "soundTransmission": 0.5,
+                "height": 40,
+                "contactSound": "/sounds/wall.ogg",
+            }
+        }
+    )
+    walker = world.join("Walker", x=5, y=5)
+    listener = world.join("Listener", x=6, y=5)
+    wall = world.server.structure_service.add_wall(
+        walker, preset_id="wall", direction="east"
+    )
+    reference = playlist(world, finite=True)
+    wall.contactSound = reference
+    source = world.server.sound_library.find(reference[6:])
+    source.volume = 50
+    source.entries[0].kind = "stream"
+    source.entries[0].duration = None
+    for entry in source.entries[1:]:
+        entry.duration = 3
+    await world.server._handle_message(
+        walker, json.dumps({"type": "move", "dx": 1, "dy": 0})
+    )
+    heard = [
+        world.transport.last_packet_of_type(actor, WorldSoundPacket)
+        for actor in (walker, listener)
+    ]
+    assert heard[0].sound == heard[1].sound
+    assert heard[0].sound in {entry.url for entry in source.entries[1:]}
+    assert all(packet.gain == 0.5 for packet in heard)

@@ -185,6 +185,12 @@ GLOBAL_ITEM_PROPERTY_METADATA: dict[str, dict[str, object]] = {
         "tooltip": "One-shot sound played when this item is used successfully.",
         "maxLength": 2048,
     },
+    "useSoundSelection": {
+        "valueType": "list",
+        "tooltip": "Random chooses any usable recording. Sequential follows list order and wraps. Shuffle plays each recording once per round.",
+        "options": ["random", "sequential", "shuffle"],
+        "default": "random",
+    },
     "emitSound": {
         "valueType": "sound",
         "soundPurpose": "continuous",
