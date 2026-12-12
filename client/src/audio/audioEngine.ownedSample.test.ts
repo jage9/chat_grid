@@ -7,7 +7,7 @@ import { sourceRegistry } from './sourceRegistry';
 import { itemClockAnnounceSchema, worldSoundSchema } from '../network/protocol';
 
 function setup() {
-  const parameter = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn() });
+  const parameter = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() });
   const node = () => ({ connect: vi.fn((target: unknown) => target), disconnect: vi.fn() });
   const buffer = () => ({ ...node(), start: vi.fn(), stop: vi.fn(), loop: false, buffer: null, onended: null as (() => void) | null });
   const gainNode = () => ({ ...node(), gain: parameter() });
@@ -19,7 +19,7 @@ function setup() {
     currentTime: 0,
     createBufferSource: vi.fn(buffer).mockReturnValueOnce(source),
     createGain: vi.fn(gainNode).mockReturnValueOnce(gain),
-    createBiquadFilter: () => ({ ...node(), frequency: parameter() }),
+    createBiquadFilter: vi.fn(() => ({ ...node(), gain: parameter(), frequency: parameter() })),
     createPanner: vi.fn(() => ({ ...pannerNode(), context: panner.context })).mockReturnValueOnce(panner),
   };
   panner.context = context;
@@ -30,11 +30,30 @@ function setup() {
   internals.sfxGainNode = node();
   internals.worldGainNode = node();
   const decode = vi.spyOn(internals, 'getSampleBuffer').mockResolvedValue({} as AudioBuffer);
-  return { audio, source, gain, context, decode };
+  return { audio, source, gain, context, decode, panner };
 }
 
 const listener = { x: 0, y: 0, z: 0, acousticZoneId: 'floor:0' };
 const position = { ...listener, x: 2, acousticAnchorId: 'sound:one' };
+
+it('starts at the current incline position and cutoff, then smooths motion and barrier changes', async () => {
+  const { audio, source, context, panner } = setup();
+  audio.setSpatialMode('hrtf');
+  audio.setSpatialTransmissionResolver(() => ({ gain: 1, lowpassHz: 800 }));
+  const playback = await audio.startOwnedSpatialSample('/step.ogg', { ...position, x: 0.5, z: 0.5 },
+    () => listener, 1, 15, new AbortController().signal);
+  expect(source.start).toHaveBeenCalledOnce();
+  const filter = context.createBiquadFilter.mock.results[0].value;
+  for (const [param, value] of [[panner.positionX, 0.5], [panner.positionY, 0.5], [filter.frequency, 800]] as const) {
+    expect(param.setValueAtTime).toHaveBeenCalledWith(value, 0);
+    expect(param.setValueAtTime).toHaveBeenCalledBefore(source.start);
+  }
+  audio.setSpatialTransmissionResolver(() => ({ gain: 1, lowpassHz: 20000 }));
+  audio.updateSpatialSamples({ ...listener, x: 1 });
+  expect(filter.frequency.setTargetAtTime).toHaveBeenLastCalledWith(20000, 0, 0.02);
+  expect(panner.positionX.setTargetAtTime).toHaveBeenLastCalledWith(-0.5, 0, expect.any(Number));
+  playback!.stop();
+});
 
 it('starts a real buffer at zero transmission and reveals the same playback after a grid delta', async () => {
   const { audio, source, gain } = setup();
@@ -46,7 +65,7 @@ it('starts a real buffer at zero transmission and reveals the same playback afte
   let ended = false;
   const playback = audio.playOwnedSpatialSample('/long.ogg', position, listener, 1, 15, controller.signal).then(value => { ended = true; return value; });
   await vi.waitFor(() => expect(source.start).toHaveBeenCalledOnce());
-  expect(gain.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 0, 0.02);
+  expect(gain.gain.setValueAtTime).toHaveBeenLastCalledWith(0, 0);
   expect(ended).toBe(false);
   store.apply({ type: 'world_acoustics', reset: false, upserts: [{ ...plan, gain: 1, lowpassHz: 20000 }], removedIds: [] });
   audio.updateSpatialSamples(listener);
@@ -118,11 +137,15 @@ it('preserves item ownership from a leased event and completes the lease when it
   expect(source.stop).toHaveBeenCalledOnce();
 });
 
-it('renders each carried-clock word from the emission anchor against the current listener', async () => {
-  const { audio, source, context } = setup();
+it('renders each carried-clock word from the emission anchor against the listener at decode completion', async () => {
+  const { audio, source, context, decode } = setup();
   const store = new WorldAcousticStore(() => 0);
   const leases = { sendInterest: vi.fn(() => true), applyPlans: (message: Parameters<WorldAcousticStore['apply']>[0]) => store.apply(message) };
-  let currentListener = listener;
+  let currentListener = { ...listener, x: 4 };
+  decode.mockImplementationOnce(async () => {
+    currentListener = listener;
+    return {} as AudioBuffer;
+  });
   const router = new WorldAudioRouter(audio, () => currentListener, () => true, point => store.mix(point.acousticAnchorId!), leases);
   const packet = itemClockAnnounceSchema.parse({
     ...initialEvent, type: 'item_clock_announce', itemId: 'clock', sounds: ['/hour.ogg', '/minute.ogg'],
@@ -131,7 +154,7 @@ it('renders each carried-clock word from the emission anchor against the current
   const playback = router.playSequence(packet.sounds, packet);
   await vi.waitFor(() => expect(source.start).toHaveBeenCalledOnce());
   const first = context.createPanner.mock.results[0].value;
-  expect(first.positionX.setTargetAtTime.mock.lastCall![0]).toBeGreaterThan(0);
+  expect(first.positionX.setValueAtTime.mock.lastCall![0]).toBeGreaterThan(0);
 
   currentListener = { ...listener, x: 4 };
   audio.updateSpatialSamples(currentListener);
@@ -142,7 +165,7 @@ it('renders each carried-clock word from the emission anchor against the current
   const secondSource = context.createBufferSource.mock.results[1].value;
   expect(secondSource.start).toHaveBeenCalledOnce();
   const second = context.createPanner.mock.results[1].value;
-  expect(second.positionX.setTargetAtTime.mock.lastCall![0]).toBeLessThan(0);
+  expect(second.positionX.setValueAtTime.mock.lastCall![0]).toBeLessThan(0);
   const registry = sourceRegistry(context as unknown as AudioContext);
   expect([...registry.sources.values()]).toEqual([expect.objectContaining({
     ownerId: 'clock', acousticAnchorId: 'sound:one', position: expect.objectContaining({ x: 2 }),

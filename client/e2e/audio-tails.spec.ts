@@ -9,7 +9,7 @@ test('native Web Audio tails and cleanup', async ({ page }) => {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/tests/audio-tails.html');
   const results = await page.evaluate(() => (window as unknown as { runAudioTailChecks(): Promise<TailResult[]> }).runAudioTailChecks());
-  expect(results).toHaveLength(16);
+  expect(results).toHaveLength(18);
   for (const { case: name, passed, ...measured } of results) {
     expect.soft(passed, `${name}: ${JSON.stringify(measured)}`).toBe(true);
   }

@@ -60,13 +60,14 @@ def landing_sounds(
         sounds.append((_footstep_url(server, selected), True))
     if boarded and client.riding_travelator_id is not None:
         sounds.append(("/sounds/travelator_start.ogg", False))
+    x, y, z = server.incline_service.spatial_position(client)
     return [
         WorldSoundPacket(
             type="world_sound",
             sound=sound,
-            x=client.x,
-            y=client.y,
-            z=client.z,
+            x=x,
+            y=y,
+            z=z,
             acousticZoneId=client_acoustic_zone_id(client),
             actorId=client.id,
             localFeedback=feedback,

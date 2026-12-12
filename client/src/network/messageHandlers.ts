@@ -76,7 +76,7 @@ type MessageHandlerDeps = {
   audioUiConfirm: () => void;
   audioUiCancel: () => void;
   getItemById: (itemId: string) => WorldItem | undefined;
-  playLocateToneAt: (x: number, y: number, z: number) => void;
+  playLocateToneAt: (target: { x: number; y: number; z: number } | 'self') => void;
   resolveIncomingSoundUrl: (url: string) => string;
   handleAuthRequired: (message: Extract<IncomingMessage, { type: 'auth_required' }>) => void;
   handleAuthResult: (message: Extract<IncomingMessage, { type: 'auth_result' }>) => Promise<void>;
@@ -456,9 +456,8 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
 
       case 'locate_result':
         if (message.target) {
-          const { x, y, z, description } = message.target;
-          deps.playLocateToneAt(x, y, z);
-          deps.updateStatus(description);
+          deps.playLocateToneAt(message.target.position ?? message.target);
+          deps.updateStatus(message.target.description);
         } else {
           deps.updateStatus(message.kind === 'item' ? 'No items to locate.' : 'No users to locate.');
           deps.audioUiCancel();
@@ -513,7 +512,7 @@ export function createOnMessageHandler(deps: MessageHandlerDeps): (message: Inco
             const ownSound = item?.params.useSound;
             const useSound = typeof ownSound === 'string' ? ownSound.trim() : item?.useSound;
             if (message.action === 'use' && item && !useSound) {
-              deps.playLocateToneAt(item.x, item.y, item.z);
+              deps.playLocateToneAt(item.carrierId === deps.state.player.id ? 'self' : item);
             }
           } else if (message.action !== 'update') {
             if (text) {

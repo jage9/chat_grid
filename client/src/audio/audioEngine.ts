@@ -33,6 +33,7 @@ export type SpatialPeerRuntime = {
   x: number;
   y: number;
   z: number;
+  voicePosition?: { x: number; y: number; z: number };
   acousticGain?: number;
   occlusionLowpassHz?: number;
   listenGain?: number;
@@ -67,7 +68,7 @@ export type SpatialTransmissionResolver = (
   source: SpatialAudioPosition,
   listener: SpatialAudioPosition,
 ) => AcousticMix;
-const ONE_SHOT_ATTACK_SECONDS = 0.02;
+const SAMPLE_FADE_SECONDS = 0.02;
 type SpatialSamplePlayback = SpatialSampleLoop & { sourceEnded: Promise<boolean>; finished: Promise<void> };
 
 type ActiveSpatialSampleRuntime = {
@@ -417,10 +418,11 @@ export class AudioEngine {
       const acousticGain = Number.isFinite(peer.acousticGain)
         ? Math.max(0, Math.min(1, peer.acousticGain as number))
         : 1;
+      const source = peer.voicePosition ?? peer;
       const mix = acousticGain > 0 ? resolveSpatialMix({
-        dx: peer.x - playerPosition.x,
-        dy: peer.y - playerPosition.y,
-        dz: peer.z - playerPosition.z,
+        dx: source.x - playerPosition.x,
+        dy: source.y - playerPosition.y,
+        dz: source.z - playerPosition.z,
         range: hearingRadius,
         nearFieldDistance: VOICE_PRESENTATION.nearFieldDistance,
         nearFieldGain: VOICE_PRESENTATION.nearFieldGain,
@@ -487,13 +489,13 @@ export class AudioEngine {
     gain = 1,
     range = hearingRadius,
   ): Promise<SpatialSampleLoop | null> {
-    return this.startSpatialSample(url, sourcePosition, playerPosition, gain, range, true);
+    return this.startSpatialSample(url, sourcePosition, () => playerPosition, gain, range, true);
   }
 
   private async startSpatialSample(
     url: string,
     sourcePosition: SpatialSamplePosition,
-    playerPosition: SpatialAudioPosition,
+    getListener: () => SpatialAudioPosition,
     gain: number,
     range: number,
     loop: boolean,
@@ -517,8 +519,7 @@ export class AudioEngine {
       const playback = startBufferPlayback(audioCtx, buffer, sourceRendererInput(renderer.gain), {
         loop, signal, tailSeconds: () => sourceRendererTailSeconds(renderer),
         prepare: () => {
-          renderer.gain.gain.setValueAtTime(0, audioCtx.currentTime);
-          this.applySpatialSampleRuntime(runtime, playerPosition, true);
+          this.applySpatialSampleRuntime(runtime, getListener(), loop ? SAMPLE_FADE_SECONDS : 'one-shot');
           this.activeSpatialSamples.add(runtime);
         },
         release: () => {
@@ -541,15 +542,15 @@ export class AudioEngine {
   /** Resolve at playback completion or cancellation; silent gain still owns its timeline. */
   async playOwnedSpatialSample(url: string, source: SpatialSamplePosition, listener: SpatialAudioPosition,
     gain: number, range: number, signal: AbortSignal): Promise<boolean> {
-    const playback = await this.startSpatialSample(url, source, listener, gain, range, false, signal);
+    const playback = await this.startOwnedSpatialSample(url, source, () => listener, gain, range, signal);
     if (playback) await playback.finished;
     return playback !== null;
   }
 
   /** Start a sequence member with separate input-end and effect-retirement clocks. */
-  async startOwnedSpatialSample(url: string, source: SpatialSamplePosition, listener: SpatialAudioPosition,
+  async startOwnedSpatialSample(url: string, source: SpatialSamplePosition, getListener: () => SpatialAudioPosition,
     gain: number, range: number, signal: AbortSignal): Promise<SpatialSamplePlayback | null> {
-    return this.startSpatialSample(url, source, listener, gain, range, false, signal);
+    return this.startSpatialSample(url, source, getListener, gain, range, false, signal);
   }
 
   /** Plays one spatial sample and resolves when playback finishes. */
@@ -567,7 +568,7 @@ export class AudioEngine {
         prepare: () => {
           gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
           if (safeFadeMs > 0) gainNode.gain.linearRampToValueAtTime(gain, audioCtx.currentTime + safeFadeMs / 1000);
-          else gainNode.gain.setTargetAtTime(gain, audioCtx.currentTime, ONE_SHOT_ATTACK_SECONDS);
+          else gainNode.gain.setTargetAtTime(gain, audioCtx.currentTime, SAMPLE_FADE_SECONDS);
           gainNode.connect(sfxGainNode);
         },
         release: () => gainNode.disconnect(),
@@ -629,12 +630,14 @@ export class AudioEngine {
         || (identity.ownerId === 'world-sample' && worldGeneration !== this.worldSampleGeneration)) return null;
       const instanceId = sourceRegistry(audioCtx).allocateId();
       const renderer = createSourceRenderer(audioCtx, sfxGainNode, undefined, { ...identity, id: instanceId, assetId: url, timelineId: instanceId, isolateEffects: true });
-      const update = () => renderSource(renderer, audioCtx, { dx: 0, dy: 0, dz: 0, distance: 0, gain, pan: 0 }, { gain: 1, lowpassHz: 20_000 });
+      const center = resolveSpatialMix({ dx: 0, dy: 0, range: hearingRadius, baseGain: gain });
+      const open = { gain: 1, lowpassHz: 20_000 };
+      const update = () => renderSource(renderer, audioCtx, center, open);
       let unregister = () => {};
       const playback = startBufferPlayback(audioCtx, buffer, sourceRendererInput(renderer.gain), {
         loop, tailSeconds: () => sourceRendererTailSeconds(renderer),
         prepare: () => {
-          update();
+          renderSource(renderer, audioCtx, center, open, loop ? undefined : 'one-shot');
           unregister = this.registerSpatialUpdater(update);
         },
         release: () => {
@@ -741,7 +744,7 @@ export class AudioEngine {
   private applySpatialSampleRuntime(
     sample: ActiveSpatialSampleRuntime,
     playerPosition: SpatialAudioPosition,
-    initial = false,
+    attack?: number | 'one-shot',
   ): void {
     if (!this.audioCtx) return;
     const { position, renderer } = sample;
@@ -750,7 +753,7 @@ export class AudioEngine {
       dx: position.x - playerPosition.x, dy: position.y - playerPosition.y,
       dz: position.z - playerPosition.z, range: sample.range, baseGain: sample.baseGain,
     });
-    renderSource(renderer, this.audioCtx, baseMix, acoustic, initial ? ONE_SHOT_ATTACK_SECONDS : undefined, position);
+    renderSource(renderer, this.audioCtx, baseMix, acoustic, attack, position);
   }
 
   private async getSampleBuffer(url: string): Promise<AudioBuffer> {

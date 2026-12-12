@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field, FiniteFloat, StrictInt
 from ..names import CHAT_COMPOSE_MAX_LENGTH
 from typing import Literal
+from .audio import AudioPosition
 from .common import BasePacket, FacingDeg, Position, TravelTimeMs
 from .context_actions import ContextActionDescriptor
 
@@ -63,13 +64,14 @@ class LocatePacket(BasePacket):
 
 
 class LocatedTarget(BaseModel):
-    """One target and its nearest occupied cell on this level."""
+    """Keep the nearest cell for readouts and the exact step for positional audio."""
 
     id: str
     x: int
     y: int
     z: int
     description: str = ""
+    position: AudioPosition | None = None
 
 
 class WorldReadoutPacket(BasePacket):

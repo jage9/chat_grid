@@ -107,7 +107,8 @@ describe('playback-owned world acoustic leases', () => {
     await router.playSequence(['/item.ogg'], { ...source(), itemId: 'item-owner', x: 99, gain: 0.4, range: 6 });
     expect(audio.startOwnedSpatialSample).toHaveBeenCalledWith('/item.ogg', expect.objectContaining({
       itemId: 'item-owner', x: 2, y: 0, z: 0, acousticAnchorId: 'sound:one',
-    }), listener, 0.4, 6, expect.any(AbortSignal));
+    }), expect.any(Function), 0.4, 6, expect.any(AbortSignal));
+    expect(audio.startOwnedSpatialSample.mock.calls[0][2]()).toEqual(listener);
   });
 
   it('cancels pending playback on layer or session cleanup and releases only once', async () => {

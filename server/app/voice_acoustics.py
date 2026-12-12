@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .acoustic_zones import acoustic_point
+from .acoustic_zones import acoustic_point, fractional_position
 from .acoustic_environments import ENVIRONMENT_EVENTS
 from .acoustics import AcousticEvaluator, AcousticPlan, AcousticPoint
 from .client import ClientConnection
@@ -215,11 +215,13 @@ class VoiceAcoustics:
                         phase=phase,
                     )
                 )
+            point = acoustic_point(peer, self.server.incline_service)
             sources.append(
                 VoiceAcousticSource(
                     id=peer.id,
+                    position=fractional_position(peer, point),
                     sourceEnvironmentId=self.server.world_acoustics.environment_id(
-                        acoustic_point(peer, self.server.incline_service)
+                        point
                     ),
                     listenerEnvironmentId=self.server.world_acoustics.environment_id(
                         acoustic_point(listener, self.server.incline_service)
@@ -264,6 +266,7 @@ class VoiceAcoustics:
             tuple(
                 (
                     source.id,
+                    source.position,
                     source.sourceEnvironmentId,
                     source.listenerEnvironmentId,
                     source.gain,

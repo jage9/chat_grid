@@ -85,7 +85,7 @@ intent. The movement controller queues one step until the current movement
 cadence permits sending it and applies the live command grant at that point.
 Holding a page key repeats at the published cadence while the grid has focus.
 
-Incline steps share the walking path: the movement budget, wall rules, position publication, footsteps and carried items. One rule decides which walls apply: only the edge between an incline square and an endpoint is walled, on that endpoint's floor. A one-square incline's single edge is walled on both endpoint floors, so a traveler on either endpoint also reaches that edge on the other floor. Listeners hear a wall's sound on the wall's floor, and the mover hears it at their own position. Movement, `C`, door discovery and door use all ask the incline service for those edges, so a rider next to a landing can find and open a door there and nowhere else. Interior steps play the default footsteps. Like an elevator cabin, an incline interior reaches only carried items, and drop and item placement are refused. Incline riders never board travelators. The arrival projection names each incline entrance (“<name>, up <direction>” or “<name>, down <direction>”) when a traveler arrives on an endpoint square, leaving out the incline they just left, and `C` and the users list name the incline with the regions of its lower floor. The spoken elevation includes tenths. Voice range includes the difference between the published whole elevations of speaker and listener.
+Incline steps share the walking path: the movement budget, wall rules, position publication, footsteps and carried items. One rule decides which walls apply: only the edge between an incline square and an endpoint is walled, on that endpoint's floor. A one-square incline's single edge is walled on both endpoint floors, so a traveler on either endpoint also reaches that edge on the other floor. Listeners hear a wall's sound on the wall's floor, and the mover hears it at their own position. Movement, `C`, door discovery and door use all ask the incline service for those edges, so a rider next to a landing can find and open a door there and nowhere else. Interior steps play the default footsteps. Like an elevator cabin, an incline interior reaches only carried items, and drop and item placement are refused. Incline riders never board travelators. The arrival projection names each incline entrance (“<name>, up <direction>” or “<name>, down <direction>”) when a traveler arrives on an endpoint square, leaving out the incline they just left, and `C` and the users list name the incline with the regions of its lower floor. The spoken elevation includes tenths. Voice range and playback use the exact positions of both people, even when they share an integer cell.
 
 `app/movement_runtime.py` owns that shared path. `MovementRuntime.step` handles walking, incline climbs and travelator pushes, and registers the `move`, `turn` and `climb` handlers. Each step carries a `Motion` with two independent choices. The driver is the player, who spends the walking budget, or a belt, which the travelator runtime paces. The surface is flat ground or an incline. Support, cadence, walls, contact sounds, boarding, persistence and publication are decided once for every combination, so an inclined travelator would be a belt-driven step on an incline rather than a new path. A player's incline step finishes after the incline's travel time; a belt's step commits at once because the belt already paced it. `movement.py` keeps the pure compass and turning math.
 
@@ -153,6 +153,18 @@ The browser's item behavior registry refreshes nearby sources on movement, autho
 The registry indexes each playback source's horizontal footprint and warm preload margin from world updates. Each refresh finds nearby candidates once and includes active sources and local carried items. The runtimes still apply their exact three-dimensional range and hysteresis. A footprint that spans more than 64 index cells uses a direct bounds check. Movement over ordinary footprints does not rescan all world items.
 
 ## Spatial Audio And Facing
+
+Local and nearby footsteps use the same short attack. Reusing an idle audio route
+restores its enabled level before the next step. A one-shot starts with its
+distance gain, direction and low-pass cutoff already set. The browser reads the
+listener position after decoding and applies the attack at the buffer input so
+movement and barrier changes can smooth independently during playback.
+
+On an incline the grid supplies fractional coordinates for the listener,
+speakers and sounds originating at a player. A footstep or clock announcement
+stays at its emission point. Carried recordings, stations and sustained notes
+follow the current acoustic anchor. During travel the interpolated teleport
+position still takes precedence over the listener's last step.
 
 - Voice, world samples and locate tones, radios, item emitters, elevator ambience, and piano notes use the same positional renderer in `audio/spatial.ts`.
 - The receiver schedules local track removal after the shared 200 ms spatial fade when the grid removes a voice path. LiveKit can stop forwarding earlier when the publisher applies its revised allowlist. Returning during the fade cancels the pending unsubscribe. A departed track cannot finish attaching stale audio after its peer leaves.

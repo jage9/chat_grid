@@ -44,6 +44,8 @@ from .world_readouts import (
     project_arrival,
 )
 from .acoustic_zones import (
+    acoustic_point,
+    fractional_position,
     client_acoustic_zone_id,
     floor_acoustic_zone_id,
 )
@@ -914,7 +916,10 @@ class SignalingServer:
         await self.delivery.send(
             actor,
             sound.model_copy(
-                update={"z": actor.z, "acousticZoneId": client_acoustic_zone_id(actor)}
+                update={
+                    "z": self.incline_service.spatial_position(actor)[2],
+                    "acousticZoneId": client_acoustic_zone_id(actor),
+                }
             ),
         )
         await self.delivery.broadcast(sound, exclude=actor)
@@ -2270,6 +2275,10 @@ class SignalingServer:
             )
             if located.target is not None:
                 target = located.target
+                if packet.kind == "user" and (peer := self._find_by_id(target.id)):
+                    target.position = fractional_position(
+                        peer, acoustic_point(peer, self.incline_service)
+                    )
                 target.description = readout_entry(
                     self, client, packet.kind, target.id, target.x, target.y, target.z
                 ).description

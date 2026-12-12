@@ -123,8 +123,12 @@ describe('PianoController spatial audio', () => {
     expect(synth.noteOff).toHaveBeenCalledExactlyOnceWith(`remote:${item.id}:KeyA`);
   });
 
-  it('routes remote notes across floors through the shared transmission resolver', () => {
+  it.each([false, true])('routes remote notes across floors through the shared transmission resolver (carried %s)', carried => {
     const { audio, controller, item, listener, transmission } = setup();
+    if (carried) {
+      item.carrierId = 'remote';
+      transmission.position = { x: 4.5, y: 5, z: 40.5 };
+    }
     controller.playRemoteNote({
       itemId: item.id,
       senderId: 'remote',
@@ -152,8 +156,8 @@ describe('PianoController spatial audio', () => {
     expect(spatial.localFeedback).toBeUndefined();
     expect(spatial.acousticGain).toBe(transmission.gain);
     expect(spatial.occlusionLowpassHz).toBe(transmission.lowpassHz);
-    expect(spatial.x).toBe(item.x - listener.x);
-    expect(spatial.z).toBe(item.z - listener.z);
+    expect(spatial.x).toBe(carried ? 4.5 : 4);
+    expect(spatial.z).toBe(carried ? 40.5 : 40);
   });
 
   it('updates a remote voice after its item moves and mutes it when the item is deleted', () => {

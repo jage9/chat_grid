@@ -1,5 +1,9 @@
-/** Gain and low-pass filtering contributed by world geometry. */
-export type AcousticMix = { gain: number; lowpassHz: number };
+/** Transmission and, for grid-projected anchors, the point used to compute it. */
+export type AcousticMix = {
+  gain: number;
+  lowpassHz: number;
+  position?: { x: number; y: number; z: number };
+};
 
 export const OPEN_AIR_LOWPASS_HZ = 20_000;
 
@@ -16,6 +20,7 @@ export function acousticBarrierMix(transmission: number, lowpassHz: number, stre
 /** Clamp an acoustic mix before applying it to Web Audio nodes. */
 export function normalizeAcousticMix(mix: AcousticMix): AcousticMix {
   return {
+    position: mix.position,
     gain: Math.max(0, Math.min(1, Number.isFinite(mix.gain) ? mix.gain : 1)),
     lowpassHz: Math.max(20, Math.min(OPEN_AIR_LOWPASS_HZ, Number.isFinite(mix.lowpassHz) ? mix.lowpassHz : OPEN_AIR_LOWPASS_HZ)),
   };

@@ -1073,8 +1073,7 @@ function applyConfiguredPeerListenGains(): void {
 /** Applies current layer toggles to peer voice, media streams, and item emitters. */
 async function applyAudioLayerState(layers: Readonly<AudioLayerState>, isCurrent: () => boolean): Promise<void> {
   if (!layers.world) worldAudio.cleanup();
-  ambianceRuntime.update(state.world.ambiances.values(), currentListener(), layers.world && state.session.running,
-    null, activeTeleport || teleportTransition.isActive() ? null : worldAcousticStore.listenerPosition);
+  ambianceRuntime.update(state.world.ambiances.values(), currentListener(), layers.world && state.session.running);
   audio.setVoiceLayerEnabled(layers.voice);
   if (layers.voice) {
     await peerManager.resumeRemoteAudio();
@@ -1345,7 +1344,7 @@ function teleportAudioPreparation(): AudioPreparation | null {
 function currentListener(): SpatialAudioPosition {
   return activeTeleport
     ? { ...travelPosition(activeTeleport, performance.now()), acousticZoneId: state.player.acousticZoneId }
-    : state.player.snapshot;
+    : worldAcousticStore.listenerAt(state.player.snapshot);
 }
 
 
@@ -1367,8 +1366,7 @@ function gameLoop(): void {
   peerTravelatorAudio.update(state.world.peers.values(), listenerPosition, audioLayerPreferences.isEnabled('world'));
   peerManager.updateVoiceAcoustics();
   audio.setListenerFacing(state.player.facingDeg);
-  ambianceRuntime.update(state.world.ambiances.values(), listenerPosition, audioLayerPreferences.isEnabled('world'), teleportAudioPreparation(),
-    activeTeleport || teleportTransition.isActive() ? null : worldAcousticStore.listenerPosition);
+  ambianceRuntime.update(state.world.ambiances.values(), listenerPosition, audioLayerPreferences.isEnabled('world'), teleportAudioPreparation());
   audio.updateSpatialAudio(peerManager.getPeers(), listenerPosition);
   audio.updateSpatialSamples(listenerPosition);
   renderer.draw(state, activeTeleport ? { ...state.player.snapshot, ...listenerPosition } : state.player.snapshot);
@@ -1773,7 +1771,11 @@ const onAppMessage = createOnMessageHandler({
   audioUiConfirm: () => audio.sfxUiConfirm(),
   audioUiCancel: () => audio.sfxUiCancel(),
   getItemById: (itemId) => state.world.items.get(itemId),
-  playLocateToneAt: (x, y, z) => audio.sfxLocate({ x: x - state.player.x, y: y - state.player.y, z: z - state.player.z }),
+  playLocateToneAt: target => {
+    const listener = currentListener();
+    const { x, y, z } = target === 'self' ? listener : target;
+    audio.sfxLocate({ x: x - listener.x, y: y - listener.y, z: z - listener.z });
+  },
   resolveIncomingSoundUrl,
   handleAuthRequired,
   handleAuthResult,

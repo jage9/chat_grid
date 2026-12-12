@@ -52,7 +52,7 @@ describe('moving spatial sample loops', () => {
 });
 
 it('keeps overlapping buffer instances independent and completes only the matching playback', async () => {
-  const param = () => ({ value: 0, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn() });
+  const param = () => ({ value: 0, cancelScheduledValues: vi.fn(), setValueAtTime: vi.fn(), setTargetAtTime: vi.fn() });
   const node = () => ({ get context() { return context; }, connect: vi.fn((target: unknown) => target), disconnect: vi.fn() });
   const sources: Array<{ onended: null | (() => void); start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }> = [];
   const context = {

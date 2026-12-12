@@ -27,6 +27,8 @@ from app.models import (
     NamedRegion,
     PlatformActionResultPacket,
     WallDoor,
+    VoiceAcousticsPacket,
+    WorldAcousticsPacket,
     WorldReadoutResultPacket,
     WorldRestoredPacket,
     WorldSoundPacket,
@@ -1141,6 +1143,65 @@ async def test_one_square_incline_reaches_an_unsupported_landing(grid):
     await grid.step(rider, -1)
     assert position(rider) == (6, 10, 3)
     assert rider.incline_id == created.inclineId and rider.incline_progress == 1
+
+
+async def test_contact_and_door_height_follow_the_rider_on_the_first_half_rise(grid):
+    assert (await grid.create(length=2, heightChangeTenths=5)).ok
+    rider = grid.join("Walker", 5, 10)
+    wall = grid.wall("curtain", 5, 10, 0, "east")
+    await grid.page(rider, "up")
+    assert rider.incline_progress == 1
+    assert grid.sounds(rider) == [("/sounds/curtain.ogg", 0.5, "floor:0")]
+    grid.server.structure_service.remove(wall.id)
+    wall = grid.wall("brick", 5, 10, 0, "east", door="Bottom")
+    assert (await grid.use_door(rider, wall)).ok
+    assert grid.sounds(rider) == [("/sounds/door_open.ogg", 0.5, "floor:0")]
+
+
+async def test_player_cues_use_the_step_even_when_the_cell_has_not_changed(grid):
+    assert (await grid.create(length=2, stepLengthTenths=5, heightChangeTenths=5)).ok
+    listener = grid.join("Listener", 5, 10)
+    actor = grid.join("Walker", 5, 10)
+    await grid.page(actor, "up")
+    await grid.step(actor, 0, 1)
+    edge = grid.transport.last_packet_of_type(listener, WorldSoundPacket)
+    assert edge.sound == "/sounds/wall.ogg"
+    assert position(edge.acousticPlan) == (5.5, 10, 0.5)
+    await grid.server.item_runtime.inventory.play_acquisition_sound(actor)
+    pickup = grid.transport.last_packet_of_type(listener, WorldSoundPacket)
+    assert pickup.sound == "/sounds/item_pickup.ogg"
+    assert position(pickup.acousticPlan) == (5.5, 10, 0.5)
+    located = await grid.reply(listener, LocateResultPacket, type="locate", kind="user")
+    assert position(located.target) == (5, 10, 0)
+    assert position(located.target.position) == (5.5, 10, 0.5)
+
+
+async def test_voice_and_footsteps_follow_a_climb_inside_one_cell(grid):
+    grid.server.livekit_url = "wss://voice.example.test"
+    grid.server.livekit_api_key = "key"
+    grid.server.livekit_api_secret = "secret"
+    grid.platform(1, startX=6, endX=6, startY=10, endY=10)
+    assert (await grid.create(length=5, stepLengthTenths=2, heightChangeTenths=2)).ok
+    listener = grid.join("Listener", 5, 10)
+    speaker = grid.join("Speaker", 5, 10)
+    for point in [(5.2, 10, 0.2), (5.4, 10, 0.4), (5.6, 10, 0.6), (5.8, 10, 0.8)]:
+        await grid.page(speaker, "up")
+        packet = grid.transport.last_packet_of_type(listener, BroadcastPositionPacket)
+        assert position(packet) == (5, 10, 0)
+        step = grid.transport.last_packet_of_type(listener, WorldSoundPacket)
+        assert "/steps/" in step.sound
+        assert position(step) == position(step.acousticPlan) == point
+        context = grid.transport.last_packet_of_type(speaker, WorldAcousticsPacket)
+        assert position(context.listenerContext.position) == point
+        voice = grid.transport.last_packet_of_type(listener, VoiceAcousticsPacket)
+        assert position(voice.sources[0].position) == point
+    await grid.page(speaker, "up")
+    voice = grid.transport.last_packet_of_type(listener, VoiceAcousticsPacket)
+    assert voice.sources[0].position is None
+    context = grid.transport.last_packet_of_type(speaker, WorldAcousticsPacket)
+    assert context.listenerContext.position is None
+    step = grid.transport.last_packet_of_type(listener, WorldSoundPacket)
+    assert position(step) == (6, 10, 1)
 
 
 async def test_fractional_steps_advance_exact_progress_in_the_same_grid_square(grid):

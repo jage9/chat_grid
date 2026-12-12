@@ -54,7 +54,7 @@ export class WorldAudioRouter {
       if (!this.sendInterest(id, 'begin')) return;
       for (const url of urls) {
         if (!url || controller.signal.aborted || !this.isWorldLayerEnabled()) break;
-        const playback = await this.audio.startOwnedSpatialSample(url, position, this.getListenerPosition(),
+        const playback = await this.audio.startOwnedSpatialSample(url, position, this.getListenerPosition,
           source.gain ?? 1, source.range ?? hearingRadius, controller.signal);
         if (!playback) break;
         retiring.push(playback.finished);

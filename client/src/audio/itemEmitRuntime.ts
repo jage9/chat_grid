@@ -402,7 +402,7 @@ export class ItemEmitRuntime {
       const acoustic = normalizeAcousticMix(this.getAcousticMix(item));
       const acousticGain = acoustic.gain;
 
-      const sourcePosition = resolveWorldItemSourcePosition(item, playerPosition.z, playerPosition.x, playerPosition.y);
+      const sourcePosition = resolveWorldItemSourcePosition(item, playerPosition.z, playerPosition.x, playerPosition.y, acoustic.position);
       setEffectDistance(output.effectRuntime, Math.hypot(
         sourcePosition.x - playerPosition.x, sourcePosition.y - playerPosition.y, sourcePosition.z - playerPosition.z,
       ));
@@ -414,7 +414,6 @@ export class ItemEmitRuntime {
         baseGain: ITEM_EMIT_BASE_GAIN,
         nearFieldDistance: 1,
         nearFieldGain: 1,
-        nearFieldCenterPan: true,
         directional: {
           enabled: spatialConfig.directional,
           facingDeg: spatialConfig.facingDeg,

@@ -152,6 +152,8 @@ describe('PianoSynth spatial voices', () => {
       mix: expect.objectContaining({ dx: 6, dy: 2, dz: 4, gain: 0.4 }),
     }));
 
+    synth.updateSpatialAudio(listener, () => ({ gain: 0.4, lowpassHz: 900, position: { x: 6.5, y: 2, z: 4.5 } }));
+    expect(spatial.resolveSpatialMix).toHaveBeenLastCalledWith(expect.objectContaining({ dx: 6.5, dy: 2, dz: 4.5 }));
     synth.noteOff('key');
     source.move({ x: 8, y: 2, z: 4, acousticZoneId: 'floor:40' });
     synth.updateSpatialAudio(listener, resolveTransmission);

@@ -3134,10 +3134,10 @@ class ItemRuntime:
         """Share geometric admission with rendering, independently of instantaneous gain."""
         return self.host.world_acoustics.item_in_range(client, item)
 
-    def get_sound_source(self, item: WorldItem) -> tuple[int, int, int, str]:
+    def get_sound_source(self, item: WorldItem) -> tuple[float, float, float, str]:
         """Publish the canonical source origin, including current carrier placement."""
         point = self.host.world_acoustics.item_source_point(item)
-        return int(point.x), int(point.y), int(point.z), point.acoustic_zone_id
+        return point.x, point.y, point.z, point.acoustic_zone_id
 
     def on_incline(self, client: ClientConnection) -> bool:
         """Return whether the client stands on an incline interior, off any floor."""

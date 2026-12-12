@@ -92,7 +92,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `move` sends a unit input and an optional facing-relative flag. The grid resolves the step from the confirmed pose.
 - `turn`: request a validated 45-degree relative turn in either audio mode with `{ "type": "turn", "direction": "left" | "right" }`; the server persists the resulting facing and republishes the canonical position.
 - `uiDefinitions.facingLabels` maps confirmed bearings to their spoken labels.
-- `locate` takes `kind` of `user` or `item`. The server replies only to the requester with `locate_result`, the same `kind`, and a `target` containing `id`, `x`, `y`, and `z`, or null when there is no eligible target. The grid orders targets by three-dimensional distance across all elevations, regardless of platform or teleport permission. Items use the nearest occupied square, including configured elevator stops. Carried items and the requesting player are excluded.
+- `locate` takes `kind` of `user` or `item`. The server replies only to the requester with `locate_result`, the same `kind`, and a `target` containing `id`, `x`, `y`, and `z`, or null when there is no eligible target. When a user stands on a fractional incline step, `target.position` gives the exact point for the tone. Readouts and target selection keep using the occupied cell. The grid orders targets by three-dimensional distance across all elevations, regardless of platform or teleport permission. Items use the nearest occupied square, including configured elevator stops. Carried items and the requesting player are excluded.
 - `teleport_to` sends `targetKind: "item"` and `targetId`, with optional `requestId`. The grid chooses the nearest teleportable platform cell in the item's occupied footprint across all elevations. Elevator items can be reached at their configured stops. User travel uses `context_action`. The actor must leave an elevator before either kind of travel. Travel uses 3D distance at 20 squares per second, capped at three seconds.
 - Deploy the matching client and server together through the normal deploy scripts for this protocol update. Reload older cached browser clients. `teleport_complete` is now a server-to-client landing cue.
 - `update_nickname`: nickname change request (server enforces uniqueness).
@@ -134,7 +134,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `welcome`: initial snapshot with users/items plus server UI/world metadata.
   - `serverInfo.capabilities` includes `livekit_voice` only when the server has complete LiveKit URL/API credentials. Without it, `toggleMute` command access reports “Voice is unavailable on this grid.” and clients avoid token refresh requests. Configured grids still issue receive-only credentials to clients without `voice.send`.
   - Server delays roster activation until `welcome_ready`, then publishes the new user's position and nickname before the login announcement.
-- `voice_acoustics` replaces the recipient's complete voice snapshot. Each entry in `sources` has a session `id`, wall `gain`, `lowpassHz` and cabin `barriers` with optional door phase timing. An omitted identity has no eligible path. `allowedListenerIds` gives the reciprocal identities permitted to subscribe to this session's microphone. Start with both lists empty.
+- `voice_acoustics` replaces the recipient's complete voice snapshot. Each entry in `sources` has a session `id`, wall `gain`, `lowpassHz` and cabin `barriers` with optional door phase timing. The optional `position` gives exact `x`, `y` and `z` on fractional steps. When absent, use the speaker’s current movement cell. An omitted identity has no eligible path. `allowedListenerIds` gives the reciprocal identities permitted to subscribe to this session's microphone. Start with both lists empty.
 - `livekit_token`: short-lived authenticated LiveKit room token and public WebSocket URL.
   - Issued whenever LiveKit is configured, including for clients without `voice.send`; those credentials remain receive-only. Voice publish grants follow the current `voice.send` permission. The server also updates an existing LiveKit participant when that permission changes and removes retired connection identities. Tokens keep the existing 15-minute lifetime. On an `auth_permissions` voice-grant change, clients request fresh credentials only when `livekit_voice` is advertised. Local mute preferences continue to apply.
   - Contains `type: "livekit_token"`, `token`, and `url`. Issued after authenticated `welcome` or in response to `livekit_token_request` when complete LiveKit configuration is enabled. Each issuance generates a token with a fresh 15-minute lifetime for the current connection identity and permissions.
@@ -316,7 +316,6 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `ambiance_add` creates a default one-square region at the caller's position; its name is Ambiance, the first configured sound is selected, volume is 25, and Fade distance is 5.
 - `builder_authoring` with `kind: "ambiance"` accepts the selected field and its observed revision. The grid resolves sound, volume, fade, name, endpoint and slide edits. `ambiance_delete` takes the ID and revision shown at confirmation.
 - Every mutation requires `world.structure.edit`. Bounds, sound selection, and numeric/name validation are server-owned. Overlap is allowed.
-- `world_acoustics.listenerContext.position`, when present, supplies the exact listener geometry for fractional climb steps. A replacement context without `position` clears it. Movement packets still use integer grid squares.
 - Accepted mutations broadcast `ambiance_upsert` with the complete `ambiance`, or `ambiance_remove` with `ambianceId`, before sending the caller the correlated `builder_authoring_result` for a field edit or `ambiance_action_result` for creation and deletion (`ok`, `action`, `message`, optional `ambianceId`).
 
 ## Wall doors
@@ -384,6 +383,12 @@ lack platform support; create/persist validate full platform coverage and overla
 Preview and inspect do not consume mutation budgets. Deletion sends `travelator_delete` with the revision shown at confirmation. Saved edits use the server's field projection.
 
 ### Inclines
+
+`update_position` continues to describe integer grid cells. On a fractional
+step, `world_acoustics.listenerContext.position` supplies the precise listener
+position for all spatial audio. A replacement context without `position`
+clears it. The grid updates `voice_acoustics.sources[].position` when a speaker
+moves between fractional positions, even within the same cell.
 
 Servers advertise `incline_authoring`. `incline_authoring` takes the same `action`, `requestId`, `draft`, `field`, `value`, `operation` and `expectedRevision` as `travelator_authoring`, with `inclineId` for a saved incline. `incline_authoring_result` has the same shape as `travelator_authoring_result`, with `inclineId`. The same server code path handles both kinds. `incline_delete` carries `inclineId`, `expectedRevision` and an optional `requestId`, and is answered by `incline_action_result` (`action: "delete"`). There are no `incline_add` or `incline_update` packets.
 
@@ -627,6 +632,12 @@ Each effect row includes server-ordered `contextActions`. Preview is a private d
 A sound-library list result includes `fields` for the editable `name` and `url`, using the shared field shape. The limits come from the same server constants as sound resources and request validation. The browser consumes these fields for direct entry and mobile limits, retains drafts on a rejected mutation, and leaves permissions and resource eligibility to the current server handler. Background catalog replies are correlated so an older list cannot replace a newer result.
 
 ### Transient acoustic leases
+
+`world_sound`, `item_use_sound` and `item_clock_announce` accept finite
+fractional origins in `x`, `y` and `z`. A sound on an incline retains the
+movement cell's acoustic zone. The grid uses the precise point for hearing
+range, transmission and playback. Web clients before 0.3.149 reject these
+fractional coordinates.
 
 Every delivered `world_sound`, `item_use_sound` and `item_clock_announce` is
 decorated by the delivery layer with a server-issued opaque `playbackId`,
