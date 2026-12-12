@@ -16,7 +16,7 @@ from .acoustic_environments import (
     region_environment,
     environment_event,
 )
-from .acoustic_zones import acoustic_point, floor_acoustic_zone_id
+from .acoustic_zones import acoustic_point, floor_acoustic_zone_id, fractional_position
 from .client import ClientConnection
 from .protocol_models.builder import (
     AmbianceRemovePacket,
@@ -40,7 +40,6 @@ from .protocol_models.audio import (
     WorldAcousticSource,
     WorldAcousticsPacket,
     AudioListenerContext,
-    AudioListenerPosition,
 )
 from .protocol_models.spaces import (
     ElevatorPositionPacket,
@@ -732,11 +731,9 @@ class WorldAcoustics:
     def _listener_context(
         self, listener: ClientConnection, point: AcousticPoint
     ) -> AudioListenerContext:
-        position = None
-        if (point.x, point.y, point.z) != (listener.x, listener.y, listener.z):
-            position = AudioListenerPosition(x=point.x, y=point.y, z=point.z)
         return AudioListenerContext(
-            environmentId=self._environment_id(point), position=position
+            environmentId=self._environment_id(point),
+            position=fractional_position(listener, point),
         )
 
     def prepare_route(

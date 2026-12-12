@@ -957,13 +957,14 @@ class Inventory:
 
     async def play_acquisition_sound(self, recipient: ClientConnection) -> None:
         """Emit the pickup cue from the recipient through the world sound pipeline."""
+        x, y, z = self.runtime.host.incline_service.spatial_position(recipient)
         await self.runtime.delivery.broadcast(
             WorldSoundPacket(
                 type="world_sound",
                 sound="/sounds/item_pickup.ogg",
-                x=recipient.x,
-                y=recipient.y,
-                z=recipient.z,
+                x=x,
+                y=y,
+                z=z,
                 acousticZoneId=client_acoustic_zone_id(recipient),
                 actorId=recipient.id,
                 localFeedback=True,

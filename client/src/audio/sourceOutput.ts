@@ -29,10 +29,13 @@ export function acquireSourceOutput(context: AudioContext, destination: AudioNod
     layers.set(layer, output); outputs.add(output);
   }
   const owned = output;
-  clearTimeout(owned.retire);
-  owned.retire = undefined;
+  if (owned.retire !== undefined) {
+    clearTimeout(owned.retire);
+    owned.retire = undefined;
+    owned.node.gain.cancelScheduledValues(context.currentTime);
+    owned.node.gain.setValueAtTime(enabled(layer) ? 1 : 0, context.currentTime);
+  }
   owned.refs++;
-  owned.node.gain.setTargetAtTime(enabled(layer) ? 1 : 0, context.currentTime, 0.02);
   let released = false;
   return { destination: owned.node, release: () => {
     if (released) return;

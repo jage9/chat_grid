@@ -83,15 +83,27 @@ export function sourceRendererTailSeconds(renderer: SourceRenderer): number {
 }
 
 /** Apply the shared transmission/filter/smoothing stage after domain-specific distance shaping. */
-export function renderSource(renderer: SourceRenderer, context: AudioContext, mix: SpatialMixResult | null, transmission: AcousticMix, attackSeconds?: number, position?: AudioPosition): SpatialMixResult | null {
+export function renderSource(renderer: SourceRenderer, context: AudioContext, mix: SpatialMixResult | null, transmission: AcousticMix, attack?: number | 'one-shot', position?: AudioPosition): SpatialMixResult | null {
   const registered = sources.get(renderer.gain);
   if (registered && position) registered.position = position;
   const acoustic = normalizeAcousticMix(transmission);
   const accepted = mix ? { ...mix, gain: mix.gain * acoustic.gain } : null;
+  if (attack === 'one-shot') {
+    // Keep the brief onset independent of movement updates to the transmission gain.
+    const input = sourceRendererInput(renderer.gain).gain;
+    input.setValueAtTime(0, context.currentTime);
+    input.setTargetAtTime(1, context.currentTime, 0.001);
+  }
   const apply = (nodes: SourceRenderer) => {
+    if (attack === 'one-shot') {
+      nodes.gain.gain.setValueAtTime(accepted?.gain ?? 0, context.currentTime);
+      nodes.occlusionFilter.frequency.setValueAtTime(acoustic.lowpassHz, context.currentTime);
+      updateSpatialPanner(nodes.panner, accepted, true);
+      return;
+    }
     applyAcousticLowpass(context, nodes.occlusionFilter, acoustic.lowpassHz);
-    if (attackSeconds !== undefined) {
-      nodes.gain.gain.setTargetAtTime(accepted?.gain ?? 0, context.currentTime, attackSeconds);
+    if (attack !== undefined) {
+      nodes.gain.gain.setTargetAtTime(accepted?.gain ?? 0, context.currentTime, attack);
       updateSpatialPanner(nodes.panner, accepted);
     } else applySpatialMixToNodes({ audioCtx: context, gainNode: nodes.gain, pannerNode: nodes.panner, mix: accepted, transition: 'target' });
   };

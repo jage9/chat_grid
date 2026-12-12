@@ -339,6 +339,26 @@ it('keeps the exact warm and active margins', async () => {
   registry.resetWorld();
 });
 
+it('positions carried recordings and stations at the grid anchor between cell updates', async () => {
+  const { audio } = installMedia();
+  audio.setSpatialMode('hrtf');
+  const store = new WorldAcousticStore();
+  const { state, registry } = setupItemAudio(audio, undefined, id => store.mix(id));
+  for (const type of ['widget', 'radio_station']) {
+    state.world.upsert('items', { ...item(type, type, { emitSound: '/' + type + '.ogg' }), carrierId: 'peer' });
+  }
+  await registry.refreshAudio(true);
+  for (const x of [1.2, 1.5, 0.5, -0.5]) {
+    store.apply({ type: 'world_acoustics', reset: false, removedIds: [], upserts: ['widget', 'radio_station'].map(id => ({
+      ...listener, id: itemAudioId(id), x, z: 0.5, gain: 1, lowpassHz: 20_000, barriers: [],
+    })) });
+    audio.updateSpatialSamples(listener);
+    const panners = context.nodes.filter(node => node.kind === 'panner');
+    expect(panners.map(node => [node.positionX.value, node.positionY.value])).toEqual([[x, 0.5], [x, 0.5]]);
+  }
+  registry.resetWorld();
+});
+
 it('reindexes carried and moved sources and replaces their old admission entries on restore', async () => {
   const { audio } = installMedia();
   const { state, registry, owners } = setupItemAudio(audio);
@@ -706,8 +726,8 @@ it('retires a cancelled buffer bus independently of a same-profile sibling', asy
   } });
   const audio = new AudioEngine(); vi.spyOn(audio, 'ensureContext').mockResolvedValue();
   Object.assign(audio, { audioCtx: context, sfxGainNode: context.destination, getSampleBuffer: async () => ({ duration: .2 }) });
-  const first = await audio.startOwnedSpatialSample('/first.ogg', { ...listener, acousticAnchorId: 'sound:first' }, listener, 1, 20, new AbortController().signal);
-  const sibling = await audio.startOwnedSpatialSample('/other.ogg', { ...listener, acousticAnchorId: 'sound:other' }, listener, 1, 20, new AbortController().signal);
+  const first = await audio.startOwnedSpatialSample('/first.ogg', { ...listener, acousticAnchorId: 'sound:first' }, () => listener, 1, 20, new AbortController().signal);
+  const sibling = await audio.startOwnedSpatialSample('/other.ogg', { ...listener, acousticAnchorId: 'sound:other' }, () => listener, 1, 20, new AbortController().signal);
   expect(environmentBusPool(context.audio()).size).toBe(2);
   context.currentTime = .2; sources.forEach(node => node.onended!());
   first!.stop(); await first!.finished;

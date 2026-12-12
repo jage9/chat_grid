@@ -288,6 +288,7 @@ export class PeerManager {
     const mix = source ? voiceAcousticMix(source, performance.now() - this.voiceAcousticsReceivedAt) : null;
     peer.acousticGain = mix?.gain ?? 0;
     peer.occlusionLowpassHz = mix?.lowpassHz ?? 20_000;
+    peer.voicePosition = mix?.position;
   }
 
   /** Advance server-projected door phases at the audio presentation rate. */

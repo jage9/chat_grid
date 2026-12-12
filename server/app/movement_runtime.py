@@ -608,13 +608,14 @@ class MovementRuntime:
 
     async def _edge_contact(self, client: ClientConnection) -> None:
         """Play the shared contact sound for a step past a platform or incline edge."""
+        x, y, z = self.incline_service.spatial_position(client)
         await self.services.delivery.broadcast(
             WorldSoundPacket(
                 type="world_sound",
                 sound="/sounds/wall.ogg",
-                x=client.x,
-                y=client.y,
-                z=client.z,
+                x=x,
+                y=y,
+                z=z,
                 acousticZoneId=client_acoustic_zone_id(client),
             )
         )
@@ -633,14 +634,15 @@ class MovementRuntime:
         library_gain = self.services.sound_library.gain(reference)
         gain = 1.0 if library_gain is None else library_gain
         delivery = self.services.delivery
+        x, y, z = self.incline_service.spatial_position(mover)
         await delivery.send(
             mover,
             WorldSoundPacket(
                 type="world_sound",
                 sound=sound,
-                x=mover.x,
-                y=mover.y,
-                z=mover.z,
+                x=x,
+                y=y,
+                z=z,
                 acousticZoneId=client_acoustic_zone_id(mover),
                 gain=gain,
             ),

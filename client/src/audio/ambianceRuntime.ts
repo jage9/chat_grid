@@ -155,7 +155,6 @@ export class AmbianceRuntime {
     listener: SpatialAudioPosition,
     enabled: boolean,
     preparation: AudioPreparation | null = null,
-    position: Pick<SpatialAudioPosition, 'x' | 'y' | 'z'> | null = null,
   ): void {
     if (!enabled) {
       if (this.layerEnabled) this.generation += 1;
@@ -173,13 +172,12 @@ export class AmbianceRuntime {
       return;
     }
 
-    const spatialListener = position ? { ...listener, ...position } : listener;
     const activeIds = new Set<string>();
     for (const region of ambiances) {
       if (!region || typeof region.id !== 'string') continue;
       const type = this.soundType(region.soundId);
       const prepared = preparation?.ids.has(ambianceAudioId(region.id)) ?? false;
-      if (type && prepared && !isAmbianceAudibleAt(region, spatialListener)) {
+      if (type && prepared && !isAmbianceAudibleAt(region, listener)) {
         // Start a prepared destination or route region silently; spatial mixing takes over on approach.
         const output = this.ensureOutput(region, type);
         if (!output) continue;
@@ -189,7 +187,7 @@ export class AmbianceRuntime {
         void this.tryStartMedia(output.media, this.generation);
         continue;
       }
-      const resolution = resolveAmbianceSpatialResolution(region, spatialListener);
+      const resolution = resolveAmbianceSpatialResolution(region, listener);
       if (!type || !resolution) {
         this.cleanupOutput(region.id);
         continue;
@@ -215,7 +213,7 @@ export class AmbianceRuntime {
       const output = this.ensureOutput(region, type);
       if (!output) continue;
       output.silentUntil = undefined;
-      this.applyOutputMix(output, region, spatialListener);
+      this.applyOutputMix(output, region, listener);
       void this.tryStartMedia(output.media, this.generation);
     }
 

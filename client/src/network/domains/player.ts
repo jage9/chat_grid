@@ -1,5 +1,6 @@
 /** Player wire schemas and decoder policies. */
 import { z } from 'zod';
+import { audioPosition } from './audio';
 import { contextActionDescriptorSchema, facingDegSchema } from './common';
 
 export const movementPolicySchema = z.object({
@@ -85,7 +86,10 @@ export const updateNicknameSchema = z.object({
 export const locateResultSchema = z.object({
   type: z.literal('locate_result'),
   kind: z.enum(['user', 'item']),
-  target: z.object({ id: z.string(), x: z.number().int(), y: z.number().int(), z: z.number().int(), description: z.string() }).nullable(),
+  target: z.object({
+    id: z.string(), x: z.number().int(), y: z.number().int(), z: z.number().int(),
+    description: z.string(), position: audioPosition.nullish(),
+  }).nullable(),
 });
 
 export const pongSchema = z.object({

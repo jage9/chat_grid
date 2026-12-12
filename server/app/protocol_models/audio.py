@@ -60,8 +60,16 @@ class VoiceAcousticBarrier(BaseModel):
     phase: ElevatorAcousticPhase | None = None
 
 
-class VoiceAcousticSource(BaseModel):
-    """An eligible microphone source and its grid-owned transmission plan."""
+class AudioPosition(BaseModel):
+    """Precise geometry on a fractional step, separate from the movement cell."""
+
+    x: FiniteFloat
+    y: FiniteFloat
+    z: FiniteFloat
+
+
+class AcousticSource(BaseModel):
+    """Grid-owned transmission shared by voice and world sounds."""
 
     sourceEnvironmentId: str | None = None
     listenerEnvironmentId: str | None = None
@@ -69,6 +77,12 @@ class VoiceAcousticSource(BaseModel):
     gain: float = Field(ge=0, le=1)
     lowpassHz: float = Field(ge=20, le=20_000)
     barriers: list[VoiceAcousticBarrier]
+
+
+class VoiceAcousticSource(AcousticSource):
+    """An eligible microphone with an exact pose when the cell is insufficient."""
+
+    position: AudioPosition | None = None
 
 
 class VoiceAcousticsPacket(BasePacket):
@@ -79,7 +93,7 @@ class VoiceAcousticsPacket(BasePacket):
     allowedListenerIds: list[str]
 
 
-class WorldAcousticSource(VoiceAcousticSource):
+class WorldAcousticSource(AcousticSource):
     """Stable continuous source anchor with its listener-specific resolved position."""
 
     x: float
@@ -88,19 +102,11 @@ class WorldAcousticSource(VoiceAcousticSource):
     acousticZoneId: str
 
 
-class AudioListenerPosition(BaseModel):
-    """Precise geometry on a fractional step, separate from the movement cell."""
-
-    x: FiniteFloat
-    y: FiniteFloat
-    z: FiniteFloat
-
-
 class AudioListenerContext(BaseModel):
     """Presence replaces context, clearing any omitted ID or precise pose."""
 
     environmentId: str | None = None
-    position: AudioListenerPosition | None = None
+    position: AudioPosition | None = None
 
 
 class WorldAcousticsPacket(BasePacket):
@@ -134,6 +140,11 @@ class ItemSoundPlayback(BaseModel):
 class WorldSoundEvent(BasePacket):
     """Process-unique playback identity; admission is scoped to the current connection."""
 
+    x: int | FiniteFloat
+    y: int | FiniteFloat
+    z: int | FiniteFloat
+    acousticZoneId: str
+    range: int | None = None
     sourceEnvironmentId: str | None = None
     listenerEnvironmentId: str | None = None
     playbackId: str = Field(default_factory=lambda: format(next(_PLAYBACK_IDS), "x"))
@@ -154,11 +165,6 @@ class ItemUseSoundPacket(WorldSoundEvent):
     type: Literal["item_use_sound"]
     itemId: str
     sound: str
-    x: int
-    y: int
-    z: int
-    acousticZoneId: str
-    range: int | None = None
     gain: float | None = None
 
 
@@ -167,11 +173,6 @@ class WorldSoundPacket(WorldSoundEvent):
 
     type: Literal["world_sound"]
     sound: str
-    x: int
-    y: int
-    z: int
-    acousticZoneId: str
-    range: int | None = None
     doorOrientation: Literal["horizontal", "vertical"] | None = None
     actorId: str | None = None
     localFeedback: bool = False
@@ -182,11 +183,6 @@ class ItemClockAnnouncePacket(WorldSoundEvent):
     type: Literal["item_clock_announce"]
     itemId: str
     sounds: list[str]
-    x: int
-    y: int
-    z: int
-    acousticZoneId: str
-    range: int | None = None
 
 
 class ItemPianoNoteBroadcastPacket(BasePacket):

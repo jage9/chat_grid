@@ -20,24 +20,28 @@ export const effectStageSchema = z.object({
   value: z.number(), amount: z.number(), bypass: z.boolean(),
 });
 
+export const audioPosition = z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() });
+
+const acousticSource = z.object({
+  sourceEnvironmentId: z.string().nullish(), listenerEnvironmentId: z.string().nullish(),
+  id: z.string(),
+  gain: z.number().min(0).max(1),
+  lowpassHz: z.number().min(20).max(20_000),
+  barriers: z.array(z.object({
+    soundTransmission: z.number().min(0).max(1),
+    occlusionLowpassHz: z.number().min(20).max(20_000),
+    strength: z.number().min(0).max(1),
+    phase: z.object({
+      id: z.number().int(), state: z.enum(['opening', 'arriving', 'closing']),
+      elapsedMs: z.number().nonnegative(), durationMs: z.number().positive(),
+    }).nullish(),
+  })),
+});
+
 export const voiceAcousticsSchema = z.object({
   type: z.literal('voice_acoustics'),
   allowedListenerIds: z.array(z.string()),
-  sources: z.array(z.object({
-    sourceEnvironmentId: z.string().nullish(), listenerEnvironmentId: z.string().nullish(),
-    id: z.string(),
-    gain: z.number().min(0).max(1),
-    lowpassHz: z.number().min(20).max(20_000),
-    barriers: z.array(z.object({
-      soundTransmission: z.number().min(0).max(1),
-      occlusionLowpassHz: z.number().min(20).max(20_000),
-      strength: z.number().min(0).max(1),
-      phase: z.object({
-        id: z.number().int(), state: z.enum(['opening', 'arriving', 'closing']),
-        elapsedMs: z.number().nonnegative(), durationMs: z.number().positive(),
-      }).nullish(),
-    })),
-  })),
+  sources: z.array(acousticSource.extend({ position: audioPosition.optional() })),
 });
 
 export type VoiceAcousticSource = z.infer<typeof voiceAcousticsSchema>['sources'][number];
@@ -45,10 +49,10 @@ export type VoiceAcousticSource = z.infer<typeof voiceAcousticsSchema>['sources'
 export const worldAcousticsSchema = z.object({
   type: z.literal('world_acoustics'), reset: z.boolean(),
   listenerContext: z.object({ environmentId: z.string().nullish(),
-    position: z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }).optional(),
+    position: audioPosition.optional(),
   }).optional(),
-  upserts: z.array(voiceAcousticsSchema.shape.sources.element.extend({
-    x: z.number().finite(), y: z.number().finite(), z: z.number().finite(), acousticZoneId: z.string(),
+  upserts: z.array(acousticSource.extend({
+    ...audioPosition.shape, acousticZoneId: z.string(),
   })),
   removedIds: z.array(z.string()),
   preparedIds: z.array(z.string()).nullish(),
@@ -57,6 +61,9 @@ export const worldAcousticsSchema = z.object({
 export type WorldAcousticsMessage = z.infer<typeof worldAcousticsSchema>;
 
 const worldSoundAdmission = {
+  ...audioPosition.shape,
+  acousticZoneId: z.string().min(1),
+  range: z.number().int().positive().optional(),
   sourceEnvironmentId: z.string().nullish(), listenerEnvironmentId: z.string().nullish(),
   playbackId: z.string().min(1).optional(),
   acousticAdmission: z.enum(['accepted', 'denied']).optional(),
@@ -73,11 +80,6 @@ export const itemUseSoundSchema = z.object({
   type: z.literal('item_use_sound'),
   itemId: z.string(),
   sound: z.string(),
-  x: z.number().int(),
-  y: z.number().int(),
-  z: z.number().int(),
-  acousticZoneId: z.string().min(1),
-  range: z.number().int().positive().optional(),
   gain: z.number().nonnegative().optional(),
 });
 
@@ -86,11 +88,6 @@ export const itemClockAnnounceSchema = z.object({
   type: z.literal('item_clock_announce'),
   itemId: z.string(),
   sounds: z.array(z.string()),
-  x: z.number().int(),
-  y: z.number().int(),
-  z: z.number().int(),
-  acousticZoneId: z.string().min(1),
-  range: z.number().int().positive().optional(),
 });
 
 export const itemPianoNoteSchema = z.object({
@@ -117,11 +114,6 @@ export const worldSoundSchema = z.object({
   ...worldSoundAdmission,
   type: z.literal('world_sound'),
   sound: z.string(),
-  x: z.number().int(),
-  y: z.number().int(),
-  z: z.number().int(),
-  acousticZoneId: z.string().min(1),
-  range: z.number().int().positive().optional(),
   doorOrientation: z.enum(['horizontal', 'vertical']).optional(),
   actorId: z.string().optional(), localFeedback: z.boolean().optional(), gain: z.number().nonnegative().optional(),
 });

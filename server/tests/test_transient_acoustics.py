@@ -9,6 +9,7 @@ import pytest
 from app.acoustic_zones import client_position_packet
 from app.models import (
     EffectStage,
+    Incline,
     NamedRegion,
     WorldSoundPacket,
     WorldSoundInterestResultPacket,
@@ -523,7 +524,20 @@ async def test_carried_clock_emits_at_current_position_and_keeps_its_emission_an
     clock.carrierId = carrier.id
     clock.params.update(emitRange=12, emitSound="")
     world.server.item_service.add_item(clock)
+    ramp = Incline(
+        id="ramp",
+        name="Ramp",
+        startX=4,
+        startY=0,
+        startZ=0,
+        direction="east",
+        length=2,
+        stepLengthTenths=5,
+        heightChangeTenths=5,
+    )
+    world.server.incline_service.inclines[ramp.id] = ramp
     carrier.x = 4
+    carrier.incline_id, carrier.incline_progress = ramp.id, 1
     await world.server.delivery.broadcast(client_position_packet(carrier))
 
     async def announce():
@@ -535,8 +549,10 @@ async def test_carried_clock_emits_at_current_position_and_keeps_its_emission_an
     first = await announce()
     assert first.acousticAdmission == "accepted"
     assert len(first.sounds) > 1
-    assert first.x == first.acousticPlan.x == 4
+    assert first.x == first.acousticPlan.x == 4.5
+    assert first.z == first.acousticPlan.z == 0.5
     await interest(world, listener, first.playbackId)
+    carrier.incline_id = carrier.incline_progress = None
     carrier.x = 8
     await world.server.delivery.broadcast(client_position_packet(carrier))
     second = await announce()
@@ -550,7 +566,7 @@ async def test_carried_clock_emits_at_current_position_and_keeps_its_emission_an
     await world.server.delivery.broadcast(client_position_packet(listener))
     delta = world.transport.last_packet_of_type(listener, WorldAcousticsPacket)
     assert [(plan.id, plan.x) for plan in delta.upserts] == [
-        (f"sound:{first.playbackId}", 4)
+        (f"sound:{first.playbackId}", 4.5)
     ]
 
 

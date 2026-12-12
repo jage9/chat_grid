@@ -55,7 +55,7 @@ class RuntimeServices:
     send_item_text: Callable[..., Coroutine[Any, Any, None]]
     get_client_by_id: Callable[[str], ClientConnection | None]
     iter_clients: Callable[[], Iterable[ClientConnection]]
-    get_sound_source: Callable[[WorldItem], tuple[int, int, int, str]]
+    get_sound_source: Callable[[WorldItem], tuple[float, float, float, str]]
     get_emit_range: Callable[[WorldItem], int]
     floor_name: Callable[[int, int, int], str]
     persist_client_position: Callable[[ClientConnection], None]

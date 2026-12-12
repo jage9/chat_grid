@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PeerManager } from '../webrtc/peerManager';
+import { incomingMessageSchema, voiceAcousticsSchema, worldAcousticsSchema } from '../network/protocol';
+import { createSourceRenderer } from './sourceRenderer';
+import { WorldAcousticStore } from './worldAcoustics';
 import { AudioEngine, type SpatialPeerRuntime } from './audioEngine';
 import { createSpatialPanner, resolveSpatialMix, updateSpatialPanner } from './spatial';
 
@@ -53,6 +57,44 @@ it('preloads short samples after audio setup and reuses the decoded buffer for a
   await audio.playSample(step);
   expect(fetchSample).toHaveBeenCalledExactlyOnceWith(step);
   expect(start).toHaveBeenCalledOnce();
+});
+
+it('places a voice above and east of a listener in the same cell and clears each fractional pose on landing', async () => {
+  vi.stubGlobal('window', { AudioContext: FakeAudioContext });
+  const audio = new AudioEngine();
+  audio.setSpatialMode('hrtf');
+  await audio.ensureContext();
+  const cell = { x: 5, y: 10, z: 0, acousticZoneId: 'floor:0' };
+  const manager = new PeerManager(audio, vi.fn(), { isSessionRunning: () => true, requestToken: vi.fn() });
+  const peer = manager.ensurePeer('speaker', cell);
+  Object.assign(peer, createSourceRenderer(audio.context!, audio.context!.destination));
+  const store = new WorldAcousticStore();
+  const listener = { type: 'world_acoustics', reset: false, upserts: [], removedIds: [] };
+  store.apply(worldAcousticsSchema.parse({ ...listener, listenerContext: { position: { x: 5.5, y: 10, z: 0.5 } } }));
+  const source = { id: 'speaker', gain: 1, lowpassHz: 20000, barriers: [] };
+  const sourcePosition = { x: 5.7, y: 10, z: 0.7 };
+  const render = (position?: typeof sourcePosition) => {
+    const packet = voiceAcousticsSchema.parse({ type: 'voice_acoustics', allowedListenerIds: [], sources: [{ ...source, position }] });
+    manager.setVoiceAcoustics(packet.sources, packet.allowedListenerIds);
+    audio.updateSpatialAudio(manager.getPeers(), store.listenerAt(cell));
+    return [peer.panner!.positionX.value, peer.panner!.positionY.value];
+  };
+  expect(render(sourcePosition)).toEqual([expect.closeTo(0.2), expect.closeTo(0.2)]);
+  expect(render()).toEqual([-0.5, -0.5]);
+  store.apply(worldAcousticsSchema.parse({ ...listener, listenerContext: {} }));
+  expect(render()).toEqual([0, 0]);
+  expect(peer.x).toBe(5);
+  expect(cell.x).toBe(5);
+});
+
+it('decodes fractional sound origins without relaxing movement cells', () => {
+  const point = { x: 5.5, y: 10, z: 0.5, acousticZoneId: 'floor:0' };
+  for (const event of [
+    { type: 'world_sound', sound: 'step' },
+    { type: 'item_use_sound', itemId: 'clock', sound: 'tone' },
+    { type: 'item_clock_announce', itemId: 'clock', sounds: ['tone'] },
+  ]) expect(incomingMessageSchema.parse({ ...event, ...point })).toMatchObject(point);
+  expect(incomingMessageSchema.safeParse({ type: 'update_position', id: 'peer', facingDeg: 0, ...point }).success).toBe(false);
 });
 
 describe('tile discovery cues', () => {

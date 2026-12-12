@@ -1,3 +1,4 @@
+import type { SpatialAudioPosition } from './audioEngine';
 import type { WorldAcousticsMessage } from '../network/protocol';
 import { voiceAcousticMix } from './voiceAcoustics';
 import type { AcousticMix } from './acoustics';
@@ -23,6 +24,11 @@ export class WorldAcousticStore {
     for (const identity of message.removedIds) this.entries.delete(identity);
     const receivedAt = this.now();
     for (const source of message.upserts) this.entries.set(source.id, { source, receivedAt });
+  }
+
+  /** Preserve the grid zone while positioning sounds relative to the exact step. */
+  listenerAt(cell: SpatialAudioPosition): SpatialAudioPosition {
+    return this.listenerPosition ? { ...cell, ...this.listenerPosition } : cell;
   }
 
   mix(identity: string): AcousticMix {

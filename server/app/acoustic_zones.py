@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from .acoustics import AcousticPoint
 from .client import ClientConnection
+from .protocol_models.audio import AudioPosition
 from .protocol_models.player import BroadcastPositionPacket
 
 if TYPE_CHECKING:
@@ -28,6 +29,15 @@ def acoustic_point(client: ClientConnection, inclines: InclineService) -> Acoust
     return AcousticPoint(
         *inclines.spatial_position(client), client_acoustic_zone_id(client)
     )
+
+
+def fractional_position(
+    client: ClientConnection, point: AcousticPoint
+) -> AudioPosition | None:
+    """Send an audio pose only when the movement cell loses precision."""
+    if (point.x, point.y, point.z) == (client.x, client.y, client.z):
+        return None
+    return AudioPosition(x=point.x, y=point.y, z=point.z)
 
 
 def client_position_packet(client: ClientConnection) -> BroadcastPositionPacket:

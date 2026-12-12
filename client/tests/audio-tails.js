@@ -17,7 +17,7 @@ function rms(buffer, start, end, channel = 0) {
   return Math.sqrt(energy / (to - from));
 }
 
-async function render({ route, effects, cancel, sibling = false, centered = false, footstep = false, seconds = 2, lateWindow, sourceX = 0, overlap = false }) {
+async function render({ route, effects, cancel, sibling = false, centered = false, footstep = false, repeat = false, seconds = 2, lateWindow, sourceX = 0, overlap = false, cutoff = 20000, tone = false }) {
   const context = new OfflineAudioContext(2, rate * seconds, rate);
   let buffer;
   if (footstep) {
@@ -27,7 +27,7 @@ async function render({ route, effects, cancel, sibling = false, centered = fals
   } else {
     buffer = context.createBuffer(1, rate * .2, rate);
     const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = .5 * Math.sin(2 * Math.PI * 440 * i / rate) * Math.sin(Math.PI * i / data.length) ** 2;
+    for (let i = 0; i < data.length; i++) data[i] = .5 * Math.sin(2 * Math.PI * (tone ? 4000 : 440) * i / rate) * (tone ? 1 : Math.sin(Math.PI * i / data.length) ** 2);
   }
   const quiet = context.createBuffer(1, buffer.length, buffer.sampleRate);
   let world = true;
@@ -39,18 +39,34 @@ async function render({ route, effects, cancel, sibling = false, centered = fals
   const audio = new AudioEngine();
   Object.assign(audio, { audioCtx: context, sfxGainNode: context.destination, worldGainNode: context.destination,
     ensureContext: async () => {}, getSampleBuffer: async url => url === 'quiet' ? quiet : buffer });
+  audio.setSpatialTransmissionResolver(() => ({ gain: 1, lowpassHz: cutoff }));
   const controller = new AbortController();
   let playback;
-  if (centered) await audio.playLocalWorldSample('pulse', 1, {});
-  else playback = await audio.startOwnedSpatialSample('pulse', { ...location, x: sourceX, itemId: 'pulse' }, location, 1, 20, controller.signal);
-  const second = overlap && await audio.startOwnedSpatialSample('pulse', { ...location, itemId: 'second' }, location, 1, 20, new AbortController().signal);
-  if (sibling) await audio.startOwnedSpatialSample('quiet', { ...location, itemId: 'quiet' }, location, 1, 20, new AbortController().signal);
+  if (centered) await audio.playLocalWorldSample('pulse', 1, {}, footstep);
+  else playback = await audio.startOwnedSpatialSample('pulse', { ...location, x: sourceX, itemId: footstep ? undefined : 'pulse' }, () => location, 1, 20, controller.signal);
+  const second = overlap && await audio.startOwnedSpatialSample('pulse', { ...location, itemId: 'second' }, () => location, 1, 20, new AbortController().signal);
+  if (sibling) await audio.startOwnedSpatialSample('quiet', { ...location, itemId: 'quiet' }, () => location, 1, 20, new AbortController().signal);
+  // An immediate update must not replace a fresh step's short attack with the movement fade.
+  if (footstep && !centered) audio.updateSpatialSamples(location);
   const pausedAt = buffer.duration + .05;
   const pause = context.suspend(pausedAt);
   const rendering = context.startRendering();
   await pause;
   await new Promise(resolve => setTimeout(resolve, 0));
   const liveAfterInput = sourceRegistry(context).sources.size;
+  let repeatAt, reused;
+  if (repeat) {
+    // Let the idle route fade for 100 ms of audio time, before its wall-clock retirement.
+    const next = context.suspend(context.currentTime + .1);
+    await context.resume();
+    await next;
+    const pool = environmentBusPool(context);
+    const idle = pool.size;
+    repeatAt = context.currentTime;
+    await audio.playLocalWorldSample('pulse', 1, {}, true);
+    // A fresh output destination would need a second listener bus.
+    reused = idle === 1 && pool.size === 1;
+  }
   if (cancel === 'abort') controller.abort();
   if (cancel === 'owner') sourceRegistry(context).releaseOwner('pulse');
   if (cancel === 'disconnect') audio.cleanupLocalWorldAudio();
@@ -61,7 +77,7 @@ async function render({ route, effects, cancel, sibling = false, centered = fals
   }
   await context.resume();
   const rendered = await rendering;
-  if (footstep) audition = rendered;
+  if (footstep && route === 'source') audition = rendered;
   if (!sibling && !centered) await playback.finished;
   if (second) await second.finished;
   const resourcesAfterRetirement = sourceRegistry(context).sources.size;
@@ -69,7 +85,9 @@ async function render({ route, effects, cancel, sibling = false, centered = fals
   // release silent siblings/centered test owners without waiting on wall timers.
   for (const owner of new Set([...sourceRegistry(context).sources.values()].map(source => source.ownerId))) sourceRegistry(context).releaseOwner(owner);
   environmentBusPool(context).dispose();
-  return { duration: buffer.duration, liveAfterInput, early: rms(rendered, .05, Math.min(.18, buffer.duration)),
+  return { reused, repeatAttack: repeat && rms(rendered, repeatAt, repeatAt + .03),
+    attack: rms(rendered, 0, .03), input: rms(buffer, 0, .03),
+    duration: buffer.duration, liveAfterInput, early: rms(rendered, .05, Math.min(.18, buffer.duration)),
     left: rms(rendered, .05, .18, 0), right: rms(rendered, .05, .18, 1),
     late: rms(rendered, ...(lateWindow ?? [
       effects[0]?.effect === 'delay' ? (route === 'both' ? 1.01 : .51) : buffer.duration + .08,
@@ -98,6 +116,21 @@ export async function runAudioTailChecks() {
   }
   const serial = await render({ route: 'both', effects: [stage('delay', 50)] });
   results.push({ case: 'serial source and listener delay', passed: serial.late > .00001 && serial.early < .000001, ...serial });
+  const local = await render({ effects: [], footstep: true, centered: true });
+  const remote = await render({ effects: [], footstep: true });
+  const repeatStep = () => render({ route: 'listener', effects: [stage('low_pass', 10)], footstep: true, centered: true, repeat: true });
+  let repeated = await repeatStep();
+  if (!repeated.reused) repeated = await repeatStep();
+  results.push({ case: 'local, nearby and repeated footsteps preserve the first 30 ms',
+    passed: local.input > 0 && local.attack > local.input * .6 && Math.abs(local.attack / remote.attack - 1) < .01
+      && repeated.reused && repeated.liveAfterInput === 0 && repeated.attack > 0 && Math.abs(repeated.repeatAttack / repeated.attack - 1) < .01,
+    reused: repeated.reused, first: repeated.attack, second: repeated.repeatAttack,
+    local: local.attack, remote: remote.attack, input: local.input });
+  const open = await render({ effects: [], tone: true });
+  const blocked = await render({ effects: [], tone: true, cutoff: 800 });
+  results.push({ case: 'a 4 kHz tone starts behind the barrier',
+    passed: open.attack > 0 && blocked.attack > 0 && blocked.attack < open.attack * .06,
+    open: open.attack, blocked: blocked.attack });
   const step = await render({ route: 'source', effects: [stage('delay', 50)], footstep: true });
   results.push({ case: 'bundled footstep delayed', passed: step.late > .00001 && step.early < .000001, ...step });
   for (const [effect, route, seconds, lateWindow] of [

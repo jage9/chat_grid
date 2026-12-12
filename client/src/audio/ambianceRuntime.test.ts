@@ -1,3 +1,4 @@
+import { WorldAcousticStore } from './worldAcoustics';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AudioEngine, SpatialAudioPosition } from './audioEngine';
 import {
@@ -223,7 +224,10 @@ describe('AmbianceRuntime', () => {
     const acoustic = vi.fn(() => ({ gain: 1, lowpassHz: 20_000 }));
     const runtime = new AmbianceRuntime(makeAudio(context), acoustic);
     runtime.setTypes([{ id: 'water', title: 'Water', url: '/sounds/water.ogg' }]);
-    runtime.update([region()], listener({ z: 1 }), true, null, { x: 2.5, y: 3, z: 0.5 });
+    const store = new WorldAcousticStore();
+    store.apply({ type: 'world_acoustics', reset: false, upserts: [], removedIds: [],
+      listenerContext: { position: { x: 2.5, y: 3, z: 0.5 } } });
+    runtime.update([region()], store.listenerAt(listener({ z: 1 })), true);
     expect(acoustic).toHaveBeenLastCalledWith(expect.objectContaining({ x: 2.5, z: 0 }), expect.objectContaining({ x: 2.5, z: 0.5 }));
     expect((context.gains[0] as unknown as { gain: FakeParam }).gain.value).toBeCloseTo(0.3828125);
     runtime.cleanup();

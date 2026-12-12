@@ -220,10 +220,20 @@ it.each([readouts.crossElevationItems[0], { id: 'radio', x: 0, y: 0, z: 0, descr
     const playLocateToneAt = vi.fn();
     const handler = createOnMessageHandler({ ...deps, playLocateToneAt, updateStatus, audioUiCancel });
     await handler(incomingMessageSchema.parse({ type: 'locate_result', kind: 'item', target: { id, x, y, z, description } }));
-    expect(playLocateToneAt).toHaveBeenCalledWith(x, y, z);
+    expect(playLocateToneAt).toHaveBeenCalledWith(expect.objectContaining({ x, y, z }));
     expect(updateStatus).toHaveBeenCalledWith(description);
     expect(audioUiCancel).not.toHaveBeenCalled();
   });
+
+it('locates a user on the precise step while keeping the grid description', async () => {
+  const playLocateToneAt = vi.fn();
+  const { handler, updateStatus } = setupRemoteMovement({ playLocateToneAt });
+  await handler(incomingMessageSchema.parse({ type: 'locate_result', kind: 'user', target: {
+    id: 'walker', x: 5, y: 10, z: 0, position: { x: 5.5, y: 10, z: 0.5 }, description: 'Walker, uphill',
+  } }));
+  expect(playLocateToneAt).toHaveBeenCalledExactlyOnceWith({ x: 5.5, y: 10, z: 0.5 });
+  expect(updateStatus).toHaveBeenCalledWith('Walker, uphill');
+});
 
 it('leaves gameplay and world state untouched by version preflight', async () => {
   const { handler, state } = setupRemoteMovement();
@@ -894,15 +904,18 @@ it('lets the registered piano claim its use feedback before the generic locate c
 it('plays the locate cue on use only when the item has no use sound of its own', async () => {
   const playLocateToneAt = vi.fn();
   const { handler, state } = setupRemoteMovement({ playLocateToneAt });
-  const widget = (id: string, useSound: string) => state.world.upsert('items', {
+  const widget = (id: string, useSound: string, carrierId?: string) => state.world.upsert('items', {
     id, type: 'widget', title: id, x: 2, y: 3, z: 0,
     createdBy: 'self', updatedBy: 'self', createdAt: 1, updatedAt: 1, version: 1,
-    capabilities: [], occupiedOffsets: [{ x: 0, y: 0 }], params: { useSound },
+    capabilities: [], occupiedOffsets: [{ x: 0, y: 0 }], params: { useSound }, carrierId,
   });
   widget('coin', 'sounds/coin.ogg');
   widget('plain', '');
   await handler({ type: 'item_action_result', itemId: 'coin', action: 'use', ok: true, message: '' });
   expect(playLocateToneAt).not.toHaveBeenCalled();
   await handler({ type: 'item_action_result', itemId: 'plain', action: 'use', ok: true, message: '' });
-  expect(playLocateToneAt).toHaveBeenCalledExactlyOnceWith(2, 3, 0);
+  expect(playLocateToneAt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ x: 2, y: 3, z: 0 }));
+  widget('held', '', 'self');
+  await handler({ type: 'item_action_result', itemId: 'held', action: 'use', ok: true, message: '' });
+  expect(playLocateToneAt).toHaveBeenLastCalledWith('self');
 });

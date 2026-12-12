@@ -40,10 +40,12 @@ export class EnvironmentBusPool {
       }
     }
     const owned = bus;
-    clearTimeout(owned.retire);
-    owned.retire = undefined;
-    owned.output.gain.cancelScheduledValues(this.context.currentTime);
-    owned.output.gain.setTargetAtTime(1, this.context.currentTime, 0.02);
+    if (owned.retire !== undefined) {
+      clearTimeout(owned.retire);
+      owned.retire = undefined;
+      owned.output.gain.cancelScheduledValues(this.context.currentTime);
+      owned.output.gain.setValueAtTime(1, this.context.currentTime);
+    }
     owned.refs++;
     let released = false;
     return {

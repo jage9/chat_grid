@@ -1,4 +1,4 @@
-import type { VoiceAcousticSource } from '../network/protocol';
+import type { VoiceAcousticSource, WorldAcousticsMessage } from '../network/protocol';
 import { acousticBarrierMix, type AcousticMix } from './acoustics';
 
 /** Interpolate only the barrier curves projected by the grid for this listener. */
@@ -13,5 +13,10 @@ export function voiceAcousticMix(source: VoiceAcousticSource, sinceReceivedMs: n
     gain *= mix.gain;
     lowpassHz = Math.min(lowpassHz, mix.lowpassHz);
   }
-  return { gain, lowpassHz };
+  return { gain, lowpassHz, position: sourcePosition(source) };
+}
+
+// World anchors always supply a point. Voices need an override only on an incline.
+function sourcePosition(source: VoiceAcousticSource | WorldAcousticsMessage['upserts'][number]) {
+  return 'x' in source ? source : source.position;
 }

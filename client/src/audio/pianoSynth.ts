@@ -242,12 +242,13 @@ export class PianoSynth {
       if (!source) {
         return { mix: null, acoustic };
       }
-      dx = source.x - listener.x;
-      dy = source.y - listener.y;
-      dz = source.z - listener.z;
       if (spatial.useTransmission !== false && resolveTransmission) {
         acoustic = normalizeAcousticMix(resolveTransmission(source, listener));
       }
+      const position = spatial.localFeedback ? source : acoustic.position ?? source;
+      dx = position.x - listener.x;
+      dy = position.y - listener.y;
+      dz = position.z - listener.z;
     }
 
     return {

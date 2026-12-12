@@ -14,7 +14,9 @@ export function resolveWorldItemSourcePosition(
   listenerZ: number,
   listenerX?: number,
   listenerY?: number,
+  anchor?: WorldItemSourcePosition,
 ): WorldItemSourcePosition {
+  if (item.carrierId && anchor) return anchor;
   const position = hasItemBounds(item) && listenerX !== undefined && listenerY !== undefined
     ? getNearestItemPosition(item, listenerX, listenerY)
     : { x: item.x, y: item.y };

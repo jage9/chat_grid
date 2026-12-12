@@ -372,11 +372,12 @@ export class PianoController {
       acousticAnchorId: itemAudioId(item.id, 'instrument'),
     };
     const acoustic = this.deps.audio.resolveSpatialTransmission(initial, listener);
+    const position = acoustic.position ?? initial;
     return {
       ownerId: item.id,
-      x: initial.x - listener.x,
-      y: initial.y - listener.y,
-      z: initial.z - listener.z,
+      x: position.x - listener.x,
+      y: position.y - listener.y,
+      z: position.z - listener.z,
       range: Math.max(1, Math.round(note.emitRange)),
       acousticGain: acoustic.gain,
       occlusionLowpassHz: acoustic.lowpassHz,
