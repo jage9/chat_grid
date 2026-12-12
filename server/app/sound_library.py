@@ -369,7 +369,7 @@ class SoundLibrary:
         if entry is None:
             if not eligible:
                 raise SoundSourceError("Choose a recording from the sound library.")
-            chosen = random.choice(eligible)  # nosec B311
+            chosen = eligible[0] if len(eligible) == 1 else random.choice(eligible)  # nosec B311
         else:
             match = next(
                 (candidate for candidate in eligible if candidate == entry),
