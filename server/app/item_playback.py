@@ -20,6 +20,7 @@ class EmitterTimeline:
     """One enabled ordinary emitter's grid-owned recording playhead."""
 
     source: str
+    url: str
     started_at: int
     sequence: int
     active: bool
@@ -90,10 +91,7 @@ class ItemPlayback:
         """
 
         reference = emit_reference(item)
-        if selected is not None and selected.kind == "playlist":
-            self._emitter_timelines.pop(item.id, None)
-            return selected
-        if selected is not None and selected.kind == "stream":
+        if selected is not None and selected.kind != "recording":
             self._emitter_timelines.pop(item.id, None)
             return selected
 
@@ -104,9 +102,10 @@ class ItemPlayback:
 
         state = self._emitter_timelines.get(item.id)
         enabled = item.params.get("enabled") is not False
-        if state is None or state.source != reference:
+        if state is None or state.source != reference or state.url != url:
             state = EmitterTimeline(
                 source=reference,
+                url=url,
                 started_at=now,
                 sequence=next(self._sequences),
                 active=enabled,
@@ -140,7 +139,12 @@ class ItemPlayback:
             if reference.startswith("sound:")
             else None
         )
-        if resource is None or resource.kind != "playlist" or not resource.entries:
+        entries = (
+            self.library.playlist_entries(resource)
+            if resource and resource.kind == "playlist"
+            else []
+        )
+        if resource is None or not entries:
             self._states.pop(item.id, None)
             if resource is not None and resource.kind != "playlist":
                 return ItemSoundPlayback(
@@ -159,12 +163,13 @@ class ItemPlayback:
         if (
             state is None
             or state.resource_id != resource.id
-            or state.entries != resource.entries
+            or state.entries != entries
         ):
             state = Playlist(
                 resource_id=resource.id,
-                entries=resource.entries,
-                order=list(range(len(resource.entries))),
+                entries=entries,
+                order=list(range(len(entries))),
+                repeat="off" if item.type == "radio_station" else "all",
                 started_at=now,
                 sequence=next(self._sequences),
                 action_revision=next(self._sequences),
@@ -174,7 +179,10 @@ class ItemPlayback:
         elif state.active != enabled:
             state.active = enabled
             self._restart(state, now)
-        entry = resource.entries[state.index]
+        entry = entries[state.index]
+        gain = self.library.gain(reference)
+        if entry.gain is not None:
+            gain = (1 if gain is None else gain) * entry.gain
         return ItemSoundPlayback(
             kind="playlist",
             url=entry.url if enabled and not state.finished else None,
@@ -186,7 +194,7 @@ class ItemPlayback:
             duration=state.verified_durations.get(state.index, entry.duration),
             repeat=state.repeat,
             shuffle=state.shuffle,
-            gain=self.library.gain(reference),
+            gain=gain,
         )
 
     def operate(

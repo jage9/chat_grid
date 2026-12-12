@@ -765,3 +765,89 @@ async def test_library_volume_scales_every_play_of_the_sound(make_world, tmp_pat
     assert gains == [0.4, 0.2]
     playback = world.server.item_runtime.playback.source(item, 0)
     assert playback is not None and playback.gain == 0.4
+
+
+async def test_compose_playlist_with_either_grant_and_recheck_stale_editor(
+    make_world, tmp_path
+):
+    from app.sound_library import SoundResource
+    from app.sound_library_actions import used_resources
+
+    world = make_world(state_file=tmp_path / "items.json")
+    editor = world.join("Editor", permissions={UPLOAD_PERMISSION})
+    manager = world.join("Manager", permissions={LINK_PERMISSION})
+    library = world.server.sound_library
+    file_id = (await upload(world, editor, audio_bytes())).soundId
+    library.resources["bell"] = SoundResource(
+        id="bell",
+        name="Bell",
+        kind="recording",
+        source="link",
+        url="https://example.org/bell.mp3",
+        duration=2,
+        volume=50,
+    )
+
+    async def act(actor, view, key, value=None):
+        action = (
+            view.submit
+            if key == "submit"
+            else next(row.action for row in view.rows if row.id == key)
+        )
+        return await _packet(
+            world, actor, "context", interaction=action.model_dump(), value=value
+        )
+
+    listing = await _packet(world, editor, "list")
+    new = next(row for row in listing.actions if row.id == "playlist")
+    opened = await _packet(
+        world, editor, "context", interaction=new.executor.action.model_dump()
+    )
+    draft = await act(editor, opened.view, "submit", "Chimes")
+    for key in (file_id, "bell"):
+        choices = await act(editor, draft.view, "add")
+        draft = await act(editor, choices.view, key)
+    menu = await act(editor, draft.view, "entry:1")
+    draft = await act(editor, menu.view, "up")
+    assert not any(s.kind == "playlist" for s in library.resources.values())
+    saved = await act(editor, draft.view, "save")
+    assert saved.ok, saved.message
+    identifier = saved.soundId
+    assert library.find(identifier).members == ["bell", file_id]
+    assert used_resources(world.server)[file_id]
+    snapshot = library.dump_state()
+    library.restore_state(snapshot)
+    entries = library.playlist_entries(library.find(identifier))
+    assert entries[0].title == "Bell" and entries[0].gain == 0.5
+    assert entries[1].url == library.resolve("sound:" + file_id)
+    assert not (await act(editor, draft.view, "save")).ok
+    review = await open_sound_action(world, manager, identifier, "playlist")
+    assert review.view.rows[0].label.endswith("Bell")
+    menu = await act(manager, review.view, "entry:0")
+    changed = await act(manager, menu.view, "remove")
+    await request(world, editor, "rename", soundId=identifier, name="New name")
+    assert not (await act(manager, changed.view, "save")).ok
+    assert library.find(identifier).members == ["bell", file_id]
+    edit = await open_sound_action(world, manager, identifier, "playlist")
+    manager.permissions.clear()
+    assert not (await act(manager, edit.view, "save")).ok
+    assert not (
+        await _packet(world, manager, "context", interaction={"id": "playlist"})
+    ).ok
+    assert library.dump_state()[-1]["name"] == "New name"
+    listing = await _packet(world, editor, "list")
+    assert "remove" not in {row.id for row in listing.resourceActions[file_id]}
+    replaced = await request(
+        world, editor, "replace_all", soundId=file_id, replacementId="builtin-roll"
+    )
+    assert replaced.ok and "1 sound assignment" in replaced.message
+    assert library.find(identifier).members == ["bell", "builtin-roll"]
+    assert (await request(world, editor, "remove", soundId=file_id)).ok
+    library.restore_state(snapshot)
+    assert any(
+        "Chimes" in issue and "uploaded recording" in issue
+        for issue in _world_issues(world.server)
+    )
+    assert [
+        entry.title for entry in library.playlist_entries(library.find(identifier))
+    ] == ["Bell"]

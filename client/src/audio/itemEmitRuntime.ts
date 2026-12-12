@@ -27,6 +27,7 @@ type EmitOutput = {
   element: HTMLAudioElement;
   onEnded: () => void;
   onPlaying?: () => void;
+  onMetadata?: () => void;
   releasePlayhead: () => void;
   effectInput: GainNode;
   effectRuntime: EffectRuntime | null;
@@ -139,6 +140,7 @@ export class ItemEmitRuntime {
       }
       output.element.removeEventListener('ended', output.onEnded);
       if (output.onPlaying) output.element.removeEventListener('playing', output.onPlaying);
+      if (output.onMetadata) output.element.removeEventListener('loadedmetadata', output.onMetadata);
       output.releasePlayhead();
       output.adapter.dispose();
       disconnectSourceEffects(output);
@@ -320,6 +322,7 @@ export class ItemEmitRuntime {
           output.timelineSync(output.timelineRate, output.timelineInitialDelay, output.timelineLoopDelay);
         } else {
           output.timelineReady = false;
+          output.onMetadata = align;
           element.addEventListener('loadedmetadata', align, { once: true });
         }
       }

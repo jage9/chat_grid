@@ -290,6 +290,7 @@ class RadioRuntime:
                 and selected.kind == "playlist"
                 and selected.entryKind == "recording"
                 and selected.url
+                and selected.url.startswith(("http://", "https://"))
                 and selected.sequence is not None
                 and self._confirmed_recordings.get(item.id) != selected.sequence
             ):

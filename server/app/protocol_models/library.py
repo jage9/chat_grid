@@ -52,7 +52,7 @@ class SoundLibraryRequest(BasePacket):
 class SoundLibraryAction(ContextActionDescriptor):
     """A context action grouped into the local Sound or Link picker list."""
 
-    source: Literal["sound", "link"] | None = None
+    source: Literal["sound", "link", "playlist"] | None = None
 
 
 class SoundLibraryResult(BasePacket):

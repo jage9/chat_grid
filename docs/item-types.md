@@ -128,7 +128,7 @@ The grid chooses inspection rows, editable fields and available actions for each
 
 ## Shared emitted sound controls
 
-Items with sound playback use the **Emitted sound** field. Signs and whiteboards have no emitter. The clock retains its ticking sound by default, and the Teleporter preset emits `/sounds/whirr.ogg`. Other eligible items start with no emitted sound. Choose **No sound** to disable the emitter.
+Items with sound playback use the **Emitted sound** field. Ordinary emitters loop the entire playlist while enabled. Each emitter keeps its own position even when several use the same list. Signs and whiteboards have no emitter. The clock retains its ticking sound by default, and the Teleporter preset emits `/sounds/whirr.ogg`. Other eligible items start with no emitted sound. Choose **No sound** to disable the emitter.
 
 Emitted sound appears first in the audio settings, followed by its volume, range, speed/pitch, tempo, delays, effect, and direction settings.
 

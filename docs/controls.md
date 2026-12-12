@@ -328,6 +328,8 @@ The grid offers **Delete sound** for an unused resource you can edit. The confir
 
 ### Item actions
 
+In **World Builder → Sounds → Playlists**, choose **New playlist** or open an existing list and choose **Edit playlist**. Shift+Enter previews the selected entry privately. Enter offers move and removal actions. Choose **Save playlist** to publish changes.
+
 For a radio playing a playlist, choose **Next station or track**, **Previous station or track**, **Repeat**, or **Shuffle** from Item actions. These choices affect the shared radio. Background playback failures are logged silently in the browser console. **Retry audio** appears in Item actions when you can retry on this device.
 
 Right-click an item on the map to open its actions. In the item list (Shift+I), press Applications or Shift+F10, or use Commands on touch. The menu shows the actions you have permission to use on the selected item. **Edit item**, **Transfer ownership**, and **Duplicate here** work from any square when the item is on the ground or you are holding it. Select a recipient and confirm to transfer ownership. The recipient list opens on its first name, and **Loading users** is spoken only if the list takes more than half a second. **Duplicate here** creates an independent copy you own on your current square. Choose **Pick up item** while standing on a carryable item and **Drop item** while holding it. To **Delete item**, stand on the item or hold it, then confirm.
