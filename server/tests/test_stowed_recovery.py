@@ -816,9 +816,14 @@ async def test_first_chat_after_recovery_survives_cleanup_of_both_held_items(
 ):
     admin = administrator(world)
     keeper = await enter(world, "keeper", register=True)
-    resume = asyncio.Event()
+    entered, resume = asyncio.Event(), asyncio.Event()
     runtime = world.server.item_runtime
-    monkeypatch.setattr(runtime.rules, "sleep", lambda seconds: resume.wait())
+
+    async def pause(_seconds):
+        entered.set()
+        await resume.wait()
+
+    monkeypatch.setattr(runtime.rules, "sleep", pause)
     wait = {"kind": "wait", "args": {"seconds": 1}}
     first = place(world, admin, rules=[rule([wait])])
     echo = heard("grid", rule_id="echo", line="heard")
@@ -836,6 +841,7 @@ async def test_first_chat_after_recovery_survives_cleanup_of_both_held_items(
             packet(world, keeper, type="item_use", itemId=first.id),
             "the first item's use to start its Wait",
         )
+        await expect_completion(entered.wait(), "the first item's rule to reach Wait")
         # Queue the placement and chat for the very first yield of disconnect.
         steps = [
             asyncio.create_task(world.server._disconnect_client(keeper)),
@@ -894,9 +900,12 @@ async def test_disconnect_preserves_a_recovered_items_new_firing_and_cooldown(
     monkeypatch.setattr(runtime.rules, "sleep", pause)
     work: list[asyncio.Future] = []
     try:
+        # pause() holds a cancelled firing until finally, so shield this step too.
+        work.append(
+            asyncio.create_task(packet(world, keeper, type="item_use", itemId=item.id))
+        )
         await expect_completion(
-            packet(world, keeper, type="item_use", itemId=item.id),
-            "the holder's use to start its rule",
+            asyncio.shield(work[-1]), "the holder's use to start its rule"
         )
         await expect_completion(waiting.wait(), "the holder's rule to reach Wait")
         waiting.clear()
