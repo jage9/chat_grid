@@ -209,7 +209,82 @@ async def test_emitters_share_one_clock_without_radio_and_release_deleted_playhe
         await asyncio.wait_for(waits.get(), 2)
         assert runtime.sound_playback(items[1]).entryName == "Entry 1"
     finally:
-        await runtime.dispose()
+        await runtime.shutdown()
+
+
+def test_ordinary_emitter_projects_one_grid_timeline_for_all_listeners(
+    world, monkeypatch
+):
+    server = world.server
+    now = 10_000
+    monkeypatch.setattr(server.item_service, "now_ms", lambda: now)
+    item = server.item_service.default_item(world.join("Builder"), "widget")
+    item.params.update(emitSound="/sounds/clock.ogg", enabled=True)
+    server.item_service.add_item(item)
+
+    first_listener = server.item_runtime.sound_playback(item)
+    assert first_listener is not None
+    assert first_listener.kind == "recording"
+    assert first_listener.url == "/sounds/clock.ogg"
+    assert first_listener.sequence is not None
+    assert first_listener.elapsedMs == 0
+
+    now += 12_000
+    second_listener = server.item_runtime.sound_playback(item)
+    assert second_listener is not None
+    assert second_listener.sequence == first_listener.sequence
+    assert second_listener.elapsedMs == 12_000
+
+    item.params["emitVolume"] = 40
+    item.params["emitSoundSpeed"] = 75
+    preserved = server.item_runtime.sound_playback(item)
+    assert preserved is not None
+    assert preserved.sequence == first_listener.sequence
+    assert preserved.elapsedMs == 12_000
+
+    item.params["emitSound"] = "sound:builtin-clock"
+    replaced = server.item_runtime.sound_playback(item)
+    assert replaced is not None
+    assert replaced.url == "/sounds/clock.ogg"
+    assert replaced.sequence != first_listener.sequence
+    assert replaced.elapsedMs == 0
+
+    item.params["enabled"] = False
+    disabled = server.item_runtime.sound_playback(item)
+    assert disabled is not None and disabled.sequence != replaced.sequence
+    item.params["enabled"] = True
+    enabled = server.item_runtime.sound_playback(item)
+    assert enabled is not None and enabled.sequence != disabled.sequence
+    assert enabled.elapsedMs == 0
+
+    now += 5000
+    resource = server.item_runtime.playback.library.find("builtin-clock")
+    monkeypatch.setattr(resource, "url", "/sounds/roll.ogg")
+    updated = server.item_runtime.sound_playback(item)
+    assert updated.url == "/sounds/roll.ogg"
+    assert updated.sequence != enabled.sequence and updated.elapsedMs == 0
+
+
+@pytest.mark.asyncio
+async def test_ordinary_emitter_clock_adds_no_periodic_broadcasts(world, monkeypatch):
+    server = world.server
+    runtime = server.item_runtime.playback
+    builder = world.join("Builder")
+    listener = world.join("Listener")
+    item = server.item_service.default_item(builder, "widget")
+    item.params["emitSound"] = "/sounds/clock.ogg"
+    server.item_service.add_item(item)
+    server.item_runtime.sound_playback(item)
+
+    before = sum(
+        len(world.transport.packets_to(client)) for client in (builder, listener)
+    )
+    monkeypatch.setattr(server.item_service, "now_ms", lambda: 20_000)
+    await runtime.tick()
+    after = sum(
+        len(world.transport.packets_to(client)) for client in (builder, listener)
+    )
+    assert after == before
 
 
 def test_disabling_shuffle_preserves_previously_selected_entries(world, monkeypatch):
@@ -329,3 +404,60 @@ async def test_radio_source_picker_retires_direct_url_writes(world):
     result = await set_source("emitSound", reference)
     assert result.ok
     assert result.acceptedField["displayValue"] == "Station list"
+
+
+def test_ordinary_emitter_wraps_playlist_independently_of_radio(world):
+    actor = world.join("Builder")
+    reference = playlist(world, finite=True)
+    playback = world.server.item_runtime.playback
+    for kind in ("widget", "radio_station"):
+        item = world.server.item_service.default_item(actor, kind)
+        item.params["emitSound"] = reference
+        assert playback.source(item, 0).entryName == "Entry 1"
+        for now in (100, 200, 300):
+            source = playback.source(item, now)
+            assert playback.verify_duration(item, source.sequence, 0.1, now)
+            assert playback.advance_if_due(item, now)
+        current = playback.source(item, 300)
+        if kind == "widget":
+            assert current.entryName == "Entry 1" and current.url
+            item.params["enabled"] = False
+            assert not playback.source(item, 400).url
+        else:
+            assert not current.url
+
+
+async def test_wall_playlist_resolves_one_recording_for_walker_and_listener(make_world):
+    from app.models import WorldSoundPacket
+
+    world = make_world(
+        structure_presets={
+            "wall": {
+                "title": "Wall",
+                "movementBlocked": True,
+                "soundTransmission": 0.5,
+                "height": 40,
+                "contactSound": "/sounds/wall.ogg",
+            }
+        }
+    )
+    walker = world.join("Walker", x=5, y=5)
+    listener = world.join("Listener", x=6, y=5)
+    wall = world.server.structure_service.add_wall(
+        walker, preset_id="wall", direction="east"
+    )
+    reference = playlist(world, finite=True)
+    wall.contactSound = reference
+    source = world.server.sound_library.find(reference[6:])
+    source.volume = 50
+    source.entries[0].kind = "stream"
+    await world.server._handle_message(
+        walker, json.dumps({"type": "move", "dx": 1, "dy": 0})
+    )
+    heard = [
+        world.transport.last_packet_of_type(actor, WorldSoundPacket)
+        for actor in (walker, listener)
+    ]
+    assert heard[0].sound == heard[1].sound
+    assert heard[0].sound in {entry.url for entry in source.entries[1:]}
+    assert all(packet.gain == 0.5 for packet in heard)

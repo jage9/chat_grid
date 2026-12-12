@@ -142,6 +142,8 @@ While connected to the grid, the client's 10-second heartbeat refreshes its serv
 
 Radio metadata polling is limited to stations near a listener, deduplicated by stream URL, and uses bounded concurrent fetches. A failed standalone station fetch preserves the last known title. The grid can advance a playlist after confirming a source failure. Requesting now-playing triggers one immediate fetch when no metadata has been collected yet.
 
+Library playlists store ordered member IDs in checkpoints. The grid resolves recordings and streams from the current catalog, applies each member's volume together with the list volume and skips unavailable entries. A builder's draft stays on the connection until saved or replaced. The grid rechecks current permissions, the original list and its members on save. Ordinary emitters wrap at the last entry while enabled. Radios use their own repeat mode.
+
 The grid projects each playlist's current entry, elapsed time, repeat mode, and shuffle state on its item snapshot. The item action list offers the current playback controls. The apply handler checks the operator's present permission, proximity, and action revision. All playback-capable packages share one 250 ms grid clock. An emitter's finite playlist advances even when the radio package is absent or no listeners are connected. The clock uses a declared or server-measured recording duration. When neither is available, the current selection remains available for manual Next or Previous. Clients seek to the projected finite playhead when entering range and after buffering. A browser playback failure can be retried locally.
 
 One-shot assignments on **Use sound** and **Play sound** can target a recording or a playlist. The grid filters out streams and unavailable playlist members, reports the usable recording count in the picker, and rechecks eligibility when the assignment is saved and when it plays. Random is the default; Sequential wraps in list order, and Shuffle plays every eligible entry once per round. The grid tracks each item field and rule action independently, chooses one entry per event, and broadcasts the resolved recording URL and combined library, member, and action gain to nearby listeners. Playlist edits change the eligible-entry fingerprint and restart that consumer's sequence. Private previews do not advance it; radio and emitter playheads remain independent.
@@ -312,6 +314,18 @@ retains peers and omitted platforms, while a new welcome clears omitted old-grid
 records. Restore cleanup runs against the previous world before the replacement.
 Item playback receipt timestamps are installed at ingestion and survive local
 presentation updates, including interpolated car height.
+
+Ordinary recording emitters receive a grid-owned sequence and elapsed time on
+their item projection. The clock restarts when the emitter is enabled or its
+source changes; movement, carrying, volume, speed and tempo edits preserve the
+sequence. Listeners use packet receipt age and loaded media duration to seek into
+the current loop or wait out its remaining gap. A speed or timing edit
+reinterprets the current grid elapsed time using the accepted setting. Seeking
+happens on metadata load, playback resume, or a timing edit, not every audio
+frame. The grid does not send periodic playhead packets or maintain listener
+timers. Playlist advancement keeps its existing clock, and radio stations do not
+use ordinary emitter synchronization. Streams and media without usable duration
+remain best effort.
 
 `PlayerState` owns the accepted local identity, pose and occupied elevator. A
 position packet commits its complete pose in one operation and returns position,

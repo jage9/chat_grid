@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { login, pressUntil, status, test, watch } from './grid';
+import { login, makePlaylist, pressUntil, status, test, watch } from './grid';
 import { soundLibraryResultSchema } from '../src/network/soundLibraryProtocol';
 
 test('uploads, renames and confirms removal through the grid-authored Sound Library menu', async ({ page }) => {
@@ -82,5 +82,21 @@ test('submits a linked source type offered by the grid after the local name and 
   const submitted = app.sent('sound_library').filter(packet => packet.action === 'context').at(-1)!;
   expect(submitted).not.toHaveProperty('kind');
   await expect(status(page)).toContainText('Sound links must point to a public server.');
+  expect(app.errors).toEqual([]);
+});
+
+test('builds a reusable playlist and reopens its saved order', async ({ page }) => {
+  const app = await watch(page);
+  await login(page, 'helper');
+  const press = (key: string) => page.keyboard.press(key);
+  const hear = (text: string) => expect(status(page)).toContainText(text);
+  await makePlaylist(page, 'Chimes');
+  await press('Enter');
+  await hear('Chimes. Preview or stop');
+  await pressUntil(page, 'e', 'Edit playlist');
+  await press('Enter');
+  await hear('Chimes. 1. Dice roll');
+  await press('ArrowDown');
+  await hear('2. Clock tick');
   expect(app.errors).toEqual([]);
 });

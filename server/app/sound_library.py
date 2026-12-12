@@ -13,6 +13,7 @@ import logging
 import os
 from pathlib import Path, PurePath
 import re
+import random
 import secrets
 import time
 from typing import TYPE_CHECKING, Literal
@@ -29,6 +30,7 @@ from .protocol_models.library import (
 
 from .sound_sources import (
     MAX_PLAYLIST_BYTES,
+    MAX_PLAYLIST_ENTRIES,
     MAX_URL_LENGTH,
     PlaylistEntry,
     SoundKind,
@@ -81,7 +83,10 @@ class SoundResource(BaseModel):
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,95}$")
     name: str = Field(min_length=1, max_length=MAX_SOUND_NAME_LENGTH)
-    source: Literal["builtin", "link", "upload"]
+    source: Literal["builtin", "link", "upload", "playlist"]
+    members: list[str] | None = Field(
+        default=None, min_length=1, max_length=MAX_PLAYLIST_ENTRIES
+    )
     kind: SoundKind
     url: str | None = Field(default=None, max_length=MAX_URL_LENGTH)
     entries: list[PlaylistEntry] | None = None
@@ -146,6 +151,7 @@ class SoundLibrary:
                 url=url,
             )
         self.resources: dict[str, SoundResource] = {}
+        self._resolved: dict[str, list[PlaylistEntry]] = {}
         self._uploads: dict[str, _Upload] = {}
         self._probes = 0
         self._storage_unreadable = False
@@ -178,6 +184,19 @@ class SoundLibrary:
                 or resource.source == "builtin"
             ):
                 raise SoundSourceError("Sound resource IDs must be unique.")
+            if resource.source == "playlist":
+                if (
+                    resource.kind != "playlist"
+                    or not resource.members
+                    or resource.entries
+                    or resource.url
+                    or resource.blob
+                ):
+                    raise SoundSourceError("A library playlist needs sound references.")
+            elif resource.members is not None:
+                raise SoundSourceError(
+                    "Only library playlists can contain sound references."
+                )
             if resource.source == "link":
                 if not resource.url:
                     raise SoundSourceError("A linked sound needs a public URL.")
@@ -193,6 +212,84 @@ class SoundLibrary:
             loaded[resource.id] = resource
         self._validate_size(loaded)
         self.resources = loaded
+        self._resolved.clear()
+
+    def playlist_entries(self, resource: SoundResource) -> list[PlaylistEntry]:
+        """Resolve saved references once per catalog revision, outside playback ticks."""
+        if not resource.members:
+            return resource.entries or []
+        if resource.id not in self._resolved:
+            entries = []
+            for identifier in resource.members:
+                member = self.find(identifier)
+                if (
+                    not member
+                    or member.kind == "playlist"
+                    or not (url := self.playable_url(member))
+                ):
+                    continue
+                duration = member.duration
+                if member.source == "builtin" and url.startswith("/sounds/"):
+                    from .version import VERSION_FILE
+
+                    try:
+                        _, duration = inspect_upload(
+                            VERSION_FILE.parent / url.lstrip("/")
+                        )
+                    except (OSError, SoundSourceError):
+                        pass
+                entries.append(
+                    PlaylistEntry(
+                        title=member.name,
+                        url=url,
+                        kind=member.kind,
+                        duration=duration,
+                        gain=self.gain(f"sound:{identifier}"),
+                    )
+                )
+            self._resolved[resource.id] = entries
+        return self._resolved[resource.id]
+
+    def save_playlist(
+        self, previous: SoundResource | None, name: str, members: list[str]
+    ) -> str:
+        """Publish one complete editing draft after rechecking its current members."""
+        if not members or len(members) > MAX_PLAYLIST_ENTRIES:
+            raise SoundSourceError(
+                f"Choose between 1 and {MAX_PLAYLIST_ENTRIES} sounds."
+            )
+        for identifier in members:
+            self.validate_ambiance(f"sound:{identifier}", "playlist entry")
+        resource = SoundResource(
+            id=previous.id if previous else uuid4().hex,
+            source="playlist",
+            kind="playlist",
+            name=self._name(name),
+            members=members,
+            volume=previous.volume if previous else None,
+        )
+        self._save(resource)
+        return resource.id
+
+    def replace_members(self, old: str, new: str) -> int:
+        """Replace every occurrence atomically, keeping the list order and duplicates."""
+        edits = {}
+        count = 0
+        for resource in self.resources.values():
+            if resource.members and old in resource.members:
+                self.validate_ambiance(f"sound:{new}", "playlist entry")
+                count += resource.members.count(old)
+                edits[resource.id] = resource.model_copy(
+                    update={
+                        "members": [
+                            new if member == old else member
+                            for member in resource.members
+                        ]
+                    }
+                )
+        if edits:
+            self._commit({**self.resources, **edits})
+        return count
 
     def find(self, identifier: str) -> SoundResource | None:
         """Return the current resource entry for an ID."""
@@ -211,10 +308,6 @@ class SoundLibrary:
             return reference
         resource = self.find(reference[6:])
         return self.playable_url(resource) if resource else ""
-
-    def playlist_entries(self, resource: SoundResource) -> list[PlaylistEntry]:
-        """Return a playlist's ordered entries, including composed playlist members."""
-        return resource.entries or []
 
     def one_shot_entries(self, reference: str) -> list[PlaylistEntry]:
         """Return currently usable recording entries for one-shot playback."""
@@ -259,9 +352,9 @@ class SoundLibrary:
         """Resolve an eligible one-shot choice to a URL and combined playback gain."""
         eligible = self.one_shot_entries(reference)
         if entry is None:
-            if len(eligible) != 1:
+            if not eligible:
                 raise SoundSourceError("Choose a recording from the sound library.")
-            chosen = eligible[0]
+            chosen = random.choice(eligible)  # nosec B311
         else:
             match = next(
                 (candidate for candidate in eligible if candidate == entry),
@@ -367,7 +460,7 @@ class SoundLibrary:
         ):
             if purpose == "one-shot":
                 eligible_count = len(self.one_shot_entries(f"sound:{entry.id}"))
-                if entry.kind != "recording" and not eligible_count:
+                if not eligible_count:
                     continue
             else:
                 eligible_count = None
@@ -375,8 +468,15 @@ class SoundLibrary:
                 continue
             if purpose != "manage" and entry.blob and not self.blob_exists(entry):
                 continue
-            row = entry.model_dump(exclude={"blob", "url", "mime"}, exclude_none=True)
-            if purpose == "one-shot":
+            row = entry.model_dump(
+                exclude={"blob", "url", "mime", "members"}, exclude_none=True
+            )
+            if entry.members:
+                resolved = self.playlist_entries(entry)
+                row["entries"] = [e.model_dump(exclude_none=True) for e in resolved]
+                if len(resolved) < len(entry.members):
+                    row["warning"] = "One or more playlist entries are unavailable."
+            if purpose == "one-shot" and entry.kind == "playlist":
                 row["eligibleCount"] = eligible_count
             if url := self.playable_url(entry):
                 row["url"] = url
@@ -536,6 +636,8 @@ class SoundLibrary:
     @staticmethod
     def _can_modify(resource: SoundResource, capabilities: tuple[bool, bool]) -> bool:
         can_link, can_upload = capabilities
+        if resource.source == "playlist":
+            return any(capabilities)
         return (resource.source == "link" and can_link) or (
             resource.source == "upload" and can_upload
         )
@@ -757,6 +859,7 @@ class SoundLibrary:
                 [entry.model_dump(exclude_none=True) for entry in resources.values()],
             )
         self.resources = resources
+        self._resolved.clear()
 
     def _save(self, resource: SoundResource) -> None:
         self._commit({**self.resources, resource.id: resource})

@@ -15,6 +15,7 @@ EDITABLE_PROPERTIES: tuple[str, ...] = (
     "height",
     "enabled",
     "useSound",
+    "useSoundSelection",
     "useCooldownMs",
 )
 

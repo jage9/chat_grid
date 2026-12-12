@@ -119,8 +119,10 @@ describe('sound picker', () => {
     reply({ sounds: [...sounds, { id: 'chimes', name: 'Chimes', source: 'upload', kind: 'playlist', eligibleCount: 3 }],
       canAddLink: true, canUpload: true });
     await Promise.resolve();
+    key('ArrowDown');
+    key('ArrowDown');
     key('Enter');
-    for (let index = 0; index < 24 && !String(status.mock.lastCall?.[0]).includes('usable recordings'); index += 1) key('ArrowDown');
+    key('ArrowDown');
     expect(status.mock.lastCall).toEqual(['Chimes, 3 usable recordings']);
   });
 

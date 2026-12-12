@@ -46,6 +46,15 @@ def editor_fields(
     metadata: dict[str, dict[str, Any]] = ITEM_TYPE_PROPERTY_METADATA.get(item.type, {})
     rows = []
     for key in ITEM_TYPE_EDITABLE_PROPERTIES.get(item.type, ()):
+        if key == "useSoundSelection":
+            reference = str(values.get("useSound", "")).strip()
+            sound = (
+                sound_library.find(reference[6:])
+                if sound_library and reference.startswith("sound:")
+                else None
+            )
+            if sound is None or sound.kind != "playlist":
+                continue
         if _visible(values, metadata.get(key, {}).get("visibleWhen", {})):
             value = values.get(key, "")
             if key == "emitEffects":
@@ -53,19 +62,6 @@ def editor_fields(
             elif isinstance(value, list):
                 value = ",".join(str(entry) for entry in value)
             rows.append({"id": key, "value": value})
-    reference = str(item.params.get("useSound", item.useSound) or "").strip()
-    sound = (
-        sound_library.find(reference[6:])
-        if sound_library is not None and reference.startswith("sound:")
-        else None
-    )
-    if sound is not None and sound.kind == "playlist":
-        rows.append(
-            {
-                "id": "useSoundSelection",
-                "value": item.params.get("useSoundSelection", "random"),
-            }
-        )
     # Shown variables read right after the description, or the title without one.
     ids = [row["id"] for row in rows]
     anchor = "description" if "description" in ids else "title"

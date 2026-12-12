@@ -187,24 +187,8 @@ GLOBAL_ITEM_PROPERTY_METADATA: dict[str, dict[str, object]] = {
     },
     "useSoundSelection": {
         "valueType": "list",
-        "tooltip": "Choose how this item's playlist recordings are selected each time it is used.",
-        "options": [
-            {
-                "id": "random",
-                "label": "Random",
-                "tooltip": "Choose an eligible recording at random.",
-            },
-            {
-                "id": "sequential",
-                "label": "Sequential",
-                "tooltip": "Follow playlist order and wrap to the first recording.",
-            },
-            {
-                "id": "shuffle",
-                "label": "Shuffle",
-                "tooltip": "Use each eligible recording once before starting another round.",
-            },
-        ],
+        "tooltip": "Random chooses any usable recording. Sequential follows list order and wraps. Shuffle plays each recording once per round.",
+        "options": ["random", "sequential", "shuffle"],
         "default": "random",
     },
     "emitSound": {

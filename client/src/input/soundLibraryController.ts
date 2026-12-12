@@ -21,7 +21,11 @@ export type SoundPickerRequest = {
 
 type RequestValues = Omit<SoundLibraryRequest, 'type' | 'requestId'>;
 type Row = { id: string; label: string; tooltip: string; resource?: SoundResource; run: () => void };
-type Source = 'sound' | 'link';
+type Source = 'sound' | 'link' | 'playlist';
+
+function sourceOf(resource: SoundResource): Source {
+  return resource.kind === 'playlist' ? 'playlist' : resource.source === 'link' ? 'link' : 'sound';
+}
 type TextSubmit = (value: string) => void;
 type Action = InteractionExecutor['action'];
 type SoundView = NonNullable<SoundLibraryResult['view']>;
@@ -150,7 +154,7 @@ export function createSoundLibraryController(deps: Dependencies) {
     try {
       // Preview at the sound's latest accepted library volume.
       const volume = catalog?.sounds?.find(sound => sound.id === resource.id)?.volume ?? resource.volume ?? 100;
-      const adapter = await deps.createPreview(deps.url(url), active.controller.signal, volume / 100);
+      const adapter = await deps.createPreview(deps.url(url), active.controller.signal, volume / 100 * (resource.entries?.[0]?.gain ?? 1));
       if (preview !== active) { adapter?.dispose(); return; }
       if (!adapter) { failed(); return; }
       const { element } = adapter;
@@ -211,15 +215,21 @@ export function createSoundLibraryController(deps: Dependencies) {
     progress.start(message, () => picker === active && view === 'busy');
   }
 
-  function sources(): void {
+  function sources(refreshOnly = false): void {
     if (!picker) return;
     view = 'sources';
     const options: Row[] = [
       { id: 'sound', label: 'Sound', tooltip: 'Choose a built-in or uploaded recording.', run: () => { source = 'sound'; filter = ''; renderList(); } },
-      { id: 'link', label: 'Link', tooltip: 'Choose a linked recording, live stream or playlist.', run: () => { source = 'link'; filter = ''; renderList(); } },
+      { id: 'link', label: 'Link', tooltip: 'Choose a linked recording or live stream.', run: () => { source = 'link'; filter = ''; renderList(); } },
     ];
+    if (catalog?.actions?.some(row => row.source === 'playlist') || catalog?.sounds?.some(sound => sound.kind === 'playlist')) {
+      options.push({ id: 'playlist', label: 'Playlists', tooltip: 'Browse lists of recordings and stations.', run: () => { source = 'playlist'; filter = ''; renderList(); } });
+    }
     if (picker.allowNone) options.push({ id: 'none', label: 'None', tooltip: 'Clear this sound.', run: () => select('none') });
-    show(picker.title, options, closePicker, source);
+    if (refreshOnly) {
+      rows = options;
+      navigation.reconcile(rows);
+    } else show(picker.title, options, closePicker, source);
   }
 
   async function refresh(focusId?: string, message?: string, showList = false): Promise<void> {
@@ -235,18 +245,21 @@ export function createSoundLibraryController(deps: Dependencies) {
       status(response.message);
       return;
     }
+    if (view === 'sources') sources(true);
     if (!source && view === 'busy') {
       const current = active.current;
       const assigned = response.sounds?.find(sound =>
         current === `sound:${sound.id}` || current === sound.url || current === sound.sourceUrl ||
         (sound.source === 'builtin' && (sound.id === `builtin-${current}` || sound.id === `builtin-ambiance-${current}`)));
       if (assigned) {
-        source = assigned.source === 'link' ? 'link' : 'sound';
+        source = sourceOf(assigned);
         selectedId = assigned.id;
         renderList(selectedId);
       } else sources();
       return;
     }
+    const saved = focusId && response.sounds?.find(row => row.id === focusId);
+    if (saved && showList) source = sourceOf(saved);
     selectedId = focusId ?? selectedId;
     if (source && (view === 'list' || showList)) renderList(selectedId);
     if (message) status(message);
@@ -260,15 +273,15 @@ export function createSoundLibraryController(deps: Dependencies) {
       if (!offer.source || offer.source === source) options.push(offeredAction(offer));
     }
     for (const resource of catalog?.sounds ?? []) {
-      if ((source === 'link') !== (resource.source === 'link') || !resource.name.toLowerCase().includes(filter.toLowerCase())) continue;
+      if (source !== sourceOf(resource) || !resource.name.toLowerCase().includes(filter.toLowerCase())) continue;
       const label = resource.source === 'builtin' ? `${resource.name}, Built-in` : resource.name;
-      const count = resource.kind === 'playlist' && picker.purpose === 'one-shot' ? `, ${resource.eligibleCount ?? 0} usable recordings` : '';
+      const count = resource.kind === 'playlist' && picker.purpose === 'one-shot' ? `, ${resource.eligibleCount ?? 0} usable recording${resource.eligibleCount === 1 ? '' : 's'}` : '';
       options.push({ id: resource.id, label: `${label}${count}`,
         tooltip: resource.warning || ({ recording: 'A recording with a fixed duration.', stream: 'A live audio feed.', playlist: 'A playlist. Live streams and unavailable members are skipped for one-shot playback.' })[resource.kind], resource,
         run: () => picker?.purpose === 'manage' ? showActions(resource) : select(`sound:${resource.id}`) });
     }
     if (options.length === 0) options.push({ id: '@empty', label: 'No sounds are available.', tooltip: 'Return to choose Sound or Link, or change the filter.', run: () => {} });
-    show(source === 'link' ? 'Links' : 'Sounds', options, sources, selected);
+    show(({ link: 'Links', sound: 'Sounds', playlist: 'Playlists' })[source], options, sources, selected);
   }
 
   function prompt(id: string, initial: string, submit: TextSubmit, onBack: () => void, offered?: SoundView): void {
@@ -324,9 +337,11 @@ export function createSoundLibraryController(deps: Dependencies) {
     offerAvailable?: () => boolean): void {
     if (offered.kind === 'list') {
       view = 'actions';
-      show(offered.title, offered.rows.map(({ id, label, tooltip, action }) => ({
+      const returnAction = offered.back;
+      show(offered.title, offered.rows.map(({ id, label, tooltip, action, sound }) => ({
         id, label, tooltip, run: () => void applyIntent(action, resource),
-      })), onBack, offered.focus || undefined);
+        resource: sound ? catalog?.sounds?.find(entry => sound.value === `sound:${entry.id}`) : undefined,
+      })), returnAction ? () => void applyIntent(returnAction, resource) : onBack, offered.focus || undefined);
       return;
     }
     const action = offered.submit;
@@ -489,7 +504,7 @@ export function createSoundLibraryController(deps: Dependencies) {
     const currentRows = rows;
     navigation.reconcile(rows);
     const resource = rows[navigation.index]?.resource;
-    const commands = resource ? resourceActions(resource) : [];
+    const commands = resource && view === 'list' ? resourceActions(resource) : [];
     if (view === 'list') commands.push({ id: 'filter', label: 'Filter sounds', tooltip: 'Filter this list by name.', run: () => prompt('filter', filter, value => { filter = value.trim(); renderList(); }, () => renderList(selectedId)) });
     return commands.map(command => ({ id: command.id, label: command.label, tooltip: command.tooltip, shortcut: command.id === 'preview' ? 'Shift+Enter' : '', section: 'Sounds', run: () => { if (picker === active && rows === currentRows && view !== 'text' && view !== 'busy') command.run(); } }));
   }

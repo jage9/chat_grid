@@ -11,7 +11,7 @@ export type SoundPurpose = NonNullable<SoundLibraryRequest['purpose']>;
 export const soundResourceSchema = z.object({
   id: z.string(),
   name: z.string(),
-  source: z.enum(['builtin', 'link', 'upload']),
+  source: z.enum(['builtin', 'link', 'upload', 'playlist']),
   kind: soundKindSchema,
   url: z.string().nullish(),
   sourceUrl: z.string().nullish(),
@@ -44,7 +44,7 @@ export const soundLibraryResultSchema = z.object({
   uploadId: z.string().nullish(),
   chunkBytes: z.number().int().positive().optional(),
   soundId: z.string().nullish(),
-  actions: z.array(contextActionDescriptorSchema.extend({ source: z.enum(['sound', 'link']).optional() })).optional(),
+  actions: z.array(contextActionDescriptorSchema.extend({ source: z.enum(['sound', 'link', 'playlist']).optional() })).optional(),
   resourceActions: z.record(z.string(), z.array(contextActionDescriptorSchema)).optional(),
   view: itemInteractionViewSchema.nullish(),
   next: clientActionExecutorSchema.nullish(),

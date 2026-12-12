@@ -167,3 +167,35 @@ export async function deleteItem(page: Page, type: string) {
   await page.keyboard.press('Enter');
   await expect(chatLine(page)).toHaveText(new RegExp(`^You deleted .+ [(]${type}[)][.]$`));
 }
+
+export async function makePlaylist(page: Page, name: string) {
+  const press = (key: string) => page.keyboard.press(key);
+  const hear = (text: string) => expect(status(page)).toContainText(text);
+  await press('Shift+W');
+  await pressUntil(page, 's', 'Sounds');
+  await press('Enter');
+  await hear('Sound library. Sound');
+  await pressUntil(page, 'p', 'Playlists');
+  await press('Enter');
+  await hear('Playlists. New playlist');
+  await press('Enter');
+  await hear('Playlist name');
+  await page.keyboard.type(name);
+  await press('Enter');
+  await hear(`${name}. Add sound`);
+  for (const [index, title] of ['Clock tick', 'Dice roll'].entries()) {
+    if (index) await pressUntil(page, 'a', 'Add sound');
+    await press('Enter');
+    await hear('Add sound.');
+    await pressUntil(page, title[0].toLowerCase(), title);
+    await press('Enter');
+    await hear(`${name}. ${index + 1}. ${title}`);
+  }
+  await press('Enter');
+  await hear('Dice roll. Move up');
+  await press('Enter');
+  await hear(`${name}. 1. Dice roll`);
+  await pressUntil(page, 's', 'Save playlist');
+  await press('Enter');
+  await hear('Playlist saved');
+}

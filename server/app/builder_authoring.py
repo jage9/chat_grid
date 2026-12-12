@@ -246,7 +246,7 @@ def _set_wall(
         )
     if key == "contactSound":
         services.sound_library.validate_reference(
-            cast(str, value).strip(), continuous=False
+            cast(str, value).strip(), continuous=False, allow_playlist=True
         )
     return service.update_wall(
         wall.id,

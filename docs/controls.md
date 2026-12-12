@@ -320,13 +320,17 @@ Focus loss releases held notes while retaining the active piano mode.
 
 ### Sound library
 
-Open **Sounds** in World Builder to manage the grid's library. An item's **Use sound** or **Emitted sound**, an ambiance's sound, or a wall's **Contact sound** opens the same picker. A field with a library assignment opens on that entry in Sounds or Links. Use Up or Down to browse from there, choose **None** at the top of the list to clear a field that permits it, or press Escape to choose a different source. Search by name, press Space for help, and press Enter to choose.
+Choose a playlist for **Use sound**, **Play sound** or **Contact sound** to hear one recording per event. The picker counts usable recordings. Streams and unavailable entries are skipped. For a widget or a Play sound rule, choose **Random** (the default), **Sequential** to follow list order and wrap, or **Shuffle** to use each entry once per round. Wall contacts always pick randomly.
+
+Open **Sounds** in World Builder to manage the grid's library. An item's **Use sound** or **Emitted sound**, an ambiance's sound, or a wall's **Contact sound** opens the same picker. A field with a library assignment opens on that entry in Sounds, Links or Playlists. Use Up or Down to browse from there, choose **None** at the top of the list to clear a field that permits it, or press Escape to choose a different source. Search by name, press Space for help, and press Enter to choose.
 
 Press Shift+Enter to start or stop a private preview, played at the sound's library volume. Right-click a sound, press Applications or Shift+F10, or choose **Source actions** to open its menu. The menu offers preview and the source actions available to you. For example, **Test source** checks the link and whether your browser can play it. With permission, **Add link** and **Upload file** are available inside the picker. A successful upload or link addition highlights the new sound. **Rename** changes only the library name. On a link, **Change URL** opens the current URL for editing and keeps the name, type and assignments. On an upload, **Replace file** opens the file chooser and keeps the name and assignments. **Volume** shows the sound's current percent and sets how loud it plays everywhere it is used, from 0 to 100. A rejected change keeps your draft so you can correct it and press Enter again. Escape or cancelling the file chooser returns to the sound's actions. While the grid saves, checks, tests or uploads, you hear a progress message only if it takes more than half a second. A long upload then reports its percentage at most every two seconds.
 
 The grid offers **Delete sound** for an unused resource you can edit. The confirmation names the sound and defaults to No. If the sound changes or someone assigns it before you confirm, the grid refuses the deletion.
 
 ### Item actions
+
+In **World Builder → Sounds → Playlists**, choose **New playlist** or open an existing list and choose **Edit playlist**. Shift+Enter previews the selected entry privately. Enter offers move and removal actions. Choose **Save playlist** to publish changes.
 
 For a radio playing a playlist, choose **Next station or track**, **Previous station or track**, **Repeat**, or **Shuffle** from Item actions. These choices affect the shared radio. Background playback failures are logged silently in the browser console. **Retry audio** appears in Item actions when you can retry on this device.
 
