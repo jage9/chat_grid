@@ -174,6 +174,13 @@ async def test_play_sound_offers_playlists_and_named_sources_and_refuses_others(
         "sequential",
         "shuffle",
     ]
+    await editor.choose("Mode")
+    assert [option.tooltip for option in editor.view.rows] == [
+        "Choose any entry each time. The same entry can repeat.",
+        "Choose each entry in order, starting over after the last.",
+        "Choose each entry once in random order, then start a new round.",
+    ]
+    await editor.send(editor.view.back)
     await editor.adjust("Mode", "next")
     await editor.send(editor.row("Sound").action, "sound:builtin-roll")
     assert not (await editor.send(mode.adjust, "next")).ok
@@ -192,6 +199,12 @@ async def test_play_sound_offers_playlists_and_named_sources_and_refuses_others(
     saved = await editor.choose("Save rule")
     assert saved.ok
     assert item.params["rules"][0]["actions"][0]["args"]["sound"] == "{var:mood}"
+    item.params["ruleVariables"][0]["name"] = "Mood"
+    await editor.choose("1.")
+    await editor.choose("Edit")
+    await editor.choose("Then:")
+    assert editor.row("Sound").label == "Sound, Variable, Mood"
+    assert editor.row("Sound").sound.value == "{var:Mood}"
     item.params["ruleVariables"] = []
     assert "widget, rule 1: Variable 'mood' is not declared." in _world_issues(
         world.server
@@ -316,6 +329,13 @@ async def test_playlist_play_sound_picks_one_recording_each_time(
     assert played(world, owner)[1].gain is None
 
     # Reordering the playlist starts over at its new first recording.
+    add_playlist(world, "mixed", "Mixed", [entry("c"), entry("b"), entry("a")])
+    _, sequential = await run(1)
+    assert sequential == [urls[2]]
+
+    # Seeing an empty playlist forgets its place even if the old tracks return.
+    add_playlist(world, "mixed", "Mixed", [])
+    assert await run(1) == ([], [])
     add_playlist(world, "mixed", "Mixed", [entry("c"), entry("b"), entry("a")])
     _, sequential = await run(1)
     assert sequential == [urls[2]]

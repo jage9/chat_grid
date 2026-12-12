@@ -190,8 +190,13 @@ test('Play sound rechecks a playlist on save and plays one entry and a Pick resu
   await openRules(builder);
   await startRule(builder);
   async function openSound() {
-    await addAction(builder, 'p', 'Play sound');
-    await pressUntil(builder, 's', 'Sound, none');
+    await pressUntil(builder, 'a', 'Add action');
+    await builder.keyboard.press('Enter');
+    await expect(status(builder)).toHaveText('Action. Kind, Say');
+    await builder.keyboard.press('ArrowRight');
+    await expect(status(builder)).toHaveText('Play sound');
+    await builder.keyboard.press('ArrowDown');
+    await expect(status(builder)).toHaveText('Sound, none');
     await builder.keyboard.press('Enter');
     await expect(status(builder)).toContainText('Select Sound. Sound');
   }
@@ -205,6 +210,12 @@ test('Play sound rechecks a playlist on save and plays one entry and a Pick resu
   await pressUntil(builder, 'm', 'Mode, random');
   await builder.keyboard.press('ArrowRight');
   await expect(status(builder)).toHaveText('sequential');
+  await builder.keyboard.press('Enter');
+  await expect.poll(() => app.received('item_interaction_result').at(-1)).toMatchObject({ view: { id: 'rules.options.arg:mode' } });
+  await builder.keyboard.press('Space');
+  await expect(status(builder)).toHaveText('Choose each entry in order, starting over after the last.');
+  await builder.keyboard.press('Escape');
+  await expect(status(builder)).toHaveText('Mode, sequential');
   await builder.keyboard.press('Escape');
   await expect(status(builder)).toHaveText('Edit rule. Add action.');
   await addAction(builder, 'p', 'Pick');

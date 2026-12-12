@@ -343,14 +343,17 @@ class RulesEditor:
             return self.runtime.rules.sound_placeholder(item, text)
         raise ValueError("Choose this sound from the sound library.")
 
-    def _sound_shown(self, meta: dict[str, Any], value: str) -> str:
-        """Name a sound choice as the chooser lists it."""
-        if not value:
-            return "none"
-        template = next(
-            (i.label for i in meta.get("templates", []) if i.value == value), None
-        )
-        return template or self.sound_name(value)
+    def _sound_choice(self, meta: dict[str, Any], value: str) -> tuple[str, str]:
+        """Use the chooser's current value and label after a variable changes case."""
+        matches = [
+            i
+            for i in meta.get("templates", [])
+            if i.value.casefold() == value.casefold()
+        ]
+        if matches:
+            chosen = next((i for i in matches if i.value == value), matches[0])
+            return chosen.value, chosen.label
+        return value, self.sound_name(value) if value else "none"
 
     def _summarize(self, rule: dict[str, Any]) -> str:
         return summarize(rule, self.sound_name)
@@ -1336,7 +1339,8 @@ class RulesEditor:
         if meta.get("valueType") == "sound":
             sound = self._sound_value(item, meta, str(new))
             setter(sound)
-            return self._screen_for(item, state, data, self._sound_shown(meta, sound))
+            _, shown = self._sound_choice(meta, sound)
+            return self._screen_for(item, state, data, shown)
         setter(new)
         shown = display_value(new, meta)
         return self._screen_for(item, state, data, shown)
@@ -1419,7 +1423,7 @@ class RulesEditor:
     ) -> ItemInteractionRow:
         shown = display_value(current, meta) if current is not None else ""
         if meta.get("valueType") == "sound":
-            shown = self._sound_shown(meta, shown)
+            current, shown = self._sound_choice(meta, shown)
         if meta.get("choicesFrom") == "items" and current:
             chosen = self.runtime.item_service.find_item(str(current))
             shown = chosen.title if chosen else "a removed item"

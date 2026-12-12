@@ -398,15 +398,14 @@ class RuleEngine:
                 return "the sound is not in the library."
             resource = named
         urls = library.one_shot_urls(resource)
-        if not urls:
-            if resource.kind == "playlist":
+        if resource.kind == "playlist":
+            url = choose(ctx, urls, mode, playlist_id=resource.id)
+            if not url:
                 return f"{resource.name} has no recordings with a declared length."
+        elif urls:
+            url = urls[0]
+        else:
             return f"{resource.name} is not an available recording."
-        url = (
-            choose(ctx, urls, mode, playlist_id=resource.id)
-            if resource.kind == "playlist"
-            else urls[0]
-        )
         await self.runtime.play_item_sound(
             ctx.item, url, library.gain(f"sound:{resource.id}", volume)
         )

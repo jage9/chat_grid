@@ -10,7 +10,23 @@ if TYPE_CHECKING:
     from .registry import RuleContext
 
 # Random, Sequential and Shuffle, as Pick and Play sound offer them.
-SELECTION_MODES = ("random", "sequential", "shuffle")
+SELECTION_MODES = (
+    {
+        "id": "random",
+        "label": "random",
+        "tooltip": "Choose any entry each time. The same entry can repeat.",
+    },
+    {
+        "id": "sequential",
+        "label": "sequential",
+        "tooltip": "Choose each entry in order, starting over after the last.",
+    },
+    {
+        "id": "shuffle",
+        "label": "shuffle",
+        "tooltip": "Choose each entry once in random order, then start a new round.",
+    },
+)
 
 
 def cycle(index: int, count: int, step: int = 1) -> int:
@@ -25,14 +41,19 @@ def choose(
 
     Each playlist a dynamic action visits has its own place. Changed choices
     start a fresh sequence or round.
-    Random needs no saved state.
+    An empty list forgets its place and returns an empty string.
     """
     if mode == "random":
-        return random.choice(choices)  # nosec B311
+        return random.choice(choices) if choices else ""  # nosec B311
     picks = ctx.item.ruleState.setdefault("picks", {})
     state = picks.setdefault(str(ctx.rule["id"]), {}).setdefault(str(ctx.step), {})
     if playlist_id:
         state = state.setdefault(playlist_id, {})
+    if not choices:
+        if state:
+            state.clear()
+            ctx.engine.state_changed()
+        return ""
     count = len(choices)
     fingerprint = sha256("\x1f".join(choices).encode()).hexdigest()[:16]
     if state.get("of") != fingerprint:
