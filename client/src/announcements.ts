@@ -1,6 +1,7 @@
 import { createBufferManager } from "audiogame-utils/buffers";
 import { createSpeech, MODE_ARIA } from "audiogame-utils/speech";
 import { createStorage } from "audiogame-utils/storage";
+import { createLiveRegions } from "./liveRegions";
 import { createMessageHistoryView } from "./messageHistoryView";
 
 export type MessageCategory = "public" | "private" | "system";
@@ -21,6 +22,8 @@ export function createAnnouncements(options: { status: HTMLElement; history: HTM
     idPrefix: "chgrid-speech",
   });
   backend.setMode(MODE_ARIA);
+  // The app's own regions hold each line long enough to be read; see liveRegions.
+  const output = createLiveRegions("chgrid-speech");
   const pendingSpeech: string[] = [];
   let speechTimer: number | undefined;
 
@@ -33,7 +36,7 @@ export function createAnnouncements(options: { status: HTMLElement; history: HTM
   function flushBufferedSpeech(): void {
     const text = pendingSpeech.join(" ");
     clearBufferedSpeech();
-    if (text) backend.speak(text, false);
+    if (text) output.speak(text, false);
   }
 
   const speech = {
@@ -42,12 +45,16 @@ export function createAnnouncements(options: { status: HTMLElement; history: HTM
       status.textContent = text;
       if (interrupt) {
         flushBufferedSpeech();
-        backend.speak(text, true);
+        output.speak(text, true);
         return;
       }
       // Start the window at the first line so a busy stream can't keep postponing it.
       pendingSpeech.push(text);
       speechTimer ??= window.setTimeout(flushBufferedSpeech, BUFFERED_SPEECH_WINDOW_MS);
+    },
+    stop() {
+      backend.stop();
+      output.stop();
     },
   };
   const manager = createBufferManager({ speech });
