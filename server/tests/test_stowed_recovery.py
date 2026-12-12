@@ -812,16 +812,21 @@ async def test_first_chat_after_recovery_survives_cleanup_of_both_held_items(
         "data": {"holderId": keeper.user_id, "itemId": second.id},
     }
     # Queue the placement and chat for the very first yield of disconnect.
-    _, placed, _ = await asyncio.gather(
+    recovery = asyncio.gather(
         world.server._disconnect_client(keeper),
         interact(world, admin, action, "place"),
         world.server.world_events.publish(
             WorldEvent("public_chat", admin.id, text="hi")
         ),
     )
-    assert placed.ok, placed.message
-    resume.set()
-    await runtime.rules.settle()
+    try:
+        _, placed, _ = await expect_completion(
+            recovery, "disconnect, placement and the first chat to finish"
+        )
+        assert placed.ok, placed.message
+    finally:
+        resume.set()
+    await expect_completion(runtime.rules.settle(), "the Heard firing to finish")
     assert chat(world, admin).count("heard") == 1
     await retire(world)
 
@@ -869,10 +874,15 @@ async def test_disconnect_preserves_a_recovered_items_new_firing_and_cooldown(
         await expect_completion(
             waiting.wait(), "the recovered item's rule to reach Wait"
         )
-    finally:
         finish_cleanup.set()
         await expect_completion(closing, "disconnect to finish the old cleanup")
+    finally:
+        # Unblock both firings even when the expected cancellation never arrived.
+        finish_cleanup.set()
         resume.set()
+        if not closing.done():
+            closing.cancel()
+            await asyncio.gather(closing, return_exceptions=True)
     await expect_completion(runtime.rules.settle(), "the new firing to finish")
 
     assert not world.transport.packets_of_type(admin, ItemRemovePacket)

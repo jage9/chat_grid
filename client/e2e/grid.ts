@@ -192,14 +192,22 @@ export async function step(page: Page, app: Watched, key: string) {
 /** Place an item on a watched page and wait for its new announcement. */
 export async function addItem(page: Page, letter: string, type: string) {
   const before = (await spoken(page)).length;
-  const placed = new RegExp(`^You placed .+ [(]${type}[)]`);
+  const placed = new RegExp(`You placed .+ [(]${type}[)]`);
+  // History is bounded. An identical old line can disappear as the new one arrives.
+  const lines = '#chatLog li > span';
+  await using previous = await page.evaluateHandle(selector => new Set(document.querySelectorAll(selector)), lines);
   await page.keyboard.press('Shift+A');
   await expect(status(page)).toContainText('Add item.');
   await pressUntil(page, letter, `${type}.`);
   await page.keyboard.press('Enter');
-  // A later chat can already be the newest line when speech is delivered.
-  await expect(page.locator('#chatLog li > span')).toContainText([placed]);
-  await expect.poll(async () => (await spoken(page)).slice(before)).toContainEqual(expect.stringMatching(placed));
+  // History has separate lines, but speech can batch a chat before the placement.
+  const placements = page.locator(lines).filter({ hasText: new RegExp(`^${placed.source}`) });
+  await expect.poll(() => placements.evaluateAll((rows, seen) => rows.some(row => !seen.has(row)), previous), {
+    message: `Expected a new ${type} placement in chat history`,
+  }).toBe(true);
+  await expect.poll(async () => (await spoken(page)).slice(before), {
+    message: `Expected the new ${type} placement in speech, even when chat shares the same batch`,
+  }).toContainEqual(expect.stringMatching(placed));
 }
 
 /** Pick an item up directly or from the grid’s list of choices. */
