@@ -101,7 +101,7 @@ async function finishSayRule(page: Page, text: string, who: 'actor' | 'everyone'
   await page.keyboard.press('Enter');
 }
 
-test('a widget plays one playlist recording per use in the chosen order', async ({ page }) => {
+test('a widget plays one playlist recording per use in the chosen order', async ({ page, browser }) => {
   const app = await watch(page);
   await login(page, 'helper');
   const press = (key: string) => page.keyboard.press(key);
@@ -133,12 +133,17 @@ test('a widget plays one playlist recording per use in the chosen order', async 
   await expect(status(page)).toHaveText(/sequential/i);
   await press('Escape');
   await expect(page.locator('#gameCanvas')).toBeFocused();
+  const peerPage = await browser.newPage();
+  const peer = await watch(peerPage);
+  await login(peerPage, 'tester');
   for (const url of ['/sounds/roll.ogg', '/sounds/clock.ogg']) {
     await expect(async () => {
       await press('Enter');
       await expect.poll(() => app.received('item_use_sound').at(-1)?.sound, { timeout: 1000 }).toBe(url);
     }).toPass({ timeout: 6000 });
+    await expect.poll(() => peer.received('item_use_sound').at(-1)?.sound).toBe(url);
   }
+  await peerPage.close();
   await deleteItem(page, 'widget');
   expect(app.errors).toEqual([]);
 });
