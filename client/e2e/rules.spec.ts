@@ -436,9 +436,9 @@ test('Choose a library sound and play the result through rule controls', async (
   await page.keyboard.press('Enter');
   await pressUntil(page, 's', /^Sound,/);
   await page.keyboard.press('Shift+F10');
-  await expect(status(page)).toHaveText('Edit template');
+  await expect(status(page)).toHaveText('Commands. Edit template.');
   await page.keyboard.press('Enter');
-  await expect(status(page)).toHaveText('Edit Sound');
+  await expect(status(page)).toHaveText('Edit Sound:');
   await page.locator('#gameCanvas').click({ button: 'right' });
   await expect(status(page)).toContainText('actor');
   await pressUntil(page, 'r', 'result');
