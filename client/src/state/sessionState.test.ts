@@ -5,7 +5,7 @@ import { SessionState } from './sessionState';
 function welcome(preflight = false): Extract<IncomingMessage, { type: 'welcome' }> {
   return incomingMessageSchema.parse({ type: 'welcome', preflight, id: 'self', users: [],
     player: { id: 'self', nickname: 'Self', x: 1, y: 2, z: 0, facingDeg: 0, acousticZoneId: 'floor:0' },
-    uiDefinitions: { itemTypeOrder: [], itemTypes: [], commandAccess: { addItem: true }, builderCatalog: { root: [{ id: 'wall', label: 'Walls', tooltip: '' }] } },
+    uiDefinitions: { itemTypeOrder: [], itemTypes: [], itemTemplateImport: { label: 'Import template', tooltip: 'Paste a template.', maxLength: 65537 }, commandAccess: { addItem: true }, builderCatalog: { root: [{ id: 'wall', label: 'Walls', tooltip: '' }] } },
     serverInfo: { instanceId: 'grid', capabilities: ['builder_authoring'] },
   }) as Extract<IncomingMessage, { type: 'welcome' }>;
 }
@@ -37,6 +37,18 @@ describe('session-owned effective projections', () => {
     expect(previous.commandAccess?.addItem).toBe(true);
     expect(previous.builderCatalog.root?.[0].id).toBe('wall');
     stop(); state.reset(); expect(observe).toHaveBeenCalledOnce();
+  });
+
+  it('removes and restores template import when a role changes but Add item stays available', () => {
+    const state = new SessionState(); state.applyWelcome(welcome());
+    expect(state.itemTemplateImport?.label).toBe('Import template');
+    const refresh = { type: 'auth_permissions', role: 'maker', voiceSendAllowed: false, commandAccess: { addItem: true } } as const;
+    state.applyPermissions(refresh);
+    expect(state.itemTemplateImport).toBeUndefined();
+    state.applyPermissions({ ...refresh, itemTemplateImport: { label: 'Import template', tooltip: 'Paste a template.', maxLength: 65537 } });
+    expect(state.itemTemplateImport?.maxLength).toBe(65537);
+    state.reset();
+    expect(state.itemTemplateImport).toBeUndefined();
   });
 
   it('removes old grants, catalogs, door offers and text policy on disconnect', () => {

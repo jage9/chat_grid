@@ -11,7 +11,13 @@ import csv
 
 def split_choices(text: str) -> list[str]:
     """Return the non-empty choices in a comma-separated list."""
-    rows = list(csv.reader([text], skipinitialspace=True))
+    # CSV permits quoted line breaks, but the editor holds a single line.
+    if "\n" in text or "\r" in text:
+        raise ValueError("Write choices on one line, separated by commas.")
+    try:
+        rows = list(csv.reader([text], skipinitialspace=True))
+    except csv.Error as exc:
+        raise ValueError("Write choices on one line, separated by commas.") from exc
     return [choice.strip() for choice in (rows[0] if rows else []) if choice.strip()]
 
 

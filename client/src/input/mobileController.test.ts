@@ -198,10 +198,11 @@ describe('mobile controls', () => {
     input.value = 'hello mobile';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     expect(harness.getTextValue()).toBe('hello mobile');
-
+    element('textSubmit').focus();
     element<HTMLFormElement>('textForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     expect(harness.dispatched).toContain('Enter');
     expect(harness.getMode()).toBe('normal');
+    expect(document.activeElement).toBe(element('canvas'));
     expect(element('textForm').classList.contains('hidden')).toBe(true);
   });
 

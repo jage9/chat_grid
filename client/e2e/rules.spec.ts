@@ -1,5 +1,5 @@
 import { expect, type Browser, type Page } from '@playwright/test';
-import { deleteItem, login, makePlaylist, position, pressUntil, register, status, chatLine, step, walkTo, watch, test } from './grid';
+import { setTesterRole, deleteItem, login, makePlaylist, position, pressUntil, register, status, chatLine, step, walkTo, watch, test } from './grid';
 
 async function openRules(page: Page) {
   await page.keyboard.press('z');
@@ -15,19 +15,7 @@ async function restoreAdmin(browser: Browser) {
   const admin = await browser.newPage();
   const adminApp = await watch(admin);
   await login(admin, 'helper');
-  await admin.keyboard.press('Shift+Z');
-  await admin.keyboard.press('c');
-  await admin.keyboard.press('Enter');
-  await expect(status(admin)).toContainText('Users.');
-  await admin.keyboard.press('t');
-  await expect(status(admin)).toHaveText(/^tester, /);
-  await admin.keyboard.press('Enter');
-  await expect(status(admin)).toContainText('Roles.');
-  await admin.keyboard.press('a');
-  await expect(status(admin)).toHaveText('admin');
-  await admin.keyboard.press('Enter');
-  // Wait for the grid to apply it, or the next login may lack admin rights.
-  await expect.poll(adminApp.spoken).toContain('Set role for tester to admin.');
+  await setTesterRole(admin, adminApp, 'admin');
   await admin.close();
 }
 

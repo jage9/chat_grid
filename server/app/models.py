@@ -176,6 +176,8 @@ from .protocol_models.items import (
     ItemDeletePacket as ItemDeletePacket,
     ItemDropPacket as ItemDropPacket,
     ItemDuplicatePacket as ItemDuplicatePacket,
+    ItemTemplatePacket as ItemTemplatePacket,
+    ItemTemplateResultPacket as ItemTemplateResultPacket,
     ItemFieldEdit as ItemFieldEdit,
     ItemHandPacket as ItemHandPacket,
     ItemHandTargetsPacket as ItemHandTargetsPacket,

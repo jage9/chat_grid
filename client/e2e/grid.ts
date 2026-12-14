@@ -193,13 +193,28 @@ export async function step(page: Page, app: Watched, key: string) {
 export async function addItem(page: Page, letter: string, type: string) {
   const before = (await spoken(page)).length;
   const placed = new RegExp(`^You placed .+ [(]${type}[)]`);
+  // History keeps each message's span until eviction. A new placement can
+  // replace an identical old one without changing the number of matching rows.
+  const lines = '#chatLog li > span';
+  await using previous = await page.evaluateHandle(selector => new Set(document.querySelectorAll(selector)), lines);
   await page.keyboard.press('Shift+A');
   await expect(status(page)).toContainText('Add item.');
   await pressUntil(page, letter, `${type}.`);
   await page.keyboard.press('Enter');
-  // A later chat can already be the newest line when speech is delivered.
-  await expect(page.locator('#chatLog li > span')).toContainText([placed]);
-  await expect.poll(async () => (await spoken(page)).slice(before)).toContainEqual(expect.stringMatching(placed));
+  // History has separate lines, but speech can batch a chat before the placement.
+  const placements = page.locator(lines).filter({ hasText: placed });
+  let announced = '';
+  await expect.poll(async () => {
+    announced = await placements.evaluateAll(
+      (rows, seen) => rows.find(row => !seen.has(row))?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      previous,
+    );
+    return announced;
+  }, { message: `Expected a new ${type} placement in chat history` }).not.toBe('');
+  // Require the whole new line in speech, not just text resembling a placement.
+  await expect.poll(async () => (await spoken(page)).slice(before).some(batch => batch.replace(/\s+/g, ' ').includes(announced)), {
+    message: `Expected "${announced}" in speech, even when chat shares the same batch`,
+  }).toBe(true);
 }
 
 /** Pick an item up directly or from the grid’s list of choices. */
@@ -258,4 +273,24 @@ export async function makePlaylist(page: Page, name: string) {
   await pressUntil(page, 's', 'Save playlist');
   await press('Enter');
   await hear('Playlist saved');
+}
+
+/** Change the other test account's role through the grid's admin menu. */
+export async function setTesterRole(admin: Page, adminApp: Watched, role: 'user' | 'admin' | 'maker') {
+  await admin.keyboard.press('Shift+Z');
+  await admin.keyboard.press('c');
+  await admin.keyboard.press('Enter');
+  await expect(status(admin)).toContainText('Users.');
+  await pressUntil(admin, 't', /^tester, /);
+  await admin.keyboard.press('Enter');
+  await expect(status(admin)).toContainText('Roles.');
+  await pressUntil(admin, role[0], role);
+  await admin.keyboard.press('Enter');
+  // Wait for the grid to apply it, or the next login may lack admin rights.
+  await expect.poll(adminApp.spoken).toContain(`Set role for tester to ${role}.`);
+  await expect(status(admin)).toContainText('Users.');
+  await admin.keyboard.press('Escape');
+  await expect(status(admin)).toHaveText('Administration.');
+  await admin.keyboard.press('Escape');
+  await expect(status(admin)).toHaveText('Cancelled.');
 }

@@ -115,6 +115,7 @@ from .item_catalog import (
     get_item_global_properties,
 )
 from .item_presets import preset_offers
+from .item_templates import invalid_template_result
 from .item_runtime import ItemRuntime
 from .item_service import ItemService
 from . import sound_library_actions
@@ -1312,6 +1313,7 @@ class SignalingServer:
                 role=client.role,
                 voiceSendAllowed=self._client_has_permission(client, "voice.send"),
                 commandAccess=command_palette.command_access(self, client),
+                itemTemplateImport=self.item_runtime.templates.import_offer(client),
                 builderMenu=builder_menu(set(permissions)),
                 checkpointUi=checkpoint_ui(set(permissions)),
                 adminMenuActions=self._build_admin_menu_actions_for_client(client),
@@ -1857,6 +1859,7 @@ class SignalingServer:
                     "globalProperties": get_item_global_properties(item_type),
                 }
             )
+        template_import = self.item_runtime.templates.import_offer(client)
         return {
             "builderCatalog": {
                 **builder_catalog(
@@ -1871,6 +1874,7 @@ class SignalingServer:
             "itemTypeOrder": list(ITEM_TYPE_SEQUENCE),
             "itemTypes": item_types,
             "itemPresets": preset_offers(),
+            **({"itemTemplateImport": template_import} if template_import else {}),
             "facingLabels": FACING_LABELS,
             "commandMetadata": {"mainModeActions": command_palette.COMMANDS},
             "commandAccess": command_palette.command_access(self, client)
@@ -2121,6 +2125,12 @@ class SignalingServer:
                         system=True,
                     ),
                 )
+            elif isinstance(payload, dict) and payload.get("type") == "item_template":
+                PACKET_LOGGER.warning(
+                    "invalid item template request from id=%s", client.id
+                )
+                if refusal := invalid_template_result(payload):
+                    await self.delivery.send(client, refusal)
             elif isinstance(payload, dict) and payload.get("type") == "item_update":
                 PACKET_LOGGER.warning("invalid item field intent from id=%s", client.id)
                 request_id = payload.get("requestId")

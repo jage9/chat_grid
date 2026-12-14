@@ -11,6 +11,7 @@ export type MobileTextEntry = {
   maxLength: number;
   inputMode: 'text' | 'decimal' | 'numeric' | 'url';
   secret?: boolean;
+  readOnly?: boolean;
   submitLabel: string;
   /** Offered from the field's command menu and inserted at the cursor. */
   inserts?: readonly TextInsert[];
@@ -205,6 +206,9 @@ export function setupMobileControls(deps: MobileControllerDeps): MobileControlle
   }
 
   function syncTextEntry(config: MobileTextEntry | null): boolean {
+    if (!config && deps.getRunning() && enabled && deps.dom.textForm.contains(document.activeElement)) {
+      deps.focusGrid();
+    }
     deps.dom.textForm.classList.toggle('hidden', config === null);
     if (!config) {
       textFocusGeneration += 1;
@@ -217,6 +221,7 @@ export function setupMobileControls(deps: MobileControllerDeps): MobileControlle
 
     const mode = deps.getMode();
     deps.dom.textLabel.textContent = config.label;
+    deps.dom.textInput.readOnly = !!config.readOnly;
     deps.dom.textInput.type = config.secret ? 'password' : 'text';
     deps.dom.textInput.autocomplete = config.secret ? 'off' : 'on';
     deps.dom.textInput.maxLength = config.maxLength * 2;
@@ -407,7 +412,7 @@ export function setupMobileControls(deps: MobileControllerDeps): MobileControlle
 
   function commitTextValue(): void {
     const config = renderedTextEntry();
-    if (!config) return;
+    if (!config || config.readOnly) return;
     const input = deps.dom.textInput.value;
     const value = config.value === input ? input : Array.from(input).slice(0, config.maxLength).join('');
     deps.setTextEntry(value, Math.min(value.length, deps.dom.textInput.selectionStart ?? value.length));

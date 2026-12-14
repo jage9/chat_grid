@@ -10,6 +10,7 @@ export type GameMode =
   | 'itemInteraction'
   | 'itemInteractionText'
   | 'micGainEdit'
+  | 'itemTemplateText'
   | 'effectSelect'
   | 'soundLibrary'
   | 'listUsers'
