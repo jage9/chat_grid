@@ -10,7 +10,7 @@ import { getItemTypeGlobalProperties } from '../items/itemRegistry';
 import type { AudioEngine } from './audioEngine';
 import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime } from './effects';
 import { emitterTimelinePosition, playbackSourceKey, resolveItemEmitSound, seekToPlaylistPlayhead } from './itemSoundSource';
-import { freshRadioPlaybackUrl } from './mediaUrl';
+import { acquireStreamMedia } from './streamMedia';
 
 export { resolveItemEmitSound } from './itemSoundSource';
 import {
@@ -142,6 +142,7 @@ export class ItemEmitRuntime {
       if (output.onPlaying) output.element.removeEventListener('playing', output.onPlaying);
       if (output.onMetadata) output.element.removeEventListener('loadedmetadata', output.onMetadata);
       output.releasePlayhead();
+      try { output.adapter.source.disconnect(output.effectInput); } catch { /* Already detached. */ }
       output.adapter.dispose();
       disconnectSourceEffects(output);
       disconnectSourceRenderer(output);
@@ -352,7 +353,7 @@ export class ItemEmitRuntime {
         const streaming = (playback?.entryKind ?? playback?.kind) === 'stream';
         const synchronizedRecording = playback?.kind === 'recording'
           && playback.sequence != null && playback.entryKind === 'recording';
-        const adapter = createMediaAdapter(audioCtx, streaming ? freshRadioPlaybackUrl(soundUrl) : soundUrl, {
+        const adapter = streaming ? acquireStreamMedia(audioCtx, soundUrl) : createMediaAdapter(audioCtx, soundUrl, {
           loop: false,
           preload: synchronizedRecording ? 'metadata' : 'none',
         });
@@ -367,6 +368,7 @@ export class ItemEmitRuntime {
         });
         scope.defer(() => disconnectSourceRenderer(renderer));
         source.connect(effectInput);
+        scope.defer(() => { try { source.disconnect(effectInput); } catch { /* Already detached. */ } });
         const stages = resolveEffectChain(item.params.emitEffects, item.params.emitEffect, item.params.emitEffectValue);
         const effectRuntime = connectEffectStages(audioCtx, effectInput, sourceRendererInput(renderer.gain), stages);
         scope.defer(() => disconnectEffectRuntime(effectRuntime));

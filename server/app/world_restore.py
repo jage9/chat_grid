@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, TypedDict
 
 from .acoustic_zones import client_position_packet
 from .protocol_models.session import WorldRestoredPacket
+from .channel_editor import public_entity as channel_entity
 from .rectangle_editor import public_entity
 from .builder_list import public_wall, with_list_entry
 
@@ -21,6 +22,7 @@ class PublicWorld(TypedDict):
     items: list[dict]
     structures: list[dict]
     regions: list[dict]
+    channels: list[dict]
     ambiances: list[dict]
     platforms: list[dict]
     travelators: list[dict]
@@ -60,6 +62,10 @@ def public_world(server: SignalingServer) -> PublicWorld:
         regions=[
             public_entity(server, region).model_dump(exclude_none=True)
             for region in server.region_service.regions.values()
+        ],
+        channels=[
+            channel_entity(server, channel).model_dump(exclude_none=True)
+            for channel in server.channel_service.channels.values()
         ],
         ambiances=[
             with_list_entry(server.world_playlists.ambiance(entry)).model_dump(

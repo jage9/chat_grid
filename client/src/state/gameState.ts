@@ -83,6 +83,9 @@ export type NamedRegion = {
   listEntry?: import('./builderCatalog').BuilderListEntry | null;
 };
 
+/** A named audio channel: its name, volume and region output. */
+export type AudioChannel = import('zod').infer<typeof import('../network/domains/spaces').audioChannelSchema>;
+
 /** Ordered endpoints of a one-square-wide moving sidewalk. */
 export type Travelator = Omit<NamedRegion, 'startZ' | 'endZ'> & { floorZ: number; secondsPerSquare?: number };
 

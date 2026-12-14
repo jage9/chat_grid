@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ...items.channel_capability import BEHAVIOR_OPTIONS, PRIORITY_RANGE
+
 import math
 import random
 
@@ -79,6 +81,9 @@ async def _play_sound(ctx: RuleContext, args: Args) -> str | None:
         int(args["volume"]),
         mode=args.get("mode", "random"),
         selection_key=(str(ctx.rule["id"]), str(ctx.step)),
+        channel=str(args.get("channel", "")),
+        behavior=str(args.get("channelBehavior", "duck")),
+        priority=int(args.get("channelPriority", 5)),
     )
 
 
@@ -279,7 +284,7 @@ KINDS = (
         kind="play_sound",
         role="action",
         label="Play sound",
-        help="Play a sound from the sound library at this item.",
+        help="Play a sound from the sound library at this item, or on a channel.",
         fields=(
             {
                 "id": "sound",
@@ -322,6 +327,33 @@ KINDS = (
                 "valueType": "number",
                 "range": {"min": 0, "max": 100, "step": 5},
                 "default": 100,
+            },
+            {
+                "id": "channel",
+                "label": "Channel",
+                "tooltip": "Play the sound from a channel's receiving items and region instead of from this item. None plays it here.",
+                "valueType": "text",
+                "choicesFrom": "channels",
+                "maxLength": 128,
+                "default": "",
+            },
+            {
+                "id": "channelBehavior",
+                "label": "Channel behavior",
+                "tooltip": "What the sound does to lower-priority audio on the channel while it plays.",
+                "valueType": "list",
+                "options": BEHAVIOR_OPTIONS,
+                "visibleWhen": {"channel": "!"},
+                "default": "duck",
+            },
+            {
+                "id": "channelPriority",
+                "label": "Channel priority",
+                "tooltip": "Audio with a higher priority ducks or interrupts lower-priority audio on the same channel, as its behavior says.",
+                "valueType": "number",
+                "range": PRIORITY_RANGE,
+                "visibleWhen": {"channel": "!"},
+                "default": 5,
             },
         ),
         describe=lambda args: (

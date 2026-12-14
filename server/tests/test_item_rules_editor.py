@@ -515,6 +515,8 @@ async def test_switch_setting_offers_the_items_own_settings(world: World):
     assert [r.label for r in choices.view.rows] == [
         "Enabled",
         "directional",
+        "Play locally",
+        "Microphone",
     ]
     chosen = await editor.choose("Enabled")
     assert chosen.message == "Enabled"

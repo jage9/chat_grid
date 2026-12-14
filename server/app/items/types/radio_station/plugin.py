@@ -7,6 +7,7 @@ from ...rules_capability import rules_capability
 from ...switch_capability import switch_capability
 from ...playback_capability import playback_capability
 from ...timed_capability import timed_capability
+from ...channel_capability import channel_capability
 from . import actions, definition, validator
 
 ITEM_TYPE_PLUGIN = {
@@ -20,6 +21,7 @@ ITEM_TYPE_PLUGIN = {
             playback_capability(),
             timed_capability(),
             rules_capability(),
+            channel_capability(),
         ),
         validate_update=validator.validate_update,
         hydrate=validator.hydrate,

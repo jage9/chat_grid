@@ -66,6 +66,12 @@ from .protocol_models.builder import (
     PlatformRemovePacket as PlatformRemovePacket,
     PlatformUpdatePacket as PlatformUpdatePacket,
     PlatformUpsertPacket as PlatformUpsertPacket,
+    ChannelActionResultPacket as ChannelActionResultPacket,
+    ChannelAddPacket as ChannelAddPacket,
+    ChannelDeletePacket as ChannelDeletePacket,
+    ChannelRemovePacket as ChannelRemovePacket,
+    ChannelUpdatePacket as ChannelUpdatePacket,
+    ChannelUpsertPacket as ChannelUpsertPacket,
     RegionActionResultPacket as RegionActionResultPacket,
     RegionAddPacket as RegionAddPacket,
     RegionDeletePacket as RegionDeletePacket,
@@ -249,6 +255,7 @@ from .protocol_models.session import (
 )
 from .protocol_models.spaces import (
     AmbianceRegion as AmbianceRegion,
+    AudioChannel as AudioChannel,
     AmbianceType as AmbianceType,
     FootstepSet as FootstepSet,
     Incline as Incline,

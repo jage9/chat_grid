@@ -22,7 +22,19 @@
       "emitLoopDelay",
       "emitEffects",
       "directional",
-      "facing"
+      "facing",
+      "channelReceive",
+      "channelSend",
+      "channelLocal",
+      "channelBehavior",
+      "channelPriority",
+      "microphone",
+      "micChannel",
+      "micSensitivity",
+      "micVolume",
+      "micBehavior",
+      "micActivation",
+      "micPriority"
     ],
     "propertyMetadata": {
       "title": {
@@ -94,7 +106,19 @@
           "authorId": "preset"
         }
       ],
-      "ruleVariables": []
+      "ruleVariables": [],
+      "channelReceive": "",
+      "channelSend": "",
+      "channelLocal": true,
+      "channelBehavior": "mix",
+      "channelPriority": 1,
+      "microphone": false,
+      "micChannel": "",
+      "micSensitivity": 3,
+      "micVolume": 100,
+      "micBehavior": "mix",
+      "micActivation": "while speaking",
+      "micPriority": 5
     },
     "editorFields": [
       {
@@ -151,6 +175,27 @@
         "id": "emitRange",
         "value": 15,
         "displayValue": "15"
+      },
+      {
+        "id": "channelReceive",
+        "value": "",
+        "metadata": {
+          "label": "Receive channel",
+          "valueType": "list",
+          "options": [
+            {
+              "id": "",
+              "label": "None"
+            }
+          ],
+          "tooltip": "Also play a channel's audio from this item, with its own range, direction, volume and effects, alongside its emitted sound."
+        },
+        "displayValue": "none"
+      },
+      {
+        "id": "microphone",
+        "value": false,
+        "displayValue": "off"
       },
       {
         "id": "stackable",
@@ -292,7 +337,19 @@
           "authorId": "preset"
         }
       ],
-      "ruleVariables": []
+      "ruleVariables": [],
+      "channelReceive": "",
+      "channelSend": "",
+      "channelLocal": true,
+      "channelBehavior": "mix",
+      "channelPriority": 1,
+      "microphone": false,
+      "micChannel": "",
+      "micSensitivity": 3,
+      "micVolume": 100,
+      "micBehavior": "mix",
+      "micActivation": "while speaking",
+      "micPriority": 5
     },
     "editorFields": [
       {
@@ -349,6 +406,27 @@
         "id": "emitRange",
         "value": 15,
         "displayValue": "15"
+      },
+      {
+        "id": "channelReceive",
+        "value": "",
+        "metadata": {
+          "label": "Receive channel",
+          "valueType": "list",
+          "options": [
+            {
+              "id": "",
+              "label": "None"
+            }
+          ],
+          "tooltip": "Also play a channel's audio from this item, with its own range, direction, volume and effects, alongside its emitted sound."
+        },
+        "displayValue": "none"
+      },
+      {
+        "id": "microphone",
+        "value": false,
+        "displayValue": "off"
       },
       {
         "id": "stackable",
@@ -517,7 +595,19 @@
           "authorId": "preset"
         }
       ],
-      "ruleVariables": []
+      "ruleVariables": [],
+      "channelReceive": "",
+      "channelSend": "",
+      "channelLocal": true,
+      "channelBehavior": "mix",
+      "channelPriority": 1,
+      "microphone": false,
+      "micChannel": "",
+      "micSensitivity": 3,
+      "micVolume": 100,
+      "micBehavior": "mix",
+      "micActivation": "while speaking",
+      "micPriority": 5
     },
     "editorFields": [
       {
@@ -574,6 +664,27 @@
         "id": "emitRange",
         "value": 15,
         "displayValue": "15"
+      },
+      {
+        "id": "channelReceive",
+        "value": "",
+        "metadata": {
+          "label": "Receive channel",
+          "valueType": "list",
+          "options": [
+            {
+              "id": "",
+              "label": "None"
+            }
+          ],
+          "tooltip": "Also play a channel's audio from this item, with its own range, direction, volume and effects, alongside its emitted sound."
+        },
+        "displayValue": "none"
+      },
+      {
+        "id": "microphone",
+        "value": false,
+        "displayValue": "off"
       },
       {
         "id": "stackable",

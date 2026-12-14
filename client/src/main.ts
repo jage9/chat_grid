@@ -1,4 +1,7 @@
 import { createCoordinateEditor } from './input/coordinateEditor';
+import { ChannelRoutes } from './audio/channelRoutes';
+import { resolveWorldItemSourcePosition } from './audio/worldItemPosition';
+import { getItemSpatialConfig } from './items/types/itemAudio';
 import { createLandmarkList } from './input/landmarkList';
 import { createAnnouncements, type MessageCategory, type ReviewDirection } from './announcements';
 import { configureSourceOutputLayers, refreshSourceOutputLayers } from './audio/sourceOutput';
@@ -465,6 +468,15 @@ let activeTeleport: TeleportTravel | null = null;
 const signalingProtocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
 const signalingUrl = `${signalingProtocol}://${window.location.host}${withBase('ws')}`;
 const signaling = new SignalingClient(signalingUrl, handleSignalingStatus);
+
+/** What plays through audio channels, from receiving items and region outputs. */
+const channelRoutes = new ChannelRoutes({
+  item: id => state.world.items.get(id),
+  spatialConfig: getItemSpatialConfig,
+  acousticMix: id => worldAcousticStore.mix(id),
+  mediaOutput: () => audio.getOutputDestinationNode(),
+  mediaUrl: resolveIncomingSoundUrl,
+});
 const localTextEditor = {
   state: ui,
   setReplace: setReplaceTextOnNextType,
@@ -505,6 +517,7 @@ const peerManager = new PeerManager(audio, updateStatus, {
     if (state.session.serverCapabilities.includes('livekit_voice')) signaling.send({ type: 'livekit_token_request' });
   },
 });
+peerManager.setSpeakingReporter(speaking => { signaling.send({ type: 'voice_speaking', speaking }); });
 
 peerManager.setVoiceMuteResolver((peer) => voiceMutes.isMuted(state.world.peers.get(peer.id) ?? peer));
 
@@ -587,7 +600,10 @@ const itemBehaviorRegistry = new ItemBehaviorRegistry({
   isSessionRunning: () => state.session.running,
   isItemAudioEnabled: () => audioLayerPreferences.isEnabled('item'),
   resolveSoundUrl: resolveIncomingSoundUrl,
-  itemAcousticMix: id => worldAcousticStore.mix(id),
+  itemAcousticMix: id => {
+    const mix = worldAcousticStore.mix(id);
+    return { ...mix, gain: mix.gain * channelRoutes.localGain(id) };
+  },
   refreshItemAudio: () => refreshAudioSubscriptions(true),
   signalingSend: (message) => signaling.sendRegistered(message),
   requestPropertyChange: (change) => itemPropertyEditor.requestPropertyChange(change),
@@ -1386,6 +1402,8 @@ function updateSpatialAudio(): void {
   audio.setListenerFacing(state.player.facingDeg);
   ambianceRuntime.update(state.world.ambiances.values(), listenerPosition, audioLayerPreferences.isEnabled('world'), teleportAudioPreparation());
   audio.updateSpatialAudio(peerManager.getPeers(), listenerPosition);
+  channelRoutes.update(audio.context, peerManager.getPeers(), listenerPosition,
+    state.player.id ? { id: state.player.id, voice: () => audio.localVoiceRoute() } : undefined);
   audio.updateSpatialSamples(listenerPosition);
 }
 
@@ -1550,6 +1568,7 @@ function handleAuthPermissions(message: Extract<IncomingMessage, { type: 'auth_p
   worldBuilderController.reconcileAccess();
   soundLibrary.reconcileAccess();
   if (itemPropertyEditor.ownsCurrentScreen()) itemInteractionController.reconcileAccess();
+  peerManager.setLocalVoiceEnabled(authController.getVoiceSendAllowed() && !mediaSession.getMuted());
   microphoneCapture.onVoicePermissionChange(hadVoiceSend, authController.getVoiceSendAllowed());
   if (hadVoiceSend && !authController.getVoiceSendAllowed()) {
     microphoneGain.reset(false);
@@ -1609,6 +1628,7 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
     },
     cleanupWorldAudio: () => {
       spatialUpdates.cancel();
+      channelRoutes.clear();
       itemBehaviorRegistry.resetWorld();
       worldAudio.cleanup();
       travelatorPresentation.cleanup();
@@ -1757,6 +1777,21 @@ const onAppMessage = createOnMessageHandler({
     peerManager.setVoiceAcoustics(message.sources, message.allowedListenerIds);
     spatialUpdates.request();
   },
+  setChannelRoutes: message => {
+    channelRoutes.setRoutes(message);
+    peerManager.setChannelTalkers(channelRoutes.talkers());
+    spatialUpdates.request();
+  },
+  playChannelSound: message => {
+    channelRoutes.playSound(message, (url, placement, gain) => {
+      const resolved = resolveIncomingSoundUrl(url);
+      if (!placement) { void audio.playSample(resolved, gain); return; }
+      const listener = currentListener();
+      const position = resolveWorldItemSourcePosition(placement.item, listener.z, listener.x, listener.y);
+      void audio.startOwnedSpatialSample(resolved, { ...position, acousticZoneId: `floor:${position.z}`, acousticAnchorId: placement.sourceId, itemId: placement.item.id },
+        currentListener, gain, placement.range, new AbortController().signal);
+    });
+  },
   setConnecting: (value) => {
     mediaSession.setConnecting(value);
     updateConnectAvailability();
@@ -1873,6 +1908,7 @@ const onAppMessage = createOnMessageHandler({
   handleElevatorActionResult: (message) => worldBuilderController.elevators.handleActionResult(message),
   handleElevatorMessage,
   handleRegionActionResult: (message) => worldBuilderController.handleRegionActionResult(message),
+  handleChannelActionResult: (message) => worldBuilderController.handleChannelActionResult(message),
   handlePlatformActionResult: (message) => worldBuilderController.handlePlatformActionResult(message),
   handleAmbianceActionResult: (message) => worldBuilderController.handleAmbianceActionResult(message),
   handleTeleportTransition: (message) => teleportTransition.handle(message),
@@ -1924,6 +1960,7 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
   await onAppMessage(message);
   itemPropertyEditor.reconcile();
   if (message.type === 'welcome') {
+    peerManager.setLocalVoiceEnabled(authController.getVoiceSendAllowed() && !mediaSession.getMuted());
     onWelcome?.();
     await microphoneCapture.onWelcome();
     if (playSelfLoginSound) {
@@ -1940,6 +1977,7 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
   }
   if (message.type === 'ambiance_upsert' || message.type === 'ambiance_remove') worldBuilderController.reconcileAmbiances();
   if (message.type === 'region_upsert' || message.type === 'region_remove') worldBuilderController.reconcileRegions();
+  if (message.type === 'channel_upsert' || message.type === 'channel_remove') worldBuilderController.reconcileChannels();
   worldBuilderController.noteWorldChange(message.type, message.type === 'elevator_upsert' ? message.elevator : undefined);
   applyConfiguredPeerListenGains();
 }
@@ -1947,6 +1985,7 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
 /** Toggles local microphone track mute state. */
 function toggleMute(): void {
   const muted = mediaSession.toggleMuted();
+  peerManager.setLocalVoiceEnabled(authController.getVoiceSendAllowed() && !muted);
   updateStatus(muted ? 'Muted.' : 'Unmuted.');
 }
 
@@ -2984,6 +3023,7 @@ function handleModeInput(input: ModeInput): void {
       worldBuilderWallActions: ({ code: currentCode, key: currentKey }) => worldBuilderController.handleWallActions(currentCode, currentKey),
       worldBuilderPropertyList: ({ code: currentCode, key: currentKey }) => worldBuilderController.handlePropertyList(currentCode, currentKey),
       worldBuilderRegionList: ({ code, key }) => worldBuilderController.handleRegionList(code, key),
+      worldBuilderChannelList: ({ code, key }) => worldBuilderController.handleChannelList(code, key),
       worldBuilderTravelatorList: ({ code, key }) => worldBuilderController.travelators.handleList(code, key),
       worldBuilderTravelatorActions: ({ code, key }) => worldBuilderController.travelators.handleActions(code, key),
       worldBuilderTravelatorEdit: ({ code, key, ctrlKey }) => worldBuilderController.travelators.handleEdit(code, key, ctrlKey),
@@ -2998,6 +3038,8 @@ function handleModeInput(input: ModeInput): void {
       worldBuilderPlatformEdit: ({ code, key, ctrlKey }) => worldBuilderController.handlePlatformEdit(code, key, ctrlKey),
       worldBuilderRegionActions: ({ code, key }) => worldBuilderController.handleRegionActions(code, key),
       worldBuilderRegionEdit: ({ code, key, ctrlKey }) => worldBuilderController.handleRegionEdit(code, key, ctrlKey),
+      worldBuilderChannelActions: ({ code, key }) => worldBuilderController.handleChannelActions(code, key),
+      worldBuilderChannelEdit: ({ code, key, ctrlKey }) => worldBuilderController.handleChannelEdit(code, key, ctrlKey),
       worldBuilderAmbianceList: ({ code, key }) => worldBuilderController.handleAmbianceList(code, key),
       worldBuilderAmbianceActions: ({ code, key }) => worldBuilderController.handleAmbianceActions(code, key),
       worldBuilderAmbianceEdit: ({ code, key, ctrlKey }) => worldBuilderController.handleAmbianceEdit(code, key, ctrlKey),
@@ -3041,6 +3083,9 @@ function getActiveTextEntry(): MobileTextEntry | null {
   }
   if (ui.mode === 'checkpointLabel') {
     return worldBuilderController.getCheckpointTextEntry();
+  }
+  if (ui.mode === 'worldBuilderChannelEdit') {
+    return worldBuilderController.getChannelTextEntry();
   }
   if (ui.mode === 'worldBuilderRegionEdit') {
     return worldBuilderController.getRegionTextEntry();

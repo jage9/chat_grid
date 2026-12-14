@@ -6,6 +6,8 @@ import { travelPosition } from './teleportTransition';
 import type { WorldItem } from '../state/gameState';
 import { isItemEmitPlaybackEligible, ItemEmitRuntime, resolveItemEmitSound } from './itemEmitRuntime';
 import { emitterTimelinePosition } from './itemSoundSource';
+import { ChannelRoutes } from './channelRoutes';
+import { RadioStationRuntime } from '../items/types/radio_station/runtime';
 
 function param(value = 0) {
   return {
@@ -143,6 +145,57 @@ describe('generic item emit playback eligibility', () => {
       expect(media.media[0].pause).toHaveBeenCalledOnce();
     } finally {
       media.restore();
+    }
+  });
+
+  it.each(['generic', 'radio'] as const)('keeps one station connection for %s local playback and two channel transmitters', async (kind) => {
+    const media = installMedia();
+    const originalWindow = globalThis.window;
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    const context = new FakeAudioContext() as unknown as AudioContext;
+    const listener = { x: 1, y: 1, z: 0 };
+    const first = { ...item('radio_station'), soundPlayback: { kind: 'stream', url: 'https://radio.test/live', elapsedMs: 0 } } as WorldItem;
+    const second = { ...first, id: 'second', params: { ...first.params, channelLocal: false, channelSend: 'lobby' } };
+    const items = [first, second];
+    const runtime = kind === 'generic' ? new ItemEmitRuntime(makeAudio(context as unknown as FakeAudioContext), path => path,
+      () => ({ range: 5, directional: false, facingDeg: 0 }),
+      entry => ({ gain: channels.localGain(`item:${entry.id}:emit`), lowpassHz: 20_000 }))
+      : new RadioStationRuntime(makeAudio(context as unknown as FakeAudioContext),
+        () => ({ range: 5, directional: false, facingDeg: 0 }),
+        entry => ({ gain: channels.localGain(`item:${entry.id}:emit`), lowpassHz: 20_000 }));
+    const channels = new ChannelRoutes({
+      item: id => items.find(entry => entry.id === id),
+      spatialConfig: () => ({ range: 5, directional: false, facingDeg: 0 }),
+      acousticMix: () => ({ gain: 1, lowpassHz: 20_000 }),
+      mediaOutput: () => context.destination, mediaUrl: url => url,
+    });
+    try {
+      await runtime.sync(items, listener);
+      channels.setRoutes({ type: 'channel_routes', outputs: [{ channelId: 'lobby', gain: 1 }],
+        inputs: items.map(entry => ({ id: entry.id, itemId: entry.id, kind: 'media', channelId: 'lobby', gain: 1 })) });
+      channels.update(context, [], listener);
+      expect(media.media).toHaveLength(1);
+      expect(channels.size).toBe(2);
+      const outputs = runtime as unknown as { outputs?: Map<string, { gain: { gain: { value: number } } }>; itemRadioOutputs?: Map<string, { gain: { gain: { value: number } } }> };
+      const output = (outputs.outputs ?? outputs.itemRadioOutputs)!.get(first.id)!;
+      const worldItems = new Map(items.map(entry => [entry.id, entry]));
+      runtime.updateSpatialAudio(worldItems, listener);
+      const normalGain = output.gain.gain.value;
+      expect(normalGain).toBeGreaterThan(0);
+      channels.setRoutes({ type: 'channel_routes', outputs: [{ channelId: 'lobby', sourceId: `item:${first.id}:emit`, gain: 1, localGain: 0 }], inputs: [] });
+      runtime.updateSpatialAudio(worldItems, listener);
+      expect(output.gain.gain.value).toBe(0);
+      channels.setRoutes({ type: 'channel_routes', outputs: [], inputs: [] });
+      runtime.updateSpatialAudio(worldItems, listener);
+      expect(output.gain.gain.value).toBe(normalGain);
+      expect(media.media).toHaveLength(1);
+      expect(media.media[0].pause).not.toHaveBeenCalled();
+      runtime.cleanup(first.id);
+      expect(media.media[0].pause).not.toHaveBeenCalled();
+      channels.clear();
+      expect(media.media[0].pause).toHaveBeenCalledOnce();
+    } finally {
+      runtime.cleanup(first.id); channels.clear(); media.restore(); vi.stubGlobal('window', originalWindow);
     }
   });
 

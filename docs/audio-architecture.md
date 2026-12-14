@@ -97,6 +97,14 @@ The grid sends each session its eligible sources and the listeners allowed to re
 
 To verify forwarding independently of the web app, start a loopback LiveKit development server on port 7880 and run `uv run --python 3.13 --script deploy/tests/voice_forwarding_smoke.py`. The two participants use a temporary room and synthetic audio. The receiver keeps requesting the track through denial, grant, revocation and regrant. `client/e2e/voice.spec.ts` checks the same forwarding through the grid and the web app: the grid issues the tokens and decides eligibility from range, walls, role permissions and sessions, and the browser installs the allowlist. Client CI runs both against LiveKit 1.13.11.
 
+## Audio channels
+
+`server/app/channel_routing.py` works out, once per committed world event, which outputs each listener hears a channel from (receiving items in range, a named region, or each input's own region) and which inputs play on it: talkers picked up by microphones, transmitting items, and rule sounds. It also mixes: an input set to duck or interrupt lowers or silences every lower-priority input on its channel while active, and gains come from the set of active inputs, so overlapping inputs restore only after the last ends. Nothing is mixed on the grid. Each listener gets a `channel_routes` packet; timers for speaking release and rule-sound length push changes no event carries. Microphones that duck while speaking use each talker's own `voice_speaking` report, which the browser sends from LiveKit's active-speaker changes; the grid itself can't observe speaking.
+
+A talker's allowed LiveKit listeners widen to everyone their voice reaches through a channel, and listeners subscribe to talkers they hear only through one, with a silent direct path. People near a talker still hear them directly too.
+
+In the browser, `client/src/audio/channelRoutes.ts` plays every input from every output that hears it. A receiver output uses the receiving item's position, range, direction, emitted volume, effects and wall plan, beside the item's own emitted sound; a region output plays evenly in the listener's environment. Voices share the received stream and the listener's per-person volume and mute; your own voice comes from your published voice after voice effects. Live stations share one media connection per resolved URL and AudioContext across local item playback and all transmitters and receivers. Each output releases only its own graph edge and lease, and the connection closes when its final output leaves. Finite recordings retain independent selection timelines, started on the grid's clock, so ducked music resumes in place. A transmitter with **Play locally** off doesn't play where it stands. Rule sounds on a channel play once from each output.
+
 ## Stale Stream Mitigation
 
 Radio stream startup appends a cache-busting query token on runtime creation to avoid stale buffered playback after reconnect/layer re-enable.

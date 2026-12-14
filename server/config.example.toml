@@ -116,3 +116,7 @@ item_window_ms = 10000
 # Item and platform property edits use this budget, as do door actions.
 item_updates = 60
 item_update_window_ms = 1000
+# Speaking reports from each browser, used only for microphone ducking.
+# Extra reports are dropped.
+speaking_reports = 20
+speaking_window_ms = 5000

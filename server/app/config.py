@@ -138,6 +138,9 @@ class RateLimitsConfigSection(BaseModel):
     # Property editing sends one update per arrow-key press, so allow key repeat.
     item_updates: int = Field(default=60, gt=0)
     item_update_window_ms: int = Field(default=1_000, gt=0)
+    # Speaking reports follow LiveKit's speaking changes, a few a second at most.
+    speaking_reports: int = Field(default=20, gt=0)
+    speaking_window_ms: int = Field(default=5_000, gt=0)
 
 
 class SoundsConfigSection(BaseModel):

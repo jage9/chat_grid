@@ -27,11 +27,18 @@ from .item_protection import editor_rows as protection_rows
 from .item_stacks import editor_rows as stack_rows
 
 if TYPE_CHECKING:
+    from .channel_service import ChannelService
     from .sound_library import SoundLibrary
 
 
+#: Item fields that choose an audio channel, offered from the world's channels.
+CHANNEL_FIELDS = ("channelReceive", "channelSend", "micChannel")
+
+
 def editor_fields(
-    item: WorldItem, sound_library: SoundLibrary | None = None
+    item: WorldItem,
+    sound_library: SoundLibrary | None = None,
+    channels: ChannelService | None = None,
 ) -> list[dict]:
     """Project current raw values; clients can reuse metadata from the welcome catalog."""
     values = {
@@ -61,7 +68,13 @@ def editor_fields(
                 value = len(value)
             elif isinstance(value, list):
                 value = ",".join(str(entry) for entry in value)
-            rows.append({"id": key, "value": value})
+            row: dict[str, Any] = {"id": key, "value": value}
+            if key in CHANNEL_FIELDS and channels is not None:
+                row["metadata"] = {
+                    **metadata.get(key, {}),
+                    "options": channels.options(),
+                }
+            rows.append(row)
     # Shown variables read right after the description, or the title without one.
     ids = [row["id"] for row in rows]
     anchor = "description" if "description" in ids else "title"
@@ -141,6 +154,7 @@ def projected_editor_fields(
     item: WorldItem,
     display: dict[str, str],
     sound_library: SoundLibrary | None = None,
+    channels: ChannelService | None = None,
 ) -> list[dict]:
     """Attach canonical display values to the editable field order."""
     return [
@@ -153,7 +167,7 @@ def projected_editor_fields(
                 else display_value(row["value"]),
             ),
         }
-        for row in editor_fields(item, sound_library)
+        for row in editor_fields(item, sound_library, channels)
     ]
 
 
@@ -161,10 +175,11 @@ def inspect_fields(
     item: WorldItem,
     display: dict[str, str],
     sound_library: SoundLibrary | None = None,
+    channels: ChannelService | None = None,
 ) -> list[dict]:
     """Project the ordered visible inspection rows without client item rules."""
     globals_ = get_item_global_properties(item.type)
-    editable = editor_fields(item, sound_library)
+    editable = editor_fields(item, sound_library, channels)
     values = {
         **globals_,
         **item.params,
@@ -204,9 +219,10 @@ def resolve_edit(
     item: WorldItem,
     edit: ItemFieldEdit,
     sound_library: SoundLibrary | None = None,
+    channels: ChannelService | None = None,
 ) -> str | bool | int | float:
     """Resolve one visible field before the ordinary item validators and mutation run."""
-    rows = editor_fields(item, sound_library)
+    rows = editor_fields(item, sound_library, channels)
     field = next((row for row in rows if row["id"] == edit.field), None)
     if field is None and edit.field.startswith("var:"):
         # A variable's field, like its name, matches whatever its capitals.

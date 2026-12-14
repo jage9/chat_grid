@@ -155,6 +155,32 @@ Standard validation uses range `1..20`, volume `0..100`, speed/tempo `0..100` (5
 
 Metadata hides dependent controls with `visibleWhen: {"emitSound": "!"}`. Facing also requires `directional=true`. Disabling a sound preserves its stored settings. Piano range remains visible without an emitted sound because it also controls notes. Widget range remains visible because it applies to use sounds as well as emitted sounds. Radio shares the emitted sound and effect chain and retains its channel and transport controls.
 
+### Channel params (widget, clock, piano and radio_station)
+
+- `channelReceive`: a channel id, or empty. The item also plays that channel from where it stands.
+- `channelSend`: a channel id, or empty. With an emitted sound set, it also plays on that channel.
+- `channelLocal=true`: whether a sending item keeps playing where it stands.
+- `channelBehavior`: `mix` (default), `duck` or `interrupt`.
+- `channelPriority`: a whole number from 1 to 10, default 1.
+
+A channel id that names no channel is kept and listed in **World issues**. Item editor rows for `channelReceive`, `channelSend` and `micChannel` carry their own `metadata` with the world's channels as options, and `display` reads them as channel names.
+
+### Microphone params (widget)
+
+- `microphone=false`: whether the widget is a microphone.
+- `micChannel`: a channel id, or empty.
+- `micSensitivity=3`: squares, 1 to 15.
+- `micVolume=100`: percent, 0 to 100.
+- `micBehavior`: `mix` (default), `duck` or `interrupt`.
+- `micActivation`: `while speaking` (default) or `while enabled`.
+- `micPriority`: a whole number from 1 to 10, default 5.
+
+The other microphone fields show only while `microphone` is on; `micActivation` also needs a behavior other than `mix`. Rule triggers `mic_picked_up` and `mic_released` are offered only on items with `microphone` on; `{result}` is the channel's name. A `play_sound` action also takes `channel` (a channel id, empty to play at the item), `channelBehavior` (default `duck`) and `channelPriority` (default 5).
+
+### Audio channels (`channels.json`)
+
+Saved with the world and in checkpoints, a list of `{"id", "name", "volume": 0-100, "regionOutput": "none" | "named region" | "input region", "region": <named region id>, "outside": "this floor" | "everywhere" | "nowhere"}`. The welcome and restore packets carry `channels`, each with an `editor` projection and `listEntry` for World Builder.
+
 ### `radio_station`
 
 ```json

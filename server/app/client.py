@@ -14,7 +14,7 @@ from websockets.asyncio.server import ServerConnection
 from .protocol_models.common import FacingDeg
 from .protocol_models.items import ItemSessionKind
 
-RateLimitName = Literal["chat", "piano", "item_changes", "item_updates"]
+RateLimitName = Literal["chat", "piano", "item_changes", "item_updates", "speaking"]
 # A session carries this placeholder until its first accepted nickname.
 UNNAMED_NICKNAME = "user..."
 

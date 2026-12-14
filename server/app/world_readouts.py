@@ -244,6 +244,7 @@ def _world_issues(server: SignalingServer) -> list[str]:
         *issues,
         *server.elevator_service.issues(),
         *server.item_runtime.rules.issues(),
+        *server.channel_routing.issues(),
         *resource_issues(server),
     ]
 

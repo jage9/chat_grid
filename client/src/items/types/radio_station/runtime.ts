@@ -7,7 +7,7 @@ import { ownSourceRenderer, renderSource, sourceRendererInput, createSourceRende
 import type { WorldItem } from '../../../state/gameState';
 import { connectEffectStages, disconnectEffectRuntime, resolveEffectChain, setEffectDistance, type EffectRuntime, type EffectStage } from '../../../audio/effects';
 import type { AudioEngine } from '../../../audio/audioEngine';
-import { freshRadioPlaybackUrl } from '../../../audio/mediaUrl';
+import { acquireStreamMedia } from '../../../audio/streamMedia';
 import {
   resolveSpatialMix,
 } from '../../../audio/spatial';
@@ -331,7 +331,7 @@ export class RadioStationRuntime {
     const shared: SharedRadioSource = withAudioResources(`item:${item.id}:radio`, scope => {
       const sequence = item.soundPlayback?.sequence;
       const recording = (item.soundPlayback?.entryKind ?? item.soundPlayback?.kind) === 'recording';
-      const adapter = createMediaAdapter(audioCtx, recording ? url : freshRadioPlaybackUrl(url), { loop: sequence == null });
+      const adapter = recording ? createMediaAdapter(audioCtx, url, { loop: sequence == null }) : acquireStreamMedia(audioCtx, url);
       scope.defer(adapter.dispose);
       const { element, source } = adapter;
       scope.defer(seekToPlaylistPlayhead(element, item));

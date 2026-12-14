@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { incomingMessageSchema, itemSchema } from './protocol';
 
 describe('item target protocol messages', () => {
+  it('preserves receiver local mixing gain and rejects invalid gains', () => {
+    const packet = { type: 'channel_routes', outputs: [{ channelId: 'lobby', sourceId: 'item:radio:emit', gain: 1, localGain: 0.2 }], inputs: [] };
+    expect(incomingMessageSchema.parse(packet)).toEqual(packet);
+    expect(incomingMessageSchema.safeParse({ ...packet, outputs: [{ ...packet.outputs[0], localGain: 2 }] }).success).toBe(false);
+  });
   it('keeps a usable world item when a future editor projects a structured value', () => {
     const item = {
       id: 'widget', type: 'widget', title: 'Widget', x: 0, y: 0, z: 0,

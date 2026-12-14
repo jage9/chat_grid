@@ -75,6 +75,60 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 
+describe('voice heard through channels', () => {
+  it('subscribes to a talker heard only through a channel, with a silent direct path', async () => {
+    const { manager } = setup();
+    const peer = manager.ensurePeer('announcer', { userId: 'account', x: 30, y: 30, z: 0 });
+    await manager.connectToRoom('wss://voice.test', 'token');
+    const publication = audioPublication();
+    latestRoom().remoteParticipants.set(peer.id, { identity: peer.id, audioTrackPublications: new Map([['voice', publication]]) });
+
+    manager.setChannelTalkers(new Set(['announcer']));
+    expect(publication.setSubscribed).toHaveBeenLastCalledWith(true);
+    expect(peer.acousticGain).toBe(0);
+
+    manager.setChannelTalkers(new Set());
+    vi.runAllTimers();
+    expect(publication.setSubscribed).toHaveBeenLastCalledWith(false);
+    manager.cleanupAll();
+  });
+
+  it('refreshes active speech and releases interruption on mute and room loss', async () => {
+    const { manager } = setup();
+    const report = vi.fn();
+    manager.setSpeakingReporter(report);
+    await manager.connectToRoom('wss://voice.test', 'token');
+    const room = latestRoom();
+    room.emit(RoomEvent.ActiveSpeakersChanged, [room.localParticipant]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(report.mock.calls).toEqual([[true], [true]]);
+    manager.setLocalVoiceEnabled(false);
+    expect(report).toHaveBeenLastCalledWith(false);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(report).toHaveBeenCalledTimes(3);
+    manager.setLocalVoiceEnabled(true);
+    room.emit(RoomEvent.ActiveSpeakersChanged, [room.localParticipant]);
+    room.emit(RoomEvent.Disconnected);
+    expect(report).toHaveBeenLastCalledWith(false);
+    manager.cleanupAll();
+  });
+
+  it('reports only changes in whether your own voice is speaking', async () => {
+    const { manager } = setup();
+    const report = vi.fn();
+    manager.setSpeakingReporter(report);
+    await manager.connectToRoom('wss://voice.test', 'token');
+    const room = latestRoom();
+
+    room.emit(RoomEvent.ActiveSpeakersChanged, [room.localParticipant]);
+    room.emit(RoomEvent.ActiveSpeakersChanged, [room.localParticipant, { identity: 'other' }]);
+    room.emit(RoomEvent.ActiveSpeakersChanged, [{ identity: 'other' }]);
+
+    expect(report.mock.calls).toEqual([[true], [false]]);
+    manager.cleanupAll();
+  });
+});
+
 describe('LiveKit voice recovery', () => {
   it('applies the server curtain fixture to playback and subscription authorization', async () => {
     const { manager } = setup();

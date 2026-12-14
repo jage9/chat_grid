@@ -69,6 +69,12 @@ Inside a region its sound is centered. Outside, the nearest XYZ point on the vol
 
 The server discovers sound types from `client/public/sounds/ambiances/` at startup and sends their IDs, titles, and web URLs in the welcome catalog. The supplied types are City, Dark, Forest, Nighttime, Ocean, and Waterfall. Add supported audio files to that folder, deploy the client assets, and restart the server to expose new types; no client code list needs editing. Regions persist in `ambiances.json` beside the configured item state file. A missing sound file leaves the region editable but silent until a valid type is selected or the file is restored.
 
+## Audio channels
+
+World Builder's **Audio channels** list requires `world.structure.edit`. Its first entry, **Add channel**, creates a channel named Channel (Channel 2, and so on, when taken); the rest list the world's channels by name with their volume. Selecting one opens its editor: **Name**, **Volume** (0 to 100 percent in steps of 5), **Region output** (None, Named region or Input's region), then **Region** for a named region or **Outside named regions** for an input's region, and **Delete channel**. Left/Right adjusts the selected value, Enter edits a name or volume or opens an option list, Space reads help, and Escape goes back. Each edit is bound to the version you saw; if someone else changed the channel first, the grid refuses it and refreshes the editor.
+
+Channels persist in `channels.json` beside the configured item state file and are part of every checkpoint. Deleting a channel leaves items and rules that name it as they are; **World issues** lists them until they're pointed somewhere else. See [Audio channels](item-types.md#audio-channels) for what sends to and plays a channel.
+
 ## Inclines
 
 An incline joins platforms at different elevations. Builders with `world.structure.edit` can choose **Inclines** and **Add incline** at either landing. The draft starts at your square and initially runs east for 10 steps, with a step length of 1 square and a height change of 1 per step (west if east would exceed the coordinate limit).

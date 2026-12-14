@@ -85,6 +85,65 @@ class VoiceAcousticSource(AcousticSource):
     position: AudioPosition | None = None
 
 
+class ChannelOutput(BaseModel):
+    """Somewhere this listener hears a channel from.
+
+    ``sourceId`` is a receiving item's emitted-sound source, placed and shaped
+    like that item's own sound; None plays evenly around the listener, as a
+    region output does. ``inputId`` limits a region output to one input, for a
+    channel that plays each input in its own region. ``gain`` is the channel's
+    volume.
+    """
+
+    channelId: str
+    sourceId: str | None = None
+    inputId: str | None = None
+    gain: float = Field(ge=0, le=1)
+    localGain: float = Field(default=1, ge=0, le=1)
+
+
+class ChannelInput(BaseModel):
+    """Something playing on a channel this listener hears.
+
+    A voice is one talker picked up by microphone ``id`` (``mic:<item>``) at
+    its pickup gain; media is transmitting item ``itemId`` (``id`` is
+    ``item:<item>``), whose own playback says what and where in it to play.
+    ``gain`` includes any ducking or interruption by higher-priority audio.
+    """
+
+    channelId: str
+    id: str
+    kind: Literal["voice", "media"]
+    talkerId: str | None = None
+    itemId: str | None = None
+    gain: float = Field(ge=0, le=1)
+
+
+class ChannelRoutesPacket(BasePacket):
+    """Replace what this listener hears through audio channels."""
+
+    type: Literal["channel_routes"] = "channel_routes"
+    outputs: list[ChannelOutput] = Field(default_factory=list)
+    inputs: list[ChannelInput] = Field(default_factory=list)
+
+
+class ChannelSoundPacket(BasePacket):
+    """Play a rule's one-shot sound from a channel's outputs."""
+
+    type: Literal["channel_sound"] = "channel_sound"
+    channelId: str
+    inputId: str
+    sound: str
+    gain: float | None = Field(default=None, ge=0)
+
+
+class VoiceSpeakingPacket(BasePacket):
+    """Report whether this browser's own microphone is speaking, as LiveKit hears it."""
+
+    type: Literal["voice_speaking"]
+    speaking: bool
+
+
 class VoiceAcousticsPacket(BasePacket):
     """Replace a listener's eligible sources and a publisher's allowed listeners."""
 

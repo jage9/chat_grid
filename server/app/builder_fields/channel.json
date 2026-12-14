@@ -1,0 +1,104 @@
+[
+  {
+    "id": "add",
+    "label": "Add channel",
+    "tooltip": "Create a named audio channel. Microphones, transmitting items and rule sounds send to it; items that receive it, and optionally a region, play it.",
+    "context": "list",
+    "executor": {
+      "kind": "client",
+      "adapter": "builder.add"
+    }
+  },
+  {
+    "id": "name",
+    "minLength": 1,
+    "label": "Name",
+    "tooltip": "Name this channel in item and rule settings.",
+    "valueType": "text",
+    "maxLength": 100,
+    "default": "Channel"
+  },
+  {
+    "id": "volume",
+    "label": "Volume",
+    "tooltip": "How loud everything on this channel plays, from every item and region that plays it, as a percent.",
+    "valueType": "number",
+    "range": {
+      "min": 0,
+      "max": 100,
+      "step": 5
+    },
+    "default": 100
+  },
+  {
+    "id": "regionOutput",
+    "label": "Region output",
+    "tooltip": "Also play this channel evenly to everyone in a region, besides the items that receive it.",
+    "valueType": "list",
+    "options": [
+      {
+        "id": "none",
+        "label": "None",
+        "tooltip": "Only items that receive the channel play it."
+      },
+      {
+        "id": "named region",
+        "label": "Named region",
+        "tooltip": "Play it to everyone in the chosen named region."
+      },
+      {
+        "id": "input region",
+        "label": "Input's region",
+        "tooltip": "Play each microphone, transmitter or rule sound to everyone in the named region it is in."
+      }
+    ],
+    "default": "none"
+  },
+  {
+    "id": "region",
+    "label": "Region",
+    "tooltip": "The named region that hears this channel.",
+    "valueType": "list",
+    "visibleWhen": {
+      "regionOutput": "named region"
+    },
+    "default": ""
+  },
+  {
+    "id": "outside",
+    "label": "Outside named regions",
+    "tooltip": "Where an input outside every named region is heard.",
+    "valueType": "list",
+    "visibleWhen": {
+      "regionOutput": "input region"
+    },
+    "options": [
+      {
+        "id": "this floor",
+        "label": "This floor",
+        "tooltip": "Everyone on the input's floor hears it."
+      },
+      {
+        "id": "everywhere",
+        "label": "Everywhere",
+        "tooltip": "Everyone in the world hears it."
+      },
+      {
+        "id": "nowhere",
+        "label": "Nowhere",
+        "tooltip": "Nobody hears it through the region output."
+      }
+    ],
+    "default": "this floor"
+  },
+  {
+    "id": "delete",
+    "label": "Delete channel",
+    "tooltip": "Delete this channel after confirmation. Items and rules still set to it are listed in World issues.",
+    "context": "existing",
+    "executor": {
+      "kind": "client",
+      "adapter": "builder.delete"
+    }
+  }
+]

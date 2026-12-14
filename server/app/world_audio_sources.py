@@ -119,7 +119,12 @@ def item_sources(item: WorldItem) -> tuple[WorldAudioSource, ...]:
 
     source = item_audio_source(item)
     result = []
-    if item.params.get("emitSound", item.emitSound) or item.soundPlayback is not None:
+    if (
+        item.params.get("emitSound", item.emitSound)
+        or item.soundPlayback is not None
+        # A channel receiver plays the channel from here, sound of its own or not.
+        or item.params.get("channelReceive")
+    ):
         result.append(source)
     provider = ITEM_AUDIO_SOURCE_PROVIDERS.get(item.type)
     if provider is not None:

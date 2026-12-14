@@ -358,8 +358,13 @@ class RuleEngine:
         *,
         mode: SelectionMode = "random",
         selection_key: SelectionKey,
+        channel: str = "",
+        behavior: str = "duck",
+        priority: int = 5,
     ) -> str | None:
         """Render and play the current eligible library sound for this rule action."""
+        if channel and self.runtime.host.channel_service.find(channel) is None:
+            return "That channel no longer exists."
         value = self.render(ctx, template).strip()
         try:
             reference = resolve_sound_reference(self.runtime.host.sound_library, value)
@@ -371,6 +376,9 @@ class RuleEngine:
             volume,
             selection_mode=mode,
             selection_key=selection_key,
+            channel=channel,
+            channel_behavior=behavior,
+            channel_priority=priority,
         ):
             try:
                 self.runtime.host.sound_library.validate_reference(
