@@ -5,7 +5,7 @@ import type { SpatialPeerRuntime } from './audioEngine';
 import { resolveEffectChain, setEffectDistance, type EffectStage } from './effects';
 import { emitterTimelinePosition, playbackSourceKey, resolveTransmittedSound, seekToPlaylistPlayhead } from './itemSoundSource';
 import { createMediaAdapter, type MediaAdapter } from './mediaAdapter';
-import { freshRadioPlaybackUrl } from './mediaUrl';
+import { acquireStreamMedia } from './streamMedia';
 import { disconnectSourceEffects, updateSourceEffects, type SourceEffects } from './sourceEffects';
 import { createSourceRenderer, disconnectSourceRenderer, renderSource, type SourceRenderer } from './sourceRenderer';
 import { resolveSpatialMix, type SpatialMixResult } from './spatial';
@@ -59,11 +59,22 @@ export class ChannelRoutes {
   private routes: ChannelRoutesMessage = { type: 'channel_routes', outputs: [], inputs: [] };
   private readonly active = new Map<string, Route>();
   private readonly media = new Map<string, SharedMedia>();
+  private readonly localGains = new Map<string, number>();
 
   constructor(private readonly deps: ChannelRouteDependencies) {}
 
   /** Replace what the grid says this listener hears through channels. */
-  setRoutes(routes: ChannelRoutesMessage): void { this.routes = routes; }
+  setRoutes(routes: ChannelRoutesMessage): void {
+    this.routes = routes;
+    this.localGains.clear();
+    for (const output of routes.outputs) {
+      if (output.sourceId) this.localGains.set(output.sourceId,
+        Math.min(this.localGains.get(output.sourceId) ?? 1, output.localGain ?? 1));
+    }
+  }
+
+  /** The grid's interruption of independently assigned audio at this receiver. */
+  localGain(sourceId: string): number { return this.localGains.get(sourceId) ?? 1; }
 
   /** Talkers heard only through channels still need their stream subscribed. */
   talkers(): Set<string> {
@@ -75,7 +86,7 @@ export class ChannelRoutes {
 
   /** Match renderers to the current routes and place each one for this frame. */
   update(context: AudioContext | null, peers: Iterable<SpatialPeerRuntime>, listener: Listener, self?: ChannelSelf): void {
-    if (!context) { this.clear(); return; }
+    if (!context) { this.releaseAudio(); return; }
     const voices = new Map<string, ChannelInputSource>();
     for (const peer of peers) {
       if (peer.id && peer.sourceNode && peer.preferenceGain) voices.set(peer.id, { source: peer.sourceNode, output: peer.preferenceGain });
@@ -130,6 +141,11 @@ export class ChannelRoutes {
   }
 
   clear(): void {
+    this.setRoutes({ type: 'channel_routes', outputs: [], inputs: [] });
+    this.releaseAudio();
+  }
+
+  private releaseAudio(): void {
     for (const key of [...this.active.keys()]) this.release(key);
     for (const shared of this.media.values()) shared.adapter.dispose();
     this.media.clear();
@@ -154,7 +170,7 @@ export class ChannelRoutes {
       const streaming = (playback?.entryKind ?? playback?.kind) === 'stream';
       const resolved = this.deps.mediaUrl(url);
       try {
-        const adapter = createMediaAdapter(context, streaming ? freshRadioPlaybackUrl(resolved) : resolved, {
+        const adapter = streaming ? acquireStreamMedia(context, resolved) : createMediaAdapter(context, resolved, {
           loop: !playback?.sequence && !streaming, preload: 'metadata',
         });
         seekToPlaylistPlayhead(adapter.element, transmitter);

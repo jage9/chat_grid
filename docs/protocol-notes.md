@@ -92,7 +92,7 @@ This is a behavior guide for packet semantics beyond raw schemas.
 - `auth_resume`: resume prior session via stored session token.
 - `auth_logout`: revoke current session and disconnect.
 - `welcome_ready`: client confirms it accepted the lightweight `welcome` version preflight (`preflight: true`). The server rechecks the account and sends the complete current `welcome` snapshot (`preflight: false`) atomically with roster admission. It includes current world collections, users, permissions, branding and MOTD. The browser starts gameplay and announces connection only from that final snapshot. Repeated acknowledgments do nothing. If the account was deleted or disabled, the server sends a failed `auth_result` and closes the connection.
-- `voice_speaking`: `{ "speaking": bool }`, sent by the browser when LiveKit's active speakers start or stop including its own voice. The grid uses it only for microphones that duck or interrupt while speaking, releasing a second after it stops. Reports beyond the `speaking_reports` per `speaking_window_ms` budget are dropped.
+- `voice_speaking`: `{ "speaking": bool }`, sent by the browser when LiveKit's active speakers start or stop including its own voice. The grid uses it only for microphones that duck or interrupt while speaking, releasing immediately on stop or after six seconds without a refresh. Positive reports beyond the `speaking_reports` per `speaking_window_ms` budget are dropped. Stop reports always release the interruption.
 - `channel_add`, `channel_update` (`channelId`, `field`, `value` or relative `operation`, `expectedRevision`) and `channel_delete` (`channelId`, `expectedRevision`): edit audio channels; they need `world.structure.edit` and answer with `channel_action_result`.
 - `livekit_token_request`: request fresh voice credentials with `{ "type": "livekit_token_request" }`. Requires an authenticated, world-ready client. When LiveKit is configured, the server replies only to the requester with `livekit_token`; when it is not configured, it replies with `livekit_unavailable`. Unauthenticated requests receive the normal authentication error, and pre-ready requests are ignored.
 - `admin_roles_list`: request server role list (with user counts + permission sets).
@@ -760,3 +760,12 @@ source ID selection captured by its event while listener selection follows the
 latest explicit context. Microphone source selections are keyed by peer identity;
 world selections use their catalogue/lease acoustic anchor independently of
 playback instance IDs.
+
+Browsers report their own LiveKit speaking observation with `voice_speaking`.
+While speaking, they refresh it every two seconds. The server expires a report
+after six seconds without refresh and only accepts it from an active session
+with `voice.send`. A stop report releases interruption immediately. Muting,
+losing voice permission, and leaving the media room send a stop report. Permission
+revocation and grid disconnection also clear the server observation directly.
+Reconnecting requires a fresh speaking observation. Routing and microphone
+pickup eligibility remain server decisions.

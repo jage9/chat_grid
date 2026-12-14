@@ -14,7 +14,7 @@ distance; a solid wall between them blocks it.
 Mixing: an input set to duck or interrupt lowers or silences every
 lower-priority input on its channel while it is active. A transmitter or rule
 sound is active while it plays; a microphone is active whenever it is on, or
-only while someone it picks up is speaking (and for a second after), as its
+only while someone it picks up is speaking, as its
 activation says. Playheads keep running on the grid, so ducked or interrupted
 media resumes where it would have been. Gains are worked out from the set of
 active inputs, so overlapping announcements restore only after the last ends.
@@ -58,8 +58,8 @@ if TYPE_CHECKING:
 
 #: How loud ducked audio plays while something higher-priority is active.
 DUCK_GAIN = 0.25
-#: How long a microphone stays active after the last person stops speaking.
-SPEAKING_RELEASE_SECONDS = 1.0
+#: Maximum age of a client speaking observation without a refresh.
+SPEAKING_EXPIRY_SECONDS = 6.0
 #: How long a rule sound holds the channel when its length is unknown.
 DEFAULT_SOUND_SECONDS = 5.0
 #: How loud someone right at the sensitivity distance is picked up.
@@ -94,19 +94,24 @@ class MixerInput:
 def mix(inputs: Iterable[MixerInput]) -> dict[str, float]:
     """Each input's gain once higher-priority active inputs duck or interrupt it."""
     entries = list(inputs)
+    interrupts: dict[str, int] = {}
+    ducks: dict[str, int] = {}
+    for entry in entries:
+        if not entry.active or entry.behavior == "mix":
+            continue
+        priorities = interrupts if entry.behavior == "interrupt" else ducks
+        priorities[entry.channel] = max(
+            priorities.get(entry.channel, 0), entry.priority
+        )
+
     gains: dict[str, float] = {}
     for entry in entries:
-        gain = 1.0
-        for other in entries:
-            if (
-                other.id != entry.id
-                and other.active
-                and other.channel == entry.channel
-                and other.priority > entry.priority
-                and other.behavior != "mix"
-            ):
-                gain = min(gain, 0.0 if other.behavior == "interrupt" else DUCK_GAIN)
-        gains[entry.id] = gain
+        if interrupts.get(entry.channel, 0) > entry.priority:
+            gains[entry.id] = 0.0
+        elif ducks.get(entry.channel, 0) > entry.priority:
+            gains[entry.id] = DUCK_GAIN
+        else:
+            gains[entry.id] = 1.0
     return gains
 
 
@@ -280,7 +285,10 @@ class ChannelRouting:
             return None
         packet = self.routes_for(listener)
         signature = (
-            tuple((o.channelId, o.sourceId, o.inputId, o.gain) for o in packet.outputs),
+            tuple(
+                (o.channelId, o.sourceId, o.inputId, o.gain, o.localGain)
+                for o in packet.outputs
+            ),
             tuple(
                 (i.channelId, i.id, i.talkerId, i.itemId, i.gain) for i in packet.inputs
             ),
@@ -322,21 +330,26 @@ class ChannelRouting:
     # Speaking and rule sounds
 
     async def set_speaking(self, client: ClientConnection, speaking: bool) -> None:
-        """Record a talker's own speaking report, releasing a second after it stops."""
+        """Accept short-lived observations only from eligible voice senders."""
         self._cancel(f"speaking:{client.id}")
+        was_speaking = client.id in self._speaking
+        speaking = (
+            speaking
+            and self._active(client)
+            and self.server._client_has_permission(client, "voice.send")
+        )
         if speaking:
-            if client.id not in self._speaking:
-                self._speaking.add(client.id)
+            self._speaking.add(client.id)
+
+            async def expire() -> None:
+                self._speaking.discard(client.id)
                 await self.publish()
-            return
-        if client.id not in self._speaking:
-            return
 
-        async def stop() -> None:
+            self._after(f"speaking:{client.id}", SPEAKING_EXPIRY_SECONDS, expire)
+        else:
             self._speaking.discard(client.id)
+        if was_speaking != speaking:
             await self.publish()
-
-        self._after(f"speaking:{client.id}", SPEAKING_RELEASE_SECONDS, stop)
 
     async def play_sound(
         self,
@@ -581,7 +594,22 @@ class ChannelRouting:
                         sound.point,
                     )
                 )
-        state.gains = mix(state.inputs)
+        # Local receiver audio participates in priority comparisons only.
+        # It must never become an input for other receivers or regions.
+        local = [
+            MixerInput(
+                f"local:{item.id}",
+                channel.id,
+                int(item.params.get("channelPriority", 1)),
+                "mix",
+                False,
+                None,
+            )
+            for channel in channels.values()
+            for item in self.receivers(channel.id)
+            if emit_reference(item)
+        ]
+        state.gains = mix([*state.inputs, *local])
         self._compute_outputs(state, channels, clients)
         return state
 
@@ -615,7 +643,10 @@ class ChannelRouting:
                         add(
                             listener,
                             ChannelOutput(
-                                channelId=channel.id, sourceId=source, gain=gain
+                                channelId=channel.id,
+                                sourceId=source,
+                                gain=gain,
+                                localGain=state.gains.get(f"local:{receiver.id}", 1.0),
                             ),
                         )
             if channel.regionOutput == "named region":

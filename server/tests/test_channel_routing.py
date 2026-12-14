@@ -99,7 +99,7 @@ def routes(world, client) -> ChannelRoutesPacket:
     return sent[-1] if sent else ChannelRoutesPacket()
 
 
-def voices(world, client) -> list[tuple[str, float]]:
+def voices(world, client) -> list[tuple[str | None, float]]:
     return [
         (entry.talkerId, entry.gain)
         for entry in routes(world, client).inputs
@@ -107,7 +107,7 @@ def voices(world, client) -> list[tuple[str, float]]:
     ]
 
 
-def media(world, client) -> list[tuple[str, float]]:
+def media(world, client) -> list[tuple[str | None, float]]:
     return [
         (entry.itemId, entry.gain)
         for entry in routes(world, client).inputs
@@ -421,10 +421,8 @@ async def test_a_ducking_microphone_lowers_lower_priority_media_while_enabled(wo
     assert media(world, listener) == [(music.id, 1.0)]
 
 
-async def test_a_speaking_microphone_ducks_until_a_second_after_speech_ends(
-    world, monkeypatch
-):
-    monkeypatch.setattr(channel_routing, "SPEAKING_RELEASE_SECONDS", 0.01)
+@pytest.mark.parametrize("reason", ["stop", "disconnect", "permission"])
+async def test_speaking_interruption_releases_immediately(world, reason):
     builder, talker, listener, microphone, speaker, channel = await microphone_setup(
         world, micBehavior="interrupt"
     )
@@ -437,7 +435,32 @@ async def test_a_speaking_microphone_ducks_until_a_second_after_speech_ends(
 
     await send(world, talker, {"type": "voice_speaking", "speaking": True})
     assert media(world, listener) == [(music.id, 0.0)]
-    await send(world, talker, {"type": "voice_speaking", "speaking": False})
+    if reason == "disconnect":
+        await world.server._disconnect_client(talker)
+    elif reason == "permission":
+        # The test session has no account, so refresh revokes its grants.
+        await world.server._send_auth_permissions(talker)
+        assert media(world, listener) == [(music.id, 1.0)]
+        talker.permissions.add("voice.send")
+        await publish(world, talker)
+    else:
+        # A burst can exhaust the reporting budget before the player mutes.
+        for _ in range(20):
+            await send(world, talker, {"type": "voice_speaking", "speaking": True})
+        await send(world, talker, {"type": "voice_speaking", "speaking": False})
+    assert media(world, listener) == [(music.id, 1.0)]
+
+
+async def test_stale_speaking_report_expires(world, monkeypatch):
+    monkeypatch.setattr(channel_routing, "SPEAKING_EXPIRY_SECONDS", 0.02)
+    builder, talker, listener, microphone, speaker, channel = await microphone_setup(
+        world, micBehavior="interrupt"
+    )
+    music = await place(
+        world, builder, x=60, y=60, emitSound="sounds/clock.ogg", channelSend=channel
+    )
+    await switch(world, builder, microphone, True)
+    await send(world, talker, {"type": "voice_speaking", "speaking": True})
     assert media(world, listener) == [(music.id, 0.0)]
     await asyncio.sleep(0.05)
     assert media(world, listener) == [(music.id, 1.0)]
@@ -446,7 +469,9 @@ async def test_a_speaking_microphone_ducks_until_a_second_after_speech_ends(
 async def test_rule_sounds_play_on_a_channel_and_interrupt_until_the_last_ends(world):
     builder = world.join("Builder", x=10, y=10)
     channel = await add_channel(world, builder)
-    await place(world, builder, x=10, y=11, channelReceive=channel)
+    await place(
+        world, builder, x=10, y=11, channelReceive=channel, emitSound="sounds/clock.ogg"
+    )
     music = await place(
         world, builder, x=60, y=60, emitSound="sounds/clock.ogg", channelSend=channel
     )
@@ -458,10 +483,12 @@ async def test_rule_sounds_play_on_a_channel_and_interrupt_until_the_last_ends(w
     sounds = world.transport.packets_of_type(builder, ChannelSoundPacket)
     assert [packet.sound for packet in sounds] == ["/sounds/a.ogg", "/sounds/b.ogg"]
     assert media(world, builder) == [(music.id, 0.0)]
+    assert routes(world, builder).outputs[0].localGain == 0
 
     await asyncio.sleep(0.05)
     assert media(world, builder) == [(music.id, 0.0)]
     await asyncio.sleep(0.08)
+    assert routes(world, builder).outputs[0].localGain == 1
     assert media(world, builder) == [(music.id, 1.0)]
 
 

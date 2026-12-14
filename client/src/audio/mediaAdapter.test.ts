@@ -1,9 +1,45 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createMediaAdapter } from './mediaAdapter';
+import { acquireStreamMedia } from './streamMedia';
 import { createSourceRenderer, ownSourceRenderer } from './sourceRenderer';
 import { sourceRegistry } from './sourceRegistry';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('shares a station connection across local and channel leases until its final listener leaves', async () => {
+  const elements: Array<{ src: string; pause: ReturnType<typeof vi.fn>; play: ReturnType<typeof vi.fn> }> = [];
+  vi.stubGlobal('Audio', class {
+    constructor() {
+      const element = { src: '', pause: vi.fn(), play: vi.fn(async () => {}) };
+      elements.push(element);
+      return element;
+    }
+  });
+  const sources: Array<{ disconnect: ReturnType<typeof vi.fn> }> = [];
+  const context = { createMediaElementSource: () => {
+    const source = { disconnect: vi.fn() };
+    sources.push(source);
+    return source;
+  } } as unknown as AudioContext;
+  const local = acquireStreamMedia(context, 'https://audio.test/live');
+  const channel = acquireStreamMedia(context, 'https://audio.test/live');
+  const otherTransmitter = acquireStreamMedia(context, 'https://audio.test/live');
+  expect(elements).toHaveLength(1);
+  expect(channel.source).toBe(local.source);
+  expect(otherTransmitter.source).toBe(local.source);
+  await local.play();
+  local.dispose();
+  local.dispose();
+  expect(elements[0].pause).not.toHaveBeenCalled();
+  await channel.play();
+  channel.dispose();
+  expect(sources[0].disconnect).not.toHaveBeenCalled();
+  otherTransmitter.dispose();
+  expect(elements[0].pause).toHaveBeenCalledOnce();
+  expect(sources[0].disconnect).toHaveBeenCalledOnce();
+  expect(elements[0].src).toBe('');
+  await expect(local.play()).rejects.toThrow('disposed');
+});
 
 it('initializes CORS before assigning a stream, and releases adapter plus renderer exactly once', async () => {
   const order: string[] = [];

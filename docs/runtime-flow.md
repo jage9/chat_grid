@@ -371,6 +371,8 @@ The server persists authored ambiance volumes and supplies the sound catalog. We
 
 ## Audio channel routing
 
+For each channel the grid finds the highest active interrupt and duck priorities. Interrupt silences lower priorities, and duck reduces them to 25% unless already silenced. Equal priorities keep playing. Each receiver's own audio uses its channel priority (default 1). The output's `localGain` changes that audio without stopping its playhead or affecting other outputs. Rule announcements hold their priority for the selected recording or playlist entry duration, including known library recordings matched by URL. Unknown durations hold for five seconds, so a longer unmeasured clip can outlast its interruption.
+
 Every committed world event invalidates the channel routes before recipient projections run; the router's item index follows item upserts and removals. The `channel_routes` projector runs for the events that can change who hears what: movement, teleports, item, wall, elevator, region and channel changes, permission changes and departures. It sends a listener's routes only when they differ from what they last received. After each committed broadcast, the runtime event observer fires microphone **Picks someone up** and **Stops picking someone up** rules for people whose pickup changed. A speaking report or a rule sound starting or ending isn't a world event, so the router republishes routes, voice forwarding and announcements itself; its release and end timers are owned world tasks.
 
 ## Item teleport transitions

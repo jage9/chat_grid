@@ -80,6 +80,7 @@ def test_playlist_one_shot_eligibility_needs_duration_or_verified_recording():
         source="link",
         kind="recording",
         url=verified_url,
+        duration=23,
     )
     library.resources["mix"] = SoundResource(
         id="mix",
@@ -106,6 +107,13 @@ def test_playlist_one_shot_eligibility_needs_duration_or_verified_recording():
         ],
     )
 
+    assert library.one_shot_seconds("sound:mix", verified_url) == 23
+    assert (
+        library.one_shot_seconds(
+            "sound:mix", "https://audio.example/download?id=finite"
+        )
+        == 15
+    )
     eligible = library.one_shot_entries("sound:mix")
     assert [entry.title for entry in eligible] == ["Declared finite", "Verified link"]
     assert (

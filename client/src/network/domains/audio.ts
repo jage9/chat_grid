@@ -51,6 +51,7 @@ export const channelRoutesSchema = z.object({
   type: z.literal('channel_routes'),
   outputs: z.array(z.object({
     channelId: z.string(), sourceId: z.string().nullish(), inputId: z.string().nullish(), gain: z.number().min(0).max(1),
+    localGain: z.number().min(0).max(1).optional(),
   })).default([]),
   inputs: z.array(z.object({
     channelId: z.string(), id: z.string(), kind: z.enum(['voice', 'media']),

@@ -1317,6 +1317,8 @@ class SignalingServer:
                 adminMenuActions=self._build_admin_menu_actions_for_client(client),
             ),
         )
+        if not self._client_has_permission(client, "voice.send"):
+            await self.channel_routing.set_speaking(client, False)
         await self.item_runtime.refresh_controls(client)
         # A publisher's role change alters every listener's permitted source set.
         event = object()
@@ -2204,8 +2206,10 @@ class SignalingServer:
             return
 
         if isinstance(packet, VoiceSpeakingPacket):
-            # Only ducking depends on it; over the limit, reports are dropped.
-            if client.world_ready and self._consume_rate_limit(client, "speaking"):
+            # A mute must still release an interruption after a burst of reports.
+            if client.world_ready and (
+                not packet.speaking or self._consume_rate_limit(client, "speaking")
+            ):
                 async with self._world_gate.operation():
                     await self.channel_routing.set_speaking(client, packet.speaking)
             return

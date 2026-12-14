@@ -93,6 +93,26 @@ describe('voice heard through channels', () => {
     manager.cleanupAll();
   });
 
+  it('refreshes active speech and releases interruption on mute and room loss', async () => {
+    const { manager } = setup();
+    const report = vi.fn();
+    manager.setSpeakingReporter(report);
+    await manager.connectToRoom('wss://voice.test', 'token');
+    const room = latestRoom();
+    room.emit(RoomEvent.ActiveSpeakersChanged, [room.localParticipant]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(report.mock.calls).toEqual([[true], [true]]);
+    manager.setLocalVoiceEnabled(false);
+    expect(report).toHaveBeenLastCalledWith(false);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(report).toHaveBeenCalledTimes(3);
+    manager.setLocalVoiceEnabled(true);
+    room.emit(RoomEvent.ActiveSpeakersChanged, [room.localParticipant]);
+    room.emit(RoomEvent.Disconnected);
+    expect(report).toHaveBeenLastCalledWith(false);
+    manager.cleanupAll();
+  });
+
   it('reports only changes in whether your own voice is speaking', async () => {
     const { manager } = setup();
     const report = vi.fn();

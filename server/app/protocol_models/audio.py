@@ -99,6 +99,7 @@ class ChannelOutput(BaseModel):
     sourceId: str | None = None
     inputId: str | None = None
     gain: float = Field(ge=0, le=1)
+    localGain: float = Field(default=1, ge=0, le=1)
 
 
 class ChannelInput(BaseModel):

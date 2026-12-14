@@ -49,6 +49,8 @@ export class PeerManager {
   private channelTalkers = new Set<string>();
   private speakingReporter: (speaking: boolean) => void = () => {};
   private localSpeaking = false;
+  private localVoiceEnabled = true;
+  private speakingTimer: ReturnType<typeof setInterval> | null = null;
   private allowedListenerIds: string[] = [];
   private voiceAcousticsReceivedAt = 0;
   private appliedPublisherPermissionIds: string[] | null = null;
@@ -85,10 +87,8 @@ export class PeerManager {
     this.localSpeaking = false;
     // LiveKit's own speaking detection; the grid uses it only for microphone ducking.
     room.on(RoomEvent.ActiveSpeakersChanged, (speakers: readonly unknown[]) => {
-      const speaking = speakers.includes(room.localParticipant);
-      if (speaking === this.localSpeaking) return;
-      this.localSpeaking = speaking;
-      this.speakingReporter(speaking);
+      if (this.room !== room) return;
+      this.reportSpeaking(this.localVoiceEnabled && speakers.includes(room.localParticipant));
     });
     room.on(
       RoomEvent.TrackSubscribed,
@@ -225,6 +225,7 @@ export class PeerManager {
     for (const id of Array.from(this.peers.keys())) this.removePeer(id);
     this.pendingRemoteStreams.clear();
     this.voiceAcoustics.clear();
+    this.channelTalkers.clear();
     this.allowedListenerIds = [];
     this.outboundTrack = null;
   }
@@ -275,6 +276,7 @@ export class PeerManager {
   /** Detach the room while keeping the processed microphone track available for rejoin. */
   private releaseRoom(): void {
     for (const id of this.pendingUnsubscriptions.keys()) this.cancelUnsubscription(id);
+    this.reportSpeaking(false);
     const room = this.room;
     this.room = null;
     this.localTrack = null;
@@ -440,6 +442,23 @@ export class PeerManager {
     if (talkers.size === this.channelTalkers.size && [...talkers].every(id => this.channelTalkers.has(id))) return;
     this.channelTalkers = new Set(talkers);
     this.syncSubscriptions();
+  }
+
+  /** Muting releases microphone interruption without waiting for LiveKit detection. */
+  setLocalVoiceEnabled(enabled: boolean): void {
+    this.localVoiceEnabled = enabled;
+    if (!enabled) this.reportSpeaking(false);
+  }
+
+  private reportSpeaking(speaking: boolean): void {
+    if (this.localSpeaking === speaking) return;
+    this.localSpeaking = speaking;
+    if (this.speakingTimer !== null) clearInterval(this.speakingTimer);
+    this.speakingTimer = null;
+    this.speakingReporter(speaking);
+    if (speaking) {
+      this.speakingTimer = setInterval(() => this.speakingReporter(true), 2_000);
+    }
   }
 
   /** Tell the grid whenever your own voice starts or stops speaking. */

@@ -598,7 +598,10 @@ const itemBehaviorRegistry = new ItemBehaviorRegistry({
   isSessionRunning: () => state.session.running,
   isItemAudioEnabled: () => audioLayerPreferences.isEnabled('item'),
   resolveSoundUrl: resolveIncomingSoundUrl,
-  itemAcousticMix: id => worldAcousticStore.mix(id),
+  itemAcousticMix: id => {
+    const mix = worldAcousticStore.mix(id);
+    return { ...mix, gain: mix.gain * channelRoutes.localGain(id) };
+  },
   refreshItemAudio: () => refreshAudioSubscriptions(true),
   signalingSend: (message) => signaling.sendRegistered(message),
   requestPropertyChange: (change) => itemPropertyEditor.requestPropertyChange(change),
@@ -1551,6 +1554,7 @@ function handleAuthPermissions(message: Extract<IncomingMessage, { type: 'auth_p
   worldBuilderController.reconcileAccess();
   soundLibrary.reconcileAccess();
   if (itemPropertyEditor.ownsCurrentScreen()) itemInteractionController.reconcileAccess();
+  peerManager.setLocalVoiceEnabled(authController.getVoiceSendAllowed() && !mediaSession.getMuted());
   microphoneCapture.onVoicePermissionChange(hadVoiceSend, authController.getVoiceSendAllowed());
   if (hadVoiceSend && !authController.getVoiceSendAllowed()) {
     microphoneGain.reset(false);
@@ -1610,6 +1614,7 @@ function getConnectionFlowDeps(explicitCredentials = false): ConnectFlowDeps {
     },
     cleanupWorldAudio: () => {
       spatialUpdates.cancel();
+      channelRoutes.clear();
       itemBehaviorRegistry.resetWorld();
       worldAudio.cleanup();
       travelatorPresentation.cleanup();
@@ -1938,6 +1943,7 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
   await onAppMessage(message);
   itemPropertyEditor.reconcile();
   if (message.type === 'welcome') {
+    peerManager.setLocalVoiceEnabled(authController.getVoiceSendAllowed() && !mediaSession.getMuted());
     onWelcome?.();
     await microphoneCapture.onWelcome();
     if (playSelfLoginSound) {
@@ -1962,6 +1968,7 @@ async function onSignalingMessage(message: IncomingMessage, onWelcome?: () => vo
 /** Toggles local microphone track mute state. */
 function toggleMute(): void {
   const muted = mediaSession.toggleMuted();
+  peerManager.setLocalVoiceEnabled(authController.getVoiceSendAllowed() && !muted);
   updateStatus(muted ? 'Muted.' : 'Unmuted.');
 }
 

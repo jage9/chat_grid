@@ -86,6 +86,16 @@ beforeEach(() => {
 });
 
 describe('channel routes', () => {
+  it('applies the lowest receiver local gain and restores it when routes clear', () => {
+    const routing = runtime([]);
+    routing.setRoutes(routes([{ sourceId: 'item:radio:emit', localGain: 0.2 }, { sourceId: 'item:radio:emit', localGain: 0.5 }], []));
+    expect(routing.localGain('item:radio:emit')).toBe(0.2);
+    expect(routing.localGain('item:other:emit')).toBe(1);
+    routing.setRoutes(routes([{ sourceId: 'item:radio:emit', localGain: 0 }], []));
+    expect(routing.localGain('item:radio:emit')).toBe(0);
+    routing.clear();
+    expect(routing.localGain('item:radio:emit')).toBe(1);
+  });
   it('plays a talker from a receiver at the pickup gain, the channel volume, the receiver volume and its walls', () => {
     const routing = runtime([item('speaker', { emitVolume: 100 })], 0.5);
     routing.setRoutes(routes([{ ...atSpeaker, gain: 0.5 }], [voice('talker', 0.8)]));
