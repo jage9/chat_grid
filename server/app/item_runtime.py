@@ -59,8 +59,7 @@ from .item_mutations import AuthoredSnapshot, commit_item_mutation
 from .item_targets import items_at_position, nearby_items
 from .item_geometry import (
     END_COORDINATES,
-    ITEM_DIMENSIONS,
-    ITEM_SPAN_LIMIT,
+    apply_item_size,
     item_bounds,
     move_item,
     validate_item_bounds,
@@ -85,7 +84,8 @@ from .world_gate import WorldMutationGate
 from .items.registry import create_item_runtimes
 from .items.runtime_contract import RuntimeHooks
 from .item_type_handlers import get_item_type_handler
-from .item_presets import apply_preset
+from .item_presets import apply_authored, apply_preset
+from .item_templates import ItemTemplates
 from .teleport_targets import list_teleport_duration
 from .teleport_runtime import (
     TeleportDestination,
@@ -104,6 +104,7 @@ from .protocol_models.items import (
     ItemActionsResultPacket,
     ItemActionDescriptor,
     ItemAddPacket,
+    ItemTemplatePacket,
     ItemDeletePacket,
     ItemDropPacket,
     ItemDuplicatePacket,
@@ -247,6 +248,7 @@ class ItemRuntime:
         self.inventory = Inventory(self)
         self.contents = ItemContents(self)
         self.rules_editor = RulesEditor(self)
+        self.templates = ItemTemplates(self)
         self.item_sessions = ItemSessions(self)
         self.playback = ItemPlaybackRuntime(
             host.sound_library,
@@ -332,6 +334,9 @@ class ItemRuntime:
         self._packet_handlers.register(ItemAddPacket, self._handle_add, owner="items")
         self._packet_handlers.register(
             ItemDuplicatePacket, self._handle_duplicate, owner="items"
+        )
+        self._packet_handlers.register(
+            ItemTemplatePacket, self.templates.handle, owner="items"
         )
         self._packet_handlers.register(
             ItemPickupPacket, self._handle_pickup, owner="items"
@@ -1126,6 +1131,8 @@ class ItemRuntime:
                         ),
                     )
                 )
+        if export := self.templates.export_action(client, item):
+            actions.append(export)
         return [*actions, inspect]
 
     def _item_permission(
@@ -1143,9 +1150,16 @@ class ItemRuntime:
         ):
             # The issuer keeps editing its issued copies, to manage their locks.
             return True
+        return self._item_action_allowed(
+            client, action, own=self._owns_item(client, item)
+        )
+
+    def _item_action_allowed(
+        self, client: ClientConnection, action: str, *, own: bool
+    ) -> bool:
+        """Check the actor's grant, including for an item they are about to create."""
         return self.client_has_permission(client, f"item.{action}.any") or (
-            self._owns_item(client, item)
-            and self.client_has_permission(client, f"item.{action}.own")
+            own and self.client_has_permission(client, f"item.{action}.own")
         )
 
     def can_edit_definition(self, client: ClientConnection, item: WorldItem) -> bool:
@@ -1198,14 +1212,25 @@ class ItemRuntime:
         return query(item) if query is not None else None
 
     def prepare_authored_item(
-        self, client: ClientConnection, item_type: str, preset: str | None = None
+        self,
+        client: ClientConnection,
+        item_type: str,
+        preset: str | None = None,
+        *,
+        authored: tuple[str, dict] | None = None,
     ) -> WorldItem:
-        """Prepare a new authored item independently of its destination."""
+        """Prepare a new authored item independently of its destination.
+
+        `preset` names a built-in preset; `authored` is an imported template's
+        title and params. Neither is saved until the item is placed.
+        """
         if not is_known_item_type(item_type):
             raise ValueError("Unknown item type.")
         item = self.item_service.default_item(client, item_type)
         if preset is not None:
             apply_preset(item, preset)
+        if authored is not None:
+            apply_authored(item, *authored)
         prepare = self._hooks(item.type).prepare_add
         if prepare is not None:
             prepare(client, item)
@@ -1224,7 +1249,6 @@ class ItemRuntime:
         except ValueError as exc:
             await self.send_result(client, False, "add", str(exc))
             return
-        runtime = self._hooks(item.type)
         if not self._item_footprint_in_bounds(item):
             await self.send_result(
                 client,
@@ -1233,6 +1257,21 @@ class ItemRuntime:
                 "The item footprint does not fit at this position.",
             )
             return
+        message = await self.place_new_item(client, item)
+        await self.send_result(client, True, "add", message, item.id)
+
+    def placement_location(self, item: WorldItem) -> str:
+        """Where a new item lands, as x, y, z and floor name."""
+        placement_position = self._hooks(item.type).placement_position
+        x, y, z = (
+            placement_position(item)
+            if placement_position is not None
+            else (item.x, item.y, item.z)
+        )
+        return f"{x}, {y}, {z}, {self.floor_name(x, y, z)}"
+
+    async def place_new_item(self, client: ClientConnection, item: WorldItem) -> str:
+        """Publish a prepared, checked new item, tell others and return the placer's message."""
         self.item_service.add_item(item)
         await self.broadcast_item(item)
         self.request_state_save()
@@ -1247,13 +1286,7 @@ class ItemRuntime:
             item.z,
         )
         item_text = f"{item.title} ({self._item_type_label(item)})"
-        placement_position = runtime.placement_position
-        placed_x, placed_y, placed_z = (
-            placement_position(item)
-            if placement_position is not None
-            else (item.x, item.y, item.z)
-        )
-        location = f"{placed_x}, {placed_y}, {placed_z}, {self.floor_name(placed_x, placed_y, placed_z)}"
+        location = self.placement_location(item)
         await self.delivery.broadcast(
             BroadcastChatMessagePacket(
                 type="chat_message",
@@ -1262,14 +1295,7 @@ class ItemRuntime:
             ),
             exclude=client,
         )
-        await self.send_result(
-            client,
-            True,
-            "add",
-            f"You placed {item_text} at {location}.",
-            item.id,
-        )
-        return
+        return f"You placed {item_text} at {location}."
 
     async def _handle_duplicate(
         self,
@@ -2715,17 +2741,7 @@ class ItemRuntime:
         edits_bounds = False
         if key != "title":
             incoming_params = {key: value}
-            for dimension, start_field, endpoint_field in ITEM_DIMENSIONS:
-                if dimension not in incoming_params:
-                    continue
-                edits_bounds = True
-                size = incoming_params.pop(dimension)
-                if type(size) is not int or not 1 <= size <= ITEM_SPAN_LIMIT:
-                    raise ValueError(
-                        f"Item dimensions must be whole numbers between 1 and {ITEM_SPAN_LIMIT}."
-                    )
-                endpoint = getattr(update_item, start_field) + size - 1
-                setattr(update_item, endpoint_field, endpoint)
+            edits_bounds = apply_item_size(update_item, incoming_params)
             if edits_bounds:
                 if update_item.parentItemId is not None:
                     validate_item_bounds(update_item)

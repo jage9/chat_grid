@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from pydantic import BaseModel, BeforeValidator, Field
 from ..wire_validation import entity_rows
+from ..wire_metadata import ItemTemplateImport
 from .common import (
     AuthPolicy,
     BasePacket,
@@ -227,6 +228,7 @@ class AuthPermissionsPacket(BasePacket):
     role: str
     voiceSendAllowed: bool
     commandAccess: CommandAccess | None = None
+    itemTemplateImport: ItemTemplateImport | None = None
     builderMenu: list[BuilderField] | None = None
     checkpointUi: CheckpointUi | None = None
     adminMenuActions: list[ContextActionDescriptor] | None = None

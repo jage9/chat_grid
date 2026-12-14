@@ -309,12 +309,21 @@ class ItemPresetMetadata(Metadata):
     type: str
 
 
+class ItemTemplateImport(Metadata):
+    """The text entry offered after the built-in presets."""
+
+    label: Annotated[str, Field(min_length=1)]
+    tooltip: str
+    maxLength: PositiveInt
+
+
 class UiDefinitions(Metadata):
     """Current public item catalogue and optional server-owned interface metadata."""
 
     itemTypeOrder: list[Annotated[str, Field(min_length=1)]]
     itemTypes: list[ItemTypeMetadata]
     itemPresets: NotRequired[list[ItemPresetMetadata]]
+    itemTemplateImport: NotRequired[ItemTemplateImport]
     facingLabels: NotRequired[dict[str, str]]
     commandAccess: NotRequired[dict[str, Literal[True] | str]]
     builderCatalog: NotRequired[dict[str, list[BuilderField]]]

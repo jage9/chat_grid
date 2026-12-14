@@ -28,6 +28,26 @@ def item_bounds(item: WorldItem) -> tuple[int, int, int, int, int, int]:
     )
 
 
+def apply_item_size(item: WorldItem, params: dict) -> bool:
+    """Move width, depth and height out of `params` onto the item's footprint.
+
+    Each size is measured from the item's own position. Returns whether any
+    size was given; raises ValueError for one that isn't 1 to ITEM_SPAN_LIMIT.
+    """
+    given = False
+    for dimension, start, end in ITEM_DIMENSIONS:
+        if dimension not in params:
+            continue
+        given = True
+        size = params.pop(dimension)
+        if type(size) is not int or not 1 <= size <= ITEM_SPAN_LIMIT:
+            raise ValueError(
+                f"Item dimensions must be whole numbers between 1 and {ITEM_SPAN_LIMIT}."
+            )
+        setattr(item, end, getattr(item, start) + size - 1)
+    return given
+
+
 def supports_dimensions(item: WorldItem) -> bool:
     """Return whether the package declares an editable rectangular footprint."""
     from .item_type_handlers import get_item_type_handler

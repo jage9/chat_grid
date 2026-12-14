@@ -176,8 +176,11 @@ async def _ask(ctx: RuleContext, args: Args) -> str | None:
 
 
 def _choices(text: str) -> list[str]:
-    # The same comma rules as a list variable's choices, so quoted choices keep commas.
-    return [choice for choice in split_choices(text) if choice]
+    # A variable can produce invalid choices even when the authored list is valid.
+    try:
+        return split_choices(text)
+    except ValueError:
+        return []
 
 
 async def _pick(ctx: RuleContext, args: Args) -> str | None:

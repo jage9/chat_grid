@@ -14,7 +14,7 @@ from .item_catalog import (
     ITEM_TYPE_SEQUENCE,
     ITEM_TYPE_LABELS,
 )
-from .item_editor import _spoken, display_value, editor_fields, resolve_edit
+from .item_editor import spoken_field_name, display_value, editor_fields, resolve_edit
 from .item_presets import preset_offers
 from .item_mutations import AuthoredSnapshot, commit_item_mutation
 from .item_protection import LOCK_BY_FIELD, manages
@@ -386,7 +386,7 @@ class ItemContents:
             # Effects have a dedicated editor in the ordinary properties screen.
             if key == "emitEffects":
                 continue
-            label = str(metadata.get("label") or _spoken(key))
+            label = str(metadata.get("label") or spoken_field_name(key))
             context = {
                 "container": container.id,
                 "child": child.id,
@@ -431,7 +431,7 @@ class ItemContents:
         )
         if entry is None or entry["id"] == "emitEffects":
             raise ValueError("This field is no longer editable.")
-        label = str(metadata.get("label") or _spoken(entry["id"]))
+        label = str(metadata.get("label") or spoken_field_name(entry["id"]))
         action = _action(
             "set",
             container=container.id,

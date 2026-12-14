@@ -3,10 +3,12 @@ import type { BuilderCatalog } from './builderCatalog';
 
 type Welcome = Extract<IncomingMessage, { type: 'welcome' }>;
 type Permissions = Extract<IncomingMessage, { type: 'auth_permissions' }>;
+export type TemplateImportOffer = NonNullable<Permissions['itemTemplateImport']>;
 type TextPolicy = NonNullable<NonNullable<Welcome['worldConfig']>['textPolicy']>;
 type SessionProjection = {
   running: boolean;
   commandAccess?: CommandAccess;
+  itemTemplateImport?: TemplateImportOffer;
   serverCapabilities: string[];
   facingLabels?: Record<string, string>;
   textPolicy?: TextPolicy;
@@ -26,6 +28,7 @@ export class SessionState {
   get snapshot(): Readonly<SessionProjection> { return this.#value; }
   get running(): boolean { return this.#value.running; }
   get commandAccess(): CommandAccess | undefined { return this.#value.commandAccess; }
+  get itemTemplateImport(): TemplateImportOffer | undefined { return this.#value.itemTemplateImport; }
   get serverCapabilities(): readonly string[] { return this.#value.serverCapabilities; }
   get facingLabels(): Record<string, string> | undefined { return this.#value.facingLabels; }
   get textPolicy(): TextPolicy | undefined { return this.#value.textPolicy; }
@@ -51,6 +54,7 @@ export class SessionState {
     this.commit('welcome', {
       running: true,
       commandAccess: message.uiDefinitions?.commandAccess,
+      itemTemplateImport: message.uiDefinitions?.itemTemplateImport,
       serverCapabilities: [...(message.serverInfo?.capabilities ?? [])],
       facingLabels: message.uiDefinitions?.facingLabels,
       textPolicy: message.worldConfig?.textPolicy,
@@ -63,6 +67,7 @@ export class SessionState {
 
   applyPermissions(message: Permissions): void {
     this.commit('permissions', { ...this.#value, commandAccess: message.commandAccess,
+      itemTemplateImport: message.itemTemplateImport ?? undefined,
       ...(message.builderMenu ? { builderCatalog: { ...this.#value.builderCatalog, root: message.builderMenu } } : {}),
       ...(message.checkpointUi ? { checkpointUi: message.checkpointUi } : {}),
     });

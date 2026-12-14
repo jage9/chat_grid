@@ -22,12 +22,44 @@ from .common import (
 
 # Quantities stay within the integers JSON and browsers represent exactly.
 MAX_QUANTITY = 2**53 - 1
+# An item template's UTF-8 size limit. A request may carry one character more,
+# so text cut off at the field's length still reaches the grid as too large.
+MAX_TEMPLATE_BYTES = 65_536
+MAX_TEMPLATE_TEXT = MAX_TEMPLATE_BYTES + 1
 
 
 class ItemAddPacket(BasePacket):
     type: Literal["item_add"]
     itemType: str = Field(min_length=1)
     preset: str | None = Field(default=None, max_length=64)
+
+
+class ItemTemplatePacket(BasePacket):
+    """Export an item as template text, or check or place template text here."""
+
+    type: Literal["item_template"]
+    requestId: str = Field(min_length=1, max_length=128)
+    action: Literal["export", "preview", "import"]
+    itemId: str | None = Field(default=None, max_length=80)
+    text: str | None = Field(default=None, max_length=MAX_TEMPLATE_TEXT)
+    # An import confirms one preview by returning that preview's token.
+    previewToken: str | None = Field(default=None, max_length=64)
+
+
+class ItemTemplateResultPacket(BasePacket):
+    """Correlated template text, preview, placement or refusal."""
+
+    type: Literal["item_template_result"] = "item_template_result"
+    requestId: str
+    action: Literal["export", "preview", "import"]
+    ok: bool
+    message: str
+    # Exported template text.
+    text: str | None = None
+    # The placed item.
+    itemId: str | None = None
+    # Identifies what a preview described, for the import that confirms it.
+    previewToken: str | None = None
 
 
 class ItemActionsPacket(BasePacket):

@@ -26,6 +26,7 @@ from .model import (
     coerce,
     current_values,
     find_declaration,
+    format_variable,
     rule_parts,
 )
 from .prompts import RulePrompts
@@ -56,14 +57,6 @@ STEP_CHUNK = 16
 ITEM_BUDGET_WINDOW_MS = 10_000
 # Checking conditions is cheap but not free; bound it apart from real firings.
 EVALUATION_BUDGET = 100
-
-
-def _format(value: object) -> str:
-    if isinstance(value, bool):
-        return "on" if value else "off"
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    return str(value)
 
 
 class _Trace(list[str]):
@@ -219,7 +212,7 @@ class RuleEngine:
         """Fill placeholders, including current variables."""
         values = dict(ctx.values)
         for name, value in self.variables(ctx.item).items():
-            values[f"var:{name}"] = _format(value)
+            values[f"var:{name}"] = format_variable(value)
         return render(template, values, limit)
 
     async def say(
@@ -1171,7 +1164,9 @@ class RuleEngine:
     def _destination_issue(self, item: WorldItem, part: dict[str, Any]) -> str | None:
         """Why a teleport's destination, read with current variables, cannot land."""
         template = str(part.get("args", {}).get("destination", ""))
-        values = {f"var:{k}": _format(v) for k, v in self.variables(item).items()}
+        values = {
+            f"var:{k}": format_variable(v) for k, v in self.variables(item).items()
+        }
         written = render(template, values)
         if "{" in written:
             # Placeholders filled only when the rule runs, such as {result}, are checked then.
